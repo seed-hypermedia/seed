@@ -23,82 +23,19 @@ The document's [metadata](./metadata.md) declares `type: hm://hyper.media/tool`.
 The code is one async function. `ctx.app` is the hm:// id of the host, and `ctx.callId` the id of the call:
 
 ```ts
-export default async function (input: Input, ctx: {app: string; publicConfig: object; privateConfig: object; callId: string}): Promise<Output> {
+export default async function (input: Input, ctx: {app: string; publicConfig: object; privateConfig: object; seed: Seed}): Promise<Output> {
   // ...
 }
 ```
 
-The server loads `index.ts` and nothing else. So the code is one self-contained file: it cannot import another file of its folder, and it must not count on a package being installed.
-
-The schemas are [Hypermedia schemas](./schema.md), not JSON Schema:
-
-```json
-{
-  "type": "hm://hyper.media/struct",
-  "properties": {
-    "city": {"value": {"type": "hm://hyper.media/string"}, "required": true, "description": "The city to forecast, by name."},
-    "units": {"value": {"anyOf": ["metric", "imperial"]}, "description": "metric when left out."}
-  }
-}
-```
-
-Describe every field: a caller fills the field in from its description. A fixed set of choices is a [union](./schema/anyof.md) of words. An agent must set `inputSchema` when it publishes a tool. A tool made in the [desktop app](./software/desktop.md) starts without one, and the server then accepts any input.
-
-# Name and description
-
-An agent that has a tool sees the tool's name and description, and nothing else, until it decides to use the tool. These two lines decide whether the tool is picked, and whether it is picked for the right job.
-
-- The name says what the tool is in a word or two, such as `forecast`.
-- The description says, in one or two sentences, what the tool does, what it takes and gives back, and when to use it. How to use it goes in the documentation.
-
-| | Description |
-| --- | --- |
-| Vague | Weather tool. |
-| Precise | Returns today's temperature and rain for one city, given its name. Use it when a text needs the current weather. |
-
-# Documentation
-
-The body of the tool's document says how to use the tool: what to prepare before a call, and what to check and do with the result. A schema cannot say that. Write the body like any document, with links, [embeds](./block/embed.md) and media.
-
-- People read it on the tool's page, above Run.
-- An agent reads the tool's document before its first call. [What the agent is told](./agent/prompt.md) lists its tools by name and description only. One read returns the documentation with the input and output schemas.
-- No call is turned away to make an agent read. A call to a tool the agent has not read runs, and the documentation comes with the result, once in a [session](./agent/session.md). See the [`call` verb](./agent/call.md).
-- A [page](./page.md), a [trigger](./trigger.md) and any other caller do not read it. They call the tool directly.
-
-# Settings and secrets
-
-A tool declares what it needs from its host in two schemas, and reads the values from `ctx`:
-
-| Attribute | Declares | The tool reads | Where the values are kept |
-| --- | --- | --- | --- |
-| `publicConfigSchema` | settings | `ctx.publicConfig` | in the host's document, as `publicConfig`. Anyone who can read the host can read them |
-| `privateConfigSchema` | secrets, such as an API key | `ctx.privateConfig` | on the server that runs the host. They are never published |
-
-**A schema holds names, never values.** It is published with the tool, so a secret in it, even as a default, is readable by everyone and travels with every copy. The same goes for the code and the documentation. Whoever uses the tool supplies their own values.
-
-- **Values are matched by field name.** Two tools that both declare `apiKey` get the same value. Give a secret a name that says whose it is, such as `datalabApiKey`.
-- **Declare every secret the tool reads.** A tool gets the secrets it declares and no others. A tool that declares none gets all of its host's secrets while it sits under that host, and none when a host only points at it.
-- **A missing required value fails the call.** The error says where to set it.
-
-An app asks for the values in its Settings. An agent's Settings tab shows them as **Tool secrets** and **Tool settings**. The secrets are not put in the agent's [memory](./agent/memory.md), because the model reads its memory. A tool on its own takes them on its own page, for its author's runs.
-
-# Files
-
-A tool takes JSON and returns JSON, and nothing else. A file travels inside that JSON, as an object with exactly three fields:
-
-```json
-{"name": "figure.png", "mimeType": "image/png", "data": "iVBORw0KGgo…"}
-```
-
-`data` is the file's bytes as base64. `name` may carry folders, such as `assets/figure.png`. The object can sit anywhere in the input or the output, alone or in a list. A tool that works on a file declares such a field in its `inputSchema`, and a tool that makes files returns them the same way.
-
-- The tool stores nothing and publishes nothing. The caller gets the bytes and decides where they go.
-- One call takes at most 64 MiB of JSON and returns at most 128 MiB. Base64 makes a file a third larger.
-- An agent cannot hold bytes. Its [`call` verb](./agent/call.md) names a file to send, and keeps the returned files beside its session.
+- `ctx.app` is the hm:// id of the host.
+- `ctx.publicConfig` is the host's `publicConfig` metadata.
+- `ctx.privateConfig` is the private config that the host's server holds. A [signing key](./signing-key.md) field in it holds the account the key signs as, never the key.
+- `ctx.seed` reads and publishes documents through the host's server (see "Seed access" below).
 
 # How a tool runs
 
-A tool runs in a sandbox on its host's server. It has internet access. It has no signing key, no access to the server's Seed node and no language model. So it neither reads nor publishes documents: the caller passes in the records the tool needs, and does something with the result.
+A tool runs in a sandbox on its host's server. It has internet access, and reaches its own server only for `ctx.seed`; the rest of the server's machine and its private network stay closed. It holds no key and has no language model.
 
 Each call does the same things in order:
 
@@ -109,7 +46,23 @@ Each call does the same things in order:
 5. It checks the returned value against `outputSchema`.
 6. It records the call, signed by its caller, whether it worked or failed.
 
-A call that passes its time limit fails. So a tool that waits on a slow service returns a job before then, and the caller passes the job back in a second call. An app's tools run once a writer of its space has run the app. An agent's tools need no such step.
+The caller signs every call. The record holds who called, the tool's version, the input, the output or the error, how long the call took, and what the tool published (`writes`). The server records a failed call too.
+
+# Seed access
+
+`ctx.seed` sends each request to the host's server, with a token that is valid only while this call runs.
+
+```ts
+await ctx.seed.directory(collectionUrl) // the collection's public records: [{url, id, metadata, updateTime}]
+await ctx.seed.resource(recordUrl)      // one public document: {url, version, metadata, content}
+await ctx.seed.publish(recordUrl, {name, metadata, content}, {as}) // creates or edits it: {url, version}
+```
+
+- **Reads** return public documents only. A [private document](./protocol/privacy.md) is refused.
+- **Publishing** signs with one of the host's [signing keys](./signing-key.md): the account a signing-key field of its private config names. With one key, it is used; with several, `as` names the field (`ctx.privateConfig.<field>`). `content` is markdown and replaces the body; `metadata` maps are stored one entry per key.
+- The key's account must be able to write the target, through a [capability](./protocol/permissions.md) granted to it, like any writer.
+- **Who may make a host publish.** A tool that publishes runs for the host's writers and for its triggers, which call as their author. A tool whose document sets `callableBy: "viewers"` may also publish when a viewer calls it, so it must check its input itself.
+- Every publish is recorded on the call, with the account that signed it.
 
 # Using someone else's tool
 

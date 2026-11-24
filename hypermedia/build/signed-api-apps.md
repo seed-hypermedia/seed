@@ -88,6 +88,7 @@ type AppToolCallInfo = {
   output?: unknown // set on success
   error?: string // set on failure
   durationMs?: number
+  writes?: {id: string; version: string; as: string; at: number}[] // what the tool published with ctx.seed, and as which account
   createdAt: number
 }
 ```
@@ -96,6 +97,8 @@ type AppToolCallInfo = {
 - `TestAppTool` runs `source`, the text of an `index.ts` that is not published, once as the tool at `toolId` would run it. Only an account that can write the host's space may send it, because the code runs with the host's private config. The host must name this server but need not be running; a tool in no app or agent names no server and runs where it is sent. Nothing is recorded, and the schemas are not checked. A failed run is still a response, with `test.error` set. `logs` is what the code printed. `publicConfig` replaces the host's published one for this run. Without `appId` the server works the host out.
 - `GetAppToolCall` returns one recorded call by id. The server makes no access check: any signed account that knows the call id gets the call.
 - `ListAppToolCalls` lists a tool's recorded calls, newest first, 50 at a time unless `limit` says otherwise (at most 200). The server makes no access check: any signed account that knows the tool's id gets the calls.
+
+A running tool reaches its server for [`ctx.seed`](../tool.md#seed-access) at `POST /hm/api/apps/tool-seed`, with a token that only that call holds and that stops working when the call ends. Nothing else uses that route.
 
 Each call record holds the full `input` and `output`. So never pass secrets or private data through a tool. [Tool](../tool.md) has the rules.
 
