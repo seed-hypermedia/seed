@@ -515,7 +515,7 @@ export function useToolRunConfig({host, standalone, canEdit}: {host: AppRef; sta
                     <div>
                       <SigningKeyPicker
                         serverUrl={server.serverUrl}
-                        label="Attach a key"
+                        defaultName={metadata.name || 'App key'}
                         disabled={savePrivate.isLoading}
                         onPick={(picked) =>
                           savePrivate.mutate(
