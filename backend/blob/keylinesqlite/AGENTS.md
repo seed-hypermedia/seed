@@ -11,6 +11,9 @@
   conformance law `stored_edges_match_conveyed` checks the stored edges against `keyline.Conveyed` and `Tx.Allows`
   against `keyline.Members`. Any change to the refresh must keep it passing, plus the fuzzers listed in
   `backend/keyline/AGENTS.md`.
+- `Tx.Reachable` answers `keyline.Members` membership, and `SQLClosureBlobIDs` and `Tx.ClosureDelegations` select
+  `keyline.Closure`, from the stored edges. The laws `reacher_matches_members` and `closure_selector_matches_closure`
+  check them; the closure law runs without revocations, see the TODO on `SQLClosureBlobIDs`.
 
 ## Revocations: not incremental yet (WIP)
 

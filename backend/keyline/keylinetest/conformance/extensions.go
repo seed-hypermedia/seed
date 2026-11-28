@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"seed/backend/keyline"
@@ -10,7 +11,8 @@ import (
 )
 
 // These laws cover Go-only API that upstream has no law for: MembersOf, and the
-// optional EdgeStore and Authorizer extensions a store's ReadTx may implement.
+// optional EdgeStore, Authorizer, Reacher, and ClosureSelector extensions a
+// store's ReadTx may implement.
 // They run on the same generated inputs as the ported laws.
 
 // membersOfMatchesMembers checks that evaluating several subjects together
@@ -40,6 +42,24 @@ type EdgeStore interface {
 type Authorizer interface {
 	// Allows reports whether audience holds at least required over subject.
 	Allows(ctx context.Context, subject, audience keyline.Node, required keyline.Power) (bool, error)
+}
+
+// Reacher is an optional ReadTx extension for stores that answer membership
+// their own way, such as from stored edges. The laws check it against
+// keyline.Members.
+type Reacher interface {
+	// Reachable returns subjects and every node holding positive power over any
+	// of them.
+	Reachable(ctx context.Context, subjects []keyline.Node) ([]keyline.Node, error)
+}
+
+// ClosureSelector is an optional ReadTx extension for stores that select
+// closures their own way, such as from stored edges. The laws check it against
+// keyline.Closure on sets without revocations, which it need not handle.
+type ClosureSelector interface {
+	// ClosureDelegations returns the IDs of the explicit delegations, those
+	// with a BlobID, that keyline.Closure returns for any of subjects.
+	ClosureDelegations(ctx context.Context, subjects []keyline.Node) ([]keyline.ID, error)
 }
 
 // edgesComposeToMembers checks the definition the edge laws rely on: the
@@ -181,4 +201,129 @@ func widestPaths(edges map[keyline.Node]map[keyline.Node]keyline.Power, s keylin
 
 	delete(best, s)
 	return best
+}
+
+// closureSelectorMatchesClosure checks a ClosureSelector against the union of
+// keyline.Closure's explicit delegations, for each subject alone, for a
+// seeded subset of subjects, and for all of them.
+func closureSelectorMatchesClosure(t *testing.T, st *stores, set certSet, seed uint64) {
+	store := st.build(t, set.withoutRevocations())
+	var isSelector bool
+
+	require.NoError(t, store.View(t.Context(), func(tx keyline.ReadTx) error {
+		_, isSelector = tx.(ClosureSelector)
+		return nil
+	}))
+
+	if !isSelector {
+		t.Skip("store selects closures only through keyline.Closure")
+	}
+
+	selected := func(subjects []keyline.Node) map[keyline.ID]bool {
+		got := readTest(t, store, func(tx keyline.ReadTx) ([]keyline.ID, error) {
+			return tx.(ClosureSelector).ClosureDelegations(t.Context(), subjects)
+		})
+		out := map[keyline.ID]bool{}
+		for _, id := range got {
+			out[id] = true
+		}
+
+		return out
+	}
+
+	delegations := func(c certSet) map[keyline.ID]bool {
+		out := map[keyline.ID]bool{}
+		for _, d := range c.delegations() {
+			if !d.Implied() {
+				out[d.ID] = true
+			}
+		}
+
+		return out
+	}
+
+	each := map[keyline.Node]map[keyline.ID]bool{}
+	for _, s := range poolNodes() {
+		each[s] = delegations(closureOf(t, store, s))
+		require.Equal(t, each[s], selected([]keyline.Node{s}), "closure of %s", s)
+	}
+
+	for _, subjects := range [][]keyline.Node{subjectSubset(seed), poolNodes()} {
+		want := map[keyline.ID]bool{}
+		for _, s := range subjects {
+			maps.Copy(want, each[s])
+		}
+
+		require.Equal(t, want, selected(subjects), "closure of %v", subjects)
+	}
+}
+
+// subjectSubset picks a nonempty subset of poolNodes from seed, so laws over
+// several subjects check a union smaller than the whole pool.
+func subjectSubset(seed uint64) []keyline.Node {
+	var out []keyline.Node
+
+	for i, n := range poolNodes() {
+		if seed>>(i%64)&1 == 1 {
+			out = append(out, n)
+		}
+	}
+
+	if len(out) == 0 {
+		out = poolNodes()[:1]
+	}
+
+	return out
+}
+
+// reacherMatchesMembers checks a Reacher against keyline.Members, for each
+// subject alone, for a seeded subset of subjects, and for all of them, on the
+// full set, revocations included.
+func reacherMatchesMembers(t *testing.T, st *stores, set certSet, seed uint64) {
+	store := st.build(t, set)
+	var isReacher bool
+
+	require.NoError(t, store.View(t.Context(), func(tx keyline.ReadTx) error {
+		_, isReacher = tx.(Reacher)
+		return nil
+	}))
+
+	if !isReacher {
+		t.Skip("store answers membership only through keyline.Members")
+	}
+
+	reached := func(subjects []keyline.Node) map[keyline.Node]bool {
+		got := readTest(t, store, func(tx keyline.ReadTx) ([]keyline.Node, error) {
+			return tx.(Reacher).Reachable(t.Context(), subjects)
+		})
+		out := map[keyline.Node]bool{}
+		for _, n := range got {
+			out[n] = true
+		}
+
+		return out
+	}
+
+	each := map[keyline.Node]map[keyline.Node]bool{}
+	for _, s := range poolNodes() {
+		each[s] = map[keyline.Node]bool{s: true}
+		for n, p := range members(t, store, s) {
+			if rank(p) > 0 {
+				each[s][n] = true
+			}
+		}
+
+		require.Equal(t, each[s], reached([]keyline.Node{s}), "reachable from %s", s)
+	}
+
+	for _, subjects := range [][]keyline.Node{subjectSubset(seed), poolNodes()} {
+		want := map[keyline.Node]bool{}
+		for _, s := range subjects {
+			maps.Copy(want, each[s])
+		}
+
+		require.Equal(t, want, reached(subjects), "reachable from %v", subjects)
+	}
+
+	require.Empty(t, reached(nil), "reachable from no subjects")
 }

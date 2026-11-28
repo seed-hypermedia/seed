@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"seed/backend/blob"
 	"seed/backend/core"
 	docspb "seed/backend/genproto/documents/v3alpha"
@@ -16,6 +17,7 @@ import (
 	"seed/backend/util/sqlite/sqlitex"
 	"seed/backend/util/syncperf"
 	"seed/backend/util/unsafeutil"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -1107,18 +1109,16 @@ func collectBlobs(conn *sqlite.Conn, dkeys map[DiscoveryKey]struct{}, includeLin
 		return err
 	}
 
-	// AuthorityBlobIDs may open a savepoint, so no cached statement may still
-	// be active here. Evaluate once per resource, independently of type filters.
-	for resource := range authorityResources {
-		ids, err := blob.AuthorityBlobIDs(context.Background(), conn, resource)
-		if err != nil {
-			return err
-		}
+	// Select the authority blobs of every resource at once, independently of
+	// type filters: resources share their space's authority closure.
+	ids, err := blob.AuthorityBlobIDs(context.Background(), conn, slices.Collect(maps.Keys(authorityResources))...)
+	if err != nil {
+		return err
+	}
 
-		for _, id := range ids {
-			if err := sqlitex.Exec(conn, `INSERT OR IGNORE INTO rbsr_blobs (id) VALUES (?)`, nil, id); err != nil {
-				return err
-			}
+	for _, id := range ids {
+		if err := sqlitex.Exec(conn, `INSERT OR IGNORE INTO rbsr_blobs (id) VALUES (?)`, nil, id); err != nil {
+			return err
 		}
 	}
 

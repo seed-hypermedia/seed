@@ -11,6 +11,7 @@ import (
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
+	"slices"
 	"testing"
 	"time"
 
@@ -162,6 +163,58 @@ func TestAuthorityAgentComposition(t *testing.T) {
 			require.NoError(t, idx.Reindex(t.Context()))
 			require.Equal(t, incremental, authorityTables(t, db), "a full reindex rebuilds the same projection")
 		})
+	}
+}
+
+// TestAuthorityBlobIDsBatch covers selecting the authority of many resources
+// at once: grants shared through the space reach every resource, a resource's
+// own grants stay with it and its descendants, and a batch selects the union of
+// its resources' selections.
+func TestAuthorityBlobIDsBatch(t *testing.T) {
+	ctx := t.Context()
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account
+	carol := coretest.NewTester("carol").Account
+	david := coretest.NewTester("david").Account
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(ctx, db, zap.NewNop())
+	require.NoError(t, err)
+	clock := cclock.New()
+	spaceWriter, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", clock.MustNow())
+	require.NoError(t, err)
+	agent, err := NewCapability(bob, carol.Principal(), bob.Principal(), "", RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	docWriter, err := NewCapability(alice, david.Principal(), alice.Principal(), "/a", RoleWriter, "", clock.MustNow())
+	require.NoError(t, err)
+	davidSpace, err := NewCapability(david, carol.Principal(), david.Principal(), "/x", RoleWriter, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.PutMany(ctx, []blocks.Block{spaceWriter, agent, docWriter, davidSpace}))
+
+	shared := []int64{blobIDForCID(t, db, spaceWriter.CID), blobIDForCID(t, db, agent.CID)}
+	withDoc := append(slices.Clone(shared), blobIDForCID(t, db, docWriter.CID))
+	iri := func(space core.Principal, path string) IRI { return must.Do2(NewIRI(space, path)) }
+
+	conn, release, err := db.ReadConn(ctx)
+	require.NoError(t, err)
+	defer release()
+	for _, tc := range []struct {
+		resources []IRI
+		want      []int64
+	}{
+		{[]IRI{iri(alice.Principal(), "")}, shared},
+		{[]IRI{iri(alice.Principal(), "/a")}, withDoc},
+		{[]IRI{iri(alice.Principal(), "/a/child")}, withDoc},
+		{[]IRI{iri(alice.Principal(), "/b/child")}, shared},
+		{[]IRI{iri(alice.Principal(), "/b"), iri(alice.Principal(), "/b/child")}, shared},
+		{[]IRI{iri(alice.Principal(), "/b"), iri(alice.Principal(), "/a/child")}, withDoc},
+		{[]IRI{iri(david.Principal(), "/x")}, []int64{blobIDForCID(t, db, davidSpace.CID)}},
+		{[]IRI{iri(alice.Principal(), "/b"), iri(david.Principal(), "/x")}, append(slices.Clone(shared), blobIDForCID(t, db, davidSpace.CID))},
+		{nil, nil},
+	} {
+		ids, err := AuthorityBlobIDs(ctx, conn, tc.resources...)
+		require.NoError(t, err)
+		require.ElementsMatch(t, tc.want, ids, "%v", tc.resources)
+		require.True(t, slices.IsSorted(ids))
 	}
 }
 

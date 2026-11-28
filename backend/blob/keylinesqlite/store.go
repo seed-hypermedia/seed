@@ -164,6 +164,17 @@ var (
 	sqliteReaches = dqb.Q(func() string {
 		return "SELECT " + SQLReaches("?1", "?2", "?3")
 	})
+	sqliteReachable = dqb.Q(func() string {
+		return sqlReach("SELECT value FROM json_each(?1)") + `
+		SELECT value FROM json_each(?1)
+		UNION
+		SELECT name FROM keyline_nodes WHERE id IN (SELECT n FROM reach)
+		ORDER BY 1`
+	})
+	sqliteClosureDelegations = dqb.Q(func() string {
+		return sqlClosure("SELECT value FROM json_each(?)", "d.id") + `
+		ORDER BY 1 COLLATE BINARY`
+	})
 )
 
 // SQLReaches returns an SQL boolean expression for Tx.Allows
@@ -185,6 +196,50 @@ func SQLReaches(subjects, audience, required string) string {
 		)
 		SELECT 1 FROM reach WHERE n = (SELECT id FROM keyline_nodes WHERE name = ` + audience + `)
 	)`
+}
+
+// sqlReach returns a recursive WITH clause naming reach(n): the IDs of
+// subjects, an SQL expression list of node names, and of every node the stored
+// edges lead to from them at any power. Those are the nodes keyline.Members
+// gives positive power over a subject, because edges keep only live
+// delegations, as Members counts.
+func sqlReach(subjects string) string {
+	return `WITH RECURSIVE reach(n) AS (
+			SELECT id FROM keyline_nodes WHERE name IN (` + subjects + `)
+			UNION
+			SELECT e.audience FROM keyline_edges AS e JOIN reach AS r ON e.subject = r.n
+		)`
+}
+
+// SQLClosureBlobIDs returns an SQL query for the distinct blob IDs of the
+// delegations keyline.Closure returns for any of subjects, an SQL expression
+// list of node names, read from the stored edges in one query instead of an
+// evaluation per subject. Implied delegations have no blob and are left out.
+//
+// TODO(revocations): Closure walks every node with positive standing and
+// ignores revocations, while the stored edges drop revoked delegations, so a
+// revocation cuts off nodes Closure still reaches. Seed issues no revocations
+// yet. Before it does, make this walk positive standing too, or select with
+// keyline.Closure while any revocation is stored.
+func SQLClosureBlobIDs(subjects string) string {
+	return sqlClosure(subjects, "d.blob_id")
+}
+
+// sqlClosure selects the distinct column values of the explicit delegations
+// keyline.Closure returns for any of subjects. column is an SQL expression over
+// keyline_delegations AS d. SQLClosureBlobIDs and Tx.ClosureDelegations share
+// it, so the conformance law over the latter covers the former's selection.
+func sqlClosure(subjects, column string) string {
+	return sqlReach(subjects) + `
+		SELECT DISTINCT ` + column + ` FROM keyline_delegations AS d
+		WHERE d.subject IN (SELECT n FROM reach) AND d.blob_id IS NOT NULL`
+}
+
+// HasRevocations reports whether conn's database stores any revocation. Callers
+// of SQLClosureBlobIDs use it to detect the state that query does not handle.
+func HasRevocations(conn *sqlite.Conn) (bool, error) {
+	has, err := sqlitex.QueryOne[int](conn, sqliteHasRevocations())
+	return has != 0, err
 }
 
 // View invokes fn in one consistent SQLite read transaction, releasing it on
@@ -682,6 +737,71 @@ func (tx Tx) Allows(ctx context.Context, subject, audience keyline.Node, require
 	}
 
 	return reached != 0, ctx.Err()
+}
+
+// Reachable returns subjects and every node holding positive power over any of
+// them: the union of keyline.Members over subjects, with the subjects added,
+// read from the stored edges in one query instead of an evaluation. Revocations
+// count as in Members. The result is sorted.
+func (tx Tx) Reachable(ctx context.Context, subjects []keyline.Node) ([]keyline.Node, error) {
+	if err := tx.active(ctx); err != nil {
+		return nil, err
+	}
+
+	if len(subjects) == 0 {
+		return nil, nil
+	}
+
+	names, err := json.Marshal(subjects)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []keyline.Node
+
+	for n, err := range sqliteRows(ctx, tx, sqliteReachable(), func(row *sqlite.Stmt) (keyline.Node, error) {
+		return keyline.Node(row.ColumnText(0)), nil
+	}, string(names)) {
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, n)
+	}
+
+	return out, ctx.Err()
+}
+
+// ClosureDelegations returns the IDs of the explicit delegations, those a blob
+// defines, that keyline.Closure returns for any of subjects, in ID order,
+// selected the way SQLClosureBlobIDs selects their blobs.
+func (tx Tx) ClosureDelegations(ctx context.Context, subjects []keyline.Node) ([]keyline.ID, error) {
+	if err := tx.active(ctx); err != nil {
+		return nil, err
+	}
+
+	if len(subjects) == 0 {
+		return nil, nil
+	}
+
+	names, err := json.Marshal(subjects)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []keyline.ID
+
+	for id, err := range sqliteRows(ctx, tx, sqliteClosureDelegations(), func(row *sqlite.Stmt) (keyline.ID, error) {
+		return keyline.ID(row.ColumnText(0)), nil
+	}, string(names)) {
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, id)
+	}
+
+	return out, ctx.Err()
 }
 
 // StoredEdges returns subject's stored edges: for each audience, the strongest

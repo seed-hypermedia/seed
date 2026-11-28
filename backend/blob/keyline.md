@@ -7,7 +7,7 @@ tables are defined in `storage/schema.sql` and change through Seed's migrations,
 
 The authority rules are in [Keyline's README](../keyline/README.md). `blob_capability.go` stores each capability's
 delegations; `index.go` and `index_access.go` check authority over Keyline's stored edges; sync selects closures through
-`AuthorityBlobIDs`.
+`AuthorityBlobIDs`, which reads them from the stored edges too (`keylinesqlite.SQLClosureBlobIDs`).
 
 ## Graph mapping
 

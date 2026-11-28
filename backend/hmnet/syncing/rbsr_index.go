@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/util/colx"
@@ -11,6 +12,7 @@ import (
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 	"seed/backend/util/unsafeutil"
+	"slices"
 	"strconv"
 	"time"
 
@@ -674,14 +676,15 @@ func MaintainRBSRIndex(conn *sqlite.Conn, blobIDs []int64) error {
 
 	// (4) New resources and newly selected forward targets bring their authority
 	// dependencies even when the scope's type filter excludes Capability. Gather
-	// all resource identities first, then evaluate each once across this batch.
-	resourceScopes := map[blob.IRI]map[int64]struct{}{}
+	// each scope's resource identities first, then select their authority
+	// once per scope across this batch.
+	scopeResources := map[int64]map[blob.IRI]struct{}{}
 	addResource := func(resource blob.IRI, scopeID int64) {
-		if resourceScopes[resource] == nil {
-			resourceScopes[resource] = map[int64]struct{}{}
+		if scopeResources[scopeID] == nil {
+			scopeResources[scopeID] = map[blob.IRI]struct{}{}
 		}
 
-		resourceScopes[resource][scopeID] = struct{}{}
+		scopeResources[scopeID][resource] = struct{}{}
 	}
 	for _, f := range facts {
 		if f.resource == "" {
@@ -721,17 +724,15 @@ func MaintainRBSRIndex(conn *sqlite.Conn, blobIDs []int64) error {
 		}
 	}
 
-	for resource, scopes := range resourceScopes {
-		ids, err := blob.AuthorityBlobIDs(context.Background(), conn, resource)
+	for scopeID, resources := range scopeResources {
+		ids, err := blob.AuthorityBlobIDs(context.Background(), conn, slices.Collect(maps.Keys(resources))...)
 		if err != nil {
 			return err
 		}
 
-		for scopeID := range scopes {
-			for _, id := range ids {
-				if err := insertItem(scopeID, id); err != nil {
-					return err
-				}
+		for _, id := range ids {
+			if err := insertItem(scopeID, id); err != nil {
+				return err
 			}
 		}
 	}

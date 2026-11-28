@@ -612,6 +612,8 @@ func runLaws(t *testing.T, newStore NewStore, set certSet, seed uint64) {
 		{"members_of_matches_members", membersOfMatchesMembers},
 		{"edges_compose_to_members", edgesComposeToMembers},
 		{"stored_edges_match_conveyed", storedEdgesMatchConveyed},
+		{"closure_selector_matches_closure", closureSelectorMatchesClosure},
+		{"reacher_matches_members", reacherMatchesMembers},
 	} {
 		t.Run(law.name, func(t *testing.T) { law.run(t, st, set, seed) })
 	}

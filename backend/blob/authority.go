@@ -2,11 +2,13 @@ package blob
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"seed/backend/blob/keylinesqlite"
 	"seed/backend/core"
 	"seed/backend/keyline"
+	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 	"slices"
@@ -167,18 +169,17 @@ func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *block
 		clear(b.authorityDelegates)
 		clear(b.writers)
 
-		members, err := keyline.MembersOf(ctx, tx, delegates)
+		// The stored edges were updated with the capabilities, so they answer
+		// who acts for the delegates without evaluating the graph.
+		members, err := tx.Reachable(ctx, delegates)
 		if err != nil {
 			return err
 		}
 
 		signers := make(map[string]bool)
-		for _, delegate := range delegates {
-			signers[strings.TrimPrefix(string(delegate), authorityKeyPrefix)] = true
-			for member := range members[delegate] {
-				if principal, ok := strings.CutPrefix(string(member), authorityKeyPrefix); ok {
-					signers[principal] = true
-				}
+		for _, member := range members {
+			if principal, ok := strings.CutPrefix(string(member), authorityKeyPrefix); ok {
+				signers[principal] = true
 			}
 		}
 
@@ -193,39 +194,65 @@ func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *block
 }
 
 // AuthorityBlobIDs selects existing signed blobs needed to evaluate authority
-// over resource. It includes ancestor grants and transitive AGENT capabilities,
-// even when the requested resource has no local record yet. The caller owns conn;
-// finish active statements before calling. The returned IDs are local to conn.
+// over any of resources. It includes ancestor grants and transitive AGENT
+// capabilities, even when a requested resource has no local record yet. The
+// returned IDs are local to conn, sorted, and distinct.
 //
 // Only Capability blobs need transferring. Implied delegations, such as root
 // edges, have no blob: receivers derive them from the capabilities.
-func AuthorityBlobIDs(ctx context.Context, conn *sqlite.Conn, resource IRI) (ids []int64, err error) {
-	if !strings.HasPrefix(string(resource), "hm://") {
-		return nil, fmt.Errorf("invalid authority resource: %q", resource)
-	}
+//
+// The selection is keyline.Closure over every authorityScopes node of
+// resources, answered from the stored edges in one query.
+func AuthorityBlobIDs(ctx context.Context, conn *sqlite.Conn, resources ...IRI) (ids []int64, err error) {
+	nodes := make(map[keyline.Node]struct{})
+	for _, resource := range resources {
+		if !strings.HasPrefix(string(resource), "hm://") {
+			return nil, fmt.Errorf("invalid authority resource: %q", resource)
+		}
 
-	// Parse only the authority, not the signed path. Legacy NewIRI accepts
-	// literal percent characters that are not URL escapes.
-	if _, _, err := resource.Breadcrumbs()[0].SpacePath(); err != nil {
-		return nil, err
-	}
+		// Parse only the authority, not the signed path. Legacy NewIRI accepts
+		// literal percent characters that are not URL escapes.
+		if _, _, err := resource.Breadcrumbs()[0].SpacePath(); err != nil {
+			return nil, err
+		}
 
-	defer sqlitex.Save(conn)(&err)
-	tx := keylinesqlite.Tx{Conn: conn}
-	seen := make(map[int64]bool)
-	for _, scope := range authorityScopes(resource) {
-		for record, err := range keyline.Closure(ctx, tx, scope) {
-			if err != nil {
-				return nil, err
-			}
-
-			if d, ok := record.(keyline.Delegation); ok && !d.Implied() && !seen[d.BlobID] {
-				seen[d.BlobID] = true
-				ids = append(ids, d.BlobID)
-			}
+		for _, n := range authorityScopes(resource) {
+			nodes[n] = struct{}{}
 		}
 	}
 
-	slices.Sort(ids)
-	return ids, nil
+	if len(nodes) == 0 {
+		return nil, nil
+	}
+
+	// TODO(revocations): the stored edges drop revoked delegations, which
+	// Closure still walks (see keylinesqlite.SQLClosureBlobIDs). Seed's
+	// projection never stores revocations, so finding one means that changed
+	// without teaching this selection about them.
+	revoked, err := keylinesqlite.HasRevocations(conn)
+	if err != nil {
+		return nil, err
+	}
+
+	if revoked {
+		panic("BUG: AuthorityBlobIDs selects closures from live edges and can't handle stored Keyline revocations")
+	}
+
+	names, err := json.Marshal(slices.Collect(maps.Keys(nodes)))
+	if err != nil {
+		return nil, err
+	}
+
+	if err := sqlitex.Exec(conn, qAuthorityBlobIDs(), func(stmt *sqlite.Stmt) error {
+		ids = append(ids, stmt.ColumnInt64(0))
+		return nil
+	}, string(names)); err != nil {
+		return nil, err
+	}
+
+	return ids, ctx.Err()
 }
+
+var qAuthorityBlobIDs = dqb.Q(func() string {
+	return keylinesqlite.SQLClosureBlobIDs("SELECT value FROM json_each(:nodes)") + "\n\t\tORDER BY 1"
+})
