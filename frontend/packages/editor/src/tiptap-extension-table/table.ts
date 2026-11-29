@@ -31,6 +31,7 @@ import {columnIdPlugin} from './table-cell-columnid-plugin'
 import {tablePasteCleanupPlugin} from './table-paste-cleanup'
 import {createTable} from './utilities/createTable'
 import {deleteFullySelectedTable} from './utilities/deleteFullySelectedTable'
+import {nestTableFromFirstCell} from './utilities/nestTableFromFirstCell'
 
 export interface TableOptions {
   HTMLAttributes: Record<string, any>
@@ -305,6 +306,10 @@ export const Table = Node.create<TableOptions>({
   addKeyboardShortcuts() {
     return {
       Tab: () => {
+        if (this.editor.commands.command(({state, dispatch}) => nestTableFromFirstCell(state, dispatch))) {
+          return true
+        }
+
         if (this.editor.commands.goToNextCell()) {
           return true
         }
