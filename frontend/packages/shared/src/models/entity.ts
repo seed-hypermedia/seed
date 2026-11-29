@@ -4,6 +4,7 @@ import {resolveHypermediaUrl, resolveId} from '@seed-hypermedia/client'
 import {
   HMAccountsMetadata,
   HMDocumentInfo,
+  HMDocumentInfoResult,
   HMDocumentInfoSchema,
   HMDocumentMetadataSchema,
   HMDomainInfo,
@@ -433,12 +434,13 @@ function useDiscoveryStates(entityIds: (string | undefined)[]): DiscoveryStateIn
 }
 
 /**
- * Indexed information about the latest published version of a document, without its content. Its query key sits
- * under the entity's key, so invalidating the entity refreshes it too. Resolves to null when it cannot be read.
+ * Indexed information about the latest published version of a document, without its content, or the
+ * redirect/tombstone left at its address when it moved or was deleted. Its query key sits under the
+ * entity's key, so invalidating the entity refreshes it too. Resolves to null when it cannot be read.
  */
 export function useDocumentInfo(
   id: UnpackedHypermediaId | null | undefined,
-  options?: UseQueryOptions<HMDocumentInfo | null>,
+  options?: UseQueryOptions<HMDocumentInfoResult>,
 ) {
   const client = useUniversalClient()
   const target = id ? hmId(id.uid, {path: id.path}) : null

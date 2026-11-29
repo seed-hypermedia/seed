@@ -1,4 +1,9 @@
-import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  unpackHmId,
+  type HMDocumentInfo,
+  type HMDocumentInfoResult,
+  type UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {useDirectory, useDocumentInfo, useResolvedHmId} from '@shm/shared/models/entity'
@@ -343,9 +348,10 @@ type CardNavigationBranchProps = CardNavigationProps & {
  * One navigation row and, once expanded, its Card targets. Navigation follows Cards only; document paths play no part
  * in it. A row reads only the indexer's document info, which carries the title, kind, and navigation Cards, so it never
  * loads a document. A redirect in that info is followed to its target's info, by the same rules as the document
- * resolver: a move opens the target, while a republish keeps its own address and shows the target. Collapsed
- * descendants never mount. Rows read what is already available without subscribing: the app syncs followed spaces on
- * its own, and a Card into another space must not start syncing that space just by rendering its row.
+ * resolver: a move opens the target, while a republish keeps its own address and shows the target. A Card whose target
+ * was deleted (a tombstone, possibly reached through a move redirect) is hidden. Collapsed descendants never mount.
+ * Rows read what is already available without subscribing: the app syncs followed spaces on its own, and a Card into
+ * another space must not start syncing that space just by rendering its row.
  */
 function CardNavigationBranch(props: CardNavigationBranchProps) {
   // A Card may name its target by domain (hm://example.com/page). Resolve it to the
@@ -374,22 +380,43 @@ function CardNavigationBranch(props: CardNavigationBranchProps) {
 function CardNavigationRow({walk, ...props}: CardNavigationBranchProps) {
   const info = useDocumentInfo(props.id, {useErrorBoundary: false})
   const retry = () => void info.refetch()
-  const redirect = info.data?.redirectInfo
+  const data: HMDocumentInfoResult | undefined = info.data
   const walked = walk ?? {visited: [props.id.id], republishedAt: null}
-  if (!redirect) {
+
+  // A deleted address (a tombstone, possibly reached through a move redirect) is hidden from
+  // navigation. The root is never hidden this way — a tombstone home shows "Could not load
+  // navigation" via CardNavigationEntry below.
+  if (data?.type === 'tombstone' && props.ancestors.length > 0) return null
+
+  // A move (plain redirect) opens its target; a republish keeps presenting its own address. The
+  // redirect target comes from either a redirect resource (the GetDocumentInfo fallback) or the
+  // redirectInfo a republish carries on its document info.
+  let redirectTarget: UnpackedHypermediaId | null = null
+  let republish: boolean | undefined = false
+  if (data?.type === 'redirect') {
+    redirectTarget = data.redirectTarget
+    republish = data.republish
+  } else if (data?.type === 'document' && data.redirectInfo) {
+    const target = unpackHmId(data.redirectInfo.target)
+    if (target?.uid) {
+      redirectTarget = target
+      republish = data.redirectInfo.republish
+    }
+  }
+
+  if (!redirectTarget) {
     return (
       <CardNavigationEntry
         {...props}
         walk={walked}
-        info={info.data ?? null}
+        info={data?.type === 'document' ? data : null}
         isLoading={info.isInitialLoading}
         onRetry={retry}
       />
     )
   }
-  const target = unpackHmId(redirect.target)
-  const next = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
-  if (!next || walked.visited.includes(next.id) || walked.visited.length > MAX_REDIRECT_HOPS) {
+  const next = latestId(hmId(redirectTarget.uid, {path: redirectTarget.path}))
+  if (walked.visited.includes(next.id) || walked.visited.length > MAX_REDIRECT_HOPS) {
     // An unreadable, cyclic, or over-long redirect chain has no document to show.
     return <CardNavigationEntry {...props} walk={walked} info={null} isLoading={false} onRetry={retry} />
   }
@@ -399,7 +426,7 @@ function CardNavigationRow({walk, ...props}: CardNavigationBranchProps) {
       id={next}
       walk={{
         visited: [...walked.visited, next.id],
-        republishedAt: walked.republishedAt ?? (redirect.republish ? props.id : null),
+        republishedAt: walked.republishedAt ?? (republish ? props.id : null),
       }}
     />
   )
