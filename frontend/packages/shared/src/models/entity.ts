@@ -74,10 +74,12 @@ export function prepareHMDocumentInfo(doc: DocumentInfo): HMDocumentInfo {
     sortTime = new Date(Number(createTime.seconds) * 1000 + createTime.nanos / 1000000)
   }
 
-  // Transform redirectInfo from proto format to frontend format
+  // Transform redirectInfo from proto format to frontend format, with the target as an hm:// ID.
   let redirectInfo
   if (docInfo.redirectInfo) {
-    const target = `${docInfo.redirectInfo.account}${docInfo.redirectInfo.path ? `/${docInfo.redirectInfo.path}` : ''}`
+    const target = hmId(docInfo.redirectInfo.account, {
+      path: entityQueryPathToHmIdPath(docInfo.redirectInfo.path),
+    }).id
     redirectInfo = {
       type: 'redirect' as const,
       target,

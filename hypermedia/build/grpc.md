@@ -66,7 +66,7 @@ Write RPCs check the **signing key**, not the caller. Every write takes a `signi
 
 **Pagination.** Requests take `page_size` and `page_token`. Responses return `next_page_token`. Tokens are opaque cursors. A page size of zero or less means the handler's default, which differs by RPC between 10 and 100. Document listings cap larger requests at 2000. Some listings ignore paging and return everything. They are marked below. <!-- id:Rk8oOcYE -->
 
-**Redirects.** `GetDocument` on a path that holds a redirect [Ref](../ref.md) fails with `FailedPrecondition` and attaches `RedirectErrorDetails {target_account, target_path, republish}` to the status. `GetDocumentInfo` returns the redirect as data instead of failing. Follow redirects with a cycle guard. <!-- id:2YPmZcPx -->
+**Redirects.** `GetDocument` on a path that holds a redirect [Ref](../ref.md) fails with `FailedPrecondition` and attaches `RedirectErrorDetails {target_account, target_path, republish}` to the status. `GetDocumentInfo` returns the redirect as data instead of failing, for both kinds: a republish (the path stays alive pointing at another document) and a move (the path is a tombstone pointing at the new home). The `republish` flag on the returned `redirect_info` distinguishes them — `true` for a republish, `false` for a move. A plain deletion (a tombstone with no redirect) still returns `NotFound`. Follow redirects with a cycle guard. <!-- id:2YPmZcPx -->
 
 **Status codes.** <!-- id:fBu69C4Q -->
 

@@ -23,7 +23,10 @@ service Documents {
   rpc GetDocument(GetDocumentRequest) returns (Document);
 
   // Retrieves the lightweight metadata about the document.
-  // Unlike GetDocument it also returns the information about republishes instead of failing.
+  // Unlike GetDocument it also returns the information about republishes and moves instead of
+  // failing. Both a republish and a move redirect are returned as redirect_info; the republish
+  // flag distinguishes them (true for a republish, false for a move). A plain deletion (a
+  // tombstone with no redirect) still returns NotFound.
   // Also, unlike GetDocument, the DocumentInfo is only returned for the latest version of the document.
   rpc GetDocumentInfo(GetDocumentInfoRequest) returns (DocumentInfo);
 
@@ -1080,7 +1083,9 @@ message DocumentInfo {
   // Information about the generation of the document.
   GenerationInfo generation_info = 12;
 
-  // Output only. Redirect information if the document is a republish or a redirect.
+  // Output only. Redirect information if the document is a republish or a move redirect.
+  // The republish flag is true for a republish and false for a move; both are returned here
+  // as data instead of failing, so clients can resolve a Card whose target was moved.
   RefTarget.Redirect redirect_info = 13;
 
   // Output only. Visibility of the document.
