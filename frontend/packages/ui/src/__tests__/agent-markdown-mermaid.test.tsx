@@ -181,7 +181,7 @@ describe('Markdown mermaid fences', () => {
     expect(container.textContent).toBe('Current')
   })
 
-  it('intercepts app-routable markdown links but leaves plain web links to the browser', async () => {
+  it('sends app-routable markdown links and plain web links through the platform opener', async () => {
     renderWithScope('[doc](hm://z6MkAbc/notes) and [ipfs](ipfs://bafyabc) and [web](https://example.com/x)')
     await settle()
 
@@ -200,10 +200,14 @@ describe('Markdown mermaid fences', () => {
     openUrl.mockClear()
     const webAnchor = [...container.querySelectorAll('a')].find((a) => a.textContent === 'web')
     expect(webAnchor?.getAttribute('target')).toBe('_blank')
+    // A web link keeps its `target="_blank"` for hover/copy, but the click is handed to the
+    // platform opener in a new window: desktop drops a native popup from this anchor.
+    const webClick = new MouseEvent('click', {bubbles: true, cancelable: true})
     act(() => {
-      webAnchor!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))
+      webAnchor!.dispatchEvent(webClick)
     })
-    expect(openUrl).not.toHaveBeenCalled()
+    expect(webClick.defaultPrevented).toBe(true)
+    expect(openUrl).toHaveBeenCalledWith('https://example.com/x', true)
   })
 
   it('opens plain markdown ~/memory links in the Memory view', async () => {
