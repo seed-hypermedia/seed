@@ -1,9 +1,9 @@
 /**
  * Running apps on this server (hypermedia/app.md). An app document names this server
  * with its `appEnvironmentUrl`; a writer of the app's space runs it here with its private config,
- * which the server keeps encrypted. While it runs, anyone may call its tools: each call runs the
- * tool's latest code in the sandbox as `(input, ctx)`, and is recorded for anyone who can read the
- * tool to see.
+ * which the server keeps encrypted (host-config.ts). While it runs, its writers and triggers may
+ * call its tools, and viewers where a tool allows them: each call runs the tool's code in the
+ * sandbox as `(input, ctx)`, and is recorded for the host's writers and the caller to see.
  */
 
 import type {Database} from 'bun:sqlite'
@@ -12,6 +12,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import {
   appEmbeddedChildren,
+  HM_AGENT_TYPE,
   HM_TOOL_TYPE,
   hostListsChild,
   hostToolReference,
@@ -32,11 +33,11 @@ import {memoryRootPath} from '@/agent-memory'
 import type * as api from '@/api'
 import {
   APP_PRIVATE_CONFIG_ENV,
-  APP_TOOL_SEED_TOKEN_ENV,
-  APP_TOOL_SEED_URL_ENV,
   APP_TOOL_CALL_DIR,
   APP_TOOL_INPUT_FILE,
   APP_TOOL_OUTPUT_FILE,
+  APP_TOOL_SEED_TOKEN_ENV,
+  APP_TOOL_SEED_URL_ENV,
   APP_TOOL_SOURCE_FILE,
   buildAppToolProgram,
   type CodeExecutor,
@@ -93,6 +94,8 @@ export type AppRunDeps = {
     hostId: string,
     start: {message: string; title?: string; systemPrompt?: string; tools?: string[]; runId: string},
   ) => Promise<{sessionId: string}>
+  /** What this server runs (tools on their own, apps, agents); all of them when omitted. */
+  features?: readonly api.AppEnvironmentFeature[]
 }
 
 /** How many sessions one tool call may start with its agent (`ctx.agent.start`). */
@@ -154,11 +157,67 @@ type ToolSeedSession = {
   signingKeys: Record<string, string>
   /** The key used when a publish names none and there are several (an agent's primary). */
   defaultKey?: string
+  /**
+   * Whether the tool is the host's own (under it, or the host itself). A tool the host only
+   * references is someone else's code: it does not get the host's agent.
+   */
+  ownTool: boolean
   writes: api.AppToolWrite[]
   sessions: {sessionId: string; at: number}[]
 }
 
 const toolSeedSessions = new Map<string, ToolSeedSession>()
+
+/**
+ * Makes the folder of one call inside a host's workspace. Tool code can write anywhere in the
+ * workspace and it outlives a call, so a link left where the calls' folder belongs is removed first:
+ * the server must never write a call's input through it.
+ */
+function makeCallDir(workspace: string, callId: string): string {
+  const root = path.join(workspace, APP_TOOL_CALL_DIR)
+  const stat = fs.lstatSync(root, {throwIfNoEntry: false})
+  if (stat && !stat.isDirectory()) fs.rmSync(root, {force: true})
+  fs.mkdirSync(root, {recursive: true})
+  const callDir = path.join(root, callId)
+  fs.mkdirSync(callDir)
+  return callDir
+}
+
+/** Whether a call's folder is still the real folder the server made, not a link put in its place. */
+function isOwnCallDir(workspace: string, callDir: string): boolean {
+  try {
+    return fs.realpathSync(callDir) === path.join(fs.realpathSync(workspace), path.relative(workspace, callDir))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Reads the value a tool program left in its call folder. The tool controls that folder, so the
+ * file is opened without following a link and must be a regular file inside the folder itself.
+ */
+function readToolOutput(workspace: string, callDir: string): {hasResult: false} | {hasResult: true; result: unknown} {
+  if (!isOwnCallDir(workspace, callDir)) throw new AppRunError(400, 'The tool replaced its call folder')
+  let fd: number
+  try {
+    fd = fs.openSync(path.join(callDir, APP_TOOL_OUTPUT_FILE), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === 'ENOENT') return {hasResult: false}
+    throw new AppRunError(400, 'The tool left a result that is not a regular file')
+  }
+  try {
+    const stat = fs.fstatSync(fd)
+    if (!stat.isFile()) throw new AppRunError(400, 'The tool left a result that is not a regular file')
+    if (stat.size > MAX_TOOL_OUTPUT_BYTES)
+      throw new AppRunError(
+        400,
+        `The tool returned ${stat.size} bytes of JSON; a call returns at most ${MAX_TOOL_OUTPUT_BYTES}`,
+      )
+    return {hasResult: true, result: JSON.parse(fs.readFileSync(fd, 'utf8')) as unknown}
+  } finally {
+    fs.closeSync(fd)
+  }
+}
 
 function versionless(raw: string, what: string): UnpackedHypermediaId {
   const id = unpackHmId(raw)
@@ -311,12 +370,13 @@ export async function isSpaceWriter(client: SeedClient, id: UnpackedHypermediaId
   return !!(await resolveCapability(client, id.uid, account, path).catch(() => undefined))
 }
 
-async function requireSpaceWriter(client: SeedClient, appId: UnpackedHypermediaId, signer: string) {
-  if (appId.uid === signer) return
-  const path = appId.path?.length ? `/${appId.path.join('/')}` : ''
-  const capability = await resolveCapability(client, appId.uid, signer, path).catch(() => undefined)
-  if (!capability)
-    throw new AppRunError(403, 'Only someone who can write to the app’s space can run it, stop it or change its config')
+async function requireSpaceWriter(
+  client: SeedClient,
+  appId: UnpackedHypermediaId,
+  signer: string,
+  refusal = 'Only someone who can write to the app’s space can run it, stop it or change its config',
+) {
+  if (!(await isSpaceWriter(client, appId, signer))) throw new AppRunError(403, refusal)
 }
 
 /**
@@ -574,9 +634,15 @@ export async function runApp(
   return toRunInfo(getRunRow(deps.db, appId.id)!, deps)
 }
 
-/** The host document, after checking it is an app or agent that runs on this server. */
+/**
+ * The host document, after checking this server runs it: an app or an agent that names this
+ * server, or a tool that is in neither. Such a tool names no server: its writers keep its secrets
+ * on the server they use.
+ */
 async function loadHostHere(deps: AppRunDeps, hostId: UnpackedHypermediaId) {
-  let host = await loadDocument(deps.client, hostId, isToolHostType, 'app')
+  let host = await loadRunHost(deps, hostId)
+  requireFeature(deps, host)
+  if (host.metadata?.type === HM_TOOL_TYPE) return host
   try {
     await requireRunsHere(deps, hostId, host)
   } catch (error) {
@@ -584,7 +650,7 @@ async function loadHostHere(deps: AppRunDeps, hostId: UnpackedHypermediaId) {
     // hold the version from before: look for a newer one once, then let the answer stand.
     if (!(error instanceof AppRunError) || !(await discoverDocument(deps.client, hostId, STALE_APP_WAIT_MS)))
       throw error
-    host = await loadDocument(deps.client, hostId, isToolHostType, 'app')
+    host = await loadRunHost(deps, hostId)
     await requireRunsHere(deps, hostId, host)
   }
   return host
@@ -600,7 +666,14 @@ async function savePrivateConfig(
 ) {
   const stored = hostConfig.readPrivateConfig(deps.db, deps, hostId.id)
   const merged = hostConfig.mergePrivateConfig(stored, changes)
-  const violations = await schemaViolations(deps.client, host.metadata.privateConfigSchema, merged, {partial: true})
+  // The host's schema covers the fields it declares. The rest are kept for its tools, each of
+  // which declares what it needs and is checked when it is called.
+  const violations = await schemaViolations(
+    deps.client,
+    host.metadata.privateConfigSchema,
+    await declaredPart(deps.client, host.metadata.privateConfigSchema, merged),
+    {partial: true},
+  )
   if (violations.length) throw new AppRunError(400, `Private config does not match: ${violations.join('; ')}`)
   // A signing key is attached only by someone who holds it here: a writer of the host cannot lend
   // the host a key that belongs to someone else. Detaching (null) and keeping a key are allowed.
@@ -641,7 +714,7 @@ export async function getHostConfig(deps: AppRunDeps, action: {hostId: string}):
       : {}),
   }
   if (!state.privateConfigKeys.length) return info
-  const host = await loadDocument(deps.client, hostId, isToolHostType, 'app').catch(() => null)
+  const host = await loadDocument(deps.client, hostId, isRunnableType, 'app').catch(() => null)
   const fields = host ? await signingKeyFields(deps.client, host.metadata.privateConfigSchema) : []
   const values = fields.length ? hostConfig.readPrivateConfig(deps.db, deps, hostId.id) : {}
   const signingKeys = Object.fromEntries(
@@ -652,8 +725,9 @@ export async function getHostConfig(deps: AppRunDeps, action: {hostId: string}):
 
 /**
  * Changes a host's private config: a value replaces that field, a null removes it, and fields not
- * named keep their values. The host (an app or an agent) must run on this server, and the signer
- * must be able to write its space. An app does not need to be running.
+ * named keep their values. The host (an app or an agent that names this server, or a tool that is
+ * in neither) must be one this server runs, and the signer must be able to write its space. An app
+ * does not need to be running.
  */
 export async function setHostPrivateConfig(
   deps: AppRunDeps,
@@ -794,6 +868,11 @@ export async function toolSeedRequest(deps: AppRunDeps, token: string, body: unk
  * call acting for the agent may, at most {@link MAX_SESSIONS_PER_TOOL_CALL} times per call.
  */
 async function startAgentFromTool(deps: AppRunDeps, session: ToolSeedSession, body: Record<string, unknown>) {
+  if (!session.ownTool)
+    throw new AppRunError(
+      403,
+      'ctx.agent.start works in an agent’s own tools. This tool is one the agent links to, so it cannot start the agent.',
+    )
   if (!deps.startAgentSession || !deps.agentStateDir?.(session.host.id))
     throw new AppRunError(
       409,
@@ -865,6 +944,8 @@ type ToolExecution = {
   privateConfig: Record<string, unknown>
   callId: string
   timeoutSecs?: unknown
+  /** The call's Seed access (`ctx.seed`, `ctx.agent`), open while the code runs. */
+  session?: ToolSeedSession
 }
 
 /**
@@ -872,18 +953,24 @@ type ToolExecution = {
  * The sandbox mounts the host's workspace as its working directory. The tool's source, the input
  * and the result cross it as files in a folder of this call (see buildAppToolProgram), which is
  * removed afterwards.
+ *
+ * The workspace is the host's memory (`ctx.memory`): the app's private memory on this server, or,
+ * for an agent's own tool, the agent's memory. A tool an agent only references is someone else's
+ * code, so it works in a memory of its own for that agent, never in the agent's.
  */
 async function executeTool(deps: AppRunDeps, run: ToolExecution): Promise<{output: unknown; logs: string}> {
   if (!deps.codeExec.runtimes.includes('ts')) throw new AppRunError(503, 'This server cannot run TypeScript tools')
-  const stateDir = path.join(
-    deps.dataDir,
-    'app-runs',
-    crypto.createHash('sha256').update(run.appId.id).digest('hex').slice(0, 24),
-  )
+  const agentStateDir = run.session?.ownTool ? deps.agentStateDir?.(run.appId.id) ?? null : null
+  const stateDir =
+    agentStateDir ??
+    path.join(deps.dataDir, 'app-runs', crypto.createHash('sha256').update(run.appId.id).digest('hex').slice(0, 24))
+  // The call's Seed access: a token only this call holds, forgotten when it ends.
+  const seedToken = run.session && deps.toolSeed ? crypto.randomBytes(32).toString('base64url') : null
   const workspace = memoryRootPath(stateDir)
   fs.mkdirSync(workspace, {recursive: true})
   const callDir = makeCallDir(workspace, run.callId)
   try {
+    if (seedToken && run.session) toolSeedSessions.set(seedToken, run.session)
     fs.writeFileSync(path.join(callDir, APP_TOOL_SOURCE_FILE), run.source)
     fs.writeFileSync(path.join(callDir, APP_TOOL_INPUT_FILE), run.inputJson)
     const execution = await deps.codeExec.execute({
@@ -896,12 +983,22 @@ async function executeTool(deps: AppRunDeps, run: ToolExecution): Promise<{outpu
         callId: run.callId,
         callDir: path.relative(workspace, callDir),
       }),
-      env: {[APP_PRIVATE_CONFIG_ENV]: JSON.stringify(run.privateConfig)},
+      env: {
+        [APP_PRIVATE_CONFIG_ENV]: JSON.stringify(run.privateConfig),
+        ...(seedToken && deps.toolSeed
+          ? {[APP_TOOL_SEED_URL_ENV]: deps.toolSeed.url, [APP_TOOL_SEED_TOKEN_ENV]: seedToken}
+          : {}),
+      },
+      ...(seedToken && deps.toolSeed?.hostPort ? {hostPort: deps.toolSeed.hostPort} : {}),
       // The executor clamps it to the longest a sandbox run may take.
       ...(typeof run.timeoutSecs === 'number' && Number.isFinite(run.timeoutSecs)
         ? {timeoutSecs: run.timeoutSecs}
         : {}),
     })
+    // The call's own folder is not memory: only what the tool changed outside it counts.
+    const callFiles = `${APP_TOOL_CALL_DIR}/`
+    if (agentStateDir && execution.changedFiles?.some((file) => !file.path.replace(/^\/+/, '').startsWith(callFiles)))
+      deps.onAgentMemoryChanged?.(run.appId.id)
     if (!execution.success) {
       const detail = readableToolError(execution.stderr.trim() || execution.stdout.trim())
       throw new AppRunError(400, `The tool failed (exit ${execution.exitCode})${detail ? `:\n${detail}` : ''}`)
@@ -910,6 +1007,7 @@ async function executeTool(deps: AppRunDeps, run: ToolExecution): Promise<{outpu
     if (!parsed.hasResult) throw new AppRunError(400, 'The tool finished without returning a value')
     return {output: parsed.result, logs: execution.stdout.trim()}
   } finally {
+    if (seedToken) toolSeedSessions.delete(seedToken)
     // Removing a link the tool put in the folder's place removes the link, not what it points at.
     // The calls' folder itself is checked, since a path through a link would be followed.
     if (fs.lstatSync(path.dirname(callDir), {throwIfNoEntry: false})?.isDirectory())
@@ -946,12 +1044,8 @@ async function declaredPart(
  * else the host holds. A tool that declares none gets all of the host's private config, as tools
  * always have. A missing field is refused, saying where to set it.
  */
-async function privateConfigFor(
-  deps: AppRunDeps,
-  host: ToolWithHost,
-  run: AppRunRow | null,
-): Promise<Record<string, unknown>> {
-  const held = run ? readPrivateConfig(run, deps) : {}
+async function privateConfigFor(deps: AppRunDeps, host: ToolWithHost): Promise<Record<string, unknown>> {
+  const held = hostConfig.readPrivateConfig(deps.db, deps, host.appId.id)
   const hostSchema = host.app.metadata.privateConfigSchema
   const own = await declaredPart(deps.client, hostSchema, held)
   const hostViolations = await schemaViolations(deps.client, hostSchema, own)
@@ -982,6 +1076,40 @@ async function privateConfigFor(
 }
 
 /**
+ * Gives a call the keys it may publish with (`ctx.seed.publish`): the host's signing-key fields that
+ * are among the private config the tool runs with, so a referenced tool signs only with the keys it
+ * declares. A host's own tool under an agent also publishes as the agent's keys, its primary unless
+ * it names another.
+ */
+async function attachSigningKeys(
+  deps: AppRunDeps,
+  host: ToolWithHost,
+  privateConfig: Record<string, unknown>,
+  session: ToolSeedSession,
+): Promise<void> {
+  for (const field of await signingKeyFields(deps.client, host.app.metadata.privateConfigSchema))
+    if (typeof privateConfig[field] === 'string') session.signingKeys[field] = privateConfig[field] as string
+  if (!session.ownTool) return
+  const agentSigning = deps.agentSigning?.get(host.appId.id)
+  for (const key of agentSigning?.keys ?? []) session.signingKeys[key.account] = key.account
+  if (agentSigning?.primary) session.defaultKey = agentSigning.primary
+}
+
+/** A call's Seed access before it runs: no keys yet, nothing published. */
+function newToolSession(host: ToolWithHost, callId: string, caller: string): ToolSeedSession {
+  return {
+    callId,
+    host: host.appId,
+    toolMetadata: host.tool.metadata as Record<string, unknown>,
+    caller,
+    ownTool: !host.referenced,
+    signingKeys: {},
+    writes: [],
+    sessions: [],
+  }
+}
+
+/**
  * Who may call a host's tool. Its writers may, and its triggers (they call as their author, a
  * writer). Viewers may only when the tool's document says `callableBy: "viewers"`; for a private
  * host that still means writers, since this server cannot yet tell who may read it. A call that is
@@ -1008,6 +1136,13 @@ async function requireMayCall(
  * Calls a tool of a running app: its latest code, with the app's public config and private config
  * as `ctx`. Its host's writers and triggers may call (viewers when the tool allows them; see
  * requireMayCall). The call is recorded whether it succeeds or fails.
+ *
+ * `appId` names the tool's host: the app or agent that lists it, or the tool itself when it stands
+ * on its own. Without it the host is worked out from the documents.
+ *
+ * The answer carries the tool's whole output. The record keeps what {@link recordedJson} allows: a
+ * file as its name, type and size, and a long value as its size. The answer's `input` is the
+ * recorded one, since the caller already has what it sent.
  */
 export async function callAppTool(
   deps: AppRunDeps,
@@ -1028,30 +1163,21 @@ export async function callAppTool(
   const {appId, app, tool, standalone} = host
   requireFeature(deps, app)
   const run = effectiveRun(deps.db, appId.id)
-  if (!run) throw new AppRunError(409, 'This app is not running here. Run it from the app’s Settings first.')
-  const app = await loadDocument(deps.client, appId, isToolHostType, 'app')
-  await requireRunsHere(deps, appId, app)
-  if (!appEmbeddedChildren(appId, app.content).some((child) => child.id.id === toolId.id))
-    throw new AppRunError(404, `${toolId.id} is not a tool of this app`)
-  const tool = await loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
-  await requireMayCall(deps, appId, app, tool, caller)
+  // A tool in no app or agent is its author's to try: there is nothing to turn on, nobody else can
+  // run it, and it names no server, so it runs on whichever one its writer asks. An app's or an
+  // agent's tools run once it runs, on the server it names, for the callers the tool allows.
+  if (standalone) await requireSpaceWriter(deps.client, appId, caller, STANDALONE_ONLY_WRITERS)
+  else {
+    if (!run) throw new AppRunError(409, NOT_RUNNING)
+    await requireRunsHere(deps, appId, app)
+    await requireMayCall(deps, appId, app, tool, caller)
+  }
 
   const startedAt = Date.now()
   const callId = crypto.randomUUID()
   let output: unknown
   let error: string | undefined
-  let keyFields: string[] = []
-  // The call's Seed access: a token only this call holds, forgotten when it ends.
-  const seedToken = deps.toolSeed ? crypto.randomBytes(32).toString('base64url') : null
-  const session: ToolSeedSession = {
-    callId,
-    host: appId,
-    toolMetadata: tool.metadata as Record<string, unknown>,
-    caller,
-    signingKeys: {},
-    writes: [],
-    sessions: [],
-  }
+  const session = newToolSession(host, callId, caller)
   try {
     const inputJson = inputJsonOf(action.input)
     const inputViolations = await schemaViolations(deps.client, tool.metadata.inputSchema, action.input)
@@ -1063,58 +1189,25 @@ export async function callAppTool(
         `Input does not match the tool: ${inputViolations.join('; ')}${expected ? `. It takes ${expected}.` : ''}`,
       )
     }
-    const privateConfig = hostConfig.readPrivateConfig(deps.db, deps, appId.id)
-    keyFields = await signingKeyFields(deps.client, app.metadata.privateConfigSchema)
-    const privateViolations = await schemaViolations(deps.client, app.metadata.privateConfigSchema, privateConfig)
-    if (privateViolations.length)
-      throw new AppRunError(
-        409,
-        `The app’s private config is incomplete: ${privateViolations.join('; ')}. Set it in the app’s Settings.`,
-      )
-    if (!deps.codeExec.runtimes.includes('ts')) throw new AppRunError(503, 'This server cannot run TypeScript tools')
-    for (const field of keyFields)
-      if (typeof privateConfig[field] === 'string') session.signingKeys[field] = privateConfig[field] as string
-    // A tool under an agent publishes as the agent's keys, its primary unless it names another.
-    const agentSigning = deps.agentSigning?.get(appId.id)
-    for (const key of agentSigning?.keys ?? []) session.signingKeys[key.account] = key.account
-    if (agentSigning?.primary) session.defaultKey = agentSigning.primary
-    if (seedToken) toolSeedSessions.set(seedToken, session)
+    const privateConfig = await privateConfigFor(deps, host)
+    await attachSigningKeys(deps, host, privateConfig, session)
     const source = await fetchToolSource(deps.ipfsServerUrl, tool.metadata.code)
-    // The host's memory: an agent's own memory, or the app's private memory on this server.
-    const agentStateDir = deps.agentStateDir?.(appId.id) ?? null
-    const hostStateDir =
-      agentStateDir ??
-      path.join(deps.dataDir, 'app-runs', crypto.createHash('sha256').update(appId.id).digest('hex').slice(0, 24))
-    const stateDir = hostStateDir
-    fs.mkdirSync(stateDir, {recursive: true})
-    const execution = await deps.codeExec.execute({
-      principal: {accountId: appId.uid, agentId: `app:${appId.id}`, sessionId: callId},
-      stateDir,
-      runtime: 'ts',
-      code: buildAppToolProgram(source, action.input, {app: appId.id, publicConfig: app.metadata.publicConfig ?? {}}),
-      env: {
-        [APP_PRIVATE_CONFIG_ENV]: JSON.stringify(privateConfig),
-        ...(seedToken && deps.toolSeed
-          ? {[APP_TOOL_SEED_URL_ENV]: deps.toolSeed.url, [APP_TOOL_SEED_TOKEN_ENV]: seedToken}
-          : {}),
-      },
-      ...(seedToken && deps.toolSeed?.hostPort ? {hostPort: deps.toolSeed.hostPort} : {}),
+    const result = await executeTool(deps, {
+      appId,
+      source,
+      inputJson,
+      publicConfig: app.metadata.publicConfig,
+      privateConfig,
+      callId,
+      timeoutSecs: tool.metadata.timeoutSecs,
+      session,
     })
-    if (agentStateDir && execution.changedFiles?.length) deps.onAgentMemoryChanged?.(appId.id)
-    const parsed = parseLambdaResult(execution.stdout)
-    if (!execution.success) {
-      const detail = readableToolError(execution.stderr.trim() || parsed.logs || '')
-      throw new AppRunError(400, `The tool failed (exit ${execution.exitCode})${detail ? `:\n${detail}` : ''}`)
-    }
-    if (!parsed.hasResult) throw new AppRunError(400, 'The tool finished without returning a value')
-    const outputViolations = await schemaViolations(deps.client, tool.metadata.outputSchema, parsed.result)
+    const outputViolations = await schemaViolations(deps.client, tool.metadata.outputSchema, result.output)
     if (outputViolations.length)
       throw new AppRunError(400, `The tool returned a value its output schema rejects: ${outputViolations.join('; ')}`)
     output = result.output
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    if (seedToken) toolSeedSessions.delete(seedToken)
   }
   const row: ToolCallRow = {
     id: callId,
@@ -1225,15 +1318,19 @@ export async function testAppTool(
     } catch (cause) {
       throw new AppRunError(400, cause instanceof Error ? cause.message : String(cause))
     }
+    const privateConfig = await privateConfigFor(deps, host)
+    const session = newToolSession(host, crypto.randomUUID(), signer)
+    await attachSigningKeys(deps, host, privateConfig, session)
     const result = await executeTool(deps, {
       appId,
       source: action.source,
       inputJson: inputJsonOf(action.input),
       // A draft may change the public config too; only a writer gets here, so theirs is taken.
       publicConfig: action.publicConfig ?? app.metadata.publicConfig,
-      privateConfig: await privateConfigFor(deps, host, effectiveRun(deps.db, appId.id)),
-      callId: crypto.randomUUID(),
+      privateConfig,
+      callId: session.callId,
       timeoutSecs: tool.metadata.timeoutSecs,
+      session,
     })
     return {
       output: result.output ?? null,
@@ -1271,8 +1368,8 @@ export async function getAppToolCall(
 }
 
 /**
- * A tool's recorded calls, newest first: all of them for writers of its host, otherwise only the
- * calls `readers` made themselves.
+ * A tool's recorded calls, newest first: the ones made under a host `readers` can write, and the
+ * ones `readers` made themselves.
  */
 export async function listAppToolCalls(
   deps: AppRunDeps,
@@ -1281,14 +1378,22 @@ export async function listAppToolCalls(
 ): Promise<api.AppToolCallInfo[]> {
   const toolId = versionless(action.toolId, 'tool')
   const limit = Math.max(1, Math.min(200, Math.floor(action.limit ?? 50)))
-  const parent = parentDocumentId(toolId)
-  const all = parent ? await readsAllCalls(deps, parent.id, readers) : false
-  const rows = (
-    deps.db
-      .query(`SELECT * FROM app_tool_calls WHERE tool_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`)
-      .all(toolId.id, action.before ?? Number.MAX_SAFE_INTEGER, all ? limit : 1000) as ToolCallRow[]
-  ).filter((row) => all || readers.includes(row.caller))
-  return rows.slice(0, limit).map(toCallInfo)
+  const rows = deps.db
+    .query(`SELECT * FROM app_tool_calls WHERE tool_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`)
+    .all(toolId.id, action.before ?? Number.MAX_SAFE_INTEGER, 1000) as ToolCallRow[]
+  // A tool can be called under several hosts (its own, and every one that links to it): a writer
+  // of a host reads the calls made under that host.
+  const readsHost = new Map<string, boolean>()
+  const calls: api.AppToolCallInfo[] = []
+  for (const row of rows) {
+    if (calls.length >= limit) break
+    if (!readers.includes(row.caller)) {
+      if (!readsHost.has(row.app_id)) readsHost.set(row.app_id, await readsAllCalls(deps, row.app_id, readers))
+      if (!readsHost.get(row.app_id)) continue
+    }
+    calls.push(toCallInfo(row))
+  }
+  return calls
 }
 
 /** Recent calls with nothing they carried (no input, output, error text or writes): for unsigned readers. */

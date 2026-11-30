@@ -481,9 +481,9 @@ export type CheckAppRun = {
 }
 
 /**
- * Calls a tool running on this server with its latest code. Anyone may call. `appId` names the
- * tool's host: the app or agent that lists it, or the tool's own id for a tool that stands on its
- * own.
+ * Calls a tool running on this server with its latest code. The host's writers may call, and any
+ * signed account when the tool sets `callableBy: "viewers"`. `appId` names the tool's host: the app
+ * or agent that lists it, or the tool's own id for a tool that stands on its own.
  */
 export type CallAppTool = {
   _: 'CallAppTool'
@@ -2355,6 +2355,50 @@ export type AppToolWrite = {
   /** The account (`z6Mk…`) whose key signed it: one the host's private config names. */
   as: string
   at: number
+}
+
+/** What a test run of unpublished tool code gave: its output or its error, and what the code printed. */
+export type AppToolTestInfo = {
+  output?: unknown
+  error?: string
+  durationMs: number
+  logs?: string
+}
+
+/** Response for `TestAppTool`. A failed run is still a response, with `test.error` set. */
+/**
+ * What an app environment can be asked to run, each of which a server may have turned off:
+ *
+ * - `tools`: a tool that is in no app or agent, for the people who can write it.
+ * - `apps`: apps, with their tools, pages and triggers.
+ * - `agents`: agents, with their sessions, triggers and tools.
+ *
+ * A server's health lists the ones it offers as `features`. One that lists none offers them all:
+ * servers from before this list existed ran everything.
+ */
+export type AppEnvironmentFeature = 'tools' | 'apps' | 'agents'
+
+/** Every {@link AppEnvironmentFeature}, in the order they are shown. */
+export const APP_ENVIRONMENT_FEATURES: readonly AppEnvironmentFeature[] = ['tools', 'apps', 'agents']
+
+/**
+ * Reads a list of features written as `tools,apps`. Unknown names are an error, so a typo cannot
+ * silently turn something off. An empty list is allowed: the server then runs nothing.
+ */
+export function parseAppEnvironmentFeatures(value: string): AppEnvironmentFeature[] {
+  const names = value
+    .split(',')
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean)
+  const unknown = names.filter((name) => !(APP_ENVIRONMENT_FEATURES as readonly string[]).includes(name))
+  if (unknown.length)
+    throw new Error(`Unknown feature: ${unknown.join(', ')} (expected ${APP_ENVIRONMENT_FEATURES.join(', ')})`)
+  return APP_ENVIRONMENT_FEATURES.filter((feature) => names.includes(feature))
+}
+
+export type AppToolTestResponse = {
+  _: 'AppToolTestResponse'
+  test: AppToolTestInfo
 }
 
 /** Response for `CallAppTool`. A failed run is still a response, with `call.error` set. */

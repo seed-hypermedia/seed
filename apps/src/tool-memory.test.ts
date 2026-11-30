@@ -7,7 +7,7 @@ import {serialize} from 'superjson'
 import {createSeedClient, unpackHmId} from '@seed-hypermedia/client'
 import {memoryRootPath} from '@/agent-memory'
 import * as appRunning from '@/app-running'
-import {APP_TOOL_MEMORY_DIR_ENV, type CodeExecutor} from '@/code-exec'
+import type {CodeExecutor} from '@/code-exec'
 import * as sqlite from '@/sqlite'
 
 const SERVER = 'http://this-server.test/hm/api/apps'
@@ -57,6 +57,8 @@ describe('tool memory', () => {
     const appTool = `${app}/post`
     const agent = `hm://${SPACE}/maple`
     const agentTool = `${agent}/post`
+    // A tool that lives elsewhere, which the agent only links to.
+    const linkedTool = `hm://${SPACE}/shared/log`
     const memoryChanged: string[] = []
     const codeExec: CodeExecutor = {
       enabled: true,
@@ -69,7 +71,9 @@ describe('tool memory', () => {
         const memory = memoryRootPath(request.stateDir)
         fs.mkdirSync(memory, {recursive: true})
         const run = Bun.spawn(['bun', '-e', request.code], {
-          env: {...process.env, ...request.env, [APP_TOOL_MEMORY_DIR_ENV]: memory},
+          // As in the sandbox, the program runs with the host's memory as its working directory.
+          cwd: memory,
+          env: {...process.env, ...request.env},
           stdout: 'pipe',
           stderr: 'pipe',
         })
@@ -97,6 +101,12 @@ describe('tool memory', () => {
       if (href.startsWith(`${SERVER}/health`)) return Response.json({serverId: 'this-server'})
       if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
       if (href.includes('/api/Resource')) {
+        if (href.includes('/shared/log'))
+          return Response.json(
+            serialize(document(linkedTool, {name: 'log', type: 'hm://hyper.media/tool', code: 'ipfs://bafycode'})),
+          )
+        // Its parent is an ordinary document, which lists nothing.
+        if (href.includes('/shared')) return Response.json(serialize(document(`hm://${SPACE}/shared`, {})))
         if (href.endsWith('/post') || href.includes('/post&') || href.includes('/post"'))
           return Response.json(
             serialize(
@@ -114,6 +124,7 @@ describe('tool memory', () => {
             serialize(
               document(agent, {name: 'Maple', type: 'hm://hyper.media/agent', agentServerUrl: SERVER}, [
                 {block: {id: 'b', type: 'Embed', link: agentTool, attributes: {view: 'Card'}}, children: []},
+                {block: {id: 'c', type: 'Embed', link: linkedTool, attributes: {view: 'Card'}}, children: []},
               ]),
             ),
           )
@@ -170,6 +181,14 @@ describe('tool memory', () => {
       expect((await call(VIEWER, agent, agentTool, 'v1')).refused).toContain('Only the writers of this app or agent')
       // An agent's tool works in the agent's own memory, and clients watching it hear of the change.
       expect((await call(SPACE, agent, agentTool, 'a1')).output).toMatchObject({seen: 1})
+      expect(JSON.parse(fs.readFileSync(path.join(memoryRootPath(agentStateDir), 'receipts.json'), 'utf8'))).toEqual({
+        a1: true,
+      })
+      expect(memoryChanged).toEqual([agent])
+      // A tool the agent only links to is someone else's code: it keeps a memory of its own under
+      // the agent and never sees or changes the agent's.
+      expect((await call(SPACE, agent, linkedTool, 'l1')).output).toMatchObject({seen: 1, files: ['receipts.json']})
+      expect((await call(SPACE, agent, linkedTool, 'l2')).output).toMatchObject({seen: 2})
       expect(JSON.parse(fs.readFileSync(path.join(memoryRootPath(agentStateDir), 'receipts.json'), 'utf8'))).toEqual({
         a1: true,
       })
