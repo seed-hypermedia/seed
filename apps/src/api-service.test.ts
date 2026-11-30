@@ -4874,6 +4874,146 @@ describe('api service', () => {
     }
   })
 
+  test('a comment trigger run that ends on an unposted answer gets one follow-up, never a forced post', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const prompts: string[] = []
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir)
+      await setDefaultProvider(svc, account)
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'SetSecret', name: 'openai-api-key', value: new TextEncoder().encode('test-key')},
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'openai',
+            provider: {type: 'openai', secretRefs: {apiKey: 'openai-api-key'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {name: 'Agent', systemPrompt: 'ok', modelProvider: 'openai', model: 'gpt'},
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdTrigger = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgentTrigger',
+            agentId: createdAgent.agentId,
+            trigger: {
+              name: 'Spec comments',
+              prompt: [
+                {
+                  block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Answer the comment.', attributes: {}},
+                  children: [],
+                },
+              ],
+              source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+            },
+          },
+        }),
+      )
+      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
+
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const body = await fetchBodyText(url, init)
+        if (!body || !JSON.parse(body).messages) return Response.json({})
+        const messages = JSON.parse(body).messages as Array<{role: string; content: unknown}>
+        // Everything the model was told so far, as plain text (content is a string or text parts).
+        prompts.push(
+          messages
+            .filter((message) => message.role === 'user')
+            .map((message) =>
+              typeof message.content === 'string'
+                ? message.content
+                : (message.content as Array<{text?: string}>).map((part) => part.text ?? '').join('\n'),
+            )
+            .join('\n'),
+        )
+        const text = prompts.length === 1 ? 'Yes, it uses changes and tasks.' : 'Staying silent on purpose.'
+        return openAIStreamResponse([
+          {id: `chat-${prompts.length}`, choices: [{delta: {content: text}}]},
+          {id: `chat-${prompts.length}`, choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+
+      const replyCall =
+        'write {address: "hm://z6Mkdoc/spec", content: <your reply>, options: {action: "comment", replyTo: "z6Mkauthor/z6Tsid1"}}'
+      const event = {
+        account: 'z6Mkauthor',
+        newBlob: {cid: 'bafycomment', blobType: 'Comment', author: 'z6Mkauthor', resource: 'hm://z6Mkdoc/spec'},
+        comment: {id: 'z6Mkauthor/z6Tsid1', targetAccount: 'z6Mkdoc', targetPath: '/spec'},
+      }
+      const processed = await svc.processActivityEvent(blobs.principalToString(account.principal), event)
+      expect(processed).toMatchObject({matched: 1, fired: 1, errors: 0})
+      await svc.drainTriggerSessions()
+      await svc.drainTriggerSessions()
+
+      // The first prompt names the reply call before the context, not only after it.
+      expect(prompts[0]).toContain(replyCall)
+      expect(prompts[0]).not.toContain('<reply_check>')
+      expect(prompts[0]!.indexOf('<reply_channel>')).toBeLessThan(prompts[0]!.indexOf('<trigger_context>'))
+      expect(prompts[0]!.indexOf('<reply_channel>')).toBeGreaterThan(prompts[0]!.indexOf('Answer the comment.'))
+
+      // The answer stayed in the thread, so the agent is asked once; its refusal is the end of it.
+      expect(prompts).toHaveLength(2)
+      expect(prompts[1]).toContain('<reply_check>')
+      expect(prompts[1]).toContain(replyCall)
+      expect(prompts[1]).toContain('post nothing')
+      const session = db.query<{session_id: string}, []>(`SELECT session_id FROM trigger_firings LIMIT 1`).get()
+      expect(apisvc.commentReplyStateFromEvents(db, session!.session_id)).toEqual({
+        postedComment: false,
+        lastAssistantText: 'Staying silent on purpose.',
+      })
+      expect(db.query<{n: number}, []>(`SELECT COUNT(*) AS n FROM sessions`).get()?.n).toBe(1)
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('a thread that posted its comment is not followed up', () => {
+    const {db, cleanup} = createTestState()
+    try {
+      const insert = (seq: number, event: unknown) =>
+        db
+          .query(`INSERT INTO session_events (id, session_id, seq, event_cbor, created_at) VALUES (?, ?, ?, ?, ?)`)
+          .run(`e${seq}`, 's1', seq, cbor.encode(event), seq)
+      db.exec('PRAGMA foreign_keys = OFF')
+      insert(1, {type: 'message', role: 'user', content: 'Respond to the mention.'})
+      insert(2, {type: 'tool_call', id: 'c1', name: 'write', input: {options: {action: 'comment'}}})
+      // A comment write that failed is not a reply.
+      insert(3, {type: 'tool_result', toolCallId: 'c1', name: 'write', output: {error: 'daemon down'}})
+      insert(4, {type: 'message', role: 'assistant', content: ' I could not post. '})
+      expect(apisvc.commentReplyStateFromEvents(db, 's1')).toEqual({
+        postedComment: false,
+        lastAssistantText: 'I could not post.',
+      })
+      insert(5, {
+        type: 'tool_result',
+        toolCallId: 'c2',
+        name: 'write',
+        output: {command: 'comment.create', commentId: 'z6Mkagent/z6Tsid2'},
+      })
+      expect(apisvc.commentReplyStateFromEvents(db, 's1').postedComment).toBe(true)
+      expect(apisvc.commentReplyStateFromEvents(db, 'other')).toEqual({postedComment: false, lastAssistantText: ''})
+    } finally {
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('processes matching trigger activity idempotently into a session', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
