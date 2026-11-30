@@ -200,6 +200,14 @@ export interface Navigator {
   go(path: string): void
 }
 
+/**
+ * The account's principal (its public key as a string). Accounts are identified by this, never by
+ * name: the name is a label, and a label is neither unique nor equal to the key.
+ */
+function accountPrincipal(account: Pick<vault.Account, 'seed'>): string {
+  return blobs.principalToString(blobs.nobleKeyPairFromSeed(account.seed).principal)
+}
+
 function getErrorMessage(error: unknown, fallback: string) {
   return (error instanceof Error ? error.message : '') || fallback
 }
@@ -692,7 +700,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
     try {
       const loaded = await loadKey()
       const alreadyExists = vaultData.accounts.some((candidate) => {
-        return vault.getAccountName(candidate) === loaded.publicKey
+        return accountPrincipal(candidate) === loaded.publicKey
       })
 
       if (alreadyExists) {
@@ -724,7 +732,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
         await reloadVaultAfterConflict()
         const refreshedVaultData = state.vaultData ?? (state.vaultData = vault.createEmpty())
         const existingAccountIndex = refreshedVaultData.accounts.findIndex((candidate) => {
-          return vault.getAccountName(candidate) === loaded.publicKey
+          return accountPrincipal(candidate) === loaded.publicKey
         })
 
         if (existingAccountIndex !== -1) {
@@ -1827,7 +1835,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           await reloadVaultAfterConflict()
           const refreshedVaultData = state.vaultData ?? (state.vaultData = vault.createEmpty())
           const existingAccountIndex = refreshedVaultData.accounts.findIndex((candidate) => {
-            return vault.getAccountName(candidate) === accountUid
+            return accountPrincipal(candidate) === accountUid
           })
 
           if (existingAccountIndex === -1) {
@@ -2020,8 +2028,8 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           state.error = 'Account not found'
           return
         }
-        const accountName = vault.getAccountName(account)
-        state.vaultData.deletedAccounts[accountName] = Date.now()
+        // Tombstones are keyed by principal: that is what every device's merge looks up.
+        state.vaultData.deletedAccounts[accountPrincipal(account)] = Date.now()
 
         // 2. Remove the account
         state.vaultData.accounts.splice(index, 1)
