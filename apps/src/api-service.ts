@@ -149,6 +149,7 @@ import {
   triggerSourceToMetadata,
 } from '@seed-hypermedia/client/apps'
 import {withTimeout} from '@/poll-loop'
+import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
 import type {CollectedBlob, ContentChange, DocumentOperation} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
@@ -4101,7 +4102,7 @@ export class Service {
     if (host.type !== 'document') throw new Error('the agent’s document is not readable')
     const space = agentDocId.uid
     const hostPath = '/' + agentDocId.path.join('/')
-    const hostCapability = await resolveCapability(client, space, publicKey, hostPath)
+    const hostCapability = await resolveCapabilitySynced(client, space, publicKey, hostPath)
     if (space !== publicKey && !hostCapability)
       throw new Error('the agent cannot write its document: give it write access from its People tab')
     const slug =
@@ -8561,7 +8562,10 @@ export class Service {
     ).catch(() => null)
     if (!result) return cached?.scope ?? null
     const scope = agentWriteScopeOf(result.capabilities, publicKeys, '/' + id.path.join('/'))
-    this.#agentWriteScopeCache.set(agentId, {scope, expiresAt: Date.now() + 60_000})
+    // No grant here may only mean this server's node has not received it (the owner publishes
+    // through their own): ask the network for the space, and look again soon rather than in a minute.
+    if (scope === 'none') pokeSpaceSync(client, id.uid)
+    this.#agentWriteScopeCache.set(agentId, {scope, expiresAt: Date.now() + (scope === 'none' ? 10_000 : 60_000)})
     return scope
   }
 
@@ -18900,11 +18904,12 @@ async function requireWriteCapability(
   signerPublicKey: string,
   path: string,
 ): Promise<string | undefined> {
-  const capability = await resolveCapability(client, space, signerPublicKey, path)
+  // A grant made through another node may not have reached this server's yet: ask before refusing.
+  const capability = await resolveCapabilitySynced(client, space, signerPublicKey, path)
   if (space !== signerPublicKey && !capability) {
     throw new APIError(
       403,
-      `Signer ${signerPublicKey} has no write access to space ${space} — publishing would succeed but never become the document's latest version. Ask the space owner for a WRITER capability, or sign as the space owner.`,
+      `Signer ${signerPublicKey} has no write access to space ${space} — publishing would succeed but never become the document's latest version. This server asked the network for the space's grants and found none for this signer. If the owner has just given access, it may not have reached this server yet: try again in a minute. Otherwise ask the space owner for a WRITER capability, or sign as the space owner.`,
     )
   }
   return capability

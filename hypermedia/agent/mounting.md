@@ -86,6 +86,8 @@ Two capabilities connect the agent and the space that holds its document.
 
 Only the owner of the space can grant the scope. The owner can widen it later. A capability cannot be taken back, so to narrow the scope you must give the agent a new account. The server tells each mounted agent its scope at the start of every turn, so the agent puts its work where its user can see it.
 
+The agent's server reads the scope from its own Hypermedia node, and the owner usually publishes the grant through a different one (their desktop app, or another site). When the server finds no grant for the agent, it asks its node to fetch the space from the network, which brings the space's capabilities with it. A write then waits a few seconds for the grant to arrive before it is refused. A grant made moments ago, or on another server, therefore needs no extra step from the owner.
+
 Document permissions and agent access stay separate. Publishing a mount document gives nobody access to the agent's sessions or tools. A `WRITER` of the document is not a collaborator on the agent until the owner adds them. See [sharing an agent](./sharing.md).
 
 # How a client finds a space's agents
