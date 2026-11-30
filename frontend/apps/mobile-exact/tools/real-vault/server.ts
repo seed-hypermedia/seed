@@ -99,7 +99,8 @@ export async function startRealVault(
   const codes: Array<{email: string; code: string}> = []
 
   // The repo pins the vault's Bun (mise.toml); use it unless told otherwise.
-  const command = opts.bun ? [opts.bun] : ['mise', 'exec', '--', 'bun']
+  const bun = opts.bun ?? process.env.VAULT_BUN
+  const command = bun ? [bun] : ['mise', 'exec', '--', 'bun']
   const child: ChildProcess = spawn(
     command[0]!,
     [
