@@ -25,7 +25,8 @@ export type DaemonInstance = {
   process: ChildProcess
   config: DaemonConfig
   kill: () => Promise<void>
-  waitForReady: () => Promise<void>
+  /** Wait for HTTP readiness and return the bound port, including when the requested port was zero. */
+  waitForReady: () => Promise<number>
 }
 
 function getDaemonBinaryPath(): string {
@@ -88,6 +89,7 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
     },
   })
 
+  let httpPort = config.httpPort
   let isReady = false
   let readyResolve: (() => void) | null = null
   let readyReject: ((err: Error) => void) | null = null
@@ -96,6 +98,10 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
   stderr.on('line', (line: string) => {
     console.log(`[Daemon stderr] ${line}`)
     if (line.includes('DaemonStarted')) {
+      if (config.httpPort === 0) {
+        const {httpListener} = JSON.parse(line) as {httpListener: string}
+        httpPort = Number(httpListener.slice(httpListener.lastIndexOf(':') + 1))
+      }
       isReady = true
       readyResolve?.()
     }
@@ -118,21 +124,20 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
     }
   })
 
-  const waitForReady = async (): Promise<void> => {
-    if (isReady) return
+  const waitForReady = async (): Promise<number> => {
+    if (!isReady) {
+      await new Promise<void>((resolve, reject) => {
+        readyResolve = resolve
+        readyReject = reject
 
-    await new Promise<void>((resolve, reject) => {
-      readyResolve = resolve
-      readyReject = reject
-
-      // Timeout after 60 seconds
-      setTimeout(() => {
-        reject(new Error('Daemon startup timeout (60s)'))
-      }, 60_000)
-    })
-
-    // Also wait for HTTP endpoint to be ready
-    await waitForHttpReady(config.httpPort)
+        // Timeout after 60 seconds
+        setTimeout(() => {
+          reject(new Error('Daemon startup timeout (60s)'))
+        }, 60_000)
+      })
+    }
+    await waitForHttpReady(httpPort)
+    return httpPort
   }
 
   const kill = (): Promise<void> => {

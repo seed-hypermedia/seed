@@ -21,6 +21,7 @@ import {decode as cborDecode} from '@ipld/dag-cbor'
 import {execSync, spawn} from 'child_process'
 import {mkdtempSync, rmSync} from 'fs'
 import {createServer, type Server} from 'http'
+import type {AddressInfo} from 'node:net'
 import {tmpdir} from 'os'
 import * as path from 'path'
 import {afterAll, beforeAll, describe, expect, it} from 'vitest'
@@ -62,8 +63,7 @@ import {
   type Tree,
 } from './integration/tree-fuzz'
 
-const HTTP_PORT = 59411
-const DAEMON_URL = `http://localhost:${HTTP_PORT}`
+let daemonUrl: string
 
 let daemon: DaemonInstance
 let dataDir: string
@@ -71,11 +71,17 @@ let client: SeedClient
 let account: TestAccount
 let signer: ReturnType<typeof createSignerFromKey>
 
+async function startTestDaemon(): Promise<void> {
+  daemon = await spawnDaemon({httpPort: 0, grpcPort: 0, p2pPort: 0, dataDir})
+  daemonUrl = `http://localhost:${await daemon.waitForReady()}`
+  client = createSeedClient('http://seed-api.test', {fetch: inProcessSeedApi()})
+}
+
 /** A fetch that answers `/api/*` with the Seed API handlers, on top of the daemon's gRPC. */
 function inProcessSeedApi(): typeof globalThis.fetch {
-  const grpcClient = createGRPCClient(createGrpcWebTransport({baseUrl: DAEMON_URL, httpVersion: '1.1'}))
+  const grpcClient = createGRPCClient(createGrpcWebTransport({baseUrl: daemonUrl, httpVersion: '1.1'}))
   const queryDaemon = async <T>(pathAndQuery: string): Promise<T> => {
-    const response = await fetch(`${DAEMON_URL}${pathAndQuery}`)
+    const response = await fetch(`${daemonUrl}${pathAndQuery}`)
     if (!response.ok) throw new Error(`Failed to fetch ${pathAndQuery}: ${response.statusText}`)
     return (await response.json()) as T
   }
@@ -98,7 +104,7 @@ function inProcessSeedApi(): typeof globalThis.fetch {
  * The same Seed API on a real port, for a process that is not this one (the agents service runs
  * under Bun). `/ipfs/` goes to the daemon, as it does on a site.
  */
-async function serveSeedApi(port: number): Promise<Server> {
+async function serveSeedApi(): Promise<Server> {
   const api = inProcessSeedApi()
   const server = createServer(async (req, res) => {
     try {
@@ -111,9 +117,9 @@ async function serveSeedApi(port: number): Promise<Server> {
         ...(req.method === 'POST' ? {body: new Uint8Array(body).buffer} : {}),
       }
       const response = isApi
-        ? await api(`http://localhost:${port}${req.url}`, init)
+        ? await api(`http://seed-api.test${req.url}`, init)
         : req.url?.startsWith('/ipfs/')
-          ? await fetch(`${DAEMON_URL}${req.url}`, init)
+          ? await fetch(`${daemonUrl}${req.url}`, init)
           : new Response('Not found', {status: 404})
       res.writeHead(response.status, Object.fromEntries(response.headers))
       res.end(Buffer.from(await response.arrayBuffer()))
@@ -122,13 +128,13 @@ async function serveSeedApi(port: number): Promise<Server> {
       res.end(JSON.stringify({error: (error as Error).message}))
     }
   })
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   return server
 }
 
 /** The ops of a stored Change blob, read back from the daemon's blob store. */
 async function storedOps(cid: string): Promise<Array<Record<string, any>>> {
-  const response = await fetch(`${DAEMON_URL}/ipfs/${cid}`)
+  const response = await fetch(`${daemonUrl}/ipfs/${cid}`)
   if (!response.ok) throw new Error(`blob ${cid}: ${response.status}`)
   const change = cborDecode(new Uint8Array(await response.arrayBuffer())) as {body?: {ops?: any[]}}
   return change.body?.ops ?? []
@@ -195,7 +201,7 @@ function typedCbor(bytes: Uint8Array): unknown {
 
 /** The blocks a stored Change replaces, by id, decoded with {@link typedCbor}. */
 async function storedTypedBlocks(cid: string): Promise<Record<string, Record<string, unknown>>> {
-  const response = await fetch(`${DAEMON_URL}/ipfs/${cid}`)
+  const response = await fetch(`${daemonUrl}/ipfs/${cid}`)
   const change = typedCbor(new Uint8Array(await response.arrayBuffer())) as {body?: {ops?: any[]}}
   const byId: Record<string, Record<string, unknown>> = {}
   for (const op of change.body?.ops ?? []) {
@@ -233,9 +239,7 @@ function paragraph(id: string, text: string): DocumentOperation {
 describe('document updates through PrepareDocumentChange', () => {
   beforeAll(async () => {
     dataDir = mkdtempSync(path.join(tmpdir(), 'seed-prepare-change-test-'))
-    daemon = await spawnDaemon({httpPort: HTTP_PORT, grpcPort: HTTP_PORT + 1, p2pPort: HTTP_PORT + 2, dataDir})
-    await daemon.waitForReady()
-    client = createSeedClient('http://seed-api.test', {fetch: inProcessSeedApi()})
+    await startTestDaemon()
     account = generateTestAccount()
     signer = createSignerFromKey(account.keyPair)
     await createDocument('', [{type: 'SetAttributes', attrs: [{key: ['name'], value: 'Prepare change test'}]}])
@@ -637,7 +641,7 @@ describe('document updates through PrepareDocumentChange', () => {
 
   /** The timestamp of a stored Change. */
   async function storedTs(cid: string): Promise<number> {
-    const response = await fetch(`${DAEMON_URL}/ipfs/${cid}`)
+    const response = await fetch(`${daemonUrl}/ipfs/${cid}`)
     return Number((cborDecode(new Uint8Array(await response.arrayBuffer())) as {ts: number | bigint}).ts)
   }
 
@@ -748,7 +752,7 @@ describe('document updates through PrepareDocumentChange', () => {
     expect(inserted.ops!.length).toBeLessThanOrEqual(3)
     expect(placed.length).toBeLessThanOrEqual(2)
     expect(placed).toContain('leaf2')
-    const bytes = (await (await fetch(`${DAEMON_URL}/ipfs/${inserted.version}`)).arrayBuffer()).byteLength
+    const bytes = (await (await fetch(`${daemonUrl}/ipfs/${inserted.version}`)).arrayBuffer()).byteLength
     expect(bytes).toBeLessThan(1024)
     reportStats(
       `MOVE-HISTORY one-leaf insert: builtBy=${inserted.builtBy} ops=${inserted.ops!.length} bytes=${bytes}` +
@@ -872,8 +876,8 @@ describe('document updates through PrepareDocumentChange', () => {
   // The agents service is Bun-only, so its write tool runs in apps/scripts/prepare-change-write.ts
   // against this daemon, through the Seed API on a real port, and reports one JSON line per step.
   it('the agent write tool stores only what an edit changes, and survives what the daemon cannot prepare', async () => {
-    const port = HTTP_PORT + 10
-    const server = await serveSeedApi(port)
+    const server = await serveSeedApi()
+    const {port} = server.address() as AddressInfo
     try {
       const output = await new Promise<{code: number | null; stdout: string; stderr: string}>((resolve, reject) => {
         const proc = spawn('bun', ['scripts/prepare-change-write.ts', '--hm-server', `http://127.0.0.1:${port}`], {
@@ -979,8 +983,7 @@ describe('document updates through PrepareDocumentChange', () => {
     reportStats(`UNANSWERED daemon CPU after the abandoned request: ${busy}%`)
     daemon.process.kill('SIGKILL')
     await new Promise((resolve) => daemon.process.once('close', resolve))
-    daemon = await spawnDaemon({httpPort: HTTP_PORT, grpcPort: HTTP_PORT + 1, p2pPort: HTTP_PORT + 2, dataDir})
-    await daemon.waitForReady()
+    await startTestDaemon()
     expect(shape((await readDocument('/turned')).content)).toEqual(toShape(more))
     // The helper remembers the unanswered document and does not ask again for a while.
     const after: Tree = [...cloneTree(more), ...flat('x')]
