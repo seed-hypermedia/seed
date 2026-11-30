@@ -88,7 +88,7 @@ The [desktop app](./desktop.md) keeps a local vault in its [daemon](./daemon.md)
   2. After the person agrees, the browser creates a secret credential for the device. It encrypts the credential and the location of the vault with the token, and posts the result to the mailbox. <!-- id:IW6xUUxQ -->
   3. The app picks it up, the server deletes it, and the app can now open and sync the vault on its own. Pending mailboxes expire after 15 minutes. <!-- id:rMPZ1AB3 -->
 
-The server only ever sees the encrypted message. The token travels in the URL fragment, which browsers do not send to the server. The daemon's code for the device side is in `backend/storage/vault`, and the [mobile app](./mobile.md) has its own copy in `frontend/apps/mobile/src/vault/connect.ts`. <!-- id:odUkeK9B -->
+The server only ever sees the encrypted message. The token travels in the URL fragment, which browsers do not send to the server. The daemon's code for the device side is in `backend/storage/vault`, and the [mobile app](./mobile.md) has its own copy in `frontend/apps/mobile-exact/src/vault/connect.ts`. <!-- id:odUkeK9B -->
 
 # Routes <!-- id:_PcNc-J1 -->
 

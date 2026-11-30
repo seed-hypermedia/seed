@@ -47,7 +47,7 @@ import {
 
 const TEST_TIMEOUT = 300_000
 
-// Ports: must not collide with any other suite in tests/ (see mobile-vault.integration.test.ts).
+// Ports: must not collide with any other suite in tests/.
 const WEB_PORT = 3404
 const SITE_DAEMON_HTTP_PORT = 59331
 const SITE_DAEMON_GRPC_PORT = 59332
