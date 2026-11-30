@@ -53,7 +53,18 @@ function createDirectoryResolver(client: GRPCClient) {
       (r) => ({items: r.documents, nextPageToken: r.nextPageToken}),
     )
 
-    return documents.map(prepareHMDocumentInfo).filter((doc: HMDocumentInfo) => {
+    // Older daemons can return historical generations on subsequent pages.
+    // Reconcile identities at the API boundary so lists receive one current entry per path.
+    const currentDocuments = new Map<string, HMDocumentInfo>()
+    for (const document of documents) {
+      const doc = prepareHMDocumentInfo(document)
+      const previous = currentDocuments.get(doc.id.id)
+      if (!previous || doc.generationInfo.generation > previous.generationInfo.generation) {
+        currentDocuments.set(doc.id.id, doc)
+      }
+    }
+
+    return Array.from(currentDocuments.values()).filter((doc) => {
       if (doc.id.id === id.id) return false
       if (!doc.id.id.startsWith(id.id)) return false
 

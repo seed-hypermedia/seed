@@ -19,7 +19,7 @@ Creating a child still uses the selected document's path. The existing publicati
 
 Sidebar search is a flat title search over the published pages of the current space, so it also finds pages that no Card reaches. It is not part of the navigation tree. New unpublished drafts appear in a separate **Drafts** list, including drafts under parents absent from navigation.
 
-An **All documents** row sits above Home. It opens the space's `/:all-documents` view, which lists every published page and new draft of the space by path, whether a Card reaches it or not. The row's count is the number of entries that view lists. [URLs](../protocol/urls.md) describes how the view keeps its filters in the address.
+An **All documents** row sits above Home. It opens the space's `/:all-documents` view, which lists every published page and new draft of the space by path, whether a Card reaches it or not. The row's count is the number of entries that view lists. The All documents table renders only rows near the viewport, in both list and tree views, so large spaces do not mount every page at once. Search, filters and sorting still cover the whole space; scroll within the table to reach the remaining results. [URLs](../protocol/urls.md) describes how the view keeps its filters in the address.
 
 # Data loading
 

@@ -41,7 +41,7 @@ const mockUniversalAppContext = {
   },
 }
 
-let mockNavRoute: {key: 'document' | 'feed'; id: ReturnType<typeof hmId>}
+let mockNavRoute: {key: 'document' | 'feed' | 'all-documents'; id: ReturnType<typeof hmId>}
 
 // Helper to wrap component in required providers
 function withProviders(queryClient: QueryClient, component: React.ReactElement) {
@@ -294,6 +294,31 @@ describe('SSR Document Rendering with React Query Hydration', () => {
     expect(html).not.toContain('<h1')
     expect(html).not.toContain('/:comments')
     expect(html).not.toContain('/:attributes')
+  })
+
+  it('gives All documents its own pane without the home cover or summary', async () => {
+    const {ResourcePage} = await import('@shm/ui/resource-page-common')
+    const testDocument = createTestDocument('Home body')
+    testDocument.metadata.summary = 'HOME_SUMMARY_SHOULD_NOT_FILL_THE_TABLE_VIEW'
+    testDocument.metadata.cover = 'ipfs://home-cover-fixture'
+    const docId = hmId(TEST_UID, {version: TEST_VERSION})
+    mockNavRoute = {key: 'all-documents', id: hmId(TEST_UID)}
+    const queryClient = createHydratedQueryClient(docId, testDocument)
+    const html = renderToString(
+      withProviders(
+        queryClient,
+        createElement(ResourcePage, {
+          docId,
+          DocumentContentComponent: () => createElement('div', null, 'DOCUMENT_EDITOR'),
+          pageFooter: createElement('footer', null, 'SITE_FOOTER'),
+        }),
+      ),
+    )
+    expect(html).toContain('data-all-documents-page')
+    expect(html).toContain('SITE_FOOTER')
+    expect(html).not.toContain('HOME_SUMMARY_SHOULD_NOT_FILL_THE_TABLE_VIEW')
+    expect(html).not.toContain('home-cover-fixture')
+    expect(html).not.toContain('DOCUMENT_EDITOR')
   })
 
   it('should render spinner when QueryClient cache is NOT hydrated', async () => {

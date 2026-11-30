@@ -1444,7 +1444,9 @@ func (srv *Server) ListDirectory(ctx context.Context, in *documents.ListDirector
 		var outerOrder string
 		switch in.SortOptions.Attribute {
 		case documents.SortAttribute_ACTIVITY_TIME:
-			qb.Where("activity_time " + paginationCmp + " ?")
+			// Apply the cursor after selecting each resource's latest generation.
+			// Filtering generations first can bring an older one back on a later page.
+			qb.Having("activity_time " + paginationCmp + " ?")
 			args.Append(cursor.ActivityTime)
 
 			qb.OrderBy("activity_time " + order)

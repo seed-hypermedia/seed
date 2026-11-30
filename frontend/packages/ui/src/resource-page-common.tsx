@@ -1857,7 +1857,7 @@ export function PageShell({
           'dark:bg-background flex max-h-full flex-col bg-white',
           // On desktop: fill viewport height for element scrolling (use dvh for mobile browsers)
           // On mobile: natural height for document scrolling
-          isMobile ? 'min-h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
+          isMobile ? 'min-h-dvh has-[[data-all-documents-page]]:h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
         )}
       >
         <SiteHeader
@@ -2377,12 +2377,12 @@ function DocumentBody({
                   : appResourceTabs(hostId ?? docId, appKind === 'trigger' ? 'triggers' : 'tools'),
     [appKind, route, docId, panelRoute, hostIsAgent, hostId, isPage, hostType],
   )
-  // An agent view (sessions, settings, ...) scrolls inside its own pane with a pinned composer, so
+  // All documents and agent views scroll inside their own panes. An agent view has a pinned composer, so
   // the page around it stops scrolling and hands it the remaining height, as a document page does.
   // An agent document's base URL is its Home: its document (its instructions), laid out like any
   // document; its sessions and settings are agent views.
   const isAgentView = route.key === 'document' && (!!route.agentView || !!appKind)
-  const fixedHeightMain = !!documentPage || isAgentView
+  const fixedHeightMain = !!documentPage || isAgentView || activeView === 'all-documents'
 
   // Extract blockRef from route for scroll-to-block and highlighting
   const routeBlockRef = route.key === 'document' ? route.id.blockRef : null
@@ -3279,6 +3279,12 @@ function DocumentBody({
           fill
         />
       </div>
+    </div>
+  ) : activeView === 'all-documents' ? (
+    // Space-wide lists own their scrolling; the home's cover and summary must not consume the viewport.
+    <div className="flex min-h-0 flex-1 flex-col">
+      {renderDocumentBody(false)}
+      {pageFooter ? <div className="shrink-0">{pageFooter}</div> : null}
     </div>
   ) : (
     <div
