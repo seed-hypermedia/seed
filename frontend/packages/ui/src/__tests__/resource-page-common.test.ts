@@ -27,6 +27,7 @@ import {
   BACK_TO_TOP_SCROLL_OFFSET,
   getBlockCitationsPanelRoute,
   hasRenderableBlock,
+  getHashBlockRoute,
 } from '../resource-page-common'
 
 describe('block references in rendered content', () => {
@@ -928,5 +929,33 @@ describe('resolveEffectiveExistingDraft', () => {
   it('returns false when settled with no draft, or when the draft should not be used', () => {
     expect(resolveEffectiveExistingDraft(false, true)).toBe(false)
     expect(resolveEffectiveExistingDraft(draft, false)).toBe(false)
+  })
+})
+
+describe('getHashBlockRoute', () => {
+  const page = hmId('site', {path: ['meeting-notes', 'tech-sync']})
+
+  it('selects the hash block on the page document', () => {
+    expect(getHashBlockRoute({key: 'document', id: page}, page, '#blk')).toMatchObject({
+      key: 'document',
+      id: {uid: 'site', path: ['meeting-notes', 'tech-sync'], blockRef: 'blk'},
+    })
+  })
+
+  it('leaves a route that still describes the previous document unchanged', () => {
+    // Regression: opening a connection's location mounted the source page while web still held the
+    // previous document's route, so the source block was applied to that document ("Block not found").
+    const previous: NavRoute = {
+      key: 'document',
+      id: hmId('site', {path: ['notes', 'parent-ids']}),
+      panel: {key: 'activity', id: hmId('site', {path: ['notes', 'parent-ids']})} as any,
+    }
+    expect(getHashBlockRoute(previous, page, '#blk')).toBeNull()
+    expect(getHashBlockRoute({key: 'comments', id: previous.id} as NavRoute, page, '#blk')).toBeNull()
+  })
+
+  it('keeps an existing block selection and ignores an empty hash', () => {
+    expect(getHashBlockRoute({key: 'document', id: {...page, blockRef: 'other'}}, page, '#blk')).toBeNull()
+    expect(getHashBlockRoute({key: 'document', id: page}, page, '')).toBeNull()
   })
 })
