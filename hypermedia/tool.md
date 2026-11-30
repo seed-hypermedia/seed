@@ -87,7 +87,7 @@ A tool declares what it needs from its host in two schemas, and reads the values
 - **Declare every secret the tool reads.** A tool gets the secrets it declares and no others. A tool that declares none gets all of its host's secrets while it sits under that host, and none when a host only points at it.
 - **A missing required value fails the call.** The error says where to set it.
 
-An app asks for the values in its Settings. An agent's Settings tab shows them as **Tool secrets** and **Tool settings**. The secrets are not put in the agent's [memory](./agent/memory.md), because the model reads its memory. A tool on its own takes them on its own page, for its author's runs.
+An app asks for the values in its Settings. An agent's Settings tab shows them as **Tool secrets** and **Tool settings**. The secrets are not put in the agent's [memory](./agent/memory.md), because the model reads its memory. A tool on its own takes them on its own page, for its author's runs. It is its own host there, so a [signing key](./signing-key.md) field of its own private config is attached on that page too, generated for the tool or imported from a [key file](./build/keys.md).
 
 # Files
 

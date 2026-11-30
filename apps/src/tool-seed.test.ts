@@ -18,6 +18,7 @@ const VIEWER = 'z6MkviewerAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const APP_KEY = 'z6MkappkeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const APP = `hm://${SPACE}/recipes`
 const TOOL = `hm://${SPACE}/recipes/shopping`
+const SOLO = `hm://${SPACE}/solo`
 const SCHEMA_CID = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
 
 // Reads the week's recipes and writes the shopping list, signed as the app.
@@ -170,6 +171,18 @@ describe('ctx.seed', () => {
           }),
         )
       if (href.includes('/api/Resource')) {
+        // A tool on its own, in no app or agent: it declares its key itself.
+        if (href.includes('/solo'))
+          return Response.json(
+            serialize(
+              document(SOLO, {
+                name: 'solo',
+                type: 'hm://hyper.media/tool',
+                code: 'ipfs://bafycode',
+                privateConfigSchema: `ipfs://${SCHEMA_CID}`,
+              }),
+            ),
+          )
         if (href.includes('/recipes/shopping'))
           return Response.json(
             serialize(document(TOOL, {name: 'shopping', type: 'hm://hyper.media/tool', code: 'ipfs://bafycode'})),
@@ -195,6 +208,8 @@ describe('ctx.seed', () => {
               ),
             ),
           )
+        // The space's home: an ordinary document, which lists nothing.
+        return Response.json(serialize(document(`hm://${SPACE}`, {name: 'Home'})))
       }
       throw new Error(`Unexpected fetch: ${href}`)
     }) as unknown as typeof fetch
@@ -252,6 +267,23 @@ describe('ctx.seed', () => {
         appRunning.callAppTool(deps, VIEWER, {appId: APP, toolId: TOOL, input: {week: '48'}}),
       ).rejects.toThrow('Only the writers of this app or agent')
       expect(published).toHaveLength(1)
+
+      // A tool on its own is its own host, so it holds its own key. Only someone who holds the key
+      // on this server can attach it, and then the tool publishes as it.
+      await expect(
+        appRunning.setHostPrivateConfig(deps, WRITER, {hostId: SOLO, privateConfig: {publisher: APP_KEY}}),
+      ).rejects.toThrow('must be a signing key your account holds on this server')
+      const config = await appRunning.setHostPrivateConfig(deps, SPACE, {
+        hostId: SOLO,
+        privateConfig: {publisher: APP_KEY},
+      })
+      expect(config.signingKeys).toEqual({publisher: APP_KEY})
+      const solo = await appRunning.callAppTool(deps, SPACE, {appId: SOLO, toolId: SOLO, input: {week: '49'}})
+      expect(solo.error).toBeUndefined()
+      expect(solo.writes).toEqual([
+        {id: `hm://${SPACE}/recipes/lists/49`, version: 'bafynewversion', as: APP_KEY, at: expect.any(Number)},
+      ])
+      expect(published).toHaveLength(2)
 
       // Once a call is over its token is worthless.
       await expect(appRunning.toolSeedRequest(deps, 'not-a-token', {op: 'resource', id: APP})).rejects.toThrow(
