@@ -5,6 +5,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import {serialize} from 'superjson'
 import {createSeedClient, unpackHmId} from '@seed-hypermedia/client'
+import {memoryRootPath} from '@/agent-memory'
 import * as appRunning from '@/app-running'
 import type {CodeExecutor} from '@/code-exec'
 import * as hostConfig from '@/host-config'
@@ -112,6 +113,8 @@ describe('ctx.seed', () => {
         expect(request.hostPort).toBe(4242)
         // Async, so this process can serve the tool's ctx.seed requests while it runs.
         const run = Bun.spawn(['bun', '-e', request.code], {
+          // As in the sandbox, the program runs with the host's memory as its working directory.
+          cwd: memoryRootPath(request.stateDir),
           env: {...process.env, ...request.env},
           stdout: 'pipe',
           stderr: 'pipe',

@@ -700,18 +700,23 @@ export function AgentDetailPage({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-4xl px-4 py-4">
               {settingsPage === 'permissions' ? (
-                <AgentPermissionsPage
-                  serverUrl={serverUrl}
-                  accountUid={selectedAccountId ?? null}
-                  agentId={agentId}
-                  definition={agent.data.agent.definition}
-                  identities={signingIdentities.data || []}
-                  webCapabilities={webCapabilities}
-                  onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
-                  saving={updateAgent.isLoading}
-                  readOnly={!canWrite}
-                  onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
-                />
+                <>
+                  {/* A mounted agent's tool documents: the ones under it and the ones it references.
+                      The built-in tools and their permissions follow. */}
+                  {agentHost ? <AgentToolDocumentsTab host={agentHost} canEdit={canWrite} /> : null}
+                  <AgentPermissionsPage
+                    serverUrl={serverUrl}
+                    accountUid={selectedAccountId ?? null}
+                    agentId={agentId}
+                    definition={agent.data.agent.definition}
+                    identities={signingIdentities.data || []}
+                    webCapabilities={webCapabilities}
+                    onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
+                    saving={updateAgent.isLoading}
+                    readOnly={!canWrite}
+                    onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
+                  />
+                </>
               ) : settingsPage === 'identities' && agentDocId ? (
                 // Keys and settings the server keeps for this agent: the same host config an app has.
                 <AgentPrivateConfigPage
