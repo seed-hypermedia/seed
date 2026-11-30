@@ -2,19 +2,26 @@
 # Build the Exact iOS app and upload it to TestFlight (internal testing).
 #
 # Exact builds an .ipa with plain codesign and needs a distribution identity on this Mac. Instead we build
-# it unsigned, wrap it in a standard .xcarchive and let `xcodebuild -exportArchive` sign it with the team's
-# cloud-managed distribution certificate and upload it: the path Probe uses with the Xcode account.
+# it unsigned, wrap it in a standard .xcarchive and let `xcodebuild -exportArchive` sign it with Mintter's
+# local Apple Distribution identity. The dedicated App Store Connect key authenticates the upload.
 #
 #   tools/testflight.sh                       # version from VERSION (default 0.1.0), build number from the clock
 #   VERSION=0.2.0 BUILD_NUMBER=3 tools/testflight.sh
 #   UPLOAD=0 tools/testflight.sh              # sign and export an .ipa only
 #
-# Needs: Xcode signed in to the team (TEAM_ID, default JJ2F38D5FA) and an App Store Connect app record for
+# Needs: a Mintter signing key for team XSKC6RJDD8 and an App Store Connect app record for
 # the bundle id in app.json (`app.id`). Logs: target/testflight/*.log.
 set -euo pipefail
 cd "${0:A:h}/.."
 app_dir=$PWD
-team="${TEAM_ID:-JJ2F38D5FA}"
+team=XSKC6RJDD8
+key_file="$HOME/.config/secrets/appstoreconnect-mintter-seed/key.json"
+xcode_auth=(
+  -authenticationKeyPath "$(plutil -extract p8 raw -o - "$key_file")"
+  -authenticationKeyID "$(plutil -extract keyId raw -o - "$key_file")"
+  -authenticationKeyIssuerID "$(plutil -extract issuerId raw -o - "$key_file")"
+)
+[[ -r "${xcode_auth[2]}" && -n "${xcode_auth[4]}" && -n "${xcode_auth[6]}" ]] || exit 1
 version="${VERSION:-$(bun -p 'require("./package.json").version')}"
 build_number="${BUILD_NUMBER:-$(( ($(date +%s) - 1546300800) / 86400 )).$(date -u +%H.%M)}"
 bundle_id=$(/usr/bin/python3 -c 'import json;print(json.load(open("app.json"))["app"]["id"])')
@@ -89,17 +96,33 @@ cat >"$out/ExportOptions.plist" <<PLIST
   <key>method</key><string>app-store-connect</string>
   <key>destination</key><string>$destination</string>
   <key>teamID</key><string>$team</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Apple Distribution</string>
+  <key>provisioningProfiles</key><dict><key>$bundle_id</key><string>Seed Clipper App Store</string></dict>
   <key>uploadSymbols</key><false/>
   <key>manageAppVersionAndBuildNumber</key><false/>
 </dict></plist>
 PLIST
 
+# Unlock only the Seed signing keychain in the login agent's security session.
+# Read its password in process so it never appears in process arguments or build logs.
+/usr/bin/python3 - <<'PYTHON'
+import ctypes as c
+from pathlib import Path
+root = Path.home() / ".config/secrets/appstoreconnect-mintter-seed"
+password = (root / "keychain-password").read_bytes()
+security = c.CDLL("/System/Library/Frameworks/Security.framework/Security")
+chain = c.c_void_p()
+if security.SecKeychainOpen(bytes(root / "distribution.keychain-db"), c.byref(chain)) != 0:
+    raise SystemExit("Cannot open the Mintter signing keychain")
+if security.SecKeychainUnlock(chain, len(password), password, True) != 0:
+    raise SystemExit("Cannot unlock the Mintter signing keychain")
+PYTHON
 echo "Signing with team $team and ${destination}ing"
 # Apple's export shells out to rsync; Homebrew's rsync on PATH breaks it (Probe 2026-10-28).
 set +e
 PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/xcodebuild -exportArchive -archivePath "$archive" -exportPath "$out/export" \
-  -exportOptionsPlist "$out/ExportOptions.plist" -allowProvisioningUpdates >"$out/export.log" 2>&1
+  -exportOptionsPlist "$out/ExportOptions.plist" -allowProvisioningUpdates "${xcode_auth[@]}" >"$out/export.log" 2>&1
 rc=$?
 set -e
 tail -15 "$out/export.log"
@@ -109,7 +132,7 @@ fi
 echo "Done: $bundle_id $version ($build_number) -> $destination."
 # Wait for Apple to process the build and tell Eric when testers can install it (no browser needed).
 if [[ "$destination" == upload && "${VERIFY:-1}" != 0 ]]; then
-  if [[ -f "$HOME/.config/secrets/appstoreconnect/key.json" ]]; then
+  if [[ -f "$key_file" ]]; then
     node tools/testflight-verify.mjs "$build_number" "$version" >"$out/verify.log" 2>&1 && vrc=0 || vrc=$?
     cat "$out/verify.log"
     [[ $vrc -eq 0 ]] || { echo "TestFlight verification failed ($vrc): $out/verify.log"; exit 1; }

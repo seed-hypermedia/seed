@@ -2,7 +2,7 @@
   "$schema": "../../../../exact/scripts/app.schema.json",
   "name": "Seed",
   "short_name": "Seed",
-  "id": "com.seedhypermedia.mobile.exact",
+  "id": "media.hyper.seed",
   "start_url": "/",
   "display": "standalone",
   "icons": [
@@ -13,7 +13,7 @@
     }
   ],
   "app": {
-    "id": "com.seedhypermedia.mobile.exact",
+    "id": "media.hyper.seed",
     "name": "Seed"
   },
   "host": {

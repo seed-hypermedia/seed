@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Wait for an uploaded build to finish processing in App Store Connect, confirm it is available to
 // internal testers, and notify Eric. No browser session: uses the team API key written by the one-time
-// sign-in (~/.config/secrets/appstoreconnect/key.json, see Deck docs/SECRETS.md).
+// sign-in (~/.config/secrets/appstoreconnect-mintter-seed/key.json, see Deck docs/SECRETS.md).
 //
 //   tools/testflight-verify.mjs <build-number> [version]      # e.g. 2872.16.55 0.1.0
 //   NOTIFY=0 ... to skip the Telegram message; TIMEOUT_MIN (default 45).
@@ -10,7 +10,7 @@ import {readFileSync, existsSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {spawnSync} from 'node:child_process'
 
-const APP_ID = process.env.ASC_APP_ID ?? '6833850900'
+const bundleId = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')).app.id
 const [rawBuild, version, mode] = process.argv.slice(2)
 if (!rawBuild) {
   console.error('usage: testflight-verify.mjs <build-number> [version]')
@@ -21,7 +21,7 @@ const build = rawBuild
   .split('.')
   .map((n) => String(parseInt(n, 10)))
   .join('.')
-const keyFile = `${homedir()}/.config/secrets/appstoreconnect/key.json`
+const keyFile = `${homedir()}/.config/secrets/appstoreconnect-mintter-seed/key.json`
 if (!existsSync(keyFile)) {
   console.error(`no App Store Connect key at ${keyFile}; run the one-time sign-in first`)
   process.exit(3)
@@ -56,8 +56,11 @@ function notify(message) {
 
 const label = `Seed Exact ${version ? version + ' ' : ''}(${build})`
 const deadline = Date.now() + Number(process.env.TIMEOUT_MIN ?? 45) * 60_000
+const apps = await api(`/v1/apps?filter[bundleId]=${encodeURIComponent(bundleId)}&fields[apps]=bundleId`)
+const app = apps.data.find((candidate) => candidate.attributes.bundleId === bundleId)
+if (!app) throw new Error(`No App Store Connect record for ${bundleId} under the configured Mintter account`)
 const query =
-  `/v1/builds?filter[app]=${APP_ID}&filter[version]=${build}` +
+  `/v1/builds?filter[app]=${app.id}&filter[version]=${build}` +
   (version ? `&filter[preReleaseVersion.version]=${version}` : '') +
   `&include=buildBetaDetail&limit=1`
 let last = ''

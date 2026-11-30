@@ -22,7 +22,7 @@ pnpm mobile:typecheck   # Check the contracts and TypeScript data module
 
 # Internal TestFlight
 
-Changes to the mobile app or its workflow on `main` run the Seed Exact checks. Once they pass, Clipper signs and uploads the build for `com.seedhypermedia.mobile.exact`. The **TestFlight / Clipper** commit status turns green when Apple makes the build available to internal testers.
+Each push to `main` runs the Seed Exact checks. Once they pass, Clipper signs and uploads the build to Mintter Technologies S.L.’s [Seed – Hypermedia TestFlight listing](https://appstoreconnect.apple.com/apps/6841023733/testflight) for `media.hyper.seed`. The **TestFlight / Clipper** commit status turns green when Apple makes the build available to internal testers.
 
 # Previous React Native app
 

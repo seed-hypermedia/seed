@@ -7,9 +7,6 @@ on:
       - '.github/workflows/seed-exact.yml'
   push:
     branches: [main]
-    paths:
-      - 'frontend/apps/mobile-exact/**'
-      - '.github/workflows/seed-exact.yml'
 
 permissions:
   contents: read
