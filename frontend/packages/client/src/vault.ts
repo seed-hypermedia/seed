@@ -305,9 +305,11 @@ function normalizeAccounts(accounts: InternalAccount[]): InternalAccount[] {
       continue
     }
     const [winner, other] = accountWinsByTiebreak(existing, account) ? [account, existing] : [existing, account]
-    const seen = new Set(winner.delegations.map((delegation) => delegation.capability.cid.toString()))
-    const extra = other.delegations.filter((delegation) => !seen.has(delegation.capability.cid.toString()))
-    deduped.set(principal, extra.length > 0 ? {...winner, delegations: [...winner.delegations, ...extra]} : winner)
+    const delegationKey = (delegation: DelegatedSession) => String(delegation.capability?.cid)
+    const winnerDelegations = winner.delegations ?? []
+    const seen = new Set(winnerDelegations.map(delegationKey))
+    const extra = (other.delegations ?? []).filter((delegation) => !seen.has(delegationKey(delegation)))
+    deduped.set(principal, extra.length > 0 ? {...winner, delegations: [...winnerDelegations, ...extra]} : winner)
   }
 
   return [...deduped.values()]
