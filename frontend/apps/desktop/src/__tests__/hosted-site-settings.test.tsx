@@ -191,7 +191,7 @@ describe('desktop Seed Hosting controls', () => {
   it('transfers hosting with confirmation without changing publication or space identity', async () => {
     render()
     click('Transfer Hosting')
-    expect(document.body.textContent).toContain('does not transfer ownership of the Seed space')
+    expect(document.body.textContent).toContain('does not transfer ownership of the space')
     input('Recipient email', 'new@example.com')
     input('Type myspace', 'myspace')
     await submit()
