@@ -1,7 +1,7 @@
 /**
  * Remote vault integration against the REAL vault server and the REAL web vault UI from this repo.
  * The phone side is the app's own src/vault (VaultStore → connect/sync/merge/api), with real fetch.
- * Opt-in: `REAL_VAULT=1 bun test tools/real-vault` (or `bun run test:real-vault`).
+ * Opt-in: `REAL_VAULT=1 bun test ./.tests/real-vault/real-vault.test.ts` (or `bun run test:real-vault`).
  */
 import {afterAll, beforeAll, describe, expect, setDefaultTimeout, test} from 'bun:test'
 import {startRealVault, type RealVault} from './server'

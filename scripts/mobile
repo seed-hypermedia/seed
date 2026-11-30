@@ -21,8 +21,8 @@ if [ "${1:-}" = install ]; then
   fi
   (
     cd "$framework"
-    rustup show active-toolchain
     mise exec "$runtime" -- bun install --frozen-lockfile
+    mise exec "$runtime" -- bun scripts/exact.mjs setup
   )
   exec mise exec "$runtime" -- bun install --frozen-lockfile
 fi

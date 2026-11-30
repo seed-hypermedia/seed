@@ -10,7 +10,7 @@ The app lives in `frontend/apps/mobile-exact`. Its layout and interactions are d
 
 # Running it <!-- id:BXoG5SJY -->
 
-Run these commands from the Seed repository root. Install Rust with rustup for the Exact compiler. Native development also requires Xcode with an iOS Simulator runtime. Set `EXACT_SIM` to the simulator UUID to select a specific iPhone.
+Run these commands from the Seed repository root. Install rustup first. The install command sets up the toolchain pinned by Expo Exact. Native development also requires Xcode with an iOS Simulator runtime. Set `EXACT_SIM` to the simulator UUID to select a specific iPhone.
 
 ```sh <!-- id:BE0BZAN9 -->
 pnpm mobile:install

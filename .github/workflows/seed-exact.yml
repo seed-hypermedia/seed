@@ -40,5 +40,5 @@ jobs:
       - name: Verify remote vault compatibility
         run: |
           bunx playwright-core install --with-deps chromium
-          REAL_VAULT=1 bun test tools/real-vault
+          REAL_VAULT=1 bun test ./.tests/real-vault/real-vault.test.ts
       - run: python3 tools/test_clipper_deploy.py
