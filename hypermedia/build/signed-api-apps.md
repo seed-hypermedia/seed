@@ -62,10 +62,10 @@ type HostConfigInfo = {
 - `SetHostPrivateConfig` changes a host's private config on this server. Each value replaces that field, a `null` removes it, and fields not named keep their values. The result must match the host's `privateConfigSchema`.
   - The host must run on this server: an app that names it, or an agent mounted here. An app does not need to be started first.
   - The signer must be able to write the host's [space](../protocol/spaces.md).
-- A field typed [signing key](../signing-key.md) names a key this server holds. Setting one is accepted only when the signer's own account holds that key here (among its server accounts), so a writer cannot attach someone else's key. Any writer may remove one.
+- A field typed [signing key](../signing-key.md) names a key this server holds. Setting one is accepted only when the signer's own account holds that key here (among its server accounts), so a writer cannot attach someone else's key. A key belongs to one host: one that already signs for another app, agent or tool is refused (409). Removing or replacing a key deletes the old one from the server, which only the account that holds it may do (403 otherwise); a key other hosts still sign with is kept.
 - `GetHostConfig` says which fields are set, and which account each signing-key field names. Anyone may ask; it never returns other values.
 - An agent's tools get its private config like an app's tools do. An agent needs no run step.
-- An agent's signing keys are its built-in `signing` field: `{keys: {<account>: true}, primary: <account>}`, or `null` for none. Only the agent's owner sets it, from keys the owner holds on this server; `GetHostConfig` shows it as `agentSigning`. The agent publishes as `primary` unless a write names another key, and its tools publish through `ctx.seed` the same way.
+- An agent's signing keys are its built-in `signing` field: `{keys: {<account>: true}, primary: <account>}`, or `null` for none. Only the agent's owner sets it, from keys the owner holds on this server and that sign for no other host; a key left out of a new value is deleted from the server; `GetHostConfig` shows it as `agentSigning`. The agent publishes as `primary` unless a write names another key, and its tools publish through `ctx.seed` the same way.
 
 # Calling a tool
 

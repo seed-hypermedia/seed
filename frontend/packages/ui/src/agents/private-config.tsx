@@ -79,6 +79,7 @@ export function AgentPrivateConfigPage({
             key={key.account}
             account={key.account}
             identity={identities.data?.find((identity) => identity.accountId === key.account)}
+            serverUrl={serverUrl}
             space={docId?.uid ?? ''}
             places={places}
             badge={key.account === primary ? 'Primary' : undefined}
@@ -94,7 +95,7 @@ export function AgentPrivateConfigPage({
                 </Button>
               ) : null
             }
-            onRemove={
+            onDelete={
               isOwner && (key.account !== primary || accounts.length === 1)
                 ? () =>
                     setSigning(

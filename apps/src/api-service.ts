@@ -136,6 +136,7 @@ import {
 import {collectMermaidBlocks} from '@seed-hypermedia/client/mermaid-validation'
 import {appEmbedBlobs, findListingApp, missingCardBlobs, resolveAppParent, withHostLock} from '@/app-children'
 import * as appRunning from '@/app-running'
+import * as hostConfig from '@/host-config'
 import * as triggerDocuments from '@/trigger-documents'
 import {collectToolCodeFiles, validateToolCode} from '@/tool-code'
 import {
@@ -1613,6 +1614,11 @@ export class Service {
       features: this.#features,
       ...(this.#publicUrl ? {publicUrl: this.#publicUrl} : {}),
       holdsSigningKey: (accountId, keyAccount) => this.#holdsSigningKey(accountId, keyAccount),
+      hostKeys: {
+        usedBy: (keyAccount, exceptHostId) =>
+          this.#hostsSigningWith(keyAccount).find((host) => host !== exceptHostId) ?? null,
+        remove: (holder, keyAccount) => this.#deleteUnusedKey(holder, keyAccount),
+      },
       ...(this.#toolSeed ? {toolSeed: this.#toolSeed} : {}),
       publishAs: (keyAccount, document) => this.#publishAsHeldKey(keyAccount, document),
       agentStateDir: (hostId) =>
@@ -1706,6 +1712,18 @@ export class Service {
         )
     const ordered = primary ? [primary, ...accounts.filter((account) => account !== primary)] : accounts
     const definition = cbor.decode<api.AgentDefinition>(row.definition_cbor)
+    // A key belongs to one host: it is not lent to a second one, and taking it off the agent deletes it.
+    const before = (this.#agentSigning(agentId)?.keys ?? []).map((key) => key.account)
+    for (const account of accounts) {
+      if (before.includes(account)) continue
+      const other = this.#hostsSigningWith(account).find((host) => host !== agentId)
+      if (other)
+        throw new APIError(
+          409,
+          `That key already signs for ${other}. A key belongs to one app, agent or tool: generate a key for this one, or import a key file.`,
+        )
+    }
+    const removed = before.filter((account) => !accounts.includes(account))
     if (ordered.length) {
       definition.signingKeys = ordered.map((account) => nameOf.get(account)!)
       definition.signingKey = definition.signingKeys[0]
@@ -1719,6 +1737,7 @@ export class Service {
       accountId,
       agentId,
     ])
+    for (const account of removed) this.#deleteUnusedKey(accountId, account)
     const response = this.#getAgent(accountId, agentId, accountId)
     this.#emit({type: 'agent-change', accountId, agent: response.agent})
     invalidateSpaceIndex(accountId, agentId)
@@ -1811,6 +1830,47 @@ export class Service {
           })
     if (result.type === 'hypermedia_write_error') throw new APIError(400, String(result.message))
     return {version: typeof result.version === 'string' ? result.version : ''}
+  }
+
+  /** The hosts that sign with the key of `keyAccount`: agents it is granted to, and hosts whose private config names it. */
+  #hostsSigningWith(keyAccount: string): string[] {
+    const hosts = new Set(hostConfig.hostsHoldingValue(this.#db, this.#hostConfigCrypto(), keyAccount))
+    for (const secret of stmt<{account_id: string; name: string; metadata_cbor: Uint8Array | null}, []>(
+      this.#db,
+      `SELECT account_id, name, metadata_cbor FROM secrets WHERE metadata_cbor IS NOT NULL`,
+    ).all()) {
+      const metadata = cbor.decode<Record<string, unknown>>(secret.metadata_cbor!)
+      if (metadata.kind !== 'hm-account-key' || metadata.accountId !== keyAccount) continue
+      for (const agent of stmt<{id: string; definition_cbor: Uint8Array}, [string]>(
+        this.#db,
+        `SELECT id, definition_cbor FROM agents WHERE account_id = ?`,
+      ).all(secret.account_id)) {
+        const definition = cbor.decode<api.AgentDefinition>(agent.definition_cbor)
+        const names = definition.signingKeys ?? (definition.signingKey ? [definition.signingKey] : [])
+        if (names.includes(secret.name)) hosts.add(agent.id)
+      }
+    }
+    return [...hosts]
+  }
+
+  /** Deletes a key its holder took off its host, unless a host still signs with it (keys shared before the rule). */
+  #deleteUnusedKey(holder: string, keyAccount: string): void {
+    if (this.#hostsSigningWith(keyAccount).length) return
+    for (const secret of stmt<{name: string; metadata_cbor: Uint8Array | null}, [string]>(
+      this.#db,
+      `SELECT name, metadata_cbor FROM secrets WHERE account_id = ? AND metadata_cbor IS NOT NULL`,
+    ).all(holder)) {
+      const metadata = cbor.decode<Record<string, unknown>>(secret.metadata_cbor!)
+      if (metadata.kind === 'hm-account-key' && metadata.accountId === keyAccount)
+        this.#deleteSigningIdentity(holder, secret.name)
+    }
+  }
+
+  #hostConfigCrypto(): hostConfig.HostConfigCrypto {
+    return {
+      encrypt: (plain) => encryptSecret(this.#db, plain),
+      decrypt: (ciphertext) => decryptSecret(this.#db, ciphertext),
+    }
   }
 
   /** Whether `accountId` holds the signing key of the account `keyAccount` among its server accounts. */
@@ -3260,6 +3320,9 @@ export class Service {
     const ungranted: string[] = []
     const transaction = this.#db.transaction(() => {
       stmt(this.#db, `DELETE FROM secrets WHERE account_id = ? AND name = ?`).run([accountId, name])
+      // No host keeps naming a key that is gone.
+      if (typeof metadata.accountId === 'string')
+        hostConfig.removeValueEverywhere(this.#db, this.#hostConfigCrypto(), metadata.accountId, accountId)
       const now = Date.now()
       for (const agent of agents) {
         const definition = cbor.decode<api.AgentDefinition>(agent.definition_cbor)
@@ -3911,10 +3974,33 @@ export class Service {
     return metadata.kind === 'hm-account-key'
   }
 
-  #validateSigningKeys(accountId: string, definition: api.AgentDefinition): void {
+  /**
+   * An agent's keys must exist, and a key it did not already have (`prior`) must not sign for
+   * another host: a key belongs to one app, agent or tool.
+   */
+  #validateSigningKeys(
+    accountId: string,
+    definition: api.AgentDefinition,
+    existing?: {agentId: string; prior: api.AgentDefinition},
+  ): void {
     const signingKeys = definition.signingKeys || (definition.signingKey ? [definition.signingKey] : [])
+    const priorKeys = existing
+      ? existing.prior.signingKeys ?? (existing.prior.signingKey ? [existing.prior.signingKey] : [])
+      : []
     for (const signingKey of signingKeys) {
-      if (!this.#signingKeyExists(accountId, signingKey)) throw new APIError(400, 'Signing key not found')
+      const row = stmt<{metadata_cbor: Uint8Array | null}, [string, string]>(
+        this.#db,
+        `SELECT metadata_cbor FROM secrets WHERE account_id = ? AND name = ?`,
+      ).get(accountId, signingKey)
+      const metadata = row?.metadata_cbor ? cbor.decode<Record<string, unknown>>(row.metadata_cbor) : null
+      if (metadata?.kind !== 'hm-account-key') throw new APIError(400, 'Signing key not found')
+      if (priorKeys.includes(signingKey) || typeof metadata.accountId !== 'string') continue
+      const other = this.#hostsSigningWith(metadata.accountId).find((host) => host !== existing?.agentId)
+      if (other)
+        throw new APIError(
+          409,
+          `That key already signs for ${other}. A key belongs to one app, agent or tool: generate a key for this one, or import a key file.`,
+        )
     }
   }
 
@@ -4683,7 +4769,7 @@ export class Service {
       delete definition.signingKeys
       delete definition.signingKey
     }
-    this.#validateSigningKeys(accountId, definition)
+    this.#validateSigningKeys(accountId, definition, {agentId, prior})
 
     const now = Date.now()
     stmt(this.#db, `UPDATE agents SET definition_cbor = ?, updated_at = ? WHERE account_id = ? AND id = ?`).run([

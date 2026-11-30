@@ -64,6 +64,15 @@ export type AppRunDeps = {
   /** Whether `accountId` holds the signing key of `keyAccount` on this server (its own server accounts). */
   holdsSigningKey: (accountId: string, keyAccount: string) => boolean
   /**
+   * A key belongs to one host. `usedBy` names another host (not `exceptHostId`) that signs with the
+   * key, or null; `remove` deletes a key the holder took off its host, unless a host still signs
+   * with it. Without these, keys are neither checked nor deleted.
+   */
+  hostKeys?: {
+    usedBy(keyAccount: string, exceptHostId: string): string | null
+    remove(holder: string, keyAccount: string): void
+  }
+  /**
    * Seed access for tools (`ctx.seed`): where a tool sends its requests and the host port its
    * sandbox may reach for that. Without it, tools have no Seed access.
    */
@@ -648,16 +657,33 @@ async function savePrivateConfig(
   if (violations.length) throw new AppRunError(400, `Private config does not match: ${violations.join('; ')}`)
   // A signing key is attached only by someone who holds it here: a writer of the host cannot lend
   // the host a key that belongs to someone else. Detaching (null) and keeping a key are allowed.
+  // A key belongs to the one host it was made for. It is never lent to a second host, and taking it
+  // off its host deletes it: there is no pool of spare keys on the server to pick from later.
+  const removed: string[] = []
   for (const field of await signingKeyFields(deps.client, host.metadata.privateConfigSchema)) {
     const value = changes[field]
-    if (value === undefined || value === null || value === stored[field]) continue
+    if (value === undefined || value === stored[field]) continue
+    const before = stored[field]
+    if (typeof before === 'string' && before) {
+      if (!deps.holdsSigningKey(signer, before))
+        throw new AppRunError(403, `Only the account that holds the key in ${field} on this server can delete it.`)
+      removed.push(before)
+    }
+    if (value === null) continue
     if (typeof value !== 'string' || !deps.holdsSigningKey(signer, value))
       throw new AppRunError(
         403,
         `${field} must be a signing key your account holds on this server: generate one for this host, or import a key file, in its settings.`,
       )
+    const other = deps.hostKeys?.usedBy(value, hostId.id)
+    if (other)
+      throw new AppRunError(
+        409,
+        `That key already signs for ${other}. A key belongs to one app, agent or tool: generate a key for this one, or import a key file.`,
+      )
   }
   hostConfig.writePrivateConfig(deps.db, deps, {hostId: hostId.id, spaceUid: hostId.uid}, merged, signer)
+  for (const key of removed) if (!Object.values(merged).includes(key)) deps.hostKeys?.remove(signer, key)
 }
 
 /** The private config fields whose type is a signing key. */

@@ -19,6 +19,7 @@ const APP_KEY = 'z6MkappkeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const APP = `hm://${SPACE}/recipes`
 const TOOL = `hm://${SPACE}/recipes/shopping`
 const SOLO = `hm://${SPACE}/solo`
+const SOLO_KEY = 'z6MktooLkeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const SCHEMA_CID = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
 
 // Reads the week's recipes and writes the shopping list, signed as the app.
@@ -91,6 +92,7 @@ describe('ctx.seed', () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-tool-seed-test-'))
     const originalFetch = globalThis.fetch
     const published: {keyAccount: string; id: string; name?: string; metadata?: unknown; content?: string}[] = []
+    const deletedKeys: string[] = []
     let deps!: appRunning.AppRunDeps
     // This server's tool-seed route, as the sandbox reaches it.
     const route = Bun.serve({
@@ -222,7 +224,11 @@ describe('ctx.seed', () => {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
-      holdsSigningKey: (account, key) => account === SPACE && key === APP_KEY,
+      holdsSigningKey: (account, key) => account === SPACE && (key === APP_KEY || key === SOLO_KEY),
+      hostKeys: {
+        usedBy: (key, except) => hostConfig.hostsHoldingValue(db, deps, key).find((host) => host !== except) ?? null,
+        remove: (_holder, key) => void deletedKeys.push(key),
+      },
       toolSeed: {url: `http://localhost:${route.port}/tool-seed`, hostPort: 4242},
       publishAs: async (keyAccount, doc) => {
         published.push({keyAccount, id: doc.id.id, name: doc.name, metadata: doc.metadata, content: doc.content})
@@ -271,19 +277,34 @@ describe('ctx.seed', () => {
       // A tool on its own is its own host, so it holds its own key. Only someone who holds the key
       // on this server can attach it, and then the tool publishes as it.
       await expect(
-        appRunning.setHostPrivateConfig(deps, WRITER, {hostId: SOLO, privateConfig: {publisher: APP_KEY}}),
+        appRunning.setHostPrivateConfig(deps, WRITER, {hostId: SOLO, privateConfig: {publisher: SOLO_KEY}}),
       ).rejects.toThrow('must be a signing key your account holds on this server')
+      // A key belongs to one host: the app's key is not lent to the tool.
+      await expect(
+        appRunning.setHostPrivateConfig(deps, SPACE, {hostId: SOLO, privateConfig: {publisher: APP_KEY}}),
+      ).rejects.toThrow(`That key already signs for ${APP}`)
       const config = await appRunning.setHostPrivateConfig(deps, SPACE, {
         hostId: SOLO,
-        privateConfig: {publisher: APP_KEY},
+        privateConfig: {publisher: SOLO_KEY},
       })
-      expect(config.signingKeys).toEqual({publisher: APP_KEY})
+      expect(config.signingKeys).toEqual({publisher: SOLO_KEY})
       const solo = await appRunning.callAppTool(deps, SPACE, {appId: SOLO, toolId: SOLO, input: {week: '49'}})
       expect(solo.error).toBeUndefined()
       expect(solo.writes).toEqual([
-        {id: `hm://${SPACE}/recipes/lists/49`, version: 'bafynewversion', as: APP_KEY, at: expect.any(Number)},
+        {id: `hm://${SPACE}/recipes/lists/49`, version: 'bafynewversion', as: SOLO_KEY, at: expect.any(Number)},
       ])
       expect(published).toHaveLength(2)
+      // Taking a key off its host deletes it, and only its holder can.
+      await expect(
+        appRunning.setHostPrivateConfig(deps, WRITER, {hostId: SOLO, privateConfig: {publisher: null}}),
+      ).rejects.toThrow('Only the account that holds the key')
+      expect(deletedKeys).toEqual([])
+      const cleared = await appRunning.setHostPrivateConfig(deps, SPACE, {
+        hostId: SOLO,
+        privateConfig: {publisher: null},
+      })
+      expect(cleared.signingKeys).toBeUndefined()
+      expect(deletedKeys).toEqual([SOLO_KEY])
 
       // Once a call is over its token is worthless.
       await expect(appRunning.toolSeedRequest(deps, 'not-a-token', {op: 'resource', id: APP})).rejects.toThrow(
