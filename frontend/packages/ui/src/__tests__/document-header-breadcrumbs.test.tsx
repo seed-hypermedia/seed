@@ -233,6 +233,27 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(icon.style.marginTop).toBe('-40px')
   })
 
+  it('keeps a title-only header with a cover inside the cover overlap', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'Noosphere', cover: 'ipfs://cover-cid'} as any}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+      />,
+    )
+
+    const header = container.firstElementChild as HTMLElement
+
+    expect(header.classList.contains('pb-2')).toBe(true)
+    expect(header.classList.contains('md:pb-4')).toBe(true)
+    expect(header.classList.contains('-mt-[54px]')).toBe(true)
+    expect(header.classList.contains('md:-mt-[72px]')).toBe(true)
+    expect(header.classList.contains('lg:-mt-20')).toBe(true)
+    expect(header.style.marginTop).toBe('')
+  })
+
   it('removes the gap after a document icon', () => {
     renderWithProvider(
       <DocumentHeader
