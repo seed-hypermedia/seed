@@ -1,0 +1,213 @@
+// pkg:vault: native status list and browser approval sheet.
+use MeIdentity, MeProfile from "./me.contract"
+use Avatar from "./ui.contract"
+
+shape VaultStatus
+  mode: string
+  error: string
+  locked: bool
+  connection: string
+  url: string
+  connectUrl: string
+  expiresAt: number
+  pollWarning: string
+  connectError: string
+  syncError: string
+  localVersion: number
+  remoteVersion: number
+  syncedVersion: number
+  lastSync: string
+  ids: string[]
+
+shape VaultPage
+  visibilityState: string
+
+fn vaultName(i: MeIdentity, profiles: MeProfile[]): string = profiles.filter(p => p.accountId == i.accountId and p.name != "").map(p => p.name).concat([i.keyName != "" ? i.keyName : i.shortId]).slice(0, 1).join("")
+fn vaultCountdown(ms: number): string = `${floor(max(0, ceil(ms / 1000)) / 60)}:${max(0, ceil(ms / 1000)) % 60 < 10 ? "0" : ""}${max(0, ceil(ms / 1000)) % 60}`
+
+component VaultScreen
+  props
+    eid: string
+    active: bool
+    status: VaultStatus
+    loading: bool
+    busy: bool
+    failed: bool
+    url: string
+    ids: MeIdentity[]
+    profiles: MeProfile[]
+    current: string
+    editURL: action
+    connect: action
+    resume: action
+    command: action
+    create: action
+    importKey: action
+    switchTo: action
+    askLogout: action
+  view
+    column navigationKey=eid
+      navigationScroll=`vault-list-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      header
+        text "Vault" role="heading" aria-level=2
+      list id=`vault-list-${eid}`
+        appearance="auto"
+        listStyle="inset-grouped"
+        flex=1
+        min-height=0
+        testId=(active ? "vault-screen" : "")
+        section
+          header
+            text "Storage"
+          if loading and status.mode == ""
+            text "Opening your vault…" color="-exact-secondary-label" testId="vault-loading"
+          else if failed or status.error != ""
+            text (status.error != "" ? status.error : "Couldn’t open the vault.") color="-exact-system-red"
+              testId="vault-error"
+            button press=command("retry") testId="vault-retry"
+              text "Retry"
+          else if status.locked
+            text "Locked" font="-exact-headline" testId="vault-locked"
+            button press=command("unlock") disabled=busy testId="vault-unlock"
+              text "Unlock vault"
+            text "Reopen using the key kept in this device’s Keychain." color="-exact-secondary-label"
+          else
+            column gap=4
+              text status.mode font="-exact-headline" testId=(active ? "vault-mode" : "")
+              text (status.url != "" ? status.url : "Vault stored on this device") color="-exact-secondary-label"
+                overflow-wrap="break-word"
+            if status.mode == "Remote"
+              column gap=4
+                text `Local ${status.localVersion} · Remote ${status.remoteVersion} · Synced ${status.syncedVersion}` font="-exact-footnote"
+                  color="-exact-secondary-label"
+                  testId="vault-versions"
+                text `Last sync: ${status.lastSync}` font="-exact-footnote"
+                  color="-exact-secondary-label"
+                  testId="vault-last-sync"
+              if status.syncError != ""
+                text status.syncError color="-exact-system-red" testId="vault-sync-error"
+              button press=command("sync") disabled=busy testId="vault-sync"
+                text (busy ? "Syncing…" : "Sync now")
+        if status.error == "" and not status.locked and status.mode != ""
+          section
+            header
+              text "Identities"
+            if ids.length == 0
+              column gap=4
+                text "No identities yet" font="-exact-headline" testId="vault-empty"
+                text "Create an identity, import a key, or connect your remote vault." color="-exact-secondary-label"
+            for i in ids key = i.accountId
+              row gap=12 align-items="center" width="100%" box-sizing="border-box"
+                link href=path("identity", i.accountId) flex=1 min-width=0
+                  column gap=2
+                    text vaultName(i, profiles)
+                    if vaultName(i, profiles) != i.shortId
+                      text i.shortId font="-exact-footnote" color="-exact-secondary-label"
+                // B3: "Current" trails the row where "Use" sits.
+                if current == i.accountId
+                  text "Current" font="-exact-footnote" color="-exact-secondary-label" margin-left="auto" flex-shrink=0 text-align="end" testId=`vault-current-${i.shortId}`
+                else
+                  button press=switchTo(i.accountId) aria-label=`Use ${vaultName(i, profiles)}` margin-left="auto" flex-shrink=0
+                    text "Use"
+            button press=create testId="vault-create"
+              text "Create identity"
+            button press=importKey testId="vault-import"
+              text "Import recovery phrase or key"
+          section
+            header
+              text "Remote vault"
+            if status.mode == "Local"
+              // L9: in a row like Me's fields, so the field keeps the row's inset instead of the card's edge.
+              row
+                input value=url
+                  input=editURL
+                  placeholder="https://hyper.media/vault"
+                  aria-label="Vault URL"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  flex=1
+                  min-width=0
+                  testId="vault-url"
+              if status.connectError != ""
+                text status.connectError color="-exact-system-red" testId="vault-connect-error"
+              button press=connect disabled=(busy or url.trim() == "") testId="vault-connect"
+                text (status.connection == "pending" ? "Restart connection" : "Connect")
+              if status.connection == "pending"
+                button press=resume testId="vault-resume"
+                  text "Continue pending connection"
+              text "Keep your identities in sync across devices. Approve this device in your vault’s browser page." color="-exact-secondary-label"
+            else
+              button press=command("local") disabled=busy testId="vault-local"
+                text "Switch to local"
+              button press=askLogout disabled=busy testId="vault-logout"
+                text "Log out and clear this device" color="-exact-system-red"
+              text "Switching to local keeps your identities on this device." color="-exact-secondary-label"
+          section
+            button press=command("lock") disabled=busy testId="vault-lock"
+              text "Lock vault"
+      dialog id="vault-logout-confirmation"
+        role="alertdialog"
+        aria-label="Log out and clear this device?"
+        text "Your identities remain in your remote vault and on your other devices."
+        button command="close" commandfor="vault-logout-confirmation"
+          text "Cancel"
+        button press=command("logout")
+          command="close"
+          commandfor="vault-logout-confirmation"
+          testId="vault-logout-confirm"
+          text "Log out" color="-exact-system-red"
+
+component VaultConnectScreen
+  props
+    eid: string
+    status: VaultStatus
+    busy: bool
+    now: number
+    retry: action
+    cancel: action
+    openBrowser: action
+  view
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`vault-connect-list-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      testId="vault-connect-screen"
+      header
+        text "Connect vault" role="heading" aria-level=2
+        button press=cancel testId="vault-connect-cancel"
+          text "Cancel"
+      list id=`vault-connect-list-${eid}`
+        appearance="auto"
+        listStyle="inset-grouped"
+        flex=1
+        min-height=0
+        section
+          column gap=8
+            text (status.connection == "connected" ? "Connected" : status.connection == "pending" ? "Approve this device" : "Connection stopped") font="-exact-title2"
+              testId="vault-connect-status"
+            text (status.connection == "connected" ? "Your identities are ready. Returning to your vault…" : "Open your vault in the browser and approve the connection, then return here.") color="-exact-secondary-label"
+          if status.connection == "pending"
+            button press=openBrowser testId="vault-open-browser"
+              text "Open in browser"
+            column gap=8
+              text `Link expires in ${vaultCountdown(status.expiresAt - now)}` font="-exact-footnote"
+                color="-exact-secondary-label"
+                testId="vault-expiry"
+              text status.connectUrl user-select="text"
+                overflow-wrap="break-word"
+                font="-exact-footnote"
+                testId="vault-connect-link"
+            if status.pollWarning != ""
+              text status.pollWarning color="-exact-system-red" testId="vault-poll-warning"
+          if status.connectError != ""
+            text status.connectError color="-exact-system-red" testId="vault-connect-failed"
+          if status.connection == "disconnected"
+            button press=retry disabled=busy testId="vault-connect-retry"
+              text "Try again"

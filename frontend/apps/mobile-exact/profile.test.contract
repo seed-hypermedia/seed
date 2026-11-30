@@ -1,0 +1,67 @@
+// All writes use dev.hyper.media and the public BIP39 vector identity. Never a production write.
+test "profile: prefill, validate, publish and reread a public profile on dev"
+  at "/me/id/z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW/edit"
+  epoch now
+  clock settle
+  clock data
+  expect tree has "profile-load-error"
+  tap "profile-server"
+  clock settle
+  tap "me-server-dev"
+  back
+  clock settle
+  clock data
+  tap "profile-import"
+  clock settle
+  type "me-import-text" "legal winner thank year wave sausage worth useful legal winner thank yellow"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  clock data
+  expect state server == "https://dev.hyper.media"
+  expect state currentAccount == "z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW"
+  expect tree has "profile-form"
+  // B2: no error before the person edits the name.
+  expect tree missing "profile-name-error"
+  type "profile-name" ""
+  expect disabled "profile-save"
+  expect text "profile-name-error" == "Enter a display name."
+  type "profile-name" "Exact profile baseline"
+  type "profile-summary" "A throwaway profile for Exact parity tests."
+  tap "profile-save"
+  clock data
+  clock settle
+  clock data
+  expect tree has "profile-success"
+  expect state profileData.name == "Exact profile baseline"
+  expect text "profile-name" == "Exact profile baseline"
+  expect text "profile-summary" == "A throwaway profile for Exact parity tests."
+  expect disabled "profile-save"
+  type "profile-name" "Exact profile updated"
+  type "profile-summary" "Updated from the Exact profile editor."
+  fail fetch "https://dev.hyper.media/api/PublishBlobs"
+  tap "profile-save"
+  clock data
+  expect tree has "profile-save-error"
+  expect text "profile-name" == "Exact profile updated"
+  pass fetch "https://dev.hyper.media/api/PublishBlobs"
+  tap "profile-save"
+  clock data
+  clock settle
+  clock data
+  expect tree has "profile-success"
+  expect state profileData.name == "Exact profile updated"
+  expect state profileData.summary == "Updated from the Exact profile editor."
+  expect text "profile-name" == "Exact profile updated"
+  tap "profile-cancel"
+  clock settle
+  clock data
+  expect text "me-current-name" == "Exact profile updated"
+
+test "profile: a missing key cannot edit or publish"
+  at "/me/id/z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW/edit"
+  clock data
+  expect text "profile-load-error" == "This identity is no longer on this device."
+  expect tree missing "profile-save"
+  expect tree has "profile-import"

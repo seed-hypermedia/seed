@@ -14,6 +14,10 @@ The app does five things:
 
 The app runs no [daemon](./daemon.md) and keeps no copy of the network. Every read and write goes through a site's [Seed API](../build/web-api.md).
 
+# Seed Exact for iOS
+
+Seed Exact is a separate iOS client in `frontend/apps/mobile-exact`. It uses the Exact native runtime and has its own bundle ID, `com.seedhypermedia.mobile.exact`. Start with the app’s [development guide](https://github.com/seed-hypermedia/seed/blob/main/frontend/apps/mobile-exact/README.md) to run it in an iPhone simulator. Changes to the Exact app on `main` ship to internal TestFlight after the Seed Exact checks pass. The commit status **TestFlight / Clipper** reports when Apple makes the build available.
+
 # Where the code is <!-- id:qaYxfJDr -->
 
 The code is in `frontend/apps/mobile`, package `@shm/mobile`. It is built with Expo, React Native with the new architecture, React 19, React Navigation and React Query. It stores data with MMKV on a phone and with `localStorage` on the web. <!-- id:XYdhlZ4S -->

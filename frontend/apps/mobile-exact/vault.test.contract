@@ -1,0 +1,41 @@
+// Throwaway fixtures only. Browser approval is completed by the mock, never production.
+seed 42
+at "/me/vault"
+
+test "vault: local empty state, lock and reopen"
+  clock data
+  clock settle
+  expect text "vault-mode" == "Local"
+  expect tree has "vault-empty"
+  tap "vault-lock"
+  clock data
+  expect tree has "vault-locked"
+  tap "vault-unlock"
+  clock data
+  expect text "vault-mode" == "Local"
+
+test "vault: invalid URL stays local"
+  type "vault-url" "https://alice:password@example.org/vault"
+  tap "vault-connect"
+  clock data
+  expect text "vault-connect-error" == "Invalid vault URL"
+  expect text "vault-mode" == "Local"
+
+test "vault: pending connection expires and can be cancelled"
+  type "vault-url" "http://127.0.0.1:4790/vault"
+  tap "vault-connect"
+  clock data
+  clock settle
+  expect text "vault-connect-status" == "Approve this device"
+  expect tree has "vault-open-browser"
+  fail fetch "http://127.0.0.1:4790/vault"
+  clock + 6000
+  clock data
+  expect tree has "vault-poll-warning"
+  clock + 900000
+  clock data
+  expect text "vault-connect-failed" == "connection token expired"
+  tap "vault-connect-cancel"
+  clock data
+  clock settle
+  expect text "vault-mode" == "Local"

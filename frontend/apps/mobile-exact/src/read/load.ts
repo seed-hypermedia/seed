@@ -1,0 +1,534 @@
+// pkg:read — loaders behind the Read tab's resources. Module-level caches (per server + ref) keep every doc on the
+// stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
+
+import {api, siteConfig} from './client'
+import {
+  authorHref,
+  blockRefFromUrl,
+  directoryHref,
+  docHref,
+  hmUrl,
+  hostOf,
+  linkOfRef,
+  mediaUrl,
+  parseRef,
+  refFromUrl,
+  refOf,
+  shortId,
+  siteUrlParts,
+} from './ids'
+import {
+  blocksToRows,
+  hasQueryTargetingSelf,
+  mentionLinks,
+  plainText,
+  referencedRefs,
+  type DocBlock,
+  type DocItem,
+  type HMBlockNode,
+  type Pending,
+  type Person,
+} from './markdown'
+
+export type {Person} from './markdown'
+export type DocPage = {
+  ref: string
+  server: string
+  uid: string
+  path: string
+  title: string
+  summary: string
+  icon: string
+  error: string
+  authors: Person[]
+  date: string
+  /** The same instant in ms (0: unknown), so the view can say "2 days ago" against its own clock. */
+  at: number
+  blocks: DocBlock[]
+  children: DocItem[]
+  dirHref: string
+  shareUrl: string
+}
+export type DirItem = {id: string; href: string; title: string; depth: number; path: string}
+export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
+export type AuthorPage = {
+  uid: string
+  server: string
+  name: string
+  avatar: string
+  shortId: string
+  summary: string
+  homeHref: string
+  error: string
+  docs: DocItem[]
+}
+
+// ─── dates ─────────────────────────────────────────────────────────────────
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** `{seconds, nanos}` | ISO string | ms → "Nov 9, 2026" (UTC, so it reads the same everywhere). */
+export function formatDate(t: unknown): string {
+  const ms = dateMs(t)
+  if (!ms) return ''
+  const d = new Date(ms)
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`
+}
+
+/** `{seconds, nanos}` | ISO string | ms → epoch ms, 0 when unknown. */
+export function dateMs(t: unknown): number {
+  let ms: number | null = null
+  if (typeof t === 'string') ms = Date.parse(t)
+  else if (t instanceof Date) ms = t.getTime()
+  else if (typeof t === 'number') ms = t
+  else if (t && typeof t === 'object' && 'seconds' in (t as any)) ms = Number((t as any).seconds) * 1000
+  if (ms === null || !Number.isFinite(ms) || ms <= 0) return 0
+  return ms
+}
+
+// ─── caches ────────────────────────────────────────────────────────────────
+
+const docCache = new Map<string, DocPage>()
+const inflight = new Map<string, Promise<DocPage>>()
+const homeCache = new Map<string, string>()
+const metaCache = new Map<string, {name: string; icon: string}>()
+const generations = new Map<string, number>()
+const generation = (server: string) => generations.get(server) ?? 0
+
+/** Drop everything cached for a server (pull to refresh). */
+export function forget(server: string) {
+  generations.set(server, generation(server) + 1)
+  for (const m of [docCache, metaCache, inflight] as Map<string, unknown>[])
+    for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
+  homeCache.delete(server)
+}
+
+export async function siteHomeUid(server: string): Promise<string> {
+  const hit = homeCache.get(server)
+  if (hit) return hit
+  const started = generation(server)
+  const cfg = await siteConfig(server)
+  const uid = cfg?.registeredAccountUid
+  if (!uid) throw new Error('This server has no registered site.')
+  if (generation(server) === started) homeCache.set(server, uid)
+  return uid
+}
+
+async function accountMeta(server: string, uid: string): Promise<{name: string; icon: string}> {
+  const key = `${server}|acct:${uid}`
+  const hit = metaCache.get(key)
+  if (hit) return hit
+  const started = generation(server)
+  const a = await api(server, 'Account', {id: uid})
+  const m = {name: String(a?.metadata?.name ?? ''), icon: mediaUrl(server, a?.metadata?.icon, 'S')}
+  if (generation(server) === started) metaCache.set(key, m)
+  return m
+}
+
+async function person(server: string, uid: string): Promise<Person> {
+  const m = await accountMeta(server, uid).catch(() => ({name: '', icon: ''}))
+  return {uid, name: m.name || shortId(uid), avatar: m.icon, href: authorHref(uid), shortId: shortId(uid)}
+}
+
+function titleOf(metadata: any, path: string[], uid: string): string {
+  return String(metadata?.name || path[path.length - 1] || shortId(uid))
+}
+
+/** Names and icons by account uid, for a row's face pile. */
+export type AccountNames = Record<string, {name: string; icon: string}>
+
+/** An `HMDocumentInfo` (Query / QueryBlock result) → a row. `accounts` names its authors (QueryBlock's
+ * `accountsMetadata`, or names already looked up); `comments` overrides the count (QueryBlock's
+ * `interactionSummaries`), else the result's own `activitySummary.commentCount`. */
+export function itemOf(server: string, info: any, accounts: AccountNames = {}, comments?: number): DocItem {
+  const uid = String(info?.id?.uid ?? '')
+  const path: string[] = Array.isArray(info?.path) ? info.path : info?.id?.path ?? []
+  const ref = refOf(uid, path)
+  const all = authorUids(info)
+  return {
+    id: ref,
+    href: docHref(ref),
+    title: titleOf(info?.metadata, path, uid),
+    summary: String(info?.metadata?.summary ?? ''),
+    date: formatDate(info?.updateTime),
+    at: dateMs(info?.updateTime),
+    image: mediaUrl(server, info?.metadata?.cover || info?.metadata?.icon || info?.firstImageInContent, 'M'),
+    authors: all.slice(0, 3).map((a) => personOf(a, accounts[a])),
+    moreAuthors: Math.max(0, all.length - 3),
+    comments: Math.max(0, Number(comments ?? info?.activitySummary?.commentCount ?? 0) || 0),
+  }
+}
+
+function authorUids(info: any): string[] {
+  return Array.isArray(info?.authors) ? [...new Set<string>(info.authors.map(String))].filter(Boolean) : []
+}
+
+function personOf(uid: string, m?: {name: string; icon: string}): Person {
+  return {uid, name: m?.name || shortId(uid), avatar: m?.icon ?? '', href: authorHref(uid), shortId: shortId(uid)}
+}
+
+/** QueryBlock's `accountsMetadata` → names/icons. */
+function namesOf(server: string, meta: any): AccountNames {
+  const out: AccountNames = {}
+  for (const [uid, a] of Object.entries<any>(meta ?? {}))
+    out[uid] = {name: String(a?.metadata?.name ?? ''), icon: mediaUrl(server, a?.metadata?.icon, 'S')}
+  return out
+}
+
+/** The face-pile authors (first three) of these results, through the cached Account lookup: one request per distinct
+ * author, never per row. */
+async function lookupNames(server: string, infos: any[]): Promise<AccountNames> {
+  const uids = [...new Set(infos.flatMap((i) => authorUids(i).slice(0, 3)))]
+  const out: AccountNames = {}
+  await Promise.all(
+    uids.map(async (u) => {
+      out[u] = await accountMeta(server, u).catch(() => ({name: '', icon: ''}))
+    }),
+  )
+  return out
+}
+
+function isPublic(info: any): boolean {
+  const v = info?.visibility
+  return !(v === 2 || v === 'PRIVATE' || v === 'RESOURCE_VISIBILITY_PRIVATE')
+}
+
+// ─── documents ─────────────────────────────────────────────────────────────
+
+async function fetchDocument(
+  server: string,
+  ref: string,
+  visited = new Set<string>(),
+): Promise<{ref: string; doc: any}> {
+  if (visited.has(ref) || visited.size >= 10)
+    throw new Error('This document has a redirect loop or too many redirects.')
+  visited.add(ref)
+  const res = await api(server, 'Resource', {id: hmUrl(ref)})
+  if (res?.type === 'redirect' && res.redirectTarget) {
+    const target =
+      typeof res.redirectTarget === 'string'
+        ? refFromUrl(res.redirectTarget)
+        : res.redirectTarget?.id
+          ? refFromUrl(res.redirectTarget.id)
+          : null
+    if (target) return fetchDocument(server, target, visited)
+  }
+  if (res?.type !== 'document') {
+    const what =
+      res?.type === 'not-found'
+        ? "This document doesn't exist on this server."
+        : `This document is unavailable (${res?.type ?? 'unknown'}).`
+    throw new Error(what)
+  }
+  return {ref, doc: res.document}
+}
+
+type EmbedCard = {title: string; summary: string; image: string; authors: Person[]; moreAuthors: number}
+
+async function embedCard(server: string, link: string): Promise<EmbedCard> {
+  const ref = refFromUrl(link)
+  if (!ref) return {title: link, summary: '', image: '', authors: [], moreAuthors: 0}
+  const {doc} = await fetchDocument(server, ref)
+  const {uid, path} = parseRef(ref)
+  const blockId = blockRefFromUrl(link)
+  let content: HMBlockNode[] = doc.content ?? []
+  if (blockId) {
+    const find = (ns: HMBlockNode[]): HMBlockNode | null => {
+      for (const n of ns) {
+        if (n.block.id === blockId) return n
+        const f = find(n.children ?? [])
+        if (f) return f
+      }
+      return null
+    }
+    const hit = find(content)
+    if (hit) content = [hit]
+  }
+  const summary = blockId ? plainText(content) : String(doc.metadata?.summary || plainText(content))
+  const all = authorUids(doc)
+  const authors = await Promise.all(all.slice(0, 3).map((a) => person(server, a)))
+  return {
+    title: titleOf(doc.metadata, path, uid),
+    summary,
+    image: mediaUrl(server, doc.metadata?.cover, 'M'),
+    authors,
+    moreAuthors: Math.max(0, all.length - 3),
+  }
+}
+
+async function queryItems(server: string, query: any): Promise<DocItem[]> {
+  const res = await api(server, 'QueryBlock', {query})
+  const results: any[] = (res?.results ?? []).filter(isPublic)
+  const limit = typeof query?.limit === 'number' && query.limit > 0 ? query.limit : 50
+  const names = namesOf(server, res?.accountsMetadata)
+  const counts = res?.interactionSummaries ?? {}
+  return results.slice(0, limit).map((r) => itemOf(server, r, names, counts[String(r?.id?.id ?? '')]?.comments))
+}
+
+async function childItems(server: string, uid: string, path: string[], content: HMBlockNode[]): Promise<DocItem[]> {
+  if (hasQueryTargetingSelf(content, uid, path)) return []
+  const res = await api(server, 'Query', {
+    includes: [{space: uid, path: path.length ? `/${path.join('/')}` : '', mode: 'Children'}],
+  })
+  const refd = referencedRefs(content)
+  const results: any[] = (res?.results ?? []).filter(isPublic)
+  const names = await lookupNames(server, results)
+  return results.map((r: any) => itemOf(server, r, names)).filter((i: DocItem) => !refd.has(i.id))
+}
+
+/**
+ * A deep link (the `doc` route's parameter is then a whole URL) → a ref: `hm://uid/a` and `https://host/hm/uid/a`
+ * directly; a site page `https://host/a/b` through that site's home account (`host/hm/api/config`, the current
+ * server's when it is the same host). Null: not a document link.
+ */
+export async function resolveLink(server: string, url: string): Promise<string | null> {
+  const direct = refFromUrl(url)
+  if (direct) return direct
+  const site = siteUrlParts(url)
+  if (!site) return null
+  const origin = hostOf(site.origin) === hostOf(server) ? server : site.origin
+  const home = await siteHomeUid(origin)
+  return refOf(home, site.path)
+}
+
+async function buildPage(server: string, requested: string): Promise<DocPage> {
+  const link = linkOfRef(requested)
+  let parsed = parseRef(requested)
+  if (link) {
+    const r = await resolveLink(server, link)
+    if (!r) throw new Error('This link is not a Hypermedia document.')
+    parsed = parseRef(r)
+  }
+  const requestedRef = requested === '' ? await siteHomeUid(server) : parsed.uid ? refOf(parsed.uid, parsed.path) : ''
+  if (!requestedRef) throw new Error('This link is not a document.')
+  const {ref, doc} = await fetchDocument(server, requestedRef)
+  const {uid, path} = parseRef(ref)
+  const content: HMBlockNode[] = doc.content ?? []
+
+  const names: Record<string, string> = {}
+  await Promise.all(
+    mentionLinks(content).map(async (link) => {
+      const r = refFromUrl(link)
+      if (!r) return
+      const p = parseRef(r)
+      if (p.path.length === 0) {
+        names[link] = (await accountMeta(server, p.uid).catch(() => ({name: ''}))).name
+      } else {
+        const m = await api(server, 'ResourceMetadata', {id: hmUrl(r)}).catch(() => null)
+        names[link] = String(m?.metadata?.name ?? '')
+      }
+    }),
+  )
+
+  const pending: Pending = {embeds: new Map(), queries: new Map()}
+  const blocks = blocksToRows(content, {server, names}, pending)
+  const byId = new Map(blocks.map((b) => [b.id, b]))
+  const work: Promise<unknown>[] = []
+  for (const [id, link] of pending.embeds) {
+    work.push(
+      embedCard(server, link).then(
+        (c) =>
+          Object.assign(byId.get(id)!, {
+            title: c.title,
+            summary: c.summary,
+            src: c.image,
+            authors: c.authors,
+            moreAuthors: c.moreAuthors,
+          }),
+        () => Object.assign(byId.get(id)!, {summary: 'This document is not available.', symbol: 'symbol:alert'}),
+      ),
+    )
+  }
+  for (const [id, query] of pending.queries) {
+    work.push(
+      queryItems(server, query).then(
+        (items) => Object.assign(byId.get(id)!, {items}),
+        () => Object.assign(byId.get(id)!, {summary: "Couldn't load this list."}),
+      ),
+    )
+  }
+  const authorUids: string[] = Array.isArray(doc.authors) ? [...new Set<string>(doc.authors)] : []
+  const [children, authors] = await Promise.all([
+    childItems(server, uid, path, content),
+    Promise.all(authorUids.slice(0, 5).map((a) => person(server, a))),
+    Promise.all(work),
+  ])
+  return {
+    ref: requested,
+    server,
+    uid,
+    path: path.join('/'),
+    title: titleOf(doc.metadata, path, uid),
+    summary: String(doc.metadata?.summary ?? ''),
+    icon: mediaUrl(server, doc.metadata?.icon, 'S'),
+    error: '',
+    authors,
+    date: formatDate(doc.updateTime),
+    at: dateMs(doc.updateTime),
+    blocks,
+    children,
+    dirHref: directoryHref(uid),
+    shareUrl: `${server}/hm/${hmUrl(ref).slice(5)}`,
+  }
+}
+
+function failedPage(server: string, ref: string, e: unknown): DocPage {
+  const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
+  return {
+    ref,
+    server,
+    uid,
+    path: path.join('/'),
+    title: '',
+    summary: '',
+    icon: '',
+    error: e instanceof Error && e.message ? e.message : "Couldn't load this document.",
+    authors: [],
+    date: '',
+    at: 0,
+    blocks: [],
+    children: [],
+    dirHref: uid ? directoryHref(uid) : '',
+    shareUrl: '',
+  }
+}
+
+export async function loadDoc(server: string, ref: string): Promise<DocPage> {
+  const key = `${server}|${ref}`
+  const hit = docCache.get(key)
+  if (hit) return hit
+  let p = inflight.get(key)
+  if (!p) {
+    const started = generation(server)
+    p = buildPage(server, ref).then(
+      (page) => {
+        if (generation(server) === started) docCache.set(key, page)
+        return page
+      },
+      (e) => failedPage(server, ref, e),
+    )
+    const request = p
+    p.finally(() => {
+      if (inflight.get(key) === request) inflight.delete(key)
+    })
+    inflight.set(key, p)
+  }
+  return p
+}
+
+/** Every doc on the Read stack (deduped, in order). A failed one comes back with `error` set, uncached. */
+export async function loadDocs(server: string, refs: string[]): Promise<DocPage[]> {
+  return Promise.all([...new Set(refs)].map((r) => loadDoc(server, r)))
+}
+
+// ─── directory ─────────────────────────────────────────────────────────────
+
+/** The space's documents as a tree in reading order: siblings by title, children under their parent. */
+export function treeOrder(server: string, uid: string, results: any[]): DirItem[] {
+  type Node = {item: DirItem; kids: Node[]}
+  const nodes = new Map<string, Node>()
+  for (const r of results.filter(isPublic)) {
+    const path: string[] = r?.path ?? r?.id?.path ?? []
+    if (!path.length) continue
+    const ref = refOf(uid, path)
+    const title = titleOf(r?.metadata, path, uid)
+    nodes.set(path.join('/'), {
+      item: {id: ref, href: docHref(ref), title, depth: path.length - 1, path: path.join('/')},
+      kids: [],
+    })
+  }
+  const roots: Node[] = []
+  for (const [key, node] of nodes) {
+    const parent = nodes.get(key.split('/').slice(0, -1).join('/'))
+    if (parent && key.includes('/')) parent.kids.push(node)
+    else roots.push(node)
+  }
+  const out: DirItem[] = []
+  const walk = (ns: Node[], depth: number) => {
+    ns.sort((a, b) => a.item.title.localeCompare(b.item.title))
+    for (const n of ns) {
+      out.push({...n.item, depth})
+      walk(n.kids, depth + 1)
+    }
+  }
+  walk(roots, 0)
+  return out
+}
+
+const dirCache = new Map<string, DirPage>()
+
+export async function loadDirectory(server: string, uid: string): Promise<DirPage> {
+  if (!uid) return {uid: '', server, title: '', error: '', items: []}
+  const key = `${server}|${uid}`
+  const hit = dirCache.get(key)
+  if (hit) return hit
+  const started = generation(server)
+  try {
+    const [res, meta] = await Promise.all([
+      api(server, 'Query', {includes: [{space: uid, path: '', mode: 'AllDescendants'}]}),
+      accountMeta(server, uid).catch(() => ({name: '', icon: ''})),
+    ])
+    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', depth: 0, path: ''}
+    const page: DirPage = {
+      uid,
+      server,
+      title: meta.name || shortId(uid),
+      error: '',
+      items: [home, ...treeOrder(server, uid, res?.results ?? []).map((i) => ({...i, depth: i.depth + 1}))],
+    }
+    if (generation(server) === started) dirCache.set(key, page)
+    return page
+  } catch (e) {
+    return {uid, server, title: '', error: e instanceof Error ? e.message : "Couldn't load the directory.", items: []}
+  }
+}
+
+// ─── authors ───────────────────────────────────────────────────────────────
+
+const authorCache = new Map<string, AuthorPage>()
+
+export async function loadAuthor(server: string, uid: string): Promise<AuthorPage> {
+  const key = `${server}|${uid}`
+  const hit = authorCache.get(key)
+  if (hit) return hit
+  const started = generation(server)
+  const base: AuthorPage = {
+    uid,
+    server,
+    name: shortId(uid),
+    avatar: '',
+    shortId: shortId(uid),
+    summary: '',
+    homeHref: docHref(uid),
+    error: '',
+    docs: [],
+  }
+  try {
+    const a = await api(server, 'Account', {id: uid})
+    if (a?.type === 'account-not-found') throw new Error("This account isn't known to this server.")
+    const res = await api(server, 'Query', {includes: [{space: uid, path: '', mode: 'Children'}]})
+    const results: any[] = (res?.results ?? []).filter(isPublic)
+    const names = await lookupNames(server, results)
+    const page: AuthorPage = {
+      ...base,
+      name: String(a?.metadata?.name || shortId(uid)),
+      avatar: mediaUrl(server, a?.metadata?.icon, 'S'),
+      summary: String(a?.metadata?.summary ?? ''),
+      docs: results.map((r: any) => itemOf(server, r, names)),
+    }
+    if (generation(server) === started) authorCache.set(key, page)
+    return page
+  } catch (e) {
+    return {...base, error: e instanceof Error ? e.message : "Couldn't load this profile."}
+  }
+}
+
+export async function loadAuthors(server: string, uids: string[]): Promise<AuthorPage[]> {
+  return Promise.all([...new Set(uids)].filter((u) => u).map((u) => loadAuthor(server, u)))
+}
+
+export function forgetAll(server: string) {
+  forget(server)
+  for (const m of [dirCache, authorCache] as Map<string, unknown>[])
+    for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
+}

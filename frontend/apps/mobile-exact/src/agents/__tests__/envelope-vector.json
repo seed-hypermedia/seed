@@ -1,0 +1,21 @@
+{
+  "provenance": "Executed signAgentActionWith from frontend/packages/ui/src/agents/client.ts and sign from frontend/packages/client/src/blobs.ts; fixed Date.now; direct Ed25519 signer.",
+  "sourceSha256": "ca883175b486c9c8b32782924517a9a9b3a2fe6a70228b7979a14504eb3b42b1",
+  "seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "now": 1794260000123,
+  "accountId": "z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+  "action": {
+    "_": "MessageSession",
+    "sessionId": "parity-session",
+    "content": [
+      {
+        "type": "text",
+        "text": "Hello **Seed**",
+        "clientMessageId": "parity-message"
+      }
+    ],
+    "clientMessageId": "parity-message"
+  },
+  "signature": "1913b2d05ff4c6007c05da5ca8e589cc6eec08d9557bde9e9e3a43c1e9d1239fabc9489bdae69dac67c6483abae8c8fa8bcf2ceeb3a7fedadc641fdc6360930c",
+  "bytes": "a66373696758401913b2d05ff4c6007c05da5ca8e589cc6eec08d9557bde9e9e3a43c1e9d1239fabc9489bdae69dac67c6483abae8c8fa8bcf2ceeb3a7fedadc641fdc6360930c64747970656c4167656e7473416374696f6e66616374696f6ea5615f6e4d65737361676553657373696f6e6274731b000001a1c23add7b67636f6e74656e7481a364746578746e48656c6c6f202a2a536565642a2a647479706564746578746f636c69656e744d65737361676549646e7061726974792d6d6573736167656973657373696f6e49646e7061726974792d73657373696f6e6f636c69656e744d65737361676549646e7061726974792d6d657373616765667369676e65725822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8676163636f756e745822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b86870726f746f636f6c03"
+}

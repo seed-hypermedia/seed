@@ -1,0 +1,147 @@
+// pkg:read — the Read tab against live https://hyper.media (read-only). Assertions are structural (a title, blocks,
+// rows exist) so edits to the published docs don't break them; the few exact strings are long-lived names.
+
+test "the site home loads with its title and blocks"
+  clock data
+  expect text "doc-title" == "Hypermedia"
+  expect tree has "doc-content"
+  expect tree has "block-0"
+  expect tree has "block-1"
+  expect tree has "block-2"
+  expect tree missing "doc-loading"
+  expect tree missing "doc-error"
+  expect tree has "doc-discussion-slot"
+
+test "a child document pushes and Back returns home"
+  clock data
+  expect tree has "child-0"
+  tap "child-0"
+  clock settle
+  clock data
+  expect tree has "doc-title"
+  expect tree has "block-0"
+  expect tree missing "doc-error"
+  back
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+  expect tree has "child-0"
+
+test "the directory opens, search filters, and a row opens its document"
+  clock data
+  tap "open-directory"
+  clock settle
+  clock data
+  expect text "directory-title" == "Hypermedia"
+  expect tree has "dir-row-0"
+  expect tree has "dir-row-20"
+  type "directory-search" "Glossary"
+  clock settle
+  expect text "dir-row-0" == "Glossary"
+  expect tree missing "dir-row-20"
+  type "directory-search" "zzzz-no-such-doc"
+  expect tree has "directory-empty"
+  type "directory-search" "Glossary"
+  tap "dir-row-0"
+  clock settle
+  clock data
+  expect tree missing "directory-list"
+  expect text "doc-title" == "Glossary"
+  expect tree has "block-0"
+  back
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+
+test "an author chip opens the author's profile"
+  clock data
+  tap "doc-author-0"
+  clock settle
+  clock data
+  expect tree has "author-name"
+  expect tree has "author-home"
+  back
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+
+test "an embed renders as a card and a query lists documents"
+  at "/d/z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+  clock data
+  expect tree has "doc-title"
+  expect tree has "embed-card"
+  expect tree has "embed-title"
+  expect tree has "query-block"
+  expect tree has "query-card-0"
+
+// pkg:cards — the doc's Card-style query (columnCount 3, no banner) renders a wrapping card grid, each card with its
+// title and author face pile; the embed carries its face pile; plain rows (the home's children) name their authors.
+test "a Card query renders a card grid with face piles"
+  at "/d/z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+  clock data
+  expect tree has "query-cards"
+  expect tree has "query-grid"
+  expect tree missing "query-banner"
+  expect tree missing "query-item-0"
+  expect tree has "query-card-0"
+  expect tree has "query-card-0-title"
+  expect tree has "query-card-1"
+  expect tree has "query-card-2"
+  expect tree has "query-card-0-faces"
+  expect tree has "query-card-0-faces-face-0"
+  expect tree has "embed-faces"
+  tap "query-card-0"
+  clock settle
+  clock data
+  expect tree has "doc-title"
+  expect tree missing "doc-error"
+
+test "document rows name their authors"
+  clock data
+  expect tree has "child-0"
+  expect tree has "child-0-authors"
+
+test "a failed load shows Retry and recovers"
+  clock data
+  expect tree has "child-0"
+  fail fetch "https://hyper.media"
+  tap "child-0"
+  clock settle
+  clock data
+  expect tree has "doc-error"
+  expect tree has "retry"
+  pass fetch "https://hyper.media"
+  tap "retry"
+  clock data
+  expect tree missing "doc-error"
+  expect tree has "block-0"
+
+// pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
+// custom scheme, so these deliver that location (what iOS's handler produces) on every host.
+test "an hm deep link opens its document in Read, over the home"
+  clock data
+  type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary%3Fv%3Dx%23blk"
+  clock settle
+  clock data
+  expect text "doc-title" == "Glossary"
+  expect tree has "block-0"
+  expect tree missing "doc-error"
+  back
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+
+test "a site URL deep link resolves through the site's home account"
+  clock data
+  type "app" "/d/https%3A%2F%2Fhyper.media%2Fglossary"
+  clock settle
+  clock data
+  expect text "doc-title" == "Glossary"
+  expect tree missing "doc-error"
+
+test "a deep link that is not a document says so"
+  clock data
+  type "app" "/d/ftp%3A%2F%2Ffiles.example%2Fx"
+  clock settle
+  clock data
+  expect tree has "doc-error"
+
+test "a document's date shows (absolute when it is newer than the test clock)"
+  clock data
+  expect tree has "doc-date"

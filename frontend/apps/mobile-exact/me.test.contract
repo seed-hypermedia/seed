@@ -1,0 +1,277 @@
+// pkg:me tests. Throwaway keys only: the BIP39 test vector phrases, never a real identity.
+
+test "me: empty state offers create and import"
+  tap "tab-me"
+  clock settle
+  expect tree has "me-empty"
+  expect tree has "me-create"
+  expect tree has "me-import"
+  expect text "me-server-host" == "hyper.media"
+
+test "me: create shows 12 words, needs the confirmation, then is listed and current"
+  tap "tab-me"
+  clock settle
+  tap "me-create"
+  clock data
+  clock settle
+  expect tree has "me-word-1"
+  expect tree has "me-word-12"
+  expect disabled "me-create-save"
+  type "me-create-name" "phone"
+  tap "me-create-confirm"
+  expect enabled "me-create-save"
+  tap "me-create-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "phone"
+  expect tree missing "me-empty"
+  reload
+  tap "tab-me"
+  clock data
+  clock settle
+  expect text "me-current-name" == "phone"
+
+test "me: an invalid phrase is refused with the reason"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "parrot xyzzy lion foo"
+  clock data
+  expect text "me-import-status" == "Words at positions 2, 4 are not valid recovery words."
+  expect disabled "me-import-save"
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon"
+  clock data
+  expect text "me-import-status" == "Invalid recovery phrase checksum. The 12th word must match the checksum of the others."
+  expect disabled "me-import-save"
+
+test "me: import a phrase, import a key file, switch, remove after asking"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  clock data
+  expect text "me-import-status" == "12 words, checksum OK."
+  type "me-import-name" "alice"
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "alice"
+  expect text "me-current-id" == "z6Mk…YJ2f · current"
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  type "me-import-name" "bob"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "bob"
+  expect text "me-current-id" == "z6Mk…5T3Z · current"
+  tap "me-id-alice"
+  clock settle
+  expect text "me-current-name" == "alice"
+  tap "me-id-bob-delete"
+  clock settle
+  tap "me-remove-confirm"
+  clock data
+  clock settle
+  expect tree missing "me-id-bob"
+  expect text "me-current-name" == "alice"
+
+test "me: a duplicate name is refused"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  type "me-import-name" "alice"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "parrot midnight lion defense ski senior trouble slice chase spot history awkward"
+  type "me-import-name" "alice"
+  clock data
+  tap "me-import-save"
+  clock data
+  expect text "me-import-status" == "Name already exists, delete it first."
+
+test "me: identity detail exports the key file after asking, and removes"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"createTime\":\"2023-11-14T22:13:20.000Z\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "me-current"
+  clock settle
+  expect text "me-identity-id" == "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z"
+  tap "me-export"
+  clock settle
+  tap "me-export-confirm"
+  clock data
+  expect tree has "me-export-text"
+  tap "me-export-hide"
+  expect tree missing "me-export-text"
+  tap "me-identity-remove"
+  clock settle
+  tap "me-identity-remove-confirm"
+  clock data
+  clock settle
+  expect tree has "me-empty"
+
+test "me: the chosen server persists across a relaunch"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  tap "me-server-dev"
+  expect state server == "https://dev.hyper.media"
+  reload
+  expect state server == "https://dev.hyper.media"
+  tap "tab-me"
+  clock settle
+  expect text "me-server-host" == "dev.hyper.media"
+
+test "me: a bad server address is refused"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "ftp://nope"
+  tap "me-server-connect"
+  clock data
+  expect text "me-server-status" == "Invalid URL. Enter a valid server address."
+  expect state server == "https://hyper.media"
+
+test "me: a custom server is checked against its /hm/api/config before it is used"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  tap "me-server-dev"
+  type "me-server-input" "hyper.media/some/page"
+  tap "me-server-connect"
+  clock data
+  expect text "me-server-status" == "The server is checked before it is used."
+  expect state server == "https://hyper.media"
+
+test "me: rename the key, refusing a bad name"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  type "me-import-name" "alice"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "me-current"
+  clock settle
+  tap "me-identity-rename"
+  clock settle
+  type "me-rename-input" "bad name!"
+  tap "me-rename-confirm"
+  clock data
+  expect text "me-rename-status" == "Names may only contain letters, numbers, dashes and underscores."
+  tap "me-identity-rename"
+  clock settle
+  type "me-rename-input" "carol"
+  tap "me-rename-confirm"
+  clock data
+  expect text "me-identity-keyname" == "carol"
+  expect text "me-identity-name" == "carol"
+
+test "me: an exported key shows only on its own identity's screen"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\",\"createTime\":\"2023-11-14T22:13:20.000Z\"}"
+  type "me-import-name" "first"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "parrot midnight lion defense ski senior trouble slice chase spot history awkward"
+  type "me-import-name" "second"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "me-current"
+  clock settle
+  tap "me-export"
+  clock settle
+  tap "me-export-confirm"
+  clock data
+  expect tree has "me-export-text"
+  back
+  clock settle
+  tap "me-id-first"
+  clock settle
+  tap "me-current"
+  clock settle
+  expect tree missing "me-export-text"
+
+// pkg:gaps — saved servers (RN's known_servers). The local combined test server answers /hm/api/config.
+test "me: a connected custom server is saved, picked again, kept across a relaunch and swiped away"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  expect tree missing "me-saved-0"
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  expect state meServers.0 == "http://127.0.0.1:4790"
+  expect text "me-saved-0-host" == "127.0.0.1:4790"
+  expect tree missing "me-server-custom"
+  tap "me-server-hyper"
+  expect state server == "https://hyper.media"
+  tap "me-saved-0"
+  expect state server == "http://127.0.0.1:4790"
+  reload
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  expect text "me-saved-0-host" == "127.0.0.1:4790"
+  tap "me-saved-0-delete"
+  clock settle
+  expect state meServers == []
+  expect state server == "https://hyper.media"
+  expect tree missing "me-saved-0"
+
+// B4: an unnamed identity's title is its short id, so the subtitle doesn't repeat it.
+// §5 parity: the identity screen copies and shares its account ID.
+test "me: an unnamed identity shows its short id once, and its account ID copies and shares"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "z6Mk…5T3Z"
+  expect text "me-current-id" == "Current identity"
+  tap "me-current"
+  clock settle
+  expect tree has "me-identity-copy-id"
+  expect tree has "me-identity-share-id"
+  tap "me-identity-copy-id"
+  clock settle
+  expect tree has "me-identity-id"

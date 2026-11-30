@@ -1,0 +1,77 @@
+"""Check delivery admission, retry and status reporting without using signing credentials."""
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+spec = importlib.util.spec_from_file_location("worker", Path(__file__).with_name("clipper-deploy.py"))
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+
+class DeliveryTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name) / "delivery.json"
+        self.job = {"id": 20, "run_attempt": 1, "head_sha": "abc", "conclusion": "success",
+                    "head_repository": {"full_name": worker.REPO}, "html_url": "https://example.test/run"}
+        self.deliver = Mock()
+        self.status = Mock()
+        self.git_diff = 0
+
+        def git_call(command, **kwargs):
+            return Mock(returncode=self.git_diff if command[1] == "diff" else 0)
+
+        for ctx in [
+            patch.object(worker, "STATE", self.state),
+            patch.object(worker, "output", side_effect=lambda *args: json.dumps({"workflow_runs": [self.job]})),
+            patch.object(worker, "run"), patch.object(worker.subprocess, "run", side_effect=git_call),
+            patch.object(worker, "deliver", self.deliver), patch.object(worker, "status", self.status),
+        ]:
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def test_success_is_published_once_and_rerunning_a_green_build_is_a_noop(self):
+        worker.tick()
+        worker.tick()
+        self.job["run_attempt"] += 1
+        worker.tick()
+        self.deliver.assert_called_once()
+        self.assertEqual([call.args[1] for call in self.status.call_args_list], ["pending", "success"])
+
+    def test_stale_tree_and_failed_checks_do_not_start_delivery(self):
+        self.git_diff = 1
+        worker.tick()
+        self.git_diff = 0
+        self.job["conclusion"] = "failure"
+        worker.tick()
+        self.deliver.assert_not_called()
+
+    def test_failure_waits_for_a_new_attempt(self):
+        self.deliver.side_effect = ValueError("export failed")
+        worker.tick()
+        worker.tick()
+        first = json.loads(self.state.read_text())
+        self.assertEqual(first["phase"], "failure")
+        self.deliver.side_effect = None
+        self.job["run_attempt"] += 1
+        worker.tick()
+        self.assertEqual(self.deliver.call_count, 2)
+        second = json.loads(self.state.read_text())
+        self.assertNotEqual(first["build"], second["build"])
+        self.assertEqual(second["phase"], "success")
+
+    def test_interrupted_status_update_does_not_repeat_upload(self):
+        self.status.side_effect = [None, OSError("offline"), None]
+        with self.assertRaises(OSError):
+            worker.tick()
+        worker.tick()
+        self.deliver.assert_called_once()
+        self.assertTrue(json.loads(self.state.read_text())["reported"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Deploy the newest tested Seed Exact tree from main. Run from Clipper's launch agent."""
+import datetime
+import fcntl
+import json
+import os
+import shutil
+from pathlib import Path
+import subprocess
+import sys
+
+REPO = "seed-hypermedia/seed"
+WORKFLOW = ".github/workflows/seed-exact.yml"
+APP = "frontend/apps/mobile-exact"
+ROOT = Path.home() / ".local" / "share" / "seed-exact-ci"
+SEED = ROOT / "seed"
+EXACT = ROOT / "exact"
+STATE = ROOT / "delivery.json"
+
+
+def output(*args, cwd=SEED):
+    return subprocess.check_output(args, cwd=cwd, text=True).strip()
+
+
+def run(*args, cwd=SEED, **kwargs):
+    subprocess.run(args, cwd=cwd, check=True, **kwargs)
+
+
+def save(state):
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state) + "\n")
+    tmp.replace(STATE)
+
+
+def status(sha, state, description, url):
+    run("gh", "api", "--silent", f"repos/{REPO}/statuses/{sha}", "-f", f"state={state}",
+        "-f", "context=TestFlight / Clipper", "-f", f"description={description}", "-f", f"target_url={url}")
+
+
+def allocate_build(previous):
+    # Same train as manual uploads: days since 2019, UTC hour, minute.
+    now = datetime.datetime.now(datetime.timezone.utc).replace(second=0, microsecond=0)
+    epoch = datetime.datetime(2019, 1, 1, tzinfo=datetime.timezone.utc)
+    if previous:
+        day, hour, minute = map(int, previous.split("."))
+        last = epoch + datetime.timedelta(days=day, hours=hour, minutes=minute + 1)
+        now = max(now, last)
+    return f"{(now - epoch).days}.{now.hour}.{now.minute}"
+
+
+def deliver(state):
+    app = SEED / APP
+    pin = (app / "exact.rev").read_text().strip()
+    if output("git", "rev-parse", "HEAD", cwd=EXACT) != pin:
+        run("git", "fetch", "origin", pin, cwd=EXACT)
+        run("git", "checkout", "--detach", pin, cwd=EXACT)
+    env = dict(os.environ, EXACT2=str(EXACT), EXACT=str(EXACT), BUILD_NUMBER=state["build"], VERIFY="1", UPLOAD="1")
+    bun = env["BUN"]
+    package = json.loads((app / "package.json").read_text())
+    expected = package["packageManager"]
+    if f"bun@{output(bun, '--version', cwd=app)}" != expected:
+        raise ValueError(f"Install {expected} and update the launch agent's BUN setting")
+    # Reserve an unused number on first entry. On restart, resume a previously accepted upload.
+    while True:
+        verify = ["node", "tools/testflight-verify.mjs", state["build"], package["version"]]
+        probe = subprocess.run([*verify, "--exists"], cwd=app, env=env)
+        if probe.returncode == 4:
+            state["reserved"] = True
+            save(state)
+            break
+        probe.check_returncode()
+        if state.get("reserved"):
+            run(*verify, cwd=app, env=env)
+            return
+        state["build"] = allocate_build(state["build"])
+    env["BUILD_NUMBER"] = state["build"]
+    run(bun, "install", "--frozen-lockfile", cwd=EXACT, env=env)
+    run(bun, "install", "--frozen-lockfile", cwd=app, env=env)
+    run(bun, "run", "test", cwd=app, env=env)
+    run("./tools/testflight.sh", cwd=app, env=env)
+
+
+def tick():
+    run("git", "fetch", "--quiet", "origin", "refs/heads/main:refs/remotes/origin/main")
+    if subprocess.run(["git", "cat-file", "-e", f"origin/main:{WORKFLOW}"], cwd=SEED,
+                      stderr=subprocess.DEVNULL).returncode:
+        return  # Armed before the PR merges.
+    endpoint = f"repos/{REPO}/actions/workflows/seed-exact.yml/runs?branch=main&event=push&per_page=1"
+    runs = json.loads(output("gh", "api", endpoint))["workflow_runs"]
+    if not runs:
+        return
+    job = runs[0]
+    if job["conclusion"] != "success" or job["head_repository"]["full_name"] != REPO:
+        return
+    sha = job["head_sha"]
+    run("git", "merge-base", "--is-ancestor", sha, "origin/main")
+    if subprocess.run(["git", "diff", "--quiet", sha, "origin/main", "--", APP, WORKFLOW], cwd=SEED).returncode:
+        return  # A newer mobile tree still needs its own green push run.
+    previous = json.loads(STATE.read_text()) if STATE.exists() else {}
+    attempt = [job["id"], job["run_attempt"]]
+    if previous.get("sha") == sha and previous.get("phase") == "success" and previous.get("reported"):
+        return
+    if previous.get("attempt") == attempt:
+        state = previous
+    else:
+        state = dict(attempt=attempt, sha=sha, build=allocate_build(previous.get("build")), phase="pending")
+        save(state)
+    if state["phase"] == "pending":
+        status(sha, "pending", f"Building Seed Exact {state['build']}", job["html_url"])
+        try:
+            run("git", "checkout", "--quiet", "--detach", sha)
+            deliver(state)
+        except Exception as exc:
+            print(f"TestFlight delivery failed: {exc}", file=sys.stderr, flush=True)
+            state["phase"] = "failure"
+        else:
+            state["phase"] = "success"
+        save(state)
+    if not state.get("reported"):
+        message = ("Available to internal testers" if state["phase"] == "success" else "Delivery failed")
+        status(sha, state["phase"], f"{message}: {state['build']}", job["html_url"])
+        state["reported"] = True
+        save(state)
+        if state["phase"] == "success":
+            # The signed build lives on TestFlight. Keep the logs and reusable compiler cache.
+            out = SEED / APP / "target/testflight" / state["build"]
+            for name in ("Seed.xcarchive", "unpacked", "unsigned.dSYM", "export"):
+                if (out / name).is_dir():
+                    shutil.rmtree(out / name)
+            (out / "unsigned.ipa").unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    with (ROOT / "worker.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit(0)
+        tick()

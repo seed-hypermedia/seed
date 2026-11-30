@@ -1,0 +1,31 @@
+// Shared components (lead-owned). Ask the lead (RESULT.md) for changes.
+// An image-less avatar is a disc in the green family around desktop's identicon hue (151 ± 24), picked from the
+// name so the same author keeps the same disc (RN's `hueFor`, L8), with a white initial (≥ 4.5:1 on every hue, B5).
+fn avatarHue(name: string): number = 127 + sum(name.toLowerCase().split("").map((c, i) => ("abcdefghijklmnopqrstuvwxyz0123456789".indexOf(c) + 2) * (i + 7))) % 49
+
+component Avatar
+  props
+    name: string
+    url: string
+    size: number
+  view
+    if url != ""
+      image url width=size height=size border-radius="50%" object-fit="cover" aria-label=name
+    else
+      row width=size height=size border-radius="50%" background-color=`hsl(${avatarHue(name)}, 54%, 32%)` align-items="center" justify-content="center" aria-label=name
+        // The circle keeps its size at every text size, so the initial's size is capped to fit it.
+        // (literal `font-size`s: a computed one reaches the web's CSS with the role unresolved)
+        if size >= 48
+          text (name == "" ? "?" : name.slice(0, 1).toUpperCase()) font="-exact-title2" font-size="min(-exact-title2, 24px)" font-weight=600 color="ink.on-brand" aria-hidden=true
+        else
+          text (name == "" ? "?" : name.slice(0, 1).toUpperCase()) font="-exact-footnote" font-size="min(-exact-footnote, 12px)" font-weight=600 color="ink.on-brand" aria-hidden=true
+
+component StatusLine
+  props
+    message: string
+    retry: action
+  view
+    row gap=8 align-items="center" padding=16
+      text message flex=1 min-width=0 color="-exact-secondary-label" font="-exact-footnote"
+      button press=retry testId="retry"
+        text "Retry"

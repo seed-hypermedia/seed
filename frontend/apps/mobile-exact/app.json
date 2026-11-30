@@ -1,0 +1,44 @@
+{
+  "$schema": "../../../../exact/scripts/app.schema.json",
+  "name": "Seed",
+  "short_name": "Seed",
+  "id": "com.seedhypermedia.mobile.exact",
+  "start_url": "/",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "assets/icon-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ],
+  "app": {
+    "id": "com.seedhypermedia.mobile.exact",
+    "name": "Seed"
+  },
+  "host": {
+    "web": {},
+    "ios": {
+      "minimumOS": "17.0",
+      "deviceFamily": ["iphone", "ipad"]
+    }
+  },
+  "deploy": {
+    "store": {
+      "web": "0",
+      "ios": "0"
+    }
+  },
+  "commands": {
+    "server": ["bun", "tools/test-server/index.ts"]
+  },
+  "server": {
+    "database": false
+  },
+  "protocol_handlers": [
+    {
+      "protocol": "hm",
+      "url": "/d/%s"
+    }
+  ]
+}

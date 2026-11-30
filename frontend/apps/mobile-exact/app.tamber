@@ -1,0 +1,15 @@
+tamber seed
+
+// Seed teal. `brand` is the tint (links, symbols, a plain button's title, the tab bar's selection) and the fill of a
+// filled button: light ≥ 4.5:1 under white and on the grouped background; dark ≥ 3:1 under white and ≥ 4.5:1 on
+// black and on the dark grouped card (#2c2c2e).
+// `brand.fill` is a surface under body-size white text (my bubbles, badges): ≥ 4.5:1 under white in both schemes.
+theme
+  AccentColor = light-dark(#007a70, #26a596)
+  brand = light-dark(#007a70, #26a596)
+  brand.fill = light-dark(#007a70, #147a71)  pair=ink.on-brand
+  brand.subtle = light-dark(#e3f4f2, #0f2e2b)
+  danger.fill = light-dark(#b42318, #c4281c)  pair=ink.on-brand
+  ink.on-brand = #ffffff  scheme=fixed
+  type.reading = -exact-body/1.4
+  type.code = -exact-footnote/1.4 ui-monospace, Menlo, monospace

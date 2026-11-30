@@ -1,0 +1,433 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "qmBSRt0Q",
+        "revision": "bafy2bzacecqo4in3npom6cva5v63xaoai7vbp45hqnctmkz3vuaqfoy7jhoda",
+        "attributes": {},
+        "annotations": [],
+        "text": "Ethosfera es una fundación dedicada a la información responsable, la deliberación pública y la ética aplicada para fortalecer la democracia liberal.  ",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "AszHrE6p",
+      "revision": "bafy2bzacecqo4in3npom6cva5v63xaoai7vbp45hqnctmkz3vuaqfoy7jhoda",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [
+       {
+        "type": "Bold",
+        "starts": [
+         0
+        ],
+        "ends": [
+         18
+        ],
+        "attributes": {},
+        "link": ""
+       },
+       {
+        "type": "Italic",
+        "starts": [
+         13
+        ],
+        "ends": [
+         18
+        ],
+        "attributes": {},
+        "link": ""
+       }
+      ],
+      "text": "Do the right think",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "T0Auy8GT",
+        "revision": "bafy2bzacecqo4in3npom6cva5v63xaoai7vbp45hqnctmkz3vuaqfoy7jhoda",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Italic",
+          "starts": [
+           35
+          ],
+          "ends": [
+           53
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Ethosfera ofrece un método propio –Do the Right Think©- que incorpora la dimensión ética en la toma de decisiones estratégicas. Se trata de una herramienta diseñada para ayudar a decisores públicos y privados a pensar bien ante dilemas complejos, deliberando sobre la mejor información disponible,  integrando una pluralidad de voces y aplicando sistemas de razonamiento moral y ético.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "yLn-3pD4",
+      "revision": "bafy2bzacecqo4in3npom6cva5v63xaoai7vbp45hqnctmkz3vuaqfoy7jhoda",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [
+       {
+        "type": "Bold",
+        "starts": [
+         0
+        ],
+        "ends": [
+         12
+        ],
+        "attributes": {},
+        "link": ""
+       }
+      ],
+      "text": "Método éthos",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Query",
+        "id": "d9lsLd7z",
+        "revision": "bafyreieua2abcuqwyh7qkgheq2pnxi5xwt4yw4deu7pyeum6dcqpbljyey",
+        "attributes": {
+         "columnCount": 3,
+         "style": "Card",
+         "query": {
+          "includes": [
+           {
+            "space": "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+            "path": "mejores-empresas-mejor-democracia/iv-edicion",
+            "mode": "Children"
+           }
+          ],
+          "sort": [
+           {
+            "term": "activity",
+            "reverse": true
+           }
+          ]
+         },
+         "banner": false
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "2SCr8sSp",
+      "revision": "bafy2bzacecnriavue4vodx7igmutuaxsdku3tglkmoktjsl5wzdgqvpuep22y",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [
+       {
+        "type": "Link",
+        "starts": [
+         0
+        ],
+        "ends": [
+         34
+        ],
+        "attributes": {},
+        "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/mejores-empresas-mejor-democracia"
+       }
+      ],
+      "text": "Mejores Empresas, Mejor Democracia",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Heading",
+      "id": "3ZfQ5JtV",
+      "revision": "bafyreieua2abcuqwyh7qkgheq2pnxi5xwt4yw4deu7pyeum6dcqpbljyey",
+      "attributes": {},
+      "annotations": [],
+      "text": "Debates",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Embed",
+      "id": "vtuvqVz_",
+      "revision": "bafyreieua2abcuqwyh7qkgheq2pnxi5xwt4yw4deu7pyeum6dcqpbljyey",
+      "attributes": {
+       "view": "Content"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/debates"
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Query",
+        "id": "xfz5NX3t",
+        "revision": "bafyreieua2abcuqwyh7qkgheq2pnxi5xwt4yw4deu7pyeum6dcqpbljyey",
+        "attributes": {
+         "columnCount": 3,
+         "style": "Card",
+         "query": {
+          "includes": [
+           {
+            "space": "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+            "path": "informes",
+            "mode": "Children"
+           }
+          ],
+          "sort": [
+           {
+            "term": "created",
+            "reverse": false
+           }
+          ]
+         },
+         "banner": false
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "JVg3Wkn8",
+      "revision": "bafy2bzaceclmxw4u6cskvlc2qcnw37wnajctuah3wyhvlogcitgp2qdk7k256",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Informes recientes",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Button",
+      "id": "7b9eH2te",
+      "revision": "bafy2bzaceclmxw4u6cskvlc2qcnw37wnajctuah3wyhvlogcitgp2qdk7k256",
+      "attributes": {
+       "childrenType": "Group",
+       "name": "Todos los informes",
+       "alignment": "center"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/informes"
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Query",
+        "id": "ZunjKD43",
+        "revision": "bafyreieua2abcuqwyh7qkgheq2pnxi5xwt4yw4deu7pyeum6dcqpbljyey",
+        "attributes": {
+         "columnCount": 3,
+         "style": "Card",
+         "query": {
+          "includes": [
+           {
+            "space": "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+            "path": "blog",
+            "mode": "Children"
+           }
+          ],
+          "sort": [
+           {
+            "term": "updated",
+            "reverse": true
+           }
+          ]
+         },
+         "banner": false
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "5h-NeMgS",
+      "revision": "bafy2bzaceclmxw4u6cskvlc2qcnw37wnajctuah3wyhvlogcitgp2qdk7k256",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Artículos recientes",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Button",
+      "id": "p6Fupuyw",
+      "revision": "bafy2bzaceclmxw4u6cskvlc2qcnw37wnajctuah3wyhvlogcitgp2qdk7k256",
+      "attributes": {
+       "childrenType": "Group",
+       "name": "Todos los artículos",
+       "alignment": "center"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/blog"
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Embed",
+      "id": "mlJvPeS6vU",
+      "revision": "bafyreic6txeckfeff5ddrwziq76thj2sjx2jdomsqwv52iazimfgbexlgu",
+      "attributes": {
+       "view": "Card"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/ont"
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Embed",
+      "id": "Ul-AeSdncG",
+      "revision": "bafyreia5mv5r5w262arigmef7e74aawiyo3lphkfqrn3ioilh2qnra6uee",
+      "attributes": {
+       "view": "Card"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/feed"
+     }
+    }
+   ],
+   "version": "bafyreia5mv5r5w262arigmef7e74aawiyo3lphkfqrn3ioilh2qnra6uee",
+   "account": "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+   "authors": [
+    "z6MkrbYsRzKb1VABdvhsDSAk6JK8fAszKsyHhcaZigYeWCou",
+    "z6MkrekT19UQL8MCyyug8u76xKAPLxpKUqsbifHccZWZDToj",
+    "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb"
+   ],
+   "path": "",
+   "createTime": "1970-01-01T00:00:00Z",
+   "updateTime": "2026-09-23T17:28:39.197Z",
+   "metadata": {
+    "name": "Ethosfera",
+    "icon": "ipfs://bafkreicom4m7r5llzzr4it5f3ntwuwk3wl4geiayn33yjfshjopccv37qa",
+    "cover": "ipfs://bafybeifnsesc7q3i4cjvllij2xivxllyna3a5g63udjll6bhl3k5rwvqm4",
+    "siteUrl": "https://delibera.ethosfera.org",
+    "seedExperimentalLogo": "ipfs://bafkreifktf3afx7svckzr34wchhwdgoejcgjjcneklvvy5awy7memt2pry"
+   },
+   "detachedBlocks": {
+    "navigation": {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "y7EHzujjI13VR72JXK6aW",
+        "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/informes?l",
+        "text": "Informes"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "JIt-M6YsbSljFNKCeQv-C",
+        "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/blog?l",
+        "text": "Artículos"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "fp-olWPeqUftAD_UJ6ei1",
+        "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/debates",
+        "text": "Debates"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "W6v4Rx_nBbL0_9G5AIKxJ",
+        "link": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb/mejores-empresas-mejor-democracia",
+        "text": "Mejores Empresas, Mejor Democracia"
+       }
+      }
+     ],
+     "block": {
+      "type": "Group",
+      "id": "navigation"
+     }
+    }
+   },
+   "genesis": "bafy2bzaceamkhvcryzvngpr5cacvhgbz63kkt33trs3gj2gfeocdobspubouy",
+   "generationInfo": {
+    "genesis": "bafy2bzaceamkhvcryzvngpr5cacvhgbz63kkt33trs3gj2gfeocdobspubouy",
+    "generation": "1789116062551"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+   "uid": "z6MktVp5dhtDpWgGJYBHq8yabM1EbaXEpKn8uVk3tvEoUuUb",
+   "path": [],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

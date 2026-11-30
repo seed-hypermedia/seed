@@ -1,0 +1,2786 @@
+{
+ "json": {
+  "in": {
+   "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "path": [],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": null
+  },
+  "results": [
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/comments",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "comments"
+     ],
+     "version": "bafyreidvpdmrexn2bhhuyys2ha4qtmfmvk75dqyw3r2mzvevnealg44vre",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "comments"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249304",
+     "nanos": 957000000
+    },
+    "updateTime": {
+     "seconds": "1793956355",
+     "nanos": 402000000
+    },
+    "sortTime": "2026-09-24T11:28:24.957Z",
+    "genesis": "bafyreic7bix4h37hbfjcxcommldtg6yz4s4hvwh2gt6rpjiacjltsjof4q",
+    "version": "bafyreidvpdmrexn2bhhuyys2ha4qtmfmvk75dqyw3r2mzvevnealg44vre",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793956355",
+      "nanos": 402000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreic7bix4h37hbfjcxcommldtg6yz4s4hvwh2gt6rpjiacjltsjof4q",
+     "generation": "1793956355402"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Comments",
+     "summary": "Comments are signed snapshot blobs that target a document version, and this page covers their identity, edits and deletion, threads, block and range comments, citations, mentions, visibility and the open question of moderation."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/desktop-ui",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "desktop-ui"
+     ],
+     "version": "bafyreiar5wgk6ofk64rb3f72hzqc6leekqythu62usaal73b3ib23smvue",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "desktop-ui"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249296",
+     "nanos": 986000000
+    },
+    "updateTime": {
+     "seconds": "1793956354",
+     "nanos": 299000000
+    },
+    "sortTime": "2026-09-24T11:28:16.986Z",
+    "genesis": "bafyreiep2k6famb3k7cwf6qpxawgshs252an4iblh24pinu3s5zktejmhy",
+    "version": "bafyreiar5wgk6ofk64rb3f72hzqc6leekqythu62usaal73b3ib23smvue",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793956354",
+      "nanos": 299000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiep2k6famb3k7cwf6qpxawgshs252an4iblh24pinu3s5zktejmhy",
+     "generation": "1793956354299"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Desktop and Web UI",
+     "summary": "What the Agents screens in the Seed app and the Seed web app do, from the assistant panel to the agent page's tabs, the session log, and the run card, and where their shared code lives."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/environments",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "environments"
+     ],
+     "version": "bafyreicuxqk6gcisg6fy2yyqcsgjw2mf6s4udsdp2bn6di5emz2rygh5fu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "environments"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 201000000
+    },
+    "updateTime": {
+     "seconds": "1793956354",
+     "nanos": 312000000
+    },
+    "sortTime": "2026-09-24T11:28:17.201Z",
+    "genesis": "bafyreihp5wk4zdfhnknhsdq2c7d6odb2hwdiiblojffpjzqnfbvkicyo74",
+    "version": "bafyreicuxqk6gcisg6fy2yyqcsgjw2mf6s4udsdp2bn6di5emz2rygh5fu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793956354",
+      "nanos": 312000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreihp5wk4zdfhnknhsdq2c7d6odb2hwdiiblojffpjzqnfbvkicyo74",
+     "generation": "1793956354312"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Environments",
+     "summary": "The five kinds of environment the agents server runs in, from local development to hosted and self-hosted remotes, and the configuration each one turns on."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/block/embed",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "block",
+      "embed"
+     ],
+     "version": "bafyreigntx6oduvofu5rsh7owj5avje6eyoy27tl3zovjhogpg4o7ydr6u",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "block",
+     "embed"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249300",
+     "nanos": 345000000
+    },
+    "updateTime": {
+     "seconds": "1793956354",
+     "nanos": 816000000
+    },
+    "sortTime": "2026-09-24T11:28:20.345Z",
+    "genesis": "bafyreigus4ewgwphtijlpm6ogiunh3j5plhe6nw424bnjhpz5lh2s7mjoi",
+    "version": "bafyreigntx6oduvofu5rsh7owj5avje6eyoy27tl3zovjhogpg4o7ydr6u",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Block",
+      "path": "/block",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793956354",
+      "nanos": 816000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreigus4ewgwphtijlpm6ogiunh3j5plhe6nw424bnjhpz5lh2s7mjoi",
+     "generation": "1793956354816"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Embed Block",
+     "summary": "An embed of another Hypermedia document, block or text range by hm:// link, rendered as content, a card, its comments or a link.",
+     "schemaDefinition": "ipfs://bafyreifyb5pr4nloorig567ukdxyalwjusek3vavwre7d22kzpz5iflerm"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/web-api",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "build",
+      "web-api"
+     ],
+     "version": "bafyreicg2i75u4nsyzuytvhj53r7ma3de4bolvbhac5kwrapcbbennsao4",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "build",
+     "web-api"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249301",
+     "nanos": 470000000
+    },
+    "updateTime": {
+     "seconds": "1793956354",
+     "nanos": 998000000
+    },
+    "sortTime": "2026-09-24T11:28:21.470Z",
+    "genesis": "bafyreifuausx77qjc4epe2olz5arijqgrln33nci2u5ictdc24h6z3tzee",
+    "version": "bafyreicg2i75u4nsyzuytvhj53r7ma3de4bolvbhac5kwrapcbbennsao4",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Building on Hypermedia",
+      "path": "/build",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793956354",
+      "nanos": 998000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreifuausx77qjc4epe2olz5arijqgrln33nci2u5ictdc24h6z3tzee",
+     "generation": "1793956354998"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Seed API",
+     "summary": "The HTTP API every Seed site serves, from the typed request keys under /api to the site services under /hm/api, with real requests and responses."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/urls",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "urls"
+     ],
+     "version": "bafyreida4xy6icu5fkkga4xia25be2xfczwqwbmfdio76bknw2ibb77nmy",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "urls"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 685000000
+    },
+    "updateTime": {
+     "seconds": "1793800753",
+     "nanos": 223000000
+    },
+    "sortTime": "2026-09-24T11:28:25.685Z",
+    "genesis": "bafyreiabt27uijqggwwbftn5xxp5blfxj6qt7n5tlroosfjv672v3qrqgy",
+    "version": "bafyreida4xy6icu5fkkga4xia25be2xfczwqwbmfdio76bknw2ibb77nmy",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": {
+      "seconds": "1793107712",
+      "nanos": 934000000
+     },
+     "latestCommentId": "z6MkpVa5nMUR5ZaUEyV1SE48KTNbwTuHRd83RwLgMKc4nGU3/z6KDf6iPNVjNrC",
+     "commentCount": 2,
+     "latestChangeTime": {
+      "seconds": "1793800753",
+      "nanos": 223000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiabt27uijqggwwbftn5xxp5blfxj6qt7n5tlroosfjv672v3qrqgy",
+     "generation": "1793800753223"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "URLs",
+     "summary": "The hm:// URL names a space, a path, optionally an exact version and a block or text range, and this page gives the full grammar, the view suffixes, comment addresses, and how web URLs map to it."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "glossary"
+     ],
+     "version": "bafyreifidxivabuakg3alfbplxqdlqxr2ctu4qmfhyiofyjjh7o4xidkaq",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "glossary"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249303",
+     "nanos": 954000000
+    },
+    "updateTime": {
+     "seconds": "1793800752",
+     "nanos": 746000000
+    },
+    "sortTime": "2026-09-24T11:28:23.954Z",
+    "genesis": "bafyreialnruud7niiytal4up4qbgu5meezmrr6vljhicmfmtovyi6armqa",
+    "version": "bafyreifidxivabuakg3alfbplxqdlqxr2ctu4qmfhyiofyjjh7o4xidkaq",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800752",
+      "nanos": 746000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreialnruud7niiytal4up4qbgu5meezmrr6vljhicmfmtovyi6armqa",
+     "generation": "1793800752746"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Glossary",
+     "summary": "Every term used across the Hypermedia and Seed pages in one to three sentences, each linking the page that explains it, with a table of names the project no longer uses."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/metadata",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "metadata"
+     ],
+     "version": "bafyreicgt5tdxkfeua7nd5jt2dgyi3agkudiqut6bwcka4agil3na4dbzy",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "metadata"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249304",
+     "nanos": 616000000
+    },
+    "updateTime": {
+     "seconds": "1793800752",
+     "nanos": 833000000
+    },
+    "sortTime": "2026-09-24T11:28:24.616Z",
+    "genesis": "bafyreialx5tvbaosdu33432ooitvt7qleypwigccfwkzm5r4jumyivjljy",
+    "version": "bafyreicgt5tdxkfeua7nd5jt2dgyi3agkudiqut6bwcka4agil3na4dbzy",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800752",
+      "nanos": 833000000
+     },
+     "isUnread": false,
+     "childrenCount": 1
+    },
+    "generationInfo": {
+     "genesis": "bafyreialx5tvbaosdu33432ooitvt7qleypwigccfwkzm5r4jumyivjljy",
+     "generation": "1793800752833"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Document Metadata",
+     "summary": "The attributes of a document, merged from its Changes: the keys Seed understands, the three schema-binding keys, and any custom keys a typed document adds.",
+     "schemaDefinition": "ipfs://bafyreiftqfnwzhf2cqotv4av5tdqv65vrndkvnoyfv6fpmdxwuali6zs2i"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/document-pages",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps",
+      "document-pages"
+     ],
+     "version": "bafyreiggykihe37ns5qmkspozkua56xolipqgbsoo3t6lyitmewid2kixu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps",
+     "document-pages"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1793102716",
+     "nanos": 176000000
+    },
+    "updateTime": {
+     "seconds": "1793800751",
+     "nanos": 147000000
+    },
+    "sortTime": "2026-10-27T12:05:16.176Z",
+    "genesis": "bafyreigutohduotfrwygrydqnyf3vilawc3wb5lfoluai2j7oelutc52jy",
+    "version": "bafyreiggykihe37ns5qmkspozkua56xolipqgbsoo3t6lyitmewid2kixu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Seed software",
+      "path": "/apps",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800751",
+      "nanos": 147000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreigutohduotfrwygrydqnyf3vilawc3wb5lfoluai2j7oelutc52jy",
+     "generation": "1793800751147"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Custom HTML Pages",
+     "summary": "A document whose `html` attribute names a UnixFS folder with an index.html opens as that page, sandboxed, and reads, writes and signs Hypermedia as the viewer through a host-owned bridge with progressive read and signing approvals."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/web",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps",
+      "web"
+     ],
+     "version": "bafyreiasblpif7qqzcuo7kjuz6yurzlivckh36ooqmlkrkyxr43r7xzs44",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps",
+     "web"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 829000000
+    },
+    "updateTime": {
+     "seconds": "1793800751",
+     "nanos": 258000000
+    },
+    "sortTime": "2026-09-24T11:28:19.829Z",
+    "genesis": "bafyreicaesepegdtm6kssydz3hegqgbo546mqf4zsne3rwxsfhtk7644am",
+    "version": "bafyreiasblpif7qqzcuo7kjuz6yurzlivckh36ooqmlkrkyxr43r7xzs44",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Seed software",
+      "path": "/apps",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800751",
+      "nanos": 258000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreicaesepegdtm6kssydz3hegqgbo546mqf4zsne3rwxsfhtk7644am",
+     "generation": "1793800751258"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The Seed web app",
+     "summary": "The server that turns a daemon into a website and a gateway, serving rendered pages, the Seed API, the site services under /hm/api, and signing in the browser."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents-ui",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "build",
+      "agents-ui"
+     ],
+     "version": "bafyreic5fsbpo355s5vmjrgz7ht7ccgebfq4dh536scvascox42343jjva",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "build",
+     "agents-ui"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1791899871",
+     "nanos": 779000000
+    },
+    "updateTime": {
+     "seconds": "1793800751",
+     "nanos": 786000000
+    },
+    "sortTime": "2026-10-13T13:57:51.779Z",
+    "genesis": "bafyreicwjpsbcavkcjjpsonj3excqobmcrrr6527s6e5wvl4dklagap35a",
+    "version": "bafyreic5fsbpo355s5vmjrgz7ht7ccgebfq4dh536scvascox42343jjva",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Building on Hypermedia",
+      "path": "/build",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800751",
+      "nanos": 786000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreicwjpsbcavkcjjpsonj3excqobmcrrr6527s6e5wvl4dklagap35a",
+     "generation": "1793800751786"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Embedding the agents UI",
+     "summary": "How another web app shows Seed Agents with the same UI the Seed apps use, through the @seed-hypermedia/agents-ui React package and a signer the app controls."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/roadmap",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "roadmap"
+     ],
+     "version": "bafyreifmymalgmuokfto5yos6mzveysf6usf326fyutde7ydtqjkivjf2m",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "roadmap"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 171000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 27000000
+    },
+    "sortTime": "2026-09-24T11:28:18.171Z",
+    "genesis": "bafyreicwv56uwybq6kzmwryuniuoh5bgjo7haw5wnidwt543a3tsescjfa",
+    "version": "bafyreifmymalgmuokfto5yos6mzveysf6usf326fyutde7ydtqjkivjf2m",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 27000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreicwv56uwybq6kzmwryuniuoh5bgjo7haw5wnidwt543a3tsescjfa",
+     "generation": "1793800750027"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Agents Roadmap",
+     "summary": "The one live list of what Seed Agents does not do yet and what comes next, reconciled against the code on 2026-09-16, with the finished projects reduced to a line each."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/security",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "security"
+     ],
+     "version": "bafyreiew5rkth2kwmnnbgb6mo6nb3mggvy7smfloimebmhqvmqles4swo4",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "security"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 296000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 117000000
+    },
+    "sortTime": "2026-09-24T11:28:18.296Z",
+    "genesis": "bafyreig2ptsqznuugi5arcrjwzwsgd4fzk7idqbfezz57bstdig3rfampu",
+    "version": "bafyreiew5rkth2kwmnnbgb6mo6nb3mggvy7smfloimebmhqvmqles4swo4",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 117000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreig2ptsqznuugi5arcrjwzwsgd4fzk7idqbfezz57bstdig3rfampu",
+     "generation": "1793800750117"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Security Model",
+     "summary": "The Seed Agents security model: signed account-scoped actions, owner and collaborator checks, encrypted secrets, signed subscriptions, sandboxed code, and a fixed set of model-facing verbs."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/system-overview",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "system-overview"
+     ],
+     "version": "bafyreihrwx3wrt45wkegaw6c7dknnbhjj7cwtpuefkkauq2xx3yqrhgqje",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "system-overview"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 614000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 370000000
+    },
+    "sortTime": "2026-09-24T11:28:18.614Z",
+    "genesis": "bafyreib4yaeppgkfjhowylclzdkrcht65vy76g3ktbglgxopst6ymfjbfy",
+    "version": "bafyreihrwx3wrt45wkegaw6c7dknnbhjj7cwtpuefkkauq2xx3yqrhgqje",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 370000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreib4yaeppgkfjhowylclzdkrcht65vy76g3ktbglgxopst6ymfjbfy",
+     "generation": "1793800750370"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "System Overview",
+     "summary": "How the pieces of Seed Agents fit together: the signed control plane, per-account storage, durable sessions and runs, live subscriptions, and the clients that drive them."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/tools",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "tools"
+     ],
+     "version": "bafyreie2sswriox4ikxtook7h5n3ofycdm7q4rkiahoiqzjjugj6mk7ltu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "tools"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 740000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 560000000
+    },
+    "sortTime": "2026-09-24T11:28:18.740Z",
+    "genesis": "bafyreiaoqd63duopsthxcxtn535oqe7aupe5ifm2rvjrvn234vzhku4tye",
+    "version": "bafyreie2sswriox4ikxtook7h5n3ofycdm7q4rkiahoiqzjjugj6mk7ltu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 560000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiaoqd63duopsthxcxtn535oqe7aupe5ifm2rvjrvn234vzhku4tye",
+     "generation": "1793800750560"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Tools",
+     "summary": "The reference for everything an agent can do: the verbs handed to the model, the address forms they accept, the callable tools dispatched through call, and how tool events are recorded."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/triggers",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "triggers"
+     ],
+     "version": "bafyreierh5sgicbiendjcctie4oasprzujcodn4atgsp7qfz6gepugn63e",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "triggers"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 839000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 659000000
+    },
+    "sortTime": "2026-09-24T11:28:18.839Z",
+    "genesis": "bafyreicxdogt6kuzv5jgu4op6q23xavtquw2kcakr7tff5qceo7z6nkyrq",
+    "version": "bafyreierh5sgicbiendjcctie4oasprzujcodn4atgsp7qfz6gepugn63e",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 659000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreicxdogt6kuzv5jgu4op6q23xavtquw2kcakr7tff5qceo7z6nkyrq",
+     "generation": "1793800750659"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Triggers",
+     "summary": "The reference for agent triggers: the sources that fire one, the continuations a firing runs, how monitors match and deduplicate events, and where triggers are edited."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/troubleshooting",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "troubleshooting"
+     ],
+     "version": "bafyreibjdenbefl4mma2rfezxg26wlomdrepzbtah5zthw72mvj3q2x5ta",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "troubleshooting"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 933000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 783000000
+    },
+    "sortTime": "2026-09-24T11:28:18.933Z",
+    "genesis": "bafyreibrxlltefqfwptidfck5sga7s7ex77dg3phjnocywajlfekpo43oi",
+    "version": "bafyreibjdenbefl4mma2rfezxg26wlomdrepzbtah5zthw72mvj3q2x5ta",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 783000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreibrxlltefqfwptidfck5sga7s7ex77dg3phjnocywajlfekpo43oi",
+     "generation": "1793800750783"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Troubleshooting",
+     "summary": "A symptom-first guide to agents server problems: missing streams, signature errors, failed reads, stuck or orphaned runs, and a server that stops responding."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent"
+     ],
+     "version": "bafyreiaxdk3aowyl4g5godwupa4bu4pgsnknd7hzvznq6koisvoskkekui",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 248000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 883000000
+    },
+    "sortTime": "2026-09-24T11:28:19.248Z",
+    "genesis": "bafyreiem7r5yww47wn4b4ejnfbqrvpabzqf6mmjjan2aw6itdtpux3n2ae",
+    "version": "bafyreiaxdk3aowyl4g5godwupa4bu4pgsnknd7hzvznq6koisvoskkekui",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 883000000
+     },
+     "isUnread": false,
+     "childrenCount": 51
+    },
+    "generationInfo": {
+     "genesis": "bafyreiem7r5yww47wn4b4ejnfbqrvpabzqf6mmjjan2aw6itdtpux3n2ae",
+     "generation": "1793800750883"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Seed Agents",
+     "summary": "Seed Agents is the hosted agent runtime that lets an account run language-model agents which read and write Hypermedia through the Seed API with their own signing keys.",
+     "schemaDefinition": "ipfs://bafyreif43ft3n5awkw3o55y2qt4lhgr7jdkkztx2murryk5j6y3wrshfnu"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/agents",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps",
+      "agents"
+     ],
+     "version": "bafyreicbc6odegwb6i5uc2admkg5hh66imkswdqdl4reciga4rvqdbsyim",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps",
+     "agents"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 275000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 942000000
+    },
+    "sortTime": "2026-09-24T11:28:19.275Z",
+    "genesis": "bafyreiau7ouryg5akyrjxdktglt73sbh5dkxj7seix23kapobcl54v6bsm",
+    "version": "bafyreicbc6odegwb6i5uc2admkg5hh66imkswdqdl4reciga4rvqdbsyim",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Seed software",
+      "path": "/apps",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 942000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiau7ouryg5akyrjxdktglt73sbh5dkxj7seix23kapobcl54v6bsm",
+     "generation": "1793800750942"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The agents service",
+     "summary": "The Seed Agents server as a program, a Bun process with one SQLite database that the desktop app bundles and hosted containers run, with its code map, ports, configuration, backends and deployments."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/runs",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "runs"
+     ],
+     "version": "bafyreifjizpp6l4lrbdtnr27hdwnivietmiodssfm35kzcfsixg3jbwl2q",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "runs"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249298",
+     "nanos": 267000000
+    },
+    "updateTime": {
+     "seconds": "1793800750",
+     "nanos": 99000000
+    },
+    "sortTime": "2026-09-24T11:28:18.267Z",
+    "genesis": "bafyreibf6oc3fe2tlnxjzt7bax4ryknawrw3f5v77vzbqq3bud2prne7ci",
+    "version": "bafyreifjizpp6l4lrbdtnr27hdwnivietmiodssfm35kzcfsixg3jbwl2q",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": {
+      "seconds": "1793866199",
+      "nanos": 839000000
+     },
+     "latestCommentId": "z6Mki9Lxguwa5gw2FkuWhYncPodLRmCxCvKhhkEnT2rnvrck/z6KMDgmudobnwE",
+     "commentCount": 3,
+     "latestChangeTime": {
+      "seconds": "1793800750",
+      "nanos": 99000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreibf6oc3fe2tlnxjzt7bax4ryknawrw3f5v77vzbqq3bud2prne7ci",
+     "generation": "1793800750099"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Runs",
+     "summary": "Runs are everything that executes: every turn, child, and script is a durable row in one tree that doubles as the dispatch queue, so nothing runs that the server cannot see, resume, or cancel."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/development",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "development"
+     ],
+     "version": "bafyreia2j65nvsftz5ijap4jlthx7rvap4plqrkd4l4w4id2bw2b42sile",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "development"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249296",
+     "nanos": 998000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 18000000
+    },
+    "sortTime": "2026-09-24T11:28:16.998Z",
+    "genesis": "bafyreibi4l46mck3k2mmy75qjhreqa5q6onr35b3qoc7v27qheervaawoa",
+    "version": "bafyreia2j65nvsftz5ijap4jlthx7rvap4plqrkd4l4w4id2bw2b42sile",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 18000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreibi4l46mck3k2mmy75qjhreqa5q6onr35b3qoc7v27qheervaawoa",
+     "generation": "1793800749018"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Development",
+     "summary": "How to run, test, and change the Seed Agents service and its shared UI, with a code map and the rules that keep the model-facing surface coherent."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/glossary",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "glossary"
+     ],
+     "version": "bafyreibovqae4isf2tdxxr53zaw5shsskzev33eaprwg5bzr36zjyvqbv4",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "glossary"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 221000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 59000000
+    },
+    "sortTime": "2026-09-24T11:28:17.221Z",
+    "genesis": "bafyreigvbkx7hff4wavl7quvtdd6kkmdtx6t5cndu3tjxyp7oeopbvhdpq",
+    "version": "bafyreibovqae4isf2tdxxr53zaw5shsskzev33eaprwg5bzr36zjyvqbv4",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 59000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreigvbkx7hff4wavl7quvtdd6kkmdtx6t5cndu3tjxyp7oeopbvhdpq",
+     "generation": "1793800749059"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Agents Glossary",
+     "summary": "Every Seed Agents term in one or two sentences, each linking to the page that defines it, grouped by the part of the runtime it belongs to."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "guide"
+     ],
+     "version": "bafyreifhvvaqiq7qgibf4e54kp2w246jnbwy6lxl4rmc6zrp325dzewibe",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "guide"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 242000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 275000000
+    },
+    "sortTime": "2026-09-24T11:28:17.242Z",
+    "genesis": "bafyreic3zaavo5efk5uja5dvv2nrmmzz4rl3nncvj7tkxhpdffrhd5h6w4",
+    "version": "bafyreifhvvaqiq7qgibf4e54kp2w246jnbwy6lxl4rmc6zrp325dzewibe",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 275000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreic3zaavo5efk5uja5dvv2nrmmzz4rl3nncvj7tkxhpdffrhd5h6w4",
+     "generation": "1793800749275"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Agent Guide",
+     "summary": "The Agent Guide is the default system prompt for a Seed agent, covering how Hypermedia content works, where the knowledge base lives, and how to import and publish well."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/mcp",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "mcp"
+     ],
+     "version": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "mcp"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 450000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 572000000
+    },
+    "sortTime": "2026-09-24T11:28:17.450Z",
+    "genesis": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+    "version": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 572000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+     "generation": "1793800749572"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "MCP Servers",
+     "summary": "How an account connects remote Model Context Protocol servers so its agents can call their tools as ordinary tool documents, which makes Seed Agents an MCP client."
+    },
+    "isCollection": false,
+    "firstImageInContent": "ipfs://bafybeidwdn2m5uk3hfcbg7xdqftall32rzuum7qkj3ooluqbq7fvof4e64",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/persistence",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "persistence"
+     ],
+     "version": "bafyreif2mh42vv7y3tref72eaw7rcz7uia7axlwj6dywqiwu2rzabhmobu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "persistence"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 593000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 662000000
+    },
+    "sortTime": "2026-09-24T11:28:17.593Z",
+    "genesis": "bafyreihebhqcr7d46hepotju4vemyzb5so5cdb6dqaotmdr2iwka6wpofy",
+    "version": "bafyreif2mh42vv7y3tref72eaw7rcz7uia7axlwj6dywqiwu2rzabhmobu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 662000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreihebhqcr7d46hepotju4vemyzb5so5cdb6dqaotmdr2iwka6wpofy",
+     "generation": "1793800749662"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Persistence",
+     "summary": "Where the agents server keeps its state: one SQLite database with a schema gate, a table-by-table reference, secret encryption, durable replay, and the transaction rules."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/operations",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "operations"
+     ],
+     "version": "bafyreifh2jhrrtjxog73346f6dd3mcclzigoucfry7tklir7mrnolu3sre",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "operations"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249297",
+     "nanos": 480000000
+    },
+    "updateTime": {
+     "seconds": "1793800749",
+     "nanos": 806000000
+    },
+    "sortTime": "2026-09-24T11:28:17.480Z",
+    "genesis": "bafyreid2pmrpjch7gglddssc7frxxmmbqwbk7cjrgvkvkxpqqmukztxtma",
+    "version": "bafyreifh2jhrrtjxog73346f6dd3mcclzigoucfry7tklir7mrnolu3sre",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800749",
+      "nanos": 806000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreid2pmrpjch7gglddssc7frxxmmbqwbk7cjrgvkvkxpqqmukztxtma",
+     "generation": "1793800749806"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Operations",
+     "summary": "How to build, configure, deploy, observe, and troubleshoot an agents server, including every environment variable, endpoint, and background loop."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/effect-outbox",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "effect-outbox"
+     ],
+     "version": "bafyreig5c4dth6adixynavwx56m5jxsgoxdebso6p4yncajjw53yvpedwi",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "effect-outbox"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1793800748",
+     "nanos": 837000000
+    },
+    "updateTime": {
+     "seconds": "1793800748",
+     "nanos": 837000000
+    },
+    "sortTime": "2026-11-04T13:59:08.837Z",
+    "genesis": "bafyreig5c4dth6adixynavwx56m5jxsgoxdebso6p4yncajjw53yvpedwi",
+    "version": "bafyreig5c4dth6adixynavwx56m5jxsgoxdebso6p4yncajjw53yvpedwi",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800748",
+      "nanos": 837000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreig5c4dth6adixynavwx56m5jxsgoxdebso6p4yncajjw53yvpedwi",
+     "generation": "1793800748837"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Effect Outbox",
+     "summary": "Every side effect a tool call performs is recorded before it begins and receipted when it ends, so a turn resumed after a restart knows whether a cut-off call never began, finished, or is unknown, and never performs the effect twice."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/durable-sessions",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "agent",
+      "durable-sessions"
+     ],
+     "version": "bafyreihargmgbaobafokzc4q27pbljjl7gvnkblmgofb2hruj2hvbjmsyi",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "agent",
+     "durable-sessions"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1792778974",
+     "nanos": 354000000
+    },
+    "updateTime": {
+     "seconds": "1793800748",
+     "nanos": 940000000
+    },
+    "sortTime": "2026-10-23T18:09:34.354Z",
+    "genesis": "bafyreig7ph2hqocmy4fq7m5a7obebyrllbqrdfmvultooydafstez2gkxq",
+    "version": "bafyreihargmgbaobafokzc4q27pbljjl7gvnkblmgofb2hruj2hvbjmsyi",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Seed Agents",
+      "path": "/agent",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793800748",
+      "nanos": 940000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreig7ph2hqocmy4fq7m5a7obebyrllbqrdfmvultooydafstez2gkxq",
+     "generation": "1793800748940"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Durable Sessions",
+     "summary": "How every agent session keeps the transcript its model reads in a Pi Durable store, how that store and the session log stay in step, and how a turn that was cut off continues."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/notify",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps",
+      "notify"
+     ],
+     "version": "bafyreig7nd6zbhn7yylvarrg5miupp7fq5bafer2ia5dlay4jumcsx2jga",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps",
+     "notify"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 678000000
+    },
+    "updateTime": {
+     "seconds": "1793379753",
+     "nanos": 811000000
+    },
+    "sortTime": "2026-09-24T11:28:19.678Z",
+    "genesis": "bafyreibzxsgubgtp2zxejni26rh6cxk557ancf5mogf4e5hmahfp42kboy",
+    "version": "bafyreig7nd6zbhn7yylvarrg5miupp7fq5bafer2ia5dlay4jumcsx2jga",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Seed software",
+      "path": "/apps",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793379753",
+      "nanos": 811000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreibzxsgubgtp2zxejni26rh6cxk557ancf5mogf4e5hmahfp42kboy",
+     "generation": "1793379753811"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The notify service",
+     "summary": "The Seed service that watches a daemon's activity feed, keeps each account's notification inbox and read state, sends email, and answers signed requests from the web app, the desktop app, the vault and the mobile app."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/desktop",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps",
+      "desktop"
+     ],
+     "version": "bafyreidl3m54fb5coeiglsslxetjo4xzbwemmhd44bywsn4yrbtla4nw5u",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps",
+     "desktop"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 599000000
+    },
+    "updateTime": {
+     "seconds": "1793213272",
+     "nanos": 566000000
+    },
+    "sortTime": "2026-09-24T11:28:19.599Z",
+    "genesis": "bafyreiagj6vdo3hbjihomltrqmtttg4xrb4r4pcvuvrrjup6oifduz2xge",
+    "version": "bafyreidl3m54fb5coeiglsslxetjo4xzbwemmhd44bywsn4yrbtla4nw5u",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Seed software",
+      "path": "/apps",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793213272",
+      "nanos": 566000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiagj6vdo3hbjihomltrqmtttg4xrb4r4pcvuvrrjup6oifduz2xge",
+     "generation": "1793213272566"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The Seed desktop app",
+     "summary": "The Electron app that is a full Hypermedia peer, how its processes fit together, where it keeps its data, how document editing flows, and the blob and metadata editors it adds for inspection."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "apps"
+     ],
+     "version": "bafyreihlpuv5agyoorhpk34krbgbvxlwlldmgwp7qpzjyjtc4hbc5r7l3i",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "apps"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249299",
+     "nanos": 838000000
+    },
+    "updateTime": {
+     "seconds": "1793213272",
+     "nanos": 743000000
+    },
+    "sortTime": "2026-09-24T11:28:19.838Z",
+    "genesis": "bafyreiarmtur7vj53vy2ikzmmsu2ajyfoapzowba7vlzoqcujy4cfd4hpq",
+    "version": "bafyreihlpuv5agyoorhpk34krbgbvxlwlldmgwp7qpzjyjtc4hbc5r7l3i",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793213272",
+      "nanos": 743000000
+     },
+     "isUnread": false,
+     "childrenCount": 10
+    },
+    "generationInfo": {
+     "genesis": "bafyreiarmtur7vj53vy2ikzmmsu2ajyfoapzowba7vlzoqcujy4cfd4hpq",
+     "generation": "1793213272743"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The Seed software",
+     "summary": "A map of every program in the Seed repository, what each one is for, how it talks to the daemon, and which ports and directories it uses."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/sites",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "sites"
+     ],
+     "version": "bafyreienwy75yswsoqqieaacyskhgcwlidt6olsjkkbb7lvit6dvu4pp44",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "sites"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 670000000
+    },
+    "updateTime": {
+     "seconds": "1793102717",
+     "nanos": 105000000
+    },
+    "sortTime": "2026-09-24T11:28:25.670Z",
+    "genesis": "bafyreiaumr5r7wkmvywn5jnrxbdxqxpbsfsbi35jaqivh4dtigku2b3xhm",
+    "version": "bafyreienwy75yswsoqqieaacyskhgcwlidt6olsjkkbb7lvit6dvu4pp44",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102717",
+      "nanos": 105000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiaumr5r7wkmvywn5jnrxbdxqxpbsfsbi35jaqivh4dtigku2b3xhm",
+     "generation": "1793102717105"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Sites",
+     "summary": "A site is a space published at a web domain by a server that holds the space's content, answers for it on the network, and renders it as ordinary web pages."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blocks",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "blocks"
+     ],
+     "version": "bafyreib5vh2elmc5xn6lilsydiq6pwdr2y5f3xt3k226sb24u45bgrlpvu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "blocks"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249304",
+     "nanos": 876000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 157000000
+    },
+    "sortTime": "2026-09-24T11:28:24.876Z",
+    "genesis": "bafyreid37xldpjrs4nfq5venq5y5csbqmjtwp3gpfsxshv47zk7k7i6nou",
+    "version": "bafyreib5vh2elmc5xn6lilsydiq6pwdr2y5f3xt3k226sb24u45bgrlpvu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 157000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreid37xldpjrs4nfq5venq5y5csbqmjtwp3gpfsxshv47zk7k7i6nou",
+     "generation": "1793102716157"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Blocks",
+     "summary": "The content of a document or comment is a tree of blocks, and this page explains the block tree, block fields, inline annotations, layouts, every built-in block type, embeds, query blocks, tables and text fragments."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/page-input",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "page-input"
+     ],
+     "version": "bafyreidmt5lg6seacinp24byzf52aa2an4irpky3c2dxxyvf42w36kpr7y",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "page-input"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1793102716",
+     "nanos": 177000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 177000000
+    },
+    "sortTime": "2026-10-27T12:05:16.177Z",
+    "genesis": "bafyreidmt5lg6seacinp24byzf52aa2an4irpky3c2dxxyvf42w36kpr7y",
+    "version": "bafyreidmt5lg6seacinp24byzf52aa2an4irpky3c2dxxyvf42w36kpr7y",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 177000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreidmt5lg6seacinp24byzf52aa2an4irpky3c2dxxyvf42w36kpr7y",
+     "generation": "1793102716177"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Empty Page Input",
+     "summary": "The default published input schema for a custom HTML page that accepts no URL state.",
+     "schemaDefinition": "ipfs://bafyreiapcik5ddbkga3e5iwgpvctbkkzaajdnvkbyeb4kjoeo5kfbqmnhm"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/page",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "page"
+     ],
+     "version": "bafyreihz56ihkesom47lyrrpgbs22k4fiizydluarb7tt2vohjly7hpvuy",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "page"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1793102716",
+     "nanos": 178000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 178000000
+    },
+    "sortTime": "2026-10-27T12:05:16.178Z",
+    "genesis": "bafyreihz56ihkesom47lyrrpgbs22k4fiizydluarb7tt2vohjly7hpvuy",
+    "version": "bafyreihz56ihkesom47lyrrpgbs22k4fiizydluarb7tt2vohjly7hpvuy",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 178000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreihz56ihkesom47lyrrpgbs22k4fiizydluarb7tt2vohjly7hpvuy",
+     "generation": "1793102716178"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Custom HTML Page",
+     "summary": "A resource type for a sandboxed HTML page with schema-defined URL input.",
+     "schemaDefinition": "ipfs://bafyreigawduaoyllnyxkhwauxg2md7n62sdujlh6k3o2wpb2ozzz4zyute"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/files",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "files"
+     ],
+     "version": "bafyreieq3gt3oo3jkqv556474azgmpdu364wby4hoi7uqnvwphh3zvmmvq",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "files"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 386000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 469000000
+    },
+    "sortTime": "2026-09-24T11:28:25.386Z",
+    "genesis": "bafyreidtcc3mswn7evycdc4cw5vntrtrplqjjiwu6xlj3cp5kfhcdiy4wm",
+    "version": "bafyreieq3gt3oo3jkqv556474azgmpdu364wby4hoi7uqnvwphh3zvmmvq",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 469000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreidtcc3mswn7evycdc4cw5vntrtrplqjjiwu6xlj3cp5kfhcdiy4wm",
+     "generation": "1793102716469"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Files",
+     "summary": "Images, videos and attachments travel as content-addressed IPFS file blocks, linked from documents by ipfs:// URLs and served by every node's /ipfs gateway."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/integrity",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "integrity"
+     ],
+     "version": "bafyreifyywmjafvndmrrmvx4svf7vcnxzdam37uq5ikmgujbsqenicajvu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "integrity"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 403000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 560000000
+    },
+    "sortTime": "2026-09-24T11:28:25.403Z",
+    "genesis": "bafyreiajjwin7632xhbstvl2izawinftzmu4uzechnv55ka2laqqpibbf4",
+    "version": "bafyreifyywmjafvndmrrmvx4svf7vcnxzdam37uq5ikmgujbsqenicajvu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 560000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiajjwin7632xhbstvl2izawinftzmu4uzechnv55ka2laqqpibbf4",
+     "generation": "1793102716560"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Integrity",
+     "summary": "What Hypermedia verifies cryptographically end to end (content addressing, authorship, history, write authority) and what it trusts (timestamps, comments, servers, the local daemon API), so you know which guarantees you can build on."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/identity",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "identity"
+     ],
+     "version": "bafyreihhtyo53kmctew4fwa5vogg4mnu3onu2dpg4y7vermnvhgbajuliu",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "identity"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 394000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 572000000
+    },
+    "sortTime": "2026-09-24T11:28:25.394Z",
+    "genesis": "bafyreihcxme7nsvlnytrvpmzgupwzeaq4pmsigaesrefrknak27jm3ncnq",
+    "version": "bafyreihhtyo53kmctew4fwa5vogg4mnu3onu2dpg4y7vermnvhgbajuliu",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 572000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreihcxme7nsvlnytrvpmzgupwzeaq4pmsigaesrefrknak27jm3ncnq",
+     "generation": "1793102716572"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Identity",
+     "summary": "In Hypermedia an account is a cryptographic key pair that you hold, and everything else (profiles, devices, sessions) is built by signing statements with that key."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/permissions",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "permissions"
+     ],
+     "version": "bafyreid4jo6lm25izuf533fszknbaut3es5db5risvgomijzxlcze4gw3i",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "permissions"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 432000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 581000000
+    },
+    "sortTime": "2026-09-24T11:28:25.432Z",
+    "genesis": "bafyreibzdlvmbubm63crlioeamnbsdpemjf2ervgvamsqzw5oftyv5nijm",
+    "version": "bafyreid4jo6lm25izuf533fszknbaut3es5db5risvgomijzxlcze4gw3i",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 581000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreibzdlvmbubm63crlioeamnbsdpemjf2ervgvamsqzw5oftyv5nijm",
+     "generation": "1793102716581"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Permissions",
+     "summary": "Who may write into a space is decided by signed capability blobs that the space owner issues, checked by every node when it indexes a Ref, and this page gives the exact rule, the two roles, the one-hop delegation limit, and what \"web of trust\" means today and what is only planned."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/privacy",
+     "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+     "path": [
+      "protocol",
+      "privacy"
+     ],
+     "version": "bafyreigz3ryt2vqfebb4bxbgrijcm52mpxeagc2ljgkdu76h4ju2wa6gia",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "protocol",
+     "privacy"
+    ],
+    "authors": [
+     "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+    ],
+    "createTime": {
+     "seconds": "1790249305",
+     "nanos": 578000000
+    },
+    "updateTime": {
+     "seconds": "1793102716",
+     "nanos": 601000000
+    },
+    "sortTime": "2026-09-24T11:28:25.578Z",
+    "genesis": "bafyreiedutiryz35buad3r7t6p5dovqpk7mywwqp7dmprbhn5jrqs6egfa",
+    "version": "bafyreigz3ryt2vqfebb4bxbgrijcm52mpxeagc2ljgkdu76h4ju2wa6gia",
+    "breadcrumbs": [
+     {
+      "name": "Hypermedia",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "The Hypermedia Protocol",
+      "path": "/protocol",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1793102716",
+      "nanos": 601000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafyreiedutiryz35buad3r7t6p5dovqpk7mywwqp7dmprbhn5jrqs6egfa",
+     "generation": "1793102716601"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "Privacy",
+     "summary": "Hypermedia's per-blob visibility model restricts delivery and serving of private documents and comments. This page describes today's read rules and the gate on private document creation."
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   }
+  ],
+  "mode": "AllDescendants"
+ }
+}

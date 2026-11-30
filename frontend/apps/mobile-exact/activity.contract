@@ -1,0 +1,168 @@
+use Avatar from "./ui.contract"
+use EmptyState from "exact:content"
+
+shape ActivityRow
+  id: string
+  at: number
+  author: string
+  avatar: string
+  label: string
+  title: string
+  href: string
+  unread: bool
+
+shape ActivityDay
+  id: string
+  at: number
+  rows: ActivityRow[]
+
+shape ActivityPage
+  account: string
+  server: string
+  available: bool
+  days: ActivityDay[]
+  unread: number
+  email: string
+  emailState: string
+  emailStatus: string
+  hasMore: bool
+
+shape ActivityReply
+  ok: bool
+  error: string
+  page: ActivityPage
+
+component ActivityScreen
+  props
+    eid: string
+    title: string
+    ready: bool
+    hasIdentity: bool
+    page: ActivityPage
+    loading: bool
+    error: string
+    saving: bool
+    saveError: string
+    now: number
+    offset: number
+    retry: action
+    openMe: action
+    settings: action
+    markAll: action
+    openRow: action
+  view
+    column navigationKey=eid navigationScroll=`activity-list-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text title role="heading" aria-level=1 flex=1
+        if hasIdentity
+          button press=settings aria-label="Email notifications" testId="activity-settings"
+            image "symbol:settings"
+          button press=retry aria-label="Refresh activity" testId="activity-refresh" disabled=loading
+            image "symbol:refresh"
+      if not hasIdentity or (ready and not page.available)
+        scroll id=`activity-list-${eid}` flex=1 min-height=0
+          column testId="activity-placeholder" padding=24
+            EmptyState(title="No identity selected", message="Choose or create an identity in Me to see its replies and mentions.", symbol="symbol:person")
+              button press=openMe buttonStyle="bordered" testId="activity-open-me"
+                text "Open Me"
+      else if ready and page.available and page.days.length == 0 and error == "" and saveError == ""
+        scroll id=`activity-list-${eid}` flex=1 min-height=0 refresh=retry
+          column padding=24 testId="activity-empty"
+            EmptyState(title="Nothing yet", message="Replies and mentions for your identities show up here.", symbol="symbol:notifications")
+              button press=retry testId="activity-empty-refresh"
+                text "Refresh"
+      else
+        list id=`activity-list-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 refresh=retry
+          if error != ""
+            section
+              text error color="-exact-secondary-label" testId="activity-error"
+              button press=retry testId="activity-retry"
+                text "Retry"
+          if saveError != ""
+            section
+              text saveError color="-exact-system-red" testId="activity-save-error"
+          if not ready and error == ""
+            section
+              text "Loading activity…" color="-exact-secondary-label" testId="activity-loading"
+          if ready and page.available and page.days.length > 0
+            section
+              row align-items="center" gap=12
+                text (page.unread == 0 ? "All caught up" : `${page.unread} unread`) flex=1 font="-exact-subheadline" color="-exact-secondary-label" testId="activity-unread-count"
+                button press=markAll disabled=(page.unread == 0 or saving) testId="activity-mark-all"
+                  text "Mark all read"
+            for day in page.days key=day.id
+              section
+                header
+                  text formatDay(day.at, now, offset, "day") testId=`activity-day-${day.id}`
+                for item in day.rows key=item.id
+                  button press=openRow(item.id, item.at, item.href) testId=`activity-row-${item.id}`
+                    row gap=12 align-items="center" padding-top=8 padding-bottom=8
+                      Avatar(name=item.author, url=item.avatar, size=40)
+                      column flex=1 min-width=0 gap=4
+                        text item.label font="-exact-subheadline" color="-exact-secondary-label"
+                        text item.title font="-exact-headline" color="-exact-label"
+                        text formatDay(item.at, now, offset, "list") font="-exact-caption1" color="-exact-secondary-label"
+                      if item.unread
+                        row width=8 height=8 border-radius="50%" background-color="brand" aria-label="Unread" testId=`activity-unread-${item.id}`
+                      image "symbol:forward-chevron" color="-exact-tertiary-label" aria-label=""
+            if page.hasMore
+              section
+                text "Showing your latest 400 notifications." font="-exact-footnote" color="-exact-secondary-label"
+
+component ActivityEmailScreen
+  props
+    eid: string
+    ready: bool
+    hasIdentity: bool
+    page: ActivityPage
+    draft: string
+    saving: bool
+    error: string
+    loadError: string
+    edit: action
+    save: action
+    resend: action
+    remove: action
+    retry: action
+    openMe: action
+  view
+    column navigationKey=eid navigationScroll=`activity-email-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text "Email notifications" role="heading" aria-level=2 flex=1
+      list id=`activity-email-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        if not hasIdentity or (ready and not page.available)
+          section
+            text "Choose an identity to set up email notifications."
+            button press=openMe testId="activity-email-me"
+              text "Open Me"
+        else
+          if loadError != ""
+            section
+              text loadError color="-exact-secondary-label" testId="activity-email-load-error"
+              button press=retry testId="activity-email-retry"
+                text "Retry"
+          if not ready and loadError == ""
+            section
+              text "Loading email settings…"
+          if ready and page.available
+            section
+              header
+                text "Email"
+              text page.emailStatus overflow-wrap="break-word" testId="activity-email-status"
+              input type="email" value=draft input=edit disabled=saving placeholder="you@example.com" aria-label="Email address" testId="activity-email-input"
+              button press=save disabled=(saving or draft.trim() == "") testId="activity-email-save"
+                text (page.email == "" ? "Enable" : "Change")
+              footer
+                text "We'll send a link to verify your address before emailing you notifications."
+            if page.emailState == "pending" or page.emailState == "expired"
+              section
+                text (page.emailState == "expired" ? "Your verification link expired. Request a new email to finish setup." : "Check your inbox and open the verification link. This screen updates automatically.") color="-exact-secondary-label" testId="activity-email-help"
+                button press=resend disabled=saving testId="activity-email-resend"
+                  text "Resend verification email"
+            if page.email != ""
+              section
+                button press=remove disabled=saving testId="activity-email-off"
+                  text "Turn off email notifications"
+          if error != ""
+            section
+              text error color="-exact-system-red" testId="activity-email-error"

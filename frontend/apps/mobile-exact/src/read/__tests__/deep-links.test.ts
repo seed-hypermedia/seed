@@ -1,0 +1,72 @@
+import {afterEach, expect, spyOn, test} from 'bun:test'
+import {hostOf, linkOfRef, linkTarget, siteUrlParts} from '../ids'
+import {loadDoc, resolveLink} from '../load'
+
+let fetchSpy: ReturnType<typeof spyOn>
+afterEach(() => fetchSpy?.mockRestore())
+const json = (value: unknown) => Response.json({json: value})
+
+test('a doc route parameter that is a whole URL is a link, decoded once when encoded', () => {
+  expect(linkOfRef('hm://z6Mkabc/a/b')).toBe('hm://z6Mkabc/a/b')
+  expect(linkOfRef('hm%3A%2F%2Fz6Mkabc%2Fa')).toBe('hm://z6Mkabc/a')
+  expect(linkOfRef('https%3A%2F%2Fhyper.media%2Fdocs')).toBe('https://hyper.media/docs')
+  expect(linkOfRef('z6Mkabc/a')).toBe('')
+  expect(linkOfRef('z6Mkabc%2Fa')).toBe('')
+  expect(linkOfRef('')).toBe('')
+})
+
+test('site URLs split into origin and path; gateway, API and file paths are not site pages', () => {
+  expect(siteUrlParts('https://Hyper.Media/docs/intro?x=1#b')).toEqual({
+    origin: 'https://hyper.media',
+    path: ['docs', 'intro'],
+  })
+  expect(siteUrlParts('https://hyper.media/')).toEqual({origin: 'https://hyper.media', path: []})
+  expect(siteUrlParts('https://hyper.media/hm/z6Mk/a')).toBeNull()
+  expect(siteUrlParts('https://hyper.media/api/Resource')).toBeNull()
+  expect(siteUrlParts('https://hyper.media/files/logo.png')).toBeNull()
+  expect(siteUrlParts('hm://z6Mk/a')).toBeNull()
+  expect(hostOf('https://dev.hyper.media/x')).toBe('dev.hyper.media')
+})
+
+test("links to the current server's site stay in the app; other hosts open outside", () => {
+  expect(linkTarget('https://hyper.media/docs', 'https://hyper.media')).toBe('/d/https%3A%2F%2Fhyper.media%2Fdocs')
+  expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('https://example.com/docs')
+  expect(linkTarget('https://hyper.media/docs')).toBe('https://hyper.media/docs')
+  expect(linkTarget('https://example.com/hm/z6Mkabc/a', 'https://hyper.media')).toBe('/d/z6Mkabc%2Fa')
+})
+
+test('deep links resolve: hm and gateway URLs directly, site pages through the site home', async () => {
+  const configs: string[] = []
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/hm/api/config') {
+      configs.push(url.host)
+      return Response.json({registeredAccountUid: url.host === 'hyper.media' ? 'z6MkHome' : 'z6MkOther'})
+    }
+    throw new Error('unexpected ' + url)
+  })
+  expect(await resolveLink('https://hyper.media', 'hm://z6Mkabc/a?v=bafy#blk')).toBe('z6Mkabc/a')
+  expect(await resolveLink('https://hyper.media', 'https://gw.example/hm/z6Mkabc/a')).toBe('z6Mkabc/a')
+  expect(await resolveLink('https://hyper.media', 'https://hyper.media/docs/intro')).toBe('z6MkHome/docs/intro')
+  expect(await resolveLink('https://hyper.media', 'https://dl-other.example/')).toBe('z6MkOther')
+  expect(await resolveLink('https://hyper.media', 'mailto:a@b.c')).toBeNull()
+  expect(configs).toEqual(['hyper.media', 'dl-other.example'])
+})
+
+test('a deep-linked document page keeps the URL as its ref and shows the resolved document', async () => {
+  const server = 'https://deeplink.test'
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/api/Resource') {
+      expect(url.searchParams.get('id')).toBe('hm://z6Mkabc/notes')
+      return json({type: 'document', document: {metadata: {name: 'Notes'}, content: [], authors: []}})
+    }
+    return json({results: []})
+  })
+  const page = await loadDoc(server, 'hm://z6Mkabc/notes')
+  expect(page.ref).toBe('hm://z6Mkabc/notes')
+  expect([page.uid, page.path, page.title, page.error]).toEqual(['z6Mkabc', 'notes', 'Notes', ''])
+  const bad = await loadDoc(server, 'ftp://files.example/x')
+  expect(bad.error).toBe('This link is not a Hypermedia document.')
+  expect(bad.uid).toBe('')
+})
