@@ -13391,6 +13391,10 @@ describe('protocol version negotiation', () => {
       expect(ok.status).toBe(200)
       expect(ok.headers.get(AGENTS_PROTOCOL_HEADER)).toBe(String(AGENTS_PROTOCOL_VERSION))
       expect(ok.headers.get('Access-Control-Expose-Headers')).toContain(AGENTS_PROTOCOL_HEADER)
+      // Released clients attach Sentry's trace headers to every request to a hyper.media origin; a
+      // header the preflight does not allow makes the browser drop the request unsent.
+      const allowed = (ok.headers.get('Access-Control-Allow-Headers') ?? '').toLowerCase()
+      for (const header of ['content-type', 'accept', 'sentry-trace', 'baggage']) expect(allowed).toContain(header)
 
       const version = (routes['/api/version'] as {GET: () => Response}).GET()
       expect(await version.json()).toMatchObject({

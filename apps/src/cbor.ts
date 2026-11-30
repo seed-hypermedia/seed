@@ -15,10 +15,15 @@ export function decode<T = unknown>(data: Uint8Array): T {
  * CORS headers plus the server's protocol version, for every route a browser client reads.
  * Browsers hide response headers from cross-origin scripts unless exposed, hence the second line
  * (see `apps/protocol/PROTOCOL.md`).
+ *
+ * `sentry-trace` and `baggage` are allowed because released desktop and web clients attach them to
+ * every request to a `hyper.media` origin, which is where this server is reached
+ * (`<site>/hm/api/apps`). A header the preflight does not allow makes the browser drop the request
+ * before it is sent, so the client sees a server it cannot reach. The server does not read them.
  */
 export function corsHeaders(methods = 'POST, OPTIONS'): Record<string, string> {
   return {
-    'Access-Control-Allow-Headers': 'Content-Type, Accept',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, sentry-trace, baggage',
     'Access-Control-Allow-Methods': methods,
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Expose-Headers': AGENTS_PROTOCOL_HEADER,
