@@ -246,6 +246,24 @@ describe('key labels are per device', () => {
   })
 })
 
+describe('taking a label from the remote', () => {
+  test('a label another local account holds is taken with the account suffix, never duplicated', () => {
+    const seedX = new Uint8Array(32).fill(6)
+    const seedY = new Uint8Array(32).fill(7)
+    const x = vault.accountIdFromSeed(seedX)
+    const acct = (name: string, seed: Uint8Array): Account => ({name, seed, createTime: 1, delegations: []})
+    const local: State = {version: 2, accounts: [acct(x, seedX), acct('shared', seedY)]}
+    const remote: State = {version: 2, accounts: [acct('shared', seedX), acct('other', seedY)]}
+
+    const {merged, changedFromLocal} = mergeStates(local, remote, 1, 2, noLog)
+    const names = Object.fromEntries(merged.accounts.map((a) => [vault.accountIdFromSeed(a.seed), a.name]))
+    expect(changedFromLocal).toBe(true)
+    expect(names[vault.accountIdFromSeed(seedY)]).toBe('shared')
+    expect(names[x]).toBe(`shared-${x.slice(-8)}`)
+    expect(statesEqual(remote, merged)).toBe(true)
+  })
+})
+
 describe('normalizeState', () => {
   test('rejects non-32-byte seeds', () => {
     expect(() => normalizeState(makeState([account('short', new Uint8Array(16), 1)]), 'local')).toThrow(

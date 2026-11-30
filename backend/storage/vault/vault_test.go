@@ -1819,3 +1819,53 @@ func TestStatesEqualTreatsTwoLabelsAsEqualButNotALabelAndNone(t *testing.T) {
 	require.Equal(t, "one-label", name)
 	require.False(t, changed)
 }
+
+// Taking a label from the remote must never leave two local accounts under one name.
+func TestMergeTakesATakenLabelWithTheAccountSuffix(t *testing.T) {
+	account := func(name string) (AccountInfo, string) {
+		kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+		require.NoError(t, err)
+		seed, err := exportedSeed(kp)
+		require.NoError(t, err)
+
+		principal := kp.Principal().String()
+		if name == "" {
+			name = principal
+		}
+
+		return AccountInfo{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}, principal
+	}
+	unlabelled, principal := account("")
+	holder, holderPrincipal := account("shared")
+	remoteHolder := holder
+	remoteHolder.Name = "other"
+	labelled := unlabelled
+	labelled.Name = "shared"
+
+	localState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{unlabelled, holder}}
+	remoteState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{labelled, remoteHolder}}
+	local, err := normalizeLocalState(localState)
+	require.NoError(t, err)
+	remote, err := normalizeRemoteState(remoteState)
+	require.NoError(t, err)
+
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	names := map[string]string{}
+	for _, a := range merged.Accounts {
+		id, err := principalStringFromSeed(a.Seed)
+		require.NoError(t, err)
+
+		names[id] = a.Name
+	}
+
+	require.Equal(t, "shared", names[holderPrincipal])
+	require.Equal(t, "shared-"+principal[len(principal)-8:], names[principal])
+
+	// Both sides now hold a label for each key, so there is nothing to upload.
+	equal, err := statesEqual(remoteState, merged)
+	require.NoError(t, err)
+	require.True(t, equal)
+}

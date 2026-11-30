@@ -151,6 +151,28 @@ function alignDifferingLabels(left: NormalizedState, right: NormalizedState): vo
   }
 }
 
+/**
+ * Go labelFreeFor: the label an account may take from the remote. When another local account already
+ * holds it, the label gets the account suffix, so two accounts never end up under one name.
+ */
+function labelFreeFor(
+  principal: string,
+  label: string | undefined,
+  localAccounts: Map<string, NormalizedAccount>,
+): string | undefined {
+  if (!hasKeyLabel(label, principal)) return label
+  const taken = (name: string) => {
+    for (const [other, account] of localAccounts) {
+      if (other !== principal && account.account.name === name) return true
+    }
+    return false
+  }
+  for (const candidate of [label!, `${label}-${principal.slice(-8)}`, `${label}-${principal}`]) {
+    if (!taken(candidate)) return candidate
+  }
+  return undefined
+}
+
 /** Go hasKeyLabel: is the key name a label someone chose, not the account's principal? */
 function hasKeyLabel(name: string | undefined, principal: string): boolean {
   return !!name && name !== principal
@@ -242,7 +264,8 @@ export function mergeNormalizedStates(
     let next: Account
     if (localAccount && remoteAccount) {
       if (bytesEqual(localAccount.account.seed, remoteAccount.account.seed)) {
-        next = mergeMatchingAccounts(accountID, localAccount.account, remoteAccount.account)
+        const remoteName = labelFreeFor(accountID, remoteAccount.account.name, local.accounts)
+        next = mergeMatchingAccounts(accountID, localAccount.account, {...remoteAccount.account, name: remoteName})
       } else if (accountWinsByTiebreak(localAccount, remoteAccount)) {
         log('divergent key material for principal: REMOTE account won the tiebreak', {accountID})
         next = remoteAccount.account
