@@ -20,14 +20,15 @@ class DeliveryTests(unittest.TestCase):
                     "head_repository": {"full_name": worker.REPO}, "html_url": "https://example.test/run"}
         self.deliver = Mock()
         self.status = Mock()
-        self.git_diff = 0
+        self.jobs = [self.job]
+        self.bundle = "media.hyper.seed"
 
         def git_call(command, **kwargs):
-            return Mock(returncode=self.git_diff if command[1] == "diff" else 0)
+            return Mock(returncode=0)
 
         for ctx in [
             patch.object(worker, "STATE", self.state),
-            patch.object(worker, "output", side_effect=lambda *args: json.dumps({"workflow_runs": [self.job]})),
+            patch.object(worker, "output", side_effect=lambda *args: json.dumps({"app": {"id": self.bundle}} if args[0] == "git" else {"workflow_runs": self.jobs})),
             patch.object(worker, "run"), patch.object(worker.subprocess, "run", side_effect=git_call),
             patch.object(worker, "deliver", self.deliver), patch.object(worker, "status", self.status),
         ]:
@@ -42,13 +43,24 @@ class DeliveryTests(unittest.TestCase):
         self.deliver.assert_called_once()
         self.assertEqual([call.args[1] for call in self.status.call_args_list], ["pending", "success"])
 
-    def test_stale_tree_and_failed_checks_do_not_start_delivery(self):
-        self.git_diff = 1
+    def test_personal_bundle_and_failed_checks_do_not_start_delivery(self):
+        self.bundle = "com.seedhypermedia.mobile.exact"
         worker.tick()
-        self.git_diff = 0
+        self.bundle = "media.hyper.seed"
         self.job["conclusion"] = "failure"
         worker.tick()
         self.deliver.assert_not_called()
+
+    def test_queued_pushes_wait_for_checks_and_deploy_in_order(self):
+        worker.tick()
+        first = dict(self.job, id=21, head_sha="next", conclusion=None)
+        self.jobs = [dict(self.job, id=22, head_sha="latest"), first, self.job]
+        worker.tick()
+        self.assertEqual(self.deliver.call_count, 1)
+        first["conclusion"] = "success"
+        worker.tick()
+        worker.tick()
+        self.assertEqual([call.args[0]["sha"] for call in self.deliver.call_args_list], ["abc", "next", "latest"])
 
     def test_failure_waits_for_a_new_attempt(self):
         self.deliver.side_effect = ValueError("export failed")

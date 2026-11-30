@@ -8,7 +8,7 @@ bun=${BUN:-$(command -v bun)}
 expected=$("$bun" -p 'require("./package.json").packageManager')
 [[ "bun@$("$bun" --version)" == "$expected" ]] || { echo "Set BUN to the executable for $expected" >&2; exit 2; }
 gh api repos/seed-hypermedia/seed --silent
-test -r "$HOME/.config/secrets/appstoreconnect/key.json"
+test -r "$HOME/.config/secrets/appstoreconnect-mintter-seed/key.json"
 mkdir -p "$root" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs/SeedExact"
 if [[ ! -d "$root/seed/.git" ]]; then
   git clone --filter=blob:none --sparse --single-branch --branch main https://github.com/seed-hypermedia/seed.git "$root/seed"

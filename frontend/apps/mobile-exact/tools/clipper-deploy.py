@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy the newest tested Seed Exact tree from main. Run from Clipper's launch agent."""
+"""Deploy tested Seed Exact pushes from main in order. Run from Clipper's launch agent."""
 import datetime
 import fcntl
 import json
@@ -85,20 +85,38 @@ def tick():
     if subprocess.run(["git", "cat-file", "-e", f"origin/main:{WORKFLOW}"], cwd=SEED,
                       stderr=subprocess.DEVNULL).returncode:
         return  # Armed before the PR merges.
-    endpoint = f"repos/{REPO}/actions/workflows/seed-exact.yml/runs?branch=main&event=push&per_page=1"
-    runs = json.loads(output("gh", "api", endpoint))["workflow_runs"]
-    if not runs:
-        return
-    job = runs[0]
-    if job["conclusion"] != "success" or job["head_repository"]["full_name"] != REPO:
-        return
-    sha = job["head_sha"]
-    run("git", "merge-base", "--is-ancestor", sha, "origin/main")
-    if subprocess.run(["git", "diff", "--quiet", sha, "origin/main", "--", APP, WORKFLOW], cwd=SEED).returncode:
-        return  # A newer mobile tree still needs its own green push run.
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
-    attempt = [job["id"], job["run_attempt"]]
-    if previous.get("sha") == sha and previous.get("phase") == "success" and previous.get("reported"):
+    cursor = previous.get("attempt", [0])[0]
+    endpoint = f"repos/{REPO}/actions/workflows/seed-exact.yml/runs?branch=main&event=push&per_page=100"
+    candidates = []
+    page = 1
+    while True:
+        jobs = json.loads(output("gh", "api", f"{endpoint}&page={page}"))["workflow_runs"]
+        if not cursor:
+            candidates = jobs[:1]  # A fresh installation starts with the current push.
+            break
+        candidates.extend(job for job in jobs if job["id"] >= cursor)
+        if len(jobs) < 100 or any(job["id"] <= cursor for job in jobs):
+            break
+        page += 1
+    for job in sorted(candidates, key=lambda job: job["id"]):
+        if job["head_repository"]["full_name"] != REPO:
+            continue
+        attempt = [job["id"], job["run_attempt"]]
+        if previous.get("reported") and (attempt == previous.get("attempt") or
+                (job["head_sha"] == previous.get("sha") and previous["phase"] == "success")):
+            continue
+        if job["conclusion"] is None:
+            return  # Wait for this push before processing a later one.
+        if job["conclusion"] != "success":
+            continue
+        sha = job["head_sha"]
+        if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], cwd=SEED).returncode:
+            continue
+        manifest = json.loads(output("git", "show", f"{sha}:{APP}/app.json"))
+        if manifest["app"]["id"] == "media.hyper.seed":
+            break
+    else:
         return
     if previous.get("attempt") == attempt:
         state = previous
