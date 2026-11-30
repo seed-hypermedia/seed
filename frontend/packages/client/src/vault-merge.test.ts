@@ -223,6 +223,47 @@ describe('mergeNormalizedStates (vault_test.go transcriptions)', () => {
   })
 })
 
+describe('key labels are per device', () => {
+  const seed = new Uint8Array(32).fill(5)
+  const principal = vault.accountIdFromSeed(seed)
+  const state = (name: string): State => ({version: 2, accounts: [{name, seed, createTime: 1, delegations: []}]})
+
+  test('two different labels for one key are not a difference to upload; a label against none is', () => {
+    expect(statesEqual(state('hm-sync-hypermedia'), state('hm-sync-hypermedia-tzWdT55r'))).toBe(true)
+    expect(statesEqual(state('a-label'), state(principal))).toBe(false)
+    expect(statesEqual(state(principal), state('a-label'))).toBe(false)
+    expect(statesEqual(state(principal), state(principal))).toBe(true)
+  })
+
+  test('merging keeps the local label and takes the remote one only when there is none', () => {
+    const merge = (local: string, remote: string) => {
+      const {merged, changedFromLocal} = mergeStates(state(local), state(remote), 1, 2, noLog)
+      return [merged.accounts[0]!.name, changedFromLocal]
+    }
+    expect(merge('hm-sync-hypermedia', 'hm-sync-hypermedia-tzWdT55r')).toEqual(['hm-sync-hypermedia', false])
+    expect(merge(principal, 'a-label')).toEqual(['a-label', true])
+    expect(merge('a-label', principal)).toEqual(['a-label', false])
+  })
+})
+
+describe('taking a label from the remote', () => {
+  test('a label another local account holds is taken with the account suffix, never duplicated', () => {
+    const seedX = new Uint8Array(32).fill(6)
+    const seedY = new Uint8Array(32).fill(7)
+    const x = vault.accountIdFromSeed(seedX)
+    const acct = (name: string, seed: Uint8Array): Account => ({name, seed, createTime: 1, delegations: []})
+    const local: State = {version: 2, accounts: [acct(x, seedX), acct('shared', seedY)]}
+    const remote: State = {version: 2, accounts: [acct('shared', seedX), acct('other', seedY)]}
+
+    const {merged, changedFromLocal} = mergeStates(local, remote, 1, 2, noLog)
+    const names = Object.fromEntries(merged.accounts.map((a) => [vault.accountIdFromSeed(a.seed), a.name]))
+    expect(changedFromLocal).toBe(true)
+    expect(names[vault.accountIdFromSeed(seedY)]).toBe('shared')
+    expect(names[x]).toBe(`shared-${x.slice(-8)}`)
+    expect(statesEqual(remote, merged)).toBe(true)
+  })
+})
+
 describe('normalizeState', () => {
   test('rejects non-32-byte seeds', () => {
     expect(() => normalizeState(makeState([account('short', new Uint8Array(16), 1)]), 'local')).toThrow(
@@ -260,9 +301,10 @@ describe('statesEqual', () => {
     expect(statesEqual(left, right)).toBe(true)
   })
 
-  test('detects renames, tombstones, and unknown-field changes', () => {
+  test('detects tombstones and unknown-field changes, and a label only against no label', () => {
     const base = makeState([account('a', SEED_A, 1)])
-    expect(statesEqual(base, makeState([account('renamed', SEED_A, 1)]))).toBe(false)
+    expect(statesEqual(base, makeState([account('renamed', SEED_A, 1)]))).toBe(true)
+    expect(statesEqual(base, makeState([account(vault.accountIdFromSeed(SEED_A), SEED_A, 1)]))).toBe(false)
     expect(statesEqual(base, makeState([account('a', SEED_A, 1)], {deletedAccounts: {gone: 5}}))).toBe(false)
 
     const withExtra = makeState([account('a', SEED_A, 1)])

@@ -11,7 +11,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1656,4 +1658,214 @@ func connectTestRemoteVault(t *testing.T, ks *Vault, remoteURL string, remoteVer
 		0,
 		syncTime,
 	))
+}
+
+// Two devices that hold one key under different labels used to rewrite the remote vault on every
+// sync, each restoring its own label (one production vault reached version 242,000 this way).
+func TestRemoteSyncSettlesWhenDevicesLabelOneKeyDifferently(t *testing.T) {
+	ctx := context.Background()
+	remoteCredential, err := base64.RawURLEncoding.DecodeString(testEncodedRemoteCredential())
+	require.NoError(t, err)
+	wrappedDEK, err := encryptXChaCha20Payload([]byte("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), remoteCredential, "wrapped DEK")
+	require.NoError(t, err)
+
+	var (
+		mu            sync.Mutex
+		encryptedData string
+		version       int
+		posts         int
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodGet:
+			if version > 0 && r.URL.Query().Get("knownVersion") == strconv.Itoa(version) {
+				require.NoError(t, json.NewEncoder(w).Encode(GetVaultResponse{Unchanged: true}))
+				return
+			}
+
+			require.NoError(t, json.NewEncoder(w).Encode(GetVaultResponse{
+				EncryptedData: encryptedData,
+				RemoteVersion: version,
+				Credentials: []Credential{{
+					Kind:         "secret",
+					CredentialID: testRemoteCredentialID,
+					WrappedDEK:   base64.RawURLEncoding.EncodeToString(wrappedDEK),
+				}},
+			}))
+		case http.MethodPost:
+			var req saveRequest
+
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+
+			if req.ExpectedVersion != version {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+
+			encryptedData = req.EncryptedData
+			version++
+			posts++
+			require.NoError(t, json.NewEncoder(w).Encode(saveResponse{Success: true}))
+		default:
+			t.Errorf("unexpected remote vault method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	uploads := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return posts
+	}
+
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+	newDevice := func(name string) *Vault {
+		secretStore, err := NewMemorySecretStore()
+		require.NoError(t, err)
+		require.NoError(t, secretStore.Store(localVaultKEKName, "", []byte("0123456789abcdef0123456789abcdef")))
+		ks, err := New(t.TempDir(), secretStore)
+		require.NoError(t, err)
+		require.NoError(t, ks.StoreKey(ctx, name, kp))
+		connectTestRemoteVault(t, ks, server.URL, 0, time.Time{})
+		return ks
+	}
+	nameOf := func(ks *Vault) string {
+		keys, err := ks.ListKeys(ctx)
+		require.NoError(t, err)
+		require.Len(t, keys, 1)
+		return keys[0].Name
+	}
+	syncBoth := func(devices ...*Vault) {
+		for round := 0; round < 3; round++ {
+			for _, ks := range devices {
+				require.NoError(t, ks.ForceSyncNow(ctx))
+			}
+		}
+	}
+
+	one := newDevice("hm-sync-hypermedia")
+	two := newDevice("hm-sync-hypermedia-tzWdT55r")
+
+	syncBoth(one, two)
+	settled := uploads()
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one), "a device keeps its own label")
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two), "a device keeps its own label")
+
+	syncBoth(one, two)
+	require.Equal(t, settled, uploads(), "two labels for one key must not rewrite the remote vault")
+
+	// A device that has no label for the key (its name is the principal) takes the remote's.
+	three := newDevice(kp.Principal().String())
+	syncBoth(three, one, two)
+	require.Contains(t, []string{"hm-sync-hypermedia", "hm-sync-hypermedia-tzWdT55r"}, nameOf(three))
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one))
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two))
+
+	// Joining uploads once (the later creation time); after that all three are quiet.
+	settled = uploads()
+	syncBoth(three, one, two)
+	require.Equal(t, settled, uploads())
+}
+
+// A label set on one device reaches the remote, and through it the devices that have none.
+func TestStatesEqualTreatsTwoLabelsAsEqualButNotALabelAndNone(t *testing.T) {
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+	seed, err := exportedSeed(kp)
+	require.NoError(t, err)
+
+	principal := kp.Principal().String()
+	state := func(name string) State {
+		return State{
+			SchemaVersion: stateSchemaVersion,
+			Accounts:      []AccountInfo{{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}},
+		}
+	}
+	equal := func(left string, right string) bool {
+		ok, err := statesEqual(state(left), state(right))
+		require.NoError(t, err)
+
+		return ok
+	}
+
+	require.True(t, equal("one-label", "another-label"))
+	require.False(t, equal("one-label", principal))
+	require.False(t, equal(principal, "one-label"))
+	require.True(t, equal(principal, principal))
+
+	merge := func(localName string, remoteName string) (string, bool) {
+		local, err := normalizeLocalState(state(localName))
+		require.NoError(t, err)
+		remote, err := normalizeRemoteState(state(remoteName))
+		require.NoError(t, err)
+		merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+		require.NoError(t, err)
+
+		return merged.Accounts[0].Name, changed
+	}
+
+	name, changed := merge("one-label", "another-label")
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
+
+	name, changed = merge(principal, "another-label")
+	require.Equal(t, "another-label", name)
+	require.True(t, changed)
+
+	name, changed = merge("one-label", principal)
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
+}
+
+// Taking a label from the remote must never leave two local accounts under one name.
+func TestMergeTakesATakenLabelWithTheAccountSuffix(t *testing.T) {
+	account := func(name string) (AccountInfo, string) {
+		kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+		require.NoError(t, err)
+		seed, err := exportedSeed(kp)
+		require.NoError(t, err)
+
+		principal := kp.Principal().String()
+		if name == "" {
+			name = principal
+		}
+
+		return AccountInfo{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}, principal
+	}
+	unlabelled, principal := account("")
+	holder, holderPrincipal := account("shared")
+	remoteHolder := holder
+	remoteHolder.Name = "other"
+	labelled := unlabelled
+	labelled.Name = "shared"
+
+	localState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{unlabelled, holder}}
+	remoteState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{labelled, remoteHolder}}
+	local, err := normalizeLocalState(localState)
+	require.NoError(t, err)
+	remote, err := normalizeRemoteState(remoteState)
+	require.NoError(t, err)
+
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	names := map[string]string{}
+	for _, a := range merged.Accounts {
+		id, err := principalStringFromSeed(a.Seed)
+		require.NoError(t, err)
+
+		names[id] = a.Name
+	}
+
+	require.Equal(t, "shared", names[holderPrincipal])
+	require.Equal(t, "shared-"+principal[len(principal)-8:], names[principal])
+
+	// Both sides now hold a label for each key, so there is nothing to upload.
+	equal, err := statesEqual(remoteState, merged)
+	require.NoError(t, err)
+	require.True(t, equal)
 }

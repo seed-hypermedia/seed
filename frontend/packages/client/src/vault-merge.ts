@@ -125,7 +125,57 @@ export function normalizeState(state: State, source: string): NormalizedState {
 
 /** Semantic state equality, matching Go's statesEqual (never compares serialized bytes). */
 export function statesEqual(left: State, right: State): boolean {
-  return normalizedStatesEqual(normalizeState(left, 'local'), normalizeState(right, 'remote'))
+  const leftNormalized = normalizeState(left, 'local')
+  const rightNormalized = normalizeState(right, 'remote')
+  alignDifferingLabels(leftNormalized, rightNormalized)
+  return normalizedStatesEqual(leftNormalized, rightNormalized)
+}
+
+/**
+ * Go alignDifferingLabels: two different labels for one account compare equal.
+ *
+ * A key's name is a label each device keeps for itself: accounts are matched by principal, and a
+ * device that already has a label never takes another device's. Counting two differing labels as a
+ * difference made two devices rewrite the remote vault on every sync, each with its own label. A
+ * label against no label (the name is the principal) still differs, so a label reaches the remote
+ * and the devices that have none.
+ */
+function alignDifferingLabels(left: NormalizedState, right: NormalizedState): void {
+  for (const [principal, leftAccount] of left.accounts) {
+    const rightAccount = right.accounts.get(principal)
+    if (!rightAccount) continue
+    if (!hasKeyLabel(leftAccount.account.name, principal) || !hasKeyLabel(rightAccount.account.name, principal)) {
+      continue
+    }
+    rightAccount.account.name = leftAccount.account.name
+  }
+}
+
+/**
+ * Go labelFreeFor: the label an account may take from the remote. When another local account already
+ * holds it, the label gets the account suffix, so two accounts never end up under one name.
+ */
+function labelFreeFor(
+  principal: string,
+  label: string | undefined,
+  localAccounts: Map<string, NormalizedAccount>,
+): string | undefined {
+  if (!hasKeyLabel(label, principal)) return label
+  const taken = (name: string) => {
+    for (const [other, account] of localAccounts) {
+      if (other !== principal && account.account.name === name) return true
+    }
+    return false
+  }
+  for (const candidate of [label!, `${label}-${principal.slice(-8)}`, `${label}-${principal}`]) {
+    if (!taken(candidate)) return candidate
+  }
+  return undefined
+}
+
+/** Go hasKeyLabel: is the key name a label someone chose, not the account's principal? */
+function hasKeyLabel(name: string | undefined, principal: string): boolean {
+  return !!name && name !== principal
 }
 
 /**
@@ -214,7 +264,8 @@ export function mergeNormalizedStates(
     let next: Account
     if (localAccount && remoteAccount) {
       if (bytesEqual(localAccount.account.seed, remoteAccount.account.seed)) {
-        next = mergeMatchingAccounts(localAccount.account, remoteAccount.account)
+        const remoteName = labelFreeFor(accountID, remoteAccount.account.name, local.accounts)
+        next = mergeMatchingAccounts(accountID, localAccount.account, {...remoteAccount.account, name: remoteName})
       } else if (accountWinsByTiebreak(localAccount, remoteAccount)) {
         log('divergent key material for principal: REMOTE account won the tiebreak', {accountID})
         next = remoteAccount.account
@@ -307,11 +358,12 @@ function mergeDuplicateAccount(existing: NormalizedAccount, candidate: Normalize
 }
 
 /** Go mergeMatchingAccounts: same principal + same key bytes on both sides. */
-function mergeMatchingAccounts(local: Account, remote: Account): Account {
+function mergeMatchingAccounts(principal: string, local: Account, remote: Account): Account {
   const mergedDelegations = normalizeDelegations([...local.delegations, ...remote.delegations])
 
   const merged: Account = {
-    name: local.name || remote.name,
+    // The local label stays; the remote's is taken only when this device has none.
+    name: hasKeyLabel(local.name, principal) ? local.name : remote.name || local.name,
     seed: local.seed.length > 0 ? new Uint8Array(local.seed) : remote.seed,
     createTime: Math.max(local.createTime, remote.createTime),
     delegations: mergedDelegations,
