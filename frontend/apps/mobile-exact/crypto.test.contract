@@ -1,0 +1,6 @@
+test "crypto vectors run inside the host runtime"
+  clock data
+  clock until state cryptoCheck.accountId == "z6Mkm3c7LJn7vJ7XZQZHKNufnG6v9mCsVwLoG6v8ngY7aXq8" within 20000
+  expect state cryptoCheck.accountId == "z6Mkm3c7LJn7vJ7XZQZHKNufnG6v9mCsVwLoG6v8ngY7aXq8"
+  expect state cryptoCheck.signatureHex == "ce02e4edaf89e351248fd50ce6f29960bfb9bb957a8d775d75245d38ca883760aa3cd9a73a62471bd828d86febf5927405544b2925e7cbd128f049aef522650f"
+  expect state cryptoCheck.commentCid == "bafyreiarzjcqhayp2lerenscfpiqsgfktmtiapc7ea3vg2v77dsbhilw7m"

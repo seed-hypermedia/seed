@@ -1,0 +1,118 @@
+// Profile editing is separate from the local key name and preserves other home metadata.
+shape ProfilePage
+  account: string
+  server: string
+  name: string
+  summary: string
+  version: string
+  fresh: bool
+  error: string
+
+shape ProfileReply
+  visit: number
+  ok: bool
+  error: string
+  account: string
+  server: string
+
+component ProfileScreen
+  props
+    eid: string
+    page: ProfilePage
+    ready: bool
+    loading: bool
+    saving: bool
+    saved: bool
+    error: string
+    save: action
+    cancel: action
+    retry: action
+    hasKey: bool
+    openImport: action
+  view
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`content-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      header display="flex" align-items="center" gap=8
+        button id="back" press=cancel disabled=saving testId="profile-cancel"
+          text (saved ? "Done" : "Cancel")
+        text "Edit profile" role="heading" aria-level=2 flex=1
+      if not ready or loading
+        text "Loading profile…" padding=20 color="-exact-secondary-label" testId="profile-loading"
+      else if page.error != ""
+        column padding=20 gap=12
+          text page.error testId="profile-load-error"
+          if not hasKey
+            button press=openImport testId="profile-import"
+              text "Import identity"
+          else
+            button press=retry testId="profile-retry"
+              text "Retry"
+          // B11: a 44 pt target, not the text's own height.
+          link href=path("server") display="flex" align-items="center" min-height=44 testId="profile-server"
+            text "Change server"
+      else
+        ProfileForm(page=page, eid=eid, saving=saving, saved=saved, error=error, save=save)
+
+component ProfileForm
+  props
+    eid: string
+    page: ProfilePage
+    saving: bool
+    saved: bool
+    error: string
+    save: action
+  state name = page.name
+  state summary = page.summary
+  // B2: "Enter a display name." only once the person has edited the field, not on a fresh profile.
+  state touched = false
+  derive changed = name.trim() != page.name or summary.trim() != page.summary
+  action editName(value: string)
+    name = value
+    touched = true
+  action editSummary(value: string)
+    summary = value
+  view
+    list id=`content-${eid}`
+      appearance="auto"
+      listStyle="inset-grouped"
+      flex=1
+      min-height=0
+      testId="profile-form"
+      section
+        header
+          text "Public profile"
+        column gap=8
+          text "Display name" font="-exact-subheadline"
+          input value=name
+            input=editName
+            disabled=saving
+            aria-label="Display name"
+            placeholder="Your name"
+            testId="profile-name"
+        column gap=8
+          text "Summary" font="-exact-subheadline"
+          textarea value=summary
+            input=editSummary
+            disabled=saving
+            aria-label="Summary"
+            placeholder="A little about you"
+            min-height=100
+            testId="profile-summary"
+        footer
+          text `Published on ${page.server.replaceAll("https://", "").replaceAll("http://", "")}. Visible to everyone.`
+      section
+        if saved and not changed
+          text "Profile updated" color="-exact-secondary-label" testId="profile-success"
+        if touched and name.trim() == ""
+          text "Enter a display name." color="-exact-system-red" testId="profile-name-error"
+        if error != ""
+          text error color="-exact-system-red" testId="profile-save-error"
+        button press=save(page.account, name, summary)
+          disabled=(saving or name.trim() == "" or (not changed and not page.fresh))
+          testId="profile-save"
+          text (saving ? "Saving…" : "Save")

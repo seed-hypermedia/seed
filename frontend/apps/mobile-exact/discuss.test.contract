@@ -1,0 +1,104 @@
+// pkg:discuss tests. Reads come from live https://hyper.media (read-only). The one write test switches the server to
+// https://dev.hyper.media and signs with a throwaway BIP39 test-vector key; it never posts to hyper.media.
+
+test "discuss: a document with comments shows the summary"
+  clock data
+  expect text "doc-title" == "Hypermedia"
+  expect tree has "discussion"
+  expect tree has "discussion-count"
+  expect tree has "thread-0"
+  expect tree has "thread-2"
+  expect tree missing "thread-3"
+  expect tree has "discussion-all"
+  expect tree has "discussion-add"
+  tap "discussion-all"
+  clock settle
+  clock data
+  expect tree has "all-thread-3"
+
+test "discuss: a thread shows its root and replies"
+  at "/c/zDnaeoRRKjNBZyRhCA7K4k9f3PLNHgDH1yRtLJuW1LHeXWeMZ/z6ABmJwg73c4Ty"
+  clock data
+  expect tree has "comment-thread"
+  expect text "thread-root" == "are keys extractable? can I link my desktop and mobile browser keys?"
+  expect tree has "thread-reply-1"
+  expect tree has "thread-reply-2"
+  expect text "thread-count" == "2 replies"
+  expect tree has "thread-doc"
+  expect tree has "compose-need-identity"
+
+test "discuss: a thread row from the summary opens the thread"
+  clock data
+  tap "thread-0"
+  clock settle
+  clock data
+  expect tree has "thread-root"
+  expect tree missing "thread-loading"
+
+test "discuss: composing without an identity prompts to create one"
+  clock data
+  tap "discussion-add"
+  clock settle
+  expect tree has "compose-need-identity"
+  expect tree missing "compose-post"
+  tap "compose-create-identity"
+  clock data
+  clock settle
+  expect tree has "me-word-1"
+
+test "discuss: post a comment and replies on dev.hyper.media with a throwaway key"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  tap "me-server-dev"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "legal winner thank year wave sausage worth useful legal winner thank yellow"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-read"
+  clock settle
+  clock data
+  expect tree has "discussion-add"
+  tap "discussion-add"
+  clock settle
+  expect tree has "compose-as"
+  type "compose-text" "Exact discuss port: test comment from a throwaway key."
+  tap "compose-post"
+  clock data
+  clock settle
+  clock data
+  expect tree has "comment-thread"
+  expect text "thread-root" == "Exact discuss port: test comment from a throwaway key."
+  type "reply-composer" "First reply."
+  tap "reply-send"
+  clock data
+  clock settle
+  expect text "reply-composer" == ""
+  expect text "thread-reply-1" == "First reply."
+  tap "reply-1"
+  expect tree has "reply-to"
+  type "reply-composer" "A reply to the reply."
+  tap "reply-send"
+  clock data
+  clock settle
+  expect text "thread-reply-2" == "A reply to the reply."
+
+// pkg:gaps — relative times come from the root's minute clock, not from the source: the comment's createTime is
+// 2025-02-26T08:35:37.400Z (immutable), and the clock advancing re-labels it without asking the server again.
+test "discuss: comment times are relative and follow the clock"
+  epoch "2025-02-26T09:00:00Z"
+  at "/c/zDnaeoRRKjNBZyRhCA7K4k9f3PLNHgDH1yRtLJuW1LHeXWeMZ/z6ABmJwg73c4Ty"
+  clock data
+  expect text "thread-root-when" == "24 min. ago"
+  clock +3600000
+  expect text "thread-root-when" == "1 hr. ago"
+  clock +172800000
+  expect text "thread-root-when" == "2 days ago"
+  clock +432000000
+  expect text "thread-root-when" == "Feb 26, 2025"

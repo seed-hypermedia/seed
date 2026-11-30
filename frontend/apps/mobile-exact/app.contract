@@ -1,0 +1,900 @@
+// Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
+// OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
+// blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
+use Avatar, StatusLine from "./ui.contract"
+use DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
+use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
+use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, AgentProvidersScreen, AgentServerScreen, AgentLive, AgentsOverview, AgentModels, AgentThread, AgentRuns, AgentReply, AgentSettingReply from "./agents.contract"
+use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
+use MeScreen, MeIdentityScreen, MeCreateScreen, MeImportScreen, MeServerScreen, MeIdentity, MeProfile, MeWords, MeReply, MeCheck, MeExport from "./me.contract"
+
+// >>> pkg:profile imports
+use ProfileScreen, ProfilePage, ProfileReply from "./profile.contract"
+// <<< pkg:profile imports
+
+// >>> pkg:vault imports
+use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contract"
+// <<< pkg:vault imports
+
+shape Time
+  epochAtZero: number
+  utcOffset: number
+
+routes nav
+  tab read "/"
+    doc "/d/:ref"
+    // >>> pkg:read routes
+    directory "/dir/:uid"
+    author "/a/:uid"
+    // <<< pkg:read routes
+    // >>> pkg:discuss routes
+    thread "/c/:uid/:comment"
+    comments "/comments/:ref"
+    compose "/compose/:ref"
+    // <<< pkg:discuss routes
+  tab activity "/activity"
+    // >>> pkg:activity routes
+    activity-email "/activity/email"
+    // <<< pkg:activity routes
+  tab agents "/agents"
+    // >>> pkg:agents routes
+    new-agent "/agents/new"
+    agent-server "/agents/server"
+    agent "/agents/:id"
+    session "/s/:id"
+    providers "/providers"
+    agents-test "/agents-test"
+    // <<< pkg:agents routes
+  tab me "/me"
+    // >>> pkg:me routes
+    identity "/me/id/:uid"
+    create "/me/create"
+    import "/me/import"
+    server "/me/server"
+    // <<< pkg:me routes
+    // >>> pkg:profile routes
+    profile-edit "/me/id/:uid/edit"
+    // <<< pkg:profile routes
+    // >>> pkg:vault routes
+    vault "/me/vault"
+    vault-connect "/me/vault/connect"
+    // <<< pkg:vault routes
+
+// >>> pkg:crypto shapes
+shape CryptoSelfTest
+  accountId: string
+  signatureHex: string
+  commentCid: string
+// <<< pkg:crypto shapes
+
+component App
+  // Shared across packages (lead-owned).
+  state server = "https://hyper.media" persist
+  state currentAccount = "" persist
+  resource time = exactTime() as shape Time
+  // >>> pkg:read decl
+  state readEpoch = 0
+  // A minute clock for relative dates ("2 days ago") in Read and Discuss: views read it, sources never do.
+  state readTick = 0
+  task readClock mount
+    every(60000, readClockStep)
+  state dirQuery = ""
+  derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
+  derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
+  derive dirUid = match first(readStack.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
+  derive authorUids = readStack.filter(e => e.name == "author").map(e => e.params.uid)
+  derive readCurrent = match first(sortBy(readStack.filter(e => e.name == "read" or e.name == "doc"), (x, i) => i, "desc")) { case some(e) => (e.name == "read" ? match first(docs.filter(d => d.ref == "")) { case some(d) => d.uid, case none => "" } : e.params.ref), case none => "" }
+  resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
+  resource directory = readDirectory(server, dirUid, readEpoch) as shape DirPage else empty()
+  resource authors = readAuthors(server, authorUids, readEpoch) as shape AuthorPage[] else empty()
+  // <<< pkg:read decl
+  // >>> pkg:discuss decl
+  state discussEpoch = 0
+  state discussDraft = ""
+  state discussComposeDraft = ""
+  state discussReplyTo = ""
+  derive discussTargets = docs.filter(d => d.uid != "").map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readStack.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
+  derive discussThreadIds = readStack.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
+  derive discussSignedIn = currentAccount != "" and meIds.filter(i => i.accountId == currentAccount).length > 0
+  derive discussAccountName = match first(meProfiles.filter(p => p.accountId == currentAccount and p.name != "")) { case some(p) => p.name, case none => (match first(meIds.filter(i => i.accountId == currentAccount)) { case some(i) => (i.keyName != "" ? i.keyName : i.shortId), case none => "" }) }
+  resource discussions = discussList(server, discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
+  resource discussThreads = discussThreadList(server, discussThreadIds, discussEpoch + readEpoch) as shape DiscussThread[] else empty()
+  mutation discussPosted as shape DiscussReply refreshes discussions, discussThreads then discussAfterPost
+  derive discussPostError = match discussPosted { case some(r) => r.error, case none => "" }
+  // <<< pkg:discuss decl
+  // >>> pkg:activity decl
+  state activityEmail = ""
+  state activityEmailOwner = ""
+  state activityEmailServer = ""
+  state activityTick = 0
+  // B7: the inbox is asked with a signed time, so its arguments are a stamp one action writes (activityAsk), never a
+  // clock read per frame. activityAskAt == 0 means "not asking" (another tab). Server and account are copied in the same
+  // action, so an argument change always arrives with a fresh time inside notify's ±20 s window.
+  state activityAskServer = ""
+  state activityAskAccount = ""
+  state activityAskAt = 0
+  derive activityActive = nav.tab == "activity"
+  resource activityData = activityLoad(activityAskServer, activityAskAccount, activityAskAt > 0, time.utcOffset) with activityAskAt as shape ActivityPage else empty()
+  mutation activityChanged as shape ActivityReply refreshes activityData then activityAfterChange
+  derive activityReady = activityData.account == currentAccount and activityData.server == server
+  derive activityDraft = activityEmailOwner == currentAccount and activityEmailServer == server ? activityEmail : (activityReady ? activityData.email : "")
+  derive activityError = match failure(activityData) { case some(f) => f.message, case none => "" }
+  derive activitySaveError = match activityChanged { case some(r) => (r.page.account == currentAccount and r.page.server == server ? r.error : ""), case none => "" }
+  task activityVerification when activityActive and activityReady and (activityData.emailState == "pending" or activityData.emailState == "expired")
+    every(3000, activityPoll)
+  task activityWake when activityActive key = `${server}|${currentAccount}`
+    after(1, activityAsk)
+  task activitySleep when not activityActive and activityAskAt > 0
+    after(1, activityPark)
+  task activityClock when activityActive
+    every(60000, activityAsk)
+  // <<< pkg:activity decl
+  // >>> pkg:agents decl
+  state agentServer = "https://agentic.seed.hyper.media" persist
+  state agentsTestAccount = ""
+  state agentsDraft = ""
+  state agentsOptimistic = ""
+  state agentsName = ""
+  state agentsPrompt = "You are a helpful assistant working inside Seed Hypermedia."
+  state agentsProvider = ""
+  state agentsModel = ""
+  state agentsServerDraft = ""
+  state agentsRequestTime = 0
+  state agentsReadTime = 0
+  state agentsLiveTick = 0
+  state agentsSessionPages = 1
+  state agentsReconnectAttempt = 0
+  state agentsReconnectDelay = 1000
+  state agentsReconnectAt = 0
+  state agentsOptimisticAfter = 0
+  derive agentsAccount = agentsTestAccount != "" ? agentsTestAccount : currentAccount
+  derive agentsOwner = `${agentServer}|${agentsAccount}`
+  derive agentsActive = nav.tab == "agents"
+  derive agentsAgentId = match stack(nav).filter(e => e.name == "agent").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive agentsSessionId = match stack(nav).filter(e => e.name == "session").at(-1) { case some(e) => e.params.id, case none => "" }
+  resource agentsData = agentsOverview(agentServer, agentsAccount, agentsAgentId, agentsActive, agentsSessionPages, (agentsActive ? time.epochAtZero + agentsReadTime : 0)) as shape AgentsOverview else empty()
+  resource agentsModelData = agentsModels(agentServer, agentsAccount, agentsProvider, top(nav).name == "new-agent", (agentsActive ? time.epochAtZero + agentsReadTime : 0)) as shape AgentModels else empty()
+  resource agentsThreadData = agentsSession(agentServer, agentsAccount, agentsSessionId, agentsActive and top(nav).name == "session", (agentsActive ? time.epochAtZero + agentsRequestTime : 0)) as shape AgentThread else empty()
+  resource agentsThread = agentsSessionStream(agentServer, agentsAccount, agentsSessionId, agentsActive and top(nav).name == "session", (agentsActive ? time.epochAtZero + agentsRequestTime : 0), agentsThreadData) as shape AgentThread else empty()
+  resource agentsRunData = agentsLoadRuns(agentServer, agentsAccount, agentsSessionId, agentsThread.revision, agentsActive and top(nav).name == "session", (agentsActive ? time.epochAtZero + agentsReadTime : 0)) as shape AgentRuns else empty()
+  resource agentsLiveRuns = agentsRunStream(agentServer, agentsAccount, agentsRunData.rootId, agentsActive and top(nav).name == "session", (agentsActive ? time.epochAtZero + agentsRequestTime : 0)) as shape AgentRuns else empty()
+  resource agentsAgentLive = agentsAgentStream(agentServer, agentsAccount, agentsAgentId, agentsActive and top(nav).name == "agent", (agentsActive ? time.epochAtZero + agentsRequestTime : 0)) as shape AgentLive else empty()
+  derive agentsVisibleOptimistic = agentsThread.rows.slice(agentsOptimisticAfter).filter(r => r.mine and r.text == agentsOptimistic).length > 0 ? "" : agentsOptimistic
+  derive agentsRuns = not (agentsRunData.owner == agentsOwner and agentsRunData.sessionId == agentsSessionId) ? [] : agentsLiveRuns.owner == agentsOwner and agentsLiveRuns.rootId == agentsRunData.rootId and agentsLiveRuns.version >= agentsRunData.version and agentsLiveRuns.rows.length > 0 ? agentsRunData.rows.filter(r => r.id != agentsRunData.rootId).concat(agentsLiveRuns.rows) : agentsRunData.rows
+  derive agentsReady = agentsData.owner == agentsOwner and agentsData.agentId == agentsAgentId
+  derive agentsModelsReady = agentsModelData.owner == `${agentsOwner}|${agentsProvider}`
+  derive agentsThreadReady = agentsThread.owner == agentsOwner and agentsThread.sessionId == agentsSessionId
+  derive agentsError = pending(agentsChanged) ? "" : match agentsChanged { case some(r) => r.error, case none => "" }
+  derive agentsRunError = agentsLiveRuns.owner == agentsOwner and agentsLiveRuns.error != "" ? agentsLiveRuns.error : agentsRunData.owner == agentsOwner ? agentsRunData.error : ""
+  derive agentsSettingError = match agentsSetting { case some(r) => r.error, case none => "" }
+  derive agentsProviderError = match agentsProviderSaved { case some(r) => r.error, case none => "" }
+  mutation agentsChanged as shape AgentReply refreshes agentsData, agentsRunData then agentsAfterChange
+  mutation agentsSetting as shape AgentSettingReply then agentsAfterSetting
+  mutation agentsTestKey as shape AgentSettingReply then agentsAfterTestKey
+  mutation agentsProviderSaved as shape AgentReply refreshes agentsData then agentsAfterProvider
+  task agentsServerForm when top(nav).name == "agent-server" key = top(nav).id
+    after(1, agentsInitServer)
+  task agentsNewForm when top(nav).name == "new-agent" and agentsData.providers.length > 0 key = top(nav).id
+    after(1, agentsInitCreate)
+  task agentsDefaultModel when top(nav).name == "new-agent" and agentsModel == "" and agentsModelsReady and agentsModelData.models.length > 0 key = agentsProvider
+    after(1, agentsInitModel)
+  task agentsRunClock when agentsActive and agentsRuns.filter(r => r.live).length > 0
+    every(1000, agentsTick)
+  task agentsVisit when agentsActive key = top(nav).id
+    after(1, agentsStampVisit)
+  task agentsAgentChanged when agentsActive and top(nav).name == "agent" and agentsAgentLive.revision > 0 key = agentsAgentLive.revision
+    after(1, agentsRefreshList)
+  task agentsHealth when agentsActive
+    every(60000, agentsRefreshReads)
+  task agentsReconnect when agentsActive and ((top(nav).name == "session" and (agentsThread.connection == "Disconnected" or agentsLiveRuns.error != "")) or (top(nav).name == "agent" and agentsAgentLive.error != "")) key = agentsReconnectAttempt
+    every(1000, agentsMaybeReconnect)
+  // <<< pkg:agents decl
+  // >>> pkg:me decl
+  state meName = ""
+  state meConfirmed = false
+  state meImportText = ""
+  // B6: name drafts survive a reload (never the import text: it may be a recovery phrase or key).
+  state meImportName = "" persist
+  state meServerDraft = ""
+  state meAimed = ""
+  state meRenameDraft = "" persist
+  // Custom servers connected to before (RN's known_servers); the two presets are never in it.
+  state meServers: string[] = [] persist
+  resource meIds = meIdentities() as shape MeIdentity[] else empty()
+  resource meProfiles = meProfileNames(server, meIds.map(i => i.accountId)) as shape MeProfile[] else empty()
+  resource meImportCheck = meCheckImport(meImportText) as shape MeCheck
+  mutation meWords as shape MeWords
+  mutation meCreated as shape MeReply refreshes meIds then meAfterAdd
+  mutation meImported as shape MeReply refreshes meIds then meAfterImport
+  mutation meRemoved as shape MeReply refreshes meIds then meAfterRemove
+  mutation meServerChecked as shape MeReply then meAfterServer
+  mutation meExported as shape MeExport
+  // The account the shown export belongs to: an export is displayed only on that identity's screen (review-cx).
+  state meExportFor = ""
+  mutation meRenamed as shape MeReply refreshes meIds
+  derive meCreateError = match meCreated { case some(r) => r.error, case none => "" }
+  derive meImportError = match meImported { case some(r) => r.error, case none => "" }
+  derive meServerError = match meServerChecked { case some(r) => r.error, case none => "" }
+  derive meWordList = match meWords { case some(r) => r.words, case none => [] }
+  derive meMnemonic = match meWords { case some(r) => r.mnemonic, case none => "" }
+  derive meRenameError = match meRenamed { case some(r) => r.error, case none => "" }
+  derive meExportText = match meExported { case some(r) => r.text, case none => "" }
+  // <<< pkg:me decl
+  // >>> pkg:profile decl
+  derive profileUid = top(nav).name == "profile-edit" ? top(nav).params.uid : ""
+  resource profileData = profileLoad(server, profileUid, top(nav).id) as shape ProfilePage else empty()
+  mutation profileSaved as shape ProfileReply refreshes meProfiles, authors, docs then profileAfterSave
+  derive profileReady = profileData.account == profileUid and profileData.server == server
+  derive profileError = match profileSaved { case some(r) => (r.account == profileUid and r.server == server and r.visit == top(nav).id ? r.error : ""), case none => "" }
+  // <<< pkg:profile decl
+  // >>> pkg:crypto decl
+  resource cryptoCheck = cryptoSelfTest() as shape CryptoSelfTest
+  // <<< pkg:crypto decl
+
+  // >>> pkg:vault decl
+  state vaultURL = "https://hyper.media/vault"
+  state vaultNow = 0
+  resource vaultPage = exactPage() as shape VaultPage
+  resource vaultStatus = vaultRead(meIds) with time.epochAtZero as shape VaultStatus else empty()
+  mutation vaultStarted as shape VaultStatus refreshes vaultStatus then vaultAfterStart
+  mutation vaultChanged as shape VaultStatus refreshes vaultStatus, meIds then vaultAfterChange
+  mutation vaultEdited as shape VaultStatus queue refreshes vaultStatus, meIds
+  derive vaultBusy = pending(vaultStarted) or pending(vaultChanged) or pending(vaultEdited)
+  task vaultTrackMe when vaultStatus.mode != "" and vaultStatus.error == "" and not vaultStatus.locked key = meIds.map(i => `${i.accountId}|${i.keyName}|${i.createdAt}`).join(",")
+    after(1, vaultMeChanged)
+  task vaultPoll when vaultStatus.connection == "pending" and vaultPage.visibilityState == "visible"
+    every(2000, vaultPollTick)
+  task vaultCountdownTick when vaultStatus.connection == "pending"
+    every(1000, vaultClock)
+  task vaultSyncTimer when vaultStatus.connection == "connected" and not vaultStatus.locked and vaultPage.visibilityState == "visible"
+    every(30000, vaultSyncTick)
+  task vaultForeground when vaultStatus.connection == "connected" and not vaultStatus.locked and vaultPage.visibilityState == "visible"
+    after(1, vaultSyncTick)
+  task vaultRestoreIdentities when vaultStatus.mode != "" key = vaultStatus.ids.join(",")
+    after(1, vaultRefreshIdentities)
+  task vaultConnectedReturn when vaultStatus.connection == "connected" and top(nav).name == "vault-connect"
+    after(2000, back)
+  // <<< pkg:vault decl
+
+  action pick(name: string)
+    nav = select(nav, name)
+  action follow(url: string)
+    nav = go(nav, url)
+  action back
+    nav = back(nav)
+  // >>> pkg:read actions
+  action readClockStep
+    readTick = performanceNow()
+  action readRetry
+    refresh docs
+  action readRefresh
+    readEpoch = readEpoch + 1
+  action readDirRetry
+    refresh directory
+  action readAuthorRetry
+    refresh authors
+  action readOpenDir(uid: string)
+    nav = push(nav, path("directory", uid))
+  action readDirSearch(v: string)
+    dirQuery = v
+  action readDirClose
+    dirQuery = ""
+    nav = back(nav)
+  action readDirOpen(href: string)
+    let n = back(nav)
+    nav = go(n, href)
+    dirQuery = ""
+  // <<< pkg:read actions
+  // >>> pkg:discuss actions
+  action discussRefresh
+    discussEpoch = discussEpoch + 1
+  action discussRetry
+    refresh discussThreads
+  action discussEdit(v: string)
+    discussDraft = v
+  action discussEditCompose(v: string)
+    discussComposeDraft = v
+  action discussSetReply(id: string)
+    discussReplyTo = id
+    focus("reply-composer")
+  action discussPost(target: string, parent: string)
+    let text = (parent == "" ? discussComposeDraft : discussDraft).trim()
+    if text != "" and discussSignedIn and not pending(discussPosted)
+      send discussPosted = discussPost(server, currentAccount, target, parent, text, time.epochAtZero + performanceNow())
+  action discussAfterPost
+    match discussPosted
+      case some(r)
+        if r.ok
+          if top(nav).name == "compose"
+            discussComposeDraft = ""
+            let n = back(nav)
+            nav = go(n, r.value)
+          else
+            discussDraft = ""
+            discussReplyTo = ""
+          haptic("success")
+      case none
+        discussDraft = discussDraft
+  action discussCancelCompose
+    nav = back(nav)
+  action discussOpenCreate
+    meName = ""
+    meConfirmed = false
+    send meWords = meNewWords()
+    nav = go(nav, "/me/create")
+  // <<< pkg:discuss actions
+  // >>> pkg:activity actions
+  action activityAsk
+    let at = performanceNow()
+    activityTick = at
+    activityAskServer = server
+    activityAskAccount = currentAccount
+    // Always a new value, so Retry at the same instant still asks again (+1 ms is far inside notify's window).
+    let next = time.epochAtZero + at
+    activityAskAt = next > activityAskAt ? next : activityAskAt + 1
+  action activityPark
+    activityAskAt = 0
+  action activityPoll
+    if not pending(activityData) and not pending(activityChanged)
+      activityAsk()
+  action activityRefresh
+    activityAsk()
+  action activityMe
+    nav = select(nav, "me")
+  action activitySettings
+    activityEmailOwner = currentAccount
+    activityEmailServer = server
+    activityEmail = activityReady ? activityData.email : ""
+    activityChanged = none
+    nav = push(nav, path("activity-email"))
+  action activityEditEmail(value: string)
+    activityEmailOwner = currentAccount
+    activityEmailServer = server
+    activityEmail = value
+  action activitySetEmail
+    send activityChanged = activityApply(server, currentAccount, "set-config", activityDraft, 0, time.epochAtZero + performanceNow(), time.utcOffset)
+  action activityResend
+    send activityChanged = activityApply(server, currentAccount, "resend-config-verification", "", 0, time.epochAtZero + performanceNow(), time.utcOffset)
+  action activityRemoveEmail
+    send activityChanged = activityApply(server, currentAccount, "remove-config", "", 0, time.epochAtZero + performanceNow(), time.utcOffset)
+  action activityMarkAll
+    send activityChanged = activityApply(server, currentAccount, "mark-all-read", "", 0, time.epochAtZero + performanceNow(), time.utcOffset)
+  action activityOpenRow(id: string, at: number, href: string)
+    send activityChanged = activityApply(server, currentAccount, "mark-event-read", id, at, time.epochAtZero + performanceNow(), time.utcOffset)
+    let readNav = select(nav, "read")
+    nav = go(readNav, href)
+  action activityAfterChange
+    match activityChanged
+      case some(r)
+        if r.ok and r.page.account == currentAccount and r.page.server == server
+          activityEmailOwner = currentAccount
+          activityEmailServer = server
+          activityEmail = r.page.email
+      case none
+        activityEmail = activityEmail
+  // <<< pkg:activity actions
+  // >>> pkg:agents actions
+  action agentsNavigate(url: string)
+    agentsRequestTime = performanceNow()
+    agentsReadTime = performanceNow()
+    agentsSessionPages = 1
+    agentsDraft = ""
+    agentsOptimistic = ""
+    agentsChanged = none
+    if url.startsWith("hm://")
+      nav = go(nav, path("doc", url))
+    else if url.startsWith("https://") or url.startsWith("http://")
+      openURL(url)
+    else
+      nav = go(nav, url)
+  action agentsTick
+    agentsLiveTick = performanceNow()
+  action agentsStampVisit
+    agentsLiveTick = performanceNow()
+    agentsRequestTime = performanceNow()
+    agentsReadTime = performanceNow()
+    agentsReconnectDelay = 1000
+    agentsReconnectAttempt = 0
+  action agentsRefreshReads
+    agentsReadTime = performanceNow()
+  action agentsRefreshList
+    agentsReadTime = performanceNow()
+    refresh agentsData
+  action agentsMoreSessions
+    agentsSessionPages = agentsSessionPages + 1
+    agentsRequestTime = performanceNow()
+    agentsReadTime = performanceNow()
+  action agentsMaybeReconnect
+    if performanceNow() >= agentsReconnectAt
+      agentsRetryConnection()
+  action agentsRetryConnection
+    agentsReconnectAt = performanceNow() + agentsReconnectDelay
+    agentsReconnectAttempt = agentsReconnectAttempt + 1
+    agentsReconnectDelay = min(10000, agentsReconnectDelay * 2)
+    agentsRefresh()
+  action agentsRefresh
+    agentsRequestTime = performanceNow()
+    agentsReadTime = performanceNow()
+    refresh agentsData
+    refresh agentsThreadData
+    refresh agentsThread
+    refresh agentsRunData
+    refresh agentsLiveRuns
+    refresh agentsAgentLive
+  action agentsInitServer
+    agentsServerDraft = agentServer
+  action agentsEditServer(v: string)
+    agentsServerDraft = v
+  action agentsSaveServer
+    send agentsSetting = agentsNormalizeServer(agentsServerDraft)
+  action agentsAfterSetting
+    match agentsSetting
+      case some(r)
+        if r.error == ""
+          agentServer = r.url
+          nav = back(nav)
+      case none
+        agentsServerDraft = agentsServerDraft
+  action agentsSetupTest
+    send agentsTestKey = agentsUseTestKey()
+  action agentsAfterTestKey
+    match agentsTestKey
+      case some(r)
+        agentsTestAccount = r.id
+        agentServer = r.url
+        nav = replace(nav, path("agents"))
+      case none
+        agentsTestAccount = ""
+  action agentsInitCreate
+    agentsName = ""
+    agentsModel = ""
+    agentsProvider = match first(agentsData.providers) { case some(p) => p.name, case none => "" }
+  action agentsInitModel
+    agentsModel = agentsModelData.defaultId
+  action agentsEditName(v: string)
+    agentsName = v
+  action agentsEditPrompt(v: string)
+    agentsPrompt = v
+  action agentsPickProvider(v: string)
+    agentsRequestTime = performanceNow()
+    agentsReadTime = performanceNow()
+    agentsProvider = v
+    agentsModel = ""
+  action agentsPickModel(v: string)
+    agentsModel = v
+  action agentsCreate
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "create-agent", "", agentsName, agentsProvider, agentsModel, agentsPrompt, time.epochAtZero + performanceNow())
+  action agentsNewSession
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "create-session", agentsAgentId, "", "", "", "", time.epochAtZero + performanceNow())
+  action agentsEdit(v: string)
+    agentsDraft = v
+  action agentsSend
+    if agentsDraft.trim() != "" and not pending(agentsChanged)
+      agentsOptimistic = agentsDraft.trim()
+      agentsOptimisticAfter = agentsThread.rows.length
+      send agentsChanged = agentsCommand(agentServer, agentsAccount, "send", agentsSessionId, agentsDraft.trim(), "", "", "", time.epochAtZero + performanceNow())
+    focus("agents-composer")
+  action agentsStop
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "stop", agentsSessionId, "", "", "", "", time.epochAtZero + performanceNow())
+  action agentsRetryTurn
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "retry", agentsSessionId, "", "", "", "", time.epochAtZero + performanceNow())
+  action agentsCancel(id: string)
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "cancel", id, "", "", "", "", time.epochAtZero + performanceNow())
+  action agentsSignal(id: string, signal: string)
+    send agentsChanged = agentsCommand(agentServer, agentsAccount, "signal", id, signal, "", "", "", time.epochAtZero + performanceNow())
+  action agentsAfterChange
+    agentsOptimistic = ""
+    match agentsChanged
+      case some(r)
+        if r.error == ""
+          if r.command == "create-agent"
+            nav = replace(nav, path("agent", r.id))
+          if r.command == "create-session"
+            nav = go(nav, path("session", r.id))
+          if r.command == "send"
+            agentsDraft = ""
+            if r.id != agentsSessionId
+              nav = replace(nav, path("session", r.id))
+            scrollIntoView("agents-transcript", match agentsThread.rows.at(-1) { case some(m) => m.id, case none => "" }, block="end")
+      case none
+        agentsOptimistic = ""
+  action agentsSaveProvider(type: string, name: string, key: string, url: string)
+    send agentsProviderSaved = agentsSaveProvider(agentServer, agentsAccount, type, name, key, url, time.epochAtZero + performanceNow())
+  action agentsAfterProvider
+    match agentsProviderSaved
+      case some(r)
+        if r.error == ""
+          nav = back(nav)
+      case none
+        agentsProvider = agentsProvider
+  // <<< pkg:agents actions
+  // >>> pkg:me actions
+  action meOpenCreate
+    meName = ""
+    meConfirmed = false
+    send meWords = meNewWords()
+    nav = push(nav, "/me/create")
+  action meEditName(v: string)
+    meName = v
+  action meConfirm(on: bool)
+    meConfirmed = on
+  action meCopyWords
+    copyText(meMnemonic)
+  action meCreate
+    if meMnemonic != "" and meConfirmed and not pending(meCreated)
+      send meCreated = meCreateIdentity(meMnemonic, meName.trim(), time.epochAtZero + performanceNow())
+  action meAfterAdd
+    match meCreated
+      case some(r)
+        if r.ok
+          currentAccount = r.value
+          meWords = none
+          meName = ""
+          meConfirmed = false
+          if top(nav).name == "create"
+            nav = back(nav)
+      case none
+        meName = meName
+  action meOpenImport
+    meImportText = ""
+    meImportName = ""
+    nav = push(nav, "/me/import")
+  action meEditImport(v: string)
+    meImportText = v
+  action meEditImportName(v: string)
+    meImportName = v
+  action meImport
+    if meImportCheck.valid and not pending(meImported)
+      send meImported = meImportIdentity(meImportText, meImportName.trim(), time.epochAtZero + performanceNow())
+  action meAfterImport
+    match meImported
+      case some(r)
+        if r.ok
+          currentAccount = r.value
+          meImportText = ""
+          meImportName = ""
+          if top(nav).name == "import"
+            nav = back(nav)
+      case none
+        meImportName = meImportName
+  action meSwitch(id: string)
+    currentAccount = id
+    meExported = none
+    meExportFor = ""
+    haptic("selection")
+  action meAskRemove(id: string)
+    meAimed = id
+    if top(nav).name == "identity"
+      showModal("me-remove-detail")
+    else
+      showModal("me-remove")
+  action meRemove
+    send meRemoved = meRemoveIdentity(meAimed, currentAccount)
+  action meAfterRemove
+    match meRemoved
+      case some(r)
+        if r.ok
+          currentAccount = r.value
+          meExported = none
+          if top(nav).name == "identity"
+            nav = back(nav)
+      case none
+        meAimed = meAimed
+  action meAskRename(name: string)
+    meRenameDraft = name
+    meRenamed = none
+    showModal("me-rename")
+  action meEditRename(v: string)
+    meRenameDraft = v
+  action meRename(id: string)
+    send meRenamed = meRenameIdentity(id, meRenameDraft.trim())
+  action meAskExport
+    showModal("me-export")
+  action meReveal(id: string)
+    meExportFor = id
+    send meExported = meExportKey(id)
+  action meHideExport
+    meExported = none
+    meExportFor = ""
+  action meCopyExport
+    if top(nav).name == "identity" and top(nav).params.uid == meExportFor
+      copyText(meExportText)
+  action meShareExport
+    if top(nav).name == "identity" and top(nav).params.uid == meExportFor
+      share(title="Seed key", text=meExportText)
+  action mePickServer(url: string)
+    server = url
+    haptic("selection")
+  action meEditServer(v: string)
+    meServerDraft = v
+  action meConnect
+    if meServerDraft.trim() != "" and not pending(meServerChecked)
+      send meServerChecked = meCheckServer(meServerDraft)
+  action meAfterServer
+    match meServerChecked
+      case some(r)
+        if r.ok
+          server = r.value
+          meServerDraft = ""
+          if r.value != "https://hyper.media" and r.value != "https://dev.hyper.media" and not meServers.includes(r.value)
+            meServers = meServers.concat([r.value])
+      case none
+        meServerDraft = meServerDraft
+  action meForgetServer(url: string)
+    meServers = meServers.filter(u => u != url)
+    if url == server
+      server = "https://hyper.media"
+  action meRetry
+    refresh meIds
+  // <<< pkg:me actions
+  // >>> pkg:profile actions
+  action profileClose
+    nav = go(back(nav), path("me"))
+  action profileRetry
+    refresh profileData
+  action profileSave(uid: string, name: string, summary: string)
+    if profileReady and profileData.error == "" and name.trim() != "" and not pending(profileSaved)
+      send profileSaved = profilePublish(server, uid, name, summary, time.epochAtZero + performanceNow(), top(nav).id)
+  action profileAfterSave
+    match profileSaved
+      case some(r)
+        if r.ok and r.account == profileUid and r.server == server and r.visit == top(nav).id
+          refresh profileData
+          haptic("success")
+      case none
+        refresh meProfiles
+  // <<< pkg:profile actions
+
+  // >>> pkg:vault actions
+  action vaultEditURL(v: string)
+    vaultURL = v
+  action vaultConnect
+    if not vaultBusy
+      vaultNow = time.epochAtZero + performanceNow()
+      send vaultStarted = vaultStart(vaultURL, server, time.epochAtZero + performanceNow())
+  action vaultAfterStart
+    match vaultStarted
+      case some(r)
+        if r.connection == "pending"
+          if top(nav).name != "vault-connect"
+            nav = push(nav, path("vault-connect"))
+          openURL(r.connectUrl)
+      case none
+        vaultNow = vaultNow
+  action vaultResume
+    vaultNow = time.epochAtZero + performanceNow()
+    nav = push(nav, path("vault-connect"))
+  action vaultOpenBrowser
+    openURL(vaultStatus.connectUrl)
+  action vaultCommand(command: string)
+    if not vaultBusy
+      send vaultChanged = vaultCommand(command, time.epochAtZero + performanceNow())
+  action vaultPollTick
+    if not vaultBusy
+      send vaultChanged = vaultCommand("poll", time.epochAtZero + performanceNow())
+  action vaultSyncTick
+    if not vaultBusy
+      send vaultChanged = vaultCommand("sync", time.epochAtZero + performanceNow())
+  action vaultClock
+    vaultNow = time.epochAtZero + performanceNow()
+  action vaultMeChanged
+    send vaultEdited = vaultCommand("edited", time.epochAtZero + performanceNow())
+  action vaultAfterChange
+    refresh meIds
+  action vaultRefreshIdentities
+    refresh meIds
+    if vaultStatus.error == "" and not vaultStatus.ids.includes(currentAccount) and not vaultStatus.locked
+      currentAccount = vaultStatus.ids.slice(0, 1).join("")
+  action vaultCancel
+    send vaultChanged = vaultCommand("cancel", time.epochAtZero + performanceNow())
+    nav = back(nav)
+  action vaultAskLogout
+    showModal("vault-logout-confirmation")
+  // <<< pkg:vault actions
+
+  // >>> pkg:discuss provide (read's DocDiscussionSlot injects these)
+  provide
+    discussions
+    discussNow = time.epochAtZero + readTick
+    discussUtc = time.utcOffset
+    readNow = time.epochAtZero + readTick
+    readUtc = time.utcOffset
+  // <<< pkg:discuss provide
+  view
+    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%" accent-color="brand"
+      display="flex" flex-direction="column"
+      column flex=1 min-height=0 position="relative"
+        for t in nav.tabs key=t.name
+          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
+            for e in t.stack key=e.id
+              if e.name == "read"
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow)
+              if e.name == "doc"
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow)
+              // >>> pkg:read view
+              if e.name == "directory"
+                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
+              if e.name == "author"
+                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry)
+              // <<< pkg:read view
+              // >>> pkg:discuss view
+              if e.name == "thread"
+                DiscussThreadScreen(eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
+              if e.name == "comments"
+                DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
+              if e.name == "compose"
+                DiscussComposeScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), signedIn=discussSignedIn, accountName=discussAccountName, draft=discussComposeDraft, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEditCompose, post=discussPost, cancel=discussCancelCompose, openCreate=discussOpenCreate)
+              // <<< pkg:discuss view
+              // >>> pkg:activity view
+              if e.name == "activity"
+                ActivityScreen(eid=`${e.id}`, title="Activity", ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, loading=pending(activityData), error=activityError, saving=pending(activityChanged), saveError=(pending(activityChanged) ? "" : activitySaveError), now=(time.epochAtZero + activityTick), offset=time.utcOffset, retry=activityRefresh, openMe=activityMe, settings=activitySettings, markAll=activityMarkAll, openRow=activityOpenRow)
+              if e.name == "activity-email"
+                ActivityEmailScreen(eid=`${e.id}`, ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, draft=activityDraft, saving=pending(activityChanged), error=(pending(activityChanged) ? "" : activitySaveError), loadError=activityError, edit=activityEditEmail, save=activitySetEmail, resend=activityResend, remove=activityRemoveEmail, retry=activityRefresh, openMe=activityMe)
+              // <<< pkg:activity view
+              // >>> pkg:agents view
+              if e.name == "agents"
+                AgentsScreen(
+                  eid=`${e.id}`,
+                  data=agentsData,
+                  ready=agentsReady,
+                  loading=pending(agentsData),
+                  server=agentServer,
+                  account=agentsAccount,
+                  retry=agentsRefresh,
+                  follow=agentsNavigate
+                )
+              if e.name == "agent"
+                AgentDetailScreen(
+                  more=agentsMoreSessions,
+                  ready=agentsReady,
+                  eid=`${e.id}`,
+                  data=agentsData,
+                  loading=pending(agentsData),
+                  error=agentsError,
+                  retry=agentsRefresh,
+                  create=agentsNewSession,
+                  follow=agentsNavigate
+                )
+              if e.name == "session"
+                AgentSessionScreen(
+                  now=time.epochAtZero + agentsLiveTick,
+                  eid=`${e.id}`,
+                  thread=agentsThread,
+                  ready=agentsThreadReady,
+                  loading=pending(agentsThread),
+                  runs=agentsRuns,
+                  error=(agentsError != "" ? agentsError : agentsRunError),
+                  draft=agentsDraft,
+                  optimistic=agentsVisibleOptimistic,
+                  sending=pending(agentsChanged),
+                  edit=agentsEdit,
+                  send=agentsSend,
+                  stop=agentsStop,
+                  retry=agentsRefresh,
+                  retryTurn=agentsRetryTurn,
+                  cancel=agentsCancel,
+                  signal=agentsSignal,
+                  follow=agentsNavigate
+                )
+              if e.name == "new-agent"
+                AgentCreateScreen(
+                  eid=`${e.id}`,
+                  providers=(agentsReady ? agentsData.providers : []),
+                  models=(agentsModelsReady ? agentsModelData : AgentModels(owner="", defaultId="", models=[], error="")),
+                  name=agentsName,
+                  prompt=agentsPrompt,
+                  provider=agentsProvider,
+                  model=agentsModel,
+                  busy=pending(agentsChanged),
+                  error=agentsError,
+                  editName=agentsEditName,
+                  editPrompt=agentsEditPrompt,
+                  pickProvider=agentsPickProvider,
+                  pickModel=agentsPickModel,
+                  save=agentsCreate,
+                  close=back,
+                  follow=agentsNavigate
+                )
+              if e.name == "providers"
+                AgentProvidersScreen(
+                  eid=`${e.id}`,
+                  providers=(agentsReady ? agentsData.providers : []),
+                  options=agentsData.providerOptions,
+                  safeSecrets=agentsData.safeSecrets,
+                  error=agentsProviderError,
+                  busy=pending(agentsProviderSaved),
+                  save=agentsSaveProvider,
+                  close=back
+                )
+              if e.name == "agent-server"
+                AgentServerScreen(
+                  eid=`${e.id}`,
+                  value=agentsServerDraft,
+                  error=agentsSettingError,
+                  edit=agentsEditServer,
+                  save=agentsSaveServer,
+                  close=back
+                )
+              if e.name == "agents-test"
+                column navigationKey=`${e.id}` position="absolute" inset=0 padding=24
+                  header
+                    text "Agents test fixture" role="heading"
+                  text "A throwaway identity restricted to the local mock server."
+                  button press=agentsSetupTest testId="agents-test-key"
+                    text "Use mock agents"
+              // <<< pkg:agents view
+              if e.name == "me"
+                MeScreen(eid=`${e.id}`, title="Me", ids=meIds, profiles=meProfiles, current=currentAccount, server=server, agentServer=agentServer, loading=pending(meIds), failed=failed(meIds), aimed=meAimed, openCreate=meOpenCreate, openImport=meOpenImport, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, retry=meRetry)
+              // >>> pkg:me view
+              if e.name == "identity"
+                MeIdentityScreen(eid=`${e.id}`, uid=e.params.uid, ids=meIds, profiles=meProfiles, current=currentAccount, exported=(e.params.uid == meExportFor ? meExportText : ""), exporting=pending(meExported), renameDraft=meRenameDraft, renameError=(pending(meRenamed) ? "" : meRenameError), askRename=meAskRename, editRename=meEditRename, rename=meRename, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, askExport=meAskExport, reveal=meReveal, hideExport=meHideExport, copyExport=meCopyExport, shareExport=meShareExport)
+              if e.name == "create"
+                MeCreateScreen(eid=`${e.id}`, words=meWordList, name=meName, confirmed=meConfirmed, creating=pending(meCreated), error=(pending(meCreated) ? "" : meCreateError), editName=meEditName, confirm=meConfirm, copyWords=meCopyWords, create=meCreate, cancel=back)
+              if e.name == "import"
+                MeImportScreen(eid=`${e.id}`, text=meImportText, name=meImportName, check=meImportCheck, importing=pending(meImported), error=(pending(meImported) ? "" : meImportError), editText=meEditImport, editName=meEditImportName, submit=meImport, cancel=back)
+              if e.name == "server"
+                MeServerScreen(eid=`${e.id}`, server=server, saved=meServers, draft=meServerDraft, checking=pending(meServerChecked), error=(pending(meServerChecked) ? "" : meServerError), pick=mePickServer, forget=meForgetServer, editDraft=meEditServer, connect=meConnect)
+              // <<< pkg:me view
+              // >>> pkg:profile view
+              if e.name == "profile-edit"
+                ProfileScreen(
+                  eid=`${e.id}`,
+                  page=profileData,
+                  ready=profileReady,
+                  loading=pending(profileData),
+                  saving=pending(profileSaved),
+                  error=(pending(profileSaved) ? "" : profileError),
+                  saved=(match profileSaved { case some(r) => r.ok and r.account == profileUid and r.server == server and r.visit == top(nav).id, case none => false }),
+                  hasKey=(meIds.filter(i => i.accountId == profileUid).length > 0),
+                  openImport=meOpenImport,
+                  save=profileSave,
+                  cancel=profileClose,
+                  retry=profileRetry
+                )
+              // <<< pkg:profile view
+              // >>> pkg:vault view
+              if e.name == "vault"
+                VaultScreen(
+                  eid=`${e.id}`,
+                  active=(e.id == top(nav).id),
+                  status=vaultStatus,
+                  loading=pending(vaultStatus),
+                  busy=vaultBusy,
+                  failed=failed(vaultStatus),
+                  url=vaultURL,
+                  ids=meIds,
+                  profiles=meProfiles,
+                  current=currentAccount,
+                  editURL=vaultEditURL,
+                  connect=vaultConnect,
+                  resume=vaultResume,
+                  command=vaultCommand,
+                  create=meOpenCreate,
+                  importKey=meOpenImport,
+                  switchTo=meSwitch,
+                  askLogout=vaultAskLogout
+                )
+              if e.name == "vault-connect"
+                VaultConnectScreen(
+                  eid=`${e.id}`,
+                  status=vaultStatus,
+                  busy=vaultBusy,
+                  now=vaultNow,
+                  retry=vaultConnect,
+                  cancel=vaultCancel,
+                  openBrowser=vaultOpenBrowser
+                )
+              // <<< pkg:vault view
+      row role="tablist" testId="tabs"
+        button role="tab" aria-controls="panel-read" aria-selected=(nav.tab == "read") press=pick("read") testId="tab-read" flex=1
+          image "symbol:book"
+          text "Read"
+        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1
+          image "symbol:notifications"
+          text "Activity"
+        button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents") testId="tab-agents" flex=1
+          image "symbol:sparkles"
+          text "Agents"
+        button role="tab" aria-controls="panel-me" aria-selected=(nav.tab == "me") press=pick("me") testId="tab-me" flex=1
+          image "symbol:person"
+          text "Me"

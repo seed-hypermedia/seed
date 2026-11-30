@@ -1,0 +1,166 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "JbB743kC",
+      "revision": "bafy2bzacebi6s3om3voycfkmcdzx5jeyotbbjx6jnxy5qbslqf2dbjjtbmpsu",
+      "attributes": {},
+      "annotations": [],
+      "text": "Hello, world!",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "79cgo8Yu",
+      "revision": "bafy2bzacedizo2kgymvvzl6jwfspj6ejhc2k2qkldxgcr5ewb6c7iiknqy4bs",
+      "attributes": {},
+      "annotations": [],
+      "text": "I create software and other things.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Embed",
+      "id": "GaKBljr2",
+      "revision": "bafy2bzacebcdqgkczlb6f6y4pfhegwdd27tomlrxwxmyai6kyr4mk2i5rxbks",
+      "attributes": {
+       "view": "Card"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/building-peace"
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Query",
+        "id": "7KrEyBDA",
+        "revision": "bafyreiceibbdj7ikbpivwswm5yybkdnokevvb5w5ubpvqashyamouoheoi",
+        "attributes": {
+         "columnCount": 3,
+         "style": "Card",
+         "query": {
+          "includes": [
+           {
+            "space": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+            "path": "posts",
+            "mode": "Children"
+           }
+          ],
+          "sort": [
+           {
+            "term": "updated",
+            "reverse": true
+           }
+          ]
+         },
+         "banner": false
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "s_EBfCbk",
+      "revision": "bafy2bzaceciguevcgg7lacbo7fgix52zw3ewydimhmvbgyfzepmliapuaepam",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Posts",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreiceibbdj7ikbpivwswm5yybkdnokevvb5w5ubpvqashyamouoheoi",
+   "account": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+   "authors": [
+    "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+   ],
+   "path": "",
+   "createTime": "1970-01-01T00:00:00Z",
+   "updateTime": "2026-07-02T12:38:23.458Z",
+   "metadata": {
+    "name": "Eric Vicenti",
+    "icon": "ipfs://bafkreid63qduvw3p4bldx4mjxnb6tskhgabvhe4zfsf62hmfrp5xbe6uku",
+    "thumbnail": "ipfs://bafkreid63qduvw3p4bldx4mjxnb6tskhgabvhe4zfsf62hmfrp5xbe6uku",
+    "cover": "ipfs://bafybeidfnfqk36tnicq566eqimtjbjir5lwdgzms64jpqmtu62uva4yjf4",
+    "siteUrl": "https://eric.vicenti.net",
+    "layout": "",
+    "seedExperimentalLogo": "",
+    "showOutline": false,
+    "theme": {
+     "headerLayout": ""
+    }
+   },
+   "detachedBlocks": {
+    "navigation": {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "2JXOUMPnGf8c0lu_JLm6b",
+        "link": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4?v=bafy2bzacedizo2kgymvvzl6jwfspj6ejhc2k2qkldxgcr5ewb6c7iiknqy4bs&l",
+        "text": "Home"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/brainstorming",
+        "link": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts?v=bafy2bzacebpbnlbjz3ud7pdmy2ci2mqm5nbnuqi2gqfgrh5n6ydohl5wpr5os&l",
+        "text": "Posts"
+       }
+      }
+     ],
+     "block": {
+      "type": "Group",
+      "id": "navigation"
+     }
+    }
+   },
+   "genesis": "bafy2bzacebnlqrhrqkyqflso5ugsc5tuvr3hhhtqyjneryv6raryd2icz6m32",
+   "generationInfo": {
+    "genesis": "bafy2bzacebnlqrhrqkyqflso5ugsc5tuvr3hhhtqyjneryv6raryd2icz6m32",
+    "generation": "0"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+   "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+   "path": [],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

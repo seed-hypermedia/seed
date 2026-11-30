@@ -1,0 +1,694 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Query",
+      "id": "qv_bWM2K",
+      "revision": "bafyreigjdxqiqli4fcabyraspfz523lb6dsrk2az7cmhumbvy5djmiggpa",
+      "attributes": {
+       "columnCount": 3,
+       "style": "Card",
+       "query": {
+        "includes": [
+         {
+          "space": "z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS",
+          "path": "",
+          "mode": "Children"
+         }
+        ],
+        "sort": [
+         {
+          "term": "updated",
+          "reverse": true
+         }
+        ],
+        "limit": 4
+       },
+       "banner": true
+      },
+      "annotations": [],
+      "text": "",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Heading",
+      "id": "0gjcwXn4",
+      "revision": "bafyreia6kqvkjnwgsn62qr2qzf3g2zkgjtdu3hv3327oj3mvdiwyyxcyui",
+      "attributes": {},
+      "annotations": [],
+      "text": "Create your knowledge base:",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "m79WEZ6A",
+        "revision": "bafyreia6kqvkjnwgsn62qr2qzf3g2zkgjtdu3hv3327oj3mvdiwyyxcyui",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Button",
+      "id": "OWnjdkUA",
+      "revision": "bafyreia5dyjdyajmdjkg6hoh3qhejjmrwle77qkssccupv7ngq3uh5qaui",
+      "attributes": {
+       "childrenType": "Group",
+       "name": "Create your knowledge base",
+       "alignment": "center"
+      },
+      "annotations": [],
+      "text": "",
+      "link": "https://seed.hyper.media/hm/create-site"
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9psswMRm",
+        "revision": "bafyreibjcxkwcoz3sky4njeiz4a57kr6e4xp6wydtlvvzeu3xqfyh25cei",
+        "attributes": {},
+        "annotations": [],
+        "text": "Most collaboration tools concentrate identity, information, and interaction inside one provider. Seed lets communities create autonomous spaces that can still connect and collaborate across a shared network.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "iaS2KUjk",
+          "revision": "bafyreicna74fft3ncehqzkp76fbl3zhcirifrzl7r23wprolmnnq7xyjum",
+          "attributes": {},
+          "annotations": [],
+          "text": "Every contribution is associated with a verifiable identity and digitally signed from the author’s device. Authorship can be verified without relying on Seed as a central authority.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ui09wGpf",
+          "revision": "bafyreigx3gnerojqgroxguxxtfxv242c6bpb6ibx7u6q5dojrqzfstgkhe",
+          "attributes": {},
+          "annotations": [],
+          "text": "Seed never has accessed to your key. You can spin up your own identity server.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "fe9b40iL",
+        "revision": "bafyreichs564b5k2mqhah3lafag2775rg4cd6ja3bdopwwqutckw3kkdtu",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "BackgroundColor",
+          "starts": [
+           0
+          ],
+          "ends": [
+           21
+          ],
+          "attributes": {
+           "value": "green"
+          },
+          "link": ""
+         }
+        ],
+        "text": "Verifiable authorship",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "t8qQE8f0",
+          "revision": "bafyreigx3gnerojqgroxguxxtfxv242c6bpb6ibx7u6q5dojrqzfstgkhe",
+          "attributes": {},
+          "annotations": [],
+          "text": "Documents are local-first and stay on your devices, but they do not live in isolation. Seed Hypermedia is an open hypermedia system for the web where ideas can be linked, cited, discussed, reused, with links that will never brake.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "jM2Pu0lR",
+          "revision": "bafyreigx3gnerojqgroxguxxtfxv242c6bpb6ibx7u6q5dojrqzfstgkhe",
+          "attributes": {},
+          "annotations": [],
+          "text": "Unbreakable, bidirectional, fine-grain links are the building blocks to build upon the knowledge base of your working group or community. ",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "pyLKYFt3",
+        "revision": "bafyreichs564b5k2mqhah3lafag2775rg4cd6ja3bdopwwqutckw3kkdtu",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "BackgroundColor",
+          "starts": [
+           0
+          ],
+          "ends": [
+           15
+          ],
+          "attributes": {
+           "value": "green"
+          },
+          "link": ""
+         }
+        ],
+        "text": "Connected ideas",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "Dw4Pf1_i",
+          "revision": "bafyreigx3gnerojqgroxguxxtfxv242c6bpb6ibx7u6q5dojrqzfstgkhe",
+          "attributes": {},
+          "annotations": [],
+          "text": "In Seed, Collective Memory do not depend on central servers.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ce_kRb4L",
+          "revision": "bafyreicna74fft3ncehqzkp76fbl3zhcirifrzl7r23wprolmnnq7xyjum",
+          "attributes": {},
+          "annotations": [],
+          "text": "Documents and conversations can be stored and replicated across the computers, devices, and servers that form a community. Its knowledge does not have to disappear when one provider or account disappears.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "9flcxiOp",
+        "revision": "bafyreichs564b5k2mqhah3lafag2775rg4cd6ja3bdopwwqutckw3kkdtu",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "BackgroundColor",
+          "starts": [
+           0
+          ],
+          "ends": [
+           23
+          ],
+          "attributes": {
+           "value": "green"
+          },
+          "link": ""
+         }
+        ],
+        "text": "Local collective memory",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "72_UCRN1",
+          "revision": "bafyreicna74fft3ncehqzkp76fbl3zhcirifrzl7r23wprolmnnq7xyjum",
+          "attributes": {},
+          "annotations": [],
+          "text": "Communities decide where their information lives, how it is shared, who can participate, and which rules organize collaboration.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "Eaf7gH8W",
+          "revision": "bafyreigx3gnerojqgroxguxxtfxv242c6bpb6ibx7u6q5dojrqzfstgkhe",
+          "attributes": {},
+          "annotations": [],
+          "text": "Seed enables building sovereign digital spaces. No more gatekeeprs that take your digital rights and limit human collaboration.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "JQUTUBfM",
+        "revision": "bafyreichs564b5k2mqhah3lafag2775rg4cd6ja3bdopwwqutckw3kkdtu",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "BackgroundColor",
+          "starts": [
+           0
+          ],
+          "ends": [
+           17
+          ],
+          "attributes": {
+           "value": "green"
+          },
+          "link": ""
+         }
+        ],
+        "text": "Community control",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "6ydY0xGl",
+      "revision": "bafyreibjcxkwcoz3sky4njeiz4a57kr6e4xp6wydtlvvzeu3xqfyh25cei",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Infrastructure for collective intelligence",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "M0__Mx1k",
+          "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             21
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Research communities\nConnect papers, notes, discussions, authors, and evolving research questions.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "b4tnAPCp",
+          "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             21
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Open-source projects\nKeep technical decisions, documentation, discussions, and contributors connected.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "t7UKi6Rc",
+          "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             21
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Learning communities\nBuild shared bodies of knowledge in which sources, interpretations, and conversations remain visible.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "M6Xa8MSi",
+          "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             32
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Civic and professional networks\nMaintain resilient, community-controlled knowledge beyond the lifespan of one project or provider.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "YqQVAdLp",
+        "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "Built for communities developing knowledge over time",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "vU4Eznld",
+      "revision": "bafyreihaebjzsdhsv2cb5uuc2cylr5he7dc7f7rmrqvtlzjj5fa7ckcwki",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Use cases",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "7qeZ_ixY",
+        "revision": "bafyreibzcercp5myxoda7ekqpbrymcvkdgqvqopv6su2htwqba7magemi4",
+        "attributes": {},
+        "annotations": [],
+        "text": "Seed Hypermedia is designed in two parts. Seed is the Open Source software developed by our team, while Hypermedia is the open protocol that enhances the web to build trust and collaboration.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Button",
+            "id": "MaZ4PGug",
+            "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+            "attributes": {
+             "childrenType": "Group",
+             "name": "GitHub",
+             "alignment": "center"
+            },
+            "annotations": [],
+            "text": "",
+            "link": "https://github.com/seed-hypermedia"
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Button",
+            "id": "rmPZjsdJ",
+            "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+            "attributes": {
+             "childrenType": "Group",
+             "name": "Protocol Explorer",
+             "alignment": "flex-start"
+            },
+            "annotations": [],
+            "text": "",
+            "link": "https://explore.hyper.media/"
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "EVraS5wn",
+          "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+          "attributes": {
+           "childrenType": "Grid"
+          },
+          "annotations": [],
+          "text": "Because our desktop app and server are Open Source, developers can join our community to expand the product for their needs. Anyone can participate in the hypermedia protocol and extend it beyond the current capabilities.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Video",
+          "id": "qKwOeCC7",
+          "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+          "attributes": {
+           "childrenType": "Group",
+           "name": "protocol.Ch_FPo6M.mp4"
+          },
+          "annotations": [],
+          "text": "",
+          "link": "ipfs://bafybeidyeqmqio6dinoblyqt6svs5xjkf6f5tjeb7oexvx5sf7olnwagpa"
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "0XLdBblD",
+        "revision": "bafyreigjdxqiqli4fcabyraspfz523lb6dsrk2az7cmhumbvy5djmiggpa",
+        "attributes": {
+         "childrenType": "Grid",
+         "columnCount": 2
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "_lxoDEAQ",
+          "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+          "attributes": {},
+          "annotations": [],
+          "text": "Download the App for a local-first and p2p experience",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Button",
+          "id": "jCdmqTrO",
+          "revision": "bafy2bzacec2yhk5j5sawfcotcj3grpkfmhmdni7urquvv6spqx3rxuo67aitw",
+          "attributes": {
+           "childrenType": "Group",
+           "name": "Download desktop app",
+           "alignment": "center"
+          },
+          "annotations": [],
+          "text": "",
+          "link": "https://seed.hyper.media/hm/download"
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ZtryZtfA",
+          "revision": "bafyreickpbmerjdyqfqr6m4d23gfphhhvlslbxxw5us4555xgys2by2eai",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "CbAURe44",
+        "revision": "bafyreigjdxqiqli4fcabyraspfz523lb6dsrk2az7cmhumbvy5djmiggpa",
+        "attributes": {
+         "childrenType": "Grid",
+         "columnCount": 2
+        },
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           25
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "It's Time To Get Started!",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "YSxlxz54",
+      "revision": "bafyreiga3q7xxdr6r4mlza2nav26wev5kygxmkeprf432stx6cdumw2uj4",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Free and open source",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreigjdxqiqli4fcabyraspfz523lb6dsrk2az7cmhumbvy5djmiggpa",
+   "account": "z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS",
+   "authors": [
+    "z6MkfnCSnmstMXTAb6MBXXCj4zdPwZedtRF6YBgYtE5Q8Sov",
+    "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+    "z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS",
+    "z6MkqVHQ4tp58QkZ6jSRamtQHNkZyJvACvtDfWEm9U5xWypK",
+    "z6MkrbYsRzKb1VABdvhsDSAk6JK8fAszKsyHhcaZigYeWCou",
+    "z6Mkvz9TgGtv9zsGsdrksfNk1ajbFancgHREJEz3Y2HsAVdk"
+   ],
+   "path": "",
+   "createTime": "1970-01-01T00:00:00Z",
+   "updateTime": "2026-09-13T09:25:10.692Z",
+   "metadata": {
+    "name": "Seed Hypermedia",
+    "icon": "ipfs://bafkreihpk5v5hk3zh33bqhibxo2o3r6xzdlvh2bn7bn5oljawttvshcqaa",
+    "cover": "",
+    "siteUrl": "https://seed.hyper.media",
+    "showOutline": false,
+    "showActivity": false,
+    "contentWidth": "L"
+   },
+   "detachedBlocks": {
+    "navigation": {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "sm2O3KRINZ7oA1iBOCLW7",
+        "link": "https://seed.hyper.media/hm/download",
+        "text": "Download App"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "PW8LDp5sbkbRzwBL_i8Me",
+        "link": "https://seedteamtalks.hyper.media",
+        "text": "Development"
+       }
+      }
+     ],
+     "block": {
+      "type": "Group",
+      "id": "navigation"
+     }
+    }
+   },
+   "genesis": "bafy2bzacebs2znkao63x755b2tnvccghbiffjwzmos3uzhhajc26dq6hvjqza",
+   "generationInfo": {
+    "genesis": "bafy2bzacebs2znkao63x755b2tnvccghbiffjwzmos3uzhhajc26dq6hvjqza",
+    "generation": "1785244148504"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS",
+   "uid": "z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS",
+   "path": [],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

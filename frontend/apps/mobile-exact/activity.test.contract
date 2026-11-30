@@ -1,0 +1,277 @@
+// All identities are throwaway fixture seeds. Writes go only to the local combined server.
+test "activity: no identity offers Me"
+  fail fetch "https://hyper.media/hm/api/notify"
+  tap "tab-activity"
+  clock settle
+  expect tree has "activity-open-me"
+  expect tree missing "activity-settings"
+  tap "activity-open-me"
+  clock settle
+  expect tree has "me-empty"
+
+test "activity: grouped days, unread dots, mark all read and push a document"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  expect text "activity-day-2026-01-01" == "Today"
+  expect text "activity-day-2025-12-31" == "Yesterday"
+  expect text "activity-unread-count" == "2 unread"
+  expect tree has "activity-unread-today"
+  expect tree missing "activity-unread-earlier"
+  request POST "/activity/time" {"now":1767268860000} as fixture
+  clock +60000
+  tap "activity-refresh"
+  clock data
+  expect tree missing "activity-error"
+  tap "activity-row-today"
+  clock data
+  clock settle
+  expect state nav.tab == "read"
+  expect text "doc-title" == "Hypermedia"
+  tap "tab-activity"
+  clock data
+  clock settle
+  expect text "activity-unread-count" == "1 unread"
+  expect tree missing "activity-unread-today"
+  expect tree has "activity-unread-yesterday"
+  tap "activity-mark-all"
+  clock data
+  expect text "activity-unread-count" == "All caught up"
+  expect tree missing "activity-unread-yesterday"
+
+test "activity: email validation, pending, poll verified, change and turn off"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  tap "activity-settings"
+  clock settle
+  expect text "activity-email-status" == "No email configured"
+  type "activity-email-input" "invalid"
+  tap "activity-email-save"
+  clock data
+  expect text "activity-email-error" == "Enter a valid email address."
+  type "activity-email-input" "Reader@Example.com"
+  tap "activity-email-save"
+  clock data
+  expect text "activity-email-status" == "Pending verification: reader@example.com"
+  expect tree has "activity-email-resend"
+  request POST "/activity/verify" {} as fixture
+  clock +3000
+  clock data
+  expect text "activity-email-status" == "Verified: reader@example.com"
+  expect tree missing "activity-email-resend"
+  type "activity-email-input" "new@example.com"
+  tap "activity-email-save"
+  clock data
+  expect text "activity-email-status" == "Pending verification: new@example.com"
+  tap "activity-email-off"
+  clock data
+  expect text "activity-email-status" == "No email configured"
+  expect tree missing "activity-email-off"
+
+test "activity: expired verification can be resent"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000,"scenario":"expired"} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  tap "activity-settings"
+  clock settle
+  expect text "activity-email-status" == "Pending verification: reader@example.com (link expired)"
+  tap "activity-email-resend"
+  clock data
+  expect text "activity-email-status" == "Pending verification: reader@example.com"
+
+test "activity: service errors retry to an empty inbox"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000,"scenario":"failure"} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  expect text "activity-error" == "Notification service is temporarily unavailable."
+  request POST "/activity/reset" {"now":1767268800000,"scenario":"empty"} as fixture
+  tap "activity-retry"
+  clock data
+  expect tree has "activity-empty"
+  expect tree missing "activity-error"
+
+test "activity: switching identities scopes the inbox and email draft"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  tap "activity-mark-all"
+  clock data
+  tap "activity-settings"
+  clock settle
+  type "activity-email-input" "first@example.com"
+  tap "activity-email-save"
+  clock data
+  expect text "activity-email-status" == "Pending verification: first@example.com"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  expect text "activity-email-status" == "No email configured"
+  expect text "activity-email-input" == ""
+  back
+  clock settle
+  expect text "activity-unread-count" == "2 unread"
+
+// B7: the inbox's signed time is a stamp written by one action, not a per-frame clock, so a minute on the tab signs
+// one refresh (the minute task), and every request stays inside notify's ±20 s window.
+test "activity: a minute on the inbox signs one request"
+  fail fetch "https://hyper.media/hm/api/notify"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-activity"
+  clock data
+  clock settle
+  expect text "activity-unread-count" == "2 unread"
+  request POST "/activity/posts" {"min":1,"max":1,"reset":true} as fixture
+  request POST "/activity/time" {"now":1767268815000} as fixture
+  clock +15000
+  clock data
+  request POST "/activity/time" {"now":1767268830000} as fixture
+  clock +15000
+  clock data
+  request POST "/activity/time" {"now":1767268845000} as fixture
+  clock +15000
+  clock data
+  request POST "/activity/time" {"now":1767268860000} as fixture
+  clock +15000
+  clock data
+  clock settle
+  request POST "/activity/posts" {"min":1,"max":1,"reset":true} as fixture
+  expect tree missing "activity-error"
+  tap "tab-read"
+  clock settle
+  request POST "/activity/time" {"now":1767268920000} as fixture
+  clock +60000
+  clock data
+  request POST "/activity/posts" {"max":0} as fixture
+  tap "tab-activity"
+  clock data
+  clock settle
+  request POST "/activity/posts" {"min":1,"max":1} as fixture
+  expect tree missing "activity-error"
+  expect text "activity-unread-count" == "2 unread"

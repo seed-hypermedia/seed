@@ -1,0 +1,401 @@
+{
+ "json": {
+  "queryTargetName": "Posts",
+  "in": {
+   "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts",
+   "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+   "path": [
+    "posts"
+   ],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": null
+  },
+  "results": [
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/dream-of-universal-language",
+     "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+     "path": [
+      "posts",
+      "dream-of-universal-language"
+     ],
+     "version": "bafy2bzacea3esg3eagojqocnchos6vftgi7j4senk47t6gzzrjirhooh7qdle",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "posts",
+     "dream-of-universal-language"
+    ],
+    "authors": [
+     "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+    ],
+    "createTime": {
+     "seconds": "1769169466",
+     "nanos": 278000000
+    },
+    "updateTime": {
+     "seconds": "1769170082",
+     "nanos": 622000000
+    },
+    "sortTime": "2026-01-23T11:57:46.278Z",
+    "genesis": "bafy2bzacedzp2q4kviawrjlfphst2keifaytnjllompt2b4qep3m2tzy5c656",
+    "version": "bafy2bzacea3esg3eagojqocnchos6vftgi7j4senk47t6gzzrjirhooh7qdle",
+    "breadcrumbs": [
+     {
+      "name": "Eric Vicenti",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Posts",
+      "path": "/posts",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1769170082",
+      "nanos": 622000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafy2bzacedzp2q4kviawrjlfphst2keifaytnjllompt2b4qep3m2tzy5c656",
+     "generation": "1769169466277"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The Meaning Machine: A Dream for Universal Language",
+     "summary": "What if we had a system to rigorously translate between human languages, and between programming languages?  An open and formal language engine could be the missing \"other half\" of language models",
+     "cover": "ipfs://bafybeigqyqf4j5sjnrzjasnhglzvc52gekbcxpc7qouxlqtvg67ihtmwky"
+    },
+    "isCollection": false,
+    "firstImageInContent": null,
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/the-trustless-web3-is-doomed-to-fail",
+     "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+     "path": [
+      "posts",
+      "the-trustless-web3-is-doomed-to-fail"
+     ],
+     "version": "bafy2bzaceaxxvksdzficj52qvbw3hs4iuyzcw3pjr3qn5r62bnxsihsz2xz2i",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "posts",
+     "the-trustless-web3-is-doomed-to-fail"
+    ],
+    "authors": [
+     "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+    ],
+    "createTime": {
+     "seconds": "1765113530",
+     "nanos": 931000000
+    },
+    "updateTime": {
+     "seconds": "1765113530",
+     "nanos": 931000000
+    },
+    "sortTime": "2025-12-07T13:18:50.931Z",
+    "genesis": "bafy2bzaceaxxvksdzficj52qvbw3hs4iuyzcw3pjr3qn5r62bnxsihsz2xz2i",
+    "version": "bafy2bzaceaxxvksdzficj52qvbw3hs4iuyzcw3pjr3qn5r62bnxsihsz2xz2i",
+    "breadcrumbs": [
+     {
+      "name": "Eric Vicenti",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Posts",
+      "path": "/posts",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1765113530",
+      "nanos": 931000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafy2bzaceaxxvksdzficj52qvbw3hs4iuyzcw3pjr3qn5r62bnxsihsz2xz2i",
+     "generation": "1765113530931"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "The Trustless web3 is Doomed to Fail",
+     "displayPublishTime": "2022-01-07"
+    },
+    "isCollection": false,
+    "firstImageInContent": "ipfs://bafkreievkcxbaezimdybppsl7szosrvjsnmfowymdkyxywqavkfwhuh2pa",
+    "visibility": "PUBLIC"
+   },
+   {
+    "type": "document",
+    "id": {
+     "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/how-i-publish-on-the-web-in-2021",
+     "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+     "path": [
+      "posts",
+      "how-i-publish-on-the-web-in-2021"
+     ],
+     "version": "bafy2bzacebdgke65doqz6z4ntn66buqpja6mfjbdqujtwe5ycrb76hrcfbmzk",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null,
+     "latest": true
+    },
+    "path": [
+     "posts",
+     "how-i-publish-on-the-web-in-2021"
+    ],
+    "authors": [
+     "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+    ],
+    "createTime": {
+     "seconds": "1765113260",
+     "nanos": 747000000
+    },
+    "updateTime": {
+     "seconds": "1765113260",
+     "nanos": 747000000
+    },
+    "sortTime": "2025-12-07T13:14:20.747Z",
+    "genesis": "bafy2bzacebdgke65doqz6z4ntn66buqpja6mfjbdqujtwe5ycrb76hrcfbmzk",
+    "version": "bafy2bzacebdgke65doqz6z4ntn66buqpja6mfjbdqujtwe5ycrb76hrcfbmzk",
+    "breadcrumbs": [
+     {
+      "name": "Eric Vicenti",
+      "path": "",
+      "isMissing": false
+     },
+     {
+      "name": "Posts",
+      "path": "/posts",
+      "isMissing": false
+     }
+    ],
+    "activitySummary": {
+     "latestCommentTime": null,
+     "latestCommentId": "",
+     "commentCount": 0,
+     "latestChangeTime": {
+      "seconds": "1765113260",
+      "nanos": 747000000
+     },
+     "isUnread": false,
+     "childrenCount": 0
+    },
+    "generationInfo": {
+     "genesis": "bafy2bzacebdgke65doqz6z4ntn66buqpja6mfjbdqujtwe5ycrb76hrcfbmzk",
+     "generation": "1765113260746"
+    },
+    "redirectInfo": null,
+    "metadata": {
+     "name": "How I publish on the web in 2021",
+     "summary": "Web publishing, pre-web3",
+     "displayPublishTime": "2021-12-31"
+    },
+    "isCollection": false,
+    "firstImageInContent": "",
+    "visibility": "PUBLIC"
+   }
+  ],
+  "totalMatches": 3,
+  "filterOptions": {
+   "title": {
+    "values": [
+     "The Meaning Machine: A Dream for Universal Language",
+     "The Trustless web3 is Doomed to Fail",
+     "How I publish on the web in 2021"
+    ],
+    "type": "text"
+   },
+   "path": {
+    "values": [
+     "posts/dream-of-universal-language",
+     "posts/the-trustless-web3-is-doomed-to-fail",
+     "posts/how-i-publish-on-the-web-in-2021"
+    ],
+    "type": "text"
+   },
+   "tags": {
+    "values": [],
+    "type": "list"
+   },
+   "created": {
+    "values": [
+     "2026-01-23T11:57:46.000Z",
+     "2025-12-07T13:18:50.000Z",
+     "2025-12-07T13:14:20.000Z"
+    ],
+    "type": "date"
+   },
+   "updated": {
+    "values": [
+     "2026-01-23T12:08:02.000Z",
+     "2025-12-07T13:18:50.000Z",
+     "2025-12-07T13:14:20.000Z"
+    ],
+    "type": "date"
+   },
+   "children": {
+    "values": [
+     "0"
+    ],
+    "type": "number"
+   },
+   "comments": {
+    "values": [
+     "0"
+    ],
+    "type": "number"
+   }
+  },
+  "mode": "Children",
+  "interactionSummaries": {
+   "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/dream-of-universal-language": {
+    "comments": 0,
+    "children": 0,
+    "authorUids": []
+   },
+   "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/the-trustless-web3-is-doomed-to-fail": {
+    "comments": 0,
+    "children": 0,
+    "authorUids": []
+   },
+   "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4/posts/how-i-publish-on-the-web-in-2021": {
+    "comments": 0,
+    "children": 0,
+    "authorUids": []
+   }
+  },
+  "accountsMetadata": {
+   "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4": {
+    "id": {
+     "id": "hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+     "uid": "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+     "path": [],
+     "version": "bafyreiceibbdj7ikbpivwswm5yybkdnokevvb5w5ubpvqashyamouoheoi",
+     "blockRef": null,
+     "blockRange": null,
+     "hostname": null,
+     "scheme": null
+    },
+    "metadata": {
+     "name": "Eric Vicenti",
+     "icon": "ipfs://bafkreid63qduvw3p4bldx4mjxnb6tskhgabvhe4zfsf62hmfrp5xbe6uku"
+    }
+   }
+  }
+ },
+ "meta": {
+  "values": {
+   "results.0.createTime.seconds": [
+    "bigint"
+   ],
+   "results.0.updateTime.seconds": [
+    "bigint"
+   ],
+   "results.0.sortTime": [
+    "Date"
+   ],
+   "results.0.activitySummary.latestCommentTime": [
+    "undefined"
+   ],
+   "results.0.activitySummary.latestChangeTime.seconds": [
+    "bigint"
+   ],
+   "results.0.generationInfo.generation": [
+    "bigint"
+   ],
+   "results.0.redirectInfo": [
+    "undefined"
+   ],
+   "results.0.firstImageInContent": [
+    "undefined"
+   ],
+   "results.1.createTime.seconds": [
+    "bigint"
+   ],
+   "results.1.updateTime.seconds": [
+    "bigint"
+   ],
+   "results.1.sortTime": [
+    "Date"
+   ],
+   "results.1.activitySummary.latestCommentTime": [
+    "undefined"
+   ],
+   "results.1.activitySummary.latestChangeTime.seconds": [
+    "bigint"
+   ],
+   "results.1.generationInfo.generation": [
+    "bigint"
+   ],
+   "results.1.redirectInfo": [
+    "undefined"
+   ],
+   "results.2.createTime.seconds": [
+    "bigint"
+   ],
+   "results.2.updateTime.seconds": [
+    "bigint"
+   ],
+   "results.2.sortTime": [
+    "Date"
+   ],
+   "results.2.activitySummary.latestCommentTime": [
+    "undefined"
+   ],
+   "results.2.activitySummary.latestChangeTime.seconds": [
+    "bigint"
+   ],
+   "results.2.generationInfo.generation": [
+    "bigint"
+   ],
+   "results.2.redirectInfo": [
+    "undefined"
+   ]
+  },
+  "referentialEqualities": {
+   "results.0.updateTime.seconds": [
+    "results.0.activitySummary.latestChangeTime.seconds"
+   ],
+   "results.1.createTime.seconds": [
+    "results.1.updateTime.seconds",
+    "results.1.activitySummary.latestChangeTime.seconds"
+   ],
+   "results.2.createTime.seconds": [
+    "results.2.updateTime.seconds",
+    "results.2.activitySummary.latestChangeTime.seconds"
+   ]
+  }
+ }
+}

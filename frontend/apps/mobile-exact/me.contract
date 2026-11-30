@@ -1,0 +1,373 @@
+// pkg:me — the Me tab: identities and settings. Owned by the me worker.
+use Avatar from "./ui.contract"
+use EmptyState from "exact:content"
+
+// One key held on this device (never its secret).
+shape MeIdentity
+  accountId: string
+  keyName: string
+  shortId: string
+  createdAt: number
+
+// An identity's published profile on the current server ("" when none).
+shape MeProfile
+  accountId: string
+  name: string
+  icon: string
+
+shape MeWords
+  mnemonic: string
+  words: string[]
+
+shape MeReply
+  ok: bool
+  error: string
+  value: string
+
+shape MeCheck
+  kind: string
+  valid: bool
+  message: string
+  count: number
+
+shape MeExport
+  ok: bool
+  error: string
+  text: string
+
+// Profile name → key name → short id (DESIGN: names, never a bare z6Mk… as the label).
+fn meDisplayName(i: MeIdentity, ps: MeProfile[]): string = ps.filter(p => p.accountId == i.accountId and p.name != "").map(p => p.name).concat([i.keyName != "" ? i.keyName : i.shortId]).slice(0, 1).join("")
+fn meIcon(i: MeIdentity, ps: MeProfile[]): string = ps.filter(p => p.accountId == i.accountId).map(p => p.icon).concat([""]).slice(0, 1).join("")
+fn meHost(url: string): string = url.replaceAll("https://", "").replaceAll("http://", "")
+
+component MeScreen
+  props
+    eid: string
+    title: string
+    ids: MeIdentity[]
+    profiles: MeProfile[]
+    current: string
+    server: string
+    agentServer: string
+    loading: bool
+    failed: bool
+    aimed: string
+    openCreate: action
+    openImport: action
+    switchTo: action
+    askRemove: action
+    remove: action
+    retry: action
+  view
+    column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column" testId="me-placeholder"
+      header display="flex" align-items="center"
+        text title role="heading" aria-level=1 flex=1
+      list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="me-list"
+        section
+          header
+            text "Identities"
+          if failed
+            row gap=8 align-items="center"
+              text "Couldn’t read the identities on this device." flex=1 min-width=0 color="-exact-secondary-label" testId="me-failed"
+              button press=retry testId="me-retry"
+                text "Retry"
+          else if ids.length == 0 and not loading
+            column gap=2 padding-top=4 padding-bottom=4 testId="me-empty"
+              text "No identity yet" font="-exact-headline"
+              text "Create one to comment and talk to agents, or import one you already have." color="-exact-secondary-label" font="-exact-subheadline"
+          for i in ids.filter(x => x.accountId == current) key=i.accountId
+            link href=path("identity", i.accountId) testId="me-current"
+              Avatar(name=meDisplayName(i, profiles), url=meIcon(i, profiles), size=56)
+              column flex=1 min-width=0 gap=2
+                text meDisplayName(i, profiles) font="-exact-headline" testId="me-current-name"
+                // B4: an unnamed identity's title is already its short id, so the subtitle doesn't repeat it.
+                text (meDisplayName(i, profiles) == i.shortId ? "Current identity" : `${i.shortId} · current`) color="-exact-secondary-label" font="-exact-footnote" testId="me-current-id"
+              image "symbol:forward-chevron"
+          for i in ids.filter(x => x.accountId != current) key=i.accountId
+            button press=switchTo(i.accountId) delete=askRemove(i.accountId) aria-label=`Use ${meDisplayName(i, profiles)}` testId=`me-id-${i.keyName != "" ? i.keyName : i.shortId}`
+              Avatar(name=meDisplayName(i, profiles), url=meIcon(i, profiles), size=28)
+              column flex=1 min-width=0 gap=2
+                text meDisplayName(i, profiles)
+                if meDisplayName(i, profiles) != i.shortId
+                  text i.shortId color="-exact-secondary-label" font="-exact-footnote"
+          button press=openCreate testId="me-create"
+            image "symbol:add"
+            text "Create identity"
+          button press=openImport testId="me-import"
+            image "symbol:download"
+            text "Import identity"
+          footer
+            text (ids.length > 1 ? "Tap an identity to use it. Swipe to remove it from this device." : "Keys stay on this device, in the Keychain.")
+        section
+          header
+            text "Connections"
+          link href=path("server") testId="me-server"
+            image "symbol:link"
+            text "Server" flex=1
+            text meHost(server) color="-exact-secondary-label" testId="me-server-host"
+            image "symbol:forward-chevron"
+          link href=path("agent-server") testId="me-agent-server"
+            image "symbol:sparkles"
+            column flex=1 min-width=0 gap=2
+              text "Agent server"
+              text meHost(agentServer) color="-exact-secondary-label" font="-exact-footnote" testId="me-agent-server-host"
+            image "symbol:forward-chevron"
+          link href=path("vault") testId="me-vault"
+            image "symbol:lock"
+            text "Vault" flex=1
+            image "symbol:forward-chevron"
+        section
+          header
+            text "About"
+          row
+            text "Seed" flex=1
+            text "Built with Exact" color="-exact-secondary-label"
+      dialog id="me-remove" role="alertdialog" aria-label="Remove this identity?"
+        text "Its key is deleted from this device. Without its recovery phrase or a key file, it can’t be recovered."
+        button press=remove destructive=true commandfor="me-remove" command="close" testId="me-remove-confirm"
+          text "Remove"
+        button commandfor="me-remove" command="close" testId="me-remove-cancel"
+          text "Cancel"
+
+component MeIdentityScreen
+  props
+    eid: string
+    uid: string
+    ids: MeIdentity[]
+    profiles: MeProfile[]
+    current: string
+    exported: string
+    exporting: bool
+    renameDraft: string
+    renameError: string
+    askRename: action
+    editRename: action
+    rename: action
+    switchTo: action
+    askRemove: action
+    remove: action
+    askExport: action
+    reveal: action
+    hideExport: action
+    copyExport: action
+    shareExport: action
+  // RN parity: the account ID can be copied or shared from the identity screen.
+  action copyId(id: string)
+    copyText(id)
+    haptic("success")
+  action shareId(id: string)
+    share(title="Seed account ID", text=id)
+  view
+    column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text "Identity" role="heading" aria-level=2
+      list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="me-identity"
+        if ids.filter(x => x.accountId == uid).length == 0
+          section
+            text "This identity is no longer on this device." color="-exact-secondary-label" testId="me-identity-missing"
+        for i in ids.filter(x => x.accountId == uid) key=i.accountId
+          section
+            row gap=12 align-items="center"
+              Avatar(name=meDisplayName(i, profiles), url=meIcon(i, profiles), size=56)
+              column flex=1 min-width=0 gap=2
+                text meDisplayName(i, profiles) font="-exact-title3" testId="me-identity-name"
+                text (i.accountId == current ? "Current identity" : "On this device") color="-exact-secondary-label" font="-exact-footnote"
+            link href=path("profile-edit", i.accountId) testId="me-identity-edit-profile"
+              text "Edit profile" flex=1
+              image "symbol:forward-chevron"
+            if i.accountId != current
+              button press=switchTo(i.accountId) testId="me-identity-use"
+                text "Use this identity"
+          section
+            header
+              text "Account ID"
+            text i.accountId font="-exact-footnote" font-family="monospace" user-select="text" overflow-wrap="anywhere" testId="me-identity-id"
+            button press=copyId(i.accountId) testId="me-identity-copy-id"
+              image "symbol:copy"
+              text "Copy account ID"
+            button press=shareId(i.accountId) testId="me-identity-share-id"
+              image "symbol:share"
+              text "Share account ID…"
+            button press=askRename(i.keyName) testId="me-identity-rename"
+              text "Key name" flex=1
+              text (i.keyName != "" ? i.keyName : "None") color="-exact-secondary-label" testId="me-identity-keyname"
+            footer
+              text (renameError != "" ? renameError : "The key name is only on this device. Your public name comes from your profile.") color=(renameError != "" ? "-exact-system-red" : "-exact-secondary-label") testId="me-rename-status"
+          section
+            header
+              text "Backup"
+            if exported == ""
+              button press=askExport disabled=exporting testId="me-export"
+                text "Export key file"
+            else
+              text exported font="-exact-caption1" font-family="monospace" user-select="text" white-space="pre-wrap" overflow-wrap="anywhere" testId="me-export-text"
+              button press=copyExport testId="me-export-copy"
+                text "Copy"
+              button press=shareExport testId="me-export-share"
+                text "Share…"
+              button press=hideExport testId="me-export-hide"
+                text "Hide"
+            footer
+              text "The key file is your unencrypted private key. Anyone who has it can act as this identity."
+          section
+            button press=askRemove(i.accountId) destructive=true testId="me-identity-remove"
+              text "Remove from this device"
+      dialog id="me-rename" role="alertdialog" aria-label="Rename key"
+        text "Letters, numbers, dashes and underscores."
+        input value=renameDraft input=editRename placeholder="Name" aria-label="Name" autocapitalize="none" autocorrect="off" testId="me-rename-input"
+        button press=rename(uid) commandfor="me-rename" command="close" testId="me-rename-confirm"
+          text "Save"
+        button commandfor="me-rename" command="close"
+          text "Cancel"
+      dialog id="me-export" role="alertdialog" aria-label="Reveal the private key?"
+        text "The export is your unencrypted private key. Keep it somewhere safe and never share it with anyone you don’t trust."
+        button press=reveal(uid) commandfor="me-export" command="close" testId="me-export-confirm"
+          text "Reveal"
+        button commandfor="me-export" command="close"
+          text "Cancel"
+      dialog id="me-remove-detail" role="alertdialog" aria-label="Remove this identity?"
+        text "Its key is deleted from this device. Without its recovery phrase or a key file, it can’t be recovered."
+        button press=remove destructive=true commandfor="me-remove-detail" command="close" testId="me-identity-remove-confirm"
+          text "Remove"
+        button commandfor="me-remove-detail" command="close"
+          text "Cancel"
+
+component MeCreateScreen
+  props
+    eid: string
+    words: string[]
+    name: string
+    confirmed: bool
+    creating: bool
+    error: string
+    editName: action
+    confirm: action
+    copyWords: action
+    create: action
+    cancel: action
+  view
+    column navigationKey=eid navigationPresentation="modal" navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center" justify-content="space-between"
+        button id="back" press=cancel testId="me-create-cancel"
+          text "Cancel"
+        text "New identity" role="heading"
+        button press=create buttonStyle="bordered-prominent" disabled=(not confirmed or words.length == 0 or creating) testId="me-create-save"
+          text (creating ? "Creating…" : "Create")
+      list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row
+            input value=name input=editName placeholder="Name (optional)" aria-label="Name" autocapitalize="none" autocorrect="off" flex=1 min-width=0 testId="me-create-name"
+          footer
+            text "Letters, numbers, dashes and underscores. Your public profile name can be set later."
+        section
+          header
+            text "Recovery phrase"
+          if words.length == 0
+            text "Generating…" color="-exact-secondary-label" testId="me-words-loading"
+          else
+            row flex-wrap="wrap" gap=8 padding="4px 0" testId="me-words"
+              for w, n in words key=n
+                row width="30%" min-width=96 gap=6 align-items="baseline"
+                  text `${n + 1}` color="-exact-secondary-label" font="-exact-footnote" font-variant-numeric="tabular-nums" min-width=18 text-align="right"
+                  text w font-family="monospace" testId=`me-word-${n + 1}`
+            button press=copyWords testId="me-words-copy"
+              image "symbol:copy"
+              text "Copy"
+          footer
+            text "Write these 12 words down and keep them private. They are the only way to restore this identity on another device."
+        section
+          row
+            text "I wrote down my recovery phrase" flex=1
+            input type="checkbox" switch checked=confirmed change=confirm aria-label="I wrote down my recovery phrase" testId="me-create-confirm"
+          footer
+            text error color="-exact-system-red" testId="me-create-error"
+
+component MeImportScreen
+  props
+    eid: string
+    text: string
+    name: string
+    check: MeCheck
+    importing: bool
+    error: string
+    editText: action
+    editName: action
+    submit: action
+    cancel: action
+  view
+    column navigationKey=eid navigationPresentation="modal" navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center" justify-content="space-between"
+        button id="back" press=cancel testId="me-import-cancel"
+          text "Cancel"
+        text "Import identity" role="heading"
+        button press=submit buttonStyle="bordered-prominent" disabled=(not check.valid or importing) testId="me-import-save"
+          text (importing ? "Importing…" : "Import")
+      list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          header
+            text "Recovery phrase or key file"
+          textarea value=text input=editText placeholder="12 words, or paste a .seedkey file" aria-label="Recovery phrase or key file" autocapitalize="none" autocorrect="off" spellcheck=false min-height=120 border="none" testId="me-import-text"
+          footer
+            text (error != "" ? error : check.message) color=(error != "" or (not check.valid and check.message != "") ? "-exact-system-red" : "-exact-secondary-label") testId="me-import-status"
+        section
+          row
+            input value=name input=editName submit=submit placeholder="Name (optional)" aria-label="Name" autocapitalize="none" autocorrect="off" flex=1 min-width=0 testId="me-import-name"
+
+component MeServerScreen
+  props
+    eid: string
+    server: string
+    saved: string[]
+    draft: string
+    checking: bool
+    error: string
+    pick: action
+    forget: action
+    editDraft: action
+    connect: action
+  view
+    column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text "Server" role="heading" aria-level=2
+      list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="me-server-list"
+        section role="radiogroup" aria-label="Server"
+          button role="radio" aria-checked=(server == "https://hyper.media") press=pick("https://hyper.media") testId="me-server-hyper"
+            column flex=1 min-width=0 gap=2
+              text "hyper.media"
+              text "The public Seed network" color="-exact-secondary-label" font="-exact-footnote"
+            if (server == "https://hyper.media")
+              image "symbol:checkmark" color="brand" aria-hidden=true
+          button role="radio" aria-checked=(server == "https://dev.hyper.media") press=pick("https://dev.hyper.media") testId="me-server-dev"
+            column flex=1 min-width=0 gap=2
+              text "dev.hyper.media"
+              text "For testing" color="-exact-secondary-label" font="-exact-footnote"
+            if (server == "https://dev.hyper.media")
+              image "symbol:checkmark" color="brand" aria-hidden=true
+          if server != "https://hyper.media" and server != "https://dev.hyper.media" and not saved.includes(server)
+            button role="radio" aria-checked=true press=pick(server) testId="me-server-custom"
+              column flex=1 min-width=0 gap=2
+                text meHost(server)
+                text server color="-exact-secondary-label" font="-exact-footnote"
+              image "symbol:checkmark" color="brand" aria-hidden=true
+        if saved.length > 0
+          section role="radiogroup" aria-label="Saved servers"
+            header
+              text "Saved servers"
+            for u, i in saved key=u
+              button role="radio" aria-checked=(server == u) press=pick(u) delete=forget(u) testId=`me-saved-${i}`
+                column flex=1 min-width=0 gap=2
+                  text meHost(u) testId=`me-saved-${i}-host`
+                  text u color="-exact-secondary-label" font="-exact-footnote"
+                if server == u
+                  image "symbol:checkmark" color="brand" aria-hidden=true
+            footer
+              text "Swipe a server to remove it. Removing the one in use returns to hyper.media." color="-exact-secondary-label"
+        section
+          header
+            text "Another server"
+          row gap=8 align-items="center"
+            input type="url" value=draft input=editDraft submit=connect placeholder="example.com" aria-label="Server address" autocapitalize="none" autocorrect="off" flex=1 min-width=0 testId="me-server-input"
+            button press=connect buttonStyle="bordered" disabled=(draft.trim() == "" or checking) testId="me-server-connect"
+              text (checking ? "Checking…" : "Connect")
+          footer
+            text (error != "" ? error : "The server is checked before it is used.") color=(error != "" ? "-exact-system-red" : "-exact-secondary-label") testId="me-server-status"

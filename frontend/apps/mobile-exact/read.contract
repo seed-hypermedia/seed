@@ -1,0 +1,435 @@
+use Avatar, StatusLine from "./ui.contract"
+use DiscussSection, Discussion from "./discuss.contract"
+
+// pkg:read — document reader, site home, directory, author. Owned by the read worker.
+// Data: app.contract's `docs`, `directory`, `authors` resources (src/read/sources.ts). Every screen is told whether it
+// is the visible one (`active`): only then do its nodes carry the plain testIds tests use ("doc-title", "block-0"…),
+// so covered screens on the stack never collide with the top one.
+
+shape DocItem
+  id: string
+  href: string
+  title: string
+  summary: string
+  date: string
+  at: number
+  image: string
+  authors: Person[]
+  moreAuthors: number
+  comments: number
+
+shape DocBlock
+  id: string
+  kind: string
+  depth: number
+  marker: string
+  quote: bool
+  md: string
+  level: number
+  src: string
+  caption: string
+  href: string
+  title: string
+  summary: string
+  symbol: string
+  items: DocItem[]
+  columns: number
+  banner: bool
+  authors: Person[]
+  moreAuthors: number
+
+shape Person
+  uid: string
+  name: string
+  avatar: string
+  href: string
+  shortId: string
+
+shape DocPage
+  ref: string
+  server: string
+  uid: string
+  path: string
+  title: string
+  summary: string
+  icon: string
+  error: string
+  authors: Person[]
+  date: string
+  at: number
+  blocks: DocBlock[]
+  children: DocItem[]
+  dirHref: string
+  shareUrl: string
+
+shape DirItem
+  id: string
+  href: string
+  title: string
+  depth: number
+  path: string
+
+shape DirPage
+  uid: string
+  server: string
+  title: string
+  error: string
+  items: DirItem[]
+
+shape AuthorPage
+  uid: string
+  server: string
+  name: string
+  avatar: string
+  shortId: string
+  summary: string
+  homeHref: string
+  error: string
+  docs: DocItem[]
+
+fn tid(active: bool, name: string): string = active ? name : ""
+// pkg:gaps — RN's formattedDate: "now", "5 min. ago", "3 hr. ago", "2 days ago", then the date. `now` is the root's
+// ticking clock (provided as readNow); 0 = not known yet, so the absolute date shows. A future instant reads absolute.
+fn readAgo(at: number, now: number, utc: number): string = (now == 0 or at > now or now - at >= 604800000) ? formatDate(at, utc, "medium") : (now - at < 60000 ? "now" : (now - at < 3600000 ? `${floor((now - at) / 60000)} min. ago` : (now - at < 86400000 ? `${floor((now - at) / 3600000)} hr. ago` : (floor((now - at) / 86400000) == 1 ? "1 day ago" : `${floor((now - at) / 86400000)} days ago`))))
+fn readWhen(at: number, date: string, now: number, utc: number): string = at == 0 ? date : readAgo(at, now, utc)
+// Two accounts may share a name (one person, two keys): list each name once.
+fn authorNames(ps: Person[]): string = ps.filter((p, i) => p.name != "" and ps.slice(0, i).filter(q => q.name == p.name).length == 0).map(p => p.name).join(", ")
+fn docRef(p: DocPage): string = (p.path == "" ? p.uid : `${p.uid}/${p.path}`)
+
+// pkg:cards — up to three overlapping author avatars and "+N" for the rest (RN DocumentCard's face pile).
+component FacePile
+  props
+    authors: Person[]
+    more: number
+    testId: string
+  view
+    row align-items="center" testId=testId aria-label=`${authorNames(authors)}${more > 0 ? ` and ${more} more` : ""}`
+      for a, i in authors key=a.uid
+        row margin-left=(i == 0 ? 0 : -6) border-radius="50%" border-style="solid" border-width=2 border-color="-exact-secondary-background" testId=(testId == "" ? "" : `${testId}-face-${i}`)
+          Avatar(name=a.name, url=a.avatar, size=20)
+      if more > 0
+        text `+${more}` font="-exact-caption1" color="-exact-secondary-label" padding-left=4 testId=(testId == "" ? "" : `${testId}-more`)
+
+// pkg:cards — "💬 n" as the Messages symbol and the count; nothing when there are none.
+component CommentCount
+  props
+    count: number
+    testId: string
+  view
+    if count > 0
+      row gap=3 align-items="center" testId=testId aria-label=(count == 1 ? "1 comment" : `${count} comments`)
+        image "symbol:messages" color="-exact-secondary-label" width=13 height=13 aria-label=""
+        text `${count}` font="-exact-caption1" color="-exact-secondary-label"
+
+// A document row: title, summary line, authors and date (and comments); pushes the doc.
+component DocItemRow
+  inject
+    readNow: number
+    readUtc: number
+  props
+    item: DocItem
+    testId: string
+  view
+    link href=item.href testId=testId display="flex" flex-direction="row" align-items="center" gap=12 padding-top=10 padding-bottom=10 color="-exact-label" text-decoration-line="none"
+      if item.image != ""
+        image item.image width=48 height=48 border-radius=10 object-fit="cover" aria-label=""
+      column flex=1 min-width=0 gap=2
+        text item.title font="-exact-headline" color="-exact-label"
+        if item.summary != ""
+          text item.summary font="-exact-subheadline" color="-exact-secondary-label" line-clamp=2
+        if item.date != "" or item.authors.length > 0 or item.comments > 0
+          row gap=6 align-items="center" flex-wrap="wrap"
+            if item.authors.length > 0
+              text `${authorNames(item.authors)}${item.moreAuthors > 0 ? ` +${item.moreAuthors}` : ""}` font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 flex-shrink=1 min-width=0 testId=(testId == "" ? "" : `${testId}-authors`)
+            if item.authors.length > 0 and item.date != ""
+              text "·" font="-exact-footnote" color="-exact-tertiary-label" aria-hidden=true
+            if item.date != ""
+              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-footnote" color="-exact-secondary-label" testId=(testId == "" ? "" : `${testId}-date`)
+            CommentCount(count=item.comments, testId=(testId == "" ? "" : `${testId}-comments`))
+      image "symbol:forward-chevron" color="-exact-tertiary-label" aria-label=""
+
+// pkg:cards — a query result as a card (RN QueryBlockView's Card style / DocumentCard): cover, title, summary, then
+// the face pile, date and comment count. `banner`: the full-width first card, with a taller cover.
+component DocCard
+  inject
+    readNow: number
+    readUtc: number
+  props
+    item: DocItem
+    banner: bool
+    testId: string
+  view
+    link href=item.href testId=testId display="flex" flex-direction="column" flex=1 min-width=0 border-radius=12 overflow="hidden" background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
+      if item.image != ""
+        image item.image width="100%" height=(banner ? 200 : 120) object-fit="cover" aria-label=""
+      column flex=1 gap=4 padding=12
+        text item.title font=(banner ? "-exact-title3" : "-exact-headline") font-weight=(banner ? 700 : 600) color="-exact-label" line-clamp=2 testId=(testId == "" ? "" : `${testId}-title`)
+        if item.summary != ""
+          text item.summary font="-exact-subheadline" color="-exact-secondary-label" line-clamp=(banner ? 3 : 2)
+        view flex=1
+        if item.authors.length > 0 or item.date != "" or item.comments > 0
+          row gap=8 align-items="center" padding-top=6
+            if item.authors.length > 0
+              FacePile(authors=item.authors, more=item.moreAuthors, testId=(testId == "" ? "" : `${testId}-faces`))
+            if item.date != ""
+              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-caption1" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+            else
+              view flex=1
+            CommentCount(count=item.comments, testId=(testId == "" ? "" : `${testId}-comments`))
+
+// One block of a document.
+component DocBlockView
+  props
+    b: DocBlock
+    active: bool
+    index: number
+  view
+    row padding-left=(b.depth * 16) gap=8 align-items="flex-start" testId=tid(active, `block-${index}`)
+      if b.marker != ""
+        text b.marker font="-exact-body" color="-exact-secondary-label" min-width=18 text-align="end"
+      column flex=1 min-width=0 gap=6 padding-left=(b.quote ? 12 : 0) border-left-style=(b.quote ? "solid" : "none") border-left-width=(b.quote ? 3 : 0) border-color="-exact-separator"
+        if b.kind == "text"
+          text b.md markup="markdown" font="type.reading" color="-exact-label" user-select="text"
+        if b.kind == "heading"
+          text b.md markup="markdown" font=(b.level == 0 ? "-exact-title2" : "-exact-title3") font-weight=700 color="-exact-label" padding-top=(b.level == 0 ? 16 : 8)
+        if b.kind == "table"
+          text b.md markup="markdown" font="-exact-callout" color="-exact-label"
+        if b.kind == "code" or b.kind == "math"
+          column background-color="-exact-secondary-background" border-radius=10 padding="12px 14px" gap=6
+            if b.caption != ""
+              text b.caption font="-exact-caption1" color="-exact-secondary-label"
+            text b.md font="type.code" white-space="pre-wrap" color="-exact-label" user-select="text" testId=tid(active, "code-block")
+        if b.kind == "image"
+          column gap=6
+            if b.src != ""
+              image b.src width="100%" max-height=480 border-radius=10 object-fit="contain" aria-label=(b.title == "" ? "Image" : b.title) testId=tid(active, "doc-image")
+            if b.caption != ""
+              text b.caption markup="markdown" font="-exact-footnote" color="-exact-secondary-label"
+        if b.kind == "embed"
+          link href=b.href display="flex" flex-direction="column" gap=6 padding=14 border-radius=12 background-color="-exact-secondary-background" border-left-style="solid" border-left-width=3 border-color="brand" color="-exact-label" text-decoration-line="none" testId=tid(active, "embed-card")
+            if b.src != ""
+              image b.src width="100%" height=140 border-radius=8 object-fit="cover" aria-label=""
+            row gap=6 align-items="center"
+              image (b.symbol == "" ? "symbol:document" : b.symbol) color="brand" aria-label=""
+              text b.title font="-exact-headline" color="-exact-label" flex=1 min-width=0 testId=tid(active, "embed-title")
+            if b.summary != ""
+              text b.summary font="-exact-subheadline" color="-exact-secondary-label" line-clamp=3
+            if b.authors.length > 0
+              row gap=6 align-items="center"
+                FacePile(authors=b.authors, more=b.moreAuthors, testId=tid(active, "embed-faces"))
+                text authorNames(b.authors) font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+        if b.kind == "query"
+          column gap=0 testId=tid(active, "query-block")
+            if b.items.length == 0
+              text (b.summary == "" ? "No documents yet." : b.summary) font="-exact-footnote" color="-exact-tertiary-label" padding-top=6 padding-bottom=6 testId=tid(active, "query-empty")
+            if b.title == "Card" and b.items.length > 0
+              // pkg:cards — a wrapping grid: as many 200-point cards as fit share a line (one on a phone, two in the
+              // reading column), capped at the block's columnCount; a banner first card spans the width.
+              column gap=12 padding-top=4 padding-bottom=4 testId=tid(active, "query-cards")
+                if b.banner
+                  for it in b.items.slice(0, 1) key=it.id
+                    row testId=tid(active, "query-banner")
+                      DocCard(item=it, banner=true, testId=tid(active, "query-card-0"))
+                row flex-wrap="wrap" gap=12 align-items="stretch" testId=tid(active, "query-grid")
+                  for it, j in b.items.slice(b.banner ? 1 : 0) key=it.id
+                    row flex=(b.columns == 1 ? "1 1 100%" : "1 1 200px") min-width=0 max-width=(b.columns == 1 ? "100%" : "none")
+                      DocCard(item=it, banner=false, testId=tid(active, `query-card-${b.banner ? j + 1 : j}`))
+                  // Zero-height spacers with the cards' basis keep an odd last card at one column's width.
+                  if b.columns > 1
+                    for k in [0, 1] key=k
+                      view flex="1 1 200px" height=0 aria-hidden=true
+            if b.title != "Card"
+              for it, j in b.items key=it.id
+                column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
+                  DocItemRow(item=it, testId=tid(active, `query-item-${j}`))
+        if b.kind == "button"
+          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none"
+            text b.title font="-exact-headline" color="ink.on-brand"
+        if b.kind == "media"
+          link href=b.href display="flex" flex-direction="row" gap=10 align-items="center" padding=12 border-radius=10 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
+            image b.symbol color="brand" aria-label=""
+            column flex=1 min-width=0
+              text b.title font="-exact-callout" color="-exact-label"
+              text b.summary font="-exact-footnote" color="-exact-secondary-label"
+
+// Filled by pkg discuss: the discussion under a document.
+component DocDiscussionSlot
+  inject
+    discussions: Discussion[]
+    discussNow: number
+    discussUtc: number
+  props
+    eid: string
+    uid: string
+    path: string
+    active: bool
+  view
+    column testId=tid(active, "doc-discussion-slot")
+      DiscussSection(uid=uid, path=path, active=active, discussions=discussions, now=discussNow, utc=discussUtc)
+
+component DocScreen
+  inject
+    discussions: Discussion[]
+    readNow: number
+    readUtc: number
+  props
+    eid: string
+    ref: string
+    home: bool
+    active: bool
+    docs: DocPage[]
+    loading: bool
+    retry: action
+    refresh: action
+    openDir: action
+    follow: action
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive loaded = page.ref == ref and page.error == "" and page.uid != ""
+  derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
+  derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  action shareDoc
+    share(title=page.title, url=page.shareUrl)
+  view
+    column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
+        // instead of truncating at the inline title's width); the web draws the same heading in full.
+        text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
+        if page.dirHref != ""
+          button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
+            image "symbol:list"
+        if page.uid != ""
+          button press=follow(`/comments/${encodeURIComponent(docRef(page))}`) display="flex" flex-direction="row" align-items="center" gap=4 aria-label=(commentCount == 0 ? "Discussion" : `Discussion, ${commentCount} ${commentCount == 1 ? "comment" : "comments"}`) testId=tid(active, "open-discussion")
+            image "symbol:messages"
+            if commentCount > 0
+              text `${commentCount}` font-variant-numeric="tabular-nums"
+        if page.shareUrl != ""
+          button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
+            image "symbol:share"
+      list id=`content-${eid}` appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+        if not loaded
+          column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            if page.error != "" and page.ref == ref
+              StatusLine(message=page.error, retry=retry)
+              text "Check your connection, then try again." font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
+            else
+              progress aria-label="Loading" testId=tid(active, "doc-loading")
+        else
+          column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            if page.summary != ""
+              // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
+              text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")
+            if page.authors.length > 0
+              row gap=8 align-items="center" flex-wrap="wrap"
+                row gap=0 align-items="center" flex-shrink=0
+                  for a, k in page.authors key=a.uid
+                    link href=a.href display="flex" align-items="center" justify-content="center" min-width=44 min-height=44 aria-label=a.name testId=tid(active, `doc-author-${k}`)
+                      Avatar(name=a.name, url=a.avatar, size=28)
+                column flex=1 flex-basis="8rem" min-width=0 gap=0
+                  text authorNames(page.authors) font="-exact-footnote" font-weight=600 color="-exact-label"
+                  if page.date != ""
+                    text readWhen(page.at, page.date, readNow, readUtc) testId=tid(active, "doc-date") font="-exact-footnote" color="-exact-secondary-label"
+            // L2: iOS draws the bar's discussion button as its symbol alone, so the count is also a line in the page.
+            if commentCount > 0
+              link href=`/comments/${encodeURIComponent(docRef(page))}` display="flex" flex-direction="row" align-items="center" gap=6 min-height=44 color="brand" text-decoration-line="none" testId=tid(active, "doc-comment-count")
+                image "symbol:messages" color="brand" aria-label=""
+                text (commentCount == 1 ? "1 comment" : `${commentCount} comments`) font="-exact-subheadline" color="brand"
+          if page.blocks.length == 0
+            column padding=20 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+              text "This page is empty." color="-exact-secondary-label" testId=tid(active, "doc-empty")
+          for b, i in page.blocks key=b.id
+            column padding="6px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+              DocBlockView(b=b, active=active, index=i)
+          if page.children.length > 0
+            column padding="24px 20px 0 20px" gap=4 max-width="40rem" width="100%" box-sizing="border-box" align-self="center" testId=tid(active, "doc-children")
+              text "In this space" font="-exact-footnote" color="-exact-secondary-label" text-transform="uppercase"
+              column background-color="-exact-secondary-background" border-radius=12 padding="0 14px"
+                for c, j in page.children key=c.id
+                  column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
+                    DocItemRow(item=c, testId=tid(active, `child-${j}`))
+          column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
+
+// The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
+component DirectoryScreen
+  props
+    eid: string
+    uid: string
+    current: string
+    active: bool
+    dir: DirPage
+    loading: bool
+    query: string
+    search: action
+    open: action
+    close: action
+    retry: action
+  derive q = query.trim().toLowerCase()
+  derive mine = dir.uid == uid
+  derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
+  view
+    column navigationKey=eid navigationPresentation="modal" navigationScroll=`dir-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        button id="back" press=close aria-label="Close" testId=tid(active, "directory-close")
+          image "symbol:close"
+        text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
+      row padding="8px 16px"
+        input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
+      list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
+        if not mine or (loading and dir.items.length == 0 and dir.error == "")
+          section
+            progress aria-label="Loading" testId=tid(active, "directory-loading")
+        else
+          if dir.error != ""
+            section
+              StatusLine(message=dir.error, retry=retry)
+          section
+            if rows.length == 0 and dir.error == ""
+              text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
+            for it, i in rows key=it.id
+              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+                if q == "" and it.depth > 0
+                  column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
+                text it.title flex=1 min-width=0 color="-exact-label"
+                if it.id == current
+                  image "symbol:checkmark" color="brand" aria-label="Current document"
+
+// An account's profile: avatar, name, short id, its home document and top-level documents.
+component AuthorScreen
+  props
+    eid: string
+    uid: string
+    active: bool
+    authors: AuthorPage[]
+    loading: bool
+    retry: action
+  derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
+  view
+    column navigationKey=eid navigationScroll=`author-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text (p.name == "" ? "Profile" : p.name) role="heading" aria-level=2 flex=1 testId=tid(active, "author-title")
+      list id=`author-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        if p.uid == ""
+          section
+            progress aria-label="Loading" testId=tid(active, "author-loading")
+        else
+          section
+            row gap=12 align-items="center" padding-top=8 padding-bottom=8
+              Avatar(name=p.name, url=p.avatar, size=56)
+              column flex=1 min-width=0 gap=2
+                text p.name font="-exact-title3" font-weight=700 color="-exact-label" testId=tid(active, "author-name")
+                text p.shortId font="-exact-footnote" color="-exact-secondary-label"
+            if p.summary != ""
+              text p.summary font="-exact-callout" color="-exact-secondary-label"
+            if p.error != ""
+              StatusLine(message=p.error, retry=retry)
+            link href=p.homeHref testId=tid(active, "author-home")
+              image "symbol:home" aria-label=""
+              text "Home document" flex=1
+              image "symbol:forward-chevron" aria-label=""
+          if p.docs.length > 0
+            section
+              header
+                text "Documents"
+              for d, j in p.docs key=d.id
+                DocItemRow(item=d, testId=tid(active, `author-doc-${j}`))
