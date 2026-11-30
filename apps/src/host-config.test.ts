@@ -27,7 +27,7 @@ describe('host config', () => {
     expect(hostConfig.mergePrivateConfig({a: 1, b: 2}, {a: null, d: undefined})).toEqual({b: 2})
   })
 
-  test('a signing-key field takes only a key the signer holds on this server; any writer may detach it', async () => {
+  test('a signing-key field takes only a key the signer holds on this server; removing the key deletes it', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
     const owner = blobs.generateNobleKeyPair()
@@ -131,14 +131,26 @@ describe('host config', () => {
       expect(await send(writer, {_: 'GetHostConfig', hostId: agentUrl})).toMatchObject({
         config: {signingKeys: {publisher: ownerKey}},
       })
-      // A writer changing other fields keeps the owner's key attached; it cannot swap in a key it
-      // does not hold, but may attach its own, and may detach.
+      // A writer changing other fields keeps the owner's key. The key is the owner's: a writer can
+      // neither replace it nor delete it.
       expect(await set(writer, {apiKey: 'rotated'})).toMatchObject({config: {signingKeys: {publisher: ownerKey}}})
       expect(await set(writer, {publisher: ownerKey})).toMatchObject({config: {signingKeys: {publisher: ownerKey}}})
-      expect(await set(writer, {publisher: writerKey})).toMatchObject({config: {signingKeys: {publisher: writerKey}}})
-      const detached = await set(writer, {publisher: null})
-      expect(detached.config.privateConfigKeys).toEqual(['apiKey'])
-      expect(detached.config.signingKeys).toBeUndefined()
+      expect(await set(writer, {publisher: writerKey})).toMatchObject({
+        error: expect.stringContaining('Only the account that holds the key'),
+      })
+      expect(await set(writer, {publisher: null})).toMatchObject({
+        error: expect.stringContaining('Only the account that holds the key'),
+      })
+      // The owner takes the key off the host, and the server deletes it: no spare keys are kept.
+      const heldKeys = () =>
+        (db.query('SELECT metadata_cbor AS m FROM secrets').all() as {m: Uint8Array}[]).map(
+          (row) => cbor.decode<{accountId: string}>(row.m).accountId,
+        )
+      expect(heldKeys().sort()).toEqual([ownerKey, writerKey].sort())
+      const removed = await set(owner, {publisher: null})
+      expect(removed.config.privateConfigKeys).toEqual(['apiKey'])
+      expect(removed.config.signingKeys).toBeUndefined()
+      expect(heldKeys()).toEqual([writerKey])
       // Someone who cannot write the space changes nothing.
       expect(await set(blobs.generateNobleKeyPair(), {apiKey: null})).toMatchObject({
         error: expect.stringContaining('write to the app’s space'),
@@ -266,10 +278,51 @@ describe('host config', () => {
         }),
       ).toMatchObject({config: {agentSigning: {primary: newsletter.account}}})
       expect(definition()).toMatchObject({signingKeys: [newsletter.name, maple.name], signingKey: newsletter.name})
-      // None: the agent publishes as no one.
+      // A key belongs to one host: one that another agent signs with is not lent to this one.
+      const other = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+      db.query(
+        'INSERT INTO secrets (id, account_id, name, ciphertext, metadata_cbor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).run(
+        crypto.randomUUID(),
+        space,
+        'hm-account-other',
+        new Uint8Array([0]),
+        cbor.encode({kind: 'hm-account-key', accountId: other}),
+        now,
+        now,
+      )
+      db.query(
+        `INSERT INTO agents (id, account_id, definition_cbor, state_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        `hm://${space}/birch`,
+        space,
+        cbor.encode({
+          ...definition(),
+          name: 'Birch',
+          signingKeys: ['hm-account-other'],
+          signingKey: 'hm-account-other',
+        }),
+        dataDir,
+        'ready',
+        now,
+        now,
+      )
+      expect(
+        await setSigning(owner, {keys: {[maple.account]: true, [newsletter.account]: true, [other]: true}}),
+      ).toMatchObject({error: expect.stringContaining(`That key already signs for hm://${space}/birch`)})
+      const heldKeys = () =>
+        (db.query('SELECT metadata_cbor AS m FROM secrets').all() as {m: Uint8Array}[])
+          .map((row) => cbor.decode<{accountId: string}>(row.m).accountId)
+          .filter((account) => account !== other)
+      // Taking a key off the agent deletes it from the server.
+      await setSigning(owner, {keys: {[newsletter.account]: true}})
+      expect(definition()).toMatchObject({signingKeys: [newsletter.name]})
+      expect(heldKeys()).toEqual([newsletter.account])
+      // None: the agent publishes as no one, and holds no key.
       const cleared = await setSigning(owner, null)
       expect(cleared.config.agentSigning).toBeUndefined()
       expect(definition().signingKeys).toBeUndefined()
+      expect(heldKeys()).toEqual([])
     } finally {
       globalThis.fetch = originalFetch
       cleanup()

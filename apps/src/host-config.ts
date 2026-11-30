@@ -102,3 +102,27 @@ export function writePrivateConfig(
 export function deletePrivateConfig(db: Database, hostId: string): void {
   db.query('DELETE FROM host_config WHERE host_id = ?').run(hostId)
 }
+
+/**
+ * The hosts whose private config holds `value` in some field. A signing-key field holds the key's
+ * account, so this answers which hosts sign with a key.
+ */
+export function hostsHoldingValue(db: Database, crypto: HostConfigCrypto, value: string): string[] {
+  const rows = db
+    .query('SELECT * FROM host_config WHERE private_config_ciphertext IS NOT NULL')
+    .all() as HostConfigRow[]
+  return rows.filter((row) => Object.values(decode(row, crypto)).includes(value)).map((row) => row.host_id)
+}
+
+/** Removes every field holding `value` from every host's private config (a deleted key's account). */
+export function removeValueEverywhere(db: Database, crypto: HostConfigCrypto, value: string, updatedBy: string): void {
+  const rows = db
+    .query('SELECT * FROM host_config WHERE private_config_ciphertext IS NOT NULL')
+    .all() as HostConfigRow[]
+  for (const row of rows) {
+    const config = decode(row, crypto)
+    if (!Object.values(config).includes(value)) continue
+    const kept = Object.fromEntries(Object.entries(config).filter(([, held]) => held !== value))
+    writePrivateConfig(db, crypto, {hostId: row.host_id, spaceUid: row.space_uid}, kept, updatedBy)
+  }
+}

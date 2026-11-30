@@ -97,7 +97,6 @@ import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {
   ArrowRight,
-  CircleUserRound,
   Copy,
   ExternalLink,
   Globe,
@@ -151,7 +150,7 @@ import {
   EditAgentAccountDialog,
   EditAgentNameDialog,
   EnableWindowsHypervisorDialog,
-  ManageAgentAccountsDialog,
+  DeleteAgentAccountDialog,
   ModelProvidersDialog,
   type AgentAccountRenameStatus,
 } from './dialogs'
@@ -238,7 +237,6 @@ export function AgentDetailPage({
   const addProviderDialog = useAppDialog(AddModelProviderDialog)
   // The server's provider and account lists are reached from the agent that runs on it.
   const providersDialog = useAppDialog(ModelProvidersDialog)
-  const manageAccountsDialog = useAppDialog(ManageAgentAccountsDialog)
   useAgentWebSocketSubscription(serverUrl, selectedAccountId, `agents/${agentId}`)
   const accessRole = agent.data?.agent.accessRole ?? 'owner'
   const canWrite = agentAccessCanWrite(accessRole)
@@ -515,11 +513,13 @@ export function AgentDetailPage({
 
   const selectedTriggerName = triggerId ? triggers.data?.find((trigger) => trigger.id === triggerId)?.name : undefined
   const isTriggerDetail = tab === 'triggers' && !!triggerId
-  const settingsPage = tab === 'permissions' || tab === 'identities' || tab === 'mcp' ? tab : null
+  // `identities` is the config page's older name.
+  const settingsPage =
+    tab === 'identities' ? 'config' : tab === 'permissions' || tab === 'config' || tab === 'mcp' ? tab : null
   const settingsPageTitle =
     settingsPage === 'permissions'
       ? 'Permissions'
-      : settingsPage === 'identities'
+      : settingsPage === 'config'
         ? agentDocId
           ? 'Private config'
           : 'Signing keys'
@@ -619,7 +619,6 @@ export function AgentDetailPage({
           {deleteAgentDialog.content}
           {addProviderDialog.content}
           {providersDialog.content}
-          {manageAccountsDialog.content}
           {editNameDialog.content}
           {createTriggerDocumentDialog.content}
         </>
@@ -714,10 +713,10 @@ export function AgentDetailPage({
                     onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
                     saving={updateAgent.isLoading}
                     readOnly={!canWrite}
-                    onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
+                    onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'config'})}
                   />
                 </>
-              ) : settingsPage === 'identities' && agentDocId ? (
+              ) : settingsPage === 'config' && agentDocId ? (
                 // Keys and settings the server keeps for this agent: the same host config an app has.
                 <AgentPrivateConfigPage
                   serverUrl={serverUrl}
@@ -726,7 +725,7 @@ export function AgentDetailPage({
                   isOwner={isOwner}
                   canWrite={canWrite}
                 />
-              ) : settingsPage === 'identities' ? (
+              ) : settingsPage === 'config' ? (
                 <AgentIdentitiesPage
                   serverUrl={serverUrl}
                   accountUid={selectedAccountId ?? null}
@@ -981,7 +980,7 @@ export function AgentDetailPage({
                     description={describeAgentIdentities(agent.data.agent.definition, signingIdentities.data || [])}
                     icon={<KeyRound className="size-4" />}
                     actionLabel={isOwner ? 'Manage' : 'View'}
-                    onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
+                    onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'config'})}
                   />
                   {isOwner ? (
                     <>
@@ -994,16 +993,6 @@ export function AgentDetailPage({
                         icon={<Settings className="size-4" />}
                         actionLabel="Manage providers"
                         onOpen={() => providersDialog.open({serverUrl, selectedAccountId})}
-                      />
-                      <AgentSettingsPageRow
-                        title="Server accounts"
-                        description={`The publishing accounts kept on ${describeAgentServer(
-                          serverUrl,
-                          localServerUrl.data,
-                        )}.`}
-                        icon={<CircleUserRound className="size-4" />}
-                        actionLabel="Manage accounts"
-                        onOpen={() => manageAccountsDialog.open({serverUrl, selectedAccountId})}
                       />
                     </>
                   ) : null}
@@ -2013,6 +2002,7 @@ function AgentIdentitiesPage({
   onOpenPermissions: () => void
 }) {
   const editAccountDialog = useAppDialog(EditAgentAccountDialog)
+  const deleteAccountDialog = useAppDialog(DeleteAgentAccountDialog, {isAlert: true})
   const {enabledTools, signingKeys, saveTools} = useAgentDefinitionPatch(definition, onSave)
   const [showNewIdentityPanel, setShowNewIdentityPanel] = useState(false)
   const [newIdentityName, setNewIdentityName] = useState('Agent publisher')
@@ -2042,7 +2032,6 @@ function AgentIdentitiesPage({
 
   // In the agent's order, so the primary account leads the list.
   const grantedIdentities = signingKeys.flatMap((name) => identities.filter((identity) => identity.name === name))
-  const ungrantedIdentities = identities.filter((identity) => !signingKeys.includes(identity.name))
   const primaryKey = signingKeys[0]
 
   return (
@@ -2104,7 +2093,7 @@ function AgentIdentitiesPage({
                   variant="ghost"
                   size="iconSm"
                   className="text-muted-foreground hover:text-destructive opacity-0 group-hover/identity:opacity-100 max-sm:opacity-100"
-                  aria-label={`Remove ${displayName}`}
+                  aria-label={`Delete the key ${displayName}`}
                   // The primary account is the agent; another one has to become primary first.
                   disabled={saving || identitiesLoading || (identity.name === primaryKey && signingKeys.length > 1)}
                   title={
@@ -2112,11 +2101,14 @@ function AgentIdentitiesPage({
                       ? 'Make another account primary before removing this one'
                       : undefined
                   }
+                  // A key belongs to this agent alone, so taking it away deletes it from the server.
                   onClick={() =>
-                    void saveTools(
-                      enabledTools,
-                      signingKeys.filter((name) => name !== identity.name),
-                    )
+                    deleteAccountDialog.open({
+                      serverUrl: serverUrl ?? '',
+                      selectedAccountId: accountUid,
+                      name: identity.name,
+                      label: displayName,
+                    })
                   }
                 >
                   <X className="size-3.5" />
@@ -2128,34 +2120,13 @@ function AgentIdentitiesPage({
         {grantedIdentities.length === 0 && !identitiesLoading ? (
           <SizableText size="sm" color="muted" className="px-1">
             {identities.length === 0 && canManageIdentities
-              ? 'No agent accounts are available on this server yet. Create a new server-side HM account key, then enable it for this agent.'
+              ? 'This agent has no key yet. Create one for it.'
               : 'No identity granted yet.'}
           </SizableText>
         ) : null}
       </div>
       {canManageIdentities ? (
         <div className="flex flex-wrap items-center gap-2 px-1">
-          {ungrantedIdentities.length > 0 ? (
-            <OptionsDropdown
-              ariaLabel="Grant a signing identity"
-              button={
-                <Button variant="outline" size="sm" disabled={saving || identitiesLoading}>
-                  <KeyRound className="size-4" />
-                  Grant
-                </Button>
-              }
-              menuItems={ungrantedIdentities.map((identity) => ({
-                key: identity.id,
-                label: identity.label || identity.accountId || identity.name,
-                icon: identity.accountId ? (
-                  <SigningIdentityIcon identity={identity} name={identity.label} size={20} />
-                ) : (
-                  <KeyRound className="size-4" />
-                ),
-                onClick: () => void saveTools(enabledTools, Array.from(new Set([...signingKeys, identity.name]))),
-              }))}
-            />
-          ) : null}
           {!showNewIdentityPanel && (identities.length > 0 || identitiesLoading) ? (
             <Button variant="ghost" size="sm" onClick={() => setShowNewIdentityPanel(true)} disabled={saving}>
               <Plus className="size-4" />
@@ -2175,6 +2146,7 @@ function AgentIdentitiesPage({
       ) : null}
 
       {editAccountDialog.content}
+      {deleteAccountDialog.content}
 
       {saving ? (
         <SizableText size="xs" color="muted">

@@ -175,9 +175,10 @@ export function HostSettings({
               {account ? (
                 <SigningKeyRow
                   account={account}
+                  serverUrl={server.serverUrl}
                   space={app.id.uid}
                   places={appPlaces(app.id, publicConfig, kind === 'app' ? 'This app' : 'This tool')}
-                  onRemove={
+                  onDelete={
                     canEdit
                       ? () =>
                           savePrivate.mutate(

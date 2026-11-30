@@ -6,7 +6,8 @@ This page describes the **signing key** value type of [Hypermedia Schemas](./sch
 
 A **signing key** value names a key that the [app environment](./software/app-environment.md) running the host keeps. The value is the key's [principal](./principal.md) in text form, `z6Mk…`: the [account](./protocol/identity.md) the key signs as. It is not the key itself. The key stays in the server's encrypted key store (its server accounts), and the private config only refers to it.
 
-- **Attaching a key.** A writer of the host sets the field with `SetHostPrivateConfig` (see [host config](./build/signed-api-apps.md#host-config)). The server accepts only a key that the signer's own account holds on that server, so nobody can attach someone else's key. Removing the field (a `null`) detaches it, and any writer may do that.
+- **Attaching a key.** A writer of the host sets the field with `SetHostPrivateConfig` (see [host config](./build/signed-api-apps.md#host-config)). The server accepts only a key that the signer's own account holds on that server, so nobody can attach someone else's key. A key that already signs for another app, agent or tool is refused: a key belongs to one host.
+- **Deleting a key.** Removing the field (a `null`), or putting another key in it, deletes the old key from the server for good. Only the account that holds the key can do that. A key that other hosts still sign with, from before keys belonged to one host, is kept for them.
 - **What a tool sees.** In `ctx.privateConfig`, a signing-key field holds the account's principal. That is public information: it is the name to publish as, not a secret.
 - **What it can write.** A key is an account. What it may write is decided by [capabilities](./protocol/permissions.md) granted to that account, not by the config.
 - **Who holds its authority.** Anyone who can edit the host can change its tools, so attaching a key gives its capabilities to every writer of the host.

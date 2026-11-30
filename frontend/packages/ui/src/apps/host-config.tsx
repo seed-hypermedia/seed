@@ -13,12 +13,20 @@ import {useUniversalAppContext, useUniversalClient} from '@shm/shared/routing'
 import {abbreviateUid} from '@shm/shared/utils/abbreviate'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {KeyRound, Plus, Upload, X} from 'lucide-react'
+import {KeyRound, Pencil, Plus, Trash2, Upload} from 'lucide-react'
 import {useState} from 'react'
 import {sendAgentAction} from '../agents/client'
-import {useCreateSigningIdentity, useImportSigningIdentity} from '../agents/models'
+import {EditAgentAccountDialog} from '../agents/dialogs'
+import {
+  isLocalAgentServer,
+  useCreateSigningIdentity,
+  useImportSigningIdentity,
+  useLocalAgentServerUrl,
+  useSigningIdentities,
+} from '../agents/models'
 import {SigningIdentityIcon} from '../agents/signing-identity-icon'
 import {Button} from '../button'
+import {useAppDialog} from '../universal-dialog'
 import {Input} from '../components/input'
 import {OptionsDropdown} from '../options-dropdown'
 import {SizableText} from '../text'
@@ -101,6 +109,7 @@ export function SigningKeyPicker({
   const accountUid = useAccountUid()
   const create = useCreateSigningIdentity(serverUrl, accountUid)
   const importIdentity = useImportSigningIdentity(serverUrl, accountUid)
+  const localServerUrl = useLocalAgentServerUrl()
   const [mode, setMode] = useState<'idle' | 'generate' | 'import'>('idle')
   const [name, setName] = useState(defaultName)
   const [file, setFile] = useState<File | null>(null)
@@ -182,6 +191,12 @@ export function SigningKeyPicker({
             onChange={(event) => setPassword(event.target.value)}
           />
         </div>
+        {serverUrl && !isLocalAgentServer(serverUrl, localServerUrl.data) ? (
+          <SizableText size="xs" color="muted">
+            This sends the key to {serverHost(serverUrl)}, which keeps it and signs as this account. Whoever controls
+            that server controls the account.
+          </SizableText>
+        ) : null}
         {ownKey ? (
           <SizableText size="xs" color="destructive">
             This is your own account key. Anyone who can edit this app or agent could then act as you, everywhere, and
@@ -218,6 +233,15 @@ export function SigningKeyPicker({
       </Button>
     </div>
   )
+}
+
+/** The server's hostname, for the import warning; the raw URL when it does not parse. */
+function serverHost(serverUrl: string): string {
+  try {
+    return new URL(serverUrl).host
+  } catch {
+    return serverUrl
+  }
 }
 
 /** Where a key's account may write in a space: the capabilities granted to it there. */
@@ -314,29 +338,44 @@ export function SigningKeyAccess({
   )
 }
 
-/** One attached key: who it is, what it may write, and the owner's actions on it. */
+/**
+ * A host's key: who it is, what it may write, and what its holder can do with it. The key belongs
+ * to this host alone, so there is no taking it off to use elsewhere: the holder renames it, or
+ * deletes it from the server for good (`onDelete` removes it from the host, and the server then
+ * deletes the key).
+ */
 export function SigningKeyRow({
   account,
   identity,
+  serverUrl,
   space,
   places,
   badge,
   actions,
-  onRemove,
+  onDelete,
 }: {
   account: string
+  /** The key among the keys the viewer holds on the server; looked up when not given. */
   identity?: SigningIdentity
+  serverUrl: string | undefined
   space: string
   places: {label: string; id: UnpackedHypermediaId}[]
   badge?: string
   actions?: React.ReactNode
-  onRemove?: () => void
+  /** Deletes the key. Offered only to its holder; absent when the viewer may not delete it. */
+  onDelete?: () => void
 }) {
+  const accountUid = useAccountUid()
+  const held = useSigningIdentities(serverUrl, accountUid)
+  const mine = identity ?? held.data?.find((candidate) => candidate.accountId === account)
+  const editDialog = useAppDialog(EditAgentAccountDialog)
+  const [confirming, setConfirming] = useState(false)
   return (
     <div className="group/key border-border bg-card grid gap-2 rounded-xl border px-4 py-3">
+      {editDialog.content}
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <SigningKeyChip identity={identity} account={account} />
+          <SigningKeyChip identity={mine} account={account} />
         </div>
         {badge ? (
           <span className="bg-primary/10 text-primary shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
@@ -344,19 +383,53 @@ export function SigningKeyRow({
           </span>
         ) : null}
         {actions}
-        {onRemove ? (
+        {mine ? (
+          <Button
+            variant="ghost"
+            size="iconSm"
+            className="text-muted-foreground"
+            aria-label="Rename this key or change its picture"
+            onClick={() => editDialog.open({serverUrl, selectedAccountId: accountUid, identity: mine})}
+          >
+            <Pencil className="size-3.5" />
+          </Button>
+        ) : null}
+        {mine && onDelete ? (
           <Button
             variant="ghost"
             size="iconSm"
             className="text-muted-foreground hover:text-destructive"
-            aria-label="Detach this key"
-            onClick={onRemove}
+            aria-label="Delete this key"
+            onClick={() => setConfirming(true)}
           >
-            <X className="size-3.5" />
+            <Trash2 className="size-3.5" />
           </Button>
         ) : null}
       </div>
       <SigningKeyAccess account={account} space={space} places={places} />
+      {confirming && onDelete ? (
+        <div className="border-destructive/40 grid gap-2 rounded-lg border p-3">
+          <SizableText size="xs" color="destructive">
+            Delete this key? The server deletes it for good: nothing can publish as this account again, unless you kept
+            an exported key file. What it already published stays.
+          </SizableText>
+          <div className="flex gap-2">
+            <Button
+              size="xs"
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false)
+                onDelete()
+              }}
+            >
+              Delete key
+            </Button>
+            <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }
