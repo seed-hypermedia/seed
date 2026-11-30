@@ -1656,6 +1656,11 @@ export const documentMachine = setup({
           actions: ['setDocumentData', 'pushContentToEditor'],
           reenter: true,
         },
+        // A local draft can load the machine over a version-less placeholder before the
+        // published document arrives; the real document then replaces the placeholder.
+        'document.loaded': {
+          actions: ['setDocumentData', 'markDocumentReady'],
+        },
         'capability.changed': {
           actions: ['setCanEdit'],
         },
