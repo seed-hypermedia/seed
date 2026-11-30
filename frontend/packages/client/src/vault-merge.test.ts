@@ -2,10 +2,8 @@
  * Merge tests transcribed from backend/storage/vault/vault_test.go
  * (TestMergeNormalizedStates*), plus TS-specific guards:
  * - two accounts sharing a display name with distinct principals survive
- *   mergeStates → serializeState → deserializeState (the legacy deduping
- *   codec drops one — the exact identity-loss hazard the Go-parity codec
- *   exists to prevent),
- * - a regression pin that the legacy `serialize` output is unchanged.
+ *   mergeStates → serializeState → deserializeState, and `serialize`/
+ *   `deserialize` as well (they dedupe by principal, never by name).
  */
 
 import {CID} from 'multiformats/cid'
@@ -370,10 +368,10 @@ describe('Go-parity codec (serializeState/deserializeState)', () => {
     const restoredIds = restored.accounts.map((acct) => vault.accountIdFromSeed(acct.seed)).sort()
     expect(restoredIds).toEqual([vault.accountIdFromSeed(SEED_A), vault.accountIdFromSeed(SEED_B)].sort())
 
-    // The legacy deduping codec silently drops one of them — the identity-loss
-    // hazard device-role code must never hit.
+    // `deserialize` used to dedupe by name and silently drop one of them. It dedupes by
+    // principal now, so both keys survive there too.
     const legacyRestored = await vault.deserialize(bytes)
-    expect(legacyRestored.accounts).toHaveLength(1)
+    expect(legacyRestored.accounts).toHaveLength(2)
   })
 
   test('never renames: invalid-charset names are kept as-is, only empty names are filled', async () => {
@@ -392,11 +390,7 @@ describe('Go-parity codec (serializeState/deserializeState)', () => {
     await expect(vault.deserializeState(await gzip(encoded))).rejects.toThrow(/schema version mismatch/)
   })
 
-  test('legacy serialize output is unchanged by the codec refactor (regression pin)', async () => {
-    // Pinned from the pre-refactor implementation: dedupes the two 'main'
-    // accounts (createTime 999 wins), fills the unnamed account's principal,
-    // and REPLACES the invalid-charset name with the principal (legacy-only
-    // behavior — serializeState keeps it).
+  test('serialize keeps two keys named alike, fills the unnamed one and replaces an invalid name', async () => {
     const state = makeState(
       [
         account('main', new Uint8Array(32).fill(3), 100),
@@ -407,9 +401,14 @@ describe('Go-parity codec (serializeState/deserializeState)', () => {
       {notificationServerUrl: 'https://notify.example.com', deletedAccounts: {zGone: 111}},
     )
 
-    const cbor = await gunzip(await vault.serialize(state))
-    expect(toHex(cbor)).toBe(
-      'a46776657273696f6e02686163636f756e747383a4646e616d65646d61696e6473656564582005050505050505050505050505050505050505050505050505050505050505056a63726561746554696d651903e76b64656c65676174696f6e7380a4646e616d6578307a364d6b775644664367394c62625936786a4833455a6b38595346515a756a5635593479315a57654552397444694e336473656564582009090909090909090909090909090909090909090909090909090909090909096a63726561746554696d6518c86b64656c65676174696f6e7380a4646e616d6578307a364d6b74554c75645474417341685265675950695a363633315256337669763132716434475146387a3178423232536473656564582011111111111111111111111111111111111111111111111111111111111111116a63726561746554696d6519012c6b64656c65676174696f6e73806f64656c657465644163636f756e7473a1657a476f6e65186f756e6f74696669636174696f6e53657276657255726c781a68747470733a2f2f6e6f746966792e6578616d706c652e636f6d',
-    )
+    const restored = await vault.deserialize(await vault.serialize(state))
+    expect(restored.accounts.map((acct) => [acct.name, acct.seed[0], acct.createTime])).toEqual([
+      ['main', 3, 100],
+      [vault.accountIdFromSeed(new Uint8Array(32).fill(9)), 9, 200],
+      [vault.accountIdFromSeed(new Uint8Array(32).fill(17)), 17, 300],
+      ['main', 5, 999],
+    ])
+    expect(restored.notificationServerUrl).toBe('https://notify.example.com')
+    expect(restored.deletedAccounts).toEqual({zGone: 111})
   })
 })

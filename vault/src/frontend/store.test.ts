@@ -1550,6 +1550,33 @@ describe('Store', () => {
       expect(state.selectedAccountIndex).toBe(0)
     })
 
+    test('rejects importing a key the vault already holds under a label', async () => {
+      const {state, actions} = createStore(
+        createMockClient({saveVault: async () => ({success: true})}),
+        createMockBlockstore(),
+      )
+      const kp = blobs.generateNobleKeyPair()
+
+      state.decryptedDEK = new Uint8Array(32)
+      state.vaultData = {
+        version: 2,
+        accounts: [{name: 'main', seed: kp.seed, createTime: Date.now(), delegations: []}],
+      }
+      state.vaultLoaded = true
+      state.selectedAccountIndex = 0
+
+      const payload = await keyfile.create({
+        publicKey: blobs.principalToString(kp.principal),
+        key: kp.seed,
+        createTime: '2026-03-17T00:00:00.000Z',
+      })
+
+      await expect(actions.importAccount(keyfile.stringify(payload))).rejects.toThrow(
+        `Account ${blobs.principalToString(kp.principal)} already exists in vault`,
+      )
+      expect(state.vaultData!.accounts).toHaveLength(1)
+    })
+
     test('refetches and retries account import after a version conflict', async () => {
       const kp = blobs.generateNobleKeyPair()
       const saveVaultDataCalls: number[] = []
@@ -1854,6 +1881,25 @@ describe('Store', () => {
       expect(state.vaultData!.accounts.length).toBe(0)
       expect(state.vaultData!.deletedAccounts).toBeDefined()
       expect(state.vaultData!.deletedAccounts![principal]).toBeGreaterThan(0)
+    })
+
+    test('a labelled account is tombstoned under its principal, not its label', async () => {
+      const client = createMockClient({saveVault: async () => ({success: true})})
+      const {state, actions} = createStore(client, createMockBlockstore())
+      const kp = blobs.generateNobleKeyPair()
+      const principal = blobs.principalToString(kp.principal)
+
+      state.decryptedDEK = new Uint8Array(32)
+      state.vaultData = {
+        version: 2,
+        accounts: [{name: 'main', seed: kp.seed, createTime: 1, delegations: []}],
+      }
+      state.selectedAccountIndex = 0
+
+      await actions.deleteAccount(principal)
+
+      expect(state.vaultData!.accounts).toHaveLength(0)
+      expect(Object.keys(state.vaultData!.deletedAccounts!)).toEqual([principal])
     })
   })
 
