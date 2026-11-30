@@ -20,6 +20,7 @@ import {
   Lock,
   Plus,
   Search,
+  Wrench,
   X,
 } from 'lucide-react'
 import {useEffect, useMemo, useRef, useState, type ComponentProps} from 'react'
@@ -107,6 +108,7 @@ export function SiteFileBrowser({
       'new-collection',
       'new-agent',
       'new-app',
+      'new-standalone-tool',
       'new-private-document',
     ].includes(item.key),
   )
@@ -152,6 +154,8 @@ export function SiteFileBrowser({
               <Bot className="size-4" />
             ) : item.key === 'new-app' ? (
               <Blocks className="size-4" />
+            ) : item.key === 'new-standalone-tool' ? (
+              <Wrench className="size-4" />
             ) : (
               <Lock className="size-4" />
             )}
