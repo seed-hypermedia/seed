@@ -101,7 +101,8 @@ export function extractAgentDocumentView(parts: string[]): {
     return {path: parts.slice(0, -2), agentView: 'triggers', agentTriggerId: parts.at(-1)}
   }
   // Settings pages: `:settings/<page>`. The bare `:prompt` and `:tools` forms are older links.
-  const settingsPage = parts.at(-1)
+  // `:settings/identities` is the config page's older address.
+  const settingsPage = parts.at(-1) === 'identities' ? 'config' : parts.at(-1)
   if (parts.at(-2) === ':settings' && settingsPage && isAgentSettingsPage(settingsPage)) {
     return {path: parts.slice(0, -2), agentView: settingsPage}
   }
@@ -118,7 +119,7 @@ export function extractAgentDocumentView(parts: string[]): {
 }
 
 /** The pages under an agent's Settings tab, addressed as `:settings/<page>`. */
-export const AGENT_SETTINGS_PAGES = ['prompt', 'permissions', 'identities', 'mcp'] as const
+export const AGENT_SETTINGS_PAGES = ['prompt', 'permissions', 'config', 'mcp'] as const
 export type AgentSettingsPage = (typeof AGENT_SETTINGS_PAGES)[number]
 
 export function isAgentSettingsPage(view: string | undefined): view is AgentSettingsPage {
@@ -155,6 +156,7 @@ export function agentDocumentViewPath(route: DocumentRoute): string | undefined 
   if (route.agentView === 'triggers' && route.agentTriggerId)
     return `:triggers/${encodeURIComponent(route.agentTriggerId)}`
   if (route.agentView === 'tools') return ':settings/permissions'
+  if (route.agentView === 'identities') return ':settings/config'
   if (isAgentSettingsPage(route.agentView)) return `:settings/${route.agentView}`
   // A session view with no id is the list; `:session/` would parse back as a document path.
   if (route.agentView === 'session') {
@@ -277,7 +279,7 @@ export function extractViewTermFromUrl(url: string): {
     }
   }
   const agentMatch = inspectCleanUrl.match(
-    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+)|:run\/([^/?#]+))(?=[?#]|$)/,
+    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|config|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+)|:run\/([^/?#]+))(?=[?#]|$)/,
   )
   if (agentMatch) {
     try {
@@ -292,7 +294,10 @@ export function extractViewTermFromUrl(url: string): {
             : agentMatch[3]
               ? 'triggers'
               : agentMatch[1]!.startsWith(':settings/')
-                ? agentMatch[1]!.slice(':settings/'.length)
+                ? // `:settings/identities` is the config page's older address.
+                  agentMatch[1] === ':settings/identities'
+                  ? 'config'
+                  : agentMatch[1]!.slice(':settings/'.length)
                 : agentMatch[1] === ':tools'
                   ? 'permissions'
                   : agentMatch[1]!.slice(1)) as DocumentRoute['agentView'],

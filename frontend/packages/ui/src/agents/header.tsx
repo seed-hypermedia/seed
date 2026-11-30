@@ -43,12 +43,20 @@ export type AgentPageTab =
   | 'tools' // older links; opens the permissions page
   | 'prompt'
   | 'permissions'
-  | 'identities'
+  | 'config'
+  | 'identities' // older links; opens the config page
   | 'mcp'
   | 'collaborators'
   | 'settings'
 /** Pages under Settings, each with a back bar to the tab. */
-export const AGENT_SETTINGS_TABS: readonly AgentPageTab[] = ['prompt', 'permissions', 'identities', 'mcp', 'tools']
+export const AGENT_SETTINGS_TABS: readonly AgentPageTab[] = [
+  'prompt',
+  'permissions',
+  'config',
+  'identities',
+  'mcp',
+  'tools',
+]
 
 export type AgentHeaderInfo = {
   definition: AgentDefinition

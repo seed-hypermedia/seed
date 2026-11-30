@@ -323,7 +323,8 @@ export const documentRouteSchema = z.object({
       'memory',
       'prompt',
       'permissions',
-      'identities',
+      'config',
+      'identities', // older links and saved routes; opens the config page
       'mcp',
       'access',
     ])
@@ -428,7 +429,8 @@ export const agentRouteSchema = z.object({
       'tools',
       'prompt',
       'permissions',
-      'identities',
+      'config',
+      'identities', // older links and saved routes; opens the config page
       'mcp',
       'collaborators',
       'settings',
