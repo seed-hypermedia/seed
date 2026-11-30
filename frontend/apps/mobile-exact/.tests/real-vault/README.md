@@ -1,5 +1,8 @@
 # Remote-vault regression tests
 
+The harness lives in a top-level dot directory so Exact builds the app without compiling the Playwright browser driver
+and its dependencies.
+
 These tests run the repository's real vault server and browser UI with temporary SQLite databases, throwaway identities,
 console email verification, and a local blob-service stub. They never use a real person's vault or publish profiles to a
 production server. The Exact app may read public documents from its default gateway. Test browser sessions, servers, and
@@ -11,12 +14,12 @@ install the vault dependencies with `(cd ../../../vault && bun install --frozen-
 
 ```sh
 bun test src tools/test-server
-REAL_VAULT=1 bun test tools/real-vault
+REAL_VAULT=1 bun test ./.tests/real-vault/real-vault.test.ts
 bun exact.mjs ios
-bun tools/real-vault/drive.ts ios
-bun tools/real-vault/race.ts
+bun .tests/real-vault/drive.ts ios
+bun .tests/real-vault/race.ts
 EXACT_APP_DIR="$PWD" bun "$EXACT/host/web/build.mjs" mobile-exact
-bun tools/real-vault/drive.ts web
+bun .tests/real-vault/drive.ts web
 ```
 
 Run UI drives sequentially. `drive.ts` uses the actual Exact app and browser sign-in/approval, including starting with

@@ -222,10 +222,6 @@ jobs:
           dbus-x11
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
-      # The mobile integration tests boot a vault server with bun and an Expo
-      # dev server from the mobile app, which installs standalone with npm.
-      # While SKIP_MOBILE_E2E excludes those suites (see tests/vitest.config.ts),
-      # the mobile npm install is skipped too; bun stays for the vault server.
       - name: Install bun
         uses: oven-sh/setup-bun@v2
       # The agent user stories run under Bun from apps/, whose dependencies are its own
@@ -302,9 +298,6 @@ jobs:
         run: cd tests && pnpm test:install-browsers
       - name: Run integration tests
         run: cd tests && pnpm test:skip-build
-        env:
-          # Mobile e2e has never gone green on a GitHub runner; see tests/vitest.config.ts.
-          SKIP_MOBILE_E2E: 'true'
       # The CLI's unit suites that need neither a daemon nor the OS keyring. The rest of
       # `test:unit` (account-profile.test.ts runs `key import`, which stores through
       # secret-tool) needs the gnome-keyring session that the CLI fixture suite sets up.

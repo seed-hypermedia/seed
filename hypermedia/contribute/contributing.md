@@ -29,7 +29,7 @@ The repository keeps instructions for coding agents in `AGENTS.md` at the root a
 | `frontend/apps/cli` | `seed-cli`, also the home of the `hypermedia/` sync script | pnpm workspace, runs under Bun <!-- id:2PI-xaLm --> |
 | `frontend/apps/notify` | the email [notification service](../software/notify.md) | pnpm <!-- id:1XZADdbO --> |
 | `frontend/apps/explore` | the [Hypermedia Explorer](../software/explorer.md) | pnpm <!-- id:jIim84ro --> |
-| `frontend/apps/mobile` | the [React Native app](../software/mobile.md), outside the pnpm workspace | npm <!-- id:RqovKZdX --> |
+| `frontend/apps/mobile-exact` | the [Seed Exact iOS app](../software/mobile.md), outside the pnpm workspace | Bun <!-- id:RqovKZdX --> |
 | `frontend/apps/landing`, `emails`, `perf-web`, `performance`, `performance-dashboard` | the landing site, email templates, performance tooling | pnpm <!-- id:-PiCtbX7 --> |
 | `frontend/packages/client` | `@seed-hypermedia/client`, the [published SDK](../build/sdk.md) | pnpm <!-- id:8NqjCj-r --> |
 | `frontend/packages/shared`, `ui`, `editor`, `apps-ui` | shared models and hooks (`@shm/shared`), UI components (`@shm/ui`), the editor (`@shm/editor`), the packaged agents screens (`@seed-hypermedia/apps-ui`); see [The shared packages](../software/packages.md) | pnpm <!-- id:cUHLxKb5 --> |
