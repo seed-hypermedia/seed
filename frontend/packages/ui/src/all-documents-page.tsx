@@ -12,7 +12,7 @@ import {
 } from '@shm/shared/utils/all-documents-tree'
 import {ALL_DOCUMENTS_DEFAULT_ORDER, type AllDocumentsViewState} from '@shm/shared/utils/all-documents-view'
 import {formattedDate} from '@shm/shared/utils/date'
-import {type ColumnDef, flexRender, getCoreRowModel, useReactTable} from '@tanstack/react-table'
+import {type ColumnDef, type Row, flexRender, getCoreRowModel, useReactTable} from '@tanstack/react-table'
 import {
   ChevronDown,
   ChevronRight,
@@ -25,10 +25,11 @@ import {
   Search,
   TextQuote,
 } from 'lucide-react'
-import {useMemo, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
+import {TableVirtuoso, type TableComponents, type TableVirtuosoHandle} from 'react-virtuoso'
 import {Input} from './components/input'
 import {SegmentedControl} from './components/segmented-control'
-import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from './components/table'
+import {TableCell, TableHead, TableRow} from './components/table'
 import {DocumentKindIcon, getDocumentKind, getDocumentKindLabel, type DocumentKind} from './document-kind-icon'
 import {FacePile} from './face-pile'
 import {Spinner} from './spinner'
@@ -202,6 +203,37 @@ function compareForSort(
   }
 }
 
+// Keep component identities stable so scrolling and tree expansion do not remount the table.
+const virtualTableComponents: TableComponents<Row<FlatRow>, number> = {
+  Table: ({style, children, context: rowCount}) => (
+    <table
+      aria-label="All documents"
+      aria-rowcount={(rowCount ?? 0) + 1}
+      style={style}
+      className="w-full table-fixed border-separate border-spacing-0 text-sm"
+    >
+      {children}
+    </table>
+  ),
+  FillerRow: ({height}) => (
+    <tr aria-hidden="true">
+      <td style={{height, padding: 0, border: 0}} />
+    </tr>
+  ),
+  TableRow: ({item: row, context: _context, ...props}) => (
+    <TableRow
+      {...props}
+      aria-rowindex={props['data-index'] + 2}
+      className={cn(row.original.depth > 0 && 'bg-muted/30', row.original.depth > 1 && 'bg-muted/50')}
+    />
+  ),
+}
+
+function AuthorsCell({authors}: {authors: string[]}) {
+  const accountsMetadata = useAccountsMetadata(authors)
+  return <FacePile accounts={authors} accountsMetadata={accountsMetadata.data} />
+}
+
 function CitationCell({docId}: {docId: UnpackedHypermediaId}) {
   const summary = useInteractionSummary(docId)
   return (
@@ -238,15 +270,20 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
   const queryScopeId = scopeId ?? hmId(siteId.uid)
   const directory = useDirectory(queryScopeId, {mode: 'AllDescendants'})
   const draftsQuery = useDraftsForAccountSafe(siteId.uid)
-  const drafts = draftsQuery.data ?? []
   const account = useAccount(siteId.uid)
   const spaceName = account.data?.metadata?.name || 'this space'
+
+  const tableRef = useRef<TableVirtuosoHandle>(null)
+  // Keep the header mounted (and keyboard focus intact) when changing the result set.
+  useEffect(() => {
+    tableRef.current?.scrollTo({top: 0})
+  }, [queryScopeId.id, state.view, state.tab, state.q, state.sort, state.order])
 
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
 
   const {documents, unpublishedDraftIds} = useMemo(
-    () => listSpaceDocuments(directory.data, drafts),
-    [directory.data, drafts],
+    () => listSpaceDocuments(directory.data, draftsQuery.data),
+    [directory.data, draftsQuery.data],
   )
 
   const pathTitles = usePathTitleMap(directory.data)
@@ -293,15 +330,6 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
 
   const rows = state.view === 'tree' ? treeRows : listRows
   const visibleCount = state.view === 'tree' ? matchCount : listRows.length
-
-  const authorUids = useMemo(() => {
-    const uids = new Set<string>()
-    for (const row of rows) {
-      for (const author of row.doc.authors || []) uids.add(author)
-    }
-    return Array.from(uids)
-  }, [rows])
-  const accountsMetadata = useAccountsMetadata(authorUids)
 
   const visibleColumnIds = useMemo(
     () => new Set(ALL_DOCUMENTS_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.id)),
@@ -424,9 +452,7 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
           return {
             id: 'authors',
             header: 'Authors',
-            cell: ({row}) => (
-              <FacePile accounts={row.original.doc.authors || []} accountsMetadata={accountsMetadata.data} />
-            ),
+            cell: ({row}) => <AuthorsCell authors={row.original.doc.authors || []} />,
           }
         }
         if (descriptor.id === 'citations') {
@@ -447,15 +473,7 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
           ),
         }
       }),
-    [
-      accountsMetadata.data,
-      pathTitles,
-      unpublishedDraftIds,
-      effectiveExpandedPaths,
-      onNavigateToDocument,
-      state.view,
-      visibleColumnIds,
-    ],
+    [pathTitles, unpublishedDraftIds, effectiveExpandedPaths, onNavigateToDocument, state.view, visibleColumnIds],
   )
 
   const table = useReactTable({
@@ -463,14 +481,15 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
     columns,
     getCoreRowModel: getCoreRowModel(),
     manualSorting: true,
+    getRowId: (row) => row.doc.id.id,
   })
 
   const isLoading = directory.isLoading || draftsQuery.isLoading
   const countLabel = `${visibleCount} ${visibleCount === 1 ? 'document' : 'documents'}`
 
   return (
-    <div className="flex h-full min-h-[520px] flex-col px-6">
-      <div className="flex flex-col gap-3 px-2 pt-6 pb-4">
+    <div data-all-documents-page className="flex h-full min-h-0 flex-1 flex-col px-6">
+      <div className="flex shrink-0 flex-col gap-3 px-2 pt-6 pb-4">
         <SizableText size="3xl" weight="bold">
           All documents
         </SizableText>
@@ -479,8 +498,8 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
           search, filter and sort every document in one place.
         </p>
       </div>
-      <div className="border-border bg-muted/30 flex flex-1 flex-col rounded-lg border p-2 sm:p-3">
-        <div className="flex flex-wrap items-center gap-3 pb-2 sm:pb-3">
+      <div className="border-border bg-muted/30 flex min-h-0 flex-1 flex-col rounded-lg border p-2 sm:p-3">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 pb-2 sm:pb-3">
           <div className="relative w-full min-w-0 sm:w-auto sm:min-w-60 sm:flex-1">
             <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
             <Input
@@ -511,7 +530,7 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
           />
           <span className="text-muted-foreground ml-auto text-sm">{countLabel}</span>
         </div>
-        <div className="bg-background flex-1 overflow-auto rounded-lg border p-2">
+        <div className="bg-background min-h-0 flex-1 overflow-hidden rounded-lg border p-2">
           {isLoading ? (
             <div className="flex h-48 items-center justify-center">
               <Spinner />
@@ -521,94 +540,98 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
               {state.q.trim() ? 'No documents match your search.' : 'No documents found.'}
             </div>
           ) : (
-            <Table className="table-fixed">
-              <TableHeader>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => {
-                      const columnId = header.column.id as AllDocumentsSortColumn
-                      const canSort = (['title', 'location', 'type', 'updated'] as const).includes(columnId)
-                      const isLocation = columnId === 'location'
-                      const isType = columnId === 'type'
-                      const hiddenOnSmall = isLocation || isType
-                      return (
-                        <TableHead
-                          key={header.id}
-                          className={cn(
-                            'text-muted-foreground text-xs font-medium tracking-wide uppercase',
-                            isLocation
-                              ? 'w-auto'
-                              : isType
-                                ? 'w-32'
-                                : columnId === 'updated'
-                                  ? 'w-24 sm:w-36'
-                                  : 'overflow-hidden',
-                            hiddenOnSmall && 'hidden sm:table-cell',
-                          )}
-                          aria-sort={
-                            state.sort === columnId
-                              ? state.order === 'asc'
-                                ? 'ascending'
-                                : 'descending'
-                              : canSort
-                                ? 'none'
-                                : undefined
-                          }
-                        >
-                          {canSort ? (
-                            <button
-                              type="button"
-                              className="hover:text-foreground flex items-center gap-1"
-                              onClick={() => setSort(columnId)}
-                            >
-                              {flexRender(header.column.columnDef.header, header.getContext())}
-                              {state.sort === columnId ? (
-                                state.order === 'asc' ? (
-                                  <ChevronDown className="size-3 rotate-180" />
+            <TableVirtuoso
+              ref={tableRef}
+              context={rows.length}
+              data={table.getRowModel().rows}
+              components={virtualTableComponents}
+              computeItemKey={(_index, row) => row.id}
+              increaseViewportBy={{top: 400, bottom: 400}}
+              fixedHeaderContent={() => (
+                <>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <TableRow key={headerGroup.id} aria-rowindex={1}>
+                      {headerGroup.headers.map((header) => {
+                        const columnId = header.column.id as AllDocumentsSortColumn
+                        const canSort = (['title', 'location', 'type', 'updated'] as const).includes(columnId)
+                        const isLocation = columnId === 'location'
+                        const isType = columnId === 'type'
+                        const hiddenOnSmall = isLocation || isType
+                        return (
+                          <TableHead
+                            key={header.id}
+                            className={cn(
+                              'bg-background text-muted-foreground border-b text-xs font-medium tracking-wide uppercase',
+                              isLocation
+                                ? 'w-auto'
+                                : isType
+                                  ? 'w-32'
+                                  : columnId === 'updated'
+                                    ? 'w-24 sm:w-36'
+                                    : 'overflow-hidden',
+                              hiddenOnSmall && 'hidden sm:table-cell',
+                            )}
+                            aria-sort={
+                              state.sort === columnId
+                                ? state.order === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : canSort
+                                  ? 'none'
+                                  : undefined
+                            }
+                          >
+                            {canSort ? (
+                              <button
+                                type="button"
+                                className="hover:text-foreground flex items-center gap-1"
+                                onClick={() => setSort(columnId)}
+                              >
+                                {flexRender(header.column.columnDef.header, header.getContext())}
+                                {state.sort === columnId ? (
+                                  state.order === 'asc' ? (
+                                    <ChevronDown className="size-3 rotate-180" />
+                                  ) : (
+                                    <ChevronDown className="size-3" />
+                                  )
                                 ) : (
-                                  <ChevronDown className="size-3" />
-                                )
-                              ) : (
-                                <ChevronsUpDown className="size-3.5" />
-                              )}
-                            </button>
-                          ) : (
-                            flexRender(header.column.columnDef.header, header.getContext())
-                          )}
-                        </TableHead>
-                      )
-                    })}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow
-                    key={row.original.pathKey}
-                    className={cn(row.original.depth > 0 && 'bg-muted/30', row.original.depth > 1 && 'bg-muted/50')}
-                  >
-                    {row.getVisibleCells().map((cell) => {
-                      const isTitle = cell.column.id === 'title'
-                      const isLocation = cell.column.id === 'location'
-                      const isType = cell.column.id === 'type'
-                      const hiddenOnSmall = isLocation || isType
-                      return (
-                        <TableCell
-                          key={cell.id}
-                          className={cn(
-                            isTitle && 'max-w-0 overflow-hidden',
-                            !isTitle && 'overflow-hidden',
-                            hiddenOnSmall && 'hidden sm:table-cell',
-                          )}
-                        >
-                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                        </TableCell>
-                      )
-                    })}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                                  <ChevronsUpDown className="size-3.5" />
+                                )}
+                              </button>
+                            ) : (
+                              flexRender(header.column.columnDef.header, header.getContext())
+                            )}
+                          </TableHead>
+                        )
+                      })}
+                    </TableRow>
+                  ))}
+                </>
+              )}
+              itemContent={(_index, row) => (
+                <>
+                  {row.getVisibleCells().map((cell) => {
+                    const isTitle = cell.column.id === 'title'
+                    const isLocation = cell.column.id === 'location'
+                    const isType = cell.column.id === 'type'
+                    const hiddenOnSmall = isLocation || isType
+                    return (
+                      <TableCell
+                        key={cell.id}
+                        className={cn(
+                          'border-b',
+                          isTitle && 'max-w-0 overflow-hidden',
+                          !isTitle && 'overflow-hidden',
+                          hiddenOnSmall && 'hidden sm:table-cell',
+                        )}
+                      >
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </TableCell>
+                    )
+                  })}
+                </>
+              )}
+            />
           )}
         </div>
       </div>

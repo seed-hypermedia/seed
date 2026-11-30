@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react'
+import {VirtuosoMockContext} from 'react-virtuoso'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
@@ -62,6 +63,7 @@ const DEFAULT_STATE: AllDocumentsPageState = {
 }
 
 beforeEach(() => {
+  Element.prototype.scrollTo = vi.fn()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -110,12 +112,14 @@ function render(state: Partial<AllDocumentsPageState> = {}, onStateChange = vi.f
   const fullState = {...DEFAULT_STATE, ...state}
   act(() => {
     root.render(
-      <AllDocumentsPage
-        siteId={hmId('site')}
-        state={fullState}
-        onStateChange={onStateChange}
-        onNavigateToDocument={vi.fn()}
-      />,
+      <VirtuosoMockContext.Provider value={{viewportHeight: 600, itemHeight: 40}}>
+        <AllDocumentsPage
+          siteId={hmId('site')}
+          state={fullState}
+          onStateChange={onStateChange}
+          onNavigateToDocument={vi.fn()}
+        />
+      </VirtuosoMockContext.Provider>,
     )
   })
 }
@@ -323,6 +327,15 @@ describe('AllDocumentsPage', () => {
     expect(container.textContent).toContain('Collection')
   })
 
+  it('does not load author metadata while the Authors column is hidden', () => {
+    useDirectoryMock.mockReturnValue({
+      data: [{...makeDoc(['doc'], 'Doc'), authors: ['author-one', 'author-two']}],
+      isLoading: false,
+    })
+    render()
+    expect(useAccountsMetadataMock).not.toHaveBeenCalled()
+  })
+
   it('Authors column is not rendered (defaultVisible false)', () => {
     useDirectoryMock.mockReturnValue({data: [makeDoc(['doc'], 'Doc')], isLoading: false})
     render()
@@ -348,12 +361,14 @@ describe('AllDocumentsPage', () => {
     const onNavigateToDocument = vi.fn()
     act(() => {
       root.render(
-        <AllDocumentsPage
-          siteId={hmId('site')}
-          state={DEFAULT_STATE}
-          onStateChange={vi.fn()}
-          onNavigateToDocument={onNavigateToDocument}
-        />,
+        <VirtuosoMockContext.Provider value={{viewportHeight: 600, itemHeight: 40}}>
+          <AllDocumentsPage
+            siteId={hmId('site')}
+            state={DEFAULT_STATE}
+            onStateChange={vi.fn()}
+            onNavigateToDocument={onNavigateToDocument}
+          />
+        </VirtuosoMockContext.Provider>,
       )
     })
     const titleButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Doc Title')!

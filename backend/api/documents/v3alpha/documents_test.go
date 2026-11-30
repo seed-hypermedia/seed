@@ -1230,6 +1230,94 @@ func TestListDirectory(t *testing.T) {
 	)
 }
 
+func TestListDirectoryPaginationLatestGeneration(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := t.Context()
+	account := alice.me.Account.PublicKey.String()
+	baseTime := time.UnixMilli(1730000000000).UTC()
+
+	publish := func(path string, timestamp time.Time) *documents.Document {
+		t.Helper()
+		doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main",
+			Account:        account,
+			Path:           path,
+			Timestamp:      timestamppb.New(timestamp),
+			Changes: []*documents.DocumentChange{
+				{Op: &documents.DocumentChange_SetMetadata_{
+					SetMetadata: &documents.DocumentChange_SetMetadata{Key: "name", Value: path},
+				}},
+			},
+		})
+		require.NoError(t, err)
+		return doc
+	}
+
+	republished := publish("/republished", baseTime)
+	publish("/between", baseTime.Add(time.Second))
+	latest, err := alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           republished.Path,
+		Generation:     republished.GenerationInfo.Generation + 1,
+		Timestamp:      timestamppb.New(baseTime.Add(2 * time.Second)),
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Version_{
+				Version: &documents.RefTarget_Version{
+					Genesis: republished.Genesis,
+					Version: republished.Version,
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	for _, descending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("descending=%v", descending), func(t *testing.T) {
+			var paths []string
+
+			pageToken := ""
+			for {
+				page, err := alice.ListDirectory(t.Context(), &documents.ListDirectoryRequest{
+					Account:   account,
+					Recursive: true,
+					PageSize:  1,
+					PageToken: pageToken,
+					SortOptions: &documents.SortOptions{
+						Attribute:  documents.SortAttribute_ACTIVITY_TIME,
+						Descending: descending,
+					},
+				})
+				require.NoError(t, err)
+				for _, doc := range page.Documents {
+					require.NotContains(t, paths, doc.Path, "a previous generation must not reappear on a later page")
+
+					paths = append(paths, doc.Path)
+					if doc.Path == republished.Path {
+						require.Equal(t, latest.GenerationInfo.Generation, doc.GenerationInfo.Generation)
+					}
+				}
+
+				if page.NextPageToken == "" {
+					break
+				}
+
+				require.NotEqual(t, pageToken, page.NextPageToken)
+				pageToken = page.NextPageToken
+			}
+
+			want := []string{"/between", "/republished"}
+			if descending {
+				slices.Reverse(want)
+			}
+
+			require.Equal(t, want, paths)
+		})
+	}
+}
+
 func TestListDirectoryChildrenCount(t *testing.T) {
 	t.Parallel()
 
