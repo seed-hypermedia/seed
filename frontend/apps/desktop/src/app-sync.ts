@@ -13,6 +13,7 @@ import {
   AggregatedDiscoveryState,
   DiscoveryProgress,
   DiscoveryState,
+  HMResource,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {createActivityCursor, extractResource} from '@shm/shared/activity-changes'
@@ -22,6 +23,7 @@ import {DISCOVERY_DEBOUNCE_MS} from '@shm/shared/constants'
 import {DiscoveryScope, discoveryUrl} from '@shm/shared/discovery'
 import {getErrorMessage, HMRedirectError, HMResourceTombstoneError} from '@shm/shared/models/entity'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {createResourceFetcher} from '@shm/shared/resource-loader'
 import {tryUntilSuccess} from '@shm/shared/try-until-success'
 import {getParentPaths} from '@shm/shared/utils/breadcrumbs'
@@ -158,6 +160,13 @@ type SyncState = {
 
   // Track last known versions to avoid unnecessary invalidations
   lastKnownVersions: Map<string, string>
+
+  // Redirect targets of subscribed resources: target id -> (subscription key -> subscribed id).
+  // A subscribed address that redirects shows its target's content, so a change to the target
+  // makes the queries of the subscribed address stale.
+  redirectSources: Map<string, Map<string, string>>
+  // Where each redirecting subscription last ended up, to notice when that changes.
+  redirectOutcomes: Map<string, string>
 }
 
 const state: SyncState = {
@@ -170,6 +179,8 @@ const state: SyncState = {
   recursiveSubscriptions: new Set(),
   discoveryStreams: new Map(),
   lastKnownVersions: new Map(),
+  redirectSources: new Map(),
+  redirectOutcomes: new Map(),
 }
 
 // Aggregated discovery state
@@ -185,12 +196,33 @@ const [writeAggregatedDiscovery, aggregatedDiscoveryStream] = writeableStateStre
 // Resource fetcher for checking tombstone/redirect status
 const fetchResource = createResourceFetcher(grpcClient)
 
-async function checkResourceStatus(id: UnpackedHypermediaId): Promise<'ok' | 'tombstone' | 'redirect' | 'not-found'> {
-  const resource = await fetchResource(id)
+function resourceStatus(resource: HMResource): 'ok' | 'tombstone' | 'redirect' | 'not-found' {
   if (resource.type === 'tombstone') return 'tombstone'
   if (resource.type === 'redirect') return 'redirect'
   if (resource.type === 'not-found') return 'not-found'
   return 'ok'
+}
+
+// ============ Redirect Targets ============
+
+/** Records the addresses a redirecting subscription leads to, replacing what it led to before. */
+function setRedirectTargets(subscriptionKey: string, sourceId: string, targetIds: string[]) {
+  clearRedirectTargets(subscriptionKey)
+  for (const targetId of targetIds) {
+    let sources = state.redirectSources.get(targetId)
+    if (!sources) {
+      sources = new Map()
+      state.redirectSources.set(targetId, sources)
+    }
+    sources.set(subscriptionKey, sourceId)
+  }
+}
+
+function clearRedirectTargets(subscriptionKey: string) {
+  state.redirectSources.forEach((sources, targetId) => {
+    sources.delete(subscriptionKey)
+    if (sources.size === 0) state.redirectSources.delete(targetId)
+  })
 }
 
 // ============ Discovery State Streams ============
@@ -364,6 +396,10 @@ function processEventsInner(events: Event[]) {
     const resource = extractResource(event)
     if (resource && isResourceSubscribed(resource)) {
       scheduleInvalidation(resource)
+    }
+    // A subscribed address that redirects here shows this content under its own id.
+    if (resource) {
+      state.redirectSources.get(resource)?.forEach((sourceId) => scheduleInvalidation(sourceId))
     }
 
     const blobType = event.data.value.blobType?.toLowerCase()
@@ -732,58 +768,94 @@ type DiscoveryResult = {
 
 async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult | null> {
   const {id, recursive, scope} = sub
+  const subscriptionKey = getSubscriptionKey(sub)
   const discoveryStream = getOrCreateDiscoveryStream(id.id)
 
   // Use effective recursive value - if any recursive subscription exists, report as recursive
   const getEffectiveRecursive = () => recursive || hasRecursiveSubscription(id.id)
 
-  // Run discovery first (syncs data from network)
-  let discoveryResult: {version: string} | null = null
-  let blobsDownloaded = 0
-  try {
-    discoveryResult = await discoverDocument(
-      id.uid,
-      id.path,
-      undefined,
-      recursive,
-      (progress) => {
-        blobsDownloaded = progress.blobsDownloaded
-        // Don't overwrite settled state (not-found/tombstone) with discovering
-        const currentState = discoveryStream.stream.get()
-        if (currentState?.isNotFound || currentState?.isTombstone) return
+  // Syncs one address from the network, reporting progress on the subscribed resource's stream.
+  async function discover(target: UnpackedHypermediaId): Promise<{version: string} | null> {
+    try {
+      return await discoverDocument(
+        target.uid,
+        target.path,
+        undefined,
+        recursive,
+        (progress) => {
+          // Don't overwrite settled state (not-found/tombstone) with discovering
+          const currentState = discoveryStream.stream.get()
+          if (currentState?.isNotFound || currentState?.isTombstone) return
 
-        discoveryStream.write({
-          isDiscovering: true,
-          startedAt: Date.now(),
-          entityId: id.id,
-          recursive: getEffectiveRecursive(),
-          progress,
-        })
-      },
-      scope,
-    )
-  } catch (e) {
-    // Discovery failed (timeout, network error, etc.)
-    // Check resource status anyway - data may have been synced.
-    discoveryWarn('discoverDocument failed (will still check resource status)', {
-      id: id.id,
-      recursive: getEffectiveRecursive(),
-      error: getErrorMessage(e),
-    })
+          discoveryStream.write({
+            isDiscovering: true,
+            startedAt: Date.now(),
+            entityId: id.id,
+            recursive: getEffectiveRecursive(),
+            progress,
+          })
+        },
+        scope,
+      )
+    } catch (e) {
+      // Discovery failed (timeout, network error, etc.)
+      // Check resource status anyway - data may have been synced.
+      discoveryWarn('discoverDocument failed (will still check resource status)', {
+        id: target.id,
+        recursive: getEffectiveRecursive(),
+        error: getErrorMessage(e),
+      })
+      return null
+    }
   }
+
+  // Run discovery first (syncs data from network)
+  let discoveryResult = await discover(id)
 
   updateAggregatedDiscoveryState()
 
   // After discovery, check resource status via GetResource
-  const status = await checkResourceStatus(id)
+  let resource = await fetchResource(id)
+
+  // A redirect is only the pointer: the content lives at its target, which may be in a space this
+  // node has never synced. Discover each target in turn, or the reader waits forever on a document
+  // nothing is fetching. The chain is daemon-served data, so the walk is bounded and stops on a cycle.
+  const redirectTargets: string[] = []
+  const seen = new Set([id.id])
+  while (resource.type === 'redirect' && redirectTargets.length < MAX_REDIRECT_HOPS) {
+    const target: UnpackedHypermediaId = {...resource.redirectTarget, version: null, latest: true}
+    if (seen.has(target.id)) break
+    seen.add(target.id)
+    redirectTargets.push(target.id)
+    // Registered before discovering, so blobs that arrive meanwhile refresh the subscribed address.
+    setRedirectTargets(subscriptionKey, id.id, redirectTargets)
+    discoveryResult = await discover(target)
+    resource = await fetchResource(target)
+  }
+  if (redirectTargets.length === 0) {
+    clearRedirectTargets(subscriptionKey)
+    state.redirectOutcomes.delete(subscriptionKey)
+  } else {
+    updateAggregatedDiscoveryState()
+    // The subscribed address is read through the redirect, so its queries go stale whenever
+    // the end of the chain changes: the target arrives, gets a new version, or is deleted.
+    const version = resource.type === 'document' ? resource.document.version : ''
+    const outcome = `${redirectTargets[redirectTargets.length - 1]} ${resource.type} ${version}`
+    const previousOutcome = state.redirectOutcomes.get(subscriptionKey)
+    state.redirectOutcomes.set(subscriptionKey, outcome)
+    const isFirstMiss = previousOutcome === undefined && resource.type === 'not-found'
+    if (outcome !== previousOutcome && !isFirstMiss) {
+      scheduleInvalidation(id.id)
+    }
+  }
+
+  const status = resourceStatus(resource)
   discoveryLog('resource status after discovery', {
     id: id.id,
     status,
+    redirectTargets: redirectTargets.length ? redirectTargets : undefined,
     discoveredVersion: discoveryResult?.version || undefined,
   })
-  // if (!PROFILE_ENABLED) {
-  //   console.log(`[Discovery] ${id.id}: status=${status}`)
-  // }
 
   // Get current stream state to detect transitions
   const currentState = discoveryStream.stream.get()
@@ -802,7 +874,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
   }
 
   if (status === 'redirect') {
-    // Resource redirects - clear stream
+    // A redirect chain that never ends at a resource (a cycle, or too long) - clear stream
     discoveryStream.write(null)
     return {isRedirect: true}
   }
@@ -939,6 +1011,8 @@ function createSubscription(sub: ResourceSubscription): SubscriptionState {
     }
     // Clean up version tracking (discovery stream state persists for settled resources)
     state.lastKnownVersions.delete(id.id)
+    clearRedirectTargets(key)
+    state.redirectOutcomes.delete(key)
   }
 
   return {unsubscribe, discoveryTimer, isCovered}
@@ -1001,6 +1075,7 @@ export function getSyncStats() {
     recursiveSubscriptions: state.recursiveSubscriptions.size,
     discoveryStreams: state.discoveryStreams.size,
     lastKnownVersions: state.lastKnownVersions.size,
+    redirectSources: state.redirectSources.size,
     pendingInvalidations: state.pendingInvalidations.size,
     hasActivityPollTimer: state.activityPollTimer !== null,
     hasDebounceTimer: state.debounceTimer !== null,

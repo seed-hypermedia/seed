@@ -358,6 +358,55 @@ describe('activity event processing', () => {
       vi.useRealTimers()
     })
 
+    it('discovers the target of a redirect and refreshes the redirecting address when it arrives', async () => {
+      vi.useFakeTimers()
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+      const {Code, ConnectError} = await import('@connectrpc/connect')
+      const grpcClient = await getGrpcClientMock()
+      grpcClient.activityFeed.listEvents.mockReturnValue(new Promise(() => {}))
+      grpcClient.entities.discoverEntity.mockResolvedValue({version: 'v1'})
+      // The old address is known locally as a redirect; its target lives in a space never synced here.
+      grpcClient.resources.getResource.mockImplementation(async ({iri}: {iri: string}) => {
+        if (iri === 'hm://z6MkOldSpace/notes/doc') {
+          throw new ConnectError(
+            "document 'hm://z6MkOldSpace/notes/doc' has a redirect to hm://z6MkNewSpace/moved/doc (republish = true)",
+            Code.FailedPrecondition,
+          )
+        }
+        throw new ConnectError('document not found', Code.NotFound)
+      })
+
+      const {subscribe, processEvents} = await loadModule()
+      const unsubscribe = subscribe({
+        id: {id: 'hm://z6MkOldSpace/notes/doc', uid: 'z6MkOldSpace', path: ['notes', 'doc']},
+      } as any)
+
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(grpcClient.entities.discoverEntity).toHaveBeenCalledWith(
+        expect.objectContaining({id: 'hm://z6MkOldSpace/notes/doc'}),
+      )
+      expect(grpcClient.entities.discoverEntity).toHaveBeenCalledWith(
+        expect.objectContaining({id: 'hm://z6MkNewSpace/moved/doc'}),
+      )
+
+      // The target's blobs arrive: the address the reader is on must refetch.
+      appInvalidateQueriesMock.mockClear()
+      processEvents([makeBlobEvent('Ref', 'hm://z6MkNewSpace/moved/doc?v=abc')])
+      await vi.advanceTimersByTimeAsync(200)
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ENTITY, 'hm://z6MkOldSpace/notes/doc'])
+
+      // Once the subscription ends, the target no longer refreshes anything.
+      unsubscribe()
+      appInvalidateQueriesMock.mockClear()
+      processEvents([makeBlobEvent('Ref', 'hm://z6MkNewSpace/moved/doc?v=def')])
+      await vi.advanceTimersByTimeAsync(200)
+      expect(appInvalidateQueriesMock).not.toHaveBeenCalledWith([queryKeys.ENTITY, 'hm://z6MkOldSpace/notes/doc'])
+
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    })
+
     it('starts the monitor only once when subscriptions are created before the first poll resolves', async () => {
       const grpcClient = await getGrpcClientMock()
       grpcClient.activityFeed.listEvents.mockReturnValue(new Promise(() => {}))
