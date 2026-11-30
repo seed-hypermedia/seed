@@ -13,6 +13,7 @@ import {
 import {
   selectCanEditCurrentRoute,
   selectIsCollection,
+  selectIsUnpublishedDraft,
   selectPendingRemoteVersion,
   selectRenderableBlocks,
   selectShouldFocusDraftTitle,
@@ -559,6 +560,24 @@ describe('DocumentLifecycle machine', () => {
     expect(actor.getSnapshot().context.documentReady).toBe(true)
     expect(actor.getSnapshot().context.draftReady).toBe(false)
     expect(actor.getSnapshot().context.document).toBe(mockDocument)
+    actor.stop()
+  })
+
+  it('replaces a draft placeholder with the published document that loads before edit permission', () => {
+    const actor = createTestActor({canEdit: false, existingDraftId: 'draft-1'})
+    actor.start()
+    const placeholder = {...mockDocument, version: '', metadata: {}} as HMDocument
+    actor.send({type: 'document.loaded', document: placeholder})
+    actor.send({type: 'draft.resolved', draftId: 'draft-1', content: [], cursorPosition: null})
+    expect(actor.getSnapshot().matches('loaded')).toBe(true)
+
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'capability.changed', canEdit: true})
+
+    expect(actor.getSnapshot().matches('editing')).toBe(true)
+    expect(selectIsUnpublishedDraft(actor.getSnapshot())).toBe(false)
+    expect(actor.getSnapshot().context.document?.metadata.name).toBe('Test Doc')
+    expect(actor.getSnapshot().context.publishedVersion).toBe(mockDocument.version)
     actor.stop()
   })
 
