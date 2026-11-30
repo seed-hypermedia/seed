@@ -263,6 +263,38 @@ export function hasRenderableBlock(content: HMBlockNode[] | EditorBlock[], block
   })
 }
 
+/**
+ * Route that carries the URL hash's block selection into `route`, or null when nothing changes.
+ *
+ * A page can mount while the nav route still describes the previous document (web commits the
+ * route only after Remix lands the new location), so the hash is applied only to a route for
+ * `pageDocId` — never to the previous document, where the block would not exist.
+ */
+export function getHashBlockRoute(route: NavRoute, pageDocId: UnpackedHypermediaId, hash: string): NavRoute | null {
+  const fragment = hash ? parseFragment(hash.substring(1)) : null
+  if (!fragment?.blockId) return null
+  if ((route.key === 'document' || route.key === 'comments') && route.id.id !== pageDocId.id) return null
+  const blockRange =
+    'start' in fragment && 'end' in fragment
+      ? {start: fragment.start, end: fragment.end}
+      : 'expanded' in fragment && fragment.expanded
+        ? {expanded: true}
+        : null
+  // For comments routes, sync fragment into blockId/blockRange (comment block selection)
+  if (route.key === 'comments') {
+    if (route.blockId) return null // already have block selection
+    return {
+      ...route,
+      id: {...route.id, blockRef: fragment.blockId, blockRange},
+      blockId: fragment.blockId,
+      blockRange,
+    }
+  }
+  if (route.key !== 'document' && route.key !== 'feed') return null
+  if (route.key === 'document' && route.id.blockRef) return null // already have blockRef from route
+  return {...route, id: {...route.id, blockRef: fragment.blockId, blockRange}}
+}
+
 /** Build a draft breadcrumb while preserving published metadata omitted by partial draft edits. */
 export function getDraftBreadcrumbEntry({
   id,
@@ -2399,37 +2431,8 @@ function DocumentBody({
   // On mount, sync URL hash (#blockId) into route if not already present
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const hash = window.location.hash
-    if (!hash) return
-    const fragment = parseFragment(hash.substring(1))
-    if (!fragment?.blockId) return
-    const blockRange =
-      'start' in fragment && 'end' in fragment
-        ? {start: fragment.start, end: fragment.end}
-        : 'expanded' in fragment && fragment.expanded
-          ? {expanded: true}
-          : null
-    // For comments routes, sync fragment into blockId/blockRange (comment block selection)
-    if (route.key === 'comments') {
-      if (route.blockId) return // already have block selection
-      replaceRoute({
-        ...route,
-        id: {...route.id, blockRef: fragment.blockId, blockRange},
-        blockId: fragment.blockId,
-        blockRange,
-      })
-      return
-    }
-    if (route.key !== 'document' && route.key !== 'feed') return
-    if (routeBlockRef) return // already have blockRef from route
-    replaceRoute({
-      ...route,
-      id: {
-        ...route.id,
-        blockRef: fragment.blockId,
-        blockRange,
-      },
-    })
+    const next = getHashBlockRoute(route, routeDocId, window.location.hash)
+    if (next) replaceRoute(next)
   }, []) // only on mount
 
   const homeDraftOverride = useIsHomeDraftOverride()
