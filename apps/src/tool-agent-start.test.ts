@@ -7,7 +7,7 @@ import {serialize} from 'superjson'
 import {createSeedClient, unpackHmId} from '@seed-hypermedia/client'
 import {memoryRootPath} from '@/agent-memory'
 import * as appRunning from '@/app-running'
-import {APP_TOOL_MEMORY_DIR_ENV, type CodeExecutor} from '@/code-exec'
+import type {CodeExecutor} from '@/code-exec'
 import * as sqlite from '@/sqlite'
 
 const SERVER = 'http://this-server.test/hm/api/apps'
@@ -88,7 +88,9 @@ describe('ctx.agent.start', () => {
         const memory = memoryRootPath(request.stateDir)
         fs.mkdirSync(memory, {recursive: true})
         const run = Bun.spawn(['bun', '-e', request.code], {
-          env: {...process.env, ...request.env, [APP_TOOL_MEMORY_DIR_ENV]: memory},
+          // As in the sandbox, the program runs with the host's memory as its working directory.
+          cwd: memory,
+          env: {...process.env, ...request.env},
           stdout: 'pipe',
           stderr: 'pipe',
         })

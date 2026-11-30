@@ -4,7 +4,7 @@ summary: A tool is a document typed hm://hyper.media/tool that holds one functio
 ---
 A **tool** is a small function that lives in a [document](./protocol/documents.md). For example, a `forecast` tool takes `{city: "Lisbon"}`, asks a weather service on the internet, and returns `{temperature: 21}`. A page, a trigger, an agent or any other client can call it.
 
-The tool's [metadata](./metadata.md) declares `type: hm://hyper.media/tool`. The document holds three things: what goes in, what comes out, and the code. A tool lives directly under an [app](./app.md) or an [agent](./agent.md), called its host. The host lists the tool with a [card embed](./block/embed-view.md). The [app environment](./software/app-environment.md) that runs the host runs the function. The server refuses a tool written anywhere else.
+The document's [metadata](./metadata.md) declares `type: hm://hyper.media/tool`. A tool can be created anywhere a document can. An [app](./app.md) or an [agent](./agent.md) uses it by listing it with a [card embed](./block/embed-view.md). That **host** supplies the server, the settings and the secrets, and the [app environment](./software/app-environment.md) that runs the host runs the function. **A tool never names a server.** A tool in no host stands on its own: only the people who can write its [space](./protocol/spaces.md) can run it.
 
 **Call records.** The server records every call with its input and its output. Only the host's writers read a tool's call records, plus whoever made each call. The section "Who reads call records" below has the details.
 
@@ -25,21 +25,87 @@ The tool's [metadata](./metadata.md) declares `type: hm://hyper.media/tool`. The
 The code is one async function. `ctx.app` is the hm:// id of the host, and `ctx.callId` the id of the call:
 
 ```ts
-export default async function (input: Input, ctx: {app: string; publicConfig: object; privateConfig: object; memory: Memory; seed: Seed; agent: Agent}): Promise<Output> {
+export default async function (input: Input, ctx: {app: string; publicConfig: object; privateConfig: object; callId: string; memory: Memory; seed: Seed; agent: Agent}): Promise<Output> {
   // ...
 }
 ```
 
-- `ctx.app` is the hm:// id of the host.
-- `ctx.publicConfig` is the host's `publicConfig` metadata.
-- `ctx.privateConfig` is the private config that the host's server holds. A [signing key](./signing-key.md) field in it holds the account the key signs as, never the key.
+- `ctx.publicConfig` and `ctx.privateConfig` are the settings and the secrets the host supplies (see "Settings and secrets" below). A [signing key](./signing-key.md) field of the private config holds the account the key signs as, never the key.
 - `ctx.memory` reads and writes the host's memory (see "Memory" below).
 - `ctx.seed` reads and publishes documents through the host's server (see "Seed access" below).
 - `ctx.agent.start` wakes the host agent with a message (see "Starting the agent" below).
 
+The server loads `index.ts` and nothing else. So the code is one self-contained file: it cannot import another file of its folder, and it must not count on a package being installed.
+
+The schemas are [Hypermedia schemas](./schema.md), not JSON Schema:
+
+```json
+{
+  "type": "hm://hyper.media/struct",
+  "properties": {
+    "city": {"value": {"type": "hm://hyper.media/string"}, "required": true, "description": "The city to forecast, by name."},
+    "units": {"value": {"anyOf": ["metric", "imperial"]}, "description": "metric when left out."}
+  }
+}
+```
+
+Describe every field: a caller fills the field in from its description. A fixed set of choices is a [union](./schema/anyof.md) of words. An agent must set `inputSchema` when it publishes a tool. A tool made in the [desktop app](./software/desktop.md) starts without one, and the server then accepts any input.
+
+# Name and description
+
+An agent that has a tool sees the tool's name and description, and nothing else, until it decides to use the tool. These two lines decide whether the tool is picked, and whether it is picked for the right job.
+
+- The name says what the tool is in a word or two, such as `forecast`.
+- The description says, in one or two sentences, what the tool does, what it takes and gives back, and when to use it. How to use it goes in the documentation.
+
+| | Description |
+| --- | --- |
+| Vague | Weather tool. |
+| Precise | Returns today's temperature and rain for one city, given its name. Use it when a text needs the current weather. |
+
+# Documentation
+
+The body of the tool's document says how to use the tool: what to prepare before a call, and what to check and do with the result. A schema cannot say that. Write the body like any document, with links, [embeds](./block/embed.md) and media.
+
+- People read it on the tool's page, above Run.
+- An agent reads the tool's document before its first call. [What the agent is told](./agent/prompt.md) lists its tools by name and description only. One read returns the documentation with the input and output schemas.
+- No call is turned away to make an agent read. A call to a tool the agent has not read runs, and the documentation comes with the result, once in a [session](./agent/session.md). See the [`call` verb](./agent/call.md).
+- A [page](./page.md), a [trigger](./trigger.md) and any other caller do not read it. They call the tool directly.
+
+# Settings and secrets
+
+A tool declares what it needs from its host in two schemas, and reads the values from `ctx`:
+
+| Attribute | Declares | The tool reads | Where the values are kept |
+| --- | --- | --- | --- |
+| `publicConfigSchema` | settings | `ctx.publicConfig` | in the host's document, as `publicConfig`. Anyone who can read the host can read them |
+| `privateConfigSchema` | secrets, such as an API key | `ctx.privateConfig` | on the server that runs the host. They are never published |
+
+**A schema holds names, never values.** It is published with the tool, so a secret in it, even as a default, is readable by everyone and travels with every copy. The same goes for the code and the documentation. Whoever uses the tool supplies their own values.
+
+- **Values are matched by field name.** Two tools that both declare `apiKey` get the same value. Give a secret a name that says whose it is, such as `datalabApiKey`.
+- **Declare every secret the tool reads.** A tool gets the secrets it declares and no others. A tool that declares none gets all of its host's secrets while it sits under that host, and none when a host only points at it.
+- **A missing required value fails the call.** The error says where to set it.
+
+An app asks for the values in its Settings. An agent's Settings tab shows them as **Tool secrets** and **Tool settings**. The secrets are not put in the agent's [memory](./agent/memory.md), because the model reads its memory. A tool on its own takes them on its own page, for its author's runs.
+
+# Files
+
+A tool takes JSON and returns JSON, and nothing else. A file travels inside that JSON, as an object with exactly three fields:
+
+```json
+{"name": "figure.png", "mimeType": "image/png", "data": "iVBORw0KGgo…"}
+```
+
+`data` is the file's bytes as base64. `name` may carry folders, such as `assets/figure.png`. The object can sit anywhere in the input or the output, alone or in a list. A tool that works on a file declares such a field in its `inputSchema`, and a tool that makes files returns them the same way.
+
+- The tool does not store the files it returns. The caller gets the bytes and decides where they go.
+- One call takes at most 64 MiB of JSON and returns at most 128 MiB. Base64 makes a file a third larger.
+- An agent cannot hold bytes. Its [`call` verb](./agent/call.md) names a file to send, and keeps the returned files beside its session.
+
 # How a tool runs
 
-A tool runs in a sandbox on its host's server. It has internet access, and reaches its own server only for `ctx.seed`; the rest of the server's machine and its private network stay closed. It holds no key and has no language model.
+A tool runs in a sandbox on its host's server. It has internet access, and reaches its own server only for `ctx.seed`; the rest of the server's machine and its private network stay closed. It holds no key and has no language model. It reads and publishes documents only through `ctx.seed`.
 
 Each call does the same things in order:
 
@@ -52,9 +118,11 @@ Each call does the same things in order:
 
 The caller signs every call. The record holds who called, the tool's version, the input, the output or the error, how long the call took, and what the tool published (`writes`). The server records a failed call too.
 
+A call that passes its time limit fails. So a tool that waits on a slow service returns a job before then, and the caller passes the job back in a second call. An app's tools run once a writer of its space has run the app. An agent's tools need no such step.
+
 # Memory
 
-A tool works in its host's memory: an [agent](./agent.md)'s tools in the agent's own [memory](./agent/memory.md), and an [app](./app.md)'s tools in the app's private memory, which the server that runs the app keeps for it. The memory is the sandbox's working directory, so plain file access works too.
+A tool works in its host's memory: an [agent](./agent.md)'s own tools in the agent's [memory](./agent/memory.md), and an [app](./app.md)'s tools in the app's private memory, which the server that runs the app keeps for it. A tool on its own has a memory of its own. The memory is the sandbox's working directory, so plain file access works too.
 
 ```ts
 await ctx.memory.read('receipts/42.done')        // the file's text, or null when it does not exist
@@ -66,6 +134,7 @@ await ctx.memory.remove('receipts/42.done')
 - **Every call** works in the host's memory: only those the host allows may call its tools at all (see "Who calls a tool").
 - **Paths** stay inside the memory; a path that leaves it fails.
 - **Write files whole, one per event.** Calls, the agent's sessions and its triggers share an agent's memory, so follow the rules on [memory](./agent/memory.md#what-not-to-keep-in-workspace): no shared file read, changed and written back by concurrent calls.
+- **A tool an agent only links to** does not work in the agent's memory. It is someone else's code, so the server keeps a separate memory for it under that agent.
 - An agent's Memory tab updates after a tool changes its memory.
 
 # Starting the agent
@@ -83,7 +152,7 @@ const {sessionId} = await ctx.agent.start('Three new issues to triage: #12, #14,
 - The session runs in the background, as the agent, like a trigger's session.
 - Any call the tool runs may start it. A tool that allows viewers lets viewers wake the agent too, so check its input.
 - A call may start the agent at most 3 times. The sessions are listed on the call record (`sessions`).
-- An app has no agent to start; `ctx.agent.start` fails in an app's tool.
+- An app has no agent to start; `ctx.agent.start` fails in an app's tool. It also fails in a tool the agent only links to.
 
 # Seed access
 
@@ -96,7 +165,7 @@ await ctx.seed.publish(recordUrl, {name, metadata, content}, {as}) // creates or
 ```
 
 - **Reads** return public documents only. A [private document](./protocol/privacy.md) is refused.
-- **Publishing** signs with one of the host's [signing keys](./signing-key.md): the account a signing-key field of its private config names. With one key, it is used; with several, `as` names the field (`ctx.privateConfig.<field>`). `content` is markdown and replaces the body; `metadata` maps are stored one entry per key.
+- **Publishing** signs with one of the host's [signing keys](./signing-key.md): the account a signing-key field of its private config names. With one key, it is used; with several, `as` names the field (`ctx.privateConfig.<field>`). An agent's own tool also signs with the agent's keys, its primary by default. A tool the host only links to signs with the keys whose fields it declares in its own `privateConfigSchema`, and no others. `content` is markdown and replaces the body; `metadata` maps are stored one entry per key.
 - The key's account must be able to write the target, through a [capability](./protocol/permissions.md) granted to it, like any writer.
 - **Every call may publish.** A tool that allows viewers (`callableBy: "viewers"`) lets them make the host publish, so it must check its input itself.
 - Every publish is recorded on the call, with the account that signed it.
@@ -113,6 +182,7 @@ A host uses a tool that lives elsewhere by embedding it: a card embed of the too
 **Pin a tool you do not control.** A host that follows the latest version runs whatever the author publishes next, with the host's secrets. The desktop app offers the pin first for a tool from a space you cannot write, and its **Update** moves the pin to a newer version.
 
 - **The call names the host.** One tool can be in many hosts, so the caller says which host a call is for. An agent names itself. Called with no host, the tool runs as a tool on its own.
+- **A linked tool gets less of the host.** It gets the secrets it declares and signs only with the keys it declares. Under an agent it works in a memory of its own, and it cannot start the agent.
 - **A link follows a tool that moves.** A moved tool leaves a redirect at its old address. A host that links the old address at the latest version runs the tool from its new address, and the tool stays in the host's list. A host that pinned a version keeps running that version.
 - **A copy is a different thing.** It is a new document, and it never changes when the original does. The page of a tool you cannot write offers **Copy to edit**, since a copy under one of your own apps or agents is the way to change it.
 - **A tools directory is where tools are found.** It is a document whose children are tools, and any space can have one. The Seed team keeps its tools at `hm://z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS/tools`, which is `https://seed.hyper.media/tools`. An agent lists a directory with `query` and `q: "in:<directory> type=hm://hyper.media/tool"`. The same query without `in:<directory>` lists the tools of every space.
@@ -123,23 +193,24 @@ In the desktop app, choose **Add existing tool** on an app's Tools tab or in an 
 
 # Trying code before publishing it
 
-Someone who can write the host's space can run code that is not published yet, with the host's settings and secrets. Nothing is recorded, and nobody else sees the run. The server checks neither the schemas nor the declared config, because a draft's may not be published.
+Someone who can write the host's space can run code that is not published yet, with the host's settings, secrets, memory and keys. No call is recorded, and nobody else sees the run. What the code publishes with `ctx.seed` is really published. The server checks neither the schemas nor the declared config, because a draft's may not be published.
 
 In the desktop app this is **Run** on the tool's page. It runs the code on the screen, checks the schemas itself, and stays disabled while a required setting or secret is not set. On the [signed API](./build/signed-api-apps.md) it is `TestAppTool`.
 
 # Who reads call records
 
-A record holds the full input, the full output (or the error) and what the tool published. A tool can read its host's private config and memory, so its output can carry them. The server therefore checks who asks:
+A record holds the input, the output (or the error) and what the tool published. A tool can read its host's private config and memory, so its output can carry them. The server therefore checks who asks:
 
-- A writer of the host's [space](./protocol/spaces.md) reads every call of the host's tools.
+- A writer of the host's [space](./protocol/spaces.md) reads every call made under that host. A tool that several hosts link to has calls under each of them.
 - Any other signed [account](./protocol/identity.md) reads only the calls it made. Someone else's call answers as no call at all.
 - Plain HTTP, with no signature, lists only that calls happened: when, how long, and whether each worked. Never what they carried.
 - An agent reading `<tool>/:calls` reads as its owner and its signing accounts.
+- Each record holds the input and the output. A [file](#files) is recorded as its name, type and size, without its bytes. An input or an output over 64 KiB loses its long strings.
 
 Still follow these rules:
 
-- Never pass a secret, such as a password or an API key, as tool input: the caller and the host's writers see it.
-- Put the secrets a tool needs in the host's private config. The tool reads them from `ctx.privateConfig`, and they appear in the call record only if the code returns them.
+- Never pass a secret, such as a password or an API key, as tool input, and never return one: the caller and the host's writers see the record.
+- Declare the secrets a tool needs in its `privateConfigSchema`, and set them on the host. The tool reads them from `ctx.privateConfig`, and they appear in the call record only if the code returns them.
 
 # Who calls a tool
 

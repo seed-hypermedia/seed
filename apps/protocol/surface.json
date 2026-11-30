@@ -1530,20 +1530,20 @@
         "writes?": "AppToolWrite[]"
       }
     },
-    "AppToolWrite": {
-      "fields": {
-        "as": "string",
-        "at": "number",
-        "id": "string",
-        "version": "string"
-      }
-    },
     "AppToolTestInfo": {
       "fields": {
         "durationMs": "number",
         "error?": "string",
         "logs?": "string",
         "output?": "unknown"
+      }
+    },
+    "AppToolWrite": {
+      "fields": {
+        "as": "string",
+        "at": "number",
+        "id": "string",
+        "version": "string"
       }
     },
     "BrowserCommand": {

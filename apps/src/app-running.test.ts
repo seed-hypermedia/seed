@@ -398,6 +398,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -491,8 +492,8 @@ export default async function (_input: unknown, ctx: any) {
         copy: {name: 'copy.md', mimeType: 'text/markdown', data: base64('HELLO')},
         assets: [{name: 'assets/one.bin', mimeType: 'application/octet-stream', data: 'AQID'}],
       })
-      // The record, which anyone can read, names each file and its size and holds no bytes.
-      const recorded = appRunning.getAppToolCall(deps, {callId: call.id})
+      // The record names each file and its size and holds no bytes.
+      const recorded = await appRunning.getAppToolCall(deps, {callId: call.id}, [owner])
       expect(recorded.input).toEqual({file: {name: 'doc.txt', mimeType: 'text/plain', size: 5}})
       expect(call.input).toEqual(recorded.input)
       expect(recorded.output).toEqual({
@@ -511,7 +512,7 @@ export default async function (_input: unknown, ctx: any) {
       // A long value comes back whole; the record says only how long it was.
       const big = await appRunning.callAppTool(deps, owner, {appId: appUrl, toolId: `${appUrl}/big`, input: {}})
       expect((big.output as {text: string}).text).toHaveLength(300000)
-      expect(appRunning.getAppToolCall(deps, {callId: big.id}).output).toEqual({
+      expect((await appRunning.getAppToolCall(deps, {callId: big.id}, [owner])).output).toEqual({
         title: 'Long',
         text: '[300000 bytes not recorded]',
       })
@@ -588,6 +589,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -639,7 +641,8 @@ export default async function (_input: unknown, ctx: any) {
     const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
     const app = (url: string, content: unknown[]) =>
       document(url, owner, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, content)
-    const tool = {name: 'convert', type: 'hm://hyper.media/tool'}
+    // The tool lets a host's viewers call it, so the calls below can come from a stranger.
+    const tool = {name: 'convert', type: 'hm://hyper.media/tool', callableBy: 'viewers'}
     globalThis.fetch = mock(async (url: string | URL | Request) => {
       const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
       if (href.includes('/ipfs/bafyone/index.ts')) return new Response(code(1))
@@ -941,6 +944,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -996,7 +1000,9 @@ export default async function (_input: unknown, ctx: any) {
       // Its parent is an ordinary document, which lists nothing.
       if (href.includes('/tools')) return Response.json(serialize(document(`hm://${owner}/tools`, {name: 'Tools'})))
       if (href.includes('/app/inner'))
-        return Response.json(serialize(document(innerUrl, {...tool, privateConfigSchema: `ipfs://${SCHEMA_CID}`})))
+        return Response.json(
+          serialize(document(innerUrl, {...tool, callableBy: 'viewers', privateConfigSchema: `ipfs://${SCHEMA_CID}`})),
+        )
       return Response.json(
         serialize(
           document(appUrl, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, [
@@ -1025,9 +1031,10 @@ export default async function (_input: unknown, ctx: any) {
       // The server finds the host when the caller names none.
       expect((await call(owner, undefined, toolUrl)).output).toEqual(named.output)
       await expect(call(stranger, toolUrl, toolUrl)).rejects.toThrow('only someone who can write its space')
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(3)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(3)
 
-      // A tool that an app lists belongs to the app: it runs with the app, for every caller.
+      // A tool that an app lists belongs to the app: it runs with the app, for the callers the tool
+      // allows (this one allows viewers).
       await expect(appRunning.runApp(deps, owner, {appId: innerUrl})).rejects.toThrow('run that instead')
       await expect(call(stranger, innerUrl, innerUrl)).rejects.toThrow('call it there')
       // The app holds the secrets. The tool says which it needs, and the app must have them.
@@ -1054,7 +1061,7 @@ export default async function (_input: unknown, ctx: any) {
       expect(tested).toMatchObject({output: {greeting: 'hello Ada', key: 't0k'}, logs: 'checking Ada'})
       expect(tested.error).toBeUndefined()
       // A test run is not a call: nothing is recorded, and the published code is unchanged.
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(3)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(3)
       expect((await call(owner, toolUrl, toolUrl)).output).toMatchObject({greeting: 'hi Ada'})
 
       // A draft that fails says why; one that is not a tool is refused before it runs.
@@ -1116,7 +1123,7 @@ export default async function (_input: unknown, ctx: any) {
         (await appRunning.callAppTool(appsOnly, stranger, {toolId: innerUrl, input: {name: 'Ada'}})).error,
       ).toBeUndefined()
       // Those calls were recorded like any other: two more of the tool on its own.
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(5)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(5)
 
       // Without the secrets, a draft still runs; it then has no private config.
       await appRunning.stopApp(deps, owner, {appId: toolUrl})

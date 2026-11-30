@@ -1429,8 +1429,6 @@ export const APP_PRIVATE_CONFIG_ENV = 'SEED_APP_PRIVATE_CONFIG'
 /** Where a tool's `ctx.seed` sends its requests, and the token that ties them to this one call. */
 export const APP_TOOL_SEED_URL_ENV = 'SEED_TOOL_SEED_URL'
 export const APP_TOOL_SEED_TOKEN_ENV = 'SEED_TOOL_SEED_TOKEN'
-/** Where ctx.memory lives inside the program: the workspace (tests running outside a VM set it). */
-export const APP_TOOL_MEMORY_DIR_ENV = 'SEED_TOOL_MEMORY_DIR'
 
 /** The folder, inside a host's workspace, that holds one folder per tool call in flight. */
 export const APP_TOOL_CALL_DIR = '.seed-tool-calls'
@@ -1493,7 +1491,7 @@ export function buildAppToolProgram(context: {
     // mounted as the workspace.
     'const __fs = await import("node:fs/promises")',
     'const __path = await import("node:path")',
-    `const __memoryRoot = __path.resolve(process.env.${APP_TOOL_MEMORY_DIR_ENV} || process.cwd())`,
+    'const __memoryRoot = process.cwd()',
     'const __memoryPath = (p) => {',
     '  const abs = __path.resolve(__memoryRoot, String(p ?? "").replace(/^\\/+/, ""))',
     '  if (abs !== __memoryRoot && !abs.startsWith(__memoryRoot + __path.sep)) throw new Error(`ctx.memory: ${p} is outside memory`)',
@@ -1508,9 +1506,10 @@ export function buildAppToolProgram(context: {
     '    await __fs.writeFile(abs, typeof value === "string" ? value : JSON.stringify(value, null, 2))',
     '  },',
     '  list: async (p = "") =>',
-    '    (await __fs.readdir(__memoryPath(p), {withFileTypes: true}).catch((error) => __missing(error, []))).map(',
-    '      (entry) => entry.name + (entry.isDirectory() ? "/" : ""),',
-    '    ),',
+    // The folder of the calls in flight is the server's, not memory.
+    '    (await __fs.readdir(__memoryPath(p), {withFileTypes: true}).catch((error) => __missing(error, [])))',
+    `      .filter((entry) => entry.name !== ${JSON.stringify(APP_TOOL_CALL_DIR)})`,
+    '      .map((entry) => entry.name + (entry.isDirectory() ? "/" : "")),',
     '  remove: async (p) => __fs.rm(__memoryPath(p), {recursive: true, force: true}),',
     '}',
     // ctx.agent.start: wakes the tool's agent with a message, after cheap checks in code.
@@ -1520,7 +1519,7 @@ export function buildAppToolProgram(context: {
     '  directory: (id) => __seedCall("directory", {id: typeof id === "string" ? id : id?.url}),',
     '  publish: (id, document = {}, options = {}) => __seedCall("publish", {id, document, as: options.as}),',
     '}',
-    `const __seedModule = await import(${JSON.stringify(sourceUrl)})`,
+    `const __seedModule = await import(__seedCallDir + "/${APP_TOOL_SOURCE_FILE}")`,
     'const __seedEntry = __seedModule.default',
     'if (typeof __seedEntry !== "function") {',
     '  throw new Error("An app tool must `export default` a function taking (input, ctx)")',

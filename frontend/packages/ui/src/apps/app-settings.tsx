@@ -1,4 +1,7 @@
-import {unpackHmId, type HMDocument} from '@seed-hypermedia/client/hm-types'
+import {appEmbeddedChildren, HM_TOOL_TYPE, hostToolReferences} from '@seed-hypermedia/client/apps'
+import {packHmId, unpackHmId, type HMDocument, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {loadSchemaRef, type SchemaFetchClient} from '@seed-hypermedia/client/schema-resolve'
+import {useUniversalClient} from '@shm/shared'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {
   selectBindingSchemaDrafts,
@@ -112,11 +115,17 @@ export function HostSettings({
   const server = useAppServerUrl(app.id, draftApp.document, kind === 'tool' && standalone)
   const appRun = useAppRun(server.serverUrl, app.id.id)
   const publisher = useAppsPublisher()
-  const publicFields = structFields(publicSchema.schema)
+  // An app also asks for what its tools declare: a field of its own wins over a tool's of that name.
+  const toolFields = useToolConfigFields(kind === 'app' ? app : null)
+  const publicFields = withToolFields(structFields(publicSchema.schema), toolFields.data?.publicFields)
   // Signing-key fields are attached as keys (their own section); the rest are secrets typed in.
-  const allPrivateFields = structFields(privateSchema.schema)
-  const keyFields = allPrivateFields.filter((field) => field.kind === SIGNING_KEY_KIND)
-  const privateFields = allPrivateFields.filter((field) => field.kind !== SIGNING_KEY_KIND)
+  // Only the host's own schema names keys: the server signs with no key a tool declares for itself.
+  const ownPrivateFields = structFields(privateSchema.schema)
+  const keyFields = kind === 'app' ? ownPrivateFields.filter((field) => field.kind === SIGNING_KEY_KIND) : []
+  const privateFields = withToolFields(
+    ownPrivateFields.filter((field) => !keyFields.includes(field)),
+    toolFields.data?.privateFields,
+  )
   const hostConfig = useHostConfig(server.serverUrl, app.id.id)
   const savePrivate = useSetHostPrivateConfig(server.serverUrl, app.id.id)
   const publicConfig = (metadata.publicConfig ?? {}) as Record<string, unknown>
@@ -137,7 +146,10 @@ export function HostSettings({
       privateFields,
       setKeys: appRun.status.data?.privateConfigKeys ?? [],
       onSave: async (privateConfig) => {
-        await appRun.run.mutateAsync({serverUrl: server.serverUrl, privateConfig})
+        // An app's config is kept whether or not it runs. A tool on its own has nothing to run:
+        // giving the server its config is all "running" it means.
+        if (kind === 'app') await savePrivate.mutateAsync(privateConfig)
+        else await appRun.run.mutateAsync({serverUrl: server.serverUrl, privateConfig})
         toast.success('Private config updated')
       },
     })
@@ -246,6 +258,61 @@ export function HostSettings({
         }
         onEditPrivateConfig={openPrivateConfig}
       />
+      {keyFields.length ? (
+        <SettingsSection label="Signing keys">
+          <div className="grid gap-3 p-3">
+            <SizableText size="xs" color="muted">
+              The accounts this app's tools publish as. The server keeps the keys and signs for the tools. Anyone who
+              can edit this app can act as these keys, so give each one only the access it needs.
+            </SizableText>
+            {keyFields.map((field) => {
+              const account = hostConfig.data?.signingKeys?.[field.name]
+              return (
+                <div key={field.name} className="grid gap-2">
+                  <SizableText size="xs" className="font-mono">
+                    {field.name}
+                    {field.required ? <span className="text-muted-foreground"> *</span> : null}
+                  </SizableText>
+                  {account ? (
+                    <SigningKeyRow
+                      account={account}
+                      space={app.id.uid}
+                      places={appPlaces(app.id, publicConfig)}
+                      onRemove={
+                        canEdit
+                          ? () =>
+                              savePrivate.mutate(
+                                {[field.name]: null},
+                                {onError: (error) => toast.error(appServerErrorMessage(error))},
+                              )
+                          : undefined
+                      }
+                    />
+                  ) : canEdit ? (
+                    <div>
+                      <SigningKeyPicker
+                        serverUrl={server.serverUrl}
+                        defaultName={metadata.name || 'App key'}
+                        disabled={savePrivate.isLoading}
+                        onPick={(picked) =>
+                          savePrivate.mutate(
+                            {[field.name]: picked},
+                            {onError: (error) => toast.error(appServerErrorMessage(error))},
+                          )
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <SizableText size="sm" color="muted">
+                      No key attached.
+                    </SizableText>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </SettingsSection>
+      ) : null}
     </>
   )
 }
@@ -475,69 +542,81 @@ export function useToolRunConfig({host, standalone, canEdit}: {host: AppRef; sta
             privateFields,
             setKeys: status.data?.privateConfigKeys ?? [],
             onSave: async (privateConfig) => {
-              await savePrivate.mutateAsync(privateConfig)
+              await appRun.run.mutateAsync({serverUrl: server.serverUrl, privateConfig})
               toast.success('Private config updated')
             },
           })
-        }
-      />
-      {keyFields.length ? (
-        <SettingsSection label="Signing keys">
-          <div className="grid gap-3 p-3">
-            <SizableText size="xs" color="muted">
-              The accounts this app's tools publish as. The server keeps the keys and signs for the tools. Anyone who
-              can edit this app can act as these keys, so give each one only the access it needs.
-            </SizableText>
-            {keyFields.map((field) => {
-              const account = hostConfig.data?.signingKeys?.[field.name]
-              return (
-                <div key={field.name} className="grid gap-2">
-                  <SizableText size="xs" className="font-mono">
-                    {field.name}
-                    {field.required ? <span className="text-muted-foreground"> *</span> : null}
-                  </SizableText>
-                  {account ? (
-                    <SigningKeyRow
-                      account={account}
-                      space={app.id.uid}
-                      places={appPlaces(app.id, publicConfig)}
-                      onRemove={
-                        canEdit
-                          ? () =>
-                              savePrivate.mutate(
-                                {[field.name]: null},
-                                {onError: (error) => toast.error(appServerErrorMessage(error))},
-                              )
-                          : undefined
-                      }
-                    />
-                  ) : canEdit ? (
-                    <div>
-                      <SigningKeyPicker
-                        serverUrl={server.serverUrl}
-                        defaultName={metadata.name || 'App key'}
-                        disabled={savePrivate.isLoading}
-                        onPick={(picked) =>
-                          savePrivate.mutate(
-                            {[field.name]: picked},
-                            {onError: (error) => toast.error(appServerErrorMessage(error))},
-                          )
-                        }
-                      />
-                    </div>
-                  ) : (
-                    <SizableText size="sm" color="muted">
-                      No key attached.
-                    </SizableText>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </SettingsSection>
-      ) : null}
-    </section>
-  )
+      : undefined
+  return {missing, setPrivate, dialog: privateDialog.content}
+}
+
+/** A host's own config fields, then those its tools declare under names the host does not use. */
+export function withToolFields(own: StructField[], fromTools: StructField[] | undefined): StructField[] {
+  const names = new Set(own.map((field) => field.name))
+  const added: StructField[] = []
+  for (const field of fromTools ?? []) {
+    if (names.has(field.name)) continue
+    names.add(field.name)
+    added.push(field)
+  }
+  return [...own, ...added]
+}
+
+/**
+ * The config fields a list of tools declare (their own `publicConfigSchema` and
+ * `privateConfigSchema`), each described by the tool that needs it. A document that is not a tool,
+ * or a schema that cannot be read, adds nothing.
+ */
+export async function toolConfigFields(
+  client: Pick<ReturnType<typeof useUniversalClient>, 'request'>,
+  tools: UnpackedHypermediaId[],
+): Promise<{publicFields: StructField[]; privateFields: StructField[]}> {
+  const publicFields: StructField[] = []
+  const privateFields: StructField[] = []
+  for (const toolId of tools) {
+    const resource = await client.request('Resource', toolId).catch(() => null)
+    if (resource?.type !== 'document' || resource.document.metadata.type !== HM_TOOL_TYPE) continue
+    const metadata = resource.document.metadata as Record<string, unknown>
+    const toolName = typeof metadata.name === 'string' && metadata.name ? metadata.name : toolId.path?.at(-1)
+    for (const [key, into] of [
+      ['publicConfigSchema', publicFields],
+      ['privateConfigSchema', privateFields],
+    ] as const) {
+      const ref = metadata[key]
+      if (typeof ref !== 'string' || !ref) continue
+      const loaded = await loadSchemaRef(client as unknown as SchemaFetchClient, ref).catch(() => null)
+      for (const field of structFields(loaded?.schema as HypermediaSchema | undefined))
+        into.push({
+          ...field,
+          description: field.description ? `${field.description} (for ${toolName})` : `For ${toolName}`,
+        })
+    }
+  }
+  return {publicFields, privateFields}
+}
+
+/**
+ * The config fields an app's tools declare. The app gives a tool its config by name, so these are
+ * fields of the app's settings too.
+ */
+function useToolConfigFields(app: AppRef | null) {
+  const client = useUniversalClient()
+  // Its own tools, and the ones it references, each at the version the app runs.
+  const tools = app
+    ? [
+        ...appEmbeddedChildren(app.id, app.document.content).map((child) => child.id),
+        ...hostToolReferences(app.id, app.document.content).map(({id, version}) =>
+          version ? unpackHmId(packHmId({...id, version, latest: false}))! : id,
+        ),
+      ]
+    : []
+  return useQuery({
+    queryKey: ['app-tool-config-fields', app?.id.id, tools.map((tool) => tool.id)],
+    enabled: tools.length > 0,
+    useErrorBoundary: false,
+    staleTime: 30_000,
+    queryFn: () => toolConfigFields(client, tools),
+  })
 }
 
 /** Where an app's keys usually write: the app and the collections its public config names. */
