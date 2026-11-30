@@ -77,9 +77,18 @@ export function installWindowGuards(window: BrowserWindow, policy: AppWindowPoli
     // Embed subframes (tweets, Instagram posts) open their content in new tabs;
     // a user's click there activates the main frame too, so the same gate holds.
     const fromAppFrame = !!policy.appOrigin && parseWebURL(referrer.url)?.origin === policy.appOrigin
+    // noreferrer links (including X embeds) carry an empty referrer. In that case,
+    // use Chromium's focused frame as provenance, never the requested destination.
+    const focusedFrame = contents.focusedFrame
+    const fromFocusedFrame =
+      !referrer.url &&
+      !!focusedFrame &&
+      (focusedFrame === contents.mainFrame
+        ? !!policy.appOrigin && parseWebURL(focusedFrame.url)?.origin === policy.appOrigin
+        : isEmbedFrameURL(focusedFrame.url))
     if (
       ['foreground-tab', 'background-tab', 'new-window'].includes(disposition) &&
-      (fromAppFrame || isEmbedFrameURL(referrer.url))
+      (fromAppFrame || isEmbedFrameURL(referrer.url) || fromFocusedFrame)
     ) {
       void openAppExternalLink(contents, url, policy, false).catch(console.warn)
     }

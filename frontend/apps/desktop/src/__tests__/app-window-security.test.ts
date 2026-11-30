@@ -114,7 +114,8 @@ describe('window-open referrer gating', () => {
     const contents = Object.assign(new EventEmitter(), {
       getURL: () => `${policy.appOrigin}/index.html`,
       isDestroyed: () => false,
-      mainFrame: {},
+      mainFrame: {url: `${policy.appOrigin}/index.html`},
+      focusedFrame: {url: 'https://platform.twitter.com/embed/Tweet.html'},
       executeJavaScriptInIsolatedWorld: vi.fn().mockResolvedValue(activated),
       setWindowOpenHandler: vi.fn(),
     })
@@ -143,6 +144,27 @@ describe('window-open referrer gating', () => {
     handler({url, disposition: 'foreground-tab', referrer: {url: 'https://platform.twitter.com/embed'}})
     await vi.waitFor(() => expect(openInApp).toHaveBeenCalledWith(url, expect.anything()))
     expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens a no-referrer tweet from the focused approved embed, but not an untrusted frame', async () => {
+    const approved = openHandler(true)
+    approved.handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    await vi.waitFor(() => expect(shell.openExternal).toHaveBeenCalledWith(url))
+    vi.mocked(shell.openExternal).mockClear()
+    const foreign = openHandler(true)
+    ;(foreign.contents as any).focusedFrame = {url: 'https://evil.example/embed'}
+    foreign.handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    const inactive = openHandler(false)
+    inactive.handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens a no-referrer link from a focused app main frame', async () => {
+    const {contents, handler} = openHandler(true)
+    ;(contents as any).focusedFrame = contents.mainFrame
+    handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    await vi.waitFor(() => expect(shell.openExternal).toHaveBeenCalledWith(url))
   })
 
   it('still refuses opens from foreign referrers and without activation', async () => {
