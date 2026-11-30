@@ -91,7 +91,7 @@ These are real events in the [log](./log.md) with the [actor](./actor.md) `syste
 
 # A triggered session <!-- id:MTzbxedf -->
 
-The first user message of a session that a [trigger](../trigger.md) started carries three things: the trigger's prompt as resolved markdown, a `<trigger_context>` JSON block with the trigger, the [firing](./firing.md) and the activity, and a `<trigger_instructions>` block. The instructions tell the agent to reply as a threaded [comment](../protocol/comments.md) with the write verb, and say where in the context to find the target [document](../protocol/documents.md) and the comment to reply to.
+The first user message of a session that a [trigger](../trigger.md) started carries three things: the trigger's prompt as resolved markdown, a `<trigger_context>` JSON block with the trigger, the [firing](./firing.md) and the activity, and a `<trigger_instructions>` block. The instructions tell the agent to reply as a threaded [comment](../protocol/comments.md) with the write verb, and say where in the context to find the target [document](../protocol/documents.md) and the comment to reply to. When the activity is a comment, a `<reply_channel>` block sits between the trigger's prompt and the context, with the exact reply call filled in; see [comments and mentions](./comments-and-mentions.md).
 
 This is not a system prompt. It is prompt text built from activity that other people wrote. <!-- id:CDpgBhXZ -->
 

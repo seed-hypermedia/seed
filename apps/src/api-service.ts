@@ -6987,6 +6987,12 @@ export class Service {
         `UPDATE trigger_firings SET status = ?, error = NULL WHERE account_id = ? AND id = ? AND run_id = ?`,
       ).run(['succeeded', run.accountId, run.triggerFiringId, run.id])
     }
+    if (run.triggerFiringId && run.status === 'succeeded' && run.id === `firing-${run.triggerFiringId}`) {
+      const pending: Promise<void> = this.#encourageCommentReply(run).finally(() =>
+        this.#pendingTriggerSessions.delete(pending),
+      )
+      this.#pendingTriggerSessions.add(pending)
+    }
   }
 
   /**
@@ -11997,7 +12003,10 @@ export class Service {
           return start()
         })
       : start()
-    const lane = dispatch.then(() => this.#waitForRunEnd(runId, TRIGGER_LANE_MAX_WAIT_MS))
+    // The reply follow-up (see #encourageCommentReply) is part of the same firing's work.
+    const lane = dispatch
+      .then(() => this.#waitForRunEnd(runId, TRIGGER_LANE_MAX_WAIT_MS))
+      .then(() => this.#waitForRunEnd(`${runId}${COMMENT_REPLY_CHECK_SUFFIX}`, TRIGGER_LANE_MAX_WAIT_MS))
     this.#triggerLanes.set(trigger.id, lane)
     void lane.finally(() => {
       if (this.#triggerLanes.get(trigger.id) === lane) {
@@ -12007,6 +12016,63 @@ export class Service {
     })
     this.#pendingTriggerSessions.add(dispatch)
     void dispatch.finally(() => this.#pendingTriggerSessions.delete(dispatch))
+  }
+
+  /**
+   * One follow-up for a comment trigger whose run ended on an answer that was never posted.
+   *
+   * The agent's thread is private, so an answer left there is silence to the person who asked —
+   * and the run still counts as succeeded. This asks once, in the same thread, whether that was
+   * meant: it names the exact reply call and leaves staying silent as a valid outcome, because
+   * some agents are set up to read mentions without answering. It never posts anything itself.
+   * Skipped when a comment was posted, when the run ended with no message at all (nothing to
+   * post), and when the thread was given a tool list without write. The follow-up's run id
+   * derives from the firing and is not itself a firing run, so it happens at most once.
+   */
+  async #encourageCommentReply(run: runs.RunRecord): Promise<void> {
+    if (!run.triggerFiringId || !run.sessionId) return
+    try {
+      const firing = stmt<{trigger_id: string; activity_cbor: Uint8Array}, [string, string]>(
+        this.#db,
+        `SELECT trigger_id, activity_cbor FROM trigger_firings WHERE account_id = ? AND id = ?`,
+      ).get(run.accountId, run.triggerFiringId)
+      if (!firing) return
+      const reply = triggerCommentReplyCall(cbor.decode<activityTriggers.ActivityFeedEvent>(firing.activity_cbor))
+      if (!reply) return
+      const trigger = this.#getAgentTriggerInfo(run.accountId, firing.trigger_id)
+      const tools = trigger?.continuation?.kind === 'newThread' ? trigger.continuation.tools : undefined
+      if (tools && !tools.includes('write')) return
+      const state = commentReplyStateFromEvents(this.#db, run.sessionId)
+      if (state.postedComment || !state.lastAssistantText) return
+      await this.#messageSessionOnce(
+        run.accountId,
+        run.sessionId,
+        [
+          {
+            type: 'text',
+            text: [
+              '<reply_check>',
+              'Automated check, not a message from a person. Your run ended without posting a comment, so the person who commented has seen nothing: your last message exists only in this private thread.',
+              `If that message was meant for them, post it now as a threaded reply: ${reply}`,
+              'If you already replied another way, or not replying is what your instructions call for here, post nothing and answer with one line saying so.',
+              '</reply_check>',
+            ].join('\n'),
+          },
+        ],
+        {origin: 'trigger', background: true, runId: `${run.id}${COMMENT_REPLY_CHECK_SUFFIX}`},
+      )
+      console.log('[Agents Trigger] Comment run ended without a reply; follow-up enqueued', {
+        accountId: run.accountId,
+        triggerId: firing.trigger_id,
+        sessionId: run.sessionId,
+      })
+    } catch (error) {
+      console.warn('[Agents Trigger] Comment reply follow-up failed', {
+        accountId: run.accountId,
+        sessionId: run.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   /** Resolves when the run has ended (or parked, or is not there), or after `maxWaitMs`. */
@@ -12927,11 +12993,24 @@ export async function triggerPromptMessage(
   failure?: TriggerAutomationFailure,
 ): Promise<api.MessageSession['content']> {
   const thread = await triggerThreadContext(event, client)
+  const reply = triggerCommentReplyCall(event)
   return [
     {
       type: 'text',
       text: [
         await promptBlocksToResolvedMarkdown(normalizePromptBlocks(trigger.prompt, 'Trigger prompt'), client),
+        // Ahead of the context on purpose: a model that reads "respond" and then a page of JSON
+        // answers in this thread, where the person who commented never sees it.
+        ...(reply
+          ? [
+              '',
+              '<reply_channel>',
+              'This thread is private. The person who commented sees nothing you write here as a plain message: a reply to them exists only once you post it as a threaded comment, with exactly this call:',
+              reply,
+              'Post that comment before you finish. If the prompt above or your own instructions call for no reply here, post nothing.',
+              '</reply_channel>',
+            ]
+          : []),
         '',
         '<trigger_context>',
         safeJSONStringify(
@@ -12966,6 +13045,60 @@ export async function triggerPromptMessage(
       ].join('\n'),
     },
   ]
+}
+
+/** The comment a trigger activity is about, when it is one a reply can be threaded under. */
+function triggerActivityComment(
+  event: activityTriggers.ActivityFeedEvent,
+): {id: string; targetAccount: string; targetPath: string} | null {
+  const comment = event.comment
+  if (!isRecord(comment) || typeof comment.id !== 'string' || typeof comment.targetAccount !== 'string') return null
+  return {
+    id: comment.id,
+    targetAccount: comment.targetAccount,
+    targetPath: typeof comment.targetPath === 'string' ? comment.targetPath : '',
+  }
+}
+
+/** The exact write call that replies under the comment behind a trigger activity, or null. */
+function triggerCommentReplyCall(event: activityTriggers.ActivityFeedEvent): string | null {
+  const comment = triggerActivityComment(event)
+  if (!comment) return null
+  return `write {address: ${JSON.stringify(
+    commentTargetAddress(comment),
+  )}, content: <your reply>, options: {action: "comment", replyTo: ${JSON.stringify(comment.id)}}}`
+}
+
+/**
+ * What a finished comment-trigger thread shows about replying: whether a comment write went
+ * through, and the text of the agent's last message. A thread that ends on a message with no comment
+ * posted is the case worth a follow-up (see #encourageCommentReply).
+ */
+export function commentReplyStateFromEvents(
+  db: Database,
+  sessionId: string,
+): {postedComment: boolean; lastAssistantText: string} {
+  const rows = stmt<{event_cbor: Uint8Array}, [string]>(
+    db,
+    `SELECT event_cbor FROM session_events WHERE session_id = ? ORDER BY seq ASC`,
+  ).all(sessionId)
+  let postedComment = false
+  let lastAssistantText = ''
+  for (const row of rows) {
+    let event: {type?: string; name?: string; output?: unknown; role?: string; content?: unknown}
+    try {
+      event = cbor.decode(row.event_cbor)
+    } catch {
+      continue
+    }
+    // The result, not the call: a comment write that failed left the person with nothing.
+    if (event.type === 'tool_result' && event.name === 'write' && isRecord(event.output)) {
+      if (event.output.command === 'comment.create' && typeof event.output.commentId === 'string') postedComment = true
+    } else if (event.type === 'message' && event.role === 'assistant') {
+      lastAssistantText = typeof event.content === 'string' ? event.content.trim() : ''
+    }
+  }
+  return {postedComment, lastAssistantText}
 }
 
 function safeJSONStringify(value: unknown, space?: number): string {
@@ -15696,6 +15829,8 @@ const TRIGGER_MIGRATION_RETRY_MS = 10 * 60_000
 const TRIGGER_DOCUMENT_GRACE_MS = 10 * 60_000
 /** How long a firing waits for the trigger's previous firing to finish before starting anyway. */
 const TRIGGER_LANE_MAX_WAIT_MS = 10 * 60_000
+/** Run-id suffix of the one follow-up a comment firing gets when it ended without a reply. */
+const COMMENT_REPLY_CHECK_SUFFIX = '-reply-check'
 /** Firings of one trigger that may wait for the previous one; more start at once. */
 const TRIGGER_LANE_MAX_WAITING = 3
 
