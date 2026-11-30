@@ -125,7 +125,35 @@ export function normalizeState(state: State, source: string): NormalizedState {
 
 /** Semantic state equality, matching Go's statesEqual (never compares serialized bytes). */
 export function statesEqual(left: State, right: State): boolean {
-  return normalizedStatesEqual(normalizeState(left, 'local'), normalizeState(right, 'remote'))
+  const leftNormalized = normalizeState(left, 'local')
+  const rightNormalized = normalizeState(right, 'remote')
+  alignDifferingLabels(leftNormalized, rightNormalized)
+  return normalizedStatesEqual(leftNormalized, rightNormalized)
+}
+
+/**
+ * Go alignDifferingLabels: two different labels for one account compare equal.
+ *
+ * A key's name is a label each device keeps for itself: accounts are matched by principal, and a
+ * device that already has a label never takes another device's. Counting two differing labels as a
+ * difference made two devices rewrite the remote vault on every sync, each with its own label. A
+ * label against no label (the name is the principal) still differs, so a label reaches the remote
+ * and the devices that have none.
+ */
+function alignDifferingLabels(left: NormalizedState, right: NormalizedState): void {
+  for (const [principal, leftAccount] of left.accounts) {
+    const rightAccount = right.accounts.get(principal)
+    if (!rightAccount) continue
+    if (!hasKeyLabel(leftAccount.account.name, principal) || !hasKeyLabel(rightAccount.account.name, principal)) {
+      continue
+    }
+    rightAccount.account.name = leftAccount.account.name
+  }
+}
+
+/** Go hasKeyLabel: is the key name a label someone chose, not the account's principal? */
+function hasKeyLabel(name: string | undefined, principal: string): boolean {
+  return !!name && name !== principal
 }
 
 /**
@@ -138,7 +166,6 @@ export function mergeStates(
   localVersion: number,
   remoteVersion: number,
   log: VaultMergeLogger = defaultLog,
-  localHasUnsyncedChanges = false,
 ): {merged: State; changedFromLocal: boolean} {
   return mergeNormalizedStates(
     normalizeState(local, 'local'),
@@ -146,7 +173,6 @@ export function mergeStates(
     localVersion,
     remoteVersion,
     log,
-    localHasUnsyncedChanges,
   )
 }
 
@@ -161,13 +187,6 @@ export function mergeNormalizedStates(
   localVersion: number,
   remoteVersion: number,
   log: VaultMergeLogger = defaultLog,
-  /**
-   * Whether the local state holds edits the remote has not seen yet. Names and unknown fields that
-   * differ between the two sides take the local value when it does and the remote value otherwise,
-   * so every device settles on one value (Go mergeMatchingAccounts). "Local always wins" made two
-   * devices with different names for one key rewrite the remote vault on every sync.
-   */
-  localHasUnsyncedChanges = false,
 ): {merged: State; changedFromLocal: boolean} {
   const mergedDeleted: Record<string, number> = {...local.deletedAccounts}
   for (const [accountID, deleteTime] of Object.entries(remote.deletedAccounts)) {
@@ -189,10 +208,7 @@ export function mergeNormalizedStates(
   if (notificationServerUrl) {
     merged.notificationServerUrl = notificationServerUrl
   }
-  setUnknownFields(
-    merged,
-    localHasUnsyncedChanges ? {...remote.extra, ...local.extra} : {...local.extra, ...remote.extra},
-  )
+  setUnknownFields(merged, {...remote.extra, ...local.extra})
 
   const accountIDs = new Set<string>([
     ...local.accounts.keys(),
@@ -226,7 +242,7 @@ export function mergeNormalizedStates(
     let next: Account
     if (localAccount && remoteAccount) {
       if (bytesEqual(localAccount.account.seed, remoteAccount.account.seed)) {
-        next = mergeMatchingAccounts(localAccount.account, remoteAccount.account, localHasUnsyncedChanges)
+        next = mergeMatchingAccounts(accountID, localAccount.account, remoteAccount.account)
       } else if (accountWinsByTiebreak(localAccount, remoteAccount)) {
         log('divergent key material for principal: REMOTE account won the tiebreak', {accountID})
         next = remoteAccount.account
@@ -319,17 +335,17 @@ function mergeDuplicateAccount(existing: NormalizedAccount, candidate: Normalize
 }
 
 /** Go mergeMatchingAccounts: same principal + same key bytes on both sides. */
-function mergeMatchingAccounts(local: Account, remote: Account, localHasUnsyncedChanges: boolean): Account {
+function mergeMatchingAccounts(principal: string, local: Account, remote: Account): Account {
   const mergedDelegations = normalizeDelegations([...local.delegations, ...remote.delegations])
-  const [winner, other] = localHasUnsyncedChanges ? [local, remote] : [remote, local]
 
   const merged: Account = {
-    name: winner.name || other.name,
+    // The local label stays; the remote's is taken only when this device has none.
+    name: hasKeyLabel(local.name, principal) ? local.name : remote.name || local.name,
     seed: local.seed.length > 0 ? new Uint8Array(local.seed) : remote.seed,
     createTime: Math.max(local.createTime, remote.createTime),
     delegations: mergedDelegations,
   }
-  setUnknownFields(merged, {...getUnknownFields(other), ...getUnknownFields(winner)})
+  setUnknownFields(merged, {...getUnknownFields(remote), ...getUnknownFields(local)})
   return merged
 }
 

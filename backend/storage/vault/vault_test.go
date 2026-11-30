@@ -697,7 +697,7 @@ func TestMergeNormalizedStatesPrefersNewerNotificationServerURL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, true)
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Equal(t, "https://notify.remote.example.com", merged.NotificationServerURL)
@@ -731,7 +731,7 @@ func TestMergeNormalizedStatesDeduplicatesAccountsByPrincipal(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, true)
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Len(t, merged.Accounts, 1)
@@ -768,7 +768,7 @@ func TestMergeNormalizedStatesDeletesRenamedAccountByPrincipal(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, true)
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Empty(t, merged.Accounts)
@@ -824,7 +824,7 @@ func TestMergeNormalizedStatesKeepsLocalAccountMetadataAcrossRemoteVersionBump(t
 	})
 	require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, true)
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Len(t, merged.Accounts, 2)
@@ -906,7 +906,7 @@ func TestMergeNormalizedStatesMergesMatchingAccountDelegationsByCID(t *testing.T
 	})
 	require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, true)
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Len(t, merged.Accounts, 1)
@@ -1660,9 +1660,9 @@ func connectTestRemoteVault(t *testing.T, ks *Vault, remoteURL string, remoteVer
 	))
 }
 
-// Two devices that hold one key under different names used to rewrite the remote vault on every
-// sync, each restoring its own name (one production vault reached version 242,000 this way).
-func TestRemoteSyncConvergesWhenDevicesNameOneKeyDifferently(t *testing.T) {
+// Two devices that hold one key under different labels used to rewrite the remote vault on every
+// sync, each restoring its own label (one production vault reached version 242,000 this way).
+func TestRemoteSyncSettlesWhenDevicesLabelOneKeyDifferently(t *testing.T) {
 	ctx := context.Background()
 	remoteCredential, err := base64.RawURLEncoding.DecodeString(testEncodedRemoteCredential())
 	require.NoError(t, err)
@@ -1751,48 +1751,71 @@ func TestRemoteSyncConvergesWhenDevicesNameOneKeyDifferently(t *testing.T) {
 
 	syncBoth(one, two)
 	settled := uploads()
-	require.Equal(t, nameOf(one), nameOf(two), "both devices must settle on one name")
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one), "a device keeps its own label")
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two), "a device keeps its own label")
 
 	syncBoth(one, two)
-	require.Equal(t, settled, uploads(), "devices that agree must stop rewriting the remote vault")
+	require.Equal(t, settled, uploads(), "two labels for one key must not rewrite the remote vault")
 
-	// A rename is a local edit the remote has not seen: it wins and reaches the other device.
-	require.NoError(t, two.ChangeKeyName(ctx, nameOf(two), "renamed"))
-	require.NoError(t, two.Close())
-	syncBoth(two, one)
-	require.Equal(t, "renamed", nameOf(one))
-	require.Equal(t, "renamed", nameOf(two))
+	// A device that has no label for the key (its name is the principal) takes the remote's.
+	three := newDevice(kp.Principal().String())
+	syncBoth(three, one, two)
+	require.Contains(t, []string{"hm-sync-hypermedia", "hm-sync-hypermedia-tzWdT55r"}, nameOf(three))
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one))
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two))
+
+	// Joining uploads once (the later creation time); after that all three are quiet.
 	settled = uploads()
-	syncBoth(one, two)
+	syncBoth(three, one, two)
 	require.Equal(t, settled, uploads())
 }
 
-func TestMergeNormalizedStatesTakesRemoteNameWithoutUnsyncedLocalChanges(t *testing.T) {
+// A label set on one device reaches the remote, and through it the devices that have none.
+func TestStatesEqualTreatsTwoLabelsAsEqualButNotALabelAndNone(t *testing.T) {
 	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
 	require.NoError(t, err)
 	seed, err := exportedSeed(kp)
 	require.NoError(t, err)
-	state := func(name string, conflict string) State {
+
+	principal := kp.Principal().String()
+	state := func(name string) State {
 		return State{
 			SchemaVersion: stateSchemaVersion,
-			Accounts: []AccountInfo{{
-				Name:        name,
-				Seed:        seed,
-				CreateTime:  1,
-				Delegations: []DelegationInfo{},
-				Extra:       map[string]any{"conflict": conflict, conflict: "value"},
-			}},
+			Accounts:      []AccountInfo{{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}},
 		}
 	}
-	local, err := normalizeLocalState(state("local-name", "local"))
-	require.NoError(t, err)
-	remoteState := state("remote-name", "remote")
-	remote, err := normalizeRemoteState(remoteState)
-	require.NoError(t, err)
+	equal := func(left string, right string) bool {
+		ok, err := statesEqual(state(left), state(right))
+		require.NoError(t, err)
 
-	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2, false)
-	require.NoError(t, err)
+		return ok
+	}
+
+	require.True(t, equal("one-label", "another-label"))
+	require.False(t, equal("one-label", principal))
+	require.False(t, equal(principal, "one-label"))
+	require.True(t, equal(principal, principal))
+
+	merge := func(localName string, remoteName string) (string, bool) {
+		local, err := normalizeLocalState(state(localName))
+		require.NoError(t, err)
+		remote, err := normalizeRemoteState(state(remoteName))
+		require.NoError(t, err)
+		merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+		require.NoError(t, err)
+
+		return merged.Accounts[0].Name, changed
+	}
+
+	name, changed := merge("one-label", "another-label")
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
+
+	name, changed = merge(principal, "another-label")
+	require.Equal(t, "another-label", name)
 	require.True(t, changed)
-	require.Equal(t, "remote-name", merged.Accounts[0].Name)
-	require.Equal(t, map[string]any{"conflict": "remote", "local": "value", "remote": "value"}, merged.Accounts[0].Extra)
+
+	name, changed = merge("one-label", principal)
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
 }
