@@ -418,6 +418,21 @@ describe('list nesting under text blocks', () => {
     expect(heading.children.map((c) => c.block.text)).toEqual(['alpha', 'beta'])
   })
 
+  it('keeps heading, bullets and trailing content without an empty paragraph block', () => {
+    const {tree} = parseMarkdown('# H\n\n- a\n- b\n\nAfter para.\n')
+    expect(tree).toHaveLength(1)
+    const heading = tree[0]!
+    expect(heading.block.type).toBe('Heading')
+    expect(heading.block.text).toBe('H')
+    expect(heading.block.childrenType).toBe('Group')
+    expect(heading.children).toHaveLength(2)
+    const list = heading.children[0]!
+    expect(list.block.type).not.toBe('Paragraph')
+    expect(list.block.childrenType).toBe('Unordered')
+    expect(list.children.map((item) => item.block.text)).toEqual(['a', 'b'])
+    expect(heading.children[1]!.block.text).toBe('After para.')
+  })
+
   it('re-wraps a heading-merged list when more content follows under the heading', () => {
     const {tree} = parseMarkdown('## Tasks\n\n- alpha\n- beta\n\nA closing note.')
     expect(tree).toHaveLength(1)
@@ -425,11 +440,23 @@ describe('list nesting under text blocks', () => {
     expect(heading.block.childrenType).toBe('Group')
     expect(heading.children).toHaveLength(2)
     const container = heading.children[0]!
-    expect(container.block.type).toBe('Paragraph')
+    expect(container.block.type).toBe('Slot')
     expect(container.block.text).toBe('')
     expect(container.block.childrenType).toBe('Unordered')
     expect(container.children.map((c) => c.block.text)).toEqual(['alpha', 'beta'])
     expect(heading.children[1]!.block.text).toBe('A closing note.')
+  })
+
+  it('exports and reimports heading + list + tail without adding a paragraph', () => {
+    const tree = parseMarkdown('# H\n\n- a\n- b\n\nAfter para.\n').tree
+    const md = blocksToMarkdown(doc(markdownBlockNodesToHMBlockNodes(tree)))
+    expect(md).toContain('type:Slot')
+    const again = parseMarkdown(md).tree
+    expect(again[0]!.block.childrenType).toBe('Group')
+    expect(again[0]!.children[0]!.block.type).toBe('Slot')
+    expect(again[0]!.children[0]!.children.map((item) => item.block.text)).toEqual(['a', 'b'])
+    expect(again[0]!.children[1]!.block.text).toBe('After para.')
+    expect(blocksToMarkdown(doc(markdownBlockNodesToHMBlockNodes(again)))).toBe(md)
   })
 
   it('keeps the container fallback for a list at the start of the document', () => {
