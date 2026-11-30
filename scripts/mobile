@@ -19,11 +19,17 @@ if [ "${1:-}" = install ]; then
     echo "Seed expects Exact $revision. Set EXACT2 to a checkout at that revision." >&2
     exit 1
   fi
+  mise exec "$runtime" -- bun install --frozen-lockfile
+  if [ -z "${CHROME:-}" ]; then
+    mise exec "$runtime" -- bunx --no-install playwright-core install chromium
+    CHROME=$(mise exec "$runtime" -- bun -p 'require("playwright-core").chromium.executablePath()')
+    export CHROME
+  fi
   (
     cd "$framework"
     mise exec "$runtime" -- bun install --frozen-lockfile
     mise exec "$runtime" -- bun scripts/exact.mjs setup
   )
-  exec mise exec "$runtime" -- bun install --frozen-lockfile
+  exit 0
 fi
 exec mise exec "$runtime" -- bun "$@"
