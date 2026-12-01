@@ -38,7 +38,9 @@ import {
   retryableErrorRowKey,
 } from './agent-session-rows'
 import {
+  findAssistantSession,
   groupAssistantAgentsBySpace,
+  mergeAssistantSessions,
   orderAssistantAgents,
   resolveAssistantSelection,
   type AssistantAgentKey,
@@ -195,13 +197,12 @@ export function AssistantPanel({
   // The account-wide lists never include a public agent's chats — the space's agents reach a
   // visitor through GetAgent instead, which carries them along. Merge both, so "All agents" lists a
   // space agent's chats (the visitor's own included) like any other agent's.
-  const allSessions = useMemo(() => {
-    if (spaceAgents.sessions.length === 0) return ownSessions.entries
-    const seen = new Set(ownSessions.entries.map((entry) => `${entry.serverUrl}:${entry.session.id}`))
-    const extra = spaceAgents.sessions.filter((entry) => !seen.has(`${entry.serverUrl}:${entry.session.id}`))
-    if (extra.length === 0) return ownSessions.entries
-    return [...ownSessions.entries, ...extra].sort((a, b) => b.session.updatedAt - a.session.updatedAt)
-  }, [ownSessions.entries, spaceAgents.sessions])
+  // A chat is listed once however many ways it arrived: the same server is asked under each URL
+  // the app remembers for it, and again under the URL the space's mount document names.
+  const allSessions = useMemo(
+    () => mergeAssistantSessions(ownSessions.entries, spaceAgents.sessions),
+    [ownSessions.entries, spaceAgents.sessions],
+  )
 
   // "No agents" and "that agent is gone" only mean something once every list has answered.
   const agentsSettled =
@@ -436,11 +437,7 @@ export function AssistantPanel({
     lastSessionAgentRef.current ??
     (latestEntry ? {serverUrl: latestEntry.serverUrl, agentId: latestEntry.session.agentId} : undefined)
 
-  const sessionEntry = activeSession
-    ? allSessions.find(
-        (entry) => entry.serverUrl === activeSession.serverUrl && entry.session.id === activeSession.sessionId,
-      )
-    : undefined
+  const sessionEntry = activeSession ? findAssistantSession(allSessions, activeSession) : undefined
   const sessionTitle = sessionEntry?.session.title || storedSessionQuery.data?.session.title
   const sessionAgentId = sessionEntry?.session.agentId || storedSessionQuery.data?.session.agentId
 
