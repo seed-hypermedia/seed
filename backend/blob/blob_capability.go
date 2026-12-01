@@ -1,16 +1,13 @@
 package blob
 
 import (
-	"bytes"
 	"fmt"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"strings"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 )
 
 // TypeCapability is the type of the Capability blob.
@@ -90,27 +87,11 @@ func ValidateCapabilityLabel(label string) error {
 	return nil
 }
 
-// capabilityTypeMatch is the CBOR encoding of a Capability's type field.
-var capabilityTypeMatch = makeCBORTypeMatch(TypeCapability)
-
-// mayBeCapability reports whether a blob could be a Capability, using the same
-// byte match that gates the Capability indexer. Callers use it to index
-// capabilities before other blobs; a false positive is indexed normally.
-func mayBeCapability(codec multicodec.Code, data []byte) bool {
-	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
-}
-
 func init() {
 	cbornode.RegisterCborType(Capability{})
 
-	matcher := capabilityTypeMatch
 	registerIndexer(TypeCapability,
 		func(c cid.Cid, data []byte) (eb Encoded[*Capability], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Capability{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err

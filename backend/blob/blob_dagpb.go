@@ -2,7 +2,6 @@ package blob
 
 import (
 	"fmt"
-	"seed/backend/ipfs"
 
 	"github.com/ipfs/go-cid"
 	dagpb "github.com/ipld/go-codec-dagpb"
@@ -10,7 +9,6 @@ import (
 	"github.com/ipld/go-ipld-prime/datamodel"
 	cidlink "github.com/ipld/go-ipld-prime/linking/cid"
 	"github.com/ipld/go-ipld-prime/traversal"
-	"github.com/multiformats/go-multicodec"
 )
 
 // TypeDagPB is the type for DAG-PB blobs.
@@ -19,11 +17,6 @@ const TypeDagPB Type = "DagPB"
 func init() {
 	registerIndexer(TypeDagPB,
 		func(c cid.Cid, data []byte) (eb Encoded[datamodel.Node], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagPb {
-				return eb, errSkipIndexing
-			}
-
 			b := dagpb.Type.PBNode.NewBuilder()
 			if err := dagpb.DecodeBytes(b, data); err != nil {
 				return eb, fmt.Errorf("failed to decode dagpb node %s: %w", c, err)

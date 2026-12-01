@@ -3,6 +3,7 @@ package blob
 import (
 	"math/rand"
 	"seed/backend/core/coretest"
+	"seed/backend/ipfs"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
 	"seed/backend/util/must"
@@ -15,6 +16,7 @@ import (
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
+	"github.com/multiformats/go-multicodec"
 	"github.com/multiformats/go-multihash"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -511,21 +513,139 @@ func TestSignedBlobOfUnknownTypeTakesNoVisibility(t *testing.T) {
 	}
 }
 
-func TestIsPlainObject(t *testing.T) {
-	list := dagCBORBlock(t, []any{"a", "b"})
+// TestRouteBlob checks which indexer a blob is routed to, by codec and by its
+// top-level type, signer and sig.
+func TestRouteBlob(t *testing.T) {
+	route := func(blk blocks.Block) Type {
+		codec, _ := ipfs.DecodeCID(blk.Cid())
+		return routeBlob(multicodec.Code(codec), blk.RawData())
+	}
+
+	signed := func(v map[string]any) map[string]any {
+		v["signer"], v["sig"] = []byte{1}, []byte{2}
+		return v
+	}
+
+	for _, bt := range []Type{TypeCapability, TypeChange, TypeComment, TypeContact, TypeProfile, TypeRef} {
+		require.Equal(t, bt, route(dagCBORBlock(t, signed(map[string]any{"type": string(bt)}))), "a signed blob goes to its type's indexer")
+
+		// Plain data that names one of our types, at the top or deeper in, is
+		// still plain data.
+		require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"type": string(bt)})))
+		require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"properties": map[string]any{"type": string(bt)}})))
+	}
+
+	for name, v := range map[string]any{
+		"unknown type":      signed(map[string]any{"type": "FromTheFuture"}),
+		"no type":           signed(map[string]any{}),
+		"type not a string": signed(map[string]any{"type": 42}),
+		"type Object":       signed(map[string]any{"type": string(TypeObject)}),
+		"signer only":       map[string]any{"type": string(TypeChange), "signer": []byte{1}},
+		"null sig":          map[string]any{"type": string(TypeChange), "sig": nil},
+	} {
+		require.Equal(t, Type(""), route(dagCBORBlock(t, v)), name)
+	}
+
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, []any{"a", "b"})), "a value with no fields can't be signed")
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"Signer": []byte{1}, "Sig": []byte{2}})), "field names match exactly")
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"author": signed(map[string]any{})})), "only a top-level signature counts")
+
 	object := dagCBORBlock(t, map[string]any{"type": "hm://hyper.media/struct"})
-	signed := dagCBORBlock(t, map[string]any{"type": "Change", "signer": []byte{1}, "sig": []byte{2}})
+	require.Equal(t, Type(""), routeBlob(multicodec.Raw, object.RawData()), "raw media has no indexer")
+	require.Equal(t, TypeDagPB, routeBlob(multicodec.DagPb, nil))
 
-	require.True(t, isPlainObject(object.Cid(), object.RawData()))
-	require.True(t, isPlainObject(list.Cid(), list.RawData()), "a value with no fields can't be signed")
-	require.False(t, isPlainObject(signed.Cid(), signed.RawData()))
-
-	// The same bytes under the raw codec are media, which has its own rule.
-	require.False(t, isPlainObject(cid.NewCidV1(cid.Raw, object.Cid().Hash()), object.RawData()))
-
-	// Bytes that aren't CBOR at all are not data we can vouch for.
+	// Bytes that aren't CBOR at all are routed as data, and the Object decoder
+	// refuses them.
 	garbage := []byte{0xff, 0x00, 0x13}
-	require.False(t, isPlainObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage))
+	_, err := decodeObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage)
+	require.ErrorIs(t, err, errSkipIndexing)
+
+	// An Object's links are collected at any depth, in maps and in lists.
+	a := dagCBORBlock(t, map[string]any{"name": "a"})
+	b := dagCBORBlock(t, map[string]any{"name": "b"})
+	linking := dagCBORBlock(t, map[string]any{
+		"top":    a.Cid(),
+		"nested": map[string]any{"list": []any{b.Cid()}},
+	})
+	eb, err := decodeObject(linking.Cid(), linking.RawData())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []cid.Cid{a.Cid(), b.Cid()}, eb.Decoded)
+
+	// Plain data naming one of our types is stored, not refused by that type's
+	// indexer.
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+	require.NoError(t, idx.Put(t.Context(), dagCBORBlock(t, map[string]any{"title": "A schema", "properties": map[string]any{"type": "Change"}})))
+}
+
+// TestObjectPassesVisibilityToItsLinks checks that an Object passes the
+// visibility it takes from a document on to the media and objects it links to,
+// in any arrival order, and never to a Change.
+func TestObjectPassesVisibilityToItsLinks(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	bob := coretest.NewTester("bob")
+	clock := cclock.New()
+
+	imageData := []byte("image bytes")
+	image, err := blocks.NewBlockWithCid(imageData, must.Do2(cid.V1Builder{Codec: cid.Raw, MhType: multihash.SHA2_256}.Sum(imageData)))
+	require.NoError(t, err)
+
+	inner := dagCBORBlock(t, map[string]any{"type": "hm://hyper.media/struct", "name": "inner"})
+
+	// A private document's Change, which an object can name but must not expose.
+	privateChange, err := NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{
+		Ops: []OpMap{must.Do2(NewOpSetKey("title", "secret"))},
+	}, clock.MustNow())
+	require.NoError(t, err)
+
+	privateRef, err := NewRef(alice.Account, 0, privateChange.CID, alice.Account.Principal(), "/secret", []cid.Cid{privateChange.CID}, clock.MustNow(), VisibilityPrivate)
+	require.NoError(t, err)
+
+	outer := dagCBORBlock(t, map[string]any{
+		"type":   "hm://hyper.media/struct",
+		"fields": []any{inner.Cid(), image.Cid()},
+		"change": privateChange.CID,
+	})
+
+	public, err := NewChange(bob.Account, cid.Undef, nil, 0, ChangeBody{
+		Ops: []OpMap{must.Do2(NewOpSetKey("inputSchema", "ipfs://"+outer.Cid().String()))},
+	}, clock.MustNow())
+	require.NoError(t, err)
+
+	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/tool", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+	require.NoError(t, err)
+
+	for name, order := range map[string][]blocks.Block{
+		"document first": {privateChange, privateRef, public, publicRef, outer, inner, image},
+		"leaves first":   {image, inner, privateChange, privateRef, outer, public, publicRef},
+		"object first":   {outer, public, publicRef, image, privateChange, privateRef, inner},
+	} {
+		for _, batched := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: "/put", true: "/putmany"}[batched], func(t *testing.T) {
+				db := storage.MakeTestDB(t)
+				idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+				require.NoError(t, err)
+
+				putInOrder(t, idx, order, batched)
+
+				aliceID, err := sqlitex.QueryOnePool[int64](t.Context(), db, "SELECT id FROM public_keys WHERE principal = :principal", alice.Account.Principal())
+				require.NoError(t, err)
+				aliceSpace := strconv.FormatInt(aliceID, 10)
+
+				check := func() {
+					require.Equal(t, "0", blobSpaces(t, db, outer.Cid()), "the object a public document names must be public")
+					require.Equal(t, "0", blobSpaces(t, db, inner.Cid()), "an object a public object links to must be public")
+					require.Equal(t, "0", blobSpaces(t, db, image.Cid()), "media a public object links to must be public")
+					require.Equal(t, aliceSpace, blobSpaces(t, db, privateChange.CID), "an object must not make a Change public")
+				}
+
+				check()
+				require.NoError(t, idx.Reindex(t.Context()))
+				check()
+			})
+		}
+	}
 }
 
 func putInOrder(t *testing.T, idx *Index, order []blocks.Block, batched bool) {

@@ -156,6 +156,7 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 		// signed before their capability's blob ID and evaluating the
 		// authority graph per capability. A reset leaves no blob types, so the
 		// first pass sniffs decompressed bytes, which costs well under a second.
+		// See mayBeCapability.
 		scratch := make([]byte, 0, 1024*1024) // 1MB preallocated slice to reuse for decompressing.
 		blobLoopStart := time.Now()
 		for _, capabilities := range []bool{true, false} {
