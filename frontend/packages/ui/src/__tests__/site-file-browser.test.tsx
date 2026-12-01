@@ -272,6 +272,35 @@ describe('SiteFileBrowser', () => {
     expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(step.id)}, undefined)
   })
 
+  it('marks a row whose document lives outside the document that links it', () => {
+    const marker = (title: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"] a'))
+        .find((row) => row.querySelector('.truncate')?.textContent === title)
+        ?.querySelector('[data-testid="navigation-link-marker"]')
+        ?.getAttribute('aria-label')
+    makeDoc(['guides', 'intro'], 'Intro')
+    makeDoc(['tools', 'convert'], 'Convert')
+    makeDoc(['deep', 'page'], 'Deep page')
+    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'PUBLIC', {space: 'other'})
+    const otherHome = makeDoc([], 'Other space', 'PUBLIC', {space: 'other'})
+    // A tool that moved from this space into another one.
+    redirect('hm://site/moved', theirs.id.id)
+    setCards('hm://site', ['hm://site/guides', 'hm://site/deep/page', 'hm://site/moved', otherHome.id.id])
+    setCards('hm://site/guides', ['hm://site/guides/intro', 'hm://site/tools/convert'])
+    render()
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Guides"]')!.click())
+
+    // Everything in the space lives under its home, at any depth, and a child lives under its parent.
+    expect(marker('Guides')).toBeUndefined()
+    expect(marker('Deep page')).toBeUndefined()
+    expect(marker('Intro')).toBeUndefined()
+    // A document from elsewhere in the space, shown under a document that only links it.
+    expect(marker('Convert')).toBe('Link. It lives at /tools/convert')
+    // A document that lives in another space, also when the Card names the address it moved from.
+    expect(marker('Datalab')).toBe('Link. It lives in another space, at /tools/datalab')
+    expect(marker('Other space')).toBe('Link to another space')
+  })
+
   it('shows retry for a Card target without document info', () => {
     setCards('hm://site', ['hm://site/guides', 'hm://other/guide'])
     render()

@@ -17,6 +17,7 @@ import {
   Grid3X3,
   Home,
   Layers,
+  Link2,
   Lock,
   Plus,
   Search,
@@ -341,6 +342,28 @@ type CardNavigationBranchProps = CardNavigationProps & {
   id: UnpackedHypermediaId
   ancestors: string[]
   walk?: RedirectWalk
+  /** The document whose Card this row is. The root has none. */
+  parent?: UnpackedHypermediaId
+}
+
+/** Whether `document` lives inside `parent`: in the same space, at a path below the parent's. */
+function livesUnder(parent: UnpackedHypermediaId, document: UnpackedHypermediaId): boolean {
+  if (parent.uid !== document.uid) return false
+  const parentPath = parent.path ?? []
+  const path = document.path ?? []
+  return path.length > parentPath.length && parentPath.every((segment, index) => path[index] === segment)
+}
+
+/**
+ * What to say about a row whose document does not live inside the document that shows its Card, or
+ * null when it does. Navigation follows Cards, so a row under a document may be that document's own
+ * child or a link to something that lives elsewhere, and the two look the same without this.
+ */
+function linkedFrom(parent: UnpackedHypermediaId | undefined, document: UnpackedHypermediaId): string | null {
+  if (!parent || livesUnder(parent, document)) return null
+  const path = document.path?.length ? `/${document.path.join('/')}` : null
+  if (document.uid !== parent.uid) return path ? `Link. It lives in another space, at ${path}` : 'Link to another space'
+  return path ? `Link. It lives at ${path}` : 'Link to the home document'
 }
 
 /**
@@ -413,6 +436,7 @@ function CardNavigationEntry({
   id,
   ancestors,
   walk,
+  parent,
   info,
   isLoading,
   onRetry,
@@ -421,6 +445,7 @@ function CardNavigationEntry({
   id: UnpackedHypermediaId
   ancestors: string[]
   walk: RedirectWalk
+  parent?: UnpackedHypermediaId
   info: HMDocumentInfo | null
   isLoading: boolean
   onRetry: () => void
@@ -446,6 +471,8 @@ function CardNavigationEntry({
   const isActive = !!active && (active.id === navigationId.id || walk.visited.includes(active.id))
   const unavailable = !isLoading && !info
   const hasChildren = children.length > 0
+  // `id` is where the document lives, after any move: a moved document is a link when it left its parent.
+  const link = info ? linkedFrom(parent, id) : null
   const contents = (
     <>
       {isLoading ? (
@@ -465,7 +492,9 @@ function CardNavigationEntry({
           </button>
         </div>
       ) : (
-        children.map((child) => <CardNavigationBranch key={child.id} id={child} ancestors={branchIds} {...props} />)
+        children.map((child) => (
+          <CardNavigationBranch key={child.id} id={child} ancestors={branchIds} parent={id} {...props} />
+        ))
       )}
       {isRoot && !isLoading && !unavailable && children.length === 0 ? (
         <p className="text-muted-foreground px-5 py-2 text-xs">No pages in navigation</p>
@@ -505,6 +534,17 @@ function CardNavigationEntry({
             className="size-4 shrink-0"
           />
           <span className="truncate">{title}</span>
+          {link ? (
+            <span
+              role="img"
+              aria-label={link}
+              title={link}
+              data-testid="navigation-link-marker"
+              className="text-muted-foreground ml-auto flex shrink-0 items-center"
+            >
+              <Link2 aria-hidden className="size-3.5" />
+            </span>
+          ) : null}
         </DocumentLink>
       </div>
       {expanded && hasChildren ? (
