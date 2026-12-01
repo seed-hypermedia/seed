@@ -121,6 +121,17 @@ function WebDraftExternalModificationListener() {
     return subscribeWebDraftExternallyModified(async (event) => {
       const context = selectContext(actorRef.getSnapshot())
       if (event.source !== 'document-card-cleanup' || event.draftId !== context.draftId) return
+      const conflictCount = event.conflictedBlockIds?.length ?? 0
+      if (conflictCount > 0) {
+        toast.info(
+          `Another author also edited ${conflictCount} ${
+            conflictCount === 1 ? 'block' : 'blocks'
+          } — your version was kept.`,
+          {
+            duration: 6000,
+          },
+        )
+      }
       const draft = await loadWebCleanupDraft(event.draftId)
       if (
         event.publishedDocument &&

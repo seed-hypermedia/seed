@@ -59,7 +59,16 @@ export function reconcileLiveDocumentMaintenance(
   }
   const result =
     previous && liveContent
-      ? rebaseDocumentReferenceDraft(event, previous, mine, event.content)
+      ? rebaseDocumentReferenceDraft(
+          {
+            ...event,
+            cardRemoved:
+              !!event.childDraftId && (context.pendingDeletedChildDraftIds ?? []).includes(event.childDraftId),
+          },
+          previous,
+          mine,
+          event.content,
+        )
       : {content: event.content, mineTouchedIds: event.mineTouchedIds ?? context.mineTouchedIds}
   const baseline = event.publishedDocument?.content ?? event.baseBlocks ?? context.baseBlocks
   return {
@@ -555,6 +564,7 @@ export type DocumentMachineEvent =
       source?: 'document-card-cleanup'
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       content?: HMBlockNode[] | null
       cursorPosition?: number | null
       metadata?: HMMetadata | null
@@ -742,6 +752,35 @@ function renameRegion(): any {
 }
 
 // -- Machine --
+
+/**
+ * Overlay fields reset whenever draft state is cleared or concluded — shared by
+ * `clearDraftState` and `concludePublishDraftState` so the two cannot drift.
+ */
+const draftOverlayReset = {
+  hasChangedWhileSaving: false,
+  draftCursorPosition: null,
+  pendingEditCursorPosition: null,
+  metadata: {},
+  navigation: undefined,
+  removedChildDocumentIds: [],
+  mineTouchedIds: [],
+  maintenanceRevision: 0,
+  pendingRemoteDocument: null,
+  pendingRebase: null,
+  pendingPathOverride: null,
+  pendingPublish: false,
+  pendingExitEditingAfterSave: false,
+  referencedChildDraftIds: [],
+  pendingDeletedChildDraftIds: [],
+  discardDeleteChildDrafts: true,
+  publishPath: null,
+  schemaDraft: null,
+  bindingSchemaDrafts: null,
+  renameError: null,
+  renameTargetPath: null,
+  draftHidden: false,
+}
 
 export const documentMachine = setup({
   types: {
@@ -947,34 +986,40 @@ export const documentMachine = setup({
         return deriveDocumentType(content, context.documentId)
       },
     }),
+    concludePublishDraftState: assign(({context, event}) => {
+      const output = (event as any).output as (HMDocument & {keptDraftContent?: HMBlockNode[]}) | undefined
+      if (output?.keptDraftContent) {
+        // The publish left draft cards (and their subtrees) behind: keep the
+        // draft, rebase it onto the version just published, and hold back the
+        // card overlays until their children ship. The maintenance epoch and
+        // the still-referenced child drafts survive — the cards stay in the
+        // draft, so autosaves and removals must keep tracking them.
+        return {
+          ...draftOverlayReset,
+          maintenanceRevision: context.maintenanceRevision,
+          referencedChildDraftIds: context.referencedChildDraftIds,
+          documentType: deriveDocumentType(output.keptDraftContent, context.documentId),
+          draftContent: output.keptDraftContent,
+          deps: output.version ? output.version.split('.') : context.deps,
+          baseBlocks: output.content ?? context.baseBlocks,
+        }
+      }
+      return {
+        ...draftOverlayReset,
+        documentType: deriveDocumentType(output?.content ?? context.document?.content ?? [], context.documentId),
+        draftId: null,
+        draftCreated: false,
+        draftContent: null,
+        baseBlocks: null,
+      }
+    }),
     clearDraftState: assign({
+      ...draftOverlayReset,
       documentType: ({context}) => deriveDocumentType(context.document?.content ?? [], context.documentId),
       draftId: null,
       draftCreated: false,
-      hasChangedWhileSaving: false,
       draftContent: null,
-      draftCursorPosition: null,
-      pendingEditCursorPosition: null,
-      metadata: {},
-      navigation: undefined,
       baseBlocks: null,
-      removedChildDocumentIds: [],
-      mineTouchedIds: [],
-      maintenanceRevision: 0,
-      pendingRemoteDocument: null,
-      pendingRebase: null,
-      pendingPathOverride: null,
-      pendingPublish: false,
-      pendingExitEditingAfterSave: false,
-      referencedChildDraftIds: [],
-      pendingDeletedChildDraftIds: [],
-      discardDeleteChildDrafts: true,
-      publishPath: null,
-      schemaDraft: null,
-      bindingSchemaDrafts: null,
-      renameError: null,
-      renameTargetPath: null,
-      draftHidden: false,
     }),
     clearEditingState: assign({
       // Preserve draftId and metadata so re-entering editing reuses the same draft
@@ -1360,9 +1405,11 @@ export const documentMachine = setup({
         return doc ?? null
       },
       editorBaseline: ({event}) => {
-        const doc = (event as any).output as HMDocument
+        const doc = (event as any).output as HMDocument & {keptDraftContent?: HMBlockNode[]}
         if (!doc) return null
-        return hmBlocksToEditorContent(doc.content ?? [], {childrenType: 'Group'})
+        // When the publish held back draft cards, the editor baseline is the
+        // kept draft (cards included), not the published content.
+        return hmBlocksToEditorContent(doc.keptDraftContent ?? doc.content ?? [], {childrenType: 'Group'})
       },
     }),
     setEditorBaselineFromSnapshot: assign({
@@ -2465,7 +2512,7 @@ export const documentMachine = setup({
         },
         cleaningUp: {
           entry: [
-            'clearDraftState',
+            'concludePublishDraftState',
             'updatePublishedVersion',
             // Fire-and-forget push to destination servers. The spawned child runs
             // independently of the machine's state transitions; its outcome is

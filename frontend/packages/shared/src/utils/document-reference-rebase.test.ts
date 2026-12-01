@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
-import {rebaseDocumentReferenceDraft, findPublishedCardPosition} from './document-reference-rebase'
+import {rebaseDocumentReferenceDraft} from './document-reference-rebase'
 
 const card = (link: string): HMBlockNode => ({
   block: {id: 'card', type: 'Embed', link, attributes: {view: 'Card'}, revision: 'old'} as any,
@@ -94,19 +94,6 @@ it('keeps a resolved child placeholder inside its unpublished draft-only contain
   expect(result.content[0]?.children?.map((node) => node.block.id)).toEqual(['card'])
 })
 
-it('anchors publication only to published ancestors and siblings', () => {
-  const childCard = card('hm://alice/child')
-  const draftOnlyContainer = {
-    ...paragraph('draft-only'),
-    block: {...paragraph('draft-only').block, id: 'container'},
-    children: [childCard],
-  } as HMBlockNode
-  expect(findPublishedCardPosition([paragraph('published')], [paragraph('local'), draftOnlyContainer], 'card')).toEqual(
-    {parent: '', leftSibling: 'text'},
-  )
-  expect(findPublishedCardPosition([], [draftOnlyContainer], 'card')).toEqual({parent: '', leftSibling: ''})
-})
-
 it('retains a live deletion of the temporary child card after the child is published', () => {
   const result = rebaseDocumentReferenceDraft(
     {operation: 'add', childDraftId: 'child-draft', cardBlockId: 'card', targetDocumentId: 'hm://alice/child'},
@@ -141,7 +128,7 @@ const paragraphWithId = (id: string, text: string): HMBlockNode => ({
 describe('child draft publish conversion', () => {
   const job = {operation: 'add', childDraftId: 'child-draft', cardBlockId: 'card', targetDocumentId: 'hm://alice/child'}
 
-  it('converts the draft card to a real card at its draft position and removes duplicates', () => {
+  it('converts every draft card for the child in place, keeping duplicates', () => {
     const mine = [
       paragraphWithId('before', 'intro'),
       draftCard('card', 'child-draft'),
@@ -152,16 +139,18 @@ describe('child draft publish conversion', () => {
     const published = [paragraphWithId('before', 'intro'), {...card(job.targetDocumentId)}]
     const result = rebaseDocumentReferenceDraft(job, [paragraphWithId('before', 'intro')], mine, published)
     const ids = result.content.map((node) => node.block.id)
-    expect(ids).toEqual(['before', 'card', 'other', 'after'])
+    expect(ids).toEqual(['before', 'card', 'dup', 'other', 'after'])
     const converted = result.content.find((node) => node.block.id === 'card')!
     expect((converted.block as any).link).toBe(job.targetDocumentId)
     expect((converted.block as any).attributes?.draftId).toBeUndefined()
+    const dup = result.content.find((node) => node.block.id === 'dup')!
+    expect((dup.block as any).link).toBe(job.targetDocumentId)
+    expect((dup.block as any).attributes?.draftId).toBeUndefined()
     const sibling = result.content.find((node) => node.block.id === 'other')!
     expect((sibling.block as any).attributes?.draftId).toBe('other-draft')
-    expect(result.content.filter((node) => (node.block as any).link === job.targetDocumentId)).toHaveLength(1)
   })
 
-  it('removes a leftover draft card when findTemporaryCard missed and cardBlockId is a random id', () => {
+  it('converts a leftover draft card when findTemporaryCard missed and cardBlockId is a random id', () => {
     const result = rebaseDocumentReferenceDraft(
       {
         operation: 'add',
@@ -177,31 +166,24 @@ describe('child draft publish conversion', () => {
       ],
     )
     const ids = result.content.map((node) => node.block.id)
-    // The stale draft card is gone and the published card is merged into the draft.
-    expect(ids).toEqual(['pub', 'generated-id', 'other'])
-    expect(result.content.some((node) => (node.block as any).attributes?.draftId === 'child-draft')).toBe(false)
+    // The stale draft card is converted in place; the published card is not added again.
+    expect(ids).toEqual(['pub', 'stale-card', 'other'])
+    const converted = result.content.find((node) => node.block.id === 'stale-card')!
+    expect((converted.block as any).link).toBe('hm://alice/child')
+    expect((converted.block as any).attributes?.draftId).toBeUndefined()
     expect((result.content.find((node) => node.block.id === 'other')!.block as any).attributes?.draftId).toBe(
       'other-draft',
     )
   })
 
-  it('lifts children of a duplicate draft card when removing it', () => {
+  it('converts a duplicate draft card in place and keeps its children', () => {
     const dup: HMBlockNode = {
       block: {id: 'dup', type: 'Embed', link: '', attributes: {view: 'Card', draftId: 'child-draft'}} as any,
       children: [paragraphWithId('lifted', 'nested')],
     }
     const result = rebaseDocumentReferenceDraft(job, [], [draftCard('card', 'child-draft'), dup], [])
-    expect(result.content.map((node) => node.block.id)).toEqual(['card', 'lifted'])
-  })
-
-  it('anchors a published card after the nearest published sibling', () => {
-    expect(
-      findPublishedCardPosition(
-        [paragraphWithId('pub-1', 'one'), paragraphWithId('pub-2', 'two')],
-        [paragraphWithId('pub-1', 'one'), draftCard('card', 'child-draft'), paragraphWithId('draft-only', 'new')],
-        'card',
-      ),
-    ).toEqual({parent: '', leftSibling: 'pub-1'})
+    expect(result.content.map((node) => node.block.id)).toEqual(['card', 'dup'])
+    expect(result.content[1]?.children?.map((node) => node.block.id)).toEqual(['lifted'])
   })
 })
 
@@ -333,5 +315,160 @@ describe('maintenance-only reconcile keeps the draft structure', () => {
     const snapshot2 = JSON.stringify({base: base2, mine: mine2, published: published2})
     rebaseDocumentReferenceDraft(trackedJob, base2, mine2, published2)
     expect(JSON.stringify({base: base2, mine: mine2, published: published2})).toBe(snapshot2)
+  })
+})
+
+describe('child publish examples', () => {
+  const target = 'hm://alice/child'
+  const job = {operation: 'add', childDraftId: 'child-draft', cardBlockId: 'card', targetDocumentId: target}
+  const a = (text = 'Intro') => paragraphWithId('a', text)
+  const b = (text = 'Body') => paragraphWithId('b', text)
+  const base = () => [a(), b()]
+  const publishedCard = (id = 'card'): HMBlockNode => ({
+    block: {id, type: 'Embed', link: target, attributes: {view: 'Card'}, revision: 'new'} as any,
+  })
+  const rootIds = (result: {content: HMBlockNode[]}) => result.content.map((node) => node.block.id)
+
+  it('keeps the converted card nested where the draft put it', () => {
+    const mine = [
+      a('Intro, edited'),
+      {
+        ...paragraphWithId('h', 'Projects'),
+        children: [paragraphWithId('x', 'Nested'), draftCard('card', 'child-draft')],
+      } as HMBlockNode,
+      b(),
+    ]
+    const published = [a(), b(), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'h', 'b'])
+    expect(result.content[1]?.children?.map((node) => node.block.id)).toEqual(['x', 'card'])
+    const converted = result.content[1]!.children![1]!
+    expect((converted.block as any).link).toBe(target)
+    expect((converted.block as any).attributes?.draftId).toBeUndefined()
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('keeps draft-only siblings around the converted card', () => {
+    const mine = [
+      a('Intro, edited'),
+      b(),
+      paragraphWithId('c', 'C'),
+      paragraphWithId('d', 'D'),
+      draftCard('card', 'child-draft'),
+    ]
+    const published = [a(), b(), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'b', 'c', 'd', 'card'])
+    const converted = result.content[4]!
+    expect((converted.block as any).link).toBe(target)
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('keeps children nested under the converted card', () => {
+    const mine = [
+      a(),
+      {...draftCard('card', 'child-draft'), children: [paragraphWithId('c', 'C'), paragraphWithId('d', 'D')]},
+      b(),
+    ]
+    const published = [a(), b(), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'card', 'b'])
+    expect(result.content[1]?.children?.map((node) => node.block.id)).toEqual(['c', 'd'])
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('drops a block the published version deleted and keeps the card', () => {
+    const mine = [a(), b(), draftCard('card', 'child-draft'), paragraphWithId('c', 'C'), paragraphWithId('d', 'D')]
+    const published = [a(), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'card', 'c', 'd'])
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('keeps the local edit when the published version deleted the edited block', () => {
+    const mine = [
+      a(),
+      b('Body, edited'),
+      draftCard('card', 'child-draft'),
+      paragraphWithId('c', 'C'),
+      paragraphWithId('d', 'D'),
+    ]
+    const published = [a(), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'b', 'card', 'c', 'd'])
+    expect((result.content[1]?.block as any).text).toBe('Body, edited')
+    expect(result.conflictedBlockIds).toEqual(['b'])
+  })
+
+  it('converts only the card of the published child', () => {
+    const resourcesJob = {
+      operation: 'add',
+      childDraftId: 'resources-draft',
+      cardBlockId: 'card2',
+      targetDocumentId: 'hm://alice/resources',
+    }
+    const mine = [a(), b(), draftCard('card1', 'ideas-draft'), draftCard('card2', 'resources-draft')]
+    const published = [a(), b(), publishedCard('card2')]
+    const result = rebaseDocumentReferenceDraft(resourcesJob, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'b', 'card1', 'card2'])
+    expect((result.content[2]?.block as any).attributes?.draftId).toBe('ideas-draft')
+    expect((result.content[2]?.block as any).link).toBe('')
+    const converted = result.content[3]!
+    expect((converted.block as any).link).toBe('hm://alice/resources')
+    expect((converted.block as any).attributes?.draftId).toBeUndefined()
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('does not re-add the card when the draft removed it', () => {
+    const removedJob = {...job, cardBlockId: 'generated-id', cardRemoved: true}
+    const mine = [a(), b()]
+    const published = [a(), b(), publishedCard('generated-id')]
+    const result = rebaseDocumentReferenceDraft(removedJob, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'b'])
+    expect(result.conflictedBlockIds).toEqual([])
+
+    const publishedEdited = [a('Intro, remote'), b(), publishedCard('generated-id')]
+    const result2 = rebaseDocumentReferenceDraft(removedJob, base(), mine, publishedEdited)
+    expect(rootIds(result2)).toEqual(['a', 'b'])
+    expect((result2.content[0]?.block as any).text).toBe('Intro, remote')
+  })
+
+  it('keeps the converted card when the publish was skipped', () => {
+    const mine = [a(), draftCard('card', 'child-draft'), b()]
+    const published = [a(), b()]
+    const result = rebaseDocumentReferenceDraft(job, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'card', 'b'])
+    const converted = result.content[1]!
+    expect((converted.block as any).link).toBe(target)
+    expect((converted.block as any).attributes?.draftId).toBeUndefined()
+  })
+
+  it('appends the published card after its published anchor when the draft has no card', () => {
+    const generatedJob = {...job, cardBlockId: 'generated-id'}
+    const mine = [a('Intro, edited'), b(), paragraphWithId('c', 'C')]
+    const published = [a(), b(), publishedCard('generated-id')]
+    const result = rebaseDocumentReferenceDraft(generatedJob, base(), mine, published)
+    expect(rootIds(result)).toEqual(['a', 'b', 'generated-id', 'c'])
+    expect((result.content[0]?.block as any).text).toBe('Intro, edited')
+  })
+
+  it('keeps local inserts while applying remote edits', () => {
+    const wideBase = [a(), b(), paragraphWithId('c', 'C')]
+    const mine = [a(), paragraphWithId('X', 'local'), b(), paragraphWithId('c', 'C'), draftCard('card', 'child-draft')]
+    const published = [a(), b('Body, remote'), paragraphWithId('c', 'C'), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, wideBase, mine, published)
+    expect(rootIds(result)).toEqual(['a', 'X', 'b', 'c', 'card'])
+    expect((result.content[2]?.block as any).text).toBe('Body, remote')
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
+  it('keeps a local reorder while applying remote edits', () => {
+    const wideBase = [a(), b(), paragraphWithId('c', 'C')]
+    const mine = [paragraphWithId('c', 'C'), a(), b(), draftCard('card', 'child-draft')]
+    const published = [a(), b('Body, remote'), paragraphWithId('c', 'C'), publishedCard()]
+    const result = rebaseDocumentReferenceDraft(job, wideBase, mine, published)
+    expect(rootIds(result)).toEqual(['c', 'a', 'b', 'card'])
+    expect((result.content[2]?.block as any).text).toBe('Body, remote')
+    expect(result.conflictedBlockIds).toEqual([])
   })
 })

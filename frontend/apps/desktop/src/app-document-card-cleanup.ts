@@ -4,7 +4,7 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {contentReferencesDocument, executeConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
 import type {UniversalClient} from '@shm/shared/universal-client'
-import {rebaseDocumentReferenceDraft, findPublishedCardPosition} from '@shm/shared/utils/document-reference-rebase'
+import {rebaseDocumentReferenceDraft} from '@shm/shared/utils/document-reference-rebase'
 import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {unpackHmId} from '@seed-hypermedia/client/hm-types'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
@@ -237,7 +237,12 @@ async function reconcileParentDraft(
   // tracked card and removes any duplicates for the same child.
   const mine = editorBlocksToHMBlockNodes(draft.content || [])
   const result = rebaseDocumentReferenceDraft(
-    {...job, sourceDocumentId: job.source?.id, targetDocumentId: job.target?.id},
+    {
+      ...job,
+      sourceDocumentId: job.source?.id,
+      targetDocumentId: job.target?.id,
+      cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
+    },
     base,
     mine,
     publishedDocument.content || [],
@@ -273,6 +278,7 @@ async function reconcileParentDraft(
     deletedDocumentId: job.source?.id,
     previousContent,
     publishedDocument,
+    conflictedBlockIds: result.conflictedBlockIds,
     autoReload: false,
   })
 }
@@ -341,15 +347,7 @@ function createCleanupActor() {
           if (nested) return nested
         }
       }
-      const blockId = find(draft?.content || [])
-      if (!blockId || !draft) return undefined
-      const published = await loadParentDocument(getCleanupJobParent(job).id, job)
-      const position = findPublishedCardPosition(
-        published?.content || [],
-        editorBlocksToHMBlockNodes(draft.content || []),
-        blockId,
-      )
-      return {blockId, parentId: position?.parent || '', leftSibling: position?.leftSibling || ''}
+      return find(draft?.content || [])
     },
     reconcileParentDraft: (job, document) => {
       if (storageError) throw new Error(storageError)
@@ -402,14 +400,6 @@ function createCleanupActor() {
       if (operation === 'add' && plan.changes.length && targetDocumentId) {
         if (await contentReferencesDocument((parentDocument as HMDocument).content || [], targetDocumentId))
           return {changes: [], removedBlockIds: []}
-        if (job.cardParentId !== undefined) {
-          for (const change of plan.changes) {
-            if (change.op.case === 'moveBlock') {
-              change.op.value.parent = job.cardParentId
-              change.op.value.leftSibling = job.cardLeftSibling || ''
-            }
-          }
-        }
       }
       const targetIdentity = job.target || (operation === 'add' ? job.source : undefined)
       if ((operation === 'add' || operation === 'rewrite') && plan.changes.length && targetIdentity) {

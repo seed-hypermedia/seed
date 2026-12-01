@@ -467,11 +467,19 @@ describe('desktop published parent reconciliation', () => {
     const resolved = {...card(), block: {...card().block, id: 'temporary-card'}} as HMBlockNode
     const draftContent = hmBlocksToEditorContent(base)
     draftContent.splice(1, 0, {
-      id: 'temporary-card',
-      type: 'embed',
-      props: {draftId: 'child-draft', url: '', view: 'Card'},
-      content: [],
-      children: [],
+      id: 'group',
+      type: 'paragraph',
+      props: {},
+      content: [{type: 'text', text: 'group', styles: {}}],
+      children: [
+        {
+          id: 'temporary-card',
+          type: 'embed',
+          props: {draftId: 'child-draft', url: '', view: 'Card'},
+          content: [],
+          children: [],
+        },
+      ],
     } as any)
     findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
     getDraftMock.mockResolvedValue({
@@ -497,13 +505,16 @@ describe('desktop published parent reconciliation', () => {
     await mod.runNextDocumentCardCleanupForTest()
     const changes = (publishDocumentMock.mock.calls[0] as any[])[0].changes
     const move = changes.find((change: any) => change.op.case === 'moveBlock')
-    expect(move.op.value).toMatchObject({blockId: 'temporary-card', parent: '', leftSibling: 'text'})
+    // The card goes to the end of the published parent even though the draft
+    // card is nested: leftSibling is the last root block, not an anchor.
+    expect(move.op.value).toMatchObject({blockId: 'temporary-card', parent: '', leftSibling: 'after'})
     expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content.map((block: any) => block.id)).toEqual([
       'text',
-      'temporary-card',
+      'group',
       'after',
     ])
-    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].props.url).toBe(source)
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].children[0].props.url).toBe(source)
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].children[0].props.draftId).toBeFalsy()
   })
 
   it('add-cards publishes all cards in one publish and records added/skipped targets', async () => {
@@ -663,9 +674,108 @@ describe('desktop published parent reconciliation', () => {
     })
     await mod.runNextDocumentCardCleanupForTest()
     const content = compareAndSwapDraftMock.mock.calls[0]?.[1].content
-    expect(content.map((block: any) => block.id)).toEqual(['text', 'temporary-card', 'sibling-card'])
+    // Duplicate cards are converted in place, not removed: both point at the
+    // published child; other children's draft cards stay untouched.
+    expect(content.map((block: any) => block.id)).toEqual(['text', 'temporary-card', 'duplicate-card', 'sibling-card'])
     expect(content[1].props.url).toBe(source)
     expect(content[1].props.draftId).toBeFalsy()
-    expect(content[2].props.draftId).toBe('other-draft')
+    expect(content[2].props.url).toBe(source)
+    expect(content[2].props.draftId).toBeFalsy()
+    expect(content[3].props.draftId).toBe('other-draft')
+  })
+
+  it('does not add the card to the draft when the child draft was already removed', async () => {
+    const {hmBlocksToEditorContent} = await import('@seed-hypermedia/client/hmblock-to-editorblock')
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const before = text('before')
+    const after = {...text('after'), block: {...text('after').block, id: 'after'}} as HMBlockNode
+    const base = [before, after]
+    let publishedBlockId: string | null = null
+    findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
+    getDraftMock.mockResolvedValue({
+      id: 'draft-parent',
+      deps: ['parent-version'],
+      baseBlocks: base,
+      content: hmBlocksToEditorContent(base),
+      removedChildDraftIds: ['child-draft'],
+    })
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published
+        ? {
+            ...makeParentDocument([
+              before,
+              after,
+              {...card(), block: {...card().block, id: publishedBlockId}} as HMBlockNode,
+            ]),
+            version: 'new',
+          }
+        : makeParentDocument(base),
+    )
+    publishDocumentMock.mockImplementation((async (input: any) => {
+      published = true
+      publishedBlockId = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value.id ?? null
+    }) as any)
+    await api.enqueue({
+      operation: 'add',
+      targetDocumentId: source,
+      parentDocumentId: parent,
+      signingAccountUid: 'alice',
+      childDraftId: 'child-draft',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    const content = compareAndSwapDraftMock.mock.calls[0]?.[1].content
+    expect(content.map((block: any) => block.id)).toEqual(['text', 'after'])
+  })
+
+  it('forwards conflicted block ids to the dispatched draft_externally_modified event', async () => {
+    const {hmBlocksToEditorContent} = await import('@seed-hypermedia/client/hmblock-to-editorblock')
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const before = text('before')
+    const base = [before]
+    const localEdit = text('local edit')
+    const remoteEdit = text('remote edit')
+    let publishedBlockId: string | null = null
+    const draftContent = hmBlocksToEditorContent([localEdit])
+    findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
+    getDraftMock.mockResolvedValue({
+      id: 'draft-parent',
+      deps: ['parent-version'],
+      baseBlocks: base,
+      content: draftContent,
+    })
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published
+        ? {
+            ...makeParentDocument([
+              remoteEdit,
+              {...card(), block: {...card().block, id: publishedBlockId}} as HMBlockNode,
+            ]),
+            version: 'new',
+          }
+        : makeParentDocument(base),
+    )
+    publishDocumentMock.mockImplementation((async (input: any) => {
+      published = true
+      publishedBlockId = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value.id ?? null
+    }) as any)
+    await api.enqueue({
+      operation: 'add',
+      targetDocumentId: source,
+      parentDocumentId: parent,
+      signingAccountUid: 'alice',
+      childDraftId: 'child-draft',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    const events = dispatchAllWindowsAppEventMock.mock.calls.map((call) => call[0])
+    const modified = events.find((event: any) => event.type === 'draft_externally_modified')
+    expect(modified?.conflictedBlockIds).toEqual(['text'])
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content.map((block: any) => block.id)).toEqual([
+      'text',
+      publishedBlockId,
+    ])
   })
 })

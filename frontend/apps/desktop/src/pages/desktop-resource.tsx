@@ -5,6 +5,7 @@ import {
   type ConfirmedChildDeletion,
 } from '@shm/shared/utils/confirmed-child-deletion'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import {getDraftOverridesAfterPublish, hasDraftCards} from '@shm/shared/utils/document-changes'
 import {useAppContext} from '@/app-context'
 import {CommentBox, renderDesktopInlineEditor, triggerCommentDraftFocus} from '@/components/commenting'
 import {useCopyReferenceUrl} from '@/components/copy-reference-url'
@@ -182,6 +183,7 @@ type DraftExternallyModifiedEvent = {
   targetDocumentId?: string
   deletedDocumentId?: string
   removedBlockIds?: string[]
+  conflictedBlockIds?: string[]
   autoReload?: boolean
   previousContent?: HMBlockNode[]
   publishedDocument?: HMDocument
@@ -444,7 +446,20 @@ export default function DesktopResourcePage() {
       window.location.reload()
       return
     }
-    if (event.source === 'document-card-cleanup') return
+    if (event.source === 'document-card-cleanup') {
+      const conflictCount = event.conflictedBlockIds?.length ?? 0
+      if (conflictCount > 0) {
+        toast.info(
+          `Another author also edited ${conflictCount} ${
+            conflictCount === 1 ? 'block' : 'blocks'
+          } — your version was kept.`,
+          {
+            duration: 6000,
+          },
+        )
+      }
+      return
+    }
     toast.message('This draft was updated in another window', {
       id: `draft-externally-modified-${id}`,
       duration: Infinity,
@@ -722,11 +737,39 @@ export default function DesktopResourcePage() {
         }
 
         await deleteDraftsForCleanup(input.draftId, input.deletedChildDraftIds)
-        await client.drafts.delete.mutate(input.draftId)
+        let keptDraftContent: HMBlockNode[] | undefined
+        const draftContentNodes = editorBlocksToHMBlockNodes(draftData.content || [])
+        let overrides: ReturnType<typeof getDraftOverridesAfterPublish> = null
+        if (hasDraftCards(draftContentNodes)) {
+          // Draft cards (and their subtrees) were left out of the publish: keep
+          // the parent draft, rebased onto the version just published, until the
+          // remaining children ship.
+          let publishedContent = result.content
+          if (!publishedContent && result.version) {
+            const resource = await universalClient.request('Resource', {...input.documentId, version: result.version})
+            if (resource.type === 'document') publishedContent = resource.document.content
+          }
+          overrides = getDraftOverridesAfterPublish(draftContentNodes, {
+            version: result.version,
+            content: publishedContent,
+          })
+        }
+        if (overrides) {
+          // Spread the stored draft so location/edit fields, maintenanceRevision
+          // and every overlay not explicitly reset survive the write.
+          await client.drafts.write.mutate({
+            ...draftData,
+            ...overrides,
+            signingAccount: input.publishAccountUid || undefined,
+          })
+          keptDraftContent = draftContentNodes
+        } else {
+          await client.drafts.delete.mutate(input.draftId)
+        }
         invalidateQueries([queryKeys.DRAFT, input.draftId])
         invalidateQueries([queryKeys.DRAFTS_LIST])
         invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT])
-        return result
+        return keptDraftContent ? {...result, keptDraftContent} : result
       }),
     [],
   )

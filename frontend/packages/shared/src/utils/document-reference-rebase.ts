@@ -2,54 +2,33 @@ import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {applyDocumentCardCleanupToBlockNodes, hmLinkTargetsDocument} from './document-card-cleanup'
 import {applyRebasePlan, classifyRebase, createBlocksMap, isBlocksEqual} from './document-changes'
 
-/** Reconciles only maintenance changes, preserving local deletions and refusing unrelated conflicts. */
+type RebaseJob = {
+  operation?: string
+  sourceDocumentId?: string
+  targetDocumentId?: string
+  deletedDocumentId?: string
+  targetBlockId?: string
+  childDraftId?: string
+  cardBlockId?: string
+  /** True when the parent draft's removedChildDraftIds contains job.childDraftId. */
+  cardRemoved?: boolean
+}
+
+/**
+ * Reconciles maintenance changes. `add` jobs merge onto the draft's own
+ * structure and keep the draft's version on conflicts (reported via
+ * `conflictedBlockIds`); other operations preserve local deletions and refuse
+ * unrelated conflicts.
+ */
 export function rebaseDocumentReferenceDraft(
-  job: {
-    operation?: string
-    sourceDocumentId?: string
-    targetDocumentId?: string
-    deletedDocumentId?: string
-    targetBlockId?: string
-    childDraftId?: string
-    cardBlockId?: string
-  },
+  job: RebaseJob,
   base: HMBlockNode[],
   mine: HMBlockNode[],
   published: HMBlockNode[],
-) {
+): {content: HMBlockNode[]; mineTouchedIds: string[]; conflictedBlockIds: string[]} {
   const operation = job.operation || 'remove'
   const sourceDocumentId = job.sourceDocumentId || job.deletedDocumentId
   const targetDocumentId = job.targetDocumentId || sourceDocumentId
-  const transform = (content: HMBlockNode[]) => {
-    if (operation === 'add' && job.childDraftId && job.cardBlockId && targetDocumentId) {
-      const resolve = (nodes: HMBlockNode[]): HMBlockNode[] =>
-        nodes.flatMap((node) => {
-          let block = node.block
-          if (block.id === job.cardBlockId && block.type === 'Embed') {
-            const attributes = {...block.attributes}
-            delete (attributes as Record<string, unknown>).draftId
-            block = {...block, attributes, link: targetDocumentId, revision: undefined}
-          } else if (
-            block.type === 'Embed' &&
-            (block.attributes as Record<string, unknown> | undefined)?.draftId === job.childDraftId
-          ) {
-            // A duplicate draft card for the same child: drop it and lift its children in place.
-            return resolve(node.children || [])
-          }
-          return [{...node, block, children: resolve(node.children || [])}]
-        })
-      return resolve(content)
-    }
-    if (operation === 'add' || operation === 'delete-child' || operation === 'add-cards') return content
-    return applyDocumentCardCleanupToBlockNodes(content, {
-      operation,
-      sourceDocumentId,
-      targetDocumentId,
-      targetBlockId: job.targetBlockId,
-    } as Parameters<typeof applyDocumentCardCleanupToBlockNodes>[1]).content
-  }
-  const nextMine = transform(mine)
-  const transformedBase = transform(base)
   const mineTouchedIdsFor = (result: HMBlockNode[]) => {
     const resultMap = createBlocksMap(result, '')
     const publishedMap = createBlocksMap(published, '')
@@ -65,16 +44,23 @@ export function rebaseDocumentReferenceDraft(
       )
     })
   }
-  // Maintenance-only fast path: when the published tree differs from the
-  // transformed baseline only by this job's card, keep the draft's own
-  // structure instead of rebasing onto the published scaffold.
-  const cardId = operation === 'add' ? job.cardBlockId : undefined
-  const stripCard = (nodes: HMBlockNode[]): HMBlockNode[] => {
-    if (!cardId) return nodes
-    return nodes.flatMap((node) =>
-      node.block.id === cardId ? [] : [{...node, children: stripCard(node.children || [])}],
-    )
+  if (operation === 'add') {
+    const {content, conflictedBlockIds} = mergeAddJobDraft(job, targetDocumentId, base, mine, published)
+    return {content, mineTouchedIds: mineTouchedIdsFor(content), conflictedBlockIds}
   }
+  const transform = (content: HMBlockNode[]) => {
+    if (operation === 'delete-child' || operation === 'add-cards') return content
+    return applyDocumentCardCleanupToBlockNodes(content, {
+      operation,
+      sourceDocumentId,
+      targetDocumentId,
+      targetBlockId: job.targetBlockId,
+    } as Parameters<typeof applyDocumentCardCleanupToBlockNodes>[1]).content
+  }
+  const nextMine = transform(mine)
+  const transformedBase = transform(base)
+  // Maintenance-only fast path: when the published tree equals the transformed
+  // baseline, keep the draft's own structure instead of rebasing.
   const sameBlockTrees = (a: HMBlockNode[], b: HMBlockNode[]) => {
     const mapA = createBlocksMap(a, '')
     const mapB = createBlocksMap(b, '')
@@ -86,67 +72,8 @@ export function rebaseDocumentReferenceDraft(
       return !!y && x.parent === y.parent && x.left === y.left && isBlocksEqual(x.block, y.block)
     })
   }
-  const containsId = (nodes: HMBlockNode[], id: string): boolean =>
-    nodes.some((node) => node.block.id === id || containsId(node.children || [], id))
-  const insertAfterId = (nodes: HMBlockNode[], id: string, newNode: HMBlockNode): HMBlockNode[] | undefined => {
-    const index = nodes.findIndex((node) => node.block.id === id)
-    if (index >= 0) return [...nodes.slice(0, index + 1), newNode, ...nodes.slice(index + 1)]
-    for (let i = 0; i < nodes.length; i++) {
-      const children = nodes[i]!.children
-      if (!children?.length) continue
-      const updated = insertAfterId(children, id, newNode)
-      if (updated) return nodes.map((node, j) => (j === i ? {...node, children: updated} : node))
-    }
-    return undefined
-  }
-  const prependChildId = (nodes: HMBlockNode[], id: string, newNode: HMBlockNode): HMBlockNode[] =>
-    nodes.map((node) =>
-      node.block.id === id
-        ? {...node, children: [newNode, ...(node.children || [])]}
-        : {...node, children: prependChildId(node.children || [], id, newNode)},
-    )
-  if (sameBlockTrees(stripCard(published), stripCard(transformedBase))) {
-    let content = nextMine
-    if (cardId && targetDocumentId && !containsId(content, cardId) && !containsId(base, cardId)) {
-      const referencesTarget = (nodes: HMBlockNode[]): boolean =>
-        nodes.some((node) => {
-          const link = 'link' in node.block ? (node.block as {link?: unknown}).link : undefined
-          return (
-            (typeof link === 'string' && hmLinkTargetsDocument(link, targetDocumentId)) ||
-            referencesTarget(node.children || [])
-          )
-        })
-      let publishedCard: HMBlockNode | undefined
-      let publishedSiblings: HMBlockNode[] = []
-      let cardIndex = -1
-      let cardParent = ''
-      const locateCard = (nodes: HMBlockNode[], parent: string) => {
-        const index = nodes.findIndex((node) => node.block.id === cardId)
-        if (index >= 0) {
-          publishedCard = nodes[index]
-          publishedSiblings = nodes
-          cardIndex = index
-          cardParent = parent
-        }
-        nodes.forEach((node) => locateCard(node.children || [], node.block.id))
-      }
-      locateCard(published, '')
-      if (publishedCard && !referencesTarget(content)) {
-        const newCard = {...publishedCard, block: {...publishedCard.block, revision: undefined}} as HMBlockNode
-        const anchor = publishedSiblings
-          .slice(0, cardIndex)
-          .reverse()
-          .find((node) => containsId(content, node.block.id))
-        if (anchor) {
-          content = insertAfterId(content, anchor.block.id, newCard) || content
-        } else if (cardParent && containsId(content, cardParent)) {
-          content = prependChildId(content, cardParent, newCard)
-        } else {
-          content = [newCard, ...content]
-        }
-      }
-    }
-    return {content, mineTouchedIds: mineTouchedIdsFor(content)}
+  if (sameBlockTrees(published, transformedBase)) {
+    return {content: nextMine, mineTouchedIds: mineTouchedIdsFor(nextMine), conflictedBlockIds: []}
   }
   const baseMap = createBlocksMap(base, '')
   const mineMap = createBlocksMap(nextMine, '')
@@ -190,68 +117,306 @@ export function rebaseDocumentReferenceDraft(
       throw new Error('Parent draft has conflicting remote edits. Review and rebase the draft before retrying.')
     }
   }
-  let content = applyRebasePlan(nextMine, published, classification.plan, picks)
-  // Publishing cannot include a draft-only container. Keep the resolved placeholder at
-  // its original local position even when the published card had to use a root anchor.
-  if (operation === 'add' && job.childDraftId && job.cardBlockId) {
-    let localSiblings: HMBlockNode[] | undefined
-    let localParent = ''
-    let card: HMBlockNode | undefined
-    const locate = (nodes: HMBlockNode[], parent: string) => {
-      if (nodes.some((node) => node.block.id === job.cardBlockId)) {
-        localSiblings = nodes
-        localParent = parent
-      }
-      nodes.forEach((node) => locate(node.children || [], node.block.id))
-    }
-    locate(nextMine, '')
-    const detach = (nodes: HMBlockNode[]): HMBlockNode[] => {
-      return nodes.flatMap((node) => {
-        if (node.block.id === job.cardBlockId) {
-          card = node
-          return []
-        }
-        return [{...node, children: detach(node.children || [])}]
-      })
-    }
-    if (localSiblings) {
-      const detached = detach(content)
-      let destination: HMBlockNode[] | undefined = localParent ? undefined : detached
-      const findParent = (nodes: HMBlockNode[]) => {
-        nodes.forEach((node) => {
-          if (node.block.id === localParent) destination = node.children ||= []
-          findParent(node.children || [])
-        })
-      }
-      findParent(detached)
-      if (card && destination) {
-        const index = localSiblings.findIndex((node) => node.block.id === job.cardBlockId)
-        const previous = localSiblings
-          .slice(0, index)
-          .reverse()
-          .find((node) => destination!.some((item) => item.block.id === node.block.id))
-        const insertAt = previous ? destination.findIndex((node) => node.block.id === previous.block.id) + 1 : 0
-        destination.splice(insertAt, 0, card)
-        content = detached
-      }
-    }
-  }
-  return {content, mineTouchedIds: mineTouchedIdsFor(content)}
+  const content = applyRebasePlan(nextMine, published, classification.plan, picks)
+  return {content, mineTouchedIds: mineTouchedIdsFor(content), conflictedBlockIds: []}
 }
 
-/** Finds a card insertion anchor without publishing any draft-only ancestor or sibling. */
-export function findPublishedCardPosition(published: HMBlockNode[], draft: HMBlockNode[], cardId: string) {
-  const publishedMap = createBlocksMap(published, '')
-  let position: {parent: string; leftSibling: string} | undefined
-  function visit(nodes: HMBlockNode[], parent: string, fallback: {parent: string; leftSibling: string}) {
-    const safeParent = !parent || publishedMap[parent] ? parent : fallback.parent
-    let leftSibling = safeParent === parent ? '' : fallback.leftSibling
-    for (const node of nodes) {
-      if (node.block.id === cardId) position = {parent: safeParent, leftSibling}
-      visit(node.children || [], node.block.id, {parent: safeParent, leftSibling})
-      if (publishedMap[node.block.id]?.parent === safeParent) leftSibling = node.block.id
+/**
+ * Three-way merge for child-publish (`add`) jobs on top of the draft's own
+ * structure: `mine` is the scaffold, `theirs` (the freshly published parent)
+ * contributes only changes the draft did not touch. Card blocks never conflict;
+ * the draft's version and position of them always win.
+ */
+function mergeAddJobDraft(
+  job: RebaseJob,
+  targetDocumentId: string | undefined,
+  base: HMBlockNode[],
+  mine: HMBlockNode[],
+  published: HMBlockNode[],
+): {content: HMBlockNode[]; conflictedBlockIds: string[]} {
+  // Conversion (only when targetDocumentId is set): every draft card for this
+  // child — and the tracked cardBlockId embed — becomes a published card in
+  // place, keeping its id, position, and children.
+  const cardIds = new Set<string>()
+  if (job.cardBlockId) cardIds.add(job.cardBlockId)
+  const convert = (nodes: HMBlockNode[]): HMBlockNode[] =>
+    nodes.map((node) => {
+      let block = node.block
+      const attributes = (block as {attributes?: Record<string, unknown>}).attributes
+      if (
+        targetDocumentId &&
+        block.type === 'Embed' &&
+        (block.id === job.cardBlockId || attributes?.draftId === job.childDraftId)
+      ) {
+        const nextAttributes = {...attributes}
+        delete nextAttributes.draftId
+        block = {...block, attributes: nextAttributes, link: targetDocumentId, revision: undefined}
+        cardIds.add(block.id)
+      }
+      return {...node, block, children: convert(node.children || [])}
+    })
+  const nextMine = convert(mine)
+  const transformedBase = convert(base)
+  const theirs = published
+
+  // Per-tree structure: id -> {parent, siblings} where siblings is the ordered
+  // id list of the node's containing children array ('' parent = root).
+  type TreeInfo = {
+    parent: Map<string, string>
+    siblings: Map<string, string[]>
+    blocks: Map<string, HMBlockNode['block']>
+    roots: string[]
+  }
+  const analyze = (nodes: HMBlockNode[]): TreeInfo => {
+    const info: TreeInfo = {parent: new Map(), siblings: new Map(), blocks: new Map(), roots: []}
+    const walk = (ns: HMBlockNode[], parentId: string) => {
+      info.siblings.set(
+        parentId,
+        ns.map((n) => n.block.id),
+      )
+      if (!parentId) info.roots = ns.map((n) => n.block.id)
+      for (const n of ns) {
+        info.parent.set(n.block.id, parentId)
+        info.blocks.set(n.block.id, n.block)
+        if (n.children?.length) walk(n.children, n.block.id)
+      }
+    }
+    walk(nodes, '')
+    return info
+  }
+  const baseInfo = analyze(transformedBase)
+  const mineInfo = analyze(nextMine)
+  const theirsInfo = analyze(theirs)
+  const baseIds = new Set(baseInfo.blocks.keys())
+  const mineIds = new Set(mineInfo.blocks.keys())
+  const theirsIds = new Set(theirsInfo.blocks.keys())
+
+  // Position comparison counts only siblings that exist in both base and the
+  // compared tree, so inserts and deletes around a block do not count as moves.
+  const commonLeft = (siblings: string[], id: string, otherIds: Set<string>) => {
+    const index = siblings.indexOf(id)
+    for (let i = index - 1; i >= 0; i--) {
+      if (otherIds.has(siblings[i]!)) return siblings[i]!
+    }
+    return ''
+  }
+  const positionChanged = (id: string, side: 'mine' | 'theirs') => {
+    const sideInfo = side === 'mine' ? mineInfo : theirsInfo
+    const sideIds = side === 'mine' ? mineIds : theirsIds
+    const sideParent = sideInfo.parent.get(id) ?? ''
+    const baseParent = baseInfo.parent.get(id) ?? ''
+    if (sideParent !== baseParent) return true
+    const sideSiblings = sideInfo.siblings.get(sideParent) ?? []
+    const baseSiblings = baseInfo.siblings.get(baseParent) ?? []
+    const sideLeft = commonLeft(sideSiblings, id, baseIds)
+    const baseLeft = commonLeft(baseSiblings, id, sideIds)
+    return sideLeft !== baseLeft
+  }
+
+  const inBase = (id: string) => baseInfo.blocks.has(id)
+  const inMine = (id: string) => mineInfo.blocks.has(id)
+  const inTheirs = (id: string) => theirsInfo.blocks.has(id)
+  const contentChanged = (id: string, side: 'mine' | 'theirs') => {
+    const sideBlock = (side === 'mine' ? mineInfo : theirsInfo).blocks.get(id)
+    const baseBlock = baseInfo.blocks.get(id)
+    return !!sideBlock && !!baseBlock && !isBlocksEqual(baseBlock, sideBlock)
+  }
+
+  const conflicts: string[] = []
+  const conflict = (id: string) => {
+    if (!cardIds.has(id) && !conflicts.includes(id)) conflicts.push(id)
+  }
+
+  // Mutable result scaffold: copies of the draft's own structure.
+  const resultRoots = nextMine
+  const nodeById = new Map<string, HMBlockNode>()
+  const parentOf = new Map<string, string>()
+  const childrenArrays = new Map<string, HMBlockNode[]>()
+  const register = (nodes: HMBlockNode[], parentId: string) => {
+    childrenArrays.set(parentId, nodes)
+    for (const n of nodes) {
+      nodeById.set(n.block.id, n)
+      parentOf.set(n.block.id, parentId)
+      n.children = n.children ?? []
+      register(n.children, n.block.id)
     }
   }
-  visit(draft, '', {parent: '', leftSibling: ''})
-  return position
+  register(resultRoots, '')
+
+  const mineChangedIds = new Set<string>()
+  const allIds = new Set<string>()
+  baseIds.forEach((id) => allIds.add(id))
+  mineIds.forEach((id) => allIds.add(id))
+  theirsIds.forEach((id) => allIds.add(id))
+  allIds.forEach((id) => {
+    if (inBase(id) && inMine(id)) {
+      if (contentChanged(id, 'mine') || positionChanged(id, 'mine')) mineChangedIds.add(id)
+    }
+  })
+
+  // Deleted by theirs: remove unless mine changed its content or position.
+  // Remaining children are spliced into the removed node's place.
+  const removeFromResult = (id: string) => {
+    const parentId = parentOf.get(id) ?? ''
+    const siblings = childrenArrays.get(parentId)
+    const node = nodeById.get(id)
+    if (!siblings || !node) return
+    const index = siblings.findIndex((n) => n.block.id === id)
+    if (index < 0) return
+    const lifted = node.children ?? []
+    siblings.splice(index, 1, ...lifted)
+    for (const child of lifted) parentOf.set(child.block.id, parentId)
+    nodeById.delete(id)
+  }
+  baseInfo.blocks.forEach((_, id) => {
+    if (!inMine(id) || inTheirs(id)) return
+    if (cardIds.has(id)) return // card copies always keep mine's position
+    if (mineChangedIds.has(id)) {
+      conflict(id)
+      return
+    }
+    removeFromResult(id)
+  })
+
+  // Deleted by mine: stays deleted; a remote content edit is a conflict.
+  baseInfo.blocks.forEach((_, id) => {
+    if (inMine(id) || !inTheirs(id)) return
+    if (contentChanged(id, 'theirs')) conflict(id)
+  })
+
+  // Content merge for surviving blocks.
+  mineInfo.blocks.forEach((_, id) => {
+    const node = nodeById.get(id)
+    if (!node) return
+    if (cardIds.has(id)) return // card copies keep mine's version
+    const mineChanged = contentChanged(id, 'mine')
+    const theirsChanged = contentChanged(id, 'theirs')
+    if (theirsChanged && !mineChanged && inTheirs(id)) {
+      node.block = {...theirsInfo.blocks.get(id)!}
+    } else if (mineChanged && theirsChanged && !isBlocksEqual(node.block, theirsInfo.blocks.get(id)!)) {
+      conflict(id)
+    }
+  })
+
+  // Whether the converted draft already carries a card for this child.
+  const referencesTarget = (nodes: HMBlockNode[]): boolean =>
+    nodes.some((node) => {
+      const link = 'link' in node.block ? (node.block as {link?: unknown}).link : undefined
+      return (
+        (typeof link === 'string' && !!targetDocumentId && hmLinkTargetsDocument(link, targetDocumentId)) ||
+        referencesTarget(node.children || [])
+      )
+    })
+  const draftLinksTarget = !!targetDocumentId && referencesTarget(nextMine)
+
+  // Placement: under theirs' parent (root when root; inserts whose parent is
+  // missing append at the end of the root), right after the nearest preceding
+  // theirs-sibling present among that parent's children in the result.
+  const place = (node: HMBlockNode, id: string, isInsert: boolean) => {
+    const theirsParent = theirsInfo.parent.get(id) ?? ''
+    let siblings: HMBlockNode[] | undefined
+    if (!theirsParent) {
+      siblings = resultRoots
+    } else {
+      const parentNode = nodeById.get(theirsParent)
+      if (parentNode) {
+        parentNode.children = parentNode.children ?? []
+        siblings = parentNode.children
+      }
+    }
+    if (!siblings) {
+      if (isInsert) {
+        resultRoots.push(node)
+        parentOf.set(id, '')
+      }
+      return // moves with a missing parent keep their current position
+    }
+    const theirsSiblings = theirsInfo.siblings.get(theirsParent) ?? []
+    const index = theirsSiblings.indexOf(id)
+    let anchor = ''
+    for (let i = index - 1; i >= 0; i--) {
+      if (siblings.some((n) => n.block.id === theirsSiblings[i])) {
+        anchor = theirsSiblings[i]!
+        break
+      }
+    }
+    const at = anchor ? siblings.findIndex((n) => n.block.id === anchor) + 1 : 0
+    siblings.splice(at, 0, node)
+    parentOf.set(id, theirsParent)
+  }
+
+  const detach = (id: string): HMBlockNode | undefined => {
+    const parentId = parentOf.get(id) ?? ''
+    const siblings = childrenArrays.get(parentId)
+    if (!siblings) return undefined
+    const index = siblings.findIndex((n) => n.block.id === id)
+    if (index < 0) return undefined
+    return siblings.splice(index, 1)[0]
+  }
+
+  const deepClone = (node: HMBlockNode, skipIds: Set<string>): HMBlockNode | undefined => {
+    if (skipIds.has(node.block.id)) return undefined
+    return {
+      ...node,
+      block: {...node.block},
+      children: (node.children || [])
+        .map((child) => deepClone(child, skipIds))
+        .filter((child): child is HMBlockNode => !!child),
+    }
+  }
+
+  // Position merge + theirs-only inserts, in theirs' preorder so parents and
+  // left siblings are placed before the blocks that anchor to them.
+  const walkTheirs = (nodes: HMBlockNode[]) => {
+    for (const n of nodes) {
+      const id = n.block.id
+      if (!inBase(id)) {
+        // Inserted by theirs.
+        const isV2Card = id === job.cardBlockId
+        const skipCard = isV2Card && (job.cardRemoved || draftLinksTarget)
+        if (!skipCard && !nodeById.has(id)) {
+          const clone = deepClone(n, new Set(nodeById.keys()))
+          if (clone) {
+            place(clone, id, true)
+            // Register the inserted subtree so later inserts and moves can
+            // anchor inside it.
+            const registerSubtree = (node: HMBlockNode) => {
+              nodeById.set(node.block.id, node)
+              node.children = node.children ?? []
+              childrenArrays.set(node.block.id, node.children)
+              for (const child of node.children) {
+                parentOf.set(child.block.id, node.block.id)
+                registerSubtree(child)
+              }
+            }
+            registerSubtree(clone)
+          }
+        }
+      } else {
+        // In base and theirs. Moves apply only when theirs alone moved it.
+        const mineMoved = inMine(id) && positionChanged(id, 'mine')
+        const theirsMoved = positionChanged(id, 'theirs')
+        if (cardIds.has(id)) {
+          // card copies keep mine's position — never moved, never a conflict
+        } else if (theirsMoved && !mineMoved && nodeById.has(id)) {
+          const parentId = theirsInfo.parent.get(id) ?? ''
+          const parentExists = !parentId || nodeById.has(parentId)
+          if (parentExists) {
+            const node = detach(id)
+            if (node) place(node, id, false)
+          }
+        } else if (theirsMoved && mineMoved) {
+          const mineLeft = commonLeft(mineInfo.siblings.get(mineInfo.parent.get(id) ?? '') ?? [], id, theirsIds)
+          const theirsLeft = commonLeft(theirsInfo.siblings.get(theirsInfo.parent.get(id) ?? '') ?? [], id, mineIds)
+          if ((mineInfo.parent.get(id) ?? '') !== (theirsInfo.parent.get(id) ?? '') || mineLeft !== theirsLeft) {
+            conflict(id)
+          }
+        }
+      }
+      if (n.children?.length) walkTheirs(n.children)
+    }
+  }
+  walkTheirs(theirs)
+
+  return {content: resultRoots, conflictedBlockIds: conflicts}
 }
