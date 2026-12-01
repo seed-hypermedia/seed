@@ -333,6 +333,7 @@ func TestGetFileSurvivesPausedReader(t *testing.T) {
 		if rangeHeader != "" {
 			req += "Range: " + rangeHeader + "\r\n"
 		}
+
 		_, err = conn.Write([]byte(req + "\r\n"))
 		require.NoError(t, err)
 

@@ -293,6 +293,7 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 	// From here the limit applies to each read from the block store, and the clock is stopped
 	// while the client is being written to.
 	wait.stop()
+
 	if _, err := io.Copy(w, &fetchWaitReader{r: response, wait: wait}); err != nil {
 		fm.log.Warn("GetFile: failed to write response in full", zap.Error(err), zap.String("cid", cidStr))
 		// The status and headers are already sent, so the only way left to say the file is
