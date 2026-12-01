@@ -115,12 +115,15 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-	defer cancel()
+	// The time limit is on waiting for the block store, not on the request: a client may take as
+	// long as it likes to read what we send. A video player reads the start of a file and then
+	// stops reading until it needs more, so a limit on the whole request cuts the file short.
+	ctx, wait := newFetchWait(r.Context(), fileFetchTimeout)
+	defer wait.stop()
 
 	n, err := fm.dagService.Get(ctx, cid)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
+		if wait.timedOut() {
 			w.WriteHeader(http.StatusRequestTimeout)
 		} else if blob.IsServerModeDenied(err) {
 			w.WriteHeader(http.StatusNotFound)
@@ -139,7 +142,7 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 	n, entryName, err := fm.resolveUnixFSPath(ctx, n, r.PathValue("path"))
 	if err != nil {
 		status := http.StatusNotFound
-		if errors.Is(err, context.DeadlineExceeded) {
+		if wait.timedOut() {
 			status = http.StatusRequestTimeout
 		} else if errors.Is(err, errBadPath) {
 			status = http.StatusBadRequest
@@ -258,6 +261,7 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 
 			// Set up the response for a range request
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+			w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 			w.WriteHeader(http.StatusPartialContent)
 
 			// If we can seek, use that to get the range
@@ -279,15 +283,73 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 				response = io.LimitReader(response, end-start+1)
 			}
 		} else {
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 			w.WriteHeader(http.StatusOK)
 		}
 	} else {
 		w.WriteHeader(http.StatusOK)
 	}
 
-	if _, err := io.Copy(w, response); err != nil {
+	// From here the limit applies to each read from the block store, and the clock is stopped
+	// while the client is being written to.
+	wait.stop()
+	if _, err := io.Copy(w, &fetchWaitReader{r: response, wait: wait}); err != nil {
 		fm.log.Warn("GetFile: failed to write response in full", zap.Error(err), zap.String("cid", cidStr))
+		// The status and headers are already sent, so the only way left to say the file is
+		// incomplete is to break the connection. Returning normally would end the response
+		// cleanly, and the client would take the part it got for the whole file.
+		if r.Context().Err() == nil {
+			panic(http.ErrAbortHandler)
+		}
 	}
+}
+
+// fileFetchTimeout is how long GetFile waits for the block store to produce data.
+var fileFetchTimeout = time.Minute
+
+// fetchWait cancels a context when the block store takes too long to produce data.
+// The clock runs only while we wait for data, so it can be stopped while a client reads.
+type fetchWait struct {
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	timer  *time.Timer
+	limit  time.Duration
+}
+
+func newFetchWait(parent context.Context, limit time.Duration) (context.Context, *fetchWait) {
+	ctx, cancel := context.WithCancelCause(parent)
+	fw := &fetchWait{ctx: ctx, cancel: cancel, limit: limit}
+	fw.timer = time.AfterFunc(limit, func() { cancel(context.DeadlineExceeded) })
+	return ctx, fw
+}
+
+// start restarts the clock.
+func (fw *fetchWait) start() { fw.timer.Reset(fw.limit) }
+
+// stop pauses the clock without cancelling the context.
+func (fw *fetchWait) stop() { fw.timer.Stop() }
+
+// timedOut reports whether the context was cancelled by the clock.
+func (fw *fetchWait) timedOut() bool {
+	return errors.Is(context.Cause(fw.ctx), context.DeadlineExceeded)
+}
+
+// fetchWaitReader runs the clock for the duration of each read.
+type fetchWaitReader struct {
+	r    io.Reader
+	wait *fetchWait
+}
+
+func (fr *fetchWaitReader) Read(p []byte) (int, error) {
+	fr.wait.start()
+	defer fr.wait.stop()
+
+	n, err := fr.r.Read(p)
+	if err != nil && fr.wait.timedOut() {
+		err = context.DeadlineExceeded
+	}
+
+	return n, err
 }
 
 var errBadPath = errors.New("invalid path")
