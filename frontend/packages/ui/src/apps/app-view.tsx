@@ -485,6 +485,51 @@ export function AgentToolDocumentsTab({host, canEdit}: {host: AppRef; canEdit: b
 }
 
 /**
+ * An agent's tools as one row of its settings: which tools it has, a button that adds one that lives
+ * elsewhere, and the way to the full list. An app has a Tools tab for this. An agent has none, so
+ * this row is the visible place to give an agent a tool.
+ */
+export function AgentToolsRow({host, canEdit, onOpen}: {host: AppRef; canEdit: boolean; onOpen: () => void}) {
+  const children = useAppChildren(host.id, host.document)
+  const addExistingTool = useAppDialog(AddExistingToolDialog, {className: 'w-full max-w-lg'})
+  const tools = [...children.listed.filter((item) => item.kind === 'tool'), ...children.referenced]
+  const names = tools.map((tool) => tool.metadata?.name || tool.id.path?.at(-1) || 'tool')
+  return (
+    <div
+      className="border-border flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2"
+      data-testid="agent-tools-row"
+    >
+      <div className="min-w-0 flex-1">
+        <SizableText size="sm" weight="bold" className="block">
+          Tools
+        </SizableText>
+        <SizableText size="xs" color="muted" className="block truncate">
+          {children.isLoading
+            ? 'Loading…'
+            : names.length
+              ? names.join(', ')
+              : 'None yet. Add a tool that lives elsewhere, or ask the agent to make one.'}
+        </SizableText>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {canEdit ? (
+          <Button variant="outline" size="sm" onClick={() => addExistingTool.open({host})}>
+            <Wrench className="size-4" />
+            Add existing tool
+          </Button>
+        ) : null}
+        {names.length ? (
+          <Button variant="outline" size="sm" onClick={onOpen}>
+            {canEdit ? 'Manage tools' : 'View tools'}
+          </Button>
+        ) : null}
+      </div>
+      {addExistingTool.content}
+    </div>
+  )
+}
+
+/**
  * What an agent's tools need from it, in the agent's settings: the secrets they declare, kept by
  * the server that runs the agent, and their settings, saved on the agent. An app has both in its
  * own Settings. Nothing shows for an agent whose tools declare neither.

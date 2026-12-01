@@ -41,7 +41,7 @@ Anywhere else, the New menu also offers **Tool**. That makes a tool that stands 
 
 Every tool's page has a **Config** part, with **Config fields** to declare the settings and secrets the tool needs. Inside an app, the app's Settings then asks for them, next to the app's own. A tool on its own also takes, on its page, the values you run it with: the public ones, and **Private config** for the secrets, which your app environment keeps and never shows again.
 
-A tool that is in no app or agent offers the same from its own page. **Use in an app or agent** lists the apps and agents you can write, and asks the same three ways. An agent's Tools tab has **Add existing tool** too. **Move** in the tool's menu moves the tool itself under an app. Moving changes the tool's address and leaves a redirect at the old one.
+A tool that is in no app or agent offers the same from its own page. **Use in an app or agent** lists the apps and agents you can write, and asks the same three ways. An agent has **Add existing tool** too, on the Tools row of its Settings. **Move** in the tool's menu moves the tool itself under an app. Moving changes the tool's address and leaves a redirect at the old one.
 
 A tool inside an app opens inside it. The app's tabs stay above it, with **Tools** selected. The tool has a header with a back button and its name, then one page with these parts:
 

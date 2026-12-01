@@ -65,7 +65,7 @@ import {
 } from './write-access'
 import {useAppsPublisher} from '../apps/publish'
 import {CreateTriggerDialog} from '../apps/create-dialogs'
-import {AgentToolConfig, AgentToolDocumentsTab, AgentTriggerDocumentsTab} from '../apps/app-view'
+import {AgentToolConfig, AgentToolDocumentsTab, AgentToolsRow, AgentTriggerDocumentsTab} from '../apps/app-view'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {agentSigningKeys, primaryAgentSigningKey} from './primary-identity'
@@ -956,6 +956,15 @@ export function AgentDetailPage({
                         : undefined
                     }
                   />
+                  {/* The agent's tools, and the way to give it one that lives elsewhere. The full list
+                      is on the permissions page, above the built-in tools. */}
+                  {agentHost ? (
+                    <AgentToolsRow
+                      host={agentHost}
+                      canEdit={canWrite}
+                      onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'permissions'})}
+                    />
+                  ) : null}
                   {/* What the agent's tools need from it: their secrets, kept by the server above, and
                       their settings. */}
                   {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}

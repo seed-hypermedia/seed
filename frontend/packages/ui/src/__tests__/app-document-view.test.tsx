@@ -5,7 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import type {HMDocument} from '@seed-hypermedia/client/hm-types'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {AppDocumentView} from '../apps/app-view'
+import {AgentToolsRow, AppDocumentView} from '../apps/app-view'
 import {appResourceKind, appResourceTabs} from '../apps/tabs'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
@@ -255,5 +255,60 @@ describe('app tabs', () => {
     ])
     expect(tabs[0]!.route).toMatchObject({key: 'document', id: {id: appId.id}})
     expect(tabs[0]!.route).not.toHaveProperty('appView')
+  })
+})
+
+describe('AgentToolsRow', () => {
+  const agentId = hmId('alice', {path: ['importer']})
+  const ownToolId = hmId('alice', {path: ['importer', 'clean']})
+  const linkedToolId = hmId('bob', {path: ['datalab']})
+  const press = (label: string) => {
+    const button = Array.from(container.querySelectorAll('button')).find((el) => el.textContent === label)!
+    act(() => button.dispatchEvent(new MouseEvent('click', {bubbles: true})))
+  }
+  const labels = () => Array.from(container.querySelectorAll('button')).map((el) => el.textContent)
+
+  it('names the tools an agent has, its own and the ones it links, and offers to add another', () => {
+    mocks.resources.set(ownToolId.id, {
+      type: 'document',
+      document: doc({name: 'clean', type: 'hm://hyper.media/tool'}),
+    })
+    mocks.resources.set(linkedToolId.id, {
+      type: 'document',
+      document: doc({name: 'datalab', type: 'hm://hyper.media/tool'}),
+    })
+    const agent = doc({name: 'Importer', type: 'hm://hyper.media/agent'}, [
+      embed('t1', ownToolId.id),
+      embed('t2', linkedToolId.id),
+    ])
+    const onOpen = vi.fn()
+    act(() => root.render(<AgentToolsRow host={{id: agentId, document: agent}} canEdit onOpen={onOpen} />))
+    const row = container.querySelector('[data-testid="agent-tools-row"]')!
+    expect(row.textContent).toContain('clean, datalab')
+    expect(labels()).toEqual(['Add existing tool', 'Manage tools'])
+    press('Add existing tool')
+    expect(mocks.openDialog).toHaveBeenLastCalledWith({
+      host: {id: expect.objectContaining({id: agentId.id}), document: agent},
+    })
+    press('Manage tools')
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers to add a tool to an agent that has none, and nothing to manage', () => {
+    const agent = doc({name: 'Importer', type: 'hm://hyper.media/agent'})
+    act(() => root.render(<AgentToolsRow host={{id: agentId, document: agent}} canEdit onOpen={() => {}} />))
+    expect(container.textContent).toContain('None yet.')
+    expect(labels()).toEqual(['Add existing tool'])
+  })
+
+  it('shows a reader the tools with no way to add one', () => {
+    mocks.resources.set(linkedToolId.id, {
+      type: 'document',
+      document: doc({name: 'datalab', type: 'hm://hyper.media/tool'}),
+    })
+    const agent = doc({name: 'Importer', type: 'hm://hyper.media/agent'}, [embed('t2', linkedToolId.id)])
+    act(() => root.render(<AgentToolsRow host={{id: agentId, document: agent}} canEdit={false} onOpen={() => {}} />))
+    expect(container.textContent).toContain('datalab')
+    expect(labels()).toEqual(['View tools'])
   })
 })

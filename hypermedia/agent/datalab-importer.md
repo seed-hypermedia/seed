@@ -101,7 +101,7 @@ The converter has no rule for footnotes, and it does not redraw vector figures. 
 
 # Use the converter in an app or an agent
 
-An app or an agent uses the converter by listing it among its own tools. In the [desktop app](../software/desktop.md), open the tool and choose **Use in an app or agent**, or open an app's Tools tab and choose **Add existing tool**. Both ask whether to link the tool at its latest version, link it at one version, or copy it. See [Using someone else's tool](../tool.md#using-someone-elses-tool).
+An app or an agent uses the converter by listing it among its own tools. In the [desktop app](../software/desktop.md), choose **Add existing tool** on an app's Tools tab or in an agent's Settings, or open the tool and choose **Use in an app or agent**. Both ask whether to link the tool at its latest version, link it at one version, or copy it. See [Using someone else's tool](../tool.md#using-someone-elses-tool).
 
 The tool brings its declared config with it, so the Settings of the app or agent asks for `datalabApiKey`. Enter the key there. A copy does not follow later changes to the original.
 
