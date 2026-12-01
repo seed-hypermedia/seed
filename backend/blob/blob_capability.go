@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"strings"
 	"time"
 
@@ -103,14 +102,8 @@ func mayBeCapability(codec multicodec.Code, data []byte) bool {
 func init() {
 	cbornode.RegisterCborType(Capability{})
 
-	matcher := capabilityTypeMatch
 	registerIndexer(TypeCapability,
 		func(c cid.Cid, data []byte) (eb Encoded[*Capability], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Capability{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err

@@ -8,7 +8,6 @@ import (
 	"maps"
 	"math"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"seed/backend/util/attrkey"
 	"seed/backend/util/dqb"
 	"seed/backend/util/must"
@@ -22,7 +21,6 @@ import (
 	"github.com/RoaringBitmap/roaring/v2/roaring64"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 	"go.uber.org/zap"
 )
 
@@ -145,15 +143,9 @@ type RedirectTarget struct {
 }
 
 func init() {
-	matcher := makeCBORTypeMatch(TypeRef)
 
 	registerIndexer(TypeRef,
 		func(c cid.Cid, data []byte) (eb Encoded[*Ref], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Ref{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err

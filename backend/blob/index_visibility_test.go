@@ -3,6 +3,7 @@ package blob
 import (
 	"math/rand"
 	"seed/backend/core/coretest"
+	"seed/backend/ipfs"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
 	"seed/backend/util/must"
@@ -15,6 +16,7 @@ import (
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
+	"github.com/multiformats/go-multicodec"
 	"github.com/multiformats/go-multihash"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -511,40 +513,54 @@ func TestSignedBlobOfUnknownTypeTakesNoVisibility(t *testing.T) {
 	}
 }
 
-func TestDecodeObject(t *testing.T) {
-	isObject := func(c cid.Cid, data []byte) bool {
-		_, err := decodeObject(c, data)
-		return err == nil
+// TestRouteBlob checks which indexer a blob is routed to, by codec and by its
+// top-level type, signer and sig.
+func TestRouteBlob(t *testing.T) {
+	route := func(blk blocks.Block) Type {
+		codec, _ := ipfs.DecodeCID(blk.Cid())
+		return routeBlob(multicodec.Code(codec), blk.RawData())
 	}
 
-	list := dagCBORBlock(t, []any{"a", "b"})
+	signed := func(v map[string]any) map[string]any {
+		v["signer"], v["sig"] = []byte{1}, []byte{2}
+		return v
+	}
+
+	for _, bt := range []Type{TypeCapability, TypeChange, TypeComment, TypeContact, TypeProfile, TypeRef} {
+		require.Equal(t, bt, route(dagCBORBlock(t, signed(map[string]any{"type": string(bt)}))), "a signed blob goes to its type's indexer")
+
+		// Plain data that names one of our types, at the top or deeper in, is
+		// still plain data.
+		require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"type": string(bt)})))
+		require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"properties": map[string]any{"type": string(bt)}})))
+	}
+
+	for name, v := range map[string]any{
+		"unknown type":      signed(map[string]any{"type": "FromTheFuture"}),
+		"no type":           signed(map[string]any{}),
+		"type not a string": signed(map[string]any{"type": 42}),
+		"type Object":       signed(map[string]any{"type": string(TypeObject)}),
+		"signer only":       map[string]any{"type": string(TypeChange), "signer": []byte{1}},
+		"null sig":          map[string]any{"type": string(TypeChange), "sig": nil},
+	} {
+		require.Equal(t, Type(""), route(dagCBORBlock(t, v)), name)
+	}
+
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, []any{"a", "b"})), "a value with no fields can't be signed")
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"Signer": []byte{1}, "Sig": []byte{2}})), "field names match exactly")
+	require.Equal(t, TypeObject, route(dagCBORBlock(t, map[string]any{"author": signed(map[string]any{})})), "only a top-level signature counts")
+
 	object := dagCBORBlock(t, map[string]any{"type": "hm://hyper.media/struct"})
-	signed := dagCBORBlock(t, map[string]any{"type": "Change", "signer": []byte{1}, "sig": []byte{2}})
+	require.Equal(t, Type(""), routeBlob(multicodec.Raw, object.RawData()), "raw media has no indexer")
+	require.Equal(t, TypeDagPB, routeBlob(multicodec.DagPb, nil))
 
-	require.True(t, isObject(object.Cid(), object.RawData()))
-	require.True(t, isObject(list.Cid(), list.RawData()), "a value with no fields can't be signed")
-	require.False(t, isObject(signed.Cid(), signed.RawData()))
-
-	// A signer or sig that is present but null still claims a signature.
-	nullSig := dagCBORBlock(t, map[string]any{"type": "Change", "sig": nil})
-	require.False(t, isObject(nullSig.Cid(), nullSig.RawData()))
-
-	// Field names match exactly, as in DAG-CBOR.
-	capitalized := dagCBORBlock(t, map[string]any{"Signer": []byte{1}, "Sig": []byte{2}})
-	require.True(t, isObject(capitalized.Cid(), capitalized.RawData()))
-
-	// A nested signer is just data: only a top-level one makes a blob signed.
-	nested := dagCBORBlock(t, map[string]any{"author": map[string]any{"signer": []byte{1}, "sig": []byte{2}}})
-	require.True(t, isObject(nested.Cid(), nested.RawData()))
-
-	// The same bytes under the raw codec are media, which has its own rule.
-	require.False(t, isObject(cid.NewCidV1(cid.Raw, object.Cid().Hash()), object.RawData()))
-
-	// Bytes that aren't CBOR at all are not data we can vouch for.
+	// Bytes that aren't CBOR at all are routed as data, and the Object decoder
+	// refuses them.
 	garbage := []byte{0xff, 0x00, 0x13}
-	require.False(t, isObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage))
+	_, err := decodeObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage)
+	require.ErrorIs(t, err, errSkipIndexing)
 
-	// Links are collected at any depth, in maps and in lists.
+	// An Object's links are collected at any depth, in maps and in lists.
 	a := dagCBORBlock(t, map[string]any{"name": "a"})
 	b := dagCBORBlock(t, map[string]any{"name": "b"})
 	linking := dagCBORBlock(t, map[string]any{
@@ -554,6 +570,13 @@ func TestDecodeObject(t *testing.T) {
 	eb, err := decodeObject(linking.Cid(), linking.RawData())
 	require.NoError(t, err)
 	require.ElementsMatch(t, []cid.Cid{a.Cid(), b.Cid()}, eb.Decoded)
+
+	// Plain data naming one of our types is stored, not refused by that type's
+	// indexer.
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+	require.NoError(t, idx.Put(t.Context(), dagCBORBlock(t, map[string]any{"title": "A schema", "properties": map[string]any{"type": "Change"}})))
 }
 
 // TestObjectPassesVisibilityToItsLinks checks that an Object passes the

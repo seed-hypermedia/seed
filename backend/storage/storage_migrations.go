@@ -68,6 +68,9 @@ var migrations = []migration{
 	// raw media, so it was left with no type and no visibility: a server refused
 	// to serve the schemas a public document names. Such a blob is now indexed
 	// as an Object, which this rule covers. The reindex types the ones we hold.
+	// Blobs are also routed to their indexer by their top-level type now, rather
+	// than by a type name found anywhere in their bytes, and the same reindex
+	// applies that to the blobs we hold.
 	{Version: "2026-12-01.123413", Run: func(_ *Store, conn *sqlite.Conn) error {
 		if err := scheduleReindex(conn); err != nil {
 			return err

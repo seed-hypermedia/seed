@@ -524,8 +524,9 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 		return nil
 	}
 
-	for _, fn := range indexersList {
-		if err := fn(ictx, id, c, data); err != nil {
+	codec, _ := ipfs.DecodeCID(c)
+	if bt := routeBlob(multicodec.Code(codec), data); bt != "" {
+		if err := indexers[bt](ictx, id, c, data); err != nil {
 			return err
 		}
 	}

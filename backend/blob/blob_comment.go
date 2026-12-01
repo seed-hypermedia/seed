@@ -1,18 +1,15 @@
 package blob
 
 import (
-	"bytes"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 	"github.com/multiformats/go-multihash"
 	"github.com/polydawn/refmt/obj/atlas"
 )
@@ -157,21 +154,14 @@ type CommentBlock struct {
 	Children []CommentBlock `mapstructure:"children,omitempty"`
 }
 
-var commentTypeMatcher = makeCBORTypeMatch(TypeComment)
-
 func init() {
 	registerIndexer(TypeComment, decodeComment, indexComment)
 }
 
-// decodeComment parses raw blob bytes as a Comment, returning errSkipIndexing for
-// anything else. Shared by the indexer registration and by the re-settlement
-// paths that revisit an already indexed comment (see settleComment).
+// decodeComment parses raw blob bytes as a Comment. Shared by the indexer
+// registration and by the re-settlement paths that revisit an already indexed
+// comment (see settleComment).
 func decodeComment(c cid.Cid, data []byte) (eb Encoded[*Comment], err error) {
-	codec, _ := ipfs.DecodeCID(c)
-	if codec != multicodec.DagCbor || !bytes.Contains(data, commentTypeMatcher) {
-		return eb, errSkipIndexing
-	}
-
 	// We validate the comment signature as an opaque map first,
 	// because we messed up the encoding of comments previously.
 	{
