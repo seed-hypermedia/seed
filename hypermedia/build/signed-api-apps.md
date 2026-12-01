@@ -23,7 +23,7 @@ type AppRunInfo = {
   appId: string
   spaceUid: string
   startedBy: string
-  privateConfigKeys: string[] // names only; the values never leave the server
+  privateConfigKeys: string[] // names only; ReadHostPrivateConfig reads the values
   createdAt: number
   updatedAt: number
 }
@@ -48,10 +48,14 @@ Every host, an app or an [agent](../agent.md), has the same two configs. Its pub
 {_: 'GetHostConfig'; hostId: string}
 {_: 'SetHostPrivateConfig'; hostId: string; privateConfig: Record<string, unknown>}
   → {_: 'HostConfigResponse'; config: HostConfigInfo}
+{_: 'ReadHostPrivateConfig'; hostId: string}
+  → {_: 'HostPrivateConfigResponse'; hostId: string; privateConfig: Record<string, unknown>}
+{_: 'ExportHostSigningKey'; hostId: string; account: string}
+  → {_: 'ExportHostSigningKeyResponse'; account: string; seed: Uint8Array; label?: string}
 
 type HostConfigInfo = {
   hostId: string
-  privateConfigKeys: string[] // names only; the values never leave the server
+  privateConfigKeys: string[] // names only; ReadHostPrivateConfig reads the values
   updatedBy?: string // who last changed the private config
   updatedAt?: number
   signingKeys?: Record<string, string> // field -> the account (z6Mk…) a signing-key field names
@@ -64,6 +68,8 @@ type HostConfigInfo = {
   - The signer must be able to write the host's [space](../protocol/spaces.md).
 - A field typed [signing key](../signing-key.md) names a key this server holds. Setting one is accepted only when the signer's own account holds that key here (among its server accounts), so a writer cannot attach someone else's key. A key belongs to one host: one that already signs for another app, agent or tool is refused (409). Removing or replacing a key deletes the old one from the server, which only the account that holds it may do (403 otherwise); a key other hosts still sign with is kept.
 - `GetHostConfig` says which fields are set, and which account each signing-key field names. Anyone may ask; it never returns other values.
+- `ReadHostPrivateConfig` returns the stored values. It answers whoever could have written them: the signer must be able to write the host's space, and the host must run on this server. An agent's `signing` field comes back in the shape it is set with. A signing-key field holds the key's account, not the key.
+- `ExportHostSigningKey` returns the 32-byte seed of a key the host signs with (`account` is the key's `z6Mk…`), for the same signers. A client writes it to a [key file](./keys.md), so the account can be kept safe or moved to another server. The server keeps its copy and the host goes on signing with it. A key the host does not sign with is not found (404).
 - An agent's tools get its private config like an app's tools do. An agent needs no run step.
 - An agent's signing keys are its built-in `signing` field: `{keys: {<account>: true}, primary: <account>}`, or `null` for none. Only the agent's owner sets it, from keys the owner holds on this server and that sign for no other host; a key left out of a new value is deleted from the server; `GetHostConfig` shows it as `agentSigning`. The agent publishes as `primary` unless a write names another key, and its tools publish through `ctx.seed` the same way.
 

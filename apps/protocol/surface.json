@@ -202,6 +202,13 @@
         "runId": "string"
       }
     },
+    "ExportHostSigningKey": {
+      "fields": {
+        "_": "\"ExportHostSigningKey\"",
+        "account": "string",
+        "hostId": "string"
+      }
+    },
     "GetAgent": {
       "fields": {
         "_": "\"GetAgent\"",
@@ -422,6 +429,12 @@
         "_": "\"ReadAgentMemoryFile\"",
         "agentId": "string",
         "path": "string"
+      }
+    },
+    "ReadHostPrivateConfig": {
+      "fields": {
+        "_": "\"ReadHostPrivateConfig\"",
+        "hostId": "string"
       }
     },
     "ReadSessionAttachment": {
@@ -819,6 +832,14 @@
         "runId": "string"
       }
     },
+    "ExportHostSigningKeyResponse": {
+      "fields": {
+        "_": "\"ExportHostSigningKeyResponse\"",
+        "account": "string",
+        "label?": "string",
+        "seed": "Uint8Array<ArrayBufferLike>"
+      }
+    },
     "GetAgentResponse": {
       "fields": {
         "_": "\"GetAgentResponse\"",
@@ -871,6 +892,13 @@
       "fields": {
         "_": "\"HostConfigResponse\"",
         "config": "HostConfigInfo"
+      }
+    },
+    "HostPrivateConfigResponse": {
+      "fields": {
+        "_": "\"HostPrivateConfigResponse\"",
+        "hostId": "string",
+        "privateConfig": "Record<string, unknown>"
       }
     },
     "ImportSigningIdentityResponse": {

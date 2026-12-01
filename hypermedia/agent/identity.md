@@ -66,8 +66,8 @@ No general action deletes a secret. A provider's API key is removed with its pro
 
 Signing keys, provider API keys, sign-in credentials and MCP header values are all **secrets** of an account.
 
-- A secret is written once (`SetSecret` and the actions above) and never read back. Every response carries only metadata.
-- An account never sees another account's secrets.
+- A secret is written once (`SetSecret` and the actions above) and never read back. Every response carries only metadata. The one exception is a host's own config: whoever can write an app, agent or tool can read its private config and export its signing keys ([host config](../build/signed-api-apps.md)).
+- An account never sees another account's secrets, except a signing key attached to a host it can write, which it can export.
 - The server encrypts secrets with AES-256-GCM under a 32-byte key that it generates, with a fresh 12-byte nonce for every write.
 - That key is stored in the same SQLite database as the secrets. This keeps secrets out of the API and the logs. It does not protect against someone who has the whole database.
 - There is no key rotation, no secret versioning, and no storage of the key in an operating-system keychain or a key management service.

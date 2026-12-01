@@ -36,15 +36,18 @@ describe('host config', () => {
     const writerUid = blobs.principalToString(writer.principal)
     const agentUrl = `hm://${space}/helper-agent`
     const schemaCid = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
-    const ownerKey = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    const ownerSeed = crypto.getRandomValues(new Uint8Array(32))
+    const ownerKey = blobs.principalToString(blobs.nobleKeyPairFromSeed(ownerSeed).principal)
     const writerKey = blobs.principalToString(blobs.generateNobleKeyPair().principal)
     const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
-    // Each account holds one key among its server accounts.
+    // Each account holds one key among its server accounts: the owner's is a real imported key.
+    await svc.message(
+      await apisvc.createSignedEnvelope(owner, {
+        action: {_: 'ImportSigningIdentity', seed: ownerSeed, label: 'Helper key'} as never,
+      }),
+    )
     const now = Date.now()
-    for (const [account, key] of [
-      [space, ownerKey],
-      [writerUid, writerKey],
-    ] as const) {
+    for (const [account, key] of [[writerUid, writerKey]] as const) {
       db.query('INSERT OR IGNORE INTO accounts (id, created_at, updated_at) VALUES (?, ?, ?)').run(account, now, now)
       db.query(
         'INSERT INTO secrets (id, account_id, name, ciphertext, metadata_cbor, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -140,6 +143,22 @@ describe('host config', () => {
       })
       expect(await set(writer, {publisher: null})).toMatchObject({
         error: expect.stringContaining('Only the account that holds the key'),
+      })
+      // Whoever can write the host reads its private config back and exports its key. Nobody else
+      // does, and only a key this host signs with leaves the server.
+      const outsider = blobs.generateNobleKeyPair()
+      expect(await send(writer, {_: 'ReadHostPrivateConfig', hostId: agentUrl})).toMatchObject({
+        privateConfig: {apiKey: 'rotated', publisher: ownerKey},
+      })
+      expect(await send(outsider, {_: 'ReadHostPrivateConfig', hostId: agentUrl})).toHaveProperty('error')
+      const exported = await send(writer, {_: 'ExportHostSigningKey', hostId: agentUrl, account: ownerKey})
+      expect(exported).toMatchObject({account: ownerKey, label: 'Helper key'})
+      expect(new Uint8Array(exported.seed)).toEqual(ownerSeed)
+      expect(await send(outsider, {_: 'ExportHostSigningKey', hostId: agentUrl, account: ownerKey})).toHaveProperty(
+        'error',
+      )
+      expect(await send(owner, {_: 'ExportHostSigningKey', hostId: agentUrl, account: writerKey})).toMatchObject({
+        error: expect.stringContaining('does not sign with a key'),
       })
       // The owner takes the key off the host, and the server deletes it: no spare keys are kept.
       const heldKeys = () =>

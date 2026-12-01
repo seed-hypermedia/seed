@@ -228,6 +228,8 @@ export type UnsignedAgentAction =
   | StopApp
   | GetAppRun
   | GetHostConfig
+  | ReadHostPrivateConfig
+  | ExportHostSigningKey
   | SetHostPrivateConfig
   | CheckAppRun
   | CallAppTool
@@ -429,7 +431,7 @@ export type ListProviderModels = {
 /**
  * Runs an app document (`hm://hyper.media/app`) on this server, or updates a running app's private
  * config. The signer must be able to write the app's space. `privateConfig` replaces the stored
- * values; omit it to keep them. Private config is kept encrypted and never returned.
+ * values; omit it to keep them. Private config is kept encrypted; writers of the space read it with `ReadHostPrivateConfig`.
  */
 export type RunApp = {
   _: 'RunApp'
@@ -439,7 +441,7 @@ export type RunApp = {
 
 /**
  * A host's config on this server (an app's or an agent's): which private config fields are set,
- * never their values. Public config is part of the host document (`publicConfig`).
+ * not their values (see `ReadHostPrivateConfig`). Public config is part of the host document (`publicConfig`).
  */
 export type GetHostConfig = {
   _: 'GetHostConfig'
@@ -450,12 +452,33 @@ export type GetHostConfig = {
  * Changes a host's private config on this server: each value replaces that field, a null removes
  * it, and fields not named keep their values. Checked against the host's `privateConfigSchema`.
  * The host must run here (an app need not be started), and the signer must be able to write its
- * space. Values are kept encrypted and never returned.
+ * space. Values are kept encrypted; `ReadHostPrivateConfig` reads them back.
  */
 export type SetHostPrivateConfig = {
   _: 'SetHostPrivateConfig'
   hostId: string
   privateConfig: Record<string, unknown>
+}
+
+/**
+ * Reads a host's private config with its values. For whoever could have written them: the signer
+ * must be able to write the host's space. An agent's `signing` field comes back in the shape it is
+ * set with. A signing-key field holds the key's account, not the key (see `ExportHostSigningKey`).
+ */
+export type ReadHostPrivateConfig = {
+  _: 'ReadHostPrivateConfig'
+  hostId: string
+}
+
+/**
+ * Exports a signing key the host signs with (`account` is the key's `z6Mk…`), so its account can
+ * be kept or moved elsewhere. The signer must be able to write the host's space. The key stays on
+ * the server and the host keeps signing with it.
+ */
+export type ExportHostSigningKey = {
+  _: 'ExportHostSigningKey'
+  hostId: string
+  account: string
 }
 
 /** Stops an app running on this server and forgets its private config. Writers of the app's space. */
@@ -2242,7 +2265,7 @@ export type AppRunInfo = {
   appId: string
   spaceUid: string
   startedBy: string
-  /** Names of the private config fields that are set; the values never leave the server. */
+  /** Names of the private config fields that are set; `ReadHostPrivateConfig` reads their values. */
   privateConfigKeys: string[]
   createdAt: number
   updatedAt: number
@@ -2251,14 +2274,14 @@ export type AppRunInfo = {
 /** A host's config on this server, without the private values. */
 export type HostConfigInfo = {
   hostId: string
-  /** Names of the private config fields that are set; the values never leave the server. */
+  /** Names of the private config fields that are set; `ReadHostPrivateConfig` reads their values. */
   privateConfigKeys: string[]
   /** Who last changed the private config, and when; absent when it was never set. */
   updatedBy?: string
   updatedAt?: number
   /**
    * The account (`z6Mk…`) each signing-key field of the private config names: who the host's
-   * tools publish as. Public; the keys themselves never leave the server.
+   * tools publish as. Public; a key itself leaves the server only through `ExportHostSigningKey`.
    */
   signingKeys?: Record<string, string>
   /**
@@ -2275,6 +2298,21 @@ export type HostConfigInfo = {
 export type HostConfigResponse = {
   _: 'HostConfigResponse'
   config: HostConfigInfo
+}
+
+/** Response for `ReadHostPrivateConfig`: the stored values. */
+export type HostPrivateConfigResponse = {
+  _: 'HostPrivateConfigResponse'
+  hostId: string
+  privateConfig: Record<string, unknown>
+}
+
+/** Response for `ExportHostSigningKey`: the key's 32-byte seed, which is the account itself. */
+export type ExportHostSigningKeyResponse = {
+  _: 'ExportHostSigningKeyResponse'
+  account: string
+  seed: Uint8Array
+  label?: string
 }
 
 /** Response for `RunApp`, `StopApp` and `GetAppRun`: the app's run on this server, or null. */
@@ -2887,6 +2925,8 @@ export type AgentResponse =
   | ListSigningIdentitiesResponse
   | AppRunResponse
   | HostConfigResponse
+  | HostPrivateConfigResponse
+  | ExportHostSigningKeyResponse
   | AppRunCheckResponse
   | AppToolCallResponse
   | AppToolTestResponse
