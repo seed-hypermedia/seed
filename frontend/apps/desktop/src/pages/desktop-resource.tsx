@@ -72,7 +72,7 @@ import {useIsSiteOwner} from '@shm/shared/models/capabilities'
 import {isDocumentCardCleanupJobActive} from '@shm/shared/models/document-card-cleanup-machine'
 import {draftBindingSchemaDrafts, draftSchemaDraft, splitLegacySchemaDraft} from '@shm/shared/models/schema-draft'
 import {createEmailSubscribersMenuItem} from '@shm/ui/site-email-subscribers'
-// import {hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
+import {hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import {
   DiscardDraftInput,
   documentMachine,
@@ -934,6 +934,23 @@ export default function DesktopResourcePage() {
   // Tracks drafts created from query blocks so the corresponding inline draft card can focus its title.
   const [lastCreatedDraftId, setLastCreatedDraftId] = useState<string | null>(null)
   const canCreateChildDocs = !!doc?.version && canCreateChildDocuments(doc?.visibility, draftData?.visibility)
+  // Detect a self-referential query block on the current page so inline child
+  // drafts surface through the query-block slots instead of an appended card.
+  // Checks both the published doc content and the parent's draft editor
+  // content so a query block added in an unpublished draft also applies.
+  const hasSelfQuery = useMemo(() => {
+    const parentPath = docId.path || null
+    if (existingDraftContent && hasSelfQueryBlockInEditorContent(existingDraftContent, docId.uid, parentPath)) {
+      return true
+    }
+    if (doc?.content && hasQueryBlockTargetingSelf(doc.content, docId.uid, parentPath)) {
+      return true
+    }
+    return false
+  }, [doc?.content, existingDraftContent, docId.uid, docId.path])
+  // Stable accessor for the live editor so the New toolbar can append a draft
+  // card embed through the mounted editor (autosave persists it).
+  const getEditor = useCallback(() => editorRef.current, [])
   // The file browser's plus menu opens dialogs (Create Agent) whose content mounts here.
   const {menuItem: fileBrowserCreateMenuItem, content: fileBrowserCreateContent} = useCreateDocumentMenuItem({
     locationId: hmId(docId.uid),
@@ -1295,7 +1312,17 @@ export default function DesktopResourcePage() {
             docId={docId}
             existingMenuItems={menuItems}
             getUnpublishedChildCount={getUnpublishedChildCount}
-            beforePublish={<DesktopDocumentCreateButton locationId={docId} />}
+            beforePublish={
+              <DesktopDocumentCreateButton
+                locationId={docId}
+                canCreateInline={canCreateChildDocs && (!existingDraft || !existingDraft.locationUid)}
+                hasSelfQuery={hasSelfQuery}
+                getEditor={getEditor}
+                setLastCreatedDraftId={setLastCreatedDraftId}
+                parentDraftId={existingDraft && typeof existingDraft === 'object' ? existingDraft.id : undefined}
+                unpublished={!doc?.version}
+              />
+            }
             hidePublishWhenClean={isAgentPage}
           />
         )

@@ -101,4 +101,10 @@ describe('DocumentCreateButton', () => {
     act(() => root.render(<DocumentCreateButton hidden onCreate={vi.fn()} onImport={vi.fn()} />))
     expect(container.innerHTML).toBe('')
   })
+
+  it('disables both split controls when the current doc is unpublished', () => {
+    act(() => root.render(<DocumentCreateButton disabled onCreate={vi.fn()} onImport={vi.fn()} />))
+    const buttons = container.querySelectorAll('button')
+    expect(Array.from(buttons).every((button) => button.disabled)).toBe(true)
+  })
 })
