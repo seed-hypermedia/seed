@@ -2,7 +2,9 @@ package blob
 
 import (
 	"seed/backend/ipfs"
+	"seed/backend/util/must"
 
+	"github.com/fxamacker/cbor/v2"
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
@@ -20,6 +22,21 @@ func init() {
 	registerIndexer(TypeObject, decodeObject, indexObject)
 }
 
+// signedFields reads only a blob's top-level signer and sig. The decoder skips
+// every other field without decoding it, which keeps the check cheap: it runs
+// on every DAG-CBOR blob, and nearly all of them are signed blobs that some
+// other indexer decodes in full anyway.
+type signedFields struct {
+	Signer cbor.RawMessage `cbor:"signer"`
+	Sig    cbor.RawMessage `cbor:"sig"`
+}
+
+// signedFieldsDecoder matches field names exactly, as DAG-CBOR does: "Signer"
+// is not "signer".
+var signedFieldsDecoder = must.Do2(cbor.DecOptions{
+	FieldNameMatching: cbor.FieldNameMatchingCaseSensitive,
+}.DecMode())
+
 // decodeObject accepts DAG-CBOR that claims neither a signer nor a signature,
 // and returns the CIDs it links to.
 //
@@ -33,6 +50,14 @@ func decodeObject(c cid.Cid, data []byte) (eb Encoded[[]cid.Cid], err error) {
 		return eb, errSkipIndexing
 	}
 
+	// A value that isn't a map (a list, a string) fails to decode into the
+	// struct. It has no fields, so it can't be signed, and the full decode below
+	// decides whether it's valid DAG-CBOR at all.
+	var fields signedFields
+	if err := signedFieldsDecoder.Unmarshal(data, &fields); err == nil && (fields.Signer != nil || fields.Sig != nil) {
+		return eb, errSkipIndexing
+	}
+
 	blk, err := blocks.NewBlockWithCid(data, c)
 	if err != nil {
 		return eb, errSkipIndexing
@@ -41,14 +66,6 @@ func decodeObject(c cid.Cid, data []byte) (eb Encoded[[]cid.Cid], err error) {
 	nd, err := cbornode.DecodeBlock(blk)
 	if err != nil {
 		return eb, errSkipIndexing
-	}
-
-	// The top-level field names. A value that isn't a map (a list, a string)
-	// has none, so it can't be signed.
-	for _, field := range nd.Tree("", 1) {
-		if field == "signer" || field == "sig" {
-			return eb, errSkipIndexing
-		}
 	}
 
 	links := nd.Links()

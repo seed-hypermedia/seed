@@ -525,6 +525,14 @@ func TestDecodeObject(t *testing.T) {
 	require.True(t, isObject(list.Cid(), list.RawData()), "a value with no fields can't be signed")
 	require.False(t, isObject(signed.Cid(), signed.RawData()))
 
+	// A signer or sig that is present but null still claims a signature.
+	nullSig := dagCBORBlock(t, map[string]any{"type": "Change", "sig": nil})
+	require.False(t, isObject(nullSig.Cid(), nullSig.RawData()))
+
+	// Field names match exactly, as in DAG-CBOR.
+	capitalized := dagCBORBlock(t, map[string]any{"Signer": []byte{1}, "Sig": []byte{2}})
+	require.True(t, isObject(capitalized.Cid(), capitalized.RawData()))
+
 	// A nested signer is just data: only a top-level one makes a blob signed.
 	nested := dagCBORBlock(t, map[string]any{"author": map[string]any{"signer": []byte{1}, "sig": []byte{2}}})
 	require.True(t, isObject(nested.Cid(), nested.RawData()))
