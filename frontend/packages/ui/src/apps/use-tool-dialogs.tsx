@@ -329,11 +329,14 @@ function TakeToolForm({
   host,
   tool,
   resolveHost,
+  initialMode,
   onClose,
 }: {
   /** The noun of the host: app or agent. */
   host: string
   tool: Candidate | null
+  /** The way that starts chosen, when the person came for one in particular. */
+  initialMode?: UseToolMode
   /** The host to change, read when the person confirms. Null while none is chosen. */
   resolveHost: (() => Promise<AppRef>) | null
   onClose: () => void
@@ -342,7 +345,7 @@ function TakeToolForm({
   const takeTool = useTakeTool()
   const needs = useToolNeeds(tool)
   // Until the person chooses, the first choice is the safe one for this tool.
-  const [chosen, setChosen] = useState<UseToolMode | null>(null)
+  const [chosen, setChosen] = useState<UseToolMode | null>(initialMode ?? null)
   const mode: UseToolMode = chosen ?? (tool && takeTool.theirs(tool) ? 'pinned' : 'latest')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -459,7 +462,11 @@ export function UseToolInHostDialog({
   input,
   onClose,
 }: {
-  input: {tool: {id: UnpackedHypermediaId; document: HMDocument}}
+  input: {
+    tool: {id: UnpackedHypermediaId; document: HMDocument}
+    /** Opens with this way chosen: `copy` for someone who came to make the tool their own. */
+    mode?: UseToolMode
+  }
   onClose: () => void
 }) {
   const client = useUniversalClient()
@@ -481,7 +488,9 @@ export function UseToolInHostDialog({
   const noun = host && typeOf(host.metadata) === 'hm://hyper.media/agent' ? 'agent' : 'app'
   return (
     <div className="grid gap-4" data-testid="use-tool-in-host">
-      <DialogTitle>Use {nameOf(tool)} in an app or agent</DialogTitle>
+      <DialogTitle>
+        {input.mode === 'copy' ? `Copy ${nameOf(tool)} to an app or agent` : `Use ${nameOf(tool)} in an app or agent`}
+      </DialogTitle>
       <DialogDescription>
         Pick an app or an agent you can write. It supplies the settings and secrets the tool declares, and runs the tool
         for its callers.
@@ -523,6 +532,7 @@ export function UseToolInHostDialog({
               }
             : null
         }
+        initialMode={input.mode}
         onClose={onClose}
       />
     </div>

@@ -66,6 +66,9 @@ export function ToolDocumentView({
   // the tool's history cannot be edited, and its code runs all the same.
   const {canWriteDocument} = useDocumentActions()
   const canRun = canEdit || !!canWriteDocument?.(docId)
+  // Someone who cannot write the tool cannot change it here. A copy under one of their own apps or
+  // agents is the way to a tool they can change.
+  const readOnly = !canRun
   // A document's body opens for editing when its text is clicked. A tool with no documentation yet
   // has no text to click, so a click anywhere in the part starts the editing, with the cursor in it.
   const machine = useDocumentMachineRefOptional()
@@ -250,9 +253,9 @@ export function ToolDocumentView({
             <Button size="sm" variant="outline" onClick={() => useInHost.open({tool: {id: docId, document}})}>
               Use in an app or agent
             </Button>
-            {useInHost.content}
           </div>
         ) : null}
+        {useInHost.content}
         {/* Using the tool ends here; below is what defines it, edited in a draft and published. It
             starts folded, so the page reads as a tool to run, and opens itself while a draft is pending. */}
         <button
@@ -275,6 +278,24 @@ export function ToolDocumentView({
             </SizableText>
           </span>
         </button>
+        {readOnly ? (
+          <div
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-lg border p-4"
+            data-testid="tool-copy-to-edit"
+          >
+            <SizableText size="sm" color="muted" className="min-w-0 flex-1">
+              You cannot change this tool. To change it, copy it to one of your apps or agents. The copy is yours, and
+              it does not follow this tool’s later versions.
+            </SizableText>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => useInHost.open({tool: {id: docId, document}, mode: 'copy'})}
+            >
+              Copy to edit
+            </Button>
+          </div>
+        ) : null}
         {definitionOpen ? (
           <>
             <Section title="Input">

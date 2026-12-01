@@ -376,6 +376,18 @@ describe('UseToolInHostDialog', () => {
     )
   })
 
+  it('opens with Copy chosen for someone who came to make the tool their own', async () => {
+    mocks.request.mockResolvedValue(read({name: 'Helper', type: AGENT}))
+    render(<UseToolInHostDialog input={{tool, mode: 'copy'}} onClose={vi.fn()} />)
+    expect(container.textContent).toContain('Copy convert to an app or agent')
+    act(() => option('Helper').click())
+    // Bob's tool would start on the pinned link; the person asked for a copy.
+    expect(radio('copy').getAttribute('aria-checked')).toBe('true')
+    await confirm('Copy tool')
+    expect(mocks.copyInto).toHaveBeenCalled()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
   it('says so when the person has nowhere to put the tool', () => {
     render(<UseToolInHostDialog input={{tool}} onClose={vi.fn()} />, 'dave')
     expect(names()).toEqual([])

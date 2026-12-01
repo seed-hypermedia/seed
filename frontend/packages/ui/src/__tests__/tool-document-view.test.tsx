@@ -251,6 +251,31 @@ describe('ToolDocumentView', () => {
     expect(container.querySelector('input[aria-label="Tool name"]')).toBeNull()
   })
 
+  it('offers a copy to someone who cannot change the tool, and to nobody who can', () => {
+    const offer = () => container.querySelector('[data-testid="tool-copy-to-edit"]')
+    // A reader of somebody else's tool: the page says why nothing can be changed, and what to do.
+    act(() => root.render(<ToolDocumentView docId={toolId} document={tool} canEdit={false} />))
+    expect(offer()!.textContent).toContain('You cannot change this tool.')
+    expect(offer()!.textContent).toContain('it does not follow this tool’s later versions')
+    act(() => offer()!.querySelector('button')!.click())
+    expect(mocks.openUseInHost).toHaveBeenLastCalledWith({
+      tool: {id: expect.objectContaining({id: toolId.id}), document: tool},
+      mode: 'copy',
+    })
+    // Its writer changes it in place.
+    act(() => root.render(<ToolDocumentView docId={toolId} document={tool} canEdit />))
+    expect(offer()).toBeNull()
+    // So does a writer looking at an earlier version, which is read-only for another reason.
+    act(() =>
+      root.render(
+        <DocumentActionsProvider canWriteDocument={(id) => id.uid === toolId.uid}>
+          <ToolDocumentView docId={{...toolId, version: 'v0', latest: false}} document={tool} canEdit={false} />
+        </DocumentActionsProvider>,
+      ),
+    )
+    expect(offer()).toBeNull()
+  })
+
   it('shows the document’s body as the tool’s documentation, between its description and Run', () => {
     act(() =>
       root.render(

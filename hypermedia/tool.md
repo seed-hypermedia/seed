@@ -123,7 +123,7 @@ A host uses a tool that lives elsewhere by embedding it: a card embed of the too
 **Pin a tool you do not control.** A host that follows the latest version runs whatever the author publishes next, with the host's secrets. The desktop app offers the pin first for a tool from a space you cannot write, and its **Update** moves the pin to a newer version.
 
 - **The call names the host.** One tool can be in many hosts, so the caller says which host a call is for. An agent names itself. Called with no host, the tool runs as a tool on its own.
-- **A copy is a different thing.** It is a new document, and it never changes when the original does.
+- **A copy is a different thing.** It is a new document, and it never changes when the original does. The page of a tool you cannot write offers **Copy to edit**, since a copy under one of your own apps or agents is the way to change it.
 - **There is no tools marketplace yet.** To find published tools, query for documents whose `type` is `hm://hyper.media/tool`. An agent does it with `query` and `q: "type=hm://hyper.media/tool"`.
 
 In the desktop app, choose **Add existing tool** on an app's Tools tab or in an agent's Settings, or open the tool and choose **Use in an app or agent**. Both ask whether to link the tool at its latest version, link it at the version on screen, or copy it. Someone else's tool starts on the pinned choice, and your own on the latest. The document tree lists the tool under the host, as it lists every document the host has a card of.
