@@ -79,3 +79,33 @@ test("the author's own approval does not count", () => {
   const result = decide(base({reviews: [review(1, 'author', 'APPROVED')], permissionByLogin: {author: 'admin'}}))
   assert.equal(result.ok, false)
 })
+
+test('an approval from an agent account or a bot does not count, even with write access', () => {
+  const permissionByLogin = {'ion-lion': 'write', 'some-app[bot]': 'write', maintainer: 'admin', author: 'triage'}
+  const agent = decide(base({reviews: [review(1, 'ion-lion', 'APPROVED')], permissionByLogin}))
+  assert.equal(agent.ok, false)
+  assert.match(agent.reasons.join(), /no maintainer has approved/)
+  const bot = decide(
+    base({
+      reviews: [{...review(1, 'some-app[bot]', 'APPROVED'), user: {login: 'some-app[bot]', type: 'Bot'}}],
+      permissionByLogin,
+    }),
+  )
+  assert.equal(bot.ok, false)
+  const withHuman = decide(
+    base({reviews: [review(1, 'ion-lion', 'APPROVED'), review(2, 'maintainer', 'APPROVED')], permissionByLogin}),
+  )
+  assert.deepEqual(withHuman, {ok: true, approvers: ['maintainer']})
+})
+
+test('a change request from an agent with write access still blocks', () => {
+  const permissionByLogin = {'ion-lion': 'write', maintainer: 'admin', author: 'triage'}
+  const result = decide(
+    base({
+      reviews: [review(1, 'maintainer', 'APPROVED'), review(2, 'ion-lion', 'CHANGES_REQUESTED')],
+      permissionByLogin,
+    }),
+  )
+  assert.equal(result.ok, false)
+  assert.match(result.reasons.join(), /@ion-lion requested changes/)
+})
