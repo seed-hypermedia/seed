@@ -3784,9 +3784,14 @@ func TestPrepareChangeTakesOverMoveRedirect(t *testing.T) {
 	publishRedirectTestDoc(ctx, t, alice, "main", space, "/old-home", "Was here")
 	createRedirectRef(ctx, t, alice, "main", space, "/old-home", space, "/new-home", false)
 
-	// The move really is a tombstone: the query behind GetDocumentInfo cannot see it.
-	_, err = alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
-	require.Error(t, err, "a moved path must be invisible to the listing queries")
+	// A move redirect is a tombstone, but GetDocumentInfo reports it as redirect info
+	// (republish=false) so the sidebar can resolve the moved Card to its target.
+	movedInfo, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
+	require.NoError(t, err, "a moved path must be reported as redirect info, not hidden")
+	require.NotNil(t, movedInfo.RedirectInfo, "a moved path must carry redirect info")
+	require.Equal(t, space, movedInfo.RedirectInfo.Account, "the redirect points at the target space")
+	require.Equal(t, "/new-home", movedInfo.RedirectInfo.Path, "the redirect points at the target path")
+	require.False(t, movedInfo.RedirectInfo.Republish, "a move redirect is not a republish")
 
 	prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
 		Account:     space,
@@ -3800,6 +3805,84 @@ func TestPrepareChangeTakesOverMoveRedirect(t *testing.T) {
 	require.NoError(t, cbornode.DecodeInto(prepared.UnsignedChange, &unsigned))
 	require.Equal(t, targetGenesis, unsigned.Genesis, "the change must build on the move target's genesis")
 	require.NotEmpty(t, unsigned.Deps, "the change must depend on the move target's heads")
+}
+
+// GetDocumentInfo and BatchGetDocumentInfo report a moved path as redirect info (republish=false)
+// instead of NotFound, so the space sidebar can resolve a Card whose target was moved. A plain
+// deletion (a tombstone with no redirect) still reports NotFound.
+func TestGetDocumentInfoReportsMoveRedirect(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	alice := newTestDocsAPI(t, "alice")
+	space := alice.me.Account.PublicKey.String()
+
+	publishRedirectTestDoc(ctx, t, alice, "main", space, "/new-home", "Moved here")
+	createRedirectRef(ctx, t, alice, "main", space, "/old-home", space, "/new-home", false)
+
+	// A plain deletion: publish a doc, then tombstone it without a redirect target.
+	publishRedirectTestDoc(ctx, t, alice, "main", space, "/deleted", "Gone for good")
+	_, err := alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main",
+		Account:        space,
+		Path:           "/deleted",
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Tombstone_{
+				Tombstone: &documents.RefTarget_Tombstone{},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	wantRedirect := &documents.RefTarget_Redirect{
+		Account:   space,
+		Path:      "/new-home",
+		Republish: false,
+	}
+
+	t.Run("GetDocumentInfo reports the move redirect", func(t *testing.T) {
+		t.Parallel()
+
+		info, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
+		require.NoError(t, err)
+		require.NotNil(t, info.RedirectInfo, "a moved path must carry redirect info")
+		require.Equal(t, wantRedirect.Account, info.RedirectInfo.Account)
+		require.Equal(t, wantRedirect.Path, info.RedirectInfo.Path)
+		require.False(t, info.RedirectInfo.Republish)
+	})
+
+	t.Run("BatchGetDocumentInfo reports the move redirect", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{
+			Requests: []*documents.GetDocumentInfoRequest{
+				{Account: space, Path: "/old-home"},
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, got.Documents, 1)
+		info := got.Documents[0]
+		require.NotNil(t, info.RedirectInfo, "a moved path must carry redirect info")
+		require.Equal(t, wantRedirect.Account, info.RedirectInfo.Account)
+		require.Equal(t, wantRedirect.Path, info.RedirectInfo.Path)
+		require.False(t, info.RedirectInfo.Republish)
+	})
+
+	t.Run("a plain deletion stays NotFound", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/deleted"})
+		require.Error(t, err, "a plain tombstone without a redirect must stay NotFound")
+		require.Equal(t, codes.NotFound, status.Code(err))
+
+		_, err = alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{
+			Requests: []*documents.GetDocumentInfoRequest{
+				{Account: space, Path: "/deleted"},
+			},
+		})
+		require.Error(t, err, "a plain tombstone without a redirect must stay NotFound in batch")
+		require.Equal(t, codes.NotFound, status.Code(err))
+	})
 }
 
 func TestPrepareChangeRedirectChainLimits(t *testing.T) {

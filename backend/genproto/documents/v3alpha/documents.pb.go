@@ -4088,7 +4088,9 @@ type DocumentInfo struct {
 	ActivitySummary *ActivitySummary `protobuf:"bytes,11,opt,name=activity_summary,json=activitySummary,proto3" json:"activity_summary,omitempty"`
 	// Information about the generation of the document.
 	GenerationInfo *GenerationInfo `protobuf:"bytes,12,opt,name=generation_info,json=generationInfo,proto3" json:"generation_info,omitempty"`
-	// Output only. Redirect information if the document is a republish or a redirect.
+	// Output only. Redirect information if the document is a republish or a move redirect.
+	// The republish flag is true for a republish and false for a move; both are returned here
+	// as data instead of failing, so clients can resolve a Card whose target was moved.
 	RedirectInfo *RefTarget_Redirect `protobuf:"bytes,13,opt,name=redirect_info,json=redirectInfo,proto3" json:"redirect_info,omitempty"`
 	// Output only. Visibility of the document.
 	Visibility ResourceVisibility `protobuf:"varint,14,opt,name=visibility,proto3,enum=com.seed.documents.v3alpha.ResourceVisibility" json:"visibility,omitempty"`

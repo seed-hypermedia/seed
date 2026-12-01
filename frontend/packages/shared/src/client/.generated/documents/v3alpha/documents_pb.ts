@@ -4049,7 +4049,9 @@ export class DocumentInfo extends Message<DocumentInfo> {
   generationInfo?: GenerationInfo;
 
   /**
-   * Output only. Redirect information if the document is a republish or a redirect.
+   * Output only. Redirect information if the document is a republish or a move redirect.
+   * The republish flag is true for a republish and false for a move; both are returned here
+   * as data instead of failing, so clients can resolve a Card whose target was moved.
    *
    * @generated from field: com.seed.documents.v3alpha.RefTarget.Redirect redirect_info = 13;
    */

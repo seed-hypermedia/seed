@@ -58,7 +58,10 @@ type DocumentsClient interface {
 	// Retrieves an existing document.
 	GetDocument(ctx context.Context, in *GetDocumentRequest, opts ...grpc.CallOption) (*Document, error)
 	// Retrieves the lightweight metadata about the document.
-	// Unlike GetDocument it also returns the information about republishes instead of failing.
+	// Unlike GetDocument it also returns the information about republishes and moves instead of
+	// failing. Both a republish and a move redirect are returned as redirect_info; the republish
+	// flag distinguishes them (true for a republish, false for a move). A plain deletion (a
+	// tombstone with no redirect) still returns NotFound.
 	// Also, unlike GetDocument, the DocumentInfo is only returned for the latest version of the document.
 	GetDocumentInfo(ctx context.Context, in *GetDocumentInfoRequest, opts ...grpc.CallOption) (*DocumentInfo, error)
 	// Same as GetDocumentInfo but for multiple documents at once.
@@ -408,7 +411,10 @@ type DocumentsServer interface {
 	// Retrieves an existing document.
 	GetDocument(context.Context, *GetDocumentRequest) (*Document, error)
 	// Retrieves the lightweight metadata about the document.
-	// Unlike GetDocument it also returns the information about republishes instead of failing.
+	// Unlike GetDocument it also returns the information about republishes and moves instead of
+	// failing. Both a republish and a move redirect are returned as redirect_info; the republish
+	// flag distinguishes them (true for a republish, false for a move). A plain deletion (a
+	// tombstone with no redirect) still returns NotFound.
 	// Also, unlike GetDocument, the DocumentInfo is only returned for the latest version of the document.
 	GetDocumentInfo(context.Context, *GetDocumentInfoRequest) (*DocumentInfo, error)
 	// Same as GetDocumentInfo but for multiple documents at once.

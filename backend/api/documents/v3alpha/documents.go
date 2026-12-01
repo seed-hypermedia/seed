@@ -1062,7 +1062,7 @@ func (srv *Server) GetDocumentInfo(ctx context.Context, in *documents.GetDocumen
 		if err != nil {
 			return nil, err
 		}
-		return getDocumentInfo(conn, lookup, iri)
+		return getDocumentOrMoveInfo(conn, lookup, iri)
 	})
 	if err != nil {
 		return nil, err
@@ -1110,7 +1110,7 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		lookup := blob.NewLookupCache(conn)
 		for i, iri := range iris {
-			info, err := getDocumentInfo(conn, lookup, iri)
+			info, err := getDocumentOrMoveInfo(conn, lookup, iri)
 			if err != nil {
 				return fmt.Errorf("failed to get document info for %s: %w", iri, err)
 			}
@@ -2258,6 +2258,69 @@ func getDocumentInfoRaw(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob.IR
 	return nil, status.Errorf(codes.NotFound, "document with IRI %s is not found", iri)
 }
 
+// getMovedDocumentInfo loads the tombstone row a move leaves behind (a generation with
+// is_deleted = 1 carrying a $db.redirect attribute). It returns NotFound for a plain deletion
+// (a tombstone with no redirect), so callers can distinguish the two. The decoded RedirectInfo
+// is corrected to Republish=false: a move is never a republish, but [documentInfoFromRow] can
+// only tell the row carries a redirect, not which kind, so it defaults to true and the caller
+// fixes it here.
+func getMovedDocumentInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob.IRI) (info *documents.DocumentInfo, err error) {
+	q := wrapDocumentsQuery(documentsQuery("dg.is_deleted = 1").Where("r.iri = ?"), "")
+	// 0 is the page size parameter.
+	rows, discard, check := sqlitex.Query(conn, q, iri, 0).All()
+	defer discard(&err)
+
+	for row := range rows {
+		moved, _, err := documentInfoFromRow(lookup, row)
+		if err != nil {
+			return nil, err
+		}
+
+		if moved.RedirectInfo == nil {
+			// A plain deletion: no redirect to follow, so the path is gone.
+			return nil, status.Errorf(codes.NotFound, "document with IRI %s is not found", iri)
+		}
+
+		moved.RedirectInfo.Republish = false
+		return moved, nil
+	}
+
+	if err := check(); err != nil {
+		return nil, err
+	}
+
+	return nil, status.Errorf(codes.NotFound, "document with IRI %s is not found", iri)
+}
+
+// getDocumentOrMoveInfo returns the document at iri, or — only when that path holds a move
+// redirect (a tombstone with $db.redirect)—the move redirect info with Republish=false. A plain
+// deletion stays NotFound: the fallback returns NotFound too, and the caller sees the original
+// NotFound. Use this in the read paths that resolve a Card's target (GetDocumentInfo and
+// BatchGetDocumentInfo); listing and republish-following paths keep using [getDocumentInfo],
+// which only sees live generations.
+func getDocumentOrMoveInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob.IRI) (*documents.DocumentInfo, error) {
+	info, err := getDocumentInfo(conn, lookup, iri)
+	if err == nil {
+		return info, nil
+	}
+
+	if status.Code(err) != codes.NotFound {
+		return nil, err
+	}
+
+	moved, moveErr := getMovedDocumentInfo(conn, lookup, iri)
+	if moveErr == nil {
+		return moved, nil
+	}
+
+	if status.Code(moveErr) == codes.NotFound {
+		// The path is neither a live document nor a move redirect; report the original NotFound.
+		return nil, err
+	}
+
+	return nil, moveErr
+}
+
 // listedDocumentInfoFromRow decodes a list row like [documentInfoFromRow] and then makes a
 // republished document present its target's display fields. Every listing must use it: a
 // republish Ref has no content of its own, so its bare row carries the redirect target but empty
@@ -2330,7 +2393,11 @@ func fillRepublishDisplayFields(conn *sqlite.Conn, lookup *blob.LookupCache, inf
 	return nil
 }
 
-func baseDocumentsQuery() *dqb.SelectQuery {
+// documentsQuery is the shared SELECT for document listings and lookups. The liveness
+// argument selects which generations survive the HAVING clause: "dg.is_deleted = 0" for the
+// live documents every listing sees, and "dg.is_deleted = 1" for the move-redirect tombstones
+// [getMovedDocumentInfo] reads. Callers that want live documents use [baseDocumentsQuery].
+func documentsQuery(liveness string) *dqb.SelectQuery {
 	// Page size must be the last binding parameter.
 	return dqb.
 		Select(
@@ -2372,8 +2439,15 @@ func baseDocumentsQuery() *dqb.SelectQuery {
 		LeftJoin(storage.T_DocumentCommentStats+" agg", "agg.genesis = dg.genesis").
 		Where("r.id = dg.resource").
 		GroupBy("dg.resource").
-		Having("dg.generation = MAX(dg.generation)", "dg.is_deleted = 0").
+		Having("dg.generation = MAX(dg.generation)", liveness).
 		Limit("? + 1")
+}
+
+// baseDocumentsQuery is the documents query for live documents (is_deleted = 0), which is what
+// every listing and the ordinary document-info lookup see. Move-redirect tombstones
+// (is_deleted = 1) are read by [getMovedDocumentInfo] through [documentsQuery] instead.
+func baseDocumentsQuery() *dqb.SelectQuery {
+	return documentsQuery("dg.is_deleted = 0")
 }
 
 // qDocumentsOuterColumns are the expensive per-row columns of the documents
@@ -2468,9 +2542,11 @@ func documentInfoFromRow(lookup *blob.LookupCache, row *sqlite.Stmt) (*documents
 		redirectInfo = &documents.RefTarget_Redirect{
 			Account: space.String(),
 			Path:    path,
-			// Always a republish, because the query feeding this row keeps only generations with
-			// is_deleted = 0, and a move redirect is a tombstone. Move redirects never reach here
-			// at all; readers that need both kinds go through Index.ResolveLatest instead.
+			// The row only tells us a redirect is present, not which kind. The listing query
+			// keeps only live generations (is_deleted = 0), where every redirect is a republish,
+			// so true is the right default for every caller that reaches here through a listing.
+			// [getMovedDocumentInfo] decodes move-redirect tombstones (is_deleted = 1) through
+			// the same row and corrects Republish to false afterwards.
 			Republish: true,
 		}
 	}
