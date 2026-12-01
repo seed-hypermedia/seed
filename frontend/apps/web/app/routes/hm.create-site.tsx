@@ -10,6 +10,7 @@ import {SPACE_EXISTS_BODY, SPACE_EXISTS_TITLE} from '@shm/ui/create-space-contex
 import {CreateSpaceForm, type CreateSpaceFormState} from '@shm/ui/create-space-form'
 import {createSpaceMetadata} from '@shm/ui/create-space-platform'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
@@ -118,6 +119,9 @@ export default function CreateSiteRoute() {
       ])
       const metadata = createSpaceMetadata(state, {coverCid, logoCid, faviconCid})
       const {webPath} = await createSpaceHomeDraft(metadata, accountUid)
+      // Someone not signed in yet has no space id here. Their space is marked once
+      // they sign up and it is published under their account.
+      if (accountUid) queueSpaceSettingsTip(accountUid)
       navigate(webPath)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to create space')
@@ -171,7 +175,7 @@ export default function CreateSiteRoute() {
 
   return (
     <Panel>
-      <CreateSpaceForm onComplete={handleComplete} onClose={() => navigate('/')} accountUid={accountUid} />
+      <CreateSpaceForm onComplete={handleComplete} accountUid={accountUid} />
       {busy ? <div className="fixed inset-0 z-50 cursor-progress" aria-hidden /> : null}
     </Panel>
   )

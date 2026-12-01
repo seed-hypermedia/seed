@@ -89,7 +89,7 @@ import {LogoutDialog, useCreateAccount, useLocalKeyPair} from './auth'
 import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './document-edit/web-create-draft'
 import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-edit/web-draft-db'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
-import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
+import {WebSpaceSettingsButton, WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
 import {useHasExistingSpace, useOpenCreateSpacePage} from './web-create-space-dialog'
 import {useWebNotificationInbox, useWebNotificationReadState} from './web-notifications'
@@ -846,7 +846,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           }}
         >
           <Plus className="size-4" />
-          <span className="text-sm">Create new space</span>
+          <span className="text-sm">Create space</span>
         </button>
       ) : (
         <>
@@ -882,6 +882,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       {isMobile ? (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <button
             ref={accountMenuTriggerRef}
             aria-label="Account menu"
@@ -902,6 +903,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ) : (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -977,7 +979,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                   className="font-normal text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
                 >
                   <Plus className="size-4 text-green-600 dark:text-green-500" />
-                  Create new space
+                  Create space
                 </DropdownMenuItem>
               ) : (
                 <>

@@ -1,5 +1,5 @@
 import {hmId} from '@shm/shared'
-import {ArrowLeft, Plus, Settings, X} from 'lucide-react'
+import {ArrowLeft, Plus, Settings} from 'lucide-react'
 import {useEffect, useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {Badge} from './components/badge'
@@ -65,12 +65,10 @@ type StepProps = {
  */
 export function CreateSpaceForm({
   onComplete,
-  onClose,
   initialState,
   accountUid,
 }: {
   onComplete: (state: CreateSpaceFormState) => void
-  onClose?: () => void
   initialState?: Partial<CreateSpaceFormState>
   accountUid?: string | null
 }) {
@@ -96,7 +94,7 @@ export function CreateSpaceForm({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
-      <div className="flex items-start justify-between p-4 pb-0">
+      <div className="flex items-start p-4 pb-0">
         <div className="flex items-center gap-2">
           {step > 0 ? (
             // Entered values live in this component, so going back keeps them.
@@ -109,11 +107,6 @@ export function CreateSpaceForm({
             Step {step + 1}/{TOTAL_STEPS}
           </Badge>
         </div>
-        {onClose ? (
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
-            <X className="size-4" />
-          </Button>
-        ) : null}
       </div>
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-5 p-4">
@@ -152,10 +145,7 @@ function StepHeader({title, description}: {title: string; description: ReactNode
 function NameStep({state, update}: StepProps) {
   return (
     <>
-      <StepHeader
-        title="Let's start! Name your space"
-        description="This is how your space appears in links and search. You can always change it later from space settings."
-      />
+      <StepHeader title="Create your space" description="Give it a name. You can change it later in space settings." />
       <div className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between">
           <Label htmlFor="space-name">Space name</Label>

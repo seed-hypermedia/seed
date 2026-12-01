@@ -35,6 +35,7 @@ vi.mock('@shm/ui/create-space-form', () => ({
 }))
 vi.mock('@shm/ui/create-space-platform', () => ({createSpaceMetadata: () => ({name: 'My space'})}))
 
+import {isSpaceSettingsTipQueued} from '@shm/ui/space-settings-tip'
 import CreateSiteRoute from '../routes/hm.create-site'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -42,6 +43,7 @@ let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
+  localStorage.clear()
   state.keyPair = null
   state.home = {type: 'not-found'}
   for (const fn of [state.navigate, state.createDraft, state.logout, state.redirectToVault]) fn.mockReset()
@@ -73,12 +75,21 @@ function button(label: string) {
 }
 
 describe('/hm/create-site', () => {
-  it('lets a visitor fill the form and opens the new home draft', async () => {
+  it('lets someone not signed in fill the form and opens the new home draft', async () => {
     await render()
     await act(async () => button('Create space')!.click())
 
     expect(state.createDraft).toHaveBeenCalledWith({name: 'My space'}, null)
     expect(state.navigate).toHaveBeenCalledWith('/hm/new/-draft1')
+  })
+
+  it("has a signed-in account's new space point out its settings gear", async () => {
+    state.keyPair = {id: 'z6MkNew'}
+    await render()
+    await act(async () => button('Create space')!.click())
+
+    expect(state.createDraft).toHaveBeenCalledWith({name: 'My space'}, 'z6MkNew')
+    expect(isSpaceSettingsTipQueued('z6MkNew')).toBe(true)
   })
 
   it('shows the form to a signed-in account without a space', async () => {

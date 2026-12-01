@@ -12,6 +12,7 @@ import {CreateSpaceForm, type CreateSpaceFormState} from '@shm/ui/create-space-f
 import {createSpaceMetadata} from '@shm/ui/create-space-platform'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
 import {Spinner} from '@shm/ui/spinner'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {nanoid} from 'nanoid'
@@ -77,6 +78,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         deps: [],
         visibility: 'PUBLIC',
       })
+      queueSpaceSettingsTip(accountUid)
       // Open the home editor so the user can add content and publish.
       navigate({key: 'document', id: hmId(accountUid, {path: []})})
       onClose()
@@ -106,7 +108,6 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
     body = (
       <CreateSpaceForm
         onComplete={(state) => accountIntent.requireAccount((accountUid) => writeHomeDraft(state, accountUid))}
-        onClose={onClose}
         accountUid={selectedAccountId}
       />
     )
