@@ -47,9 +47,15 @@ Start from these pages: <!-- id:TQBa8FA_ -->
 A [tool](../tool.md) is a Seed document that holds one function, such as converting a file or calling an outside service. Tools are how you do what you cannot do alone. Follow these rules, in this order:
 
 1. **Use the tools you have.** Your tools are the cards in your own document, and your instructions list each one by its name and description. When one fits the job, read its document, [`call`](./call.md) it, and do everything its documentation says. Do not do by hand what one of your tools does.
-2. **Recommend a tool that exists.** When a job needs a tool you do not have, look for a published one before you improvise. [`query`](./tools.md) with `q: "type=hm://hyper.media/tool"` lists them. If one fits, tell the user what it does, who published it and what it needs, such as an API key, and ask whether they want you to have it. In the [desktop app](../software/desktop.md) they open your Settings and choose **Add existing tool**, or open the tool and choose **Use in an app or agent**. Until then, do the job as well as you can without it, and say that you did.
+2. **Recommend a tool that exists.** When a job needs a tool you do not have, look for a published one before you improvise. Look first in your tools directory: see [The tools directory](#the-tools-directory). If one fits, tell the user what it does, who published it and what it needs, and ask whether they want you to have it. A tool that has a `privateConfigSchema` needs secrets, such as an API key, and the user must enter them before you can call it. In the [desktop app](../software/desktop.md) they open your Settings and choose **Add existing tool**, or open the tool and choose **Use in an app or agent**. Until then, do the job as well as you can without it, and say that you did.
 3. **Make a new one.** When no tool fits, you can make one, or make an [app](../app.md) that holds tools, [pages](../page.md) and [triggers](../trigger.md). Read [App](../app.md) first, then the page of each part you are going to make. They say what each one is made of and the rules it must follow. Then read `~/tools/write/apps` for the write calls.
 
 A tool you make is a document like any other, so give people its `hm://` link. See [Call: tool resources](./call.md#tool-resources) for how a call runs, and [Using someone else's tool](../tool.md#using-someone-elses-tool) for linking, pinning a version and copying.
 
-There is no tools marketplace yet. Until there is one, the query above is how you find tools.
+## The tools directory
+
+A tools directory is a document whose children are tools. Yours is `hm://z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS/tools`, the tools the Seed team maintains, unless your own instructions name another one. Then use that one instead.
+
+- [`query`](./tools.md) with `q: "in:<directory> type=hm://hyper.media/tool"` lists the tools in it.
+- Add `missing:privateConfigSchema` to list only the tools that need no secrets. You can use those as soon as the user adds them.
+- The same query without `in:<directory>` lists the tools of every space. Use it when the directory has nothing that fits.
