@@ -91,7 +91,7 @@ import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
-import {useCreateSpaceDialog, useHasExistingSpace} from './web-create-space-dialog'
+import {useHasExistingSpace, useOpenCreateSpacePage} from './web-create-space-dialog'
 import {useWebNotificationInbox, useWebNotificationReadState} from './web-notifications'
 
 export function useWebMenuItems(docId: UnpackedHypermediaId, options?: {includeInspect?: boolean}): MenuItemType[] {
@@ -660,7 +660,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ? 'Member'
       : undefined
   const logoutDialog = useAppDialog(LogoutDialog, {showCloseButton: false})
-  const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   const universalClient = useUniversalClient()
   const {data: existingSpace} = useHasExistingSpace(accountId, universalClient)
   const canCreateSpace = !existingSpace?.exists
@@ -842,7 +842,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left font-normal text-green-600 dark:text-green-500"
           onClick={() => {
             setMobileMenuOpen(false)
-            openCreateSpaceDialog()
+            openCreateSpacePage()
           }}
         >
           <Plus className="size-4" />
@@ -973,7 +973,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
               <AccountMenuSection>My spaces</AccountMenuSection>
               {canCreateSpace ? (
                 <DropdownMenuItem
-                  onClick={openCreateSpaceDialog}
+                  onClick={openCreateSpacePage}
                   className="font-normal text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
                 >
                   <Plus className="size-4 text-green-600 dark:text-green-500" />
@@ -1000,7 +1000,6 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       )}
       {logoutDialog.content}
       {createAccountContent}
-      {createSpaceDialogContent}
     </>
   )
 }
