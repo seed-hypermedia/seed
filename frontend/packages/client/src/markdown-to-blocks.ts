@@ -1193,7 +1193,8 @@ export function parseMarkdown(
     let frame = top()
 
     // A heading holding a merged list gets more, non-list content: wrap the
-    // list back into an invisible container so the heading stays a Group.
+    // list in an invisible Slot so the heading stays a Group without an
+    // empty paragraph (which would render as an extra blank line).
     if (
       !info.markerKind &&
       !frame.shorthand &&
@@ -1203,7 +1204,7 @@ export function parseMarkdown(
     ) {
       const container = makeBlockNode(
         {
-          type: 'Paragraph',
+          type: 'Slot',
           id: generateBlockId(),
           text: '',
           annotations: [],
@@ -1231,7 +1232,15 @@ export function parseMarkdown(
       if (canNest) {
         target = prev
       } else {
-        target = makeBlockNode({type: 'Paragraph', id: generateBlockId(), text: '', annotations: []})
+        // Among plain siblings (the root, a heading, any Group) the container
+        // is an invisible Slot. Inside a list it is a real, empty list item.
+        const insideList = isListType(frame.node?.block.childrenType)
+        target = makeBlockNode({
+          type: insideList ? 'Paragraph' : 'Slot',
+          id: generateBlockId(),
+          text: '',
+          annotations: [],
+        })
         frame.list.push(target)
         frame.markerRun = undefined
       }

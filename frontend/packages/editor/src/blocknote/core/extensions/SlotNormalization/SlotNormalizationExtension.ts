@@ -44,10 +44,15 @@ function orphanOrGroupFix(
 }
 
 /**
- * A Slot not directly under the root must be unwrapped: flatten into a same-type
- * list, nest under the previous block, or front the list with an empty paragraph.
+ * A Slot is valid wherever its siblings are a plain Group: at the root, under a
+ * heading, under any block whose children are not a list. There it is the only
+ * way to hold a list next to non-list siblings, so it is left alone.
+ *
+ * A Slot that is an item of a list has no reason to exist: flatten it into a
+ * same-type list, nest its list under the previous item, or front the list with
+ * an empty paragraph (a real, marker-bearing item).
  */
-function nonRootUnwrapFix(
+function misplacedSlotFix(
   node: PMNode,
   pos: number,
   parent: PMNode,
@@ -59,12 +64,11 @@ function nonRootUnwrapFix(
   const list = node.lastChild
   if (!blockNodeType || !paragraphType || !list || list.type.name !== 'blockChildren') return null
 
+  // Among plain Group siblings the Slot stays, at any depth.
+  if (parent.type.name !== 'blockChildren' || parent.attrs.listType === 'Group') return null
+
   // Directly inside a same-grouping list so flatten items into that list.
-  if (
-    parent.type.name === 'blockChildren' &&
-    parent.attrs.listType !== 'Group' &&
-    parent.attrs.listType === list.attrs.listType
-  ) {
+  if (parent.attrs.listType === list.attrs.listType) {
     const items: PMNode[] = []
     list.forEach((it) => items.push(it))
     return {from: pos, to: pos + node.nodeSize, kind: 'replace', nodes: items}
@@ -142,16 +146,14 @@ export function collectSlotFixes(doc: PMNode): SlotFix[] {
   return fixes
 }
 
-/** The edit for the first Slot that isn't a direct child of root. */
-export function firstNonRootSlotUnwrap(doc: PMNode): SlotFix | null {
-  const root = doc.firstChild
+/** The edit for the first Slot that sits inside a list instead of among Group siblings. */
+export function firstMisplacedSlotUnwrap(doc: PMNode): SlotFix | null {
   let fix: SlotFix | null = null
   doc.descendants((node, pos, parent, index) => {
     if (fix) return false
     if (!isSlotWrapper(node)) return true
-    if (parent === root) return true
-    fix = nonRootUnwrapFix(node, pos, parent!, index, doc.type.schema)
-    return false
+    fix = misplacedSlotFix(node, pos, parent!, index, doc.type.schema)
+    return !fix
   })
   return fix
 }
@@ -182,7 +184,6 @@ export function applySlotFixes(tr: Transaction, fixes: SlotFix[]): boolean {
 type SlotAction = {fix: SlotFix} | {seam: {from: number; to: number}}
 
 function nextSlotAction(doc: PMNode): SlotAction | null {
-  const root = doc.firstChild
   let fix: SlotFix | null = null
   let seam: {from: number; to: number} | null = null
 
@@ -198,11 +199,8 @@ function nextSlotAction(doc: PMNode): SlotAction | null {
     if (isSlotWrapper(node)) {
       fix = orphanOrGroupFix(node, pos, parent, doc.type.schema)
       if (fix) return false
-      if (parent !== root) {
-        fix = nonRootUnwrapFix(node, pos, parent!, index, doc.type.schema)
-        return false // non root slot handled, don't descend
-      }
-      return true // valid root slot, descend to catch nested slots
+      fix = misplacedSlotFix(node, pos, parent!, index, doc.type.schema)
+      return !fix // a valid slot: descend to catch slots nested inside it
     }
     return true
   })

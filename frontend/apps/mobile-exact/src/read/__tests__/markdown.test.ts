@@ -148,6 +148,45 @@ describe('blocks → rows (real documents)', () => {
     expect(unification.some((r) => r.md.includes('~~'))).toBe(true)
     expect(unification.some((r) => /^\d+\.$/.test(r.marker))).toBe(true)
   })
+  test('a Slot is invisible and its list shows, at the root and under a heading', () => {
+    const p = (id: string, text: string, attributes: any = {}, children: HMBlockNode[] = []): HMBlockNode =>
+      ({block: {id, type: 'Paragraph', text, annotations: [], attributes}, children}) as HMBlockNode
+    const slot = (id: string, childrenType: string, children: HMBlockNode[]): HMBlockNode =>
+      ({block: {id, type: 'Slot', attributes: {childrenType}}, children}) as HMBlockNode
+    const content: HMBlockNode[] = [
+      slot('s-root', 'Unordered', [
+        p('r1', 'root one'),
+        p('r2', 'root two', {childrenType: 'Ordered'}, [p('r2a', 'sub')]),
+      ]),
+      {
+        block: {id: 'h', type: 'Heading', text: 'H', annotations: [], attributes: {childrenType: 'Group'}},
+        children: [
+          slot('s-h', 'Ordered', [p('h1', 'first'), p('h2', 'second')]),
+          p('tail', 'After para.'),
+          slot('s-q', 'Blockquote', [p('q1', 'quoted')]),
+          // What the parser wrote before Slots: an empty paragraph carrying the list.
+          p('legacy', '', {childrenType: 'Unordered'}, [p('l1', 'legacy item')]),
+          // An empty paragraph with no list is content the author left there.
+          p('blank', ''),
+        ],
+      },
+    ]
+    const rows = blocksToRows(content, ctx)
+    expect(rows.map((r) => [r.id, r.depth, r.marker, r.quote])).toEqual([
+      ['r1', 0, '•', false],
+      ['r2', 0, '•', false],
+      ['r2a', 1, '1.', false],
+      ['h', 0, '', false],
+      ['h1', 0, '1.', false],
+      ['h2', 0, '2.', false],
+      ['tail', 0, '', false],
+      ['q1', 0, '', true],
+      ['l1', 0, '•', false],
+      ['blank', 0, '', false],
+    ])
+    expect(plainText(content, 500)).toContain('root one')
+    expect(plainText(content, 500)).toContain('second')
+  })
   test('content refs and self-targeting queries', () => {
     const home = doc('hypermedia-home.json').content
     expect(referencedRefs(home).has(`${HM}/protocol/documents`)).toBe(true)

@@ -31,6 +31,7 @@ import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {RenderResourceProvider} from '@shm/shared'
 import {ReadOnlyViewerProvider} from '@shm/shared/readonly-viewer-context'
 import {ReadOnlyViewer} from './readonly-viewer'
+import {renderListContainers} from './render-list-containers'
 import {UniversalAppProvider} from '@shm/shared/routing'
 import {defaultRoute} from '@shm/shared/routes'
 import {NavContextProvider} from '@shm/shared/utils/navigation'
@@ -180,7 +181,7 @@ function renderUncached(blocks: HMBlockNode[], opts: SSRRenderOpts): string | nu
   const doc = getServerDocument()
 
   // 1. Same conversion the editor runs at mount (document-editor.tsx).
-  const editorBlocks = hmBlocksToEditorContent(blocks, {})
+  const editorBlocks = hmBlocksToEditorContent(renderListContainers(blocks), {})
   if (editorBlocks.length === 0) return null
 
   // 2. Same PM doc recipe as BlockNoteEditor.onBeforeCreate.

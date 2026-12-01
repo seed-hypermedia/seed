@@ -283,6 +283,8 @@ function tableMarkdown(node: HMBlockNode, ctx: Ctx): string {
 /** The fields a query block's results load from (`attributes.query`), recorded by block id. */
 export type Pending = {embeds: Map<string, string>; queries: Map<string, any>}
 
+const LIST_CHILDREN = new Set(['Unordered', 'Ordered', 'Blockquote'])
+
 /** Flatten a document's block tree into rows. Embeds and queries come back empty; `pending` names them. */
 export function blocksToRows(content: HMBlockNode[], ctx: Ctx, pending?: Pending): DocBlock[] {
   const rows: DocBlock[] = []
@@ -298,9 +300,18 @@ export function blocksToRows(content: HMBlockNode[], ctx: Ctx, pending?: Pending
           row.md = inlineMarkdown(b.text ?? '', b.annotations, ctx)
           break
         case 'Paragraph':
+          // Before Slots, a list among plain siblings was stored under an empty paragraph.
+          if (!(b.text ?? '') && LIST_CHILDREN.has(String(at.childrenType ?? '')) && node.children?.length) {
+            walk(node.children, depth, String(at.childrenType), headingLevel)
+            return
+          }
           row = emptyBlock(b.id, 'text', depth)
           row.md = inlineMarkdown(b.text ?? '', b.annotations, ctx)
           break
+        case 'Slot':
+          // An invisible container: its children are the list, shown where the Slot sits.
+          walk(node.children ?? [], depth, String(at.childrenType ?? ''), headingLevel)
+          return
         case 'Code':
           row = emptyBlock(b.id, 'code', depth)
           row.md = b.text ?? ''
@@ -352,7 +363,6 @@ export function blocksToRows(content: HMBlockNode[], ctx: Ctx, pending?: Pending
         }
         case 'TableRow':
         case 'TableColumn':
-        case 'Slot':
           return
         default:
           if (!(b.text ?? '').trim()) {

@@ -103,8 +103,8 @@ function wrapBlocksInSlot(
 }
 
 /**
- * Unwrap a root-level Slot: replace the slot wrapper blockNode with the list
- * items it holds, lifting them back to the root as plain blocks and discarding
+ * Unwrap a Slot: replace the slot wrapper blockNode with the list items it
+ * holds, lifting them into the slot's own group as plain blocks and discarding
  * the slot.
  * @param $pos    Resolved position inside the slot's item.
  * @param groupDepth Depth of the slot's inner blockChildren
@@ -145,13 +145,12 @@ export const nestSlotItem = () => {
     if (!container) return false
 
     const slotWrapper = depth - 1 >= 0 ? $pos.node(depth - 1) : null
-    const isRootSlot =
+    const isSlot =
       slotWrapper?.type.name === 'blockNode' &&
       slotWrapper.firstChild?.type.name === 'slot' &&
-      depth - 3 >= 0 &&
-      $pos.node(depth - 2).type.name === 'blockChildren' &&
-      $pos.node(depth - 3).type.name === 'doc'
-    if (!isRootSlot) return false
+      depth - 2 >= 0 &&
+      $pos.node(depth - 2).type.name === 'blockChildren'
+    if (!isSlot) return false
 
     if (group.firstChild?.attrs.id !== container.attrs.id) return false
 
@@ -181,8 +180,8 @@ export const nestSlotItem = () => {
 }
 
 /**
- * Unnest a single root Slot item by one level. It leaves the Slot to
- * become a plain root block, keeping its entire subtree nested under it.
+ * Unnest a single Slot item by one level. It leaves the Slot to become a
+ * plain sibling of it, keeping its entire subtree nested under it.
  *
  * @param opts.requireAtStart when true (Backspace), only fires if the cursor is
  * at the very start of the item's content.
@@ -191,18 +190,16 @@ export const liftSlotItem = (opts: {requireAtStart?: boolean} = {}) => {
   return ({state, dispatch}: {state: EditorState; dispatch: ((args?: any) => any) | undefined}) => {
     const {$from} = state.selection
 
-    // Locate the root Slot's inner list group.
+    // Locate the innermost Slot's inner list group (a Slot may sit at the root or under any block).
     let groupDepth = -1
     for (let d = $from.depth; d >= 3; d--) {
       if ($from.node(d).type.name !== 'blockChildren') continue
       const parent = $from.node(d - 1)
       const grand = $from.node(d - 2)
-      const great = $from.node(d - 3)
       if (
         parent.type.name === 'blockNode' &&
         parent.firstChild?.type.name === 'slot' &&
-        grand.type.name === 'blockChildren' &&
-        great.type.name === 'doc'
+        grand.type.name === 'blockChildren'
       ) {
         groupDepth = d
         break
@@ -258,25 +255,23 @@ function itemSublist(item: PMNode): PMNode | null {
 }
 
 /**
- * Outdent every selected list item inside a root Slot by exactly one level.
+ * Outdent every selected list item inside a Slot by exactly one level.
  */
 export const liftSlotSelection = () => {
   return ({state, dispatch}: {state: EditorState; dispatch: ((args?: any) => any) | undefined}) => {
     const selection = state.selection
     const {$from} = selection
 
-    // Locate the root Slot's inner list group, if any.
+    // Locate the innermost Slot's inner list group, if any.
     let groupDepth = -1
     for (let d = $from.depth; d >= 3; d--) {
       if ($from.node(d).type.name !== 'blockChildren') continue
       const parent = $from.node(d - 1)
       const grand = $from.node(d - 2)
-      const great = $from.node(d - 3)
       if (
         parent.type.name === 'blockNode' &&
         parent.firstChild?.type.name === 'slot' &&
-        grand.type.name === 'blockChildren' &&
-        great.type.name === 'doc'
+        grand.type.name === 'blockChildren'
       ) {
         groupDepth = d
         break
