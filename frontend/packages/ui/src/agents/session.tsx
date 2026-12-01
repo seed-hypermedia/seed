@@ -79,7 +79,6 @@ import {
 } from './rich-message-composer'
 import {SessionProviderGate, useMissingSessionProvider} from './session-provider-gate'
 import {TriggerContextView} from './trigger-types'
-import {AgentMountBanner} from './mount'
 import {getAgentsPlatform} from './platform'
 
 /** Session transcript, optionally embedded below a mounted document's tabs. */
@@ -359,7 +358,6 @@ export function AgentSessionPage({
     )
   return (
     <AgentPane embedded={embedded} className="flex flex-col overflow-hidden">
-      {agent.data && !embedded && <AgentMountBanner agent={agent.data.agent} serverUrl={serverUrl} />}
       {!embedded && (
         <div className="border-border flex-none border-b">
           <Container className="max-w-4xl gap-4 pt-4 pb-4">

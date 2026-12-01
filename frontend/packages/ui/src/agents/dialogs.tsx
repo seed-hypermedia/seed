@@ -1223,7 +1223,6 @@ export function CreateAgentDialog({
         serverUrl={selectedServerUrl}
         name={name}
         content={defaultAgentSystemPrompt(defaultPromptUrl)}
-        creating
         onClose={onClose}
         onSubmit={handleCreateAgent}
         onSuccess={({to}) => finishCreation(to)}

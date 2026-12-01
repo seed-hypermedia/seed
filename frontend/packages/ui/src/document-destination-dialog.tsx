@@ -41,7 +41,6 @@ import {cn} from './utils'
 
 /** Destination action supported by the shared document destination dialog. */
 export type DocumentDestinationMode =
-  | 'mount-agent'
   | 'create-agent'
   | 'move'
   | 'republish'
@@ -52,7 +51,6 @@ export type DocumentDestinationMode =
 
 /** The modes that create a NEW document draft (rather than relocating `id`). */
 export const DOCUMENT_CREATE_MODES: readonly DocumentDestinationMode[] = [
-  'mount-agent',
   'create-agent',
   'extend-schema',
   'new-typed-document',
@@ -102,7 +100,6 @@ export type DocumentDestinationSubmitInput = {
 
 const modeCopy: Record<DocumentDestinationMode, {eyebrow: string; action: string; success: string}> = {
   'create-agent': {eyebrow: 'Create Agent', action: 'Create Agent', success: 'Agent created'},
-  'mount-agent': {eyebrow: 'Adopt Agent', action: 'Adopt Agent', success: 'Agent adopted'},
   move: {eyebrow: 'Move', action: 'Move', success: 'Document moved'},
   republish: {eyebrow: 'Republish', action: 'Republish', success: 'Document republished'},
   'move-children': {
@@ -137,7 +134,7 @@ export function DocumentDestinationDialog({
   resumableDestination?: string
 }) {
   const isDraftSource = !!input.draft
-  const isMount = input.mode === 'mount-agent' || input.mode === 'create-agent'
+  const isMount = input.mode === 'create-agent'
   // An agent is adopted straight under a space's home: pick the space and the path, nothing deeper,
   // and the document keeps the agent's name.
   const spacesOnly = isMount

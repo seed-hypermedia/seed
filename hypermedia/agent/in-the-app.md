@@ -22,11 +22,11 @@ Both need a selected [account](../protocol/identity.md), because an app environm
 
 # The assistant panel <!-- id:HML6jSAg -->
 
-The panel's dropdown filters the chat list to one agent or to **All agents**. The agents are grouped by the space they live in, not by server. Each group has the name of that space's [home document](../protocol/spaces.md), and the space on screen is marked **This space**. An agent that lives in a space is listed once, with its chats once, even when the app reaches its server at more than one URL. Orphan agents come last, under **Orphan agents**. Each of those rows names its server, since the server is the only place the agent lives. Below the list is the composer, the box where you type a message. Sending a first message opens the new chat in the panel. The chat header has a back button to the same filtered list, plus Open, Copy URL, and Delete. <!-- id:IEXTQo0x -->
+The panel's dropdown filters the chat list to one agent or to **All agents**. The agents are grouped by the space they live in, not by server. Each group has the name of that space's [home document](../protocol/spaces.md), and the space on screen is marked **This space**. An agent that lives in a space is listed once, with its chats once, even when the app reaches its server at more than one URL. Agents that live in no space, which other people own and share with you, come last under **Shared with you**. Each of those rows names its server, since the server is the only place the agent lives. Below the list is the composer, the box where you type a message. Sending a first message opens the new chat in the panel. The chat header has a back button to the same filtered list, plus Open, Copy URL, and Delete. <!-- id:IEXTQo0x -->
 
-If the account owns [orphan agents](./mounting.md), the agents button has a red dot and a tooltip that counts them. A **Give your orphan agents a home** card stays at the top of the panel's list, or above the empty list. It has one row per agent with an **Adopt** button, which opens the adopt dialog and then the agent's new page. You can fold the card to one line until you restart, and it shows **Show all** when it has more than four rows. It goes away once every owned agent has a space.
+An agent you own that has no document is not listed. The app gives it a document in your own space when you open it, and then it is listed there; see [agents from before agents were documents](./mounting.md#agents-from-before-agents-were-documents). If one cannot be moved yet, a notice at the top of the panel's list names the agent and the reason, with **Try again now**.
 
-The desktop panel also lists the built-in **Assistant**, and the panel sends what is on your screen along with each message. Both are explained in [The Assistant and window context](./assistant.md).
+The panel sends what is on your screen along with each message, as explained in [The assistant panel and window context](./assistant.md).
 
 # Servers and providers <!-- id:TjEPYV5a -->
 
@@ -63,7 +63,7 @@ The tabs: <!-- id:vzOPua2M -->
   - **People** lists who can use the agent and shows what the agent itself can write. See [sharing an agent](./sharing.md) and [what the agent can write](./mounting.md).
   - **Settings** edits the model, the [reasoning level](./reasoning-levels.md) and the [thoroughness](./delegation-budgets.md), shows the server, names the agent's [tools](../tool.md) with **Add existing tool** to give it one that lives elsewhere, asks for the secrets and settings those tools declare, and has one row for each of the pages below. Each row summarises its page: the enabled grants, the granted identities, the number of servers. The owner also finds **Model providers** and **Server accounts** there.
 
-An agent without a document has a page of its own with the tabs **Sessions**, **Triggers**, **Memory**, **Collaborators** and **Settings**, and an **Adopt agent** banner.
+An agent without a document that someone shared with you has a page of its own with the tabs **Sessions**, **Triggers**, **Memory**, **Collaborators** and **Settings**. Only its owner's app can give it a document.
 
 ## Settings: Permissions <!-- id:vvqbSEIH -->
 
@@ -170,7 +170,7 @@ While a session on a remote server is open, the app also asks the local node's [
 - [Seed Agents](../agent.md) <!-- id:NwPcf8q5 -->
 - [Agents are documents](./mounting.md)
 - [Sharing an agent](./sharing.md)
-- [The Assistant and window context](./assistant.md)
+- [The assistant panel and window context](./assistant.md)
 - [Session](./session.md)
 - [Signed API](../build/signed-api.md) <!-- id:_gykYEJZ -->
 - [Running a tool yourself](./wrench-palette.md) <!-- id:rNagNLC1 -->

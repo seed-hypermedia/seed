@@ -165,11 +165,11 @@ describe('DocumentDestinationDialog', () => {
       signingAccountId: 'site',
     })
   })
-  it('adopts an agent by choosing a space and a path only, keeping the agent name', async () => {
+  it('creates an agent by choosing a space and a path only, keeping the agent name', async () => {
     const deepGrant = hmId('other', {path: ['team', 'docs']})
     const {onSubmit} = renderDialog({
-      input: {id: siteId, mode: 'mount-agent', mountName: 'Scout'},
-      enabledModes: ['mount-agent'],
+      input: {id: siteId, mode: 'create-agent', mountName: 'Scout'},
+      enabledModes: ['create-agent'],
       writableDocuments: [
         {id: siteId, title: 'Docs', document: {version: 'v1', metadata: {name: 'Docs'}} as any},
         // A grant inside another space is not a space: it must not be offered.
@@ -198,14 +198,14 @@ describe('DocumentDestinationDialog', () => {
     )
     expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent === 'Back')).toBe(false)
 
-    const adoptButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Adopt Agent',
+    const createButton = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Create Agent',
     )
     await act(async () => {
-      adoptButton?.click()
+      createButton?.click()
     })
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({to: hmId('site', {path: ['scout']}), mode: 'mount-agent', name: 'Scout'}),
+      expect.objectContaining({to: hmId('site', {path: ['scout']}), mode: 'create-agent', name: 'Scout'}),
     )
   })
 

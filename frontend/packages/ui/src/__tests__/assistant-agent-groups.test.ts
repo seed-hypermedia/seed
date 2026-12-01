@@ -4,6 +4,7 @@ import {
   agentSpaceUid,
   findAssistantSession,
   groupAssistantAgentsBySpace,
+  listedOwnAgents,
   mergeAssistantSessions,
   orderAssistantAgents,
   resolveAssistantSelection,
@@ -11,8 +12,9 @@ import {
 
 /**
  * The assistant panel's agent picker groups by the space an agent lives in, never by server: a
- * person knows their spaces, not which host runs which agent. Agents adopted into no space yet
- * close the list as orphans.
+ * person knows their spaces, not which host runs which agent. An agent the reader owns that has no
+ * document is not listed (the app is moving it into their space); ones other people own and share
+ * close the list.
  */
 
 const agent = (id: string, name: string, accessRole: AgentInfo['accessRole'] = 'owner'): AgentInfo =>
@@ -27,33 +29,35 @@ describe('groupAssistantAgentsBySpace', () => {
     expect(agentSpaceUid('legacy-id')).toBeNull()
   })
 
-  it('groups by space in order of first appearance, across servers, with orphans last', () => {
+  it('groups by space in order of first appearance, across servers', () => {
     const groups = groupAssistantAgentsBySpace([
       {serverUrl: HOSTED, agent: agent('hm://z6MkTeam/scout', 'Scout')},
-      {serverUrl: LOCAL, agent: agent('legacy-helper', 'Helper')},
       {serverUrl: LOCAL, agent: agent('hm://z6MkMine/editor', 'Editor')},
       {serverUrl: LOCAL, agent: agent('hm://z6MkTeam/writer', 'Writer')},
     ])
-    expect(groups.map((group) => group.spaceUid)).toEqual(['z6MkTeam', 'z6MkMine', null])
+    expect(groups.map((group) => group.spaceUid)).toEqual(['z6MkTeam', 'z6MkMine'])
     expect(groups[0]!.options.map((option) => option.agent.definition.name)).toEqual(['Scout', 'Writer'])
-    expect(groups[2]!.options.map((option) => option.agent.definition.name)).toEqual(['Helper'])
   })
 
-  it('has no orphan group when every agent lives somewhere', () => {
-    const groups = groupAssistantAgentsBySpace([{serverUrl: HOSTED, agent: agent('hm://z6MkTeam/scout', 'Scout')}])
-    expect(groups).toHaveLength(1)
-    expect(groups[0]!.spaceUid).toBe('z6MkTeam')
-  })
-
-  it('keeps agents in no space that someone else owns out of the orphans', () => {
+  it('closes the list with agents in no space that someone else owns', () => {
     const groups = groupAssistantAgentsBySpace([
       {serverUrl: HOSTED, agent: agent('legacy-theirs', 'Theirs', 'writer')},
-      {serverUrl: LOCAL, agent: agent('legacy-mine', 'Mine')},
-      {serverUrl: HOSTED, agent: agent('legacy-old-server', 'Old', undefined)},
+      {serverUrl: HOSTED, agent: agent('hm://z6MkTeam/scout', 'Scout')},
     ])
-    expect(groups.map((group) => group.kind)).toEqual(['orphans', 'shared'])
-    expect(groups[0]!.options.map((option) => option.agent.definition.name)).toEqual(['Mine', 'Old'])
+    expect(groups.map((group) => group.kind)).toEqual(['space', 'shared'])
     expect(groups[1]!.options.map((option) => option.agent.definition.name)).toEqual(['Theirs'])
+  })
+
+  it("does not list an agent of the reader's own that has no document", () => {
+    const own = [
+      {serverUrl: HOSTED, agent: agent('legacy-theirs', 'Theirs', 'writer')},
+      {serverUrl: LOCAL, agent: agent('legacy-mine', 'Mine')},
+      // A server from before roles: the reader was the owner.
+      {serverUrl: HOSTED, agent: agent('legacy-old-server', 'Old', undefined)},
+      {serverUrl: HOSTED, agent: agent('hm://z6MkTeam/scout', 'Scout')},
+    ]
+    expect(listedOwnAgents(own).map((option) => option.agent.definition.name)).toEqual(['Theirs', 'Scout'])
+    expect(groupAssistantAgentsBySpace(own).flatMap((group) => group.options)).toHaveLength(2)
   })
 })
 

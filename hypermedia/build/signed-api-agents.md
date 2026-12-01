@@ -32,14 +32,14 @@ Request: <!-- id:JSY487AM -->
 {
   _: 'CreateAgent'
   definition: AgentDefinition
-  mount?: {documentId: string; blobs?: {cid: string; data: Uint8Array}[]} // create at this published document
+  mount?: {documentId: string; blobs?: {cid: string; data: Uint8Array}[]} // the published document the agent is created at
   clientRequestId?: string
 }
 ```
 
 Response: `{_: 'CreateAgentResponse'; agentId: string}`.
 
-Creates a new agent. The server checks that the account has the model provider the definition names, and creates a state folder for the agent. <!-- id:UpqB-RM_ -->
+Creates a new agent at the document `mount` names, which becomes the agent's id. Every deployment refuses a request without `mount` (400): an agent is a document. The server checks that the account has the model provider the definition names, and creates a state folder for the agent. <!-- id:UpqB-RM_ -->
 
 When the agent has at least one signing identity, the server also creates one enabled `activity` [trigger](../trigger.md) named "Mentions, replies, and comments for \<name>". It has three conditions: a `user-mention`, a `comment-reply` and a `document-author-comment`. Each one names the account `self`, which means whichever accounts the agent signs as at the time, so the trigger keeps working if the agent's account changes. Its prompt is "Respond to the mention, reply, or comment on your document, performing any action requested." So when someone [mentions](../protocol/links-and-citations.md) the agent's account, replies to one of its [comments](../protocol/comments.md), or comments on a [document](../protocol/documents.md) it wrote, one session starts and the agent responds in it. If creating this trigger fails, the agent is still created. An agent with no signing identity gets no default trigger. [Agent triggers](../agent/triggers.md) has the details. <!-- id:wKRI3r0c -->
 
@@ -102,14 +102,13 @@ Response: <!-- id:OIZXPeTZ -->
 
 Deletes the agent. Only the owner can do this. The server deletes the agent's triggers, sessions, session events, trigger firings, drafts and state folder. Its tool documents, collaborators, pending invitations and webhook secrets are deleted too. The server first cancels the agent's live [runs](../agent/runs.md) and every run below them. The history of runs stays, but no longer points at the agent: `runs.agent_id`, `runs.session_id` and `runs.trigger_firing_id` are set to null in the same transaction. A sub-session of another agent that hung under one of this agent's sessions becomes a top-level session. <!-- id:A1zp81Vg -->
 
-## `MountAgent` and `UnmountAgent`
+## `MountAgent`
 
 ```ts
 {_: 'MountAgent'; agentId: string; documentId: string; blobs?: {cid: string; data: Uint8Array}[]}
-{_: 'UnmountAgent'; agentId: string} // the agent's current hm:// id
 ```
 
-`MountAgent` gives an existing agent the identity of a published [agent document](../agent.md): `documentId` becomes its id. `blobs` are the signed [blobs](../protocol/blobs.md) of the document, so the server has the document at once. `UnmountAgent` takes the agent out of its document. The agent gets back the server id it had before the mount, or a new one, and keeps its sessions, memory and triggers. Only the owner can send either action. Both answer with `GetAgentResponse` for the agent under its new id, and both return 409 while a memory upload for the agent is in progress. [Mounting](../agent/mounting.md) explains the idea.
+`MountAgent` gives an agent that has no document the identity of a published [agent document](../agent.md): `documentId` becomes its id. `blobs` are the signed [blobs](../protocol/blobs.md) of the document, so the server has the document at once. Only the owner can send it. It answers with `GetAgentResponse` for the agent under its new id, and returns 409 while the agent has running work or a memory upload in progress. The apps send it for their owner's agents from before agents were documents; there is no action that takes an agent out of its document. [Mounting](../agent/mounting.md) explains the idea.
 
 # Invitations and collaborators <!-- id:XeJ06-b- -->
 

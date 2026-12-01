@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 vi.mock('@shm/ui/agents/platform', () => ({getAgentsPlatform: () => ({})}))
 // The card for unmounted agents has its own test (ui mount-reminder.test); the list flow here is about chats.
-vi.mock('@shm/ui/agents/mount-reminder', () => ({AgentMountReminder: () => null}))
+vi.mock('@shm/ui/agents/adopt-failures-notice', () => ({AdoptFailuresNotice: () => null}))
 
 /**
  * The sidebar is a column of chats: the dropdown at the top filters the chat list to one agent
@@ -62,7 +62,6 @@ vi.mock('@shm/ui/agents/models', () => ({
   useAgentLists: () =>
     mockState.agentLists.map((query) => ({...query, isSuccess: mockState.agentListsSettled, isError: false})),
   useMountedSiteAgents: () => mockState.spaceAgents,
-  useOrphanAgents: () => ({agents: [], settled: true}),
   useAgentServerUrls: () => ({data: mockState.serverUrls, isSuccess: true, isLoading: false}),
   useAgentSession: () => ({data: undefined}),
   useAgentWebSocketSubscription: () => ({text: ''}),
@@ -257,22 +256,25 @@ beforeEach(() => {
   mockState.spaceAgents = {agents: [], sessions: [], isLoading: false}
   mockState.agentListsSettled = true
   mockState.agentLists = [
-    {data: [{id: 'assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
-    {data: [{id: 'researcher', definition: {name: 'Researcher', model: 'gpt-5'}}]},
+    {data: [{id: 'hm://z6MkMine/assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
+    {data: [{id: 'hm://z6MkMine/researcher', definition: {name: 'Researcher', model: 'gpt-5'}}]},
   ]
   mockState.sessionEntries = [
     {
       serverUrl: REMOTE,
       session: {
         id: 's-r1',
-        agentId: 'researcher',
+        agentId: 'hm://z6MkMine/researcher',
         title: 'Web research',
         updatedAt: 400,
         status: 'idle',
         activity: {messageAt: 100, messageFrom: 'agent'},
       },
     },
-    {serverUrl: LOCAL, session: {id: 's-a1', agentId: 'assistant', title: 'Doc questions', updatedAt: 300}},
+    {
+      serverUrl: LOCAL,
+      session: {id: 's-a1', agentId: 'hm://z6MkMine/assistant', title: 'Doc questions', updatedAt: 300},
+    },
   ]
 })
 
@@ -330,11 +332,8 @@ describe('assistant sidebar', () => {
       root.render(<AssistantPanel />)
     })
     click(pickerTrigger())
-    // Grouped by the space an agent lives in; these legacy ids live nowhere, so they are orphans,
-    // and an orphan's row still says which server it runs on.
-    expect(document.body.textContent).toContain('Orphan agents')
-    expect(document.body.textContent).toContain('Local app environment')
-    expect(document.body.textContent).toContain('agentic.seed.hyper.media')
+    // Grouped by the space an agent lives in: no section for agents that live nowhere.
+    expect(document.body.textContent).not.toContain('Orphan agents')
     clickInPicker('Researcher')
     expect(pickerTrigger()?.textContent).toContain('Researcher')
     expect(document.body.textContent).toContain('Web research')
@@ -370,7 +369,7 @@ describe('assistant sidebar', () => {
         serverUrl: REMOTE,
         session: {
           id: 's-r2',
-          agentId: 'researcher',
+          agentId: 'hm://z6MkMine/researcher',
           title: 'Older thread',
           updatedAt: 350,
           status: 'streaming',
@@ -396,7 +395,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -416,7 +415,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'user', messageAt: 100, messageFrom: 'user', sessionId: 's-r1', busy: false},
         },
@@ -433,7 +432,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -452,7 +451,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -481,7 +480,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -559,9 +558,9 @@ describe('assistant sidebar', () => {
   })
 
   it("reopens on the remembered agent's list, even one with no chats yet", () => {
-    mockState.agentLists[1]!.data.push({id: 'fresh', definition: {name: 'Fresh', model: 'gpt-5'}})
+    mockState.agentLists[1]!.data.push({id: 'hm://z6MkMine/fresh', definition: {name: 'Fresh', model: 'gpt-5'}})
     act(() => {
-      root.render(<AssistantPanel initialAgentId={`${REMOTE} | fresh`} />)
+      root.render(<AssistantPanel initialAgentId={`${REMOTE} | hm://z6MkMine/fresh`} />)
     })
     expect(pickerTrigger()?.textContent).toContain('Fresh')
     expect(document.body.textContent).toContain('No chats with this agent yet.')
@@ -575,7 +574,7 @@ describe('assistant sidebar', () => {
     })
     click(pickerTrigger())
     clickInPicker('Researcher')
-    expect(onAgentChange).toHaveBeenLastCalledWith(`${REMOTE} | researcher`)
+    expect(onAgentChange).toHaveBeenLastCalledWith(`${REMOTE} | hm://z6MkMine/researcher`)
     click(pickerTrigger())
     clickInPicker('All agents')
     expect(onAgentChange).toHaveBeenLastCalledWith(null)
@@ -585,9 +584,14 @@ describe('assistant sidebar', () => {
     // The remote list owning the stored chat has not answered: closing the chat now would write
     // null over the remembered ref, and a reload would never restore it.
     mockState.agentListsSettled = false
-    mockState.agentLists = [{data: [{id: 'assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]}]
+    mockState.agentLists = [
+      {data: [{id: 'hm://z6MkMine/assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
+    ]
     mockState.sessionEntries = [
-      {serverUrl: LOCAL, session: {id: 's-a1', agentId: 'assistant', title: 'Doc questions', updatedAt: 300}},
+      {
+        serverUrl: LOCAL,
+        session: {id: 's-a1', agentId: 'hm://z6MkMine/assistant', title: 'Doc questions', updatedAt: 300},
+      },
     ]
     const onSessionChange = vi.fn()
     act(() => {
@@ -601,10 +605,18 @@ describe('assistant sidebar', () => {
   it("lists a space agent's chats from its GetAgent answer, which the account-wide lists omit", () => {
     const SPACE = 'https://agents.space.example'
     mockState.spaceAgents = {
-      agents: [{serverUrl: SPACE, agent: {id: 'docs', definition: {name: 'Docs Helper', model: 'gpt-5'}}}],
+      agents: [
+        {serverUrl: SPACE, agent: {id: 'hm://z6MkMine/docs', definition: {name: 'Docs Helper', model: 'gpt-5'}}},
+      ],
       sessions: [
-        {serverUrl: SPACE, session: {id: 's-d2', agentId: 'docs', title: 'Someone asked about tags', updatedAt: 900}},
-        {serverUrl: SPACE, session: {id: 's-d1', agentId: 'docs', title: 'My first question', updatedAt: 800}},
+        {
+          serverUrl: SPACE,
+          session: {id: 's-d2', agentId: 'hm://z6MkMine/docs', title: 'Someone asked about tags', updatedAt: 900},
+        },
+        {
+          serverUrl: SPACE,
+          session: {id: 's-d1', agentId: 'hm://z6MkMine/docs', title: 'My first question', updatedAt: 800},
+        },
       ],
       isLoading: false,
     }

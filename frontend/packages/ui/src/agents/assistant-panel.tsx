@@ -13,7 +13,6 @@ import {
   useAgentSessions,
   useSiteUidInView,
   useMountedSiteAgents,
-  useOrphanAgents,
   useDeleteAgentSession,
   useForgetAgentServer,
   useLocalAgentServerUrl,
@@ -40,6 +39,7 @@ import {
 import {
   findAssistantSession,
   groupAssistantAgentsBySpace,
+  listedOwnAgents,
   mergeAssistantSessions,
   orderAssistantAgents,
   resolveAssistantSelection,
@@ -119,7 +119,7 @@ import {DelayedSpinner, SessionModelBadge} from './header'
 import {PanelHeader} from '../panel-header'
 import {SessionSummaryBanner} from './session-children'
 import {NewSessionComposer} from './new-session-composer'
-import {AgentMountReminder} from './mount-reminder'
+import {AdoptFailuresNotice} from './adopt-failures-notice'
 import {AgentSessionsFeed, type AgentSessionsFeedProblem} from './sessions-feed'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 
@@ -187,12 +187,9 @@ export function AssistantPanel({
 
   const spaceAgents = useMountedSiteAgents(accountUid)
   const currentSpaceUid = useSiteUidInView()
-  // Orphans (owned agents in no space yet) are the one thing the panel looks for beyond what it
-  // lists: on the web the list is the site's mounted agents, but somebody with agents from before
-  // still has to be able to find and adopt them, so the card shows above the list, or in place of
-  // the empty state, on every platform.
-  const orphans = useOrphanAgents(accountUid)
-  const mountReminder = <AgentMountReminder agents={orphans.agents} settled={orphans.settled} />
+  // Agents from before agents were documents are moved into the account's own space in the
+  // background (see adopt-agents.ts). Nothing shows for that unless one could not be moved.
+  const adoptFailures = <AdoptFailuresNotice />
 
   // The account-wide lists never include a public agent's chats — the space's agents reach a
   // visitor through GetAgent instead, which carries them along. Merge both, so "All agents" lists a
@@ -231,8 +228,12 @@ export function AssistantPanel({
     () =>
       orderAssistantAgents(
         spaceAgents.agents,
-        (serverUrls.data || []).flatMap((serverUrl, index) =>
-          (agentQueries[index]?.data || []).map((agent) => ({serverUrl, agent})),
+        // An agent of the account's own that has no document yet is not listed: it is being moved
+        // into the account's space (see adopt-agents.ts), and shows up there once it is.
+        listedOwnAgents(
+          (serverUrls.data || []).flatMap((serverUrl, index) =>
+            (agentQueries[index]?.data || []).map((agent) => ({serverUrl, agent})),
+          ),
         ),
       ),
     [serverUrls.data, agentQueries, spaceAgents.agents],
@@ -578,7 +579,7 @@ export function AssistantPanel({
         </>
       ) : agents.length ? (
         <>
-          {mountReminder}
+          {adoptFailures}
           <div ref={listScrollRef} className="min-h-0 flex-1 overflow-y-auto px-1 py-1">
             <AgentSessionsFeed
               compact
@@ -649,10 +650,9 @@ export function AssistantPanel({
       ) : (
         // Nothing to talk to yet — neither agents of the user's own on any server nor agents the
         // space publishes. The sidebar's whole purpose is blocked, so say so prominently and point
-        // at the one place agents are made: the New menu of a space's home document. Orphans are
-        // the exception: adopting one is how such an account gets its first listed agent.
+        // at the one place agents are made: the New menu of a space's home document.
         <>
-          {mountReminder}
+          {adoptFailures}
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
             <div className="bg-muted text-muted-foreground flex size-12 items-center justify-center rounded-full">
               <Bot className="size-6" />
@@ -672,9 +672,9 @@ export function AssistantPanel({
  * Agent filter shown under the panel header while the chat list is showing.
  *
  * Filters the chat list below to one agent, or to all of them ("All agents", the default); the
- * composer under the list follows the choice. Agents are grouped under the space they live in,
- * with agents adopted into no space yet at the end: the reader's own under "Orphan agents", other
- * owners' under "Shared with you".
+ * composer under the list follows the choice. Agents are grouped under the space they live in.
+ * Agents that live in no space, which other people own and share with the reader, come last under
+ * "Shared with you".
  */
 function AssistantAgentPicker({
   agents,
@@ -744,11 +744,7 @@ function AssistantAgentPicker({
               <div key={group.spaceUid ?? group.kind} className="flex flex-col">
                 <div className="flex items-center gap-2 px-2 pt-2 pb-1">
                   <span className="text-muted-foreground truncate text-[10px] font-medium tracking-wide uppercase">
-                    {group.spaceUid
-                      ? spaceNames.get(group.spaceUid)
-                      : group.kind === 'shared'
-                        ? 'Shared with you'
-                        : 'Orphan agents'}
+                    {group.spaceUid ? spaceNames.get(group.spaceUid) : 'Shared with you'}
                   </span>
                   {currentSpaceUid && group.spaceUid === currentSpaceUid ? (
                     <span className="bg-muted text-muted-foreground rounded-full px-1.5 text-[10px] font-medium">

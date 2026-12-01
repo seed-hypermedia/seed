@@ -60,14 +60,6 @@ describe('agents panel entry points in the site header', () => {
     expect(container.textContent).not.toContain('Agents')
   })
 
-  it('flags orphan agents with a red dot on both entry points, keeping the label plain', () => {
-    render({isOpen: false, toggle: vi.fn(), orphans: 2})
-    expect(container.querySelectorAll('[data-testid="agent-orphans-dot"]')).toHaveLength(2)
-    expect(container.textContent).toBe('Agents')
-    render({isOpen: false, toggle: vi.fn(), orphans: 0})
-    expect(container.querySelectorAll('[data-testid="agent-orphans-dot"]')).toHaveLength(0)
-  })
-
   it('toggles the panel, reflects its open state, and lets the mobile menu close itself', () => {
     const toggle = vi.fn()
     const onMenuClick = vi.fn()

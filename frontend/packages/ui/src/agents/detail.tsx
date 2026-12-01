@@ -97,7 +97,6 @@ import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {
   ArrowRight,
-  ArrowRightLeft,
   CircleUserRound,
   Copy,
   ExternalLink,
@@ -158,7 +157,6 @@ import {
 import {AgentHeader, AgentSubpageHeader, type AgentPageTab} from './header'
 import {ServerHostSection} from '../server-host-card'
 import {writeStickyAgentSession} from './sticky-session'
-import {MoveAgentDialog} from './move-agent-dialog'
 import {modelReasoningSupport, type ReasoningLevel, type Thoroughness} from '@seed-hypermedia/apps-protocol'
 import {ProviderModelSelect} from './provider-model-select'
 import {coerceReasoningLevel, ReasoningSlider} from './reasoning-select'
@@ -169,7 +167,6 @@ import {AgentsNoAccountPage} from './no-account'
 import {agentAccessCanChat, agentAccessCanWrite} from './access'
 import {NewSessionComposer} from './new-session-composer'
 import {randomUUID} from './random-id'
-import {AgentMountBanner} from './mount'
 
 /** Agent controls, optionally embedded below a mounted document's tabs. */
 export function AgentDetailPage({
@@ -222,7 +219,6 @@ export function AgentDetailPage({
   const updateAgent = useUpdateAgent(serverUrl, selectedAccountId)
   const updateSigningIdentity = useUpdateSigningIdentity(serverUrl, selectedAccountId)
   const deleteAgentDialog = useAppDialog(DeleteAgentDialog, {isAlert: true})
-  const moveAgentDialog = useAppDialog(MoveAgentDialog)
   const signingIdentities = useSigningIdentities(serverUrl, selectedAccountId, agentId)
   const createSigningIdentity = useCreateSigningIdentity(serverUrl, selectedAccountId)
   const createTriggerDialog = useAppDialog(CreateAgentTriggerDialog)
@@ -581,27 +577,10 @@ export function AgentDetailPage({
       }
       canCreateTrigger={!!selectedAccountId && canWrite}
       // A mounted agent (embedded in its document) has no menu of its own: deleting the document
-      // deletes the agent, and moving happens through the document.
+      // deletes the agent.
       menuItems={
         isOwner && !embedded
           ? [
-              {
-                key: 'move-server',
-                label: 'Move to another server…',
-                icon: <ArrowRightLeft className="size-4" />,
-                disabled: !selectedAccountId,
-                onClick: () =>
-                  moveAgentDialog.open({
-                    sourceServerUrl: serverUrl,
-                    selectedAccountId,
-                    agentId,
-                    agentName: name,
-                    modelProvider: agent.data?.agent.definition.modelProvider ?? '',
-                    sessionsCount: sessionCount,
-                    onMoved: ({serverUrl: movedServerUrl, agentId: movedAgentId}) =>
-                      navigate({key: 'agent', agentId: movedAgentId, serverUrl: movedServerUrl}),
-                  }),
-              },
               {
                 key: 'delete-agent',
                 label: 'Delete agent…',
@@ -631,12 +610,10 @@ export function AgentDetailPage({
 
   return (
     <AgentPane embedded={embedded} className="flex flex-col overflow-hidden">
-      {agent.data && !embedded && <AgentMountBanner agent={agent.data.agent} serverUrl={serverUrl} />}
       {agent.data ? (
         <>
           {createTriggerDialog.content}
           {deleteAgentDialog.content}
-          {moveAgentDialog.content}
           {addProviderDialog.content}
           {providersDialog.content}
           {manageAccountsDialog.content}
@@ -940,21 +917,6 @@ export function AgentDetailPage({
                     serverUrl={serverUrl}
                     localServerUrl={localServerUrl.data}
                     health={serverHealth}
-                    onMove={
-                      isOwner && !embedded && selectedAccountId
-                        ? () =>
-                            moveAgentDialog.open({
-                              sourceServerUrl: serverUrl,
-                              selectedAccountId,
-                              agentId,
-                              agentName: name,
-                              modelProvider: agent.data?.agent.definition.modelProvider ?? '',
-                              sessionsCount: sessionCount,
-                              onMoved: ({serverUrl: movedServerUrl, agentId: movedAgentId}) =>
-                                navigate({key: 'agent', agentId: movedAgentId, serverUrl: movedServerUrl}),
-                            })
-                        : undefined
-                    }
                   />
                   {/* The agent's tools, and the way to give it one that lives elsewhere. The full list
                       is on the permissions page, above the built-in tools. */}
@@ -3403,25 +3365,16 @@ function AgentServerHostSection({
   serverUrl,
   localServerUrl,
   health,
-  onMove,
 }: {
   serverUrl: string
   localServerUrl?: string | null
   health: {isLoading: boolean; isError: boolean; data?: unknown}
-  onMove?: () => void
 }) {
   return (
     <ServerHostSection
       serverUrl={serverUrl}
       localServerUrl={localServerUrl}
       detail={health.isLoading ? 'Checking…' : health.isError ? 'Not reachable' : 'Connected'}
-      action={
-        onMove ? (
-          <Button size="sm" variant="outline" onClick={onMove}>
-            <ArrowRightLeft className="size-4" /> Move…
-          </Button>
-        ) : null
-      }
     />
   )
 }

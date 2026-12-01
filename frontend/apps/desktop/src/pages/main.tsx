@@ -10,7 +10,6 @@ import {useDraft} from '@/models/accounts'
 import {useConnectPeer} from '@/models/contacts'
 import {useCreateDraft} from '@/models/documents'
 import {useLocalAgentsServerMigration} from '@/models/local-agents-server'
-import {useEnsureLocalAssistantAgent} from '@/models/local-assistant'
 import {useSelectedAccountId} from '@/selected-account'
 import {SidebarContextProvider, useSidebarContext} from '@/sidebar-context'
 import {draftDocumentRouteId} from '@/utils/draft-route'
@@ -149,9 +148,6 @@ export default function Main({className}: {className?: string}) {
   // with. While the agent lists are still resolving we treat the assistant as available so a
   // restored sidebar is not torn down on every launch.
   const agentServerUrls = useAgentServerUrls()
-  // On a fresh install the local server has no agents, which would keep the assistant hidden
-  // forever — provision the built-in Assistant as soon as a model provider exists.
-  useEnsureLocalAssistantAgent(selectedAccountId)
   // After an upgrade, decides whether the bundled local server stays on (it holds agents) or goes.
   useLocalAgentsServerMigration()
   const {hasAgents, isSettled: agentsSettled} = useHasAnyAgent(agentServerUrls.data, selectedAccountId)

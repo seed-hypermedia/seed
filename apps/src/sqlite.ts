@@ -142,7 +142,7 @@ export const migrations: string[] = [
   `CREATE INDEX runs_live ON runs (status, not_before, account_id)
     WHERE status = 'queued' OR status = 'claimed' OR status = 'running' OR status = 'waiting';
   CREATE INDEX sessions_top_by_account_agent ON sessions (account_id, agent_id, parent_session_id);`,
-  // Mounting, orphaning or deleting an agent rewrites or removes its row in `agents`, and every
+  // Mounting or deleting an agent rewrites or removes its row in `agents`, and every
   // table whose agent_id references it is rewritten too. SQLite checks the foreign key on each
   // child table for the old and the new key, and the mount rewrites each child with
   // `WHERE agent_id = ?`; a child table with no index led by agent_id is scanned whole for every
