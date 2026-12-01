@@ -2,7 +2,7 @@ import {CID} from 'multiformats/cid'
 import {resolveDocumentState} from '../frontend/packages/client/src/document-state'
 import {createServer, type Server} from 'node:http'
 import * as cbor from '../frontend/packages/client/src/cbor'
-import {execFileSync, spawn, type ChildProcess} from 'node:child_process'
+import {spawn, type ChildProcess} from 'node:child_process'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
@@ -70,24 +70,31 @@ beforeAll(async () => {
   }
   // An agent from before agents were documents: it has no document, a chat and a memory file. A
   // running server refuses to make one, so it is put in the database before the server starts.
-  const seeded = JSON.parse(
-    execFileSync('bun', ['scripts/seed-agent-without-document.ts'], {
+  // Not a blocking call: this process serves the model stand-in and drains the other servers'
+  // output, and both must keep going while the seed publishes the agent's account.
+  const seedOutput = await new Promise<string>((resolve, reject) => {
+    const seed = spawn('bun', ['scripts/seed-agent-without-document.ts'], {
       cwd: path.resolve(__dirname, '../apps'),
       env: {
         ...process.env,
         SEED_PATH_DB: agentEnv.SEED_APPS_DB_PATH,
-        SEED_DATA_DIR: agentDataDir,
-        SEED_HM_URL: env.web.baseUrl,
+        SEED_DATA_DIR: agentDataDir!,
+        SEED_HM_URL: env!.web.baseUrl,
         SEED_OWNER_KEY: Buffer.from(FIXTURE_ACCOUNT.keyPair.privateKey).toString('hex'),
         SEED_MODEL_URL: `http://127.0.0.1:${modelPort}`,
       },
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit'],
+      stdio: ['ignore', 'pipe', 'pipe'],
     })
-      .trim()
-      .split('\n')
-      .at(-1)!,
-  ) as {agentId: string; sessionId: string}
+    let stdout = ''
+    let stderr = ''
+    seed.stdout.on('data', (data) => (stdout += String(data)))
+    seed.stderr.on('data', (data) => (stderr += String(data)))
+    seed.once('error', reject)
+    seed.once('exit', (code) =>
+      code === 0 ? resolve(stdout) : reject(new Error(`Seeding the agent failed (exit ${code}): ${stderr || stdout}`)),
+    )
+  })
+  const seeded = JSON.parse(seedOutput.trim().split('\n').at(-1)!) as {agentId: string; sessionId: string}
   legacyId = seeded.agentId
   sessionId = seeded.sessionId
   agentProcess = spawn('bun', ['src/main.ts'], {
