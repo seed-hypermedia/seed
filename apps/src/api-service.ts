@@ -17009,9 +17009,11 @@ function assertKnownWriteOptions(
 const RETIRED_WRITE_OPTION_HINTS: Record<string, string> = {
   title: 'A document has no separate title — its name lives in metadata.name; pass {name} (or metadata: {name}).',
   dryRun: 'dryRun is a top-level field on the write call itself, next to address and content.',
+  skipLinkCheck:
+    'The link check is no longer switched off as a whole. To link documents you are about to create, publish without those links, create them, then update to add the links. A link that must be published dead is named one by one in options.allowMissingLinks: ["hm://…"]; every other link is still checked.',
 }
 
-const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'skipLinkCheck'] as const
+const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'allowMissingLinks'] as const
 const HM_WRITE_ACTION_OPTION_KEYS: Record<string, readonly string[]> = {
   document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force'],
   update: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'edits'],
@@ -17471,13 +17473,14 @@ export async function executeWriteVerb(
     // Publishing a memory markdown file (frontmatter + resolved images) keeps its dedicated pipeline.
     const fromPath = typeof options.fromPath === 'string' && options.fromPath ? options.fromPath : undefined
     if (fromPath) {
-      assertKnownWriteOptions('hm:// (fromPath)', options, ['fromPath', 'signer'])
+      assertKnownWriteOptions('hm:// (fromPath)', options, ['fromPath', 'signer', 'allowMissingLinks'])
       return publishMemoryDocument(context as AgentServicePiToolContext, {
         path: memoryPathFromAddress(fromPath) ?? fromPath,
         // '/' means "derive the path from the file's frontmatter name", matching the old tool.
         ...(hm.path !== '/' ? {documentPath: hm.path} : {}),
         account: hm.account,
         signer: options.signer,
+        allowMissingLinks: options.allowMissingLinks,
         dryRun,
       })
     }
@@ -17584,7 +17587,7 @@ export async function executeWriteVerb(
       dryRun,
       input: {
         ...passthrough,
-        ...(options.skipLinkCheck === true ? {skipLinkCheck: true} : {}),
+        ...(options.allowMissingLinks !== undefined ? {allowMissingLinks: options.allowMissingLinks} : {}),
         ...(options.allowPlainMentions === true ? {allowPlainMentions: true} : {}),
         ...(options.force === true ? {force: true} : {}),
         ...commandInput,
@@ -18362,7 +18365,32 @@ async function writeHypermedia(
   }
 
   const signer = await resolveWriteSigner(context, request.signer)
+  return reportMissingLinks(request, await dispatchHypermediaWrite(context, client, signer, request, extraBlobs))
+}
 
+/** Adds the links a write published without a target, because the author named them, to its result. */
+function reportMissingLinks(
+  request: {dryRun: boolean; missingLinks: string[]},
+  result: Record<string, unknown>,
+): Record<string, unknown> {
+  const links = [...new Set(request.missingLinks)]
+  if (links.length === 0) return result
+  return {
+    ...result,
+    missingLinks: links,
+    missingLinksNote: `These links ${
+      request.dryRun ? 'would be' : 'were'
+    } published although nothing exists at them, because allowMissingLinks names them. Readers get a dead link until the targets are created.`,
+  }
+}
+
+async function dispatchHypermediaWrite(
+  context: WriteToolContext,
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  request: ReturnType<typeof normalizeWriteToolRequest>,
+  extraBlobs: CollectedBlob[],
+): Promise<Record<string, unknown>> {
   switch (request.command) {
     case 'profile.update':
       return writeProfileUpdate(context, client, signer, request)
@@ -18408,6 +18436,8 @@ function normalizeWriteToolRequest(raw: unknown): {
   dev?: boolean
   dryRun: boolean
   input: Record<string, unknown>
+  /** Filled by the write: links published without a target because `allowMissingLinks` names them. */
+  missingLinks: string[]
 } {
   if (!isPlainRecord(raw)) throw new APIError(400, 'Write tool input must be an object')
   const command = normalizeBoundedString(raw.command, 'Write command', MAX_NAME_BYTES)
@@ -18430,6 +18460,7 @@ function normalizeWriteToolRequest(raw: unknown): {
     dev,
     dryRun,
     input: {...rootInput, ...explicitInput},
+    missingLinks: [],
   }
 }
 
@@ -18645,7 +18676,9 @@ async function writeCommentCreate(
   const resource = await client.request('Resource', resourceId)
   if (resource.type !== 'document') throw new APIError(400, `Comment target is ${resource.type}, not a document`)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
-  await assertHmContentLinks(client, blocks, {skipResolve: request.input.skipLinkCheck === true})
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+  )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   const replyCommentVersion = parentComment?.version || undefined
   const rootReplyCommentVersion = parentComment
@@ -18704,7 +18737,9 @@ async function writeCommentUpdate(
   const body = normalizeWriteContent(request.input.body ?? request.input.content ?? request.input.text, 'Comment body')
   const existing = await client.request('Comment', commentId)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
-  await assertHmContentLinks(client, blocks, {skipResolve: request.input.skipLinkCheck === true})
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+  )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   if (request.dryRun) return writeToolResult(request.command, signer, {commentId, mentions, dryRun: true})
   const published = await client.publish(
@@ -18788,12 +18823,7 @@ async function preflightDocumentAssets(
       },
     )
   } catch (error) {
-    throw new APIError(
-      400,
-      `${errorMessage(
-        error,
-      )}. Nothing was published. Repair the exact URL and retry; skipLinkCheck does not bypass media validation.`,
-    )
+    throw new APIError(400, `${errorMessage(error)}. Nothing was published. Repair the exact URL and retry.`)
   }
 }
 
@@ -18915,10 +18945,12 @@ async function publishDocumentCreate(
     !metadata.tool
   )
     throw new APIError(400, APP_TRIGGER_NEEDS_TOOL)
-  await assertHmContentLinks(client, parsed.blocks, {
-    skipResolve: request.input.skipLinkCheck === true,
-    self: `hm://${account}${path}`,
-  })
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, parsed.blocks, {
+      allowMissing: request.input.allowMissingLinks,
+      self: `hm://${account}${path}`,
+    })),
+  )
   // A new typed document starts from its schema's property defaults: every attribute the type
   // gives a default and this write does not set. They are written as ordinary attributes and
   // reported back, so the author knows what the document now says.
@@ -19201,10 +19233,12 @@ async function publishDocumentUpdate(
     // Only what this write stores is checked: a dead link in a block it leaves alone was published
     // by an earlier write and is not this one's to refuse.
     await assertPublishableMermaid(contentUpdate.written)
-    await assertHmContentLinks(client, contentUpdate.written, {
-      skipResolve: request.input.skipLinkCheck === true,
-      self: `hm://${id.uid}${id.path?.length ? `/${id.path.join('/')}` : ''}`,
-    })
+    request.missingLinks.push(
+      ...(await assertHmContentLinks(client, contentUpdate.written, {
+        allowMissing: request.input.allowMissingLinks,
+        self: `hm://${id.uid}${id.path?.length ? `/${id.path.join('/')}` : ''}`,
+      })),
+    )
   }
   const contentOps = contentUpdate?.ops ?? []
   const changes = contentUpdate?.changes
@@ -20266,12 +20300,14 @@ async function publishMemoryDocument(
     server: undefined,
     dev: undefined,
     dryRun,
+    missingLinks: [] as string[],
     input: existing
       ? {
           edit: target,
           content,
           format: 'json',
           metadata: frontmatter,
+          allowMissingLinks: input.allowMissingLinks,
           ...(nameOverride ? {name: nameOverride} : {}),
         }
       : {
@@ -20280,12 +20316,16 @@ async function publishMemoryDocument(
           content,
           format: 'json',
           metadata: frontmatter,
+          allowMissingLinks: input.allowMissingLinks,
           name: title,
         },
   }
-  const result = existing
-    ? await writeDocumentUpdate(client, signer, publishRequest, fileBlobs)
-    : await writeDocumentCreate(client, signer, publishRequest, fileBlobs)
+  const result = reportMissingLinks(
+    publishRequest,
+    existing
+      ? await writeDocumentUpdate(client, signer, publishRequest, fileBlobs)
+      : await writeDocumentCreate(client, signer, publishRequest, fileBlobs),
+  )
 
   const imagesNote = imagesUploaded ? ` with ${imagesUploaded} image${imagesUploaded === 1 ? '' : 's'}` : ''
   const summary = dryRun
@@ -21185,10 +21225,14 @@ const MAX_LINK_RESOLUTION_CHECKS = 50
  * reader. So content-bearing writes refuse to publish them. Malformed hm: links always fail;
  * well-formed ones must resolve on the configured HM server — `{type: 'not-found'}` is a broken
  * link, while a server that cannot answer (thrown request) never blocks publishing, because an
- * infra flake must not be able to hold content hostage. `skipLinkCheck` skips only the resolution
- * half, for links whose targets are about to exist; nothing skips malformed-ness. Links into the
- * document being written (`self`, its address without a fragment) are never resolved: on a first
- * publication the document does not exist yet, and on an update it trivially does.
+ * infra flake must not be able to hold content hostage. Links into the document being written
+ * (`self`, its address without a fragment) are never resolved: on a first publication the document
+ * does not exist yet, and on an update it trivially does.
+ *
+ * Nothing switches the check off as a whole: a flag that did was passed for "targets I am about to
+ * create", and the links stayed dead when they were not created. `allowMissing` names, one by one,
+ * the links that may be published dead; the ones that do not resolve are returned so the write can
+ * say so. A missing link that is not named refuses the write; nothing excuses a malformed one.
  */
 export async function assertHmContentLinks(
   // Structural: only Resource lookups are needed, and the SeedClient generic makes a full
@@ -21197,11 +21241,28 @@ export async function assertHmContentLinks(
     request: (key: 'Resource', id: NonNullable<ReturnType<typeof unpackHmId>>) => Promise<unknown>
   },
   nodes: HMBlockNode[],
-  options: {skipResolve?: boolean; self?: string} = {},
-): Promise<void> {
+  options: {allowMissing?: unknown; self?: string} = {},
+): Promise<string[]> {
+  if (
+    options.allowMissing !== undefined &&
+    !(Array.isArray(options.allowMissing) && options.allowMissing.every((link) => typeof link === 'string'))
+  )
+    throw new APIError(
+      400,
+      'options.allowMissingLinks must be a list of the hm:// links that may be published before their target exists',
+    )
+  // A link is named by its target: the same document with another fragment or version is the same promise.
+  const targetKey = (link: string) => {
+    const view = extractViewTermFromUrl(link)
+    const id = unpackHmId(
+      view.accountUid ? `hm://${view.accountUid}` : view.commentId ? `hm://${view.commentId}` : view.url,
+    )
+    return id ? [id.uid, ...(id.path ?? [])].join('/') : link
+  }
+  const allowed = new Set(((options.allowMissing as string[] | undefined) ?? []).map(targetKey))
   const selfId = options.self ? unpackHmId(options.self) : null
   const links = [...new Set(collectHmContentLinks(nodes))]
-  if (links.length === 0) return
+  if (links.length === 0) return []
   const malformed: string[] = []
   const targets: Array<{link: string; id: NonNullable<ReturnType<typeof unpackHmId>>}> = []
   for (const link of links) {
@@ -21231,8 +21292,8 @@ export async function assertHmContentLinks(
       `Content contains malformed hm:// links — fix or remove them before publishing: ${malformed.join(' · ')}`,
     )
   }
-  if (options.skipResolve) return
   const broken: string[] = []
+  const missing: string[] = []
   const queue = targets.slice(0, MAX_LINK_RESOLUTION_CHECKS)
   const CONCURRENCY = 4
   for (let i = 0; i < queue.length; i += CONCURRENCY) {
@@ -21240,7 +21301,8 @@ export async function assertHmContentLinks(
       queue.slice(i, i + CONCURRENCY).map(async ({link, id}) => {
         try {
           const resource = await client.request('Resource', {...id, blockRef: null})
-          if (isRecord(resource) && resource.type === 'not-found') broken.push(link)
+          if (isRecord(resource) && resource.type === 'not-found')
+            (allowed.has(targetKey(link)) ? missing : broken).push(link)
         } catch {
           // Unreachable/erroring HM server: unverifiable, not broken. The write proceeds.
         }
@@ -21251,9 +21313,10 @@ export async function assertHmContentLinks(
     throw new APIError(
       400,
       `Content links to hm:// resources that do not exist on the server: ${broken.join(' · ')}. ` +
-        'Fix the links (read them to verify), or pass options.skipLinkCheck: true only if the targets are about to be created.',
+        'Nothing was published. Fix the links (read them to verify). If a target is a document you are about to create, publish this content without that link, create the target, then update to add the link. Only a link that must be published dead is named in options.allowMissingLinks: ["hm://…"].',
     )
   }
+  return missing
 }
 
 /**

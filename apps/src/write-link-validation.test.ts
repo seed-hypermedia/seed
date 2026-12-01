@@ -76,7 +76,7 @@ describe('assertHmContentLinks', () => {
   test('a link whose target does not exist fails the write with recovery guidance', async () => {
     const client = fakeClient((link) => (link === GOOD ? 'found' : 'not-found'))
     await expect(assertHmContentLinks(client, [linkedParagraph(GOOD), embedBlock(GOOD2)])).rejects.toThrow(
-      /do not exist.*other.*skipLinkCheck/s,
+      /do not exist.*other.*Nothing was published.*create the target, then update.*allowMissingLinks/s,
     )
   })
 
@@ -108,12 +108,16 @@ describe('assertHmContentLinks', () => {
     await assertHmContentLinks(client, [linkedParagraph(GOOD)])
   })
 
-  test('skipResolve skips resolution but never skips malformed-ness', async () => {
-    const client = fakeClient(() => 'not-found')
-    await assertHmContentLinks(client, [linkedParagraph(GOOD)], {skipResolve: true})
-    expect(client.asked).toEqual([])
+  test('a missing link passes only when it is named, and is returned', async () => {
+    const client = fakeClient((link) => (link === GOOD ? 'found' : 'not-found'))
+    const nodes = [linkedParagraph(GOOD), linkedParagraph(`${GOOD2}#block`)]
+    // Naming the target covers the link with a fragment; a found link that is named is not reported.
+    expect(await assertHmContentLinks(client, nodes, {allowMissing: [GOOD2, GOOD]})).toEqual([`${GOOD2}#block`])
+    // Naming some other link excuses nothing, and neither does a flag in place of a list.
+    await expect(assertHmContentLinks(client, nodes, {allowMissing: [GOOD]})).rejects.toThrow(/do not exist/)
+    await expect(assertHmContentLinks(client, nodes, {allowMissing: true})).rejects.toThrow(/must be a list/)
     await expect(
-      assertHmContentLinks(client, [linkedParagraph('hm://broken link')], {skipResolve: true}),
+      assertHmContentLinks(client, [linkedParagraph('hm://broken link')], {allowMissing: ['hm://broken link']}),
     ).rejects.toThrow(/malformed/)
   })
 
