@@ -71,6 +71,7 @@ import {
 import {LogoutVaultDialog} from '@shm/ui/components/logout-vault-dialog'
 import {Popover, PopoverContent, PopoverTrigger} from '@shm/ui/components/popover'
 import {focusExploreSearch} from '@shm/ui/explore-search-focus'
+import {SpaceSettingsButton} from '@shm/ui/space-settings-button'
 import {HMIcon} from '@shm/ui/hm-icon'
 import {Back, Forward} from '@shm/ui/icons'
 import {Spinner} from '@shm/ui/spinner'
@@ -484,7 +485,7 @@ export function AccountProfileButton() {
               onSelect={() => createSpaceDialog.open()}
             >
               <Plus className="size-5 text-green-600 dark:text-green-500" />
-              Create new space
+              Create space
             </DropdownMenuItem>
           )}
           {canLogOut ? (
@@ -587,14 +588,31 @@ export function PageActionButtons() {
   )
 }
 
-/** The space's own tools in its header: Agents, Bookmarks, and the Activity bell. */
+/** The space's own tools in its header: Agents, Bookmarks, the Activity bell, and the owner's settings gear. */
 export function SpaceHeaderTools() {
   return (
     <div className="flex items-center gap-1">
       <AssistantChatButton />
       <BookmarksButton />
       <NotificationButton />
+      <SpaceSettingsGear />
     </div>
+  )
+}
+
+function SpaceSettingsGear() {
+  const route = useNavRoute()
+  const navigate = useNavigate()
+  const spaceUid = getRouteSpaceUid(route)
+  const {isSiteOwner} = useIsSiteOwner(spaceUid ?? undefined)
+  if (!spaceUid || !isSiteOwner) return null
+  return (
+    <SpaceSettingsButton
+      spaceUid={spaceUid}
+      className="window-no-drag border border-transparent"
+      isActive={route.key === 'site-settings'}
+      onOpen={() => navigate({key: 'site-settings', id: hmId(spaceUid)})}
+    />
   )
 }
 

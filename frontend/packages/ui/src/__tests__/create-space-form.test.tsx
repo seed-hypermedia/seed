@@ -64,7 +64,7 @@ describe('CreateSpaceForm', () => {
   it('walks through all three steps and completes with the collected state', () => {
     const onComplete = vi.fn()
     renderForm({onComplete, initialState: {name: 'Alberti studio'}})
-    expect(container.textContent).toContain("Let's start! Name your space")
+    expect(container.textContent).toContain('Create your space')
     expect(container.textContent).toContain('Step 1/3')
 
     clickButton('Continue')
@@ -94,7 +94,7 @@ describe('CreateSpaceForm', () => {
     renderForm({onComplete: () => {}, initialState: {name: 'Alberti studio'}})
     clickButton('Continue')
     expect(container.textContent).toContain('Without a logo, the header shows your space name and its initial.')
-    expect(container.querySelector('img[alt="Alberti studio logo"]')).toBeNull()
+    expect(container.querySelector('img[alt="Space logo preview"]')).toBeNull()
 
     act(() => root.unmount())
     root = createRoot(container)
@@ -102,7 +102,7 @@ describe('CreateSpaceForm', () => {
     renderForm({onComplete: () => {}, initialState: {name: 'Alberti studio', logo}})
     clickButton('Continue')
     expect(container.textContent).toContain('Your logo replaces the space name in the header.')
-    expect(container.querySelector('img[alt="Alberti studio logo"]')?.getAttribute('src')).toBe('blob:preview')
+    expect(container.querySelector('img[alt="Space logo preview"]')?.getAttribute('src')).toBe('blob:preview')
     expect(findButton('Continue').disabled).toBe(false)
   })
 
@@ -148,18 +148,7 @@ describe('CreateSpaceForm', () => {
     expect(container.textContent).not.toContain('Back')
   })
 
-  it('calls onClose when the close button is pressed', () => {
-    const onClose = vi.fn()
-    renderForm({onComplete: () => {}, onClose})
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Close"]')!
-        .dispatchEvent(new MouseEvent('click', {bubbles: true}))
-    })
-    expect(onClose).toHaveBeenCalledOnce()
-  })
-
-  it('only renders the close button when onClose is provided', () => {
+  it('has no close button, since the panel closes by leaving it', () => {
     renderForm({onComplete: () => {}})
     expect(container.querySelector('[aria-label="Close"]')).toBeNull()
   })
