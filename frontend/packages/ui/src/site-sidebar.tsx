@@ -12,7 +12,7 @@ import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY} from '@shm/shared/models/query-keys'
 import {useQuery} from '@tanstack/react-query'
-import {ChevronsUpDown, Plus, Search} from 'lucide-react'
+import {ChevronsUpDown, Search} from 'lucide-react'
 import {useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {
@@ -206,14 +206,13 @@ export function SiteSidebar({
                       My Space
                     </DropdownMenuLabel>
                     <DropdownMenuItem
-                      className="gap-3 rounded-lg px-2 py-2 font-semibold"
+                      className="border-brand mx-1 my-1 justify-center rounded-lg border bg-transparent px-2 py-2.5"
                       onSelect={() => {
                         openCreateSpace()
                         onAfterNavigate?.()
                       }}
                     >
-                      <Plus className="size-4" />
-                      Create my space
+                      Create space
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
                 )}

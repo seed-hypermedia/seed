@@ -35,6 +35,7 @@ vi.mock('@shm/ui/create-space-form', () => ({
 }))
 vi.mock('@shm/ui/create-space-platform', () => ({createSpaceMetadata: (formState: unknown) => formState}))
 
+import {isSpaceSettingsTipQueued} from '@shm/ui/space-settings-tip'
 import {CreateSpaceFlow} from '../create-space-dialog'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -55,6 +56,7 @@ async function click(label: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   state.selectedAccountId = null
   state.home = {isLoading: false, data: undefined}
   state.homeTypes = {}
@@ -86,6 +88,8 @@ describe('CreateSpaceFlow', () => {
     )
     expect(state.navigate).toHaveBeenCalledWith({key: 'document', id: expect.objectContaining({uid: 'new-account'})})
     expect(onClose).toHaveBeenCalled()
+    // The new space's settings gear points itself out once.
+    expect(isSpaceSettingsTipQueued('new-account')).toBe(true)
   })
 
   it('does not replace a space the identity signed in on submit already has', async () => {
@@ -97,6 +101,7 @@ describe('CreateSpaceFlow', () => {
 
     expect(state.writeDraft).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+    expect(isSpaceSettingsTipQueued('existing-account')).toBe(false)
   })
 
   it('offers an account that already has a space its space or a different account', async () => {
