@@ -54,6 +54,7 @@ export type AppWindowEvent =
       targetDocumentId?: string
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       previousContent?: HMBlockNode[]
       publishedDocument?: HMDocument
       autoReload?: boolean

@@ -73,8 +73,6 @@ export type DocumentCardCleanupJob = {
   capabilityId?: string
   /** Temporary child draft identity, used to preserve its card placement. */
   cardBlockId?: string
-  cardParentId?: string
-  cardLeftSibling?: string
   targetBlockId?: string
   childDraftId?: string
   /** Targets for an add-cards batch operation, with blockIds fixed at enqueue for idempotent retries. */
@@ -139,9 +137,7 @@ type CleanupJobEffects = {
   loadParentDocument: (job: DocumentCardCleanupJob) => Promise<CleanupDocument | null>
   cleanupParentDraft: (job: DocumentCardCleanupJob, draft: CleanupDraft) => Promise<string[]>
   verifyPrimaryOutcome?: (job: DocumentCardCleanupJob) => Promise<void>
-  findTemporaryCard?: (
-    job: DocumentCardCleanupJob,
-  ) => Promise<string | {blockId: string; parentId?: string; leftSibling?: string} | undefined>
+  findTemporaryCard?: (job: DocumentCardCleanupJob) => Promise<string | undefined>
   reconcileParentDraft?: (job: DocumentCardCleanupJob, parentDocument: CleanupDocument) => Promise<void>
   executeConfirmedDeletion?: (job: DocumentCardCleanupJob) => Promise<void>
   planPublishedParent: (
@@ -539,15 +535,7 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
               assign(({context, event}) => ({
                 job: {
                   ...context.job,
-                  ...(typeof event.output === 'string'
-                    ? {cardBlockId: event.output}
-                    : event.output
-                      ? {
-                          cardBlockId: event.output.blockId,
-                          cardParentId: event.output.parentId,
-                          cardLeftSibling: event.output.leftSibling,
-                        }
-                      : {}),
+                  ...(typeof event.output === 'string' ? {cardBlockId: event.output} : {}),
                 },
               })),
               'progress',

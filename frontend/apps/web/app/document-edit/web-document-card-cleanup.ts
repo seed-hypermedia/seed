@@ -11,11 +11,8 @@ import {
   planDocumentCardRemoval,
   planDocumentCardRewrite,
 } from '@shm/shared/utils/document-card-cleanup'
-import {
-  executeConfirmedChildDeletion,
-  resolveDirectDocumentReferences,
-} from '@shm/shared/utils/confirmed-child-deletion'
-import {rebaseDocumentReferenceDraft, findPublishedCardPosition} from '@shm/shared/utils/document-reference-rebase'
+import {contentReferencesDocument, executeConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
+import {rebaseDocumentReferenceDraft} from '@shm/shared/utils/document-reference-rebase'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {hmId} from '@shm/shared/utils/entity-id-url'
@@ -156,7 +153,12 @@ async function reconcileParentDraft(job: DocumentCardCleanupJob, publishedDocume
     base = resource.document.content || []
   }
   const result = rebaseDocumentReferenceDraft(
-    {...job, sourceDocumentId: job.source?.id, targetDocumentId: job.target?.id},
+    {
+      ...job,
+      sourceDocumentId: job.source?.id,
+      targetDocumentId: job.target?.id,
+      cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
+    },
     base,
     draft.content,
     publishedDocument.content || [],
@@ -192,6 +194,7 @@ async function reconcileParentDraft(job: DocumentCardCleanupJob, publishedDocume
     targetDocumentId: getJobTargetDocumentId(job),
     previousContent: draft.content,
     publishedDocument,
+    conflictedBlockIds: result.conflictedBlockIds,
   })
 }
 
@@ -276,11 +279,7 @@ function createCleanupActor(deps: WebCleanupDeps) {
         }
         return undefined
       }
-      const blockId = find(draft?.content || [])
-      if (!blockId || !draft) return undefined
-      const published = await loadParentDocument(deps.client, getCleanupJobParent(job).id)
-      const position = findPublishedCardPosition(published?.content || [], draft.content, blockId)
-      return {blockId, parentId: position?.parent || '', leftSibling: position?.leftSibling || ''}
+      return find(draft?.content || [])
     },
     reconcileParentDraft: (job, document) => {
       if (workerError) throw new Error(workerError)
@@ -312,16 +311,8 @@ function createCleanupActor(deps: WebCleanupDeps) {
               ? planDocumentCardRemoval(parentDocument as any, sourceDocumentId, {targetBlockId: job.targetBlockId})
               : {changes: [], removedBlockIds: []}
       if (operation === 'add' && plan.changes.length && targetDocumentId) {
-        const references = await resolveDirectDocumentReferences((parentDocument as HMDocument).content || [])
-        if (references.ids.some((id) => id.id === targetDocumentId)) return {changes: [], removedBlockIds: []}
-        if (job.cardParentId !== undefined) {
-          for (const change of plan.changes) {
-            if (change.op.case === 'moveBlock') {
-              change.op.value.parent = job.cardParentId
-              change.op.value.leftSibling = job.cardLeftSibling || ''
-            }
-          }
-        }
+        if (await contentReferencesDocument((parentDocument as HMDocument).content || [], targetDocumentId))
+          return {changes: [], removedBlockIds: []}
       }
       const targetIdentity = job.target || (operation === 'add' ? job.source : undefined)
       if ((operation === 'add' || operation === 'rewrite') && plan.changes.length && targetIdentity) {
@@ -679,6 +670,7 @@ export type WebDraftExternallyModifiedEvent = {
   previousContent?: HMDocument['content']
   publishedDocument?: HMDocument
   changedBlockIds?: string[]
+  conflictedBlockIds?: string[]
 }
 
 function dispatchWebDraftExternallyModified(input: Omit<WebDraftExternallyModifiedEvent, 'type' | 'source'>) {

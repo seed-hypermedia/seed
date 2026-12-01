@@ -6,6 +6,9 @@ import {DocumentChange} from '../client/.generated/documents/v3alpha/documents_p
 import {
   compareBlocksWithMap,
   createBlocksMap,
+  removeDraftCardsFromEditorBlocks,
+  hasDraftCards,
+  getDraftOverridesAfterPublish,
   deduplicateBlockIds,
   expandObjectRemovals,
   getDocAttributeChanges,
@@ -352,5 +355,142 @@ describe('compareBlocksWithMap (publish-diff path)', () => {
     const parsed = HMPrepareDocumentChangeInputSchema.parse({account: 'z6Mk', path: '/doc', changes})
 
     expect(parsed.changes.map((c) => new DocumentChange(c as any).toJson())).toEqual(changes.map((c) => c.toJson()))
+  })
+})
+
+describe('removeDraftCardsFromEditorBlocks', () => {
+  const draftCard = (id: string, draftId: string, children: EditorBlock[] = []): EditorBlock =>
+    ({
+      id,
+      type: 'embed',
+      props: {url: '', view: 'Card', draftId},
+      content: [],
+      children,
+    }) as EditorBlock
+
+  it('drops draft cards with their whole subtree and keeps everything else', () => {
+    const blocks = [
+      paraWithText('before', 'a'),
+      draftCard('card', 'draft-1', [paraWithText('nested', 'inside card')]),
+      paraWithText('parent', 'p', [draftCard('deep', 'draft-2'), paraWithText('sibling', 's')]),
+      paraWithText('after', 'b'),
+    ]
+    const result = removeDraftCardsFromEditorBlocks(blocks)
+    expect(result.map((b) => b.id)).toEqual(['before', 'parent', 'after'])
+    expect(result[1]!.children.map((c) => c.id)).toEqual(['sibling'])
+  })
+
+  it('published changes never contain draftId', () => {
+    const draft: EditorBlock[] = [draftCard('card', 'draft-1')]
+    const {changes} = compareBlocksWithMap({}, removeDraftCardsFromEditorBlocks(draft), '')
+    expect(changes).toEqual([])
+    expect(JSON.stringify(changes.map((c) => c.toJson()))).not.toContain('draft-1')
+  })
+
+  it('keeps a linked embed that carries a stale draftId, with the draftId stripped', () => {
+    const linkedCard: EditorBlock = {
+      id: 'linked',
+      type: 'embed',
+      props: {url: 'hm://z6Mkchild/doc', view: 'Card', draftId: 'child-draft'},
+      content: [],
+      children: [paraWithText('nested', 'inside card')],
+    } as EditorBlock
+    const result = removeDraftCardsFromEditorBlocks([paraWithText('a', 'x'), linkedCard, paraWithText('b', 'y')])
+    expect(result.map((b) => b.id)).toEqual(['a', 'linked', 'b'])
+    const kept = result[1]!
+    expect((kept.props as {draftId?: string}).draftId).toBeUndefined()
+    expect((kept.props as {url?: string}).url).toBe('hm://z6Mkchild/doc')
+    expect(kept.children.map((c) => c.id)).toEqual(['nested'])
+  })
+})
+
+describe('getDraftOverridesAfterPublish', () => {
+  const paraNode = (id: string, children: HMBlockNode[] = []): HMBlockNode => ({
+    block: {id, type: 'Paragraph', text: 'text', attributes: {}, annotations: []},
+    children,
+  })
+  const draftCardNode = (id: string, draftId: string, children: HMBlockNode[] = []): HMBlockNode => ({
+    block: {
+      id,
+      type: 'Embed',
+      text: '',
+      link: '',
+      attributes: {draftId, view: 'Card' as const},
+      annotations: [],
+    },
+    children,
+  })
+  const published = {
+    version: 'bafyv1.bafyv2',
+    content: [paraNode('pub-1')],
+  }
+
+  it('returns null when the draft has no unpublished draft cards', () => {
+    expect(getDraftOverridesAfterPublish([paraNode('a')], published)).toBeNull()
+    // A linked embed with a stale draftId is a published card, not a draft card.
+    expect(
+      getDraftOverridesAfterPublish(
+        [
+          {
+            block: {
+              id: 'card',
+              type: 'Embed',
+              text: '',
+              link: 'hm://z6Mkchild/doc',
+              attributes: {draftId: 'child-draft', view: 'Card' as const},
+              annotations: [],
+            },
+            children: [],
+          },
+        ],
+        published,
+      ),
+    ).toBeNull()
+  })
+
+  it('returns overrides covering card subtrees and cleared overlays', () => {
+    const nodes = [
+      paraNode('a'),
+      draftCardNode('card', 'child-draft', [paraNode('nested'), draftCardNode('deep', 'other-draft')]),
+      paraNode('b'),
+    ]
+    const overrides = getDraftOverridesAfterPublish(nodes, published)
+    expect(overrides).not.toBeNull()
+    expect(overrides!.deps).toEqual(['bafyv1', 'bafyv2'])
+    expect(overrides!.baseBlocks).toEqual(published.content)
+    expect(overrides!.mineTouchedIds).toEqual(['card', 'nested', 'deep'])
+    expect(overrides!.removedChildDocumentIds).toEqual([])
+    expect(overrides!.removedChildDraftIds).toEqual([])
+    expect(overrides!.schemaDraft).toBeUndefined()
+    expect(overrides!.bindingSchemaDrafts).toBeUndefined()
+    expect(overrides!.navigation).toBeUndefined()
+    expect(overrides!.publishPath).toBeUndefined()
+  })
+})
+
+describe('hasDraftCards', () => {
+  const embedNode = (id: string, draftId?: string, children: HMBlockNode[] = []): HMBlockNode => ({
+    block: {
+      id,
+      type: 'Embed',
+      text: '',
+      link: '',
+      attributes: draftId ? {draftId, view: 'Card' as const} : {view: 'Card' as const},
+      annotations: [],
+    },
+    children,
+  })
+  const paraNode = (id: string, children: HMBlockNode[] = []): HMBlockNode => ({
+    block: {id, type: 'Paragraph', text: 'text', attributes: {}, annotations: []},
+    children,
+  })
+
+  it('finds a nested draft card', () => {
+    expect(hasDraftCards([paraNode('a'), paraNode('p', [embedNode('card', 'draft-1')])])).toBe(true)
+  })
+
+  it('is false when no embed carries a draftId', () => {
+    expect(hasDraftCards([paraNode('a'), embedNode('card', undefined, [paraNode('n')])])).toBe(false)
+    expect(hasDraftCards([])).toBe(false)
   })
 })

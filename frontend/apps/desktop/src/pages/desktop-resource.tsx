@@ -5,6 +5,7 @@ import {
   type ConfirmedChildDeletion,
 } from '@shm/shared/utils/confirmed-child-deletion'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import {getDraftOverridesAfterPublish, hasDraftCards} from '@shm/shared/utils/document-changes'
 import {useAppContext} from '@/app-context'
 import {CommentBox, renderDesktopInlineEditor, triggerCommentDraftFocus} from '@/components/commenting'
 import {useCopyReferenceUrl} from '@/components/copy-reference-url'
@@ -90,6 +91,7 @@ import {queryKeys} from '@shm/shared/models/query-keys'
 import {selectContext, useDocumentMachineRef, useOnDocumentRenamed} from '@shm/shared/models/use-document-machine'
 import {QueryBlockDraftsProvider} from '@shm/shared/query-block-drafts-context'
 import {getDraftIdFromDraftPathSegment, isPrivateDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
+import {collectChildDraftIds} from '@shm/shared/utils/child-draft-refs'
 import {useCommentNavigation} from '@shm/shared/utils/comment-navigation'
 import {displayHostname, hmIdToURL} from '@shm/shared/utils/entity-id-url'
 import {useNavigationDispatch, useNavRoute} from '@shm/shared/utils/navigation'
@@ -181,6 +183,7 @@ type DraftExternallyModifiedEvent = {
   targetDocumentId?: string
   deletedDocumentId?: string
   removedBlockIds?: string[]
+  conflictedBlockIds?: string[]
   autoReload?: boolean
   previousContent?: HMBlockNode[]
   publishedDocument?: HMDocument
@@ -261,6 +264,7 @@ function DraftExternalModificationMachineLogger() {
         deps: draft?.deps ?? null,
         maintenanceRevision: draft?.maintenanceRevision ?? 0,
         removedChildDocumentIds: draft?.removedChildDocumentIds ?? null,
+        removedChildDraftIds: draft?.removedChildDraftIds ?? null,
         mineTouchedIds: draft?.mineTouchedIds ?? null,
         baseBlocks: draft?.baseBlocks ?? null,
       })
@@ -442,7 +446,20 @@ export default function DesktopResourcePage() {
       window.location.reload()
       return
     }
-    if (event.source === 'document-card-cleanup') return
+    if (event.source === 'document-card-cleanup') {
+      const conflictCount = event.conflictedBlockIds?.length ?? 0
+      if (conflictCount > 0) {
+        toast.info(
+          `Another author also edited ${conflictCount} ${
+            conflictCount === 1 ? 'block' : 'blocks'
+          } — your version was kept.`,
+          {
+            duration: 6000,
+          },
+        )
+      }
+      return
+    }
     toast.message('This draft was updated in another window', {
       id: `draft-externally-modified-${id}`,
       duration: Infinity,
@@ -618,6 +635,7 @@ export default function DesktopResourcePage() {
           mineTouchedIds: input.mineTouchedIds.length ? input.mineTouchedIds : undefined,
           maintenanceRevision: input.maintenanceRevision ?? 0,
           removedChildDocumentIds: input.removedChildDocumentIds,
+          removedChildDraftIds: input.removedChildDraftIds,
           baseBlocks: input.baseBlocks ?? undefined,
           publishPath: input.publishPath ?? undefined,
         })
@@ -719,11 +737,39 @@ export default function DesktopResourcePage() {
         }
 
         await deleteDraftsForCleanup(input.draftId, input.deletedChildDraftIds)
-        await client.drafts.delete.mutate(input.draftId)
+        let keptDraftContent: HMBlockNode[] | undefined
+        const draftContentNodes = editorBlocksToHMBlockNodes(draftData.content || [])
+        let overrides: ReturnType<typeof getDraftOverridesAfterPublish> = null
+        if (hasDraftCards(draftContentNodes)) {
+          // Draft cards (and their subtrees) were left out of the publish: keep
+          // the parent draft, rebased onto the version just published, until the
+          // remaining children ship.
+          let publishedContent = result.content
+          if (!publishedContent && result.version) {
+            const resource = await universalClient.request('Resource', {...input.documentId, version: result.version})
+            if (resource.type === 'document') publishedContent = resource.document.content
+          }
+          overrides = getDraftOverridesAfterPublish(draftContentNodes, {
+            version: result.version,
+            content: publishedContent,
+          })
+        }
+        if (overrides) {
+          // Spread the stored draft so location/edit fields, maintenanceRevision
+          // and every overlay not explicitly reset survive the write.
+          await client.drafts.write.mutate({
+            ...draftData,
+            ...overrides,
+            signingAccount: input.publishAccountUid || undefined,
+          })
+          keptDraftContent = draftContentNodes
+        } else {
+          await client.drafts.delete.mutate(input.draftId)
+        }
         invalidateQueries([queryKeys.DRAFT, input.draftId])
         invalidateQueries([queryKeys.DRAFTS_LIST])
         invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT])
-        return result
+        return keptDraftContent ? {...result, keptDraftContent} : result
       }),
     [],
   )
@@ -799,6 +845,7 @@ export default function DesktopResourcePage() {
           cursorPosition: draft.cursorPosition,
           mineTouchedIds: draft.mineTouchedIds,
           removedChildDocumentIds: draft.removedChildDocumentIds,
+          removedChildDraftIds: draft.removedChildDraftIds,
           baseBlocks: draft.baseBlocks,
           publishPath: input.path,
         })
@@ -1238,17 +1285,7 @@ export default function DesktopResourcePage() {
   // Called at Publish click time so the popover always opens
   // when there are unresolved draft embeds
   const getUnpublishedChildCount = useCallback(() => {
-    const editor = editorRef.current
-    const blocks = editor?.topLevelBlocks ?? []
-    const ids = new Set<string>()
-    const walk = (nodes: any[]) => {
-      for (const b of nodes) {
-        if (b?.type === 'embed' && b?.props?.draftId) ids.add(b.props.draftId)
-        if (b?.children?.length) walk(b.children)
-      }
-    }
-    walk(blocks)
-    return ids.size
+    return collectChildDraftIds(editorRef.current?.topLevelBlocks ?? []).length
   }, [])
 
   const editingFloatingActions =
@@ -1337,6 +1374,7 @@ export default function DesktopResourcePage() {
                     existingDraftCursorPosition={draftData?.cursorPosition}
                     existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
                     existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
+                    existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
                     existingDraftMineTouchedIds={draftData?.mineTouchedIds}
                     existingDraftBaseBlocks={draftData?.baseBlocks}
                     existingDraftPublishPath={draftData?.publishPath}

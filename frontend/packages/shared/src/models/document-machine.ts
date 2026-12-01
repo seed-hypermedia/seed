@@ -59,7 +59,16 @@ export function reconcileLiveDocumentMaintenance(
   }
   const result =
     previous && liveContent
-      ? rebaseDocumentReferenceDraft(event, previous, mine, event.content)
+      ? rebaseDocumentReferenceDraft(
+          {
+            ...event,
+            cardRemoved:
+              !!event.childDraftId && (context.pendingDeletedChildDraftIds ?? []).includes(event.childDraftId),
+          },
+          previous,
+          mine,
+          event.content,
+        )
       : {content: event.content, mineTouchedIds: event.mineTouchedIds ?? context.mineTouchedIds}
   const baseline = event.publishedDocument?.content ?? event.baseBlocks ?? context.baseBlocks
   return {
@@ -69,6 +78,10 @@ export function reconcileLiveDocumentMaintenance(
       event,
       Array.from(new Set([...context.removedChildDocumentIds, ...(event.removedChildDocumentIds ?? [])])),
     ),
+    pendingDeletedChildDraftIds:
+      event.type === 'draft.externallyModified'
+        ? Array.from(new Set([...(context.pendingDeletedChildDraftIds ?? []), ...(event.removedChildDraftIds ?? [])]))
+        : context.pendingDeletedChildDraftIds,
     metadata: context.metadata,
     deps: event.deps ?? context.deps,
     baseBlocks: baseline,
@@ -371,6 +384,8 @@ export type DocumentMachineContext = {
   referencedChildDraftIds: string[]
   /** Child draft ids whose cards were removed and should be deleted on publish/discard unless restored by undo. */
   pendingDeletedChildDraftIds: string[]
+  /** Whether an in-flight discard should also delete the child drafts whose cards this draft references or removed. */
+  discardDeleteChildDrafts: boolean
   /**
    * True when `publish.start` is received while an autosave/create is in flight
    * or while the draft has unsaved changes. Causes the machine to flush the
@@ -504,7 +519,7 @@ export type DocumentMachineEvent =
   | {type: 'publish.skipChildDeletion'}
   | {type: 'publish.cancelChildDeletion'}
   | {type: 'document.remoteUpdate'; document: HMDocument}
-  | {type: 'edit.discard'}
+  | {type: 'edit.discard'; deleteChildDrafts?: boolean}
   | {type: 'childReferences.removed'; documentIds: string[]}
   | {type: 'childDraftRefs.changed'; draftIds: string[]}
   | {type: 'capability.changed'; canEdit: boolean}
@@ -522,6 +537,8 @@ export type DocumentMachineEvent =
       maintenanceRevision?: number
       /** Block IDs the user previously touched in this draft (persisted across reloads). */
       removedChildDocumentIds?: string[] | null
+      /** Child draft ids whose cards were removed in this draft (persisted across reloads). */
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       /** Three-way merge base captured when the draft was first started or last rebased. */
       baseBlocks?: HMBlockNode[] | null
@@ -547,12 +564,14 @@ export type DocumentMachineEvent =
       source?: 'document-card-cleanup'
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       content?: HMBlockNode[] | null
       cursorPosition?: number | null
       metadata?: HMMetadata | null
       deps?: string[] | null
       maintenanceRevision?: number
       removedChildDocumentIds?: string[] | null
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       baseBlocks?: HMBlockNode[] | null
       publishPath?: string[] | null
@@ -586,6 +605,8 @@ export type WriteDraftInput = {
   signingAccountId: string | null
   /** Explicit authored child-reference removals retained across reloads. */
   removedChildDocumentIds?: string[]
+  /** Child drafts whose cards were removed; persisted so a reload still deletes them on publish/discard. */
+  removedChildDraftIds?: string[]
   /** Block IDs the user has locally touched since edit-start (or last rebase). */
   mineTouchedIds: string[]
   /** Three-way merge base captured at edit-start (or updated by `rebase.apply`). */
@@ -731,6 +752,35 @@ function renameRegion(): any {
 }
 
 // -- Machine --
+
+/**
+ * Overlay fields reset whenever draft state is cleared or concluded — shared by
+ * `clearDraftState` and `concludePublishDraftState` so the two cannot drift.
+ */
+const draftOverlayReset = {
+  hasChangedWhileSaving: false,
+  draftCursorPosition: null,
+  pendingEditCursorPosition: null,
+  metadata: {},
+  navigation: undefined,
+  removedChildDocumentIds: [],
+  mineTouchedIds: [],
+  maintenanceRevision: 0,
+  pendingRemoteDocument: null,
+  pendingRebase: null,
+  pendingPathOverride: null,
+  pendingPublish: false,
+  pendingExitEditingAfterSave: false,
+  referencedChildDraftIds: [],
+  pendingDeletedChildDraftIds: [],
+  discardDeleteChildDrafts: true,
+  publishPath: null,
+  schemaDraft: null,
+  bindingSchemaDrafts: null,
+  renameError: null,
+  renameTargetPath: null,
+  draftHidden: false,
+}
 
 export const documentMachine = setup({
   types: {
@@ -936,33 +986,40 @@ export const documentMachine = setup({
         return deriveDocumentType(content, context.documentId)
       },
     }),
+    concludePublishDraftState: assign(({context, event}) => {
+      const output = (event as any).output as (HMDocument & {keptDraftContent?: HMBlockNode[]}) | undefined
+      if (output?.keptDraftContent) {
+        // The publish left draft cards (and their subtrees) behind: keep the
+        // draft, rebase it onto the version just published, and hold back the
+        // card overlays until their children ship. The maintenance epoch and
+        // the still-referenced child drafts survive — the cards stay in the
+        // draft, so autosaves and removals must keep tracking them.
+        return {
+          ...draftOverlayReset,
+          maintenanceRevision: context.maintenanceRevision,
+          referencedChildDraftIds: context.referencedChildDraftIds,
+          documentType: deriveDocumentType(output.keptDraftContent, context.documentId),
+          draftContent: output.keptDraftContent,
+          deps: output.version ? output.version.split('.') : context.deps,
+          baseBlocks: output.content ?? context.baseBlocks,
+        }
+      }
+      return {
+        ...draftOverlayReset,
+        documentType: deriveDocumentType(output?.content ?? context.document?.content ?? [], context.documentId),
+        draftId: null,
+        draftCreated: false,
+        draftContent: null,
+        baseBlocks: null,
+      }
+    }),
     clearDraftState: assign({
+      ...draftOverlayReset,
       documentType: ({context}) => deriveDocumentType(context.document?.content ?? [], context.documentId),
       draftId: null,
       draftCreated: false,
-      hasChangedWhileSaving: false,
       draftContent: null,
-      draftCursorPosition: null,
-      pendingEditCursorPosition: null,
-      metadata: {},
-      navigation: undefined,
       baseBlocks: null,
-      removedChildDocumentIds: [],
-      mineTouchedIds: [],
-      maintenanceRevision: 0,
-      pendingRemoteDocument: null,
-      pendingRebase: null,
-      pendingPathOverride: null,
-      pendingPublish: false,
-      pendingExitEditingAfterSave: false,
-      referencedChildDraftIds: [],
-      pendingDeletedChildDraftIds: [],
-      publishPath: null,
-      schemaDraft: null,
-      bindingSchemaDrafts: null,
-      renameError: null,
-      renameTargetPath: null,
-      draftHidden: false,
     }),
     clearEditingState: assign({
       // Preserve draftId and metadata so re-entering editing reuses the same draft
@@ -1175,6 +1232,9 @@ export const documentMachine = setup({
     markPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: true,
     }),
+    setDiscardDeleteChildDrafts: assign({
+      discardDeleteChildDrafts: ({event}) => (event.type === 'edit.discard' ? event.deleteChildDrafts ?? true : true),
+    }),
     clearPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: false,
     }),
@@ -1251,6 +1311,10 @@ export const documentMachine = setup({
         event.type === 'draft.resolved'
           ? event.removedChildDocumentIds ?? context.removedChildDocumentIds
           : context.removedChildDocumentIds,
+      pendingDeletedChildDraftIds: ({event, context}) =>
+        event.type === 'draft.resolved'
+          ? event.removedChildDraftIds ?? context.pendingDeletedChildDraftIds
+          : context.pendingDeletedChildDraftIds,
       maintenanceRevision: ({event, context}) =>
         event.type === 'draft.resolved' ? event.maintenanceRevision ?? 0 : context.maintenanceRevision,
       mineTouchedIds: ({event, context}) => {
@@ -1341,9 +1405,11 @@ export const documentMachine = setup({
         return doc ?? null
       },
       editorBaseline: ({event}) => {
-        const doc = (event as any).output as HMDocument
+        const doc = (event as any).output as HMDocument & {keptDraftContent?: HMBlockNode[]}
         if (!doc) return null
-        return hmBlocksToEditorContent(doc.content ?? [], {childrenType: 'Group'})
+        // When the publish held back draft cards, the editor baseline is the
+        // kept draft (cards included), not the published content.
+        return hmBlocksToEditorContent(doc.keptDraftContent ?? doc.content ?? [], {childrenType: 'Group'})
       },
     }),
     setEditorBaselineFromSnapshot: assign({
@@ -1573,6 +1639,7 @@ export const documentMachine = setup({
     pendingExitEditingAfterSave: false,
     referencedChildDraftIds: [],
     pendingDeletedChildDraftIds: [],
+    discardDeleteChildDrafts: true,
     error: null,
     transientResourceError: null,
     oldVersionEditNoticeShown: false,
@@ -1646,6 +1713,7 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
+            actions: ['setDiscardDeleteChildDrafts'],
           },
           {
             actions: ['clearDraftState', 'pushPublishedContentToEditor'],
@@ -1758,7 +1826,10 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
-            actions: [() => console.log('[DocMachine] edit.discard received in editing → discarding')],
+            actions: [
+              'setDiscardDeleteChildDrafts',
+              () => console.log('[DocMachine] edit.discard received in editing → discarding'),
+            ],
           },
           {
             target: 'loaded',
@@ -2016,6 +2087,7 @@ export const documentMachine = setup({
                   editPath: context.editPath,
                   signingAccountId: context.signingAccountId,
                   removedChildDocumentIds: context.removedChildDocumentIds,
+                  removedChildDraftIds: context.pendingDeletedChildDraftIds,
                   mineTouchedIds: context.mineTouchedIds,
                   // Fall back to the published document body so an
                   // attributes-only edit (no content editor mounted) preserves
@@ -2154,6 +2226,7 @@ export const documentMachine = setup({
                   editPath: context.editPath,
                   signingAccountId: context.signingAccountId,
                   removedChildDocumentIds: context.removedChildDocumentIds,
+                  removedChildDraftIds: context.pendingDeletedChildDraftIds,
                   mineTouchedIds: context.mineTouchedIds,
                   // Fall back to the published document body so an
                   // attributes-only edit (no content editor mounted) preserves
@@ -2307,7 +2380,9 @@ export const documentMachine = setup({
         src: 'discardDraft',
         input: ({context}) => ({
           draftId: context.draftId!,
-          deletedChildDraftIds: context.pendingDeletedChildDraftIds,
+          deletedChildDraftIds: context.discardDeleteChildDrafts
+            ? Array.from(new Set([...context.pendingDeletedChildDraftIds, ...context.referencedChildDraftIds]))
+            : [],
         }),
         onDone: {
           target: 'loaded',
@@ -2437,7 +2512,7 @@ export const documentMachine = setup({
         },
         cleaningUp: {
           entry: [
-            'clearDraftState',
+            'concludePublishDraftState',
             'updatePublishedVersion',
             // Fire-and-forget push to destination servers. The spawned child runs
             // independently of the machine's state transitions; its outcome is

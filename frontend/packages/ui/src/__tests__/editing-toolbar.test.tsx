@@ -40,6 +40,7 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
   selectDraftHidden: (s: any) => s.context.draftHidden,
   selectMetadata: (s: any) => s.context.metadata,
   selectSaveIndicatorStatus: () => 'hidden',
+  selectDiscardChildDraftIds: () => [],
   selectRenameState: () => selectMock.renameState,
   selectRenameError: () => selectMock.renameError,
   selectPublishPath: () => selectMock.publishPath,
@@ -116,6 +117,7 @@ describe('editing-toolbar publish disabled states', () => {
 
   it.each([
     {published: true, changes: 0, children: 0, action: null},
+    {published: true, changes: 0, children: 1, action: 'Discard Changes'},
     {published: true, changes: 1, children: 0, action: 'Discard Changes'},
     {published: true, changes: 1, children: 1, action: 'Discard Changes'},
     {published: false, changes: 0, children: 0, action: 'Delete Draft'},
@@ -135,7 +137,7 @@ describe('editing-toolbar publish disabled states', () => {
       const labels = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
       expect(labels).toEqual(action ? [action] : [])
       const publish = findButtonByText(container, 'Publish')!
-      expect(publish.className.includes('bg-neutral-100')).toBe(changes === 0 || children > 0)
+      expect(publish.className.includes('bg-neutral-100')).toBe(changes === 0)
       if (action) {
         act(() =>
           document.body.querySelector('[role="menuitem"]')!.dispatchEvent(new MouseEvent('click', {bubbles: true})),
@@ -221,6 +223,54 @@ describe('editing-toolbar publish disabled states', () => {
       expect(publishTrigger).toBeTruthy()
       expect(publishTrigger?.className).not.toContain('bg-neutral-100')
       expect(publishTrigger?.className).not.toContain('text-neutral-500')
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('keeps Publish enabled with unpublished children and shows the held-card note', () => {
+    unpublishedChangeCountMock.mockReturnValue(2)
+    const docId = hmId('acct-1', {path: ['my-doc']})
+    const {container, root} = renderNode(
+      <PublishButtonWithPopover
+        docId={docId}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
+        getUnpublishedChildCount={() => 1}
+      />,
+    )
+
+    try {
+      const publishTrigger = findButtonByText(container, 'Publish')!
+      expect(publishTrigger.className).not.toContain('bg-neutral-100')
+      act(() => {
+        publishTrigger.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain('An unpublished document stays in your draft until you publish it.')
+      const popoverPublishButton = findButtonByText(document.body, 'Publish: Make it live now')
+      expect(popoverPublishButton?.disabled).toBe(false)
+      act(() => {
+        popoverPublishButton?.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'publish.start'})
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('pluralizes the held-card note for several unpublished children', () => {
+    unpublishedChangeCountMock.mockReturnValue(2)
+    const docId = hmId('acct-1', {path: ['my-doc']})
+    const {container, root} = renderNode(
+      <PublishButtonWithPopover docId={docId} existingMenuItems={[]} unpublishedChildCount={3} />,
+    )
+
+    try {
+      const publishTrigger = findButtonByText(container, 'Publish')!
+      act(() => {
+        publishTrigger.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain('3 unpublished documents stay in your draft until you publish them.')
     } finally {
       cleanup(root, container)
     }

@@ -1121,6 +1121,87 @@ describe('DocumentLifecycle machine', () => {
     actor.stop()
   })
 
+  it('publishing with keptDraftContent keeps the draft rebased onto the published version', async () => {
+    const publishedNode: HMBlockNode = {
+      block: {id: 'published', type: 'Paragraph', text: 'published text', attributes: {}},
+      children: [],
+    }
+    const cardNode: HMBlockNode = {
+      block: {
+        id: 'card',
+        type: 'Embed',
+        link: 'hm://z6Mktest/child',
+        attributes: {view: 'Card', draftId: 'child-draft'},
+      },
+      children: [{block: {id: 'nested', type: 'Paragraph', text: 'in card', attributes: {}}, children: []}],
+    }
+    const publishedDocument = {
+      ...mockDocument,
+      content: [publishedNode],
+      version: 'bafynew',
+    }
+    const keptDraftContent = [publishedNode, cardNode]
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<{id: string}, any>(async () => ({id: 'my-draft'})),
+        publishDocument: fromPromise<HMDocument & {keptDraftContent?: HMBlockNode[]}, any>(async () => ({
+          ...publishedDocument,
+          keptDraftContent,
+        })),
+      },
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, existingDraftId: 'my-draft', maintenanceRevision: 3},
+    })
+    actor.start()
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'childDraftRefs.changed', draftIds: ['child-draft']})
+    actor.send({type: 'publish.start'})
+
+    await new Promise((r) => setTimeout(r, 50))
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    // The draft survives: its content is the kept draft (cards included),
+    // rebased onto the version just published.
+    expect(snapshot.context.draftId).toBe('my-draft')
+    expect(snapshot.context.draftContent).toEqual(keptDraftContent)
+    expect(snapshot.context.deps).toEqual(['bafynew'])
+    expect(snapshot.context.baseBlocks).toEqual(publishedDocument.content)
+    expect(snapshot.context.document).toMatchObject(publishedDocument)
+    expect(snapshot.context.publishedVersion).toBe('bafynew')
+    expect(snapshot.context.mineTouchedIds).toEqual([])
+    expect(snapshot.context.pendingDeletedChildDraftIds).toEqual([])
+    expect(snapshot.context.removedChildDocumentIds).toEqual([])
+    // The maintenance epoch and the still-referenced child drafts survive: the
+    // cards stay in the draft, so autosaves and removals must keep tracking them.
+    expect(snapshot.context.maintenanceRevision).toBe(3)
+    expect(snapshot.context.referencedChildDraftIds).toEqual(['child-draft'])
+    actor.stop()
+  })
+
+  it('publishing without keptDraftContent clears draft state as before', async () => {
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<{id: string}, any>(async () => ({id: 'my-draft'})),
+        publishDocument: fromPromise<HMDocument, any>(async () => ({...mockDocument, version: 'bafynew'})),
+      },
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, existingDraftId: 'my-draft'},
+    })
+    actor.start()
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'publish.start'})
+
+    await new Promise((r) => setTimeout(r, 50))
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    expect(snapshot.context.draftId).toBeNull()
+    expect(snapshot.context.draftContent).toBeNull()
+    expect(snapshot.context.baseBlocks).toBeNull()
+    actor.stop()
+  })
+
   it('publish.start with pathOverride forwards the array verbatim into the actor input', async () => {
     let receivedInput: any = null
     const machine = documentMachine.provide({
@@ -1722,7 +1803,8 @@ describe('DocumentLifecycle machine', () => {
     actor.send({type: 'childDraftRefs.changed', draftIds: ['child-b']})
     actor.send({type: 'edit.discard'})
     await new Promise((r) => setTimeout(r, 0))
-    expect(discardInput).toEqual({draftId: 'parent-draft', deletedChildDraftIds: ['child-a']})
+    // Discarding deletes both the removed-card drafts and the still-referenced ones.
+    expect(discardInput).toEqual({draftId: 'parent-draft', deletedChildDraftIds: ['child-a', 'child-b']})
     expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}})
     actor.stop()
   })

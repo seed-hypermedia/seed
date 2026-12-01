@@ -3,6 +3,7 @@ import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import {type DocumentMachineEvent} from '@shm/shared/models/document-machine'
 import {useAccount} from '@shm/shared/models/entity'
 import {
+  selectDiscardChildDraftIds,
   selectDocument,
   selectDraftHidden,
   selectDraftId,
@@ -86,7 +87,7 @@ export type EditingToolbarCallbacks = {
   /** Resolve the public URL where this doc is/will be available. */
   getDocumentUrl?: (docId: UnpackedHypermediaId) => string | null
   /** Confirm + perform discard. Desktop opens delete-draft dialog; web shows a simple confirm. */
-  onDiscardConfirm?: (draftId: string, send: (e: DocumentMachineEvent) => void) => void
+  onDiscardConfirm?: (draftId: string, send: (e: DocumentMachineEvent) => void, childDraftIds?: string[]) => void
   /** Navigate to document versions panel. Row hidden when undefined. */
   onGoToVersions?: (docId: UnpackedHypermediaId) => void
   /**
@@ -378,16 +379,11 @@ export function PublishPopoverBody({
       </div>
 
       {unpublishedChildCount > 0 ? (
-        <div className="border-warning bg-warning/10 text-warning-foreground -mx-2 rounded-md border px-4 py-3 text-sm">
-          <p className="font-medium">
-            {unpublishedChildCount === 1
-              ? 'This document embeds an unpublished draft.'
-              : `This document embeds ${unpublishedChildCount} unpublished drafts.`}
-          </p>
-          <p className="text-muted-foreground mt-1">
-            Publish {unpublishedChildCount === 1 ? 'it' : 'them'} first before publishing this document.
-          </p>
-        </div>
+        <p className="text-muted-foreground -mx-2 px-4 text-sm">
+          {unpublishedChildCount === 1
+            ? 'An unpublished document stays in your draft until you publish it.'
+            : `${unpublishedChildCount} unpublished documents stay in your draft until you publish them.`}
+        </p>
       ) : null}
 
       <Separator className="bg-black/10 dark:bg-white/10" />
@@ -450,14 +446,8 @@ function isContentEditable(element: Element): boolean {
   return !!host && host.getAttribute('contenteditable') !== 'false'
 }
 
-function canPublishDocument({
-  changeCount,
-  unpublishedChildCount,
-}: {
-  changeCount: number
-  unpublishedChildCount: number
-}) {
-  return changeCount > 0 && unpublishedChildCount === 0
+function canPublishDocument({changeCount}: {changeCount: number}) {
+  return changeCount > 0
 }
 
 /** Trigger button for the Publish popover. */
@@ -513,17 +503,15 @@ export function PublishButtonWithPopover({
   const changeCount = useUnpublishedChangeCount()
   const showPublish = !hidePublishWhenClean || isUnpublishedDraft || changeCount > 0
   const effectiveUnpublishedChildCount = Math.max(unpublishedChildCount, getUnpublishedChildCount?.() ?? 0)
-  const canPublish = canPublishDocument({
-    changeCount,
-    unpublishedChildCount: effectiveUnpublishedChildCount,
-  })
+  const canPublish = canPublishDocument({changeCount})
   const send = useDocumentSend()
+  const discardChildDraftIds = useDocumentSelector(selectDiscardChildDraftIds)
 
   const popoverState = usePopoverState()
 
   const editingTrailingItems: MenuItemType[] = []
 
-  if (draftId && (isUnpublishedDraft || changeCount > 0)) {
+  if (draftId && (isUnpublishedDraft || changeCount > 0 || effectiveUnpublishedChildCount > 0)) {
     editingTrailingItems.push({
       key: 'discard-changes',
       label: isUnpublishedDraft ? 'Delete Draft' : 'Discard Changes',
@@ -531,7 +519,7 @@ export function PublishButtonWithPopover({
       variant: 'destructive' as const,
       onClick: () => {
         if (onDiscardConfirm) {
-          onDiscardConfirm(draftId, send)
+          onDiscardConfirm(draftId, send, discardChildDraftIds)
         } else {
           send({type: 'edit.discard'})
         }
@@ -555,11 +543,6 @@ export function PublishButtonWithPopover({
 
   const handlePublishTriggerClick = (e: React.MouseEvent) => {
     e.preventDefault()
-    const livePeekAtClick = getUnpublishedChildCount?.() ?? 0
-    if (livePeekAtClick > 0 || !canPublish) {
-      popoverState.onOpenChange(true)
-      return
-    }
     popoverState.onOpenChange(!popoverState.open)
   }
 
