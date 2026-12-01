@@ -115,6 +115,7 @@ export function EmbedWrapper({
   const linkProps = useRouteLink(effectiveRoute ?? null, {replace: !!id?.blockRef})
   const {onClick: routeOnClick, tag: _routeTag, ...linkAttributes} = linkProps
   const sourceLink = useRef<HTMLAnchorElement>(null)
+  const pressStart = useRef<{x: number; y: number} | null>(null)
   const canNavigate = !!(openOnClick && effectiveRoute)
 
   const openSource = (event: MouseEvent<HTMLElement>) => {
@@ -122,8 +123,13 @@ export function EmbedWrapper({
     if (event.type === 'auxclick' && !middleClick) return
     if (isInteractiveEmbedClickTarget(event)) return
 
+    const start = pressStart.current
+    pressStart.current = null
     const selection = window.getSelection()
-    if (selection && selection.toString().length > 0) {
+    // A stationary press can select an entire non-editable embed in Chromium. Only
+    // suppress navigation for a real text-selection drag, not that browser artifact.
+    const dragged = start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4
+    if (selection && selection.toString().length > 0 && (!start || dragged)) {
       event.preventDefault()
       return
     }
@@ -158,6 +164,10 @@ export function EmbedWrapper({
       contentEditable={false}
       onMouseDownCapture={(event) => {
         // Let the browser select text, but keep ProseMirror from selecting the embed node.
+        pressStart.current =
+          canNavigate && event.button === 0 && !isInteractiveEmbedClickTarget(event)
+            ? {x: event.clientX, y: event.clientY}
+            : null
         if (canNavigate && !isInteractiveEmbedClickTarget(event)) event.stopPropagation()
       }}
       className={cn(
