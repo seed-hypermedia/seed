@@ -157,6 +157,16 @@ Omit \`options.action\` (or use \`document\`). Write markdown in \`content\`; pa
 {"address":"hm://SIGNER_UID/notes","content":"First paragraph.","options":{"name":"Notes","metadata":{"summary":"Working notes"},"signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
 \`\`\`
 
+## A document with sub-documents
+
+A parent has to exist before its children, and a link has to resolve when it is published. So a parent that links its children is written in this order, all in the same turn:
+
+1. Create the parent with its real text and no links to children that do not exist yet. Name the sections in plain words.
+2. Create each child.
+3. Update the parent to add the links, with \`options.edits\` on the paragraphs that mention them.
+
+Finish all three steps before you delegate, wait on another session, or start long work: a reader can open the parent the moment it is published. A page that only lists its children needs no links at all: give it a Query block (\`mode: "Children"\`), which lists them as they are created. Do not reach for \`options.allowMissingLinks\` here: it is for a link that has to stay dead, not for one whose target you are about to create.
+
 ## Update
 
 Use \`options.action: "update"\` at the existing document address, and read the document first. Its body changes in one of two ways. Omit both to change only \`name\` or \`metadata\`.
