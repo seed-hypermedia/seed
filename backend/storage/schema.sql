@@ -147,7 +147,10 @@ INSERT INTO blob_visibility_rules VALUES
 ('*', '*', 'DagPB'),
 -- Any blob that has a link of any type to a Raw blob propagates its visibility downstream.
 -- Raw blobs can be linked in Changes, Profiles, and DagPB blobs.
-('*', '*', 'Raw');
+('*', '*', 'Raw'),
+-- Any blob that has a link of any type to an Object propagates its visibility downstream.
+-- An Object is unsigned DAG-CBOR data, such as a schema a document names in its attributes.
+('*', '*', 'Object');
 
 -- Stores some relevant attributes for structural blobs,
 -- which are those blobs that we can understand more deeply than just an opaque blob.
@@ -396,8 +399,10 @@ CREATE TABLE blob_links (
 -- Raw for a stored blob with the raw codec (85), which is never indexed. A target
 -- we don't have or haven't indexed matches no rule, so no visibility is assigned
 -- to it until it arrives, and then its own visibility check picks up the links.
--- A stored blob with any other codec that isn't indexed stays untyped, so it never
--- inherits visibility. No such codecs are in use.
+-- A stored DAG-CBOR blob is typed by its indexer: one of our signed types, or
+-- Object when it is unsigned data. One that no indexer took (a signed blob of a
+-- type we don't know, or one still waiting for its dependencies) stays untyped,
+-- so it never inherits visibility.
 CREATE VIEW blob_links_with_types (
     source,
     source_type,

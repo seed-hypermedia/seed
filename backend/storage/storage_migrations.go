@@ -62,6 +62,21 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Let unsigned DAG-CBOR data, such as a schema, take the visibility of the
+	// blobs that link to it. The migration before this one stopped typing every
+	// blob we hadn't indexed as Raw, and a schema is neither a signed blob nor
+	// raw media, so it was left with no type and no visibility: a server refused
+	// to serve the schemas a public document names. Such a blob is now indexed
+	// as an Object, which this rule covers. The reindex types the ones we hold.
+	{Version: "2026-12-01.123413", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := scheduleReindex(conn); err != nil {
+			return err
+		}
+
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			INSERT OR IGNORE INTO blob_visibility_rules VALUES ('*', '*', 'Object');
+		`))
+	}},
 	// Assign no visibility to a blob until we have it. The view typed every
 	// blob we hadn't indexed as Raw, so a link to a Change or DagPB blob that
 	// hadn't arrived matched the Raw visibility rule, and a private Change
