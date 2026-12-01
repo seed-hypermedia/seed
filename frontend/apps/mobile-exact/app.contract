@@ -92,7 +92,7 @@ component App
   derive readContextServer = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
   derive dirUid = match first(readStack.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
   derive authorUids = readStack.filter(e => e.name == "author").map(e => e.params.uid)
-  derive readCurrent = match first(sortBy(readStack.filter(e => e.name == "read" or e.name == "doc"), (x, i) => i, "desc")) { case some(e) => (e.name == "read" ? match first(docs.filter(d => d.ref == "")) { case some(d) => d.uid, case none => "" } : e.params.ref), case none => "" }
+  derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
   resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()

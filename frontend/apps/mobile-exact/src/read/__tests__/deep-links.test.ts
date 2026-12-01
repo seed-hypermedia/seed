@@ -71,15 +71,15 @@ test('a deep-linked document page keeps the URL as its ref and shows the resolve
   expect(bad.uid).toBe('')
 })
 
-
 test('a typed site and gateway URL read from their own server, not the configured default', async () => {
   const requests: string[] = []
-  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input))
     requests.push(url.origin)
     if (url.origin !== 'https://typed-site.test') throw new Error('wrong server')
     if (url.pathname === '/hm/api/config') return Response.json({registeredAccountUid: 'z6MkTyped'})
-    if (url.pathname === '/api/Resource') return json({type: 'document', document: {metadata: {name: 'Typed site'}, content: [], authors: []}})
+    if (url.pathname === '/api/Resource')
+      return json({type: 'document', document: {metadata: {name: 'Typed site'}, content: [], authors: []}})
     return json({results: []})
   })
   for (const ref of ['https://typed-site.test/notes', 'https://typed-site.test/hm/z6MkTyped/other']) {

@@ -15,7 +15,7 @@ export function openSite(input: string): {url: string; error: string} {
     if (url.protocol === 'hm:' || url.pathname.startsWith('/hm/')) {
       const ref = refFromUrl(address)
       if (!ref || !/^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$/.test(ref.split('/')[0]!)) return invalid
-      if (ref.split('/').some(s => s.startsWith(':'))) return invalid
+      if (ref.split('/').some((s) => s.startsWith(':'))) return invalid
     } else if (!url.hostname.includes('.') || !siteUrlParts(address)) {
       return invalid
     }
