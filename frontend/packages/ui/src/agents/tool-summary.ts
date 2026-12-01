@@ -242,6 +242,20 @@ export function toolCallAddress(item: ChatToolPart): string | undefined {
   return getFirstToolString(item.args, ['address', 'id', 'url', 'path'])
 }
 
+/**
+ * A link to the version of a tool document that a `call` ran, or undefined when the row is not such
+ * a call or the server recorded no version. A tool linked at its latest version changes when its
+ * author publishes, so the row says which one this call actually ran, and opens the tool as it was.
+ */
+export function toolVersionLink(item: ChatToolPart): {url: string; label: string} | undefined {
+  if (item.name !== 'call') return undefined
+  const tool = getToolString(item.args, 'tool')
+  const version = getToolString(item.rawOutput, 'toolVersion')
+  if (!tool?.startsWith('hm://') || !version) return undefined
+  const address = tool.trim().split(/[?#]/)[0]
+  return {url: `${address}?v=${version}`, label: `version ${version.slice(-6)}`}
+}
+
 function pluralize(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }

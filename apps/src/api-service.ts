@@ -18098,6 +18098,8 @@ export async function executeCallVerb(
       }`,
       result: files.result,
       callId: call.id,
+      // The version that ran, so whoever reads the session can open the tool as it was then.
+      ...(call.toolVersion ? {toolVersion: call.toolVersion} : {}),
       ...(unread ? {documentation} : {}),
     }
   }

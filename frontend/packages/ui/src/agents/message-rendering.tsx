@@ -27,6 +27,7 @@ import {
   resolveToolRowSummary,
   shortUrlLabel,
   toolCallAddress,
+  toolVersionLink,
   type ToolLinkTarget,
   type ToolRowSummary,
 } from './tool-summary'
@@ -1155,20 +1156,24 @@ function getToolLinks(item: ChatToolPart) {
   const output = item.rawOutput
   const links = metadata?.render.links || []
   const seen = new Set<string>()
+  const version = toolVersionLink(item)
 
-  return links.flatMap((link) => {
-    const source = link.source === 'input' ? input : output
-    const urls = getPathValues(source, link.path)
-    const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
+  return [
+    ...(version ? [version] : []),
+    ...links.flatMap((link) => {
+      const source = link.source === 'input' ? input : output
+      const urls = getPathValues(source, link.path)
+      const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
 
-    return urls.flatMap((url, index) => {
-      if (typeof url !== 'string' || !url) return []
-      if (seen.has(url)) return []
-      seen.add(url)
-      const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
-      return [{url, label}]
-    })
-  })
+      return urls.flatMap((url, index) => {
+        if (typeof url !== 'string' || !url) return []
+        if (seen.has(url)) return []
+        seen.add(url)
+        const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
+        return [{url, label}]
+      })
+    }),
+  ]
 }
 
 function getToolSummary(item: ChatToolPart): string | undefined {

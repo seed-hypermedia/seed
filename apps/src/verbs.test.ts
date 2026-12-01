@@ -1607,6 +1607,22 @@ describe('call of a tool resource whose JSON carries files', () => {
     expect(context.onMemoryChange).toHaveBeenCalled()
   })
 
+  test('a call says which version of the tool ran', async () => {
+    const {context} = await fileContext({pages: 1})
+    const versioned: AgentServicePiToolContext = {
+      ...context,
+      callAppTool: async (caller, action) => ({
+        ...(await context.callAppTool!(caller, action)),
+        toolVersion: 'bafyversion',
+      }),
+    }
+    const call = (ctx: AgentServicePiToolContext) =>
+      executeCallVerb(ctx, {tool: 'hm://z6MkSpace/converter/convert', input: {}}, undefined)
+    expect((await call(versioned)).toolVersion).toBe('bafyversion')
+    // A call the server recorded no version for says nothing about it.
+    expect(await call(context)).not.toHaveProperty('toolVersion')
+  })
+
   test('a call always runs, and brings the tool’s documentation with it when the agent does not have it yet', async () => {
     const {context, inputs} = await fileContext({pages: 1})
     // The body of the tool's document: how to use it, before the call and after it.
