@@ -62,11 +62,34 @@ export type AssistantSelection = {
 }
 
 /**
+ * What makes two listed agents the same agent.
+ *
+ * An agent that lives in a space is its document: the `hm://` id names it wherever it was found,
+ * and the server is something the document says about it. One server answers at several URLs (a
+ * hosted one has its gateway path and its own host name), so the same agent arrives once from its
+ * mount document and once from each remembered URL of its server. Only an agent without a document
+ * is named by its server, since its id means nothing anywhere else.
+ */
+export function assistantAgentIdentity(serverUrl: string, agentId: string): string {
+  return agentSpaceUid(agentId) ? agentId : `${serverUrl}:${agentId}`
+}
+
+/**
+ * What makes two listed sessions the same session. A session id is unique per server only, so the
+ * server is part of it, except under an agent that lives in a space: there the agent's document id
+ * stands for the server, whichever URL the session was listed through.
+ */
+export function assistantSessionIdentity(serverUrl: string, session: {id: string; agentId: string}): string {
+  return agentSpaceUid(session.agentId) ? `${session.agentId}:${session.id}` : `${serverUrl}:${session.id}`
+}
+
+/**
  * Orders the agents in the dropdown (and the composer's agent picker under "All agents").
  *
  * The space in view leads, so a reader on a space finds the agents that space put first at the
  * top, and the composer falls back to them. The user's own agents follow in server order, with
- * the app's local server first. An agent reachable both ways appears once, in the leading position.
+ * the app's local server first. An agent reachable more than one way appears once, in the leading
+ * position (see {@link assistantAgentIdentity}).
  */
 export function orderAssistantAgents(
   spaceAgents: AssistantAgentOption[],
@@ -75,7 +98,7 @@ export function orderAssistantAgents(
   const options: AssistantAgentOption[] = []
   const seen = new Set<string>()
   for (const option of [...spaceAgents, ...ownAgents]) {
-    const key = `${option.serverUrl}:${option.agent.id}`
+    const key = assistantAgentIdentity(option.serverUrl, option.agent.id)
     if (seen.has(key)) continue
     seen.add(key)
     options.push(option)
@@ -134,8 +157,17 @@ export function agentSpaceUid(agentId: string): string | null {
   return match?.[1] ?? null
 }
 
+/**
+ * The listed agent a remembered choice points at. A choice remembered under another URL of the
+ * same server still finds an agent that lives in a space, which is listed once under one of them.
+ */
 function findAgent(agents: AssistantAgentOption[], key: {serverUrl: string; agentId: string}) {
-  return agents.find((option) => option.serverUrl === key.serverUrl && option.agent.id === key.agentId) ?? null
+  const identity = assistantAgentIdentity(key.serverUrl, key.agentId)
+  return (
+    agents.find((option) => option.serverUrl === key.serverUrl && option.agent.id === key.agentId) ??
+    agents.find((option) => assistantAgentIdentity(option.serverUrl, option.agent.id) === identity) ??
+    null
+  )
 }
 
 /**
@@ -153,13 +185,50 @@ export function resolveAssistantSelection(input: AssistantSelectionInput): Assis
   const filterPending = !!input.chosenAgent && !filterAgent && !agentsSettled
   const stored = input.storedSession
   if (!stored || input.storedSessionUnavailable) return {filterAgent, filterPending, session: null, sessionAgent: null}
-  const entry = input.sessions.find(
-    (candidate) => candidate.serverUrl === stored.serverUrl && candidate.session.id === stored.sessionId,
-  )
+  const entry = findAssistantSession(input.sessions, stored)
   const agentId = entry?.session.agentId ?? input.storedSessionAgentId
   const sessionAgent = agentId ? findAgent(input.agents, {serverUrl: stored.serverUrl, agentId}) : null
   if (input.listedAgentsOnly && agentsSettled && agentId && !sessionAgent) {
     return {filterAgent, filterPending, session: null, sessionAgent: null}
   }
   return {filterAgent, filterPending, session: stored, sessionAgent}
+}
+
+/**
+ * The panel's chat list: the account's own chats plus the chats of the space's agents, newest
+ * first, each chat once (see {@link assistantSessionIdentity}). The first copy of a chat is kept,
+ * so the account's own listing wins over the space's. Returns `own` itself when nothing is added
+ * or dropped, so an unchanged list keeps its identity.
+ */
+export function mergeAssistantSessions<Entry extends {serverUrl: string; session: AssistantSessionEntry}>(
+  own: Entry[],
+  space: Entry[],
+): Entry[] {
+  const seen = new Set<string>()
+  const merged: Entry[] = []
+  for (const entry of [...own, ...space]) {
+    const identity = assistantSessionIdentity(entry.serverUrl, entry.session)
+    if (seen.has(identity)) continue
+    seen.add(identity)
+    merged.push(entry)
+  }
+  if (merged.length === own.length && merged.every((entry, index) => entry === own[index])) return own
+  return merged.sort((a, b) => b.session.updatedAt - a.session.updatedAt)
+}
+
+type AssistantSessionEntry = {id: string; agentId: string; updatedAt: number}
+
+/**
+ * The listed entry of a chat known by server and id. A chat of an agent that lives in a space is
+ * listed once, possibly under another URL of the same server than the one the reference
+ * remembers, so such an entry is also found by its id alone.
+ */
+export function findAssistantSession<Entry extends {serverUrl: string; session: AssistantSessionEntry}>(
+  sessions: Entry[],
+  ref: {serverUrl: string; sessionId: string},
+): Entry | undefined {
+  return (
+    sessions.find((entry) => entry.serverUrl === ref.serverUrl && entry.session.id === ref.sessionId) ??
+    sessions.find((entry) => entry.session.id === ref.sessionId && !!agentSpaceUid(entry.session.agentId))
+  )
 }
