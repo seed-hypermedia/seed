@@ -7,6 +7,10 @@ const COMMAND = '/merge-when-green'
 const CANCEL_COMMAND = '/merge-cancel'
 const WRITE_ROLES = new Set(['admin', 'maintain', 'write'])
 const PASSING = new Set(['success', 'skipped', 'neutral'])
+// Approval is a human decision. These accounts are agents: they may hold write access so the queue
+// can merge with their token, but their approvals never count.
+const AGENT_ACCOUNTS = new Set(['ion-lion'])
+const isAgent = (user) => user.type === 'Bot' || AGENT_ACCOUNTS.has(String(user.login).toLowerCase())
 
 /**
  * Decides whether a queued pull request may merge now. Pure: every input is passed in.
@@ -32,6 +36,7 @@ function decide({pr, reviews, permissionByLogin, checkRuns, workflowRuns}) {
     if (login === pr.user.login) continue
     if (review.state === 'CHANGES_REQUESTED') reasons.push(`@${login} requested changes`)
     if (review.state === 'APPROVED') {
+      if (isAgent(review.user)) continue
       if (review.commit_id === head) approvers.push(login)
       else
         reasons.push(

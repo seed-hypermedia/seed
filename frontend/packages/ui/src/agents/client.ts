@@ -1,5 +1,10 @@
 import type * as AgentsProtocol from '@seed-hypermedia/apps-protocol'
-import {AGENTS_PROTOCOL_HEADER, AGENTS_PROTOCOL_VERSION, declaredProtocolVersion} from '@seed-hypermedia/apps-protocol'
+import {
+  AGENTS_PROTOCOL_HEADER,
+  AGENTS_PROTOCOL_VERSION,
+  declaredProtocolVersion,
+  isMountableAgentServerUrl,
+} from '@seed-hypermedia/apps-protocol'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
 import {getAgentsPlatform, type AgentsSignerDelegation} from './platform'
@@ -147,6 +152,10 @@ export type AgentServerHealth = {
    * desktop app's own): while `warming`, a first tool run is slow. Absent on other servers.
    */
   sandboxWarmUp?: {state: 'off' | 'warming' | 'ready' | 'failed'; durationMs?: number}
+  /** The URL the server says clients reach it at (`SEED_APPS_PUBLIC_URL`), when it was told one. */
+  publicUrl?: string | null
+  /** Stable id of this server's database: the same at every URL the server answers at. */
+  serverId?: string
   /**
    * What the server runs: tools on their own, apps, agents. Absent on servers from before the
    * list existed, which run all three.
@@ -236,6 +245,47 @@ export async function getAgentServerHealth(serverUrl: string): Promise<AgentServ
   const res = await fetch(agentServerEndpoint(serverUrl, 'health'))
   if (!res.ok) throw new Error(`App environment health failed: HTTP ${res.status}`)
   return res.json()
+}
+
+/**
+ * The one URL to keep for an app environment that answers at several.
+ *
+ * A hosted server is reached on its gateway path, on its own host name, and sometimes on an older
+ * host name still; remembering more than one of them makes the app ask the same server for the
+ * same agents and chats once per URL. The server names the URL clients should use as `publicUrl`
+ * in its health. That URL is taken only when the server answering there reports the same
+ * `serverId`, so a server cannot point a client at somebody else's. Anything short of that (no
+ * `publicUrl`, a server that is down, a different server at that address, https giving way to
+ * http) leaves the URL as it was.
+ */
+export async function resolveCanonicalAgentServerUrl(serverUrl: string, timeoutMs = 5_000): Promise<string> {
+  const given = normalizeAgentServerUrl(serverUrl)
+  try {
+    const health = await fetchAgentServerIdentity(given, timeoutMs)
+    if (!health?.serverId || typeof health.publicUrl !== 'string' || !health.publicUrl) return given
+    if (!isMountableAgentServerUrl(health.publicUrl)) return given
+    const named = normalizeAgentServerUrl(health.publicUrl)
+    if (named === given) return given
+    if (new URL(given).protocol === 'https:' && new URL(named).protocol !== 'https:') return given
+    const there = await fetchAgentServerIdentity(named, timeoutMs)
+    return there?.serverId === health.serverId ? named : given
+  } catch {
+    return given
+  }
+}
+
+async function fetchAgentServerIdentity(
+  serverUrl: string,
+  timeoutMs: number,
+): Promise<Pick<AgentServerHealth, 'publicUrl' | 'serverId'> | null> {
+  const res = await fetch(agentServerEndpoint(serverUrl, 'health'), {signal: AbortSignal.timeout(timeoutMs)})
+  // A site without an app environment answers every path with its web page, so 200 is not enough.
+  if (!res.ok || !/json/i.test(res.headers.get('content-type') ?? '')) return null
+  const health = (await res.json()) as {publicUrl?: unknown; serverId?: unknown}
+  return {
+    publicUrl: typeof health?.publicUrl === 'string' ? health.publicUrl : null,
+    serverId: typeof health?.serverId === 'string' && health.serverId ? health.serverId : undefined,
+  }
 }
 
 /** True when `serverUrl` answers as an app environment: its health endpoint returns the JSON status. */

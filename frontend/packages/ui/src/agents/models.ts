@@ -5,6 +5,7 @@ import {
   getAgentWebSocketUrl,
   isSafeAgentServerSecretTarget,
   normalizeAgentServerUrl,
+  resolveCanonicalAgentServerUrl,
   sendAgentAction,
   signAgentAction,
   type AgentCollaboratorInfo,
@@ -619,13 +620,81 @@ async function readKnownAgentServerUrls(): Promise<string[]> {
   return Array.from(known)
 }
 
-/** Loads the remembered app environments (see {@link readKnownAgentServerUrls}), without the local one. */
+/**
+ * Loads the remembered app environments (see {@link readKnownAgentServerUrls}), without the local
+ * one, and brings the memory down to one URL per server in the background (see
+ * {@link canonicalizeKnownAgentServerUrls}). The list is returned as remembered, at once: nothing
+ * waits on the servers answering.
+ */
 export function useKnownAgentServerUrls() {
-  return useQuery({
+  const known = useQuery({
     queryKey: ['agents', 'known-server-urls'],
     queryFn: readKnownAgentServerUrls,
     useErrorBoundary: false,
   })
+  // Once per remembered list per app run: every caller shares the one query, and a rewrite
+  // changes the list, which starts the check of the new list (a no-op).
+  useQuery({
+    // Outside the 'agents' keys on purpose: the many invalidations of those must not ask again.
+    queryKey: ['agent-server-urls-canonical', known.data ?? null],
+    queryFn: async () => {
+      const rewritten = await canonicalizeKnownAgentServerUrls()
+      if (rewritten) {
+        invalidateQueries(['agents', 'known-server-urls'])
+        invalidateQueries(['agents', 'server-url'])
+      }
+      return rewritten
+    },
+    enabled: !!known.data?.length,
+    staleTime: Infinity,
+    cacheTime: Infinity,
+    retry: false,
+    useErrorBoundary: false,
+  })
+  return known
+}
+
+/**
+ * Rewrites the remembered app environments so each server is remembered under one URL: the one
+ * the server itself names (see `resolveCanonicalAgentServerUrl`). Returns whether anything changed.
+ *
+ * A hosted server answers on its gateway path and on its own host names, and an app that had
+ * remembered two of them listed that server's agents and chats twice and asked for them twice. A
+ * server that does not answer keeps its URL, and so does the last-used choice unless its server
+ * names another.
+ */
+export async function canonicalizeKnownAgentServerUrls(): Promise<boolean> {
+  const platform = getAgentsPlatform()
+  const storedList = await platform.getSetting(AGENT_SERVER_URLS_KEY)
+  const storedLastUsed = await platform.getSetting(AGENT_SERVER_URL_KEY)
+  const known = await readKnownAgentServerUrls()
+  if (known.length === 0) return false
+  const canonical = new Map<string, string>()
+  await Promise.all(known.map(async (url) => canonical.set(url, await resolveCanonicalAgentServerUrl(url))))
+  const next = Array.from(new Set(known.map((url) => canonical.get(url) ?? url)))
+  // The memory may have changed while the servers were being asked (one remembered, one forgotten).
+  const current = await readKnownAgentServerUrls()
+  if (current.length !== known.length || current.some((url, index) => url !== known[index])) return false
+  let changed = false
+  const listChanged = next.length !== known.length || next.some((url, index) => url !== known[index])
+  // A list that was never stored (the built-in default alone) stays unstored, unless it changed.
+  if (listChanged) {
+    await platform.setSetting(AGENT_SERVER_URLS_KEY, next)
+    changed = true
+  } else if (Array.isArray(storedList) && storedList.length !== next.length) {
+    // The same servers, stored with spellings that normalize to one: store the clean list.
+    await platform.setSetting(AGENT_SERVER_URLS_KEY, next)
+    changed = true
+  }
+  if (typeof storedLastUsed === 'string' && storedLastUsed) {
+    const normalized = tryNormalizeAgentServerUrl(storedLastUsed)
+    const lastUsed = normalized ? canonical.get(normalized) : undefined
+    if (normalized && lastUsed && lastUsed !== normalized) {
+      await platform.setSetting(AGENT_SERVER_URL_KEY, lastUsed)
+      changed = true
+    }
+  }
+  return changed
 }
 
 /**

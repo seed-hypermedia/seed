@@ -57,10 +57,13 @@ function copyTree(nodes: BlockNode[]): BlockNode[] {
   return nodes.map((node) => ({block: node.block, children: copyTree(node.children)}))
 }
 
-/** A list written at the top of a fragment is wrapped by the parser in a block with no text. */
+/**
+ * A list written at the top of a fragment is wrapped by the parser in a block with no text: an
+ * invisible Slot, or an empty paragraph when the fragment was parsed inside a list.
+ */
 function isBareList(node: BlockNode): boolean {
   return (
-    node.block.type === 'Paragraph' &&
+    (node.block.type === 'Slot' || node.block.type === 'Paragraph') &&
     !node.block.text &&
     !node.block.link &&
     node.children.length > 0 &&

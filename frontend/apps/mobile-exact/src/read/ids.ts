@@ -112,7 +112,7 @@ export function directoryHref(uid: string): string {
  */
 export function linkTarget(url: string, server = ''): string {
   const ref = refFromUrl(url)
-  if (ref) return docHref(ref)
+  if (ref) return docHref(/^https?:\/\//i.test(url.trim()) ? url.trim() : ref)
   if (server && hostOf(url) === hostOf(server) && siteUrlParts(url)) return docHref(url.trim())
   return /^(https?:\/\/|mailto:|tel:|\/[^/]|#)/i.test(url) ? url : ''
 }

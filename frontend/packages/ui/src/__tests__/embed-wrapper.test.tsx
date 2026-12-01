@@ -71,6 +71,53 @@ describe('EmbedWrapper', () => {
     expect(wrapper?.dataset.isRange).toBe('true')
   })
 
+  it('opens an embed on a stationary click despite selection of its non-editable contents', () => {
+    const id = hmId('uid-2', {path: ['target'], blockRef: 'block-1'})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} parentBlockId={null} route={{key: 'document', id}}>
+          <span>Target text</span>
+        </EmbedWrapper>,
+      ),
+    )
+    const text = container.querySelector('span')!
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(container)
+    selection.addRange(range)
+    try {
+      text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      expect(routeOnClickMock).toHaveBeenCalledTimes(1)
+    } finally {
+      selection.removeAllRanges()
+    }
+  })
+
+  it('does not navigate when embed text is actually drag-selected', () => {
+    const id = hmId('uid-2', {path: ['target'], blockRef: 'block-1'})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} parentBlockId={null} route={{key: 'document', id}}>
+          <span>Target text</span>
+        </EmbedWrapper>,
+      ),
+    )
+    const text = container.querySelector('span')!
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    selection.addRange(range)
+    try {
+      text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0, clientX: 80, clientY: 50}))
+      expect(routeOnClickMock).not.toHaveBeenCalled()
+      expect(selection.toString()).toBe('Target text')
+    } finally {
+      selection.removeAllRanges()
+    }
+  })
+
   it('lets links inside embed content handle the click instead of opening the outer embed', () => {
     act(() => {
       root.render(

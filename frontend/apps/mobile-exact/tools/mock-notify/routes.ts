@@ -20,7 +20,7 @@ function initial(accountId: string): Snapshot {
     eventType: 'NewDocument',
     author: {uid: SITE, name, icon: null},
     target: {uid: SITE, path: [], name: 'Hypermedia'},
-    commentId: null,
+    commentId: scenario === 'thread' && feedEventId === 'today' ? 'fixture-root' : null,
     sourceId: null,
     citationType: null,
   })
@@ -125,6 +125,30 @@ async function request(req: Request): Promise<Response> {
 /** Notify fixture endpoints, all under /activity/ on the combined server's origin. */
 export function handle(req: Request): Response | Promise<Response> | null {
   const url = new URL(req.url)
+  // This thread and document exist only on the configured fixture origin. Never forward a publish.
+  if (scenario === 'thread') {
+    const id = url.searchParams.get('id')
+    const version = 'bafyreigdr56o6vhyt6wveb4bdnadzbfcs7hjymr4gsgbk6dpodkn7xk5ku'
+    if (url.pathname === '/api/Resource' && id === `hm://${SITE}/fixture-root`)
+      return json({
+        json: {
+          type: 'comment',
+          comment: {
+            id: `${SITE}/fixture-root`,
+            version,
+            author: SITE,
+            targetAccount: SITE,
+            targetPath: '/fixture-target',
+            content: [{block: {id: 'p', type: 'Paragraph', text: 'Configured server thread'}}],
+            createTime: 1,
+          },
+        },
+      })
+    if (url.pathname === '/api/Resource' && id === `hm://${SITE}/fixture-target`)
+      return json({json: {type: 'document', document: {version}}})
+    if (url.pathname === '/api/PublishBlobs' && req.method === 'POST')
+      return json({error: 'Reply received by local fixture'}, 409)
+  }
   if (!url.pathname.startsWith('/activity/')) return null
   if (req.method === 'POST' && url.pathname === '/activity/reset')
     return req.json().then((body: any) => {

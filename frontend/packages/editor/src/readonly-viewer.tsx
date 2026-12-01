@@ -2,6 +2,7 @@ import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editor
 import {CommentContentContext, type ReadOnlyViewerProps} from '@shm/shared/readonly-viewer-context'
 import {getSSREmbedRenderer} from './ssr-embed-renderer'
 import styles from './readonly-viewer.module.css'
+import {renderListContainers} from './render-list-containers'
 
 import {hypermediaUrlToHref, RenderResourceProvider, useOpenUrl, useUniversalAppContext} from '@shm/shared'
 import {createContext, useContext, useCallback, useEffect, useMemo} from 'react'
@@ -30,7 +31,7 @@ export function ReadOnlyViewer(props: ReadOnlyViewerProps) {
   const blocks = useMemo(
     () =>
       fragment
-        ? props.blocks.map((node) =>
+        ? renderListContainers(props.blocks).map((node) =>
             node.block.type === 'Code'
               ? {
                   ...node,
@@ -45,7 +46,7 @@ export function ReadOnlyViewer(props: ReadOnlyViewerProps) {
                 }
               : node,
           )
-        : props.blocks,
+        : renderListContainers(props.blocks),
     [fragment, props.blocks],
   )
   if (depth > 3) return null
