@@ -1,21 +1,5 @@
-import {ErrorBoundary} from 'react-error-boundary'
-import {ActivityPanelPortal} from './activity-panel-layout'
-import {AppDocumentView} from './apps/app-view'
-import {appResourceKind, agentResourceTabs, appResourceTabs} from './apps/tabs'
 import {parentDocumentId} from '@seed-hypermedia/client/apps'
-import {AgentHomeComposer} from './agents/home-composer'
-import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
-import {ToolCallView} from './apps/tool-call-view'
-import {ToolDocumentView} from './apps/tool-view'
-import {TriggerDocumentView} from './apps/trigger-view'
-import {ConnectionsPanel} from './connections-panel'
-import {PanelHeader} from './panel-header'
-import {groupDocumentConnections} from '@shm/shared/connections'
-import {useQueryClient} from '@tanstack/react-query'
-import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
-import {queryDocumentComments} from '@shm/shared/models/queries'
 import type {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
-import {AgentDocumentView} from './agent-document-view'
 import {
   BlockRange,
   countCustomMetadataFields,
@@ -45,22 +29,24 @@ import {
   getSpaceName,
   hmId,
   NavRoute,
-  ProfileTab,
   packHmId,
+  ProfileTab,
   replaceRouteDocumentId,
-  UNKNOWN_PROFILE_NAME,
   routeToHref,
+  UNKNOWN_PROFILE_NAME,
   unpackHmId,
   useUniversalAppContext,
 } from '@shm/shared'
+import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
 import {
-  CommentsProvider,
   CommentDraftReferenceProvider,
-  useCommentDraftReferences,
+  CommentsProvider,
   isRouteEqualToCommentTarget,
+  useCommentDraftReferences,
   useCommentsServiceContext,
   useHackyAuthorsSubscriptions,
 } from '@shm/shared/comments-service-provider'
+import {groupDocumentConnections} from '@shm/shared/connections'
 import {IS_DESKTOP, NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
 import {blockToPlainText} from '@shm/shared/content-to-text'
 import type {
@@ -88,7 +74,7 @@ import {
 import {useExploreResults} from '@shm/shared/models/explore'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
-import {queryQueryBlock} from '@shm/shared/models/queries'
+import {queryDocumentComments, queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
 import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
 import {
@@ -109,6 +95,7 @@ import {
   useAccountSync,
   useAutoRebase,
   useCapabilitySync,
+  useDocumentMetadataOptional,
   useDocumentNavigationOptional,
   useDocumentSelector,
   useDocumentSend,
@@ -124,10 +111,8 @@ import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-bl
 import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
-import {DocumentPageView, documentPageCid} from './document-page'
-import {DraftHiddenActions, usePublishError} from './editing-toolbar'
-import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
+import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {
   activityFilterToSlug,
   activitySlugToFilter,
@@ -143,34 +128,44 @@ import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {getReservedLazyDraftBreadcrumbName} from '@shm/shared/utils/reserved-draft-ids'
 import {useDebounce} from '@shm/shared/utils/use-debounce'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {useQuery} from '@tanstack/react-query'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {
   ArrowUp,
-  ChevronDown,
   Braces,
+  ChevronDown,
   FileText,
   Grid3X3,
   Info,
-  MessagesSquare,
-  Minimize2,
-  ShieldCheck,
-  SlidersHorizontal,
-  Users,
   LayoutGrid,
   List as ListIcon,
+  MessagesSquare,
+  Minimize2,
   Pencil,
   Plus,
   Quote,
   Search,
   Settings,
+  ShieldCheck,
+  SlidersHorizontal,
   Table as TableIcon,
   Trash,
+  Users,
 } from 'lucide-react'
 import {lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
+import {ErrorBoundary} from 'react-error-boundary'
 import {AccountPage} from './account-page'
 import {ActivityContent, ActivityHeader} from './activity-panel'
+import {ActivityPanelPortal} from './activity-panel-layout'
+import {AgentDocumentView} from './agent-document-view'
+import {AgentHomeComposer} from './agents/home-composer'
+import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
 import {AllDocumentsPage} from './all-documents-page'
+import {AppDocumentView} from './apps/app-view'
+import {agentResourceTabs, appResourceKind, appResourceTabs} from './apps/tabs'
+import {ToolCallView} from './apps/tool-call-view'
+import {ToolDocumentView} from './apps/tool-view'
+import {TriggerDocumentView} from './apps/trigger-view'
 import {Button} from './button'
 import {ChildDeletionPublishDialog} from './child-deletion-publish-dialog'
 import {CollaboratorsPage, getRenderedCollaboratorsCount} from './collaborators-page'
@@ -185,11 +180,13 @@ import {
   AlertDialogTitle,
 } from './components/alert-dialog'
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
-import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
-import {ScrollArea} from './components/scroll-area'
 import {Input} from './components/input'
 import {Label} from './components/label'
+import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
+import {ScrollArea} from './components/scroll-area'
 import {Switch} from './components/switch'
+import {ConnectionsPanel} from './connections-panel'
+import {PageNotFoundOrCreateSpace} from './create-space-context'
 import {DirectoryPageContent} from './directory-page'
 import {CommentsFooterContext, DiscussionsPageContent} from './discussions-page'
 import {DocumentCover} from './document-cover'
@@ -200,13 +197,14 @@ import {
   HomeDocumentMetadataAffordanceBar,
 } from './document-metadata-affordances'
 import {DocumentMetadataView} from './document-metadata-view'
+import {documentPageCid, DocumentPageView} from './document-page'
 import {DocumentTools} from './document-tools'
 import {DocumentTopBar} from './document-top-bar'
 import {DocumentVersionsPanel, isDocumentVersionsPanelRoute} from './document-versions-panel'
+import {DraftHiddenActions, usePublishError} from './editing-toolbar'
 import {ExplorePage} from './explore-page'
 import {Feed, type DraftVersionEntry} from './feed'
 import {FeedFilters} from './feed-filters'
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {HMEntityField, HMEntityLink} from './hm-entity-field'
 import {HMIcon} from './hm-icon'
 import {
@@ -223,7 +221,7 @@ import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHea
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
-import {PageNotFoundOrCreateSpace} from './create-space-context'
+import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
 import {QueryBlockContent} from './query-block-content'
@@ -242,6 +240,7 @@ import {
   useParentDraftChildAttributesSchema,
   useResolvedSchema,
 } from './schema/schema-resolve'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {SiteFileBrowserLayout} from './site-file-browser-layout'
 import {EditNavPanePlacementContext, SiteHeader} from './site-header'
 import {useSpaceHome, useSpaceSettings} from './space-settings'
@@ -1763,17 +1762,18 @@ export function computeHeaderData(siteHomeDocument: HMDocument | null): HeaderDa
         .filter((item): item is DocNavigationItem => item !== null && isValidSiteHeaderItem(item)) ?? []
     : []
 
-  const isCenterLayout =
-    siteHomeDocument?.metadata?.theme?.headerLayout === 'Center' ||
-    siteHomeDocument?.metadata?.layout === 'Seed/Experimental/Newspaper'
-
   return {
     items: homeNavigationItems,
     homeNavigationItems,
     directoryItems: [],
-    isCenterLayout,
+    isCenterLayout: isCenterHeaderLayout(siteHomeDocument?.metadata),
     siteHomeDocument,
   }
+}
+
+/** Whether a space's home metadata asks for the centred layout. */
+function isCenterHeaderLayout(metadata: HMMetadata | null | undefined): boolean {
+  return metadata?.theme?.headerLayout === 'Center' || metadata?.layout === 'Seed/Experimental/Newspaper'
 }
 
 function getLiveHeaderNavigationItems(
@@ -1962,15 +1962,20 @@ export function PageWrapper({
   // outside DocumentMachineProvider (loading/error/discovery branches), in
   // which case we fall back to the published headerData.items.
   const machineNav = useDocumentNavigationOptional()
+  const machineMetadata = useDocumentMetadataOptional()
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
   const liveItems = liveNavigationItems ?? (isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
+  // The home being edited, such as a new space's draft that is not published
+  // yet, lays out the header by its own metadata.
+  const liveHeaderData =
+    isHomeDoc && machineMetadata ? {...headerData, isCenterLayout: isCenterHeaderLayout(machineMetadata)} : headerData
 
   return (
     <PageShell
       siteHomeId={siteHomeId}
       docId={docId}
-      headerData={headerData}
+      headerData={liveHeaderData}
       document={document}
       rightActions={rightActions}
       editNavPane={editNavPane}
