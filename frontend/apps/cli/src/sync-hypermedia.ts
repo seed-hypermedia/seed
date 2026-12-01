@@ -232,7 +232,6 @@ const MOVED_FROM: Record<string, string> = {
   'agent/child': 'app-environment/child',
   'agent/continue-as-new': 'app-environment/continue-as-new',
   'agent/contract': 'app-environment/contract',
-  'agent/datalab-importer': 'app-environment/datalab-importer',
   'agent/delegate': 'app-environment/delegate',
   'agent/durable-sessions': 'app-environment/durable-sessions',
   'agent/effect-outbox': 'app-environment/effect-outbox',
