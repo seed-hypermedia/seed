@@ -53,7 +53,7 @@ A site can serve an app environment on its own origin in the same way:
 
 The web app never passes this traffic on itself. Do not give a client the bare origin of a site: `<origin>/api/message` is the site's own API, not the app environment.
 
-`SEED_APPS_PUBLIC_URL` tells the server the URL that clients reach it at. The server reports it as `publicUrl` in health, and an app that runs here names it as its `appEnvironmentUrl`.
+`SEED_APPS_PUBLIC_URL` tells the server the URL that clients reach it at. The server reports it as `publicUrl` in health, and an app that runs here names it as its `appEnvironmentUrl`. Health also reports `serverId`, which is the same at every URL the server answers at. A client that remembered the server under another URL switches to `publicUrl` once the server answering there reports the same `serverId` (`resolveCanonicalAgentServerUrl()` in `frontend/packages/ui/src/agents/client.ts`).
 
 An [enterprise node](./enterprise-node.md) is a site for members only. There, these paths sit behind the same sign-in check as the rest of the site. One path stays open: `POST …/webhooks/*`, which outside services call with the trigger's secret. <!-- id:oNdAu6c9 -->
 
