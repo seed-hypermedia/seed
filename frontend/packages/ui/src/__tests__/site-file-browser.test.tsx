@@ -8,6 +8,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {SiteFileBrowser} from '../site-file-browser'
+import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
 const useDirectoryMock = vi.hoisted(() => vi.fn())
@@ -99,9 +100,11 @@ function setCards(parent: string, links: string[]) {
 function render(activeDocumentId: ReturnType<typeof hmId> | null = null) {
   act(() =>
     root.render(
-      <Routing>
-        <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
-      </Routing>,
+      <TooltipProvider>
+        <Routing>
+          <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+        </Routing>
+      </TooltipProvider>,
     ),
   )
 }
@@ -295,10 +298,10 @@ describe('SiteFileBrowser', () => {
     expect(marker('Deep page')).toBeUndefined()
     expect(marker('Intro')).toBeUndefined()
     // A document from elsewhere in the space, shown under a document that only links it.
-    expect(marker('Convert')).toBe('Link. It lives at /tools/convert')
+    expect(marker('Convert')).toBe('This is a link. The document lives at /tools/convert.')
     // A document that lives in another space, also when the Card names the address it moved from.
-    expect(marker('Datalab')).toBe('Link. It lives in another space, at /tools/datalab')
-    expect(marker('Other space')).toBe('Link to another space')
+    expect(marker('Datalab')).toBe('This is a link. The document lives in another space, at /tools/datalab.')
+    expect(marker('Other space')).toBe('This is a link to another space.')
   })
 
   it('shows retry for a Card target without document info', () => {

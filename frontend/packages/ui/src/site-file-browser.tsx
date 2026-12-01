@@ -32,6 +32,7 @@ import {Input} from './components/input'
 import {ScrollArea} from './components/scroll-area'
 import type {MenuItemType} from './options-dropdown'
 import {Spinner} from './spinner'
+import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
 /** Props for the shared site document browser. */
@@ -362,8 +363,12 @@ function livesUnder(parent: UnpackedHypermediaId, document: UnpackedHypermediaId
 function linkedFrom(parent: UnpackedHypermediaId | undefined, document: UnpackedHypermediaId): string | null {
   if (!parent || livesUnder(parent, document)) return null
   const path = document.path?.length ? `/${document.path.join('/')}` : null
-  if (document.uid !== parent.uid) return path ? `Link. It lives in another space, at ${path}` : 'Link to another space'
-  return path ? `Link. It lives at ${path}` : 'Link to the home document'
+  if (document.uid !== parent.uid) {
+    return path
+      ? `This is a link. The document lives in another space, at ${path}.`
+      : 'This is a link to another space.'
+  }
+  return path ? `This is a link. The document lives at ${path}.` : 'This is a link to the home document.'
 }
 
 /**
@@ -535,15 +540,17 @@ function CardNavigationEntry({
           />
           <span className="truncate">{title}</span>
           {link ? (
-            <span
-              role="img"
-              aria-label={link}
-              title={link}
-              data-testid="navigation-link-marker"
-              className="text-muted-foreground ml-auto flex shrink-0 items-center"
-            >
-              <Link2 aria-hidden className="size-3.5" />
-            </span>
+            // Balanced lines leave a two-line tooltip with an empty band on its right, so wrap plainly.
+            <Tooltip content={link} side="right" contentClassName="text-wrap" asChild>
+              <span
+                role="img"
+                aria-label={link}
+                data-testid="navigation-link-marker"
+                className="text-muted-foreground ml-auto flex shrink-0 items-center"
+              >
+                <Link2 aria-hidden className="size-3.5" />
+              </span>
+            </Tooltip>
           ) : null}
         </DocumentLink>
       </div>
