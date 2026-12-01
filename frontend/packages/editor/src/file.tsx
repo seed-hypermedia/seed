@@ -3,7 +3,7 @@ import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {formatBytes} from '@shm/shared/utils/format-bytes'
 import {Button} from '@shm/ui/button'
 import {extractIpfsUrlCid, getDaemonFileUrl} from '@shm/ui/get-file-url'
-import {File} from '@shm/ui/icons'
+import {File, FileCode} from '@shm/ui/icons'
 import {SizableText} from '@shm/ui/text'
 import {cn} from '@shm/ui/utils'
 import {Block, BlockNoteEditor, defaultProps} from './blocknote/core'
@@ -74,12 +74,15 @@ const FileDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   return (
     <MediaContainer editor={editor} block={block} mediaType="file" assign={assign}>
       <div className="group relative w-full">
-        <Button className="w-full justify-start px-4 py-3 select-none" disabled>
-          <File className="size-4 shrink-0" />
-          <SizableText size="md" className="min-w-0 flex-1 truncate overflow-hidden whitespace-nowrap">
+        <Button
+          className="w-full justify-start border border-[#02542D]/20 bg-[#EBFFEE] px-4 py-3 text-[#1E1E1E] select-none disabled:opacity-100 dark:border-[#EBFFEE]/20 dark:bg-[#02542D]/40 dark:text-[#EBFFEE]"
+          disabled
+        >
+          <FileCode className="size-4 shrink-0 text-[#02542D] dark:text-current" />
+          <SizableText size="md" className="min-w-0 flex-1 truncate overflow-hidden whitespace-nowrap text-current">
             {block.props.name}
           </SizableText>
-          <SizableText className="shrink-0 pt-1" color="muted" size="sm">
+          <SizableText className="shrink-0 pt-1 text-current opacity-70" size="sm">
             {/* @ts-ignore */}
             {formatBytes(parseInt(block.props.size))}
           </SizableText>
