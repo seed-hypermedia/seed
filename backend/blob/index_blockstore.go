@@ -1,8 +1,10 @@
 package blob
 
 import (
+	"bytes"
 	"context"
 	"seed/backend/ipfs"
+	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/syncperf"
 	"slices"
@@ -10,6 +12,7 @@ import (
 
 	"seed/backend/util/sqlite/sqlitex"
 
+	"github.com/fxamacker/cbor/v2"
 	"github.com/ipfs/boxo/blockservice"
 	"github.com/ipfs/boxo/exchange/offline"
 	"github.com/ipfs/boxo/ipld/merkledag"
@@ -23,6 +26,35 @@ import (
 // blob indexes the same way whether it arrives alone or in a batch.
 func (idx *Index) Put(ctx context.Context, blk blocks.Block) error {
 	return idx.PutMany(ctx, []blocks.Block{blk})
+}
+
+// capabilityTypeMatch is the CBOR encoding of the `type: "Capability"` pair.
+var capabilityTypeMatch = func() []byte {
+	var b bytes.Buffer
+
+	must.Do(cbor.MarshalToBuffer("type", &b))
+	must.Do(cbor.MarshalToBuffer(TypeCapability, &b))
+	return b.Bytes()
+}()
+
+// mayBeCapability reports whether a blob could be a Capability. PutMany and
+// Reindex index in two passes, capabilities first, so that the blobs after
+// them are authorized against complete grants; this picks the pass.
+//
+// It only orders the work. routeBlob still decides each blob's type, so it is
+// deliberately a byte search for the `type: "Capability"` pair rather than a
+// call to routeBlob:
+//
+//   - It runs on every blob in both passes, and Reindex streams the blobs
+//     table once per pass, so a route can't be carried from one to the other.
+//     On a large Change the search takes about 3µs with no allocations, and
+//     reading the header with routeBlob about 18µs.
+//   - A false positive, such as plain data that mentions a Capability, only
+//     gets indexed in the first pass, as whatever routeBlob makes of it.
+//   - A false negative can't happen: a Capability carries the pair at its top
+//     level.
+func mayBeCapability(codec multicodec.Code, data []byte) bool {
+	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
 }
 
 // PutMany adds multiple blocks to the blockstore.

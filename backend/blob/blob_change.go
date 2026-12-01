@@ -1,20 +1,17 @@
 package blob
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"iter"
 	"net/url"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 	"github.com/polydawn/refmt/obj/atlas"
 	"go.uber.org/zap"
 )
@@ -339,14 +336,8 @@ func NewOpDeleteBlocks(blocks []string) OpMap {
 }
 
 func init() {
-	matcher := makeCBORTypeMatch(TypeChange)
 	registerIndexer(TypeChange,
 		func(c cid.Cid, data []byte) (eb Encoded[*Change], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Change{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err
