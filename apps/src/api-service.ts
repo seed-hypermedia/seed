@@ -1618,6 +1618,7 @@ export class Service {
         usedBy: (keyAccount, exceptHostId) =>
           this.#hostsSigningWith(keyAccount).find((host) => host !== exceptHostId) ?? null,
         remove: (holder, keyAccount) => this.#deleteUnusedKey(holder, keyAccount),
+        export: (keyAccount) => this.#exportSigningKey(keyAccount),
       },
       ...(this.#toolSeed ? {toolSeed: this.#toolSeed} : {}),
       publishAs: (keyAccount, document) => this.#publishAsHeldKey(keyAccount, document),
@@ -1864,6 +1865,22 @@ export class Service {
       if (metadata.kind === 'hm-account-key' && metadata.accountId === keyAccount)
         this.#deleteSigningIdentity(holder, secret.name)
     }
+  }
+
+  /** The key of `keyAccount` held on this server (its seed and label), or null. */
+  #exportSigningKey(keyAccount: string): {seed: Uint8Array; label?: string} | null {
+    for (const secret of stmt<{ciphertext: Uint8Array; metadata_cbor: Uint8Array | null}, []>(
+      this.#db,
+      `SELECT ciphertext, metadata_cbor FROM secrets WHERE metadata_cbor IS NOT NULL`,
+    ).all()) {
+      const metadata = cbor.decode<Record<string, unknown>>(secret.metadata_cbor!)
+      if (metadata.kind !== 'hm-account-key' || metadata.accountId !== keyAccount) continue
+      return {
+        seed: decryptSecret(this.#db, secret.ciphertext),
+        ...(typeof metadata.label === 'string' ? {label: metadata.label} : {}),
+      }
+    }
+    return null
   }
 
   #hostConfigCrypto(): hostConfig.HostConfigCrypto {
@@ -2132,6 +2149,28 @@ export class Service {
               envelope.action as api.SetHostPrivateConfig,
             ),
           ),
+        }
+      case 'ReadHostPrivateConfig':
+        return {
+          _: 'HostPrivateConfigResponse',
+          ...(await this.#appRun(() =>
+            appRunning.readHostPrivateConfig(
+              this.#appRunDeps(),
+              verified.accountId,
+              envelope.action as api.ReadHostPrivateConfig,
+            ),
+          )),
+        }
+      case 'ExportHostSigningKey':
+        return {
+          _: 'ExportHostSigningKeyResponse',
+          ...(await this.#appRun(() =>
+            appRunning.exportHostSigningKey(
+              this.#appRunDeps(),
+              verified.accountId,
+              envelope.action as api.ExportHostSigningKey,
+            ),
+          )),
         }
       case 'CheckAppRun':
         return {

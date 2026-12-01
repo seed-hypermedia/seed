@@ -83,6 +83,7 @@ export function AgentPrivateConfigPage({
             space={docId?.uid ?? ''}
             places={places}
             badge={key.account === primary ? 'Primary' : undefined}
+            exportFrom={canWrite ? agentId : undefined}
             actions={
               isOwner && key.account !== primary ? (
                 <Button
@@ -140,8 +141,8 @@ export function AgentPrivateConfigPage({
 
 /**
  * The private and public config a host describes with its own schemas (`privateConfigSchema`,
- * `publicConfigSchema` in its document). Private values go straight to the server and are never
- * shown again; public values are published on the document.
+ * `publicConfigSchema` in its document). Private values go straight to the server, which shows
+ * them again only to someone who can write the agent; public values are published on the document.
  */
 function HostSchemaConfig({
   serverUrl,
@@ -186,11 +187,17 @@ function HostSchemaConfig({
           <div className="grid gap-1">
             <SizableText weight="bold">Private config</SizableText>
             <SizableText size="sm" color="muted">
-              Values the server keeps for this agent's tools. They are never shown again; type a new value to replace
-              one.
+              Values the server keeps for this agent's tools. Type a new value to replace one; anyone who can edit this
+              agent can read them back.
             </SizableText>
           </div>
-          <PrivateConfigFields fields={privateFields} values={secrets} setKeys={setKeys} onChange={setSecrets} />
+          <PrivateConfigFields
+            fields={privateFields}
+            values={secrets}
+            setKeys={setKeys}
+            onChange={setSecrets}
+            reveal={canWrite ? {serverUrl, hostId} : undefined}
+          />
           {canWrite ? (
             <div>
               <Button
