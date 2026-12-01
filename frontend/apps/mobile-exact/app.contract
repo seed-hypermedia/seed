@@ -79,6 +79,10 @@ component App
   // >>> pkg:read decl
   state readSiteDraft = ""
   state readSiteError = ""
+  // A single submission may be pending. Edits and new modal visits invalidate its reply.
+  state readSiteRevision = 0
+  state readSiteSubmittedRevision = 0
+  derive readSiteReplyCurrent = top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
   mutation readSiteOpened as shape ReadOpenReply then readSiteAfterOpen
   state readEpoch = 0
   // A minute clock for relative dates ("2 days ago") in Read and Discuss: views read it, sources never do.
@@ -88,10 +92,13 @@ component App
   state dirQuery = ""
   derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
   derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
-  derive readContextRef = match first(sortBy(readStack.filter(e => e.name == "read" or e.name == "doc"), (x, i) => i, "desc")) { case some(e) => (e.name == "read" ? "" : e.params.ref), case none => "" }
-  derive readContextServer = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
-  derive dirUid = match first(readStack.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
-  derive authorUids = readStack.filter(e => e.name == "author").map(e => e.params.uid)
+  // An Activity thread starts a configured-server context. Back restores the covered reader context.
+  derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
+  derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
+  // Do not request covered detail routes on the visible entry's server.
+  derive readVisible = readStack.slice(-1)
+  derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
+  derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
   derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
@@ -102,8 +109,8 @@ component App
   state discussDraft = ""
   state discussComposeDraft = ""
   state discussReplyTo = ""
-  derive discussTargets = docs.filter(d => d.uid != "" and d.server == readContextServer).map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readStack.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
-  derive discussThreadIds = readStack.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
+  derive discussTargets = docs.filter(d => d.uid != "" and d.server == readContextServer).map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readVisible.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
+  derive discussThreadIds = readVisible.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
   derive discussSignedIn = currentAccount != "" and meIds.filter(i => i.accountId == currentAccount).length > 0
   derive discussAccountName = match first(meProfiles.filter(p => p.accountId == currentAccount and p.name != "")) { case some(p) => p.name, case none => (match first(meIds.filter(i => i.accountId == currentAccount)) { case some(i) => (i.keyName != "" ? i.keyName : i.shortId), case none => "" }) }
   resource discussions = discussList(readContextServer, discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
@@ -273,17 +280,20 @@ component App
     nav = back(nav)
   // >>> pkg:read actions
   action readShowOpenSite
+    readSiteRevision = readSiteRevision + 1
     readSiteDraft = ""
     readSiteError = ""
     nav = push(nav, path("open-site"))
   action readEditSite(v: string)
+    readSiteRevision = readSiteRevision + 1
     readSiteDraft = v
     readSiteError = ""
   action readSubmitSite
     if not pending(readSiteOpened) and readSiteDraft.trim() != ""
+      readSiteSubmittedRevision = readSiteRevision
       send readSiteOpened = readOpenSite(readSiteDraft)
   action readSiteAfterOpen
-    if top(nav).name == "open-site"
+    if readSiteReplyCurrent
       match readSiteOpened
         case some(r)
           if r.error != ""
@@ -392,7 +402,7 @@ component App
   action activityOpenRow(id: string, at: number, href: string)
     send activityChanged = activityApply(server, currentAccount, "mark-event-read", id, at, time.epochAtZero + performanceNow(), time.utcOffset)
     let readNav = select(nav, "read")
-    nav = go(readNav, href)
+    nav = go(readNav, href.startsWith("/c/") ? `${href}?from=activity` : href)
   action activityAfterChange
     match activityChanged
       case some(r)

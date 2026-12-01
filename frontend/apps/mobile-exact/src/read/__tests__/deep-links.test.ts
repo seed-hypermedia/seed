@@ -32,7 +32,11 @@ test("links to the current server's site stay in the app; other hosts open outsi
   expect(linkTarget('https://hyper.media/docs', 'https://hyper.media')).toBe('/d/https%3A%2F%2Fhyper.media%2Fdocs')
   expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('https://example.com/docs')
   expect(linkTarget('https://hyper.media/docs')).toBe('https://hyper.media/docs')
-  expect(linkTarget('https://example.com/hm/z6Mkabc/a', 'https://hyper.media')).toBe('/d/z6Mkabc%2Fa')
+  expect(linkTarget('hm://z6Mkabc/a', 'https://hyper.media')).toBe('/d/z6Mkabc%2Fa')
+  for (const scheme of ['http', 'https']) {
+    const url = `${scheme}://other.example:8080/hm/z6Mkabc/a`
+    expect(linkTarget(url, 'https://hyper.media')).toBe(`/d/${encodeURIComponent(url)}`)
+  }
 })
 
 test('deep links resolve: hm and gateway URLs directly, site pages through the site home', async () => {

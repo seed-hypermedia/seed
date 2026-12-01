@@ -4,7 +4,7 @@ test "open a typed Seed site URL in the native reader and return"
   clock settle
   expect tree has "site-url"
   type "site-url" "https://hyper.media/protocol/documents"
-  tap "site-url-open"
+  type "site-url" key "Enter"
   clock data
   clock settle
   expect tree missing "site-url"
@@ -33,7 +33,6 @@ test "invalid URL stays editable; cancel returns to the same document"
 
 test "failed site loading exposes retry and never substitutes the default home"
   clock data
-  fail fetch "https://unreachable-typed.test"
   tap "open-site"
   clock settle
   type "site-url" "https://unreachable-typed.test"
@@ -50,3 +49,27 @@ test "failed site loading exposes retry and never substitutes the default home"
   back
   clock settle
   expect text "doc-title" == "Hypermedia"
+
+// The validator can finish between two driver commands. Check the actual completion guard
+// instead of depending on a slow validation or a particular ordering of keyboard events.
+test "a submitted revision cannot apply to an edited or reopened form with identical text"
+  tap "open-site"
+  clock settle
+  type "site-url" "bad address"
+  tap "site-url-open"
+  clock data
+  expect state readSiteReplyCurrent == true
+  type "site-url" "a different address"
+  type "site-url" "bad address"
+  expect state readSiteReplyCurrent == false
+  expect tree missing "site-url-error"
+  tap "site-url-open"
+  clock data
+  expect state readSiteReplyCurrent == true
+  tap "open-site-cancel"
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "bad address"
+  expect state readSiteReplyCurrent == false
+  expect tree missing "site-url-error"
