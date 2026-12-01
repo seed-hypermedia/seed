@@ -70,3 +70,34 @@ test('a deep-linked document page keeps the URL as its ref and shows the resolve
   expect(bad.error).toBe('This link is not a Hypermedia document.')
   expect(bad.uid).toBe('')
 })
+
+
+test('a typed site and gateway URL read from their own server, not the configured default', async () => {
+  const requests: string[] = []
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = new URL(String(input))
+    requests.push(url.origin)
+    if (url.origin !== 'https://typed-site.test') throw new Error('wrong server')
+    if (url.pathname === '/hm/api/config') return Response.json({registeredAccountUid: 'z6MkTyped'})
+    if (url.pathname === '/api/Resource') return json({type: 'document', document: {metadata: {name: 'Typed site'}, content: [], authors: []}})
+    return json({results: []})
+  })
+  for (const ref of ['https://typed-site.test/notes', 'https://typed-site.test/hm/z6MkTyped/other']) {
+    const page = await loadDoc('https://wrong-default.test', ref)
+    expect(page.error).toBe('')
+    expect(page.server).toBe('https://typed-site.test')
+    expect(page.title).toBe('Typed site')
+    expect(page.ref).toBe(ref)
+  }
+  expect(requests.length).toBeGreaterThan(0)
+  expect(new Set(requests)).toEqual(new Set(['https://typed-site.test']))
+})
+
+test('an unreachable typed site reports failure on that server, never a default home', async () => {
+  fetchSpy = spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'))
+  const page = await loadDoc('https://hyper.media', 'https://unreachable-typed.test/')
+  expect(page.uid).toBe('')
+  expect(page.title).toBe('')
+  expect(page.server).toBe('https://unreachable-typed.test')
+  expect(page.error).not.toBe('')
+})

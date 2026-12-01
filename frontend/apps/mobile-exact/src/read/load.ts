@@ -293,6 +293,8 @@ export async function resolveLink(server: string, url: string): Promise<string |
 
 async function buildPage(server: string, requested: string): Promise<DocPage> {
   const link = linkOfRef(requested)
+  // A typed web address is read from its own server, never silently from the default.
+  if (/^https?:\/\//i.test(link)) server = new URL(link).origin
   let parsed = parseRef(requested)
   if (link) {
     const r = await resolveLink(server, link)
@@ -373,6 +375,8 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
 }
 
 function failedPage(server: string, ref: string, e: unknown): DocPage {
+  const link = linkOfRef(ref)
+  if (/^https?:\/\//i.test(link)) server = new URL(link).origin
   const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
   return {
     ref,
