@@ -58,6 +58,8 @@ import {hmId, hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {entityQueryPathToHmIdPath, hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {DocNavigationItem} from '@shm/ui/navigation'
 import {freezeSchemaDraft} from '@shm/ui/schema/schema-document'
+import {getAgentServerHealth} from '@shm/ui/agents/client'
+import {resolveAppServerUrl} from '@shm/ui/apps/running'
 import {PushResourceStatus} from '@shm/ui/push-toast'
 import {useMutation, UseMutationOptions, useQuery, UseQueryOptions} from '@tanstack/react-query'
 import {findParentNode} from '@tiptap/core'
@@ -68,6 +70,7 @@ import {pathNameify} from '../utils/path'
 import {computeNewDraftParams, resolvePublishPath} from '../utils/publish-utils'
 import {useNavigate} from '../utils/useNavigate'
 import {useBroadcastWindowEvent} from '../utils/window-events'
+import {appEnvironmentSeedHost, hasHost} from './app-environment-push'
 import {moveDraftCardBetweenParentDrafts} from './auto-link-parent'
 import {useMyAccountIds} from './daemon'
 import {useGatewayUrl} from './gateway-settings'
@@ -808,6 +811,25 @@ export async function pushResource(
     // always push to the gateway url
     gwUrl,
   ])
+
+  // An agent or an app, and what sits under it, is read by the app environment that runs it through
+  // that environment's own Seed server. When that is not the gateway (staging, self-hosted), the
+  // change has to be pushed there as well, or the agent keeps its old instructions and tools.
+  if (resource.type === 'document' && !onlyPushToHost) {
+    const seedHost = await appEnvironmentSeedHost(id, resource.document, {
+      readDocument: async (parentId) => {
+        const parent = await universalClient.request('Resource', parentId).catch(() => null)
+        return parent?.type === 'document' ? parent.document : null
+      },
+      serverOf: (hostId, host) => resolveAppServerUrl(universalClient, hostId, host),
+      seedHostOf: async (serverUrl) => (await getAgentServerHealth(serverUrl)).hmServerUrl,
+    }).catch((error) => {
+      // The push to the gateway and the sites must not wait on an app environment that is down.
+      console.error('Could not resolve the app environment to push to', id.id, error)
+      return null
+    })
+    if (seedHost && !hasHost(destinationHosts, seedHost)) destinationHosts.add(seedHost)
+  }
 
   // when copying the URL, we don't need to push to every host. just the one whose URL we're copying.
   // TODO: skip the previous steps if onlyPushToHost is provided

@@ -25,7 +25,7 @@ Three things follow from the document:
 - **The name.** The document's `name` attribute is the agent's name.
 - **The instructions.** The document's body is what the agent is told. The [blocks](../protocol/blocks.md) other than [card embeds](../block/embed-view.md) are the instructions. The card embeds list the tools, pages, [triggers](../trigger.md) and apps made under the agent.
 
-The server reads the latest published version at the start of every turn. So any writer of the document can change what the agent is told. [What an agent is told](./prompt.md) has the full list.
+The server reads the latest published version at the start of every turn. So any writer of the document can change what the agent is told. The server reads through its own Seed server, which is not always the gateway. So when the desktop app publishes a change to the agent's document, or to a tool, page or trigger directly under it, it pushes the change to that server too. [What an agent is told](./prompt.md) has the full list.
 
 A document can name a local server or a hosted one. A server on localhost or a private network can be reached only from devices that can reach it. Mounting does not make a local server public, and a visitor must be able to reach the server to use the agent.
 
