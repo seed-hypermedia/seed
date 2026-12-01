@@ -13,7 +13,7 @@ import {useUniversalAppContext, useUniversalClient} from '@shm/shared/routing'
 import {abbreviateUid} from '@shm/shared/utils/abbreviate'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
-import {KeyRound, Pencil, Plus, Trash2, Upload} from 'lucide-react'
+import {Download, KeyRound, Pencil, Plus, Trash2, Upload} from 'lucide-react'
 import {useState} from 'react'
 import {sendAgentAction} from '../agents/client'
 import {EditAgentAccountDialog} from '../agents/dialogs'
@@ -75,6 +75,69 @@ export function useSetHostPrivateConfig(serverUrl: string | undefined, hostId: s
       invalidateQueries(['agents'])
     },
   })
+}
+
+/**
+ * Reads a host's private config values from its server, on request. The server answers only
+ * someone who can write the host's space: whoever could have set the values can read them back.
+ */
+export function useReadHostPrivateConfig(serverUrl: string | undefined, hostId: string) {
+  const accountUid = useAccountUid()
+  return useMutation({
+    mutationFn: async () => {
+      if (!serverUrl || !accountUid) throw new Error('Select an account and a server first')
+      const response = (await sendAgentAction({
+        serverUrl,
+        accountUid,
+        action: {_: 'ReadHostPrivateConfig', hostId} as never,
+      })) as unknown as {privateConfig: Record<string, unknown>}
+      return response.privateConfig
+    },
+  })
+}
+
+/** Exports one of a host's signing keys as a key file (`.hmkey.json`), encrypted when a password is given. */
+export function useExportHostSigningKey(serverUrl: string | undefined, hostId: string | undefined) {
+  const accountUid = useAccountUid()
+  return useMutation({
+    mutationFn: async ({account, password, name}: {account: string; password?: string; name?: string}) => {
+      if (!serverUrl || !accountUid || !hostId) throw new Error('Select an account and a server first')
+      const response = (await sendAgentAction({
+        serverUrl,
+        accountUid,
+        action: {_: 'ExportHostSigningKey', hostId, account} as never,
+      })) as unknown as {account: string; seed: Uint8Array; label?: string}
+      const seed = new Uint8Array(response.seed)
+      if (keyfile.principalStringFromSeed(seed) !== account) throw new Error('The server sent a different key')
+      const profileName = response.label ?? name
+      const payload = await keyfile.create({
+        publicKey: account,
+        key: seed,
+        ...(password ? {password} : {}),
+        ...(profileName ? {profile: {name: profileName}} : {}),
+      })
+      return {fileName: `${keyFileStem(profileName, account)}.hmkey.json`, json: JSON.stringify(payload, null, 2)}
+    },
+  })
+}
+
+function keyFileStem(name: string | undefined, account: string): string {
+  const slug = (name ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug ? `${slug}-${account.slice(-8)}` : account
+}
+
+function saveTextFile(fileName: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], {type: 'application/json'}))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /** A key the server holds, as a pill: its account's icon and name. */
@@ -342,7 +405,7 @@ export function SigningKeyAccess({
  * A host's key: who it is, what it may write, and what its holder can do with it. The key belongs
  * to this host alone, so there is no taking it off to use elsewhere: the holder renames it, or
  * deletes it from the server for good (`onDelete` removes it from the host, and the server then
- * deletes the key).
+ * deletes the key). Anyone who can write the host can export the key as a key file (`exportFrom`).
  */
 export function SigningKeyRow({
   account,
@@ -353,6 +416,7 @@ export function SigningKeyRow({
   badge,
   actions,
   onDelete,
+  exportFrom,
 }: {
   account: string
   /** The key among the keys the viewer holds on the server; looked up when not given. */
@@ -364,12 +428,17 @@ export function SigningKeyRow({
   actions?: React.ReactNode
   /** Deletes the key. Offered only to its holder; absent when the viewer may not delete it. */
   onDelete?: () => void
+  /** The host this key signs for, when the viewer can write it and so may export the key. */
+  exportFrom?: string
 }) {
   const accountUid = useAccountUid()
   const held = useSigningIdentities(serverUrl, accountUid)
   const mine = identity ?? held.data?.find((candidate) => candidate.accountId === account)
   const editDialog = useAppDialog(EditAgentAccountDialog)
   const [confirming, setConfirming] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [password, setPassword] = useState('')
+  const exportKey = useExportHostSigningKey(serverUrl, exportFrom)
   return (
     <div className="group/key border-border bg-card grid gap-2 rounded-xl border px-4 py-3">
       {editDialog.content}
@@ -394,6 +463,17 @@ export function SigningKeyRow({
             <Pencil className="size-3.5" />
           </Button>
         ) : null}
+        {exportFrom ? (
+          <Button
+            variant="ghost"
+            size="iconSm"
+            className="text-muted-foreground"
+            aria-label="Export this key"
+            onClick={() => setExporting(true)}
+          >
+            <Download className="size-3.5" />
+          </Button>
+        ) : null}
         {mine && onDelete ? (
           <Button
             variant="ghost"
@@ -407,6 +487,56 @@ export function SigningKeyRow({
         ) : null}
       </div>
       <SigningKeyAccess account={account} space={space} places={places} />
+      {exporting && exportFrom ? (
+        <form
+          className="border-border grid gap-2 rounded-lg border p-3"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            try {
+              const file = await exportKey.mutateAsync({
+                account,
+                password: password || undefined,
+                name: mine?.label,
+              })
+              saveTextFile(file.fileName, file.json)
+              setExporting(false)
+              setPassword('')
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : 'Could not export the key')
+            }
+          }}
+        >
+          <SizableText size="xs" color="muted">
+            Export this key as a key file. The file is the account: whoever has it can publish as this account from
+            anywhere, so keep it somewhere safe. The server keeps its copy and goes on signing with it.
+          </SizableText>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              className="h-8 w-56"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Password to encrypt the file"
+              aria-label="Password to encrypt the key file"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+            <Button size="xs" type="submit" disabled={exportKey.isLoading}>
+              {exportKey.isLoading ? 'Exporting…' : password ? 'Export key file' : 'Export without a password'}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                setExporting(false)
+                setPassword('')
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {confirming && onDelete ? (
         <div className="border-destructive/40 grid gap-2 rounded-lg border p-3">
           <SizableText size="xs" color="destructive">

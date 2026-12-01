@@ -10,7 +10,7 @@ import {
   useDocumentSend,
 } from '@shm/shared/models/use-document-machine'
 import {useQuery} from '@tanstack/react-query'
-import {KeyRound, Play, Server, SlidersHorizontal, Square} from 'lucide-react'
+import {Eye, EyeOff, KeyRound, Play, Server, SlidersHorizontal, Square} from 'lucide-react'
 import {useEffect, useMemo, useState} from 'react'
 import {
   getDefaultAgentServerUrl,
@@ -33,7 +33,14 @@ import {toast} from '../toast'
 import {useAppDialog} from '../universal-dialog'
 import {cn} from '../utils'
 import {AppServerSelect, type AppServerOption} from './app-server-select'
-import {SIGNING_KEY_KIND, SigningKeyPicker, SigningKeyRow, useHostConfig, useSetHostPrivateConfig} from './host-config'
+import {
+  SIGNING_KEY_KIND,
+  SigningKeyPicker,
+  SigningKeyRow,
+  useHostConfig,
+  useReadHostPrivateConfig,
+  useSetHostPrivateConfig,
+} from './host-config'
 import {setAttribute, useAppsPublisher, type AppRef} from './publish'
 import {
   appServerErrorMessage,
@@ -147,6 +154,7 @@ export function HostSettings({
     privateDialog.open({
       privateFields,
       setKeys: appRun.status.data?.privateConfigKeys ?? [],
+      reveal: {serverUrl: server.serverUrl, hostId: app.id.id},
       onSave: async (privateConfig) => {
         // An app's config is kept whether or not it runs. A tool on its own has nothing to run:
         // giving the server its config is all "running" it means.
@@ -178,6 +186,7 @@ export function HostSettings({
                   serverUrl={server.serverUrl}
                   space={app.id.uid}
                   places={appPlaces(app.id, publicConfig, kind === 'app' ? 'This app' : 'This tool')}
+                  exportFrom={canEdit ? app.id.id : undefined}
                   onDelete={
                     canEdit
                       ? () =>
@@ -371,6 +380,7 @@ export function HostToolSecrets({host, canEdit}: {host: AppRef; canEdit: boolean
                   privateDialog.open({
                     privateFields,
                     setKeys,
+                    reveal: {serverUrl: server.serverUrl, hostId: host.id.id},
                     onSave: async (privateConfig) => {
                       await hostRun.run.mutateAsync({serverUrl: server.serverUrl, privateConfig})
                       toast.success('Tool secrets updated')
@@ -551,6 +561,7 @@ export function useToolRunConfig({host, standalone, canEdit}: {host: AppRef; sta
           privateDialog.open({
             privateFields: typedFields,
             setKeys: status.data?.privateConfigKeys ?? [],
+            reveal: {serverUrl: server.serverUrl, hostId: host.id.id},
             onSave: async (privateConfig) => {
               await appRun.run.mutateAsync({serverUrl: server.serverUrl, privateConfig})
               toast.success('Private config updated')
@@ -854,20 +865,50 @@ function HostingSection({
   )
 }
 
-/** Password inputs for the app's private config; `setKeys` are already on the server. */
+/**
+ * Inputs for a host's private config; `setKeys` are already on the server. Values stay hidden
+ * until asked for: `reveal` names the host whose stored values Show values reads back, which the
+ * server allows whoever can write the host.
+ */
 export function PrivateConfigFields({
   fields,
   values,
   setKeys = [],
   onChange,
+  reveal,
 }: {
   fields: StructField[]
   values: Record<string, string>
   setKeys?: string[]
   onChange: (values: Record<string, string>) => void
+  reveal?: {serverUrl: string | undefined; hostId: string}
 }) {
+  const read = useReadHostPrivateConfig(reveal?.serverUrl, reveal?.hostId ?? '')
+  const [stored, setStored] = useState<Record<string, unknown> | null>(null)
+  const canReveal = !!reveal?.serverUrl && fields.some((field) => setKeys.includes(field.name))
   return (
     <div className="grid gap-3">
+      {canReveal ? (
+        <div className="flex justify-end">
+          <Button
+            size="xs"
+            variant="ghost"
+            type="button"
+            disabled={read.isLoading}
+            onClick={async () => {
+              if (stored) return setStored(null)
+              try {
+                setStored(await read.mutateAsync())
+              } catch (error) {
+                toast.error(appServerErrorMessage(error))
+              }
+            }}
+          >
+            {stored ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+            {stored ? 'Hide values' : read.isLoading ? 'Reading…' : 'Show values'}
+          </Button>
+        </div>
+      ) : null}
       {fields.map((field) => (
         <div key={field.name} className="grid grid-cols-[minmax(7rem,auto)_1fr] items-center gap-3">
           <Label htmlFor={`private-config-${field.name}`} className="flex flex-col items-start gap-0">
@@ -881,16 +922,21 @@ export function PrivateConfigFields({
           </Label>
           <Input
             id={`private-config-${field.name}`}
-            type="password"
+            type={stored ? 'text' : 'password'}
             autoComplete="off"
             placeholder={setKeys.includes(field.name) ? '••••••••  (unchanged)' : ''}
-            value={values[field.name] ?? ''}
+            value={values[field.name] ?? (stored ? storedText(stored[field.name]) : '')}
             onChange={(event) => onChange({...values, [field.name]: event.target.value})}
           />
         </div>
       ))}
     </div>
   )
+}
+
+function storedText(value: unknown): string {
+  if (value === undefined || value === null) return ''
+  return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
 /**
@@ -955,7 +1001,7 @@ function RunAppDialog({
             <KeyRound className="size-3.5" /> Private config
           </Label>
           <SizableText size="xs" color="muted">
-            Kept by the app server, never published and never shown again.
+            Kept by the app server and never published.
           </SizableText>
           <PrivateConfigFields fields={input.privateFields} values={secrets} onChange={setSecrets} />
         </div>
@@ -994,6 +1040,7 @@ function PrivateConfigDialog({
   input: {
     privateFields: StructField[]
     setKeys: string[]
+    reveal?: {serverUrl: string | undefined; hostId: string}
     onSave: (privateConfig: Record<string, unknown>) => Promise<void>
   }
   onClose: () => void
@@ -1006,13 +1053,15 @@ function PrivateConfigDialog({
       <div className="grid gap-1">
         <DialogTitle>Private config</DialogTitle>
         <DialogDescription>
-          Values the app server keeps for this app. They are never shown again; type a new value to replace one.
+          Values the app server keeps for this app. Type a new value to replace one; anyone who can edit this app can
+          read them back.
         </DialogDescription>
       </div>
       <PrivateConfigFields
         fields={input.privateFields}
         values={secrets}
         setKeys={input.setKeys}
+        reveal={input.reveal}
         onChange={setSecrets}
       />
       <div className="flex justify-end gap-2">

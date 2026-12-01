@@ -67,11 +67,13 @@ export type AppRunDeps = {
   /**
    * A key belongs to one host. `usedBy` names another host (not `exceptHostId`) that signs with the
    * key, or null; `remove` deletes a key the holder took off its host, unless a host still signs
-   * with it. Without these, keys are neither checked nor deleted.
+   * with it. Without these, keys are neither checked nor deleted. `export` hands out the key
+   * itself (its 32-byte seed), or null when this server does not hold it.
    */
   hostKeys?: {
     usedBy(keyAccount: string, exceptHostId: string): string | null
     remove(holder: string, keyAccount: string): void
+    export?(keyAccount: string): {seed: Uint8Array; label?: string} | null
   }
   /**
    * Seed access for tools (`ctx.seed`): where a tool sends its requests and the host port its
@@ -778,6 +780,55 @@ export async function setHostPrivateConfig(
   }
   if (Object.keys(changes).length) await savePrivateConfig(deps, signer, hostId, host, changes)
   return getHostConfig(deps, {hostId: hostId.id})
+}
+
+/**
+ * A host's private config with its values, for someone who could have written them: the signer
+ * must be able to write the host's space. An agent's built-in `signing` field comes back in the
+ * shape it is set with. Signing-key fields hold the key's account, never the key: that leaves the
+ * server only through {@link exportHostSigningKey}.
+ */
+export async function readHostPrivateConfig(
+  deps: AppRunDeps,
+  signer: string,
+  action: {hostId: string},
+): Promise<{hostId: string; privateConfig: Record<string, unknown>}> {
+  const hostId = versionless(action.hostId, 'host')
+  await loadHostHere(deps, hostId)
+  await requireSpaceWriter(deps.client, hostId, signer)
+  const privateConfig = hostConfig.readPrivateConfig(deps.db, deps, hostId.id)
+  const agentSigning = deps.agentSigning?.get(hostId.id)
+  if (agentSigning?.keys.length)
+    privateConfig.signing = {
+      keys: Object.fromEntries(agentSigning.keys.map((key) => [key.account, true])),
+      ...(agentSigning.primary ? {primary: agentSigning.primary} : {}),
+    }
+  return {hostId: hostId.id, privateConfig}
+}
+
+/**
+ * Hands a host's signing key to someone who can write the host's space, so the account can be kept
+ * or moved elsewhere. Only a key this host signs with: one named by a signing-key field of its
+ * private config, or one of an agent's `signing` keys.
+ */
+export async function exportHostSigningKey(
+  deps: AppRunDeps,
+  signer: string,
+  action: {hostId: string; account: string},
+): Promise<{account: string; seed: Uint8Array; label?: string}> {
+  const hostId = versionless(action.hostId, 'host')
+  if (typeof action.account !== 'string' || !action.account) throw new AppRunError(400, 'account is the key’s account')
+  const host = await loadHostHere(deps, hostId)
+  await requireSpaceWriter(deps.client, hostId, signer)
+  const values = hostConfig.readPrivateConfig(deps.db, deps, hostId.id)
+  const fields = await signingKeyFields(deps.client, host.metadata.privateConfigSchema)
+  const signsWith =
+    fields.some((field) => values[field] === action.account) ||
+    (deps.agentSigning?.get(hostId.id)?.keys.some((key) => key.account === action.account) ?? false)
+  const exported = signsWith ? deps.hostKeys?.export?.(action.account) : null
+  if (!exported)
+    throw new AppRunError(404, `${hostId.id} does not sign with a key of ${action.account} on this server.`)
+  return {account: action.account, ...exported}
 }
 
 /**
