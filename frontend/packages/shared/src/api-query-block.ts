@@ -13,12 +13,15 @@ import {HMRequestImplementation} from './api-types'
 import {queryToQueryDocumentsRequest} from './models/query-block-sort'
 import {prepareHMDocumentInfo} from './models/entity'
 import {loadAccount} from './api-account'
+import {followRedirects} from './redirects'
+import {createResourceFetcher} from './resource-loader'
 import {
   filterQueryBlockDocuments,
   getQueryBlockFilterOptions,
   getQueryBlockRefKey,
   type QueryBlockRefLabels,
 } from './models/query-block-filter'
+import type {DocumentInfo} from './client/grpc-types'
 
 function readMetadataStringField(
   metadata: {toJson: (opts: {emitDefaultValues: boolean; enumAsInteger: boolean}) => unknown} | undefined,
@@ -83,16 +86,58 @@ function createInstrumentedGRPCClient(
   ) as GRPCClient
 }
 
-async function loadQueryTargetName(grpcClient: GRPCClient, id: UnpackedHypermediaId) {
+/**
+ * Resolves a query-block include target through MOVE redirects served by the
+ * daemon. A moved document keeps its content but its old address becomes a
+ * redirect Ref (a tombstone), and a Query block stores the include as an
+ * absolute path — so after a move the stored path points at the redirect and
+ * QueryDocuments returns nothing. Following the move redirect here re-targets
+ * the query at the new address.
+ *
+ * The common path (no move) is unchanged: a single `getDocumentInfo` on the
+ * stored path. That also covers republish addresses, which GetDocumentInfo
+ * returns (republishes are not tombstones), so a republish keeps its own
+ * children and the query stays put. Only when GetDocumentInfo throws — a moved
+ * path is a tombstone and is filtered out of the documents list query — do we
+ * fall back to a `followRedirects` walk via `resources.getResource`, which
+ * reports the redirect through a FailedPrecondition error. The walk is bounded
+ * by `MAX_REDIRECT_HOPS` and a seen-set, so a cyclic chain (A→B→A)
+ * terminates; on a cycle/limit or a non-document terminal the original id is
+ * returned with a null info so the query still runs against the stored path.
+ */
+async function resolveMovedQueryTarget(
+  grpcClient: GRPCClient,
+  id: UnpackedHypermediaId,
+): Promise<{id: UnpackedHypermediaId; info: DocumentInfo | null}> {
+  // Common path: the stored path is a live document (or a republish, which keeps
+  // its own children). GetDocumentInfo returns it, so the query stays put.
   try {
-    const docInfo = await grpcClient.documents.getDocumentInfo({
+    const info = await grpcClient.documents.getDocumentInfo({
       account: id.uid,
       path: hmIdPathToEntityQueryPath(id.path),
     })
-    return readMetadataStringField(docInfo.metadata, 'name') ?? id.path?.[id.path.length - 1] ?? id.uid
+    return {id, info}
   } catch {
-    return id.path?.[id.path.length - 1] ?? id.uid
+    // A moved path is a tombstone: GetDocumentInfo throws NotFound. Walk the
+    // redirect chain via the resource fetcher to find the live target.
   }
+  const walk = await followRedirects(createResourceFetcher(grpcClient), id)
+  if (walk.stopped || walk.resource.type !== 'document') {
+    return {id, info: null}
+  }
+  // A republish keeps its own address; only a move redirect re-targets the query.
+  const resolvedId = walk.republishSourceId ?? walk.resource.id
+  const targetId = hmId(resolvedId.uid, {path: resolvedId.path})
+  let info: DocumentInfo | null = null
+  try {
+    info = await grpcClient.documents.getDocumentInfo({
+      account: targetId.uid,
+      path: hmIdPathToEntityQueryPath(targetId.path),
+    })
+  } catch {
+    info = null
+  }
+  return {id: targetId, info}
 }
 
 function getQueryBlockItemSummary(item: {
@@ -235,16 +280,33 @@ async function loadVisibleAccountsMetadata(
  * Resolves query-block results through the QueryDocuments API, preserving the
  * previous resolver's semantics: the target document itself is excluded and, in
  * "Children" mode, only direct children are kept.
+ *
+ * The include target is first resolved through move redirects (see
+ * {@link resolveMovedQueryTarget}) so a moved collection still lists its
+ * children. The resolved {@link DocumentInfo} is returned so the caller can
+ * derive the target name without a second GetDocumentInfo call.
  */
 async function resolveQueryDocuments(
   grpcClient: GRPCClient,
   query: HMQuery,
-): Promise<{in: UnpackedHypermediaId; results: HMDocumentInfo[]; mode: 'Children' | 'AllDescendants'} | null> {
-  const request = queryToQueryDocumentsRequest(query)
-  if (!request) return null
+): Promise<{
+  in: UnpackedHypermediaId
+  results: HMDocumentInfo[]
+  mode: 'Children' | 'AllDescendants'
+  targetInfo: DocumentInfo | null
+} | null> {
   const include = query.includes[0]!
-  const inId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
-  if (!inId) return null
+  const initialId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
+  if (!initialId) return null
+  const resolved = await resolveMovedQueryTarget(grpcClient, initialId)
+
+  const resolvedQuery: HMQuery = {
+    ...query,
+    includes: [{...include, space: resolved.id.uid, path: hmIdPathToEntityQueryPath(resolved.id.path)}],
+  }
+  const request = queryToQueryDocumentsRequest(resolvedQuery)
+  if (!request) return null
+  const inId = hmId(resolved.id.uid, {path: resolved.id.path})
 
   const documents: HMDocumentInfo[] = []
   let pageToken = ''
@@ -264,7 +326,7 @@ async function resolveQueryDocuments(
     return true
   })
 
-  return {in: inId, results, mode}
+  return {in: inId, results, mode, targetInfo: resolved.info}
 }
 
 /**
@@ -314,7 +376,10 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
       perf.returnedItemCount = results.length
 
       const queryTargetNameStartedAt = now()
-      const queryTargetName = await loadQueryTargetName(instrumentedGrpcClient, queryResult.in)
+      const queryTargetName =
+        readMetadataStringField(queryResult.targetInfo?.metadata, 'name') ??
+        queryResult.in.path?.[queryResult.in.path.length - 1] ??
+        queryResult.in.uid
       perf.phaseDurationsMs.queryTargetName += now() - queryTargetNameStartedAt
 
       const interactionSummaries: Record<string, HMQueryBlockItemSummary> = {}

@@ -1,11 +1,17 @@
 import {describe, expect, it, vi} from 'vitest'
+import {Code, ConnectError} from '@connectrpc/connect'
 import {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
 import {QueryBlock} from '../api-query-block'
-import {hmId} from '../utils/entity-id-url'
+import {MAX_REDIRECT_HOPS} from '../redirects'
+import {hmId, packHmId} from '../utils/entity-id-url'
 
-vi.mock('../models/entity', () => ({
-  prepareHMDocumentInfo: vi.fn((doc) => doc),
-}))
+vi.mock('../models/entity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../models/entity')>()
+  return {
+    ...actual,
+    prepareHMDocumentInfo: vi.fn((doc) => doc),
+  }
+})
 
 vi.mock('../api-account', () => ({
   loadAccount: vi.fn(),
@@ -68,14 +74,16 @@ describe('QueryBlock.getData', () => {
     const queryDocuments = vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''})
 
     const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const getResource = vi.fn()
+    const getDocumentInfo = vi.fn().mockResolvedValue({
+      metadata: {
+        toJson: () => ({name: 'Projects'}),
+      },
+    })
     const grpcClient = {
       documents: {
         queryDocuments,
-        getDocumentInfo: vi.fn().mockResolvedValue({
-          metadata: {
-            toJson: () => ({name: 'Projects'}),
-          },
-        }),
+        getDocumentInfo,
         batchGetAccounts: vi.fn().mockResolvedValue({
           accounts: {
             'author-a': {
@@ -86,6 +94,7 @@ describe('QueryBlock.getData', () => {
           errors: {},
         }),
       },
+      resources: {getResource},
     } as any
 
     const result = await QueryBlock.getData(
@@ -124,6 +133,9 @@ describe('QueryBlock.getData', () => {
       account: queryTarget.uid,
       path: '/projects',
     })
+    // Common path: getDocumentInfo succeeded, so the redirect walk never ran.
+    expect(getResource).not.toHaveBeenCalled()
+    expect(getDocumentInfo).toHaveBeenCalledTimes(1)
     expect(grpcClient.documents.batchGetAccounts).toHaveBeenCalledWith({ids: ['author-a']})
     expect(loadAccount).not.toHaveBeenCalled()
     expect(consoleInfoSpy).toHaveBeenCalledTimes(1)
@@ -517,6 +529,198 @@ describe('QueryBlock.getData', () => {
     expect(perfSummary.returnedItemCount).toBe(0)
     expect(perfSummary.grpcRequests.totalCount).toBe(0)
 
+    consoleInfoSpy.mockRestore()
+  })
+
+  /**
+   * Extracts the pathMatch path from a QueryDocumentsRequest built by
+   * queryToQueryDocumentsRequest. The request's filter is an `and` whose
+   * second child is a pathMatch with `prefix: true`.
+   */
+  function pathMatchPathOf(request: any): string {
+    const and = request?.filter?.filter?.value
+    const pathMatch = and?.filters?.find((f: any) => f?.filter?.case === 'pathMatch')?.filter?.value
+    return pathMatch?.path ?? ''
+  }
+
+  /** The daemon reports a redirect Ref as a FailedPrecondition error naming the target. */
+  function redirectError(fromIri: string, to: ReturnType<typeof hmId>, options?: {republish?: boolean}) {
+    return new ConnectError(
+      `document '${fromIri}' has a redirect to ${to.id} (republish = ${options?.republish ? 'true' : 'false'})`,
+      Code.FailedPrecondition,
+    )
+  }
+
+  /** A minimal document response from ResourcesService.GetResource for a terminal doc. */
+  function documentResponse(path: string) {
+    return {
+      kind: {
+        case: 'document' as const,
+        value: {
+          toJson: () => ({
+            account: 'alice',
+            path,
+            version: 'v1',
+            authors: [],
+            content: [],
+            metadata: {},
+            genesis: 'genesis1',
+            createTime: '2026-01-01T00:00:00Z',
+            updateTime: '2026-01-01T00:00:00Z',
+          }),
+        },
+      },
+    }
+  }
+
+  it('follows a move redirect so the query targets the new path', async () => {
+    const oldId = hmId('alice', {path: ['old']})
+    const newId = hmId('alice', {path: ['new']})
+    const child = {
+      ...resultA,
+      authors: [],
+      id: hmId('alice', {path: ['new', 'child']}),
+      path: ['new', 'child'],
+      metadata: {name: 'New Child'},
+    }
+    const staleRedirectDoc = {
+      ...resultA,
+      authors: [],
+      id: hmId('alice', {path: ['old', 'stale']}),
+      path: ['old', 'stale'],
+      metadata: {name: 'Stale'},
+    }
+    const queryDocuments = vi.fn().mockResolvedValue({documents: [child, staleRedirectDoc], nextPageToken: ''})
+    // getDocumentInfo throws NotFound for the moved (tombstoned) /old path, then
+    // succeeds for the resolved /new path.
+    const getDocumentInfo = vi.fn().mockImplementation(({path}: {path: string}) => {
+      if (path === '/old') return Promise.reject(new ConnectError('not found', Code.NotFound))
+      if (path === '/new') return Promise.resolve({metadata: {toJson: () => ({name: 'New'})}})
+      return Promise.reject(new ConnectError('not found', Code.NotFound))
+    })
+    const getResource = vi.fn(async ({iri}: {iri: string}) => {
+      if (iri === oldId.id) throw redirectError(oldId.id, newId)
+      return documentResponse('/new')
+    })
+    const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const grpcClient = {
+      documents: {
+        queryDocuments,
+        getDocumentInfo,
+        batchGetAccounts: vi.fn().mockResolvedValue({accounts: {}, errors: {}}),
+      },
+      resources: {getResource},
+    } as any
+
+    const result = await QueryBlock.getData(
+      grpcClient,
+      {query: {includes: [{space: 'alice', path: '/old', mode: 'Children'}]}},
+      undefined as any,
+    )
+
+    // The query target resolved through the move redirect to /new.
+    expect(result?.in).toEqual(newId)
+    // Only the child under /new is returned; the stale /old doc is filtered out.
+    expect(result?.results).toEqual([child])
+    expect(result?.queryTargetName).toBe('New')
+    // The QueryDocuments request targeted the resolved path, not the stale one.
+    expect(queryDocuments).toHaveBeenCalledTimes(1)
+    expect(pathMatchPathOf(queryDocuments.mock.calls[0]?.[0])).toBe('/new')
+    // getDocumentInfo was called for /old (threw) then /new (succeeded).
+    expect(getDocumentInfo).toHaveBeenCalledWith({account: 'alice', path: '/old'})
+    expect(getDocumentInfo).toHaveBeenCalledWith({account: 'alice', path: '/new'})
+    // getResource followed the redirect: old (redirect) then new (document).
+    expect(getResource).toHaveBeenCalledWith({iri: packHmId(oldId)})
+    expect(getResource).toHaveBeenCalledWith({iri: packHmId(newId)})
+    consoleInfoSpy.mockRestore()
+  })
+
+  it('does not follow a republish redirect (the republish keeps its own children)', async () => {
+    const oldId = hmId('alice', {path: ['old']})
+    const child = {
+      ...resultA,
+      authors: [],
+      id: hmId('alice', {path: ['old', 'child']}),
+      path: ['old', 'child'],
+      metadata: {name: 'Old Child'},
+    }
+    const queryDocuments = vi.fn().mockResolvedValue({documents: [child], nextPageToken: ''})
+    // A republish address is NOT a tombstone, so GetDocumentInfo returns it. The
+    // query stays at /old (republish keeps its own children); getResource is never
+    // called.
+    const getDocumentInfo = vi.fn().mockResolvedValue({metadata: {toJson: () => ({name: 'Old'})}})
+    const getResource = vi.fn()
+    const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const grpcClient = {
+      documents: {
+        queryDocuments,
+        getDocumentInfo,
+        batchGetAccounts: vi.fn().mockResolvedValue({accounts: {}, errors: {}}),
+      },
+      resources: {getResource},
+    } as any
+
+    const result = await QueryBlock.getData(
+      grpcClient,
+      {query: {includes: [{space: 'alice', path: '/old', mode: 'Children'}]}},
+      undefined as any,
+    )
+
+    // A republish keeps its own address, so the target stays /old.
+    expect(result?.in).toEqual(oldId)
+    expect(result?.queryTargetName).toBe('Old')
+    expect(queryDocuments).toHaveBeenCalledTimes(1)
+    expect(pathMatchPathOf(queryDocuments.mock.calls[0]?.[0])).toBe('/old')
+    // The common path: getDocumentInfo succeeded, so the redirect walk never ran.
+    expect(getResource).not.toHaveBeenCalled()
+    expect(getDocumentInfo).toHaveBeenCalledTimes(1)
+    expect(getDocumentInfo).toHaveBeenCalledWith({account: 'alice', path: '/old'})
+    consoleInfoSpy.mockRestore()
+  })
+
+  it('terminates a redirect cycle without hanging and still runs the query', async () => {
+    const aId = hmId('alice', {path: ['a']})
+    const bId = hmId('alice', {path: ['b']})
+    const child = {
+      ...resultA,
+      authors: [],
+      id: hmId('alice', {path: ['a', 'child']}),
+      path: ['a', 'child'],
+      metadata: {name: 'A Child'},
+    }
+    const queryDocuments = vi.fn().mockResolvedValue({documents: [child], nextPageToken: ''})
+    // getDocumentInfo throws NotFound for the moved /a path; the redirect walk
+    // cycles /a -> /b -> /a and terminates.
+    const getDocumentInfo = vi.fn().mockRejectedValue(new ConnectError('not found', Code.NotFound))
+    const getResource = vi.fn(async ({iri}: {iri: string}) => {
+      if (iri === aId.id) throw redirectError(aId.id, bId)
+      if (iri === bId.id) throw redirectError(bId.id, aId)
+      throw new ConnectError('not found', Code.NotFound)
+    })
+    const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const grpcClient = {
+      documents: {
+        queryDocuments,
+        getDocumentInfo,
+        batchGetAccounts: vi.fn().mockResolvedValue({accounts: {}, errors: {}}),
+      },
+      resources: {getResource},
+    } as any
+
+    const result = await QueryBlock.getData(
+      grpcClient,
+      {query: {includes: [{space: 'alice', path: '/a', mode: 'Children'}]}},
+      undefined as any,
+    )
+
+    // The cycle terminates; the query still runs against the original path.
+    expect(result).not.toBeNull()
+    expect(queryDocuments).toHaveBeenCalledTimes(1)
+    // The walk visited /a then /b then detected the cycle back to /a.
+    const visited = getResource.mock.calls.map((call: any) => call[0]?.iri)
+    expect(visited).toContain(packHmId(aId))
+    expect(visited).toContain(packHmId(bId))
+    expect(getResource.mock.calls.length).toBeLessThanOrEqual(MAX_REDIRECT_HOPS + 1)
     consoleInfoSpy.mockRestore()
   })
 })
