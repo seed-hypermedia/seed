@@ -1232,7 +1232,15 @@ export function parseMarkdown(
       if (canNest) {
         target = prev
       } else {
-        target = makeBlockNode({type: 'Paragraph', id: generateBlockId(), text: '', annotations: []})
+        // Among plain siblings (the root, a heading, any Group) the container
+        // is an invisible Slot. Inside a list it is a real, empty list item.
+        const insideList = isListType(frame.node?.block.childrenType)
+        target = makeBlockNode({
+          type: insideList ? 'Paragraph' : 'Slot',
+          id: generateBlockId(),
+          text: '',
+          annotations: [],
+        })
         frame.list.push(target)
         frame.markerRun = undefined
       }

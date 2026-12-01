@@ -459,18 +459,20 @@ describe('list nesting under text blocks', () => {
     expect(blocksToMarkdown(doc(markdownBlockNodesToHMBlockNodes(again)))).toBe(md)
   })
 
-  it('keeps the container fallback for a list at the start of the document', () => {
+  it('holds a list at the start of the document in a Slot', () => {
     const {tree} = parseMarkdown('- one\n- two')
     expect(tree).toHaveLength(1)
+    expect(tree[0]!.block.type).toBe('Slot')
     expect(tree[0]!.block.text).toBe('')
     expect(tree[0]!.block.childrenType).toBe('Unordered')
     expect(tree[0]!.children).toHaveLength(2)
   })
 
-  it('keeps the container fallback after a non-text block', () => {
+  it('holds a list after a non-text block in a Slot', () => {
     const {tree} = parseMarkdown('```js\ncode\n```\n\n- one')
     expect(tree).toHaveLength(2)
     expect(tree[0]!.block.type).toBe('Code')
+    expect(tree[1]!.block.type).toBe('Slot')
     expect(tree[1]!.block.text).toBe('')
     expect(tree[1]!.block.childrenType).toBe('Unordered')
   })
@@ -479,8 +481,42 @@ describe('list nesting under text blocks', () => {
     const {tree} = parseMarkdown('Intro:\n\n- one\n\n1. first')
     expect(tree).toHaveLength(2)
     expect(tree[0]!.block.childrenType).toBe('Unordered')
+    expect(tree[1]!.block.type).toBe('Slot')
     expect(tree[1]!.block.text).toBe('')
     expect(tree[1]!.block.childrenType).toBe('Ordered')
+  })
+
+  it('never writes an empty paragraph to carry a list among plain siblings', () => {
+    const cases = [
+      '- one\n- two',
+      '# H\n\n- a\n\nTail.',
+      '# H\n\n```js\nx\n```\n\n1. a\n2. b\n\nTail.',
+      '# A\n\n## B\n\n- a\n\nTail B.\n\n> quote\n\nMore.',
+      'Intro:\n\n- one\n\n1. first\n\n> quoted',
+    ]
+    const emptyListParagraphs = (nodes: ReturnType<typeof parseMarkdown>['tree'], inList: boolean): number =>
+      nodes.reduce((n, node) => {
+        const type = node.block.childrenType
+        const isList = type === 'Unordered' || type === 'Ordered' || type === 'Blockquote'
+        const bad = !inList && node.block.type === 'Paragraph' && !node.block.text && isList && node.children.length > 0
+        return n + (bad ? 1 : 0) + emptyListParagraphs(node.children, isList)
+      }, 0)
+    for (const markdown of cases) expect(emptyListParagraphs(parseMarkdown(markdown).tree, false)).toBe(0)
+  })
+
+  it('round-trips every Slot shape through export and reimport without change', () => {
+    for (const markdown of [
+      '- one\n- two\n\nAfter.',
+      '# H\n\n- a\n- b\n\nTail.',
+      '# A\n\n- a\n\nTail A.\n\n## B\n\n1. b\n\nTail B.',
+      '# H\n\n```js\nx\n```\n\n> quoted\n\nTail.',
+    ]) {
+      const first = markdownBlockNodesToHMBlockNodes(parseMarkdown(markdown).tree)
+      const md = blocksToMarkdown(doc(first))
+      const second = markdownBlockNodesToHMBlockNodes(parseMarkdown(md).tree)
+      expect(second).toEqual(first)
+      expect(blocksToMarkdown(doc(second))).toBe(md)
+    }
   })
 
   it('preserves an explicit container id from round-tripped markdown', () => {

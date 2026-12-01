@@ -94,7 +94,7 @@ The protocol defines a strict set of fifteen types, the [core block](../block/co
 
 An `ipfs://` link points at a [file](./files.md) stored as IPFS data. The Seed app knows three more types that are not in the core set: <!-- id:q4mjd82L -->
 
-- `Slot` is an invisible container with `childrenType` and `columnCount`. It puts a list or a grid at the top level of a document without a visible parent.
+- `Slot` is an invisible container with `childrenType` and `columnCount`. It holds a list or a grid next to siblings that are not part of it: at the top level of a document, or under a heading or any other block whose children are a plain `Group`. It has no text and takes no space. Markdown writes it as a line holding only `<!-- id:… type:Slot -->`, followed by the list.
 - `Link` is the navigation menu item described above.
 - `Group` is an older container that some old documents still carry.
 
