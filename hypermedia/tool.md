@@ -124,6 +124,7 @@ A host uses a tool that lives elsewhere by embedding it: a card embed of the too
 
 - **The call names the host.** One tool can be in many hosts, so the caller says which host a call is for. An agent names itself. Called with no host, the tool runs as a tool on its own.
 - **A copy is a different thing.** It is a new document, and it never changes when the original does.
+- **There is no tools marketplace yet.** To find published tools, query for documents whose `type` is `hm://hyper.media/tool`. An agent does it with `query` and `q: "type=hm://hyper.media/tool"`.
 
 In the desktop app, open the host's Tools tab and choose **Add existing tool**, or open the tool and choose **Use in an app or agent**. Both ask whether to link the tool at its latest version, link it at the version on screen, or copy it. Someone else's tool starts on the pinned choice, and your own on the latest. The document tree lists the tool under the host, as it lists every document the host has a card of.
 

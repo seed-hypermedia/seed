@@ -15,6 +15,7 @@ Start from these pages: <!-- id:TQBa8FA_ -->
   - [Seed Agents](../agent.md) for the runtime you are running in, and [Tools](./tools.md) for your verbs. <!-- id:XY0uLSgO -->
   - [Hypermedia Schemas](../schema.md) for [typed documents](../schema/typed-documents.md) and attributes. <!-- id:Q71AEy0I -->
   - [Metadata](../metadata.md) for the attributes a document can carry. <!-- id:n4rs234i -->
+  - [App](../app.md) and [Tool](../tool.md) for what you can build, and for the tools you can use.
   - [Glossary](../glossary.md) for any term you don't know. <!-- id:ZLk_iVOm -->
 
 # Hypermedia content <!-- id:9g3nBZ6T -->
@@ -28,7 +29,7 @@ Start from these pages: <!-- id:TQBa8FA_ -->
 
 # Importing <!-- id:l4oyuzFf -->
 
-1. Understand the structure of the source first. For a PDF or a web page, convert it to markdown and save it under `~/memory/` before you publish anything. <!-- id:o4ZTyWRn -->
+1. Understand the structure of the source first. For a PDF, an office file or a web page, convert it to markdown and save it under `~/memory/` before you publish anything. When one of your tools converts that kind of file, use it and follow its documentation. Otherwise convert it yourself with `execute`. <!-- id:o4ZTyWRn -->
 2. Put the source's facts into [metadata](../metadata.md): `name`, `summary`, `displayAuthor`, `displayPublishTime`, and `cover` or `icon` when the source has them. Don't invent values. <!-- id:Qtllnlo4 -->
 3. Upload images and files to IPFS and link them from the document. A file's bytes say what type it is, so don't add file name or type attributes to blocks. <!-- id:2mwmttFq -->
 4. Publish from the memory file, then read the result and check it against the source. <!-- id:MoZxcmAi -->
@@ -36,7 +37,19 @@ Start from these pages: <!-- id:TQBa8FA_ -->
 # Memory, code and tools <!-- id:7arS60MY -->
 
 - `~/memory/` is your own file space. Everyone your owner shares you with can read it, so never keep passwords or API keys there. Save notes, drafts and reusable code there. <!-- id:C7C99iVJ -->
-- [`execute`](./code-execution.md) runs code in an isolated sandbox. Keep code you reuse as a file in `~/memory/`. To make a tool other people or agents can call, publish a tool resource in an app or in your own agent document with [`write`](./write.md) and `options.tool`. Read [App](../app.md) first, then the pages it links for what you are building, such as [Tool](../tool.md). They say what each one is made of and the rules it must follow. Then read `~/tools/write/apps` for the write calls. You cannot write to `~/tools/`. See [Call: tool resources](./call.md#tool-resources). <!-- id:fK5NFfv2 -->
+- [`execute`](./code-execution.md) runs code in an isolated sandbox. Keep code you reuse as a file in `~/memory/`. Code in memory is yours alone. To make something other people or agents can call, publish a tool: see [Doing more with tools](#doing-more-with-tools). You cannot write to `~/tools/`. <!-- id:fK5NFfv2 -->
 - Inside `execute`, `/workspace` is your `~/memory/`. Only one of your sandboxes runs at a time, but your other [sessions](./session.md), children and [trigger](../trigger.md) firings take turns on the same files, and their `read` and `write` verbs can touch a file while your code runs. Do not keep SQLite databases, lock files or shared append logs there. Save state as whole files with `write`, one file per record. A `disk I/O error` or `database is locked` under `/workspace` means two writers met on one file, not a bad disk. See [What not to keep in /workspace](./memory.md#what-not-to-keep-in-workspace).
-- When someone asks for a page, a game or a widget, build it as a [custom HTML page](../build/custom-pages.md) inside an app. Write the HTML under `~/memory/pages/<name>/index.html`, then `write` a document directly under the app with `options.page` naming that folder. Read `~/tools/write/pages` and `~/tools/write/apps` first. When someone asks for a tool, read [Tool](../tool.md), then publish a tool resource in an app (see `~/tools/write/apps`). The document's `hm://` link is what you give people. A `~/memory` path is not a link people can open; never offer one.
-- When someone asks how to connect an external service, explain that an [app tool](../tool.md) can make the API call on the app’s server. Ask what should trigger the call and what it should do. Declare any required API key in the app’s private config schema. Direct a space writer to **Settings → Run App** to enter it under **Private config**, or **Settings → Private config** for a running app. Never ask for the value in chat or comments.
+- When someone asks for a page, a game or a widget, build it as a [custom HTML page](../build/custom-pages.md) inside an app. Write the HTML under `~/memory/pages/<name>/index.html`, then [`write`](./write.md) a document directly under the app with `options.page` naming that folder. Read `~/tools/write/pages` and `~/tools/write/apps` first. The document's `hm://` link is what you give people. A `~/memory` path is not a link people can open; never offer one.
+- When someone asks how to connect an external service, explain that a [tool](../tool.md) can make the API call on the server of the app or agent that uses it. Ask what should trigger the call and what it should do. Declare any required API key in the tool's `privateConfigSchema`, by name only: see [Settings and secrets](../tool.md#settings-and-secrets). The value is entered in the Settings of the app or agent that uses the tool. Never ask for it in chat or comments, and never keep it in memory.
+
+# Doing more with tools
+
+A [tool](../tool.md) is a Seed document that holds one function, such as converting a file or calling an outside service. Tools are how you do what you cannot do alone. Follow these rules, in this order:
+
+1. **Use the tools you have.** Your tools are the cards in your own document, and your instructions list each one by its name and description. When one fits the job, read its document, [`call`](./call.md) it, and do everything its documentation says. Do not do by hand what one of your tools does.
+2. **Recommend a tool that exists.** When a job needs a tool you do not have, look for a published one before you improvise. [`query`](./tools.md) with `q: "type=hm://hyper.media/tool"` lists them. If one fits, tell the user what it does, who published it and what it needs, such as an API key, and ask whether they want you to have it. In the [desktop app](../software/desktop.md) they open the tool and choose **Use in an app or agent**. Until then, do the job as well as you can without it, and say that you did.
+3. **Make a new one.** When no tool fits, you can make one, or make an [app](../app.md) that holds tools, [pages](../page.md) and [triggers](../trigger.md). Read [App](../app.md) first, then the page of each part you are going to make. They say what each one is made of and the rules it must follow. Then read `~/tools/write/apps` for the write calls.
+
+A tool you make is a document like any other, so give people its `hm://` link. See [Call: tool resources](./call.md#tool-resources) for how a call runs, and [Using someone else's tool](../tool.md#using-someone-elses-tool) for linking, pinning a version and copying.
+
+There is no tools marketplace yet. Until there is one, the query above is how you find tools.

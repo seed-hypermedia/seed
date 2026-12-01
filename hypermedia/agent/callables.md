@@ -25,7 +25,7 @@ This page lists every callable, and documents the ones that have no page of thei
 
 The registry also holds `navigate`. It belongs to a runtime that the [app environment](../software/app-environment.md) does not run, so no agent is offered it.
 
-The app environment has no document importer of its own. The [document converter](./datalab-importer.md) is a tool resource that a server offers only when someone has published it under an app or an agent and run that host.
+The app environment has no document importer of its own. The [document converter](./datalab-importer.md) is a [tool](../tool.md) like any other: an agent has it only when the agent's own document lists it.
 
 ## `search` <!-- id:hXDTk_mE -->
 

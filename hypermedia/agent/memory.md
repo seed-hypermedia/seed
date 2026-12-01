@@ -4,7 +4,7 @@ summary: An agent's memory is its own tree of files, read and written with the v
 ---
 An [agent](../agent.md)'s **memory** is its own file tree, `~/memory/` in its [Space](./space.md). It belongs to one agent, and all of that agent's [sessions](./session.md) share it. An agent keeps notes, drafts and code there, for example `~/memory/notes/topic.md`. Anyone the agent is shared with can read it on the Memory tab of the [app](./in-the-app.md), and anyone with write access can change it.
 
-Do not keep passwords, API keys or other secrets in memory. Declare a key an [app tool](../tool.md) needs in the app's private config instead.
+Do not keep passwords, API keys or other secrets in memory. Declare a key a [tool](../tool.md) needs in the tool's `privateConfigSchema` instead. The app or agent that uses the tool holds the value.
 
 Memory is a directory on the [app environment](../software/app-environment.md), the server that runs the agent. Files are UTF-8 text or binary. The agent reaches memory with [read](./read.md) and [write](./write.md). Code run by [execute](./code-execution.md) sees it as `/workspace`.
 

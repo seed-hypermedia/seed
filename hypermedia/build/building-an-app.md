@@ -148,7 +148,7 @@ Both work in apps and agents alike. In the desktop app, the same records are the
 So follow these rules:
 
 - Never pass a secret as tool input, and never return private data as tool output.
-- Put the secrets a tool needs in the app's private config. The tool reads them from `ctx.privateConfig`.
+- Declare the secrets a tool needs in the tool's `privateConfigSchema`, and enter their values in the app's Settings. The tool reads them from `ctx.privateConfig`.
 - A webhook body or a trigger event that becomes tool input is recorded too.
 - Making the app's document private does not hide its call records.
 
