@@ -511,21 +511,110 @@ func TestSignedBlobOfUnknownTypeTakesNoVisibility(t *testing.T) {
 	}
 }
 
-func TestIsPlainObject(t *testing.T) {
+func TestDecodeObject(t *testing.T) {
+	isObject := func(c cid.Cid, data []byte) bool {
+		_, err := decodeObject(c, data)
+		return err == nil
+	}
+
 	list := dagCBORBlock(t, []any{"a", "b"})
 	object := dagCBORBlock(t, map[string]any{"type": "hm://hyper.media/struct"})
 	signed := dagCBORBlock(t, map[string]any{"type": "Change", "signer": []byte{1}, "sig": []byte{2}})
 
-	require.True(t, isPlainObject(object.Cid(), object.RawData()))
-	require.True(t, isPlainObject(list.Cid(), list.RawData()), "a value with no fields can't be signed")
-	require.False(t, isPlainObject(signed.Cid(), signed.RawData()))
+	require.True(t, isObject(object.Cid(), object.RawData()))
+	require.True(t, isObject(list.Cid(), list.RawData()), "a value with no fields can't be signed")
+	require.False(t, isObject(signed.Cid(), signed.RawData()))
+
+	// A nested signer is just data: only a top-level one makes a blob signed.
+	nested := dagCBORBlock(t, map[string]any{"author": map[string]any{"signer": []byte{1}, "sig": []byte{2}}})
+	require.True(t, isObject(nested.Cid(), nested.RawData()))
 
 	// The same bytes under the raw codec are media, which has its own rule.
-	require.False(t, isPlainObject(cid.NewCidV1(cid.Raw, object.Cid().Hash()), object.RawData()))
+	require.False(t, isObject(cid.NewCidV1(cid.Raw, object.Cid().Hash()), object.RawData()))
 
 	// Bytes that aren't CBOR at all are not data we can vouch for.
 	garbage := []byte{0xff, 0x00, 0x13}
-	require.False(t, isPlainObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage))
+	require.False(t, isObject(must.Do2(cid.V1Builder{Codec: cid.DagCBOR, MhType: multihash.SHA2_256}.Sum(garbage)), garbage))
+
+	// Links are collected at any depth, in maps and in lists.
+	a := dagCBORBlock(t, map[string]any{"name": "a"})
+	b := dagCBORBlock(t, map[string]any{"name": "b"})
+	linking := dagCBORBlock(t, map[string]any{
+		"top":    a.Cid(),
+		"nested": map[string]any{"list": []any{b.Cid()}},
+	})
+	eb, err := decodeObject(linking.Cid(), linking.RawData())
+	require.NoError(t, err)
+	require.ElementsMatch(t, []cid.Cid{a.Cid(), b.Cid()}, eb.Decoded)
+}
+
+// TestObjectPassesVisibilityToItsLinks checks that an Object passes the
+// visibility it takes from a document on to the media and objects it links to,
+// in any arrival order, and never to a Change.
+func TestObjectPassesVisibilityToItsLinks(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	bob := coretest.NewTester("bob")
+	clock := cclock.New()
+
+	imageData := []byte("image bytes")
+	image, err := blocks.NewBlockWithCid(imageData, must.Do2(cid.V1Builder{Codec: cid.Raw, MhType: multihash.SHA2_256}.Sum(imageData)))
+	require.NoError(t, err)
+
+	inner := dagCBORBlock(t, map[string]any{"type": "hm://hyper.media/struct", "name": "inner"})
+
+	// A private document's Change, which an object can name but must not expose.
+	privateChange, err := NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{
+		Ops: []OpMap{must.Do2(NewOpSetKey("title", "secret"))},
+	}, clock.MustNow())
+	require.NoError(t, err)
+
+	privateRef, err := NewRef(alice.Account, 0, privateChange.CID, alice.Account.Principal(), "/secret", []cid.Cid{privateChange.CID}, clock.MustNow(), VisibilityPrivate)
+	require.NoError(t, err)
+
+	outer := dagCBORBlock(t, map[string]any{
+		"type":   "hm://hyper.media/struct",
+		"fields": []any{inner.Cid(), image.Cid()},
+		"change": privateChange.CID,
+	})
+
+	public, err := NewChange(bob.Account, cid.Undef, nil, 0, ChangeBody{
+		Ops: []OpMap{must.Do2(NewOpSetKey("inputSchema", "ipfs://"+outer.Cid().String()))},
+	}, clock.MustNow())
+	require.NoError(t, err)
+
+	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/tool", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+	require.NoError(t, err)
+
+	for name, order := range map[string][]blocks.Block{
+		"document first": {privateChange, privateRef, public, publicRef, outer, inner, image},
+		"leaves first":   {image, inner, privateChange, privateRef, outer, public, publicRef},
+		"object first":   {outer, public, publicRef, image, privateChange, privateRef, inner},
+	} {
+		for _, batched := range []bool{false, true} {
+			t.Run(name+map[bool]string{false: "/put", true: "/putmany"}[batched], func(t *testing.T) {
+				db := storage.MakeTestDB(t)
+				idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+				require.NoError(t, err)
+
+				putInOrder(t, idx, order, batched)
+
+				aliceID, err := sqlitex.QueryOnePool[int64](t.Context(), db, "SELECT id FROM public_keys WHERE principal = :principal", alice.Account.Principal())
+				require.NoError(t, err)
+				aliceSpace := strconv.FormatInt(aliceID, 10)
+
+				check := func() {
+					require.Equal(t, "0", blobSpaces(t, db, outer.Cid()), "the object a public document names must be public")
+					require.Equal(t, "0", blobSpaces(t, db, inner.Cid()), "an object a public object links to must be public")
+					require.Equal(t, "0", blobSpaces(t, db, image.Cid()), "media a public object links to must be public")
+					require.Equal(t, aliceSpace, blobSpaces(t, db, privateChange.CID), "an object must not make a Change public")
+				}
+
+				check()
+				require.NoError(t, idx.Reindex(t.Context()))
+				check()
+			})
+		}
+	}
 }
 
 func putInOrder(t *testing.T, idx *Index, order []blocks.Block, batched bool) {
