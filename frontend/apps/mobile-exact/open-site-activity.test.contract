@@ -1,0 +1,52 @@
+// The synthetic thread is available only on the local notify fixture. Its publish endpoint never forwards writes.
+test "Activity thread fetch and reply use the configured server, not the covered document origin"
+  epoch "2026-01-01T12:00:00Z"
+  request POST "/activity/reset" {"now":1767268800000,"scenario":"thread"} as fixture
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  tap "tab-read"
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect state readContextServer == "https://hyper.media"
+  tap "tab-activity"
+  clock data
+  clock settle
+  tap "activity-refresh"
+  clock data
+  expect state activityError == ""
+  expect state activityReady == true
+  expect text "activity-unread-count" == "2 unread"
+  tap "activity-row-today"
+  clock data
+  clock settle
+  expect text "thread-root" == "Configured server thread"
+  expect state readContextServer == "http://127.0.0.1:4790"
+  type "reply-composer" "Local fixture reply"
+  tap "reply-send"
+  clock data
+  expect text "compose-error" == "The server refused the comment (409): Reply received by local fixture"
+  back
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect state readContextServer == "https://hyper.media"

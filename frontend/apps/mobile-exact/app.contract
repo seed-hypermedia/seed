@@ -2,7 +2,7 @@
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
 use Avatar, StatusLine from "./ui.contract"
-use DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
+use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
 use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
 use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, AgentProvidersScreen, AgentServerScreen, AgentLive, AgentsOverview, AgentModels, AgentThread, AgentRuns, AgentReply, AgentSettingReply from "./agents.contract"
 use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
@@ -16,6 +16,9 @@ use ProfileScreen, ProfilePage, ProfileReply from "./profile.contract"
 use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contract"
 // <<< pkg:vault imports
 
+// Keep document links on the server of the visible reader, without changing account settings.
+fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
+
 shape Time
   epochAtZero: number
   utcOffset: number
@@ -24,6 +27,7 @@ routes nav
   tab read "/"
     doc "/d/:ref"
     // >>> pkg:read routes
+    open-site "/open-site"
     directory "/dir/:uid"
     author "/a/:uid"
     // <<< pkg:read routes
@@ -73,6 +77,13 @@ component App
   state currentAccount = "" persist
   resource time = exactTime() as shape Time
   // >>> pkg:read decl
+  state readSiteDraft = ""
+  state readSiteError = ""
+  // A single submission may be pending. Edits and new modal visits invalidate its reply.
+  state readSiteRevision = 0
+  state readSiteSubmittedRevision = 0
+  derive readSiteReplyCurrent = top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
+  mutation readSiteOpened as shape ReadOpenReply then readSiteAfterOpen
   state readEpoch = 0
   // A minute clock for relative dates ("2 days ago") in Read and Discuss: views read it, sources never do.
   state readTick = 0
@@ -81,24 +92,29 @@ component App
   state dirQuery = ""
   derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
   derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
-  derive dirUid = match first(readStack.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
-  derive authorUids = readStack.filter(e => e.name == "author").map(e => e.params.uid)
-  derive readCurrent = match first(sortBy(readStack.filter(e => e.name == "read" or e.name == "doc"), (x, i) => i, "desc")) { case some(e) => (e.name == "read" ? match first(docs.filter(d => d.ref == "")) { case some(d) => d.uid, case none => "" } : e.params.ref), case none => "" }
+  // An Activity thread starts a configured-server context. Back restores the covered reader context.
+  derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
+  derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
+  // Do not request covered detail routes on the visible entry's server.
+  derive readVisible = readStack.slice(-1)
+  derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
+  derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
+  derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
-  resource directory = readDirectory(server, dirUid, readEpoch) as shape DirPage else empty()
-  resource authors = readAuthors(server, authorUids, readEpoch) as shape AuthorPage[] else empty()
+  resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
+  resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
   // <<< pkg:read decl
   // >>> pkg:discuss decl
   state discussEpoch = 0
   state discussDraft = ""
   state discussComposeDraft = ""
   state discussReplyTo = ""
-  derive discussTargets = docs.filter(d => d.uid != "").map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readStack.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
-  derive discussThreadIds = readStack.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
+  derive discussTargets = docs.filter(d => d.uid != "" and d.server == readContextServer).map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readVisible.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
+  derive discussThreadIds = readVisible.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
   derive discussSignedIn = currentAccount != "" and meIds.filter(i => i.accountId == currentAccount).length > 0
   derive discussAccountName = match first(meProfiles.filter(p => p.accountId == currentAccount and p.name != "")) { case some(p) => p.name, case none => (match first(meIds.filter(i => i.accountId == currentAccount)) { case some(i) => (i.keyName != "" ? i.keyName : i.shortId), case none => "" }) }
-  resource discussions = discussList(server, discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
-  resource discussThreads = discussThreadList(server, discussThreadIds, discussEpoch + readEpoch) as shape DiscussThread[] else empty()
+  resource discussions = discussList(readContextServer, discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
+  resource discussThreads = discussThreadList(readContextServer, discussThreadIds, discussEpoch + readEpoch) as shape DiscussThread[] else empty()
   mutation discussPosted as shape DiscussReply refreshes discussions, discussThreads then discussAfterPost
   derive discussPostError = match discussPosted { case some(r) => r.error, case none => "" }
   // <<< pkg:discuss decl
@@ -259,10 +275,34 @@ component App
   action pick(name: string)
     nav = select(nav, name)
   action follow(url: string)
-    nav = go(nav, url)
+    nav = go(nav, readScopedHref(url, readContextServer))
   action back
     nav = back(nav)
   // >>> pkg:read actions
+  action readShowOpenSite
+    readSiteRevision = readSiteRevision + 1
+    readSiteDraft = ""
+    readSiteError = ""
+    nav = push(nav, path("open-site"))
+  action readEditSite(v: string)
+    readSiteRevision = readSiteRevision + 1
+    readSiteDraft = v
+    readSiteError = ""
+  action readSubmitSite
+    if not pending(readSiteOpened) and readSiteDraft.trim() != ""
+      readSiteSubmittedRevision = readSiteRevision
+      send readSiteOpened = readOpenSite(readSiteDraft)
+  action readSiteAfterOpen
+    if readSiteReplyCurrent
+      match readSiteOpened
+        case some(r)
+          if r.error != ""
+            readSiteError = r.error
+          else
+            let n = back(nav)
+            nav = push(n, path("doc", r.url))
+        case none
+          readSiteError = "Could not open this link. Try again."
   action readClockStep
     readTick = performanceNow()
   action readRetry
@@ -282,7 +322,7 @@ component App
     nav = back(nav)
   action readDirOpen(href: string)
     let n = back(nav)
-    nav = go(n, href)
+    nav = go(n, readScopedHref(href, readContextServer))
     dirQuery = ""
   // <<< pkg:read actions
   // >>> pkg:discuss actions
@@ -300,7 +340,7 @@ component App
   action discussPost(target: string, parent: string)
     let text = (parent == "" ? discussComposeDraft : discussDraft).trim()
     if text != "" and discussSignedIn and not pending(discussPosted)
-      send discussPosted = discussPost(server, currentAccount, target, parent, text, time.epochAtZero + performanceNow())
+      send discussPosted = discussPost(readContextServer, currentAccount, target, parent, text, time.epochAtZero + performanceNow())
   action discussAfterPost
     match discussPosted
       case some(r)
@@ -362,7 +402,7 @@ component App
   action activityOpenRow(id: string, at: number, href: string)
     send activityChanged = activityApply(server, currentAccount, "mark-event-read", id, at, time.epochAtZero + performanceNow(), time.utcOffset)
     let readNav = select(nav, "read")
-    nav = go(readNav, href)
+    nav = go(readNav, href.startsWith("/c/") ? `${href}?from=activity` : href)
   action activityAfterChange
     match activityChanged
       case some(r)
@@ -708,10 +748,12 @@ component App
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read"
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow)
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               // >>> pkg:read view
+              if e.name == "open-site"
+                OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
               if e.name == "directory"
                 DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
               if e.name == "author"

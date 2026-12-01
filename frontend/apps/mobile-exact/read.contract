@@ -282,6 +282,7 @@ component DocScreen
     retry: action
     refresh: action
     openDir: action
+    openSite: action
     follow: action
   derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
@@ -295,6 +296,8 @@ component DocScreen
         // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
         // instead of truncating at the inline title's width); the web draws the same heading in full.
         text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
+        button press=openSite aria-label="Open site" testId=tid(active, "open-site")
+          text "Open site"
         if page.dirHref != ""
           button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
             image "symbol:list"
@@ -433,3 +436,38 @@ component AuthorScreen
                 text "Documents"
               for d, j in p.docs key=d.id
                 DocItemRow(item=d, testId=tid(active, `author-doc-${j}`))
+
+// Opening a URL is navigation, not a change to the account or the configured server.
+shape ReadOpenReply
+  url: string
+  error: string
+
+component OpenSiteScreen
+  props
+    eid: string
+    active: bool
+    draft: string
+    error: string
+    busy: bool
+    edit: action
+    submit: action
+    close: action
+  view
+    column navigationKey=eid navigationPresentation="modal" navigationScroll=`open-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header
+        button id="back" press=close aria-label="Cancel" testId=tid(active, "open-site-cancel")
+          text "Cancel"
+        text "Open site" role="heading" aria-level=2
+      list id=`open-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          header
+            text "Seed site URL"
+          input type="url" value=draft input=edit submit=submit placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
+          footer
+            text "Enter a Seed site address or an hm:// document link."
+        if error != ""
+          section
+            text error role="alert" color="-exact-system-red" testId=tid(active, "site-url-error")
+        section
+          button press=submit disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
+            text (busy ? "Opening…" : "Open")
