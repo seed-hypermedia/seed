@@ -71,7 +71,7 @@ export function SpaceLogoPreview({
   return (
     <div className="bg-background flex min-h-14 items-center gap-4 rounded-md border px-3 py-2">
       {logoUrl ? (
-        <img src={logoUrl} alt={`${name} logo`} className="h-10 max-w-48 object-contain" />
+        <img src={logoUrl} alt="Space logo preview" className="h-10 max-w-48 object-contain" />
       ) : (
         <div className="flex min-w-0 items-center gap-2">
           {faviconUrl ? (
