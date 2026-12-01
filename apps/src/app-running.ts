@@ -24,6 +24,7 @@ import {
 } from '@seed-hypermedia/client/apps'
 import {resolveCapability} from '@seed-hypermedia/client/capability'
 import type {createSeedClient} from '@seed-hypermedia/client'
+import {followRedirects} from '@seed-hypermedia/client/document-state'
 import {unpackHmId, packHmId, type HMDocument, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {structFields, validate as validateSchema} from '@seed-hypermedia/client/schema-engine'
 import {loadSchemaRef} from '@seed-hypermedia/client/schema-resolve'
@@ -156,18 +157,48 @@ async function loadDocument(
   type: string | ((type: unknown) => boolean),
   what: string,
 ) {
-  let resource = await client.request('Resource', id).catch(() => null)
+  return (await loadDocumentAt(client, id, type, what, false)).document
+}
+
+/** A document with the address it was read from. */
+type LoadedDocument = {id: UnpackedHypermediaId; document: HMDocument}
+
+/**
+ * Loads the document at `id`. With `followMoves`, a document that has moved is read at its new
+ * address, and the answer's `id` is that address.
+ *
+ * A moved document leaves a redirect at its old address. Whoever links the old address means the
+ * document, wherever it lives now, so the redirect is followed for them. Without `followMoves` a
+ * redirect is no document, and the load fails as it does for an address that holds nothing.
+ */
+async function loadDocumentAt(
+  client: SeedClient,
+  id: UnpackedHypermediaId,
+  type: string | ((type: unknown) => boolean),
+  what: string,
+  followMoves: boolean,
+): Promise<LoadedDocument> {
+  let at = id
+  let resource = await client.request('Resource', at).catch(() => null)
+  if (followMoves && resource?.type === 'redirect') {
+    const followed = await followRedirects(client, at).catch((cause) => {
+      throw new AppRunError(404, `No ${what} at ${id.id}: ${cause instanceof Error ? cause.message : String(cause)}`)
+    })
+    at = versionless(packHmId(followed.targetId), what)
+    resource = followed.resource
+  }
   // This server's node may simply not hold the document yet: it was published through another
   // node (the author's desktop, another site). Ask the node to find it before saying it is not there.
-  if (resource?.type !== 'document' && (await discoverDocument(client, id))) {
-    resource = await client.request('Resource', id).catch(() => null)
+  if (resource?.type !== 'document' && (await discoverDocument(client, at))) {
+    resource = await client.request('Resource', at).catch(() => null)
   }
-  if (resource?.type !== 'document') throw new AppRunError(404, `No ${what} at ${id.id}`)
+  const moved = at.id === id.id ? '' : ` (${id.id} moved there)`
+  if (resource?.type !== 'document') throw new AppRunError(404, `No ${what} at ${at.id}${moved}`)
   const matches =
     typeof type === 'string' ? resource.document.metadata?.type === type : type(resource.document.metadata?.type)
   if (!matches)
-    throw new AppRunError(400, `${id.id} is not ${what === 'app' ? 'an app, an agent or a tool' : 'a tool'}`)
-  return resource.document as HMDocument
+    throw new AppRunError(400, `${at.id}${moved} is not ${what === 'app' ? 'an app, an agent or a tool' : 'a tool'}`)
+  return {id: at, document: resource.document as HMDocument}
 }
 
 /** How long a request waits for this server's node to find a document it does not hold. */
@@ -331,20 +362,29 @@ async function loadRunHost(deps: AppRunDeps, appId: UnpackedHypermediaId): Promi
 type ToolWithHost = {
   appId: UnpackedHypermediaId
   app: HMDocument
+  /** Where the tool was read from: the address that was called, or the one the tool moved to. */
+  toolId: UnpackedHypermediaId
   tool: HMDocument
   standalone: boolean
   referenced: boolean
 }
 
-/** The tool a host references, at the version its card pins, or at the latest when it pins none. */
+/**
+ * The tool a host references, at the version its card pins, or at the latest when it pins none.
+ *
+ * A card that pins nothing follows the tool when it moves: its author could publish any new version
+ * at the old address anyway, so a move gives them nothing they did not have. A card that pins a
+ * version asks for that exact code, and a move never changes what it runs.
+ */
 async function loadReferencedTool(
   deps: AppRunDeps,
   toolId: UnpackedHypermediaId,
   version: string | null,
-): Promise<HMDocument> {
-  if (!version) return loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
+): Promise<LoadedDocument> {
+  if (!version) return loadDocumentAt(deps.client, toolId, HM_TOOL_TYPE, 'tool', true)
   const pinned = {...toolId, version, latest: false}
-  return loadDocument(deps.client, {...pinned, id: packHmId(pinned)}, HM_TOOL_TYPE, 'tool')
+  const document = await loadDocument(deps.client, {...pinned, id: packHmId(pinned)}, HM_TOOL_TYPE, 'tool')
+  return {id: toolId, document}
 }
 
 /**
@@ -367,18 +407,18 @@ async function resolveToolHost(
     const app = await loadDocument(deps.client, named, isToolHostType, 'app')
     if (appEmbeddedChildren(named, app.content).some((child) => child.id.id === toolId.id)) {
       const tool = await loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
-      return {appId: named, app, tool, standalone: false, referenced: false}
+      return {appId: named, app, toolId, tool, standalone: false, referenced: false}
     }
     const reference = hostToolReference(named, app, toolId)
     if (!reference) throw new AppRunError(404, `${toolId.id} is not a tool of this app`)
     const tool = await loadReferencedTool(deps, toolId, reference.version)
-    return {appId: named, app, tool, standalone: false, referenced: true}
+    return {appId: named, app, toolId: tool.id, tool: tool.document, standalone: false, referenced: true}
   }
   const listing = await listingHost(deps.client, toolId)
   if (listing) {
     if (named) throw new AppRunError(400, `${toolId.id} is a tool of ${listing.id.id}: call it there`)
     const tool = await loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
-    return {appId: listing.id, app: listing.document, tool, standalone: false, referenced: false}
+    return {appId: listing.id, app: listing.document, toolId, tool, standalone: false, referenced: false}
   }
   const calling = !named && preferHost ? unpackHmId(preferHost) : null
   if (calling) {
@@ -388,11 +428,14 @@ async function resolveToolHost(
     const reference = hostToolReference(hostId, document, toolId)
     if (document && reference) {
       const tool = await loadReferencedTool(deps, toolId, reference.version)
-      return {appId: hostId, app: document, tool, standalone: false, referenced: true}
+      return {appId: hostId, app: document, toolId: tool.id, tool: tool.document, standalone: false, referenced: true}
     }
   }
-  const tool = await loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
-  return {appId: toolId, app: tool, tool, standalone: true, referenced: false}
+  const loaded = await loadDocumentAt(deps.client, toolId, HM_TOOL_TYPE, 'tool', true)
+  // Called at an address it has moved away from, the tool is what it is at its new address: a tool
+  // of the app that lists it there, or a tool on its own in the space it now lives in.
+  if (loaded.id.id !== toolId.id) return resolveToolHost(deps, undefined, loaded.id, preferHost)
+  return {appId: toolId, app: loaded.document, toolId, tool: loaded.document, standalone: true, referenced: false}
 }
 
 const NOT_RUNNING = 'This app is not running here. Run it from the app’s Settings first.'
@@ -786,7 +829,8 @@ export async function callAppTool(
   const row: ToolCallRow = {
     id: callId,
     app_id: appId.id,
-    tool_id: toolId.id,
+    // The tool that ran. After a move that is not the address that was called.
+    tool_id: host.toolId.id,
     caller,
     tool_version: tool.version ?? null,
     input_json: recordedJson(action.input),
@@ -824,8 +868,12 @@ export async function describeTool(
   deps: AppRunDeps,
   action: {appId?: string; toolId: string; preferHost?: string},
 ): Promise<{toolId: string; appId: string; version: string | null; name: string; content: HMDocument['content']}> {
-  const toolId = versionless(action.toolId, 'tool')
-  const {appId, tool} = await resolveToolHost(deps, action.appId, toolId, action.preferHost)
+  const {appId, toolId, tool} = await resolveToolHost(
+    deps,
+    action.appId,
+    versionless(action.toolId, 'tool'),
+    action.preferHost,
+  )
   return {
     toolId: toolId.id,
     appId: appId.id,
@@ -950,7 +998,7 @@ export async function describeRunningApp(
   ]
   const tools = await Promise.all(
     listed.map(async (child) => {
-      const doc = await loadReferencedTool(deps, child.id, child.version).catch(() => null)
+      const doc = (await loadReferencedTool(deps, child.id, child.version).catch(() => null))?.document
       if (!doc) return null
       return {
         id: child.id.id,

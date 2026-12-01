@@ -676,6 +676,180 @@ export default async function (_input: unknown, ctx: any) {
     }
   })
 
+  test('a link at the latest version follows a tool that moved, and a pinned link never does', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const owner = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    const author = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    const directory = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    const stranger = blobs.principalToString(blobs.generateNobleKeyPair().principal)
+    // The tool lived in its author's space, and now lives in a directory of tools in another one.
+    const oldUrl = `hm://${author}/datalab`
+    const newUrl = `hm://${directory}/tools/datalab`
+    // Two addresses that each say the document moved to the other.
+    const loopA = `hm://${author}/loop-a`
+    const loopB = `hm://${author}/loop-b`
+    const latestApp = `hm://${owner}/latest`
+    const pinnedApp = `hm://${owner}/pinned`
+    const loopingApp = `hm://${owner}/looping`
+    const agentUrl = `hm://${owner}/helper`
+    const V1 = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+    const V2 = 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku'
+    const code = (from: string) => `export default async function () {
+  return {ran: '${from}'}
+}
+`
+    const deps: appRunning.AppRunDeps = {
+      db,
+      get client() {
+        return createSeedClient('https://hm.test')
+      },
+      ipfsServerUrl: 'https://hm.test',
+      dataDir,
+      encrypt: (plain) => plain,
+      decrypt: (ciphertext) => ciphertext,
+      serverId: 'this-server',
+      publicUrl: SERVER,
+      codeExec: {
+        enabled: true,
+        drain: async () => {},
+        probe: async () => ({ok: true, bootMs: 0, durationMs: 0}),
+        runtimes: ['ts'],
+        availability: async () => ({available: true, runtimes: ['ts']}),
+        execute: async (request) => {
+          const run = Bun.spawnSync(['bun', '-e', request.code], {
+            cwd: path.join(request.stateDir, 'memory'),
+            env: {...process.env, ...request.env},
+          })
+          return {
+            exitCode: run.exitCode,
+            success: run.exitCode === 0,
+            stdout: run.stdout.toString(),
+            stderr: run.stderr.toString(),
+            truncated: false,
+            durationMs: 1,
+            bootMs: 0,
+            changedFiles: [],
+            changedFilesTotal: 0,
+          }
+        },
+      },
+    }
+    const document = (
+      url: string,
+      account: string,
+      metadata: Record<string, unknown>,
+      content: unknown[] = [],
+      version = V2,
+    ) => ({
+      type: 'document',
+      id: unpackHmId(url),
+      document: {
+        content,
+        metadata,
+        version,
+        genesis: V1,
+        account,
+        authors: [account],
+        path: '',
+        createTime: '',
+        updateTime: '',
+        visibility: 'PUBLIC',
+      },
+    })
+    const movedTo = (from: string, to: string) => ({
+      type: 'redirect',
+      id: unpackHmId(from),
+      redirectTarget: unpackHmId(to),
+      republish: false,
+    })
+    const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
+    const app = (url: string, content: unknown[]) =>
+      document(url, owner, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, content)
+    const tool = {name: 'datalab', type: 'hm://hyper.media/tool'}
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+      if (href.includes('/ipfs/bafyold/index.ts')) return new Response(code('old'))
+      if (href.includes('/ipfs/bafynew/index.ts')) return new Response(code('new'))
+      if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+      if (!href.includes('/api/Resource')) throw new Error(`Unexpected fetch: ${href}`)
+      if (href.includes(`${directory}/tools/datalab`))
+        return Response.json(serialize(document(newUrl, directory, {...tool, code: 'ipfs://bafynew'})))
+      // The directory is an ordinary document: it lists no tool as its own.
+      if (href.includes(`${directory}/tools`))
+        return Response.json(serialize(document(`hm://${directory}/tools`, directory, {})))
+      if (href.includes(`${author}/datalab`))
+        return Response.json(
+          serialize(
+            // The old address still gives the version someone pinned. Asked for the latest, it
+            // says the tool moved.
+            href.includes(V1)
+              ? document(oldUrl, author, {...tool, code: 'ipfs://bafyold'}, [], V1)
+              : movedTo(oldUrl, newUrl),
+          ),
+        )
+      if (href.includes(`${author}/loop-a`)) return Response.json(serialize(movedTo(loopA, loopB)))
+      if (href.includes(`${author}/loop-b`)) return Response.json(serialize(movedTo(loopB, loopA)))
+      if (href.includes('/latest')) return Response.json(serialize(app(latestApp, [card(oldUrl)])))
+      if (href.includes('/pinned')) return Response.json(serialize(app(pinnedApp, [card(`${oldUrl}?v=${V1}`)])))
+      if (href.includes('/looping')) return Response.json(serialize(app(loopingApp, [card(loopA)])))
+      if (href.includes('/helper'))
+        return Response.json(
+          serialize(
+            document(agentUrl, owner, {name: 'Helper', type: 'hm://hyper.media/agent', agentServerUrl: SERVER}, [
+              card(oldUrl),
+            ]),
+          ),
+        )
+      // The home of the tool's author, which lists nothing.
+      if (href.includes(author)) return Response.json(serialize(document(`hm://${author}`, author, {})))
+      throw new Error(`Unexpected resource: ${href}`)
+    }) as unknown as typeof fetch
+    try {
+      const call = (caller: string, action: {appId?: string; toolId?: string; preferHost?: string}) =>
+        appRunning.callAppTool(deps, caller, {toolId: oldUrl, input: {}, ...action})
+      for (const appId of [latestApp, pinnedApp, loopingApp, agentUrl])
+        await appRunning.runApp(deps, owner, {appId, privateConfig: {}})
+
+      // A card at the latest version means the tool, wherever it lives: the code at the new
+      // address runs, and the record names the tool that ran, with its version there.
+      const followed = await call(stranger, {appId: latestApp})
+      expect(followed.error).toBeUndefined()
+      expect(followed.output).toEqual({ran: 'new'})
+      expect(followed).toMatchObject({appId: latestApp, toolId: newUrl, toolVersion: V2})
+      expect(appRunning.listAppToolCalls(deps, {toolId: newUrl}).map((recorded) => recorded.id)).toEqual([followed.id])
+
+      // A pinned card asked for one exact version, and a move changes nothing about what it runs.
+      const pinned = await call(stranger, {appId: pinnedApp})
+      expect(pinned.output).toEqual({ran: 'old'})
+      expect(pinned).toMatchObject({appId: pinnedApp, toolId: oldUrl, toolVersion: V1})
+
+      // An agent that links the old address keeps its tool.
+      expect((await call(stranger, {preferHost: agentUrl})).output).toEqual({ran: 'new'})
+      // So does an app's listing of its tools, under the address its card names.
+      expect((await appRunning.describeRunningApp(deps, latestApp))?.tools).toMatchObject([
+        {id: oldUrl, name: 'datalab'},
+      ])
+      // What a caller reads before calling is the tool at its new address.
+      expect(await appRunning.describeTool(deps, {appId: latestApp, toolId: oldUrl})).toMatchObject({
+        toolId: newUrl,
+        version: V2,
+      })
+
+      // Called with no host, the old address is the tool on its own where it lives now: a writer
+      // of that space runs it, and a writer of the space it left does not.
+      await expect(call(author, {})).rejects.toThrow('only someone who can write its space')
+      expect(await call(directory, {})).toMatchObject({appId: newUrl, toolId: newUrl, output: {ran: 'new'}})
+
+      // Addresses that point at each other are refused, not followed forever.
+      await expect(call(stranger, {appId: loopingApp, toolId: loopA})).rejects.toThrow('Redirect cycle')
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('a tool in no app is its author’s to run, and a tool in an app gets the secrets it declares', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch

@@ -64,7 +64,7 @@ The tool's code is a folder. Its `index.ts` default-exports `async (input, ctx) 
 - A call always runs. An agent is told to [read](./read.md) a tool's document before its first call: the body is the tool's [documentation](../tool.md#documentation), and the read also returns the input and output schemas. If the agent has not read it in this session, the call also returns the documentation, as `documentation` beside the result, and again when the version that runs has changed. A script's call never carries it.
 - The run is signed as the calling agent's [account](../protocol/identity.md).
 - It runs the tool's latest code in the sandbox, or the version the agent's reference pins.
-- The server records who ran it and which version of the tool ran (`app-running.ts`). The result names that version as `toolVersion`, and the chat row of the call links the tool at that version.
+- The server records who ran it and which version of the tool ran (`app-running.ts`). The result names that version as `toolVersion`, and the chat row of the call links the tool at that version. When the tool has moved, the call runs it from its new address, unless the agent's card pins a version. The result then names the new address as `toolId`, and the call is recorded there.
 - An app's tools work once someone runs the app. An agent's tools work whenever the agent is [mounted](./mounting.md) on the server.
 - Pages in the same app call the tools with `seed.app.call` and read the public config with `seed.app.context()`.
 

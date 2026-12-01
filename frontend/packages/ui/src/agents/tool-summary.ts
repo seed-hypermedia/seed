@@ -252,7 +252,10 @@ export function toolVersionLink(item: ChatToolPart): {url: string; label: string
   const tool = getToolString(item.args, 'tool')
   const version = getToolString(item.rawOutput, 'toolVersion')
   if (!tool?.startsWith('hm://') || !version) return undefined
-  const address = tool.trim().split(/[?#]/)[0]
+  // A tool that has moved ran from its new address, which the result names. The version belongs to
+  // the document there, so that is the address to open it at.
+  const movedTo = getToolString(item.rawOutput, 'toolId')
+  const address = (movedTo?.startsWith('hm://') ? movedTo : tool).trim().split(/[?#]/)[0]
   return {url: `${address}?v=${version}`, label: `version ${version.slice(-6)}`}
 }
 

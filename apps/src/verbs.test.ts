@@ -1623,6 +1623,26 @@ describe('call of a tool resource whose JSON carries files', () => {
     expect(await call(context)).not.toHaveProperty('toolVersion')
   })
 
+  test('a call of a tool that has moved says where it ran from', async () => {
+    const {context} = await fileContext({pages: 1})
+    const moved: AgentServicePiToolContext = {
+      ...context,
+      callAppTool: async (caller, action) => ({
+        ...(await context.callAppTool!(caller, action)),
+        toolId: 'hm://z6MkDirectory/tools/convert',
+      }),
+    }
+    const call = (ctx: AgentServicePiToolContext) =>
+      executeCallVerb(ctx, {tool: 'hm://z6MkSpace/converter/convert', input: {}}, undefined)
+    const result = await call(moved)
+    expect(result.toolId).toBe('hm://z6MkDirectory/tools/convert')
+    expect(result.summary).toContain('which has moved to hm://z6MkDirectory/tools/convert')
+    // A tool that ran where it was called says nothing about it.
+    const unmoved = await call(context)
+    expect(unmoved).not.toHaveProperty('toolId')
+    expect(unmoved.summary).not.toContain('moved')
+  })
+
   test('a call always runs, and brings the tool’s documentation with it when the agent does not have it yet', async () => {
     const {context, inputs} = await fileContext({pages: 1})
     // The body of the tool's document: how to use it, before the call and after it.

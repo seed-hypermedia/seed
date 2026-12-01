@@ -8501,8 +8501,12 @@ export class Service {
       cards.map(async (link) => {
         const child = unpackHmId(link)
         if (!child) return null
+        // A card that pins no version follows a document that has moved, as a call of it does, so
+        // a moved tool stays among the agent's tools. A pinned card names one exact version.
         const found = await withTimeout(
-          client.request('Resource', child),
+          child.version
+            ? client.request('Resource', child)
+            : followRedirects(client, child).then((followed) => followed.resource),
           AGENT_DOCUMENT_PROMPT_TIMEOUT_MS,
           'agent document card',
         ).catch(() => null)
@@ -18088,10 +18092,12 @@ export async function executeCallVerb(
     const files = storeCallOutputFiles(context, saveTo, call.id, call.output)
     const documentation = described ? toolDocumentationMarkdown(described.content) : ''
     const unread = !!documentation && !!context.toolDocumentationUnread?.(`${toolAddress}@${described?.version ?? ''}`)
+    // A tool that has moved ran from its new address: say so, since that is where it now lives.
+    const movedTo = call.toolId !== toolAddress ? call.toolId : undefined
     return {
-      summary: `Ran ${input.tool.trim()} (${call.durationMs ?? 0}ms).${
-        files.stored ? ` Its ${files.stored} file(s) are in ${files.where}.` : ''
-      }${
+      summary: `Ran ${input.tool.trim()}${movedTo ? `, which has moved to ${movedTo}` : ''} (${
+        call.durationMs ?? 0
+      }ms).${files.stored ? ` Its ${files.stored} file(s) are in ${files.where}.` : ''}${
         unread
           ? ' You had not read this tool’s documentation, so it comes with the result: do everything it says to do with the result, and what it says to prepare before your next call.'
           : ''
@@ -18100,6 +18106,7 @@ export async function executeCallVerb(
       callId: call.id,
       // The version that ran, so whoever reads the session can open the tool as it was then.
       ...(call.toolVersion ? {toolVersion: call.toolVersion} : {}),
+      ...(movedTo ? {toolId: movedTo} : {}),
       ...(unread ? {documentation} : {}),
     }
   }

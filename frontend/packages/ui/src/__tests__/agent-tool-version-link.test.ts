@@ -24,6 +24,13 @@ describe('the version a tool call ran, on its chat row', () => {
     expect(link?.url).toBe('hm://z6MkSpace/datalab?v=bafynew')
   })
 
+  it('opens a tool that has moved at the address it ran from', () => {
+    const link = toolVersionLink(
+      call({tool: 'hm://z6MkSpace/datalab'}, {toolVersion: 'bafynew', toolId: 'hm://z6MkDirectory/tools/datalab'}),
+    )
+    expect(link?.url).toBe('hm://z6MkDirectory/tools/datalab?v=bafynew')
+  })
+
   it('says nothing for a call that failed, a builtin, or another verb', () => {
     // A failed call carries no result, so no version.
     expect(toolVersionLink(call({tool: 'hm://z6MkSpace/datalab'}))).toBeUndefined()

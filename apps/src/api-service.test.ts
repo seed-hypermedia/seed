@@ -197,6 +197,10 @@ describe('api service', () => {
     const documentId = `hm://${ownerId}/agents/helper`
     const toolId = `hm://${ownerId}/agents/helper/forecast`
     const card = {block: {id: 'card', type: 'Embed', link: toolId, attributes: {view: 'Card'}}, children: []}
+    // A tool the agent links at an address the tool has since moved away from.
+    const movedFrom = `hm://${ownerId}/convert`
+    const movedTo = `hm://${ownerId}/tools/convert`
+    const movedCard = {block: {id: 'moved', type: 'Embed', link: movedFrom, attributes: {view: 'Card'}}, children: []}
     // The agent document, as published: first only its tool card (not migrated yet), then with text.
     let content: unknown[] = [card]
     let version = 'v1'
@@ -231,6 +235,12 @@ describe('api service', () => {
             {type: 'hm://hyper.media/tool', name: 'forecast', summary: 'Weather for a city.'},
             toolBody,
             't1',
+          )
+        if (href.includes('/tools/convert'))
+          return doc(movedTo, {type: 'hm://hyper.media/tool', name: 'convert', summary: 'Converts a file.'}, [], 'c1')
+        if (href.includes(`${ownerId}/convert`))
+          return Response.json(
+            serialize({type: 'redirect', id: unpackHmId(movedFrom), redirectTarget: unpackHmId(movedTo)}),
           )
         return doc(
           documentId,
@@ -295,6 +305,11 @@ describe('api service', () => {
       expect(listed).toContain('That line is all you know about a tool.')
       expect(listed).toContain('read its document before you call it')
       expect(listed).not.toContain('Check the units before you answer.')
+      // A tool that has moved is still one of the agent's tools, under the address its card names:
+      // a call of that address follows the move too.
+      content = [...content, movedCard]
+      version = 'v4'
+      expect(await prompt(sessionId)).toContain(`- convert — Converts a file. (${movedFrom})`)
     } finally {
       hm.stop(true)
       sqlite.closeDatabase(db)
