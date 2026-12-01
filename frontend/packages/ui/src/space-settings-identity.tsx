@@ -1,7 +1,6 @@
 import type {HMMetadata, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {Image as ImageIcon, Plus} from 'lucide-react'
 import {useEffect, useState, type ReactNode} from 'react'
-import {UIAvatar} from './avatar'
 import {Button} from './button'
 import {Input} from './components/input'
 import {useImageUrl} from './get-file-url'
@@ -13,6 +12,7 @@ import {
   COVER_IMAGE_POLICY,
   type ImageProcessingPolicy,
 } from './image-processing'
+import {SpaceLogoPreview} from './site-logo'
 import {useReportDirty, type SpaceHomeUpdater} from './space-settings'
 import {SizableText} from './text'
 import {toast} from './toast'
@@ -127,7 +127,7 @@ export function SpaceSettingsIdentity({
               }
             />
           </div>
-          <SpaceLogoPreview siteId={siteId} logo={logoValue} favicon={faviconValue} name={nameValue} />
+          <HeaderPreview siteId={siteId} logo={logoValue} favicon={faviconValue} name={nameValue} />
         </div>
       </SettingsField>
 
@@ -218,8 +218,8 @@ function useImageValueUrl(value: ImageValue) {
   return value instanceof File ? pickedUrl : value ? imageUrl(value) : ''
 }
 
-/** Site header preview, with logo or favicon and name. */
-function SpaceLogoPreview({
+/** The labelled header preview of the identity being edited. */
+function HeaderPreview({
   siteId,
   logo,
   favicon,
@@ -237,22 +237,7 @@ function SpaceLogoPreview({
       <SizableText size="xs" color="muted">
         Preview
       </SizableText>
-      <div className="border-border flex items-center rounded-md border py-2 pr-4 pl-2">
-        {logoUrl ? (
-          <img alt="Space logo preview" src={logoUrl} className="h-15 object-contain" />
-        ) : (
-          <div className="flex min-w-0 items-center gap-2">
-            <UIAvatar
-              size={24}
-              id={siteId.id}
-              label={name}
-              url={faviconUrl || undefined}
-              className="flex-none rounded-full bg-white"
-            />
-            <p className="text-foreground min-w-0 truncate font-bold select-none">{name}</p>
-          </div>
-        )}
-      </div>
+      <SpaceLogoPreview name={name} logoUrl={logoUrl} faviconUrl={faviconUrl} iconId={siteId.id} />
     </div>
   )
 }

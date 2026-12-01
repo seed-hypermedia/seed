@@ -127,7 +127,9 @@ export function SiteHeader({
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeView = homeDraftOverride ?? !!(docId && !docId.path?.length)
   const homeDoc = isHomeView
-    ? {document, id: docId} // On home page — document IS the home doc
+    ? // On home page — document IS the home doc. A home draft's page id names the
+      // draft (`/<uid>/-<draftId>`), so the logo takes the space's home id instead.
+      {document, id: homeDraftOverride ? siteHomeId : docId}
     : {document: siteHomeDocument ?? undefined, id: siteHomeId} // Non-home: use site home (may be undefined while loading)
   // Mobile-only menu trigger, rendered after the right actions so it sits at the far right.
   const mobileMenuButton = (
