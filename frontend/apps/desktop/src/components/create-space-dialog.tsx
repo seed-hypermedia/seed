@@ -107,6 +107,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
       <CreateSpaceForm
         onComplete={(state) => accountIntent.requireAccount((accountUid) => writeHomeDraft(state, accountUid))}
         onClose={onClose}
+        accountUid={selectedAccountId}
       />
     )
   }

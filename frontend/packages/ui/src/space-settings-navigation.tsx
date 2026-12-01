@@ -28,7 +28,7 @@ import {cn} from './utils'
 // UI values for the header-layout select.
 const HEADER_LAYOUTS = [
   {value: 'horizontal', label: 'Horizontal', stored: '' as const},
-  {value: 'center', label: 'Center', stored: 'Center' as const},
+  {value: 'center', label: 'Vertical', stored: 'Center' as const},
 ]
 
 // Order aware equality for nav items.

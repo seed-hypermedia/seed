@@ -7,7 +7,8 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {act} from 'react-dom/test-utils'
 import {describe, expect, it} from 'vitest'
 import type {DocNavigationItem} from '../navigation'
-import {getSiteHeaderItems, isSiteHeaderItemActive, MobileMenu, SiteHeaderMenu} from '../site-header'
+import {HomeDraftProvider} from '@shm/shared/home-draft-context'
+import {getSiteHeaderItems, isSiteHeaderItemActive, MobileMenu, SiteHeader, SiteHeaderMenu} from '../site-header'
 import {TooltipProvider} from '../tooltip'
 
 describe('getSiteHeaderItems', () => {
@@ -50,6 +51,34 @@ describe('SiteHeaderMenu', () => {
     expect(markup).not.toContain('data-resourceid')
     expect(markup.match(/<a class="([^"]+)"[^>]*>Home/)?.[1]).not.toContain('hover:border-b-accent')
     expect(markup.match(/<a class="([^"]+)"[^>]*>About/)?.[1]).toContain('hover:border-b-accent')
+  })
+})
+
+describe('SiteHeader logo on a home draft', () => {
+  it("shows the space's icon, though the draft page id has a draft path", () => {
+    const siteHomeId = hmId('z6MkSpace')
+    const markup = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        {client: new QueryClient()},
+        createElement(
+          TooltipProvider,
+          null,
+          createElement(
+            HomeDraftProvider,
+            {value: true},
+            createElement(SiteHeader, {
+              siteHomeId,
+              docId: hmId('z6MkSpace', {path: ['-draft123']}),
+              draftMetadata: {name: 'New space'},
+            }),
+          ),
+        ),
+      ),
+    )
+
+    expect(markup).toContain('data-jdenticon-value="hm://z6MkSpace"')
+    expect(markup).toContain('New space')
   })
 })
 

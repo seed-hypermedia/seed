@@ -48,6 +48,8 @@ When the site and the desktop app share a daemon, as in local development, the p
 
 Set `SEED_IS_GATEWAY=true` and the site becomes a [gateway](../protocol/sites.md). A gateway serves `/hm/<account>/<path>` URLs for any account. A normal site serves one registered space. hyper.media runs as a gateway. <!-- id:Rw8CXrUL -->
 
+New spaces are created on a gateway, because a normal site lets an owner edit only the site's own space. The **Create space** buttons of a gateway open its `/hm/create-site` page. On any other site they open the page of hyper.media.
+
 An owner can register a site from the desktop app or from a browser, or let Seed Hosting run the site. [Publishing a space to a domain](../operate/publishing-to-a-domain.md) describes that flow, which the web app shares with the desktop app.
 
 # Space settings in the browser

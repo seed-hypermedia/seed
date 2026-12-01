@@ -8,7 +8,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {DocumentViewContent, PageWrapper} from '../resource-page-common'
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
-const layoutState = vi.hoisted(() => ({route: null as any, mobile: false}))
+const layoutState = vi.hoisted(() => ({route: null as any, mobile: false, machineMetadata: undefined as any}))
 vi.mock('../use-media', () => ({useMedia: () => ({xs: layoutState.mobile})}))
 
 vi.mock('../site-header', () => ({
@@ -52,6 +52,13 @@ vi.mock('../site-file-browser-layout', () => {
   }
 })
 
+vi.mock('@shm/shared/models/use-document-machine', async () => {
+  const actual = await vi.importActual<typeof import('@shm/shared/models/use-document-machine')>(
+    '@shm/shared/models/use-document-machine',
+  )
+  return {...actual, useDocumentMetadataOptional: () => layoutState.machineMetadata}
+})
+
 vi.mock('@shm/shared/utils/navigation', async () => {
   const actual = await vi.importActual<typeof import('@shm/shared/utils/navigation')>('@shm/shared/utils/navigation')
   return {...actual, useNavigate: () => vi.fn(), useNavRouteOrNull: () => layoutState.route}
@@ -63,6 +70,7 @@ let root: Root
 beforeEach(() => {
   layoutState.route = null
   layoutState.mobile = false
+  layoutState.machineMetadata = undefined
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -172,6 +180,37 @@ function PortalHarness() {
     </PageWrapper>
   )
 }
+
+describe('PageWrapper header layout', () => {
+  const headerData = {
+    items: [],
+    homeNavigationItems: [],
+    directoryItems: [],
+    isCenterLayout: false,
+    siteHomeDocument: null,
+  }
+
+  function headerLayout(docId: ReturnType<typeof hmId>) {
+    act(() => {
+      root.render(
+        <PageWrapper siteHomeId={hmId('site')} docId={docId} headerData={headerData}>
+          <div>Document</div>
+        </PageWrapper>,
+      )
+    })
+    return container.querySelector('[data-header-layout]')?.getAttribute('data-header-layout')
+  }
+
+  it("centres the header of a home draft whose layout is Vertical, though the published home isn't", () => {
+    layoutState.machineMetadata = {name: 'New space', theme: {headerLayout: 'Center'}}
+    expect(headerLayout(hmId('site'))).toBe('center')
+  })
+
+  it("keeps the space's published layout on other documents", () => {
+    layoutState.machineMetadata = {name: 'Child', theme: {headerLayout: 'Center'}}
+    expect(headerLayout(hmId('site', {path: ['child']}))).toBe('bar')
+  })
+})
 
 describe('PageWrapper edit navigation pane portal', () => {
   it('exposes a header portal target so provider-bound panes can render in the header', () => {

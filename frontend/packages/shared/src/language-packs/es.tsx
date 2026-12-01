@@ -47,6 +47,7 @@ const Translations = {
     'Si tu navegador lo pide, permite que abra Seed. Si no ocurre nada, puede que aún no tengas la aplicación instalada.',
   'Try Again': 'Intentar de nuevo',
   'Download the App': 'Descargar la aplicación',
+  'Create space': 'Crear espacio',
   Save: 'Guardar',
   'Save Account': 'Guardar Cuenta',
   'Account Name': 'Nombre de la cuenta',

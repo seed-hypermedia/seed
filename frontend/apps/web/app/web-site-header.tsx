@@ -2,7 +2,7 @@ import {useState, type ReactNode} from 'react'
 import {useNavigate} from '@shm/shared/utils/navigation'
 import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {SiteFileBrowserLayout} from '@shm/ui/site-file-browser-layout'
-import {useCreateSpaceDialog} from './web-create-space-dialog'
+import {useOpenCreateSpacePage} from './web-create-space-dialog'
 import {WebDraftBreadcrumbProvider} from './document-edit/web-draft-breadcrumb-provider'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {useWebCreateDocumentMenuItem} from './web-utils'
@@ -120,9 +120,9 @@ export function WebSidebarLayout({siteHomeId, children}: {siteHomeId: UnpackedHy
     canCreate: canEdit && !!signingAccountId,
     capabilityCid: capability && capability.id !== '_owner' ? capability.id : undefined,
   })
-  const createSpaceDialog = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   return (
-    <CreateSpaceProvider open={createSpaceDialog.open}>
+    <CreateSpaceProvider open={openCreateSpacePage}>
       <WebDraftBreadcrumbProvider>
         <SiteFileBrowserLayout
           siteId={siteHomeId}
@@ -141,7 +141,6 @@ export function WebSidebarLayout({siteHomeId, children}: {siteHomeId: UnpackedHy
         </SiteFileBrowserLayout>
       </WebDraftBreadcrumbProvider>
       {content}
-      {createSpaceDialog.content}
     </CreateSpaceProvider>
   )
 }

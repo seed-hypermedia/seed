@@ -79,7 +79,7 @@ import {openWebDomainSettings} from './models/domain-publishing'
 import {useCanOpenSpaceSettings} from './components/web-space-settings-menu'
 import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {WebHeaderAddLink} from './components/web-space-settings-menu'
-import {useCreateSpaceDialog, useHasExistingSpace, usePublishSpaceDraft} from './web-create-space-dialog'
+import {useHasExistingSpace, useOpenCreateSpacePage, usePublishSpaceDraft} from './web-create-space-dialog'
 import {useWebDeleteDocumentDialog} from './web-delete-document-dialog'
 import {WebDocumentPrefetch} from './web-document-prefetch'
 import {useWebDocumentDestinationDialog} from './web-move-document-dialog'
@@ -467,7 +467,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   }, [isOwnProfile, isDelegated, profileAccountUid, editProfileDialog])
 
   // "Create a space" side panel, opened from the profile header.
-  const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   const {data: existingSpace} = useHasExistingSpace(isOwnProfile ? ownAccountUid : undefined, universalClient)
   const hasExistingSpace = !!existingSpace?.exists
 
@@ -478,13 +478,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       <>
         <LogoutButton />
         {hasExistingSpace ? null : (
-          <Button variant="default" onClick={openCreateSpaceDialog}>
+          <Button variant="default" onClick={openCreateSpacePage}>
             Create my space
           </Button>
         )}
       </>
     )
-  }, [isOwnProfile, hasExistingSpace, openCreateSpaceDialog])
+  }, [isOwnProfile, hasExistingSpace, openCreateSpacePage])
 
   // Follow intent flow for unauthenticated users
   const {content: followAccountContent, createAccount: openFollowAccountDialog} = useCreateAccount({
@@ -926,7 +926,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
             >
               <QuerySearchInputProvider value={WebQuerySearchInput}>
                 <WebDraftBreadcrumbProvider>
-                  <CreateSpaceProvider open={openCreateSpaceDialog}>
+                  <CreateSpaceProvider open={openCreateSpacePage}>
                     <HomeDraftProvider value={homeDraftOverride}>
                       <WebDocumentPrefetch originHomeId={originHomeId}>
                         {(onPrefetchDocument) => (
@@ -996,7 +996,6 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       </CommentsProvider>
       {editProfileDialog.content}
       {followAccountContent}
-      {createSpaceDialogContent}
       {createAccountContent}
       {deleteDialog.content}
       {discardDraftDialog.content}
