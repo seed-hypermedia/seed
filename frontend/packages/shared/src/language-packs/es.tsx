@@ -42,6 +42,11 @@ const Translations = {
   'Account Settings': 'Configuración de la cuenta',
   'Edit Profile': 'Editar perfil',
   'Open App': 'Abrir en Seed',
+  'Opening Seed…': 'Abriendo Seed…',
+  open_app_dialog_description:
+    'Si tu navegador lo pide, permite que abra Seed. Si no ocurre nada, puede que aún no tengas la aplicación instalada.',
+  'Try Again': 'Intentar de nuevo',
+  'Download the App': 'Descargar la aplicación',
   Save: 'Guardar',
   'Save Account': 'Guardar Cuenta',
   'Account Name': 'Nombre de la cuenta',
