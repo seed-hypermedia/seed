@@ -5,8 +5,9 @@ name: Merge when green
 # on that commit has passed. `/merge-cancel` leaves the queue. A push after the approval needs a
 # new approval, because the approval must be for the commit that merges.
 #
-# This lets contributors without write access (forks, the Ion agent) land an approved change
-# without a maintainer returning to press the button. The decision is in
+# This lets contributors without write access (forks, the Ion agent, coding agents that open pull
+# requests as a GitHub App such as ericvicenti-agent[bot]) land an approved change without a
+# maintainer returning to press the button. The decision is in
 # .github/scripts/merge-when-green.cjs. The job runs default-branch code only and never checks
 # out a pull request.
 #
