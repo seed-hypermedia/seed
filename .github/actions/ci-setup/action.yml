@@ -27,10 +27,9 @@ runs:
       if: inputs.matrix-os == 'ubuntu-latest'
       run: |
         sudo apt-get update
-        sudo apt-get install -y gcc-12 g++-12
+        sudo apt-get install -y gcc-12 g++-12 libgtk-3-dev webkit2gtk-4.0 libayatana-appindicator3-dev librsvg2-dev patchelf rpm libc6 python3 build-essential sqlite3 libsqlite3-dev flatpak flatpak-builder elfutils libnss3 libnspr4 libasound2t64 libnotify4 libpulse0 libxss1 libxtst6 squashfs-tools cmake libgomp1
         sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
         sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100
-        sudo apt-get install -y libgtk-3-dev webkit2gtk-4.0 libayatana-appindicator3-dev librsvg2-dev patchelf rpm libc6 python3 build-essential sqlite3 libsqlite3-dev flatpak flatpak-builder elfutils libnss3 libnspr4 libasound2t64 libnotify4 libpulse0 libxss1 libxtst6 squashfs-tools cmake libgomp1
         # Newer runner images no longer ship libpcre3: its absence must not stop the whole setup.
         sudo apt-get install -y libpcre3 || echo "libpcre3 is not available on this runner; continuing"
         # Snap-related packages temporarily disabled - focusing on flatpak
@@ -58,7 +57,6 @@ runs:
         Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$vulkanVersion"
         Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$vulkanVersion\Bin"
 
-    # Native builds can emit different instructions on runners with the same architecture.
     - name: Fingerprint llama.cpp build inputs
       id: llama-inputs
       shell: bash
@@ -88,10 +86,9 @@ runs:
                 sysctl -a | awk '/^machdep\.cpu\..*features:|^hw\.optional\./' | LC_ALL=C sort
                 ;;
               Linux)
-                cc --version
-                c++ --version
-                cc -march=native -Q --help=target
-                dpkg-query -W libvulkan-dev glslc
+                gcc-12 --version
+                g++-12 --version
+                dpkg-query -W libc6-dev libstdc++-12-dev libvulkan-dev glslc libshaderc1
                 ;;
             esac
           } | git hash-object --stdin
@@ -109,7 +106,8 @@ runs:
       if: inputs.matrix-os == 'ubuntu-latest' && steps.llama-cache.outputs.cache-hit != 'true'
       run: |
         cd backend/util/llama-go
-        BUILD_TYPE=vulkan CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF" make libbinding.a
+        # Match the daemon Docker image's portable AVX2 target rather than the host CPU.
+        BUILD_TYPE=vulkan CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_AVX=ON -DGGML_AVX512=OFF" make CC=gcc-12 CXX=g++-12 libbinding.a
       shell: bash
 
     - name: 'Build llama.cpp (macOS)'
