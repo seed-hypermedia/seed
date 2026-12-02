@@ -10,4 +10,6 @@
 - Before completion, run typechecks and relevant tests for affected packages and their dependents. Verify changed
   interactions and visual changes in a browser. Follow the root rules for formatting, broader checks, and reporting.
 - Use package scripts and the package's configured package manager; mobile is separate from the pnpm workspace.
-- when any UI changed is made, show a before and after screenshots when possible.
+- Any change to what a person sees ships with before and after screenshots from the running app, embedded in the pull
+  request description. The root `AGENTS.md` section "Pull requests that change UI" has the full rule and how to host the
+  images; it is required, not optional.

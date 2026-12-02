@@ -35,8 +35,9 @@ identified unauthorized publications; it is not permission for subsequent direct
 
 - Keep durable repo instructions in `AGENTS.md` and subtree `AGENTS.md` files.
 - Keep reusable workflows and task-specific expertise in repo-local `.agents/skills/` so they can be shared by the team.
-- Keep provider-specific folders such as `.cursor/` and `.codex/` as thin adapters only; do not duplicate canonical
-  instructions there.
+- Keep provider-specific files and folders such as `CLAUDE.md`, `.cursor/` and `.codex/` as thin adapters only; do not
+  duplicate canonical instructions there. The root `CLAUDE.md` imports this file, because Claude Code does not read
+  `AGENTS.md` by itself.
 - Do not rely on personal home-directory skills such as `~/.agents/skills` for team workflows.
 
 ## Repo Rules
@@ -73,6 +74,28 @@ identified unauthorized publications; it is not permission for subsequent direct
   are sufficient. Targeted checks do not prove that the full CI suite passes.
 - Report the commands run, their scope, and results. If a required check cannot run or remains failing, report its cause
   and mark verification incomplete. Do not claim that all checks passed.
+
+## Pull requests that change UI
+
+A pull request that changes anything a person sees must show it. This covers components, styles, class names, colors,
+icons, layout, copy and dialogs, in the web, desktop and mobile apps and in the shared `frontend/packages/**` they
+render. A small change is not an exception.
+
+- Capture the change in the running app, from the branch's code. A static mock-up, a design file or a description of the
+  styles is not a screenshot.
+- Appearance changes need a before and an after screenshot, taken at the same place in the app. Include dark mode when
+  the change styles it. Behaviour changes (clicks, navigation, dialogs, state) need a short recording as well as a
+  still.
+- Embed the images in the pull request description under a `## How it looks` heading, so they render on the page. A path
+  to a local file or a link to a CI artifact that expires does not count.
+- To host them, push the files to an orphan branch named `pr-assets/<pr-number>-<topic>` and embed
+  `https://raw.githubusercontent.com/seed-hypermedia/seed/pr-assets/<pr-number>-<topic>/<file>`. Fetch each URL and
+  confirm it returns the image. Leave the branch in place after the pull request merges.
+- Do this before reporting the pull request as ready. If the session cannot run the app (dependencies not installed, no
+  browser), install what is missing and try again. If it still cannot, open the pull request as a draft, put
+  `Screenshots missing: <reason>` as the first line of the description, and tell the user in the final report that a
+  person must add them. Never leave the gap unstated.
+- When a later commit changes how the UI looks, replace the screenshots.
 
 ## Local CI
 
