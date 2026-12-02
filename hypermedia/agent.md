@@ -140,6 +140,8 @@ Requests to the server are signed in the same way. Every request to an app envir
 
 <./agent/write.md> <!-- id:LMHWcyc4 type:Embed attrs:{"view":"Card"} -->
 
+<./agent/link-check.md> <!-- id:pCBWPkWc type:Embed attrs:{"view":"Card"} -->
+
 <./agent/call.md> <!-- id:yp8IOWY7 type:Embed attrs:{"view":"Card"} -->
 
 <./agent/callables.md> <!-- id:pyT7rrep type:Embed attrs:{"view":"Card"} -->

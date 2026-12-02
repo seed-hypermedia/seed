@@ -71,7 +71,7 @@ function resource(version = VERSION, url = URL) {
   }
 }
 
-test('real writer refuses broken literal image on our server before publish, including dryRun and skipLinkCheck', async () => {
+test('real writer refuses broken literal image on our server before publish, including dryRun', async () => {
   const ctx = await context()
   let publishes = 0
   globalThis.fetch = (async (url: unknown) => {
@@ -84,7 +84,7 @@ test('real writer refuses broken literal image on our server before publish, inc
       api.executeWriteVerb(ctx, {
         address: `hm://${ctx.accountId}/test`,
         content: `![Evidence](${URL})`,
-        options: {name: 'Test', skipLinkCheck: true},
+        options: {name: 'Test'},
         dryRun,
       }),
     ).rejects.toThrow('HTTP 429')
@@ -280,4 +280,33 @@ test('JSON block validation uses the SDK schema and still rejects malformed bloc
     await write([{block: {id: 'p', type: 'Paragraph', text: 'OK', attributes: {}, annotations: []}, children: []}]),
   ).toMatchObject({dryRun: true})
   await expect(write([{block: {id: 42, type: 'Paragraph'}, children: []}])).rejects.toThrow()
+})
+
+test('real writer publishes a dead hm:// link only when the write names it', async () => {
+  const ctx = await context()
+  let publishes = 0
+  globalThis.fetch = (async (url: unknown) => {
+    if (String(url).includes('/api/PublishBlobs')) publishes++
+    return Response.json(serialize({type: 'not-found', id: unpackHmId(ID)}))
+  }) as unknown as typeof fetch
+  const child = `hm://${ctx.accountId}/mobile/user-workflows`
+  const write = (options: Record<string, unknown>) =>
+    api.executeWriteVerb(ctx, {
+      address: `hm://${ctx.accountId}/mobile`,
+      content: `Start in [User Workflows](${child}).`,
+      options: {name: 'Mobile', ...options},
+      dryRun: true,
+    })
+  await expect(write({})).rejects.toThrow(/do not exist on the server.*mobile\/user-workflows/s)
+  // The retired switch is refused by name, with what to do instead.
+  await expect(write({skipLinkCheck: true})).rejects.toThrow(
+    /does not understand option "skipLinkCheck".*create them, then update.*allowMissingLinks/s,
+  )
+  // Neither can the loose `input` passthrough carry it to the command.
+  await expect(write({input: {skipLinkCheck: true}})).rejects.toThrow(/do not exist on the server/)
+  expect(await write({allowMissingLinks: [child]})).toMatchObject({
+    missingLinks: [child],
+    missingLinksNote: expect.stringContaining('would be published'),
+  })
+  expect(publishes).toBe(0)
 })

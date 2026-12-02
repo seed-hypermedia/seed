@@ -41,6 +41,7 @@ The model starts with five verbs and two session verbs. Promotion can add tools 
 - [grants](./grants.md): the permissions of one agent: the callable set (`search`, `web_search`, `execute`, `browser`), the `publish` grant, and the enabled MCP servers. The verbs are never grants, and `query` and `attributes` are always on. <!-- id:E0X6U5sz -->
 - [MCP server](./mcp.md): a remote Model Context Protocol server, connected per account and enabled per agent. Its tools appear as `<server>__<tool>` documents. <!-- id:ciW00Bil -->
 - [write guide](./read.md#tool-contracts): the how-to text that `read ~/tools/write/<resource>` returns for one kind of write, such as memory, triggers, documents or comments.
+- [link check](./link-check.md): the check that refuses a write whose `hm://` links lead nowhere. It sets the order for writing a parent and its sub-documents.
 - [touch-expand](./tools.md#touch-expand-and-promotion): what `call` does when the input is wrong or the tool is new to the thread. The tool's contract comes back in place of an error, so the next try succeeds. <!-- id:sSKqNZZ0 -->
 - [callable](./callables.md): a tool that `call` runs, as opposed to a verb the model is given directly: `search`, `query`, `attributes`, `web_search`, `execute`, `browser`, or an MCP tool. <!-- id:OwZaNyRS -->
 - [`search`](./callables.md#search): the callable that finds documents and contacts by text.
