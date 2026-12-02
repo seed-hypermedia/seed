@@ -30,7 +30,6 @@ import {
   HMQueryTableConfig,
   HMRawCitation,
   HMResource,
-  normalizeQuerySort,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
@@ -52,6 +51,8 @@ import {
   routeToHref,
   unpackHmId,
   useUniversalAppContext,
+  deriveDocumentType,
+  getCollectionQueryBlockFromContent,
 } from '@shm/shared'
 import {
   CommentsProvider,
@@ -90,6 +91,7 @@ import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
 import {
   documentMachine,
@@ -99,6 +101,7 @@ import {
   selectCollectionQueryBlock,
   selectContext,
   selectDraftOverlayAllowed,
+  selectHasDocument,
   selectIsCollection,
   selectIsEditing,
   selectIsUnpublishedDraft,
@@ -1393,8 +1396,16 @@ function ResourcePageContent({
     )
   }
 
-  // Handle discovery state
-  if (resource.isDiscovering && !hasUnpublishedDraft && !hasEverLoadedRef.current) {
+  // Handle discovery state — only when there is no not-found result yet.
+  // Once the server has returned not-found, keep showing the not-found card
+  // (with a searching flag if the client is re-running discovery) instead of
+  // flipping to "Looking for this document…" and back.
+  if (
+    resource.isDiscovering &&
+    resource.data?.type !== 'not-found' &&
+    !hasUnpublishedDraft &&
+    !hasEverLoadedRef.current
+  ) {
     return (
       <PageWrapper
         siteHomeId={siteHomeId}
@@ -1412,6 +1423,7 @@ function ResourcePageContent({
 
   // Handle not-found
   if ((!resource.data || resource.data.type === 'not-found') && !hasUnpublishedDraft && !hasEverLoadedRef.current) {
+    const searching = resource.isDiscovering
     return (
       <PageWrapper
         siteHomeId={siteHomeId}
@@ -1421,7 +1433,7 @@ function ResourcePageContent({
         onPrefetchDocument={onPrefetchDocument}
         fileBrowserCreateMenuItem={effectiveFileBrowserCreateMenuItem}
       >
-        <PageNotFoundOrCreateSpace docId={docId} />
+        <PageNotFoundOrCreateSpace docId={docId} searching={searching} />
         {pageFooter}
       </PageWrapper>
     )
@@ -2239,10 +2251,25 @@ function DocumentBody({
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const shouldUseDraftOverlay = useDocumentSelector(selectShouldUseDraftOverlay)
-  const isCollection = useDocumentSelector(selectIsCollection)
+  const hasDocument = useDocumentSelector(selectHasDocument)
+  const machineIsCollection = useDocumentSelector(selectIsCollection)
   const [mainCommentsFooter, setMainCommentsFooter] = useState<HTMLDivElement | null>(null)
   const [pendingDocumentConversion, setPendingDocumentConversion] = useState<'collection' | 'document' | null>(null)
-  const collectionQueryBlock = useDocumentSelector(selectCollectionQueryBlock)
+  const machineCollectionQueryBlock = useDocumentSelector(selectCollectionQueryBlock)
+  // Until the document machine has loaded (`document.loaded`), derive the
+  // collection layout from the document prop so SSR/hydration render the
+  // collection view (Table/List/Cards switcher, full width) instead of a
+  // plain document with a subscribe box that then jumps to the collection.
+  const isCollection = hasDocument ? machineIsCollection : deriveDocumentType(document.content, docId) === 'collection'
+  const collectionQueryBlock = useMemo(
+    () =>
+      hasDocument
+        ? machineCollectionQueryBlock
+        : isCollection
+          ? getCollectionQueryBlockFromContent(document.content)
+          : null,
+    [hasDocument, machineCollectionQueryBlock, isCollection, document.content],
+  )
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   // Draft metadata (partial) overrides published metadata, same as the options panel.
@@ -2253,7 +2280,12 @@ function DocumentBody({
         : ctx.document?.metadata || document.metadata || {},
     [draftOverlayAllowed, ctx.document?.metadata, document.metadata, ctx.metadata],
   )
-  const effectiveContent = useDocumentSelector(selectRenderableBlocks)
+  // Until the document machine has loaded (`document.loaded`), the outline
+  // sidebar would be empty (selectRenderableBlocks returns []), so SSR/hydration
+  // render no outline and it pops in after hydration. Fall back to the document
+  // prop's content before the machine loads — same pattern as isCollection above.
+  const machineContent = useDocumentSelector(selectRenderableBlocks)
+  const effectiveContent = hasDocument ? machineContent : document.content ?? []
   // Set of block ids present in the currently published version of the document.
   const publishedBlockIds = useMemo(() => {
     const ids = new Set<string>()
@@ -3446,8 +3478,16 @@ function DocumentBody({
                     }
                     currentPanel={panelRoute}
                     currentRoute={route}
-                    commentsCount={interactionSummary.data?.comments || 0}
-                    citationsCount={connectionCount}
+                    commentsCount={
+                      isLocalOnlyDoc
+                        ? 0
+                        : interactionSummary.data
+                          ? interactionSummary.data.comments
+                          : interactionSummary.isError
+                            ? 0
+                            : null
+                    }
+                    citationsCount={citations.data ? connectionCount : citations.isError ? 0 : null}
                     collabsCount={peopleCount}
                     collaborators={collaborators.data}
                     metadataCount={countCustomMetadataFields(metadata)}
@@ -4645,24 +4685,23 @@ export function DocumentCollection({
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const props = queryBlock?.type === 'query' ? queryBlock.props : undefined
-  const includes = useMemo<HMBlockQuery['attributes']['query']['includes']>(() => {
+  // Derive the base query input the same way the loader does
+  // (getQueryBlockInput(hmBlockToEditorBlock(block).props, docId)) so the
+  // client's React Query key matches the prefetched key and SSR renders the
+  // rows instead of "Searching for documents…". The saved sort is
+  // base.query.sort; a reader's temporary sort override replaces query.sort
+  // only when set; viewer search/filters stay in `viewer` as today.
+  const baseInput = useMemo(() => {
     try {
-      const parsed = JSON.parse(props?.queryIncludes || '[]')
-      if (!Array.isArray(parsed) || !parsed.length) return []
-      return parsed.map((include) =>
-        include.space ? include : {...include, space: docId.uid, path: (docId.path ?? []).join('/')},
-      )
+      return getQueryBlockInput(props ?? {}, docId)
     } catch {
-      return []
+      return null
     }
-  }, [docId.path, docId.uid, props?.queryIncludes])
-  const savedQuerySort = useMemo(() => {
-    try {
-      return normalizeQuerySort(JSON.parse(props?.querySort || '[]'))
-    } catch {
-      return []
-    }
-  }, [props?.querySort])
+  }, [props, docId])
+  const includes = (baseInput?.query.includes ?? []) as HMBlockQuery['attributes']['query']['includes']
+  const savedQuerySort = baseInput?.query.sort ?? []
+  const baseFilters = baseInput?.query.filters ?? []
+  const queryLimit = baseInput?.query.limit
   const [viewerSort, setViewerSort] = useState<{
     documentId: string
     sort: typeof savedQuerySort | null
@@ -4673,7 +4712,6 @@ export function DocumentCollection({
   const querySort = !canEdit && viewerSort.documentId === docId.id ? viewerSort.sort ?? savedQuerySort : savedQuerySort
   const serverQuerySort =
     !canEdit && querySort.some(({term, reverse}) => !sortTermToDocumentSort(term, reverse)) ? savedQuerySort : querySort
-  const queryLimit = Number.parseInt(props?.queryLimit || '', 10) || undefined
   const style = (props?.style as 'Card' | 'List' | 'Table') || 'Table'
   const columnCount = props?.columnCount || '3'
   const banner = props?.banner === 'true'
@@ -4686,7 +4724,7 @@ export function DocumentCollection({
     if (!includes.length) return null
     const filters = viewerFilters.filter((filter) => filter.value.trim())
     return {
-      query: {includes, sort: serverQuerySort, limit: queryLimit},
+      query: {includes, sort: serverQuerySort, limit: queryLimit, filters: baseFilters},
       ...((debouncedViewerSearch || filters.length) && {
         viewer: {
           ...(debouncedViewerSearch ? {search: debouncedViewerSearch} : {}),
@@ -4694,7 +4732,7 @@ export function DocumentCollection({
         },
       }),
     }
-  }, [debouncedViewerSearch, includes, queryLimit, serverQuerySort, viewerFilters])
+  }, [debouncedViewerSearch, includes, queryLimit, serverQuerySort, viewerFilters, baseFilters])
   const query = useQuery(queryQueryBlock(client, queryInput))
   const tableConfig = useMemo<HMQueryTableConfig | undefined>(() => {
     try {
@@ -5466,9 +5504,16 @@ function DocumentContentHandoff({
 
   if (!ssrContentHTML) return <>{children}</>
 
+  // While the editor is mounted but not yet settled, node views (e.g. the home
+  // page's card embed) mount a frame later and push the editor's own paragraphs
+  // under the SSR overlay. The shift is invisible but Chrome records it as CLS.
+  // Keep the live editor wrapper hidden until the same commit that removes the
+  // overlay so no layout shift is recorded.
+  const hideEditor = editorMounted && !settled
+
   return (
     <div ref={containerRef} className="relative">
-      {children}
+      <div style={hideEditor ? {visibility: 'hidden'} : undefined}>{children}</div>
       {!settled && (
         <div
           ref={placeholderRef}

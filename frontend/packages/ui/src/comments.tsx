@@ -1148,7 +1148,7 @@ function CommentVersionList({commentId, onSelect}: {commentId: string; onSelect:
                     current
                   </span>
                 </div>
-                <SizableText size="xs" color="muted">
+                <SizableText size="xs" color="muted" suppressHydrationWarning>
                   {version.updateTime ? formattedDateShort(version.updateTime) : ''}
                 </SizableText>
               </button>
@@ -1161,7 +1161,7 @@ function CommentVersionList({commentId, onSelect}: {commentId: string; onSelect:
               onClick={() => onSelect(version)}
             >
               <SizableText size="xs">Version {versionNumber}</SizableText>
-              <SizableText size="xs" color="muted">
+              <SizableText size="xs" color="muted" suppressHydrationWarning>
                 {version.updateTime ? formattedDateShort(version.updateTime) : ''}
               </SizableText>
             </button>
@@ -1179,7 +1179,7 @@ function DeletedCommentPreview({comment}: {comment: HMComment}) {
       <div className="flex items-center px-3 py-1.5">
         <SizableText size="xs" className="font-sans text-red-800 dark:text-red-200">
           This comment was deleted
-          {comment.updateTime ? ` · ${formattedDateShort(comment.updateTime)}` : ''}
+          {comment.updateTime ? <span suppressHydrationWarning> · {formattedDateShort(comment.updateTime)}</span> : ''}
         </SizableText>
       </div>
       <div className="px-1 pb-2">
@@ -1208,7 +1208,8 @@ function VersionPreview({
     <div className="rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-700 dark:bg-yellow-950">
       <div className="flex items-center justify-between px-3 py-1.5">
         <SizableText size="xs" className="font-sans text-yellow-800 dark:text-yellow-200">
-          Viewing previous version {version.updateTime ? `\u00b7 ${formattedDateShort(version.updateTime)}` : ''}
+          Viewing previous version{' '}
+          {version.updateTime ? <span suppressHydrationWarning>· {formattedDateShort(version.updateTime)}</span> : ''}
         </SizableText>
         <Button
           variant="ghost"

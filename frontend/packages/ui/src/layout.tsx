@@ -32,6 +32,17 @@ export const widthValues = {
   L: 900,
 }
 
+/** Assumed layout width for the desktop viewport class (see {@link useDocumentLayout}). */
+export const DESKTOP_ASSUMED_WIDTH = 1440
+
+/** Pure rule shared by the initializer and the ResizeObserver update. */
+function computeLayoutBooleans(width: number, contentMaxWidth: number, showSidebarsConfig: boolean | undefined) {
+  return {
+    showSidebars: Boolean(showSidebarsConfig && width > contentMaxWidth + 100),
+    showCollapsed: width < contentMaxWidth + 700,
+  }
+}
+
 export const useDocumentLayout = (
   config: Partial<
     BreakpointConfig & {
@@ -49,14 +60,15 @@ export const useDocumentLayout = (
 
   // State for layout booleans - only updates when crossing breakpoints
   const [layoutState, setLayoutState] = useState(() => {
-    // Initialize with reasonable defaults based on config
-    const initialShowSidebars = false // Will be corrected by ResizeObserver
-    const initialShowCollapsed = true // Will be corrected by ResizeObserver
-
-    return {
-      showSidebars: initialShowSidebars,
-      showCollapsed: initialShowCollapsed,
+    // Initialize from an assumed width derived from the (hinted) first-render
+    // media so SSR and the first client paint already use the right layout.
+    // When no hint is present (Electron, or the existing layout.test.tsx mock
+    // which only returns {gtSm: true}), keep today's {false, true}.
+    const assumedWidth = media.gtLg ? DESKTOP_ASSUMED_WIDTH : media.xs ? 390 : null
+    if (assumedWidth === null) {
+      return {showSidebars: false, showCollapsed: true}
     }
+    return computeLayoutBooleans(assumedWidth, contentMaxWidth, config.showSidebars)
   })
 
   // Keep current width in ref for performance (no re-renders on every pixel change)
@@ -75,8 +87,11 @@ export const useDocumentLayout = (
     const updateLayoutIfNeeded = (width: number) => {
       currentWidthRef.current = width
 
-      const newShowSidebars = Boolean(config.showSidebars && width > contentMaxWidth + 100)
-      const newShowCollapsed = width < contentMaxWidth + 700
+      const {showSidebars: newShowSidebars, showCollapsed: newShowCollapsed} = computeLayoutBooleans(
+        width,
+        contentMaxWidth,
+        config.showSidebars,
+      )
 
       // Only update state if layout actually changed (crossing breakpoints)
       setLayoutState((prevState) => {

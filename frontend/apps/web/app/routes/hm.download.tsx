@@ -1,4 +1,5 @@
 import downloadBg from '@/assets/download-bg.png'
+import {getDownloadPlatform} from '@/download-platform'
 import {loadSiteResourceWithContent, SiteDocumentPayload} from '@/loaders'
 import {defaultPageMeta} from '@/meta'
 import {PageFooter} from '@/page-footer'
@@ -14,35 +15,8 @@ import {hmId} from '@shm/shared'
 import {Button} from '@shm/ui/button'
 import {Download, Linux, Macos, Win32} from '@shm/ui/icons'
 import {SizableText} from '@shm/ui/text'
-import {useEffect, useState} from 'react'
 import {z} from 'zod'
 import {Container} from '../ui/container'
-
-async function isArm64(): Promise<boolean | null> {
-  // this check only works on chrome, not safari. So we need to handle null and offer both dl buttons
-
-  // @ts-expect-error
-  const values = await navigator.userAgentData?.getHighEntropyValues(['architecture'])
-  if (!values) return null
-  return values.architecture === 'arm'
-}
-
-function getOS(): undefined | 'mac' | 'windows' | 'linux' {
-  const platform = navigator?.platform?.toLowerCase()
-  if (!platform) return undefined
-  if (platform.includes('mac')) return 'mac'
-  if (platform.includes('win')) return 'windows'
-  if (platform.includes('linux')) return 'linux'
-
-  return undefined
-}
-
-async function getPlatform() {
-  return {
-    os: getOS(),
-    isArm64: await isArm64(),
-  }
-}
 
 const RELEASES_JSON_URL = 'https://seedreleases.s3.eu-west-2.amazonaws.com/prod/latest.json'
 
@@ -88,24 +62,32 @@ export const loader = async ({request}: {request: Request}) => {
   const {registeredAccountUid} = serviceConfig
   if (!registeredAccountUid) throw new Error(`No registered account uid defined for ${hostname}`)
   const stableRelease = await loadUpstreamRelease()
+  const platform = getDownloadPlatform(request.headers)
   const authToken = await getDaemonAuthToken(request)
   return withDaemonAuthToken(authToken, () =>
     loadSiteResourceWithContent(parsedRequest, hmId(registeredAccountUid, {path: [], latest: true}), {
       stableRelease,
+      platform,
     }),
   )
+}
+
+// Ask Chromium to send the high-entropy client hints on later visits so the
+// server-rendered platform buttons stay correct without a client effect.
+export function headers() {
+  return {'Accept-CH': 'Sec-CH-UA-Arch, Sec-CH-UA-Platform'}
 }
 
 export const meta = defaultPageMeta('Download Seed Hypermedia')
 
 export default function DownloadPage() {
-  const data = unwrap<SiteDocumentPayload<HMDocument> & {stableRelease: z.infer<typeof releaseSchema>}>(useLoaderData())
-  const {stableRelease, originHomeId, siteHost, homeMetadata, id, document, origin} = data
-  //   const os = getOS();
-  const [platform, setPlatform] = useState<Awaited<ReturnType<typeof getPlatform>> | undefined>(undefined)
-  useEffect(() => {
-    getPlatform().then(setPlatform)
-  }, [])
+  const data = unwrap<
+    SiteDocumentPayload<HMDocument> & {
+      stableRelease: z.infer<typeof releaseSchema>
+      platform: {os?: 'mac' | 'windows' | 'linux'; isArm64: boolean | null}
+    }
+  >(useLoaderData())
+  const {stableRelease, originHomeId, siteHost, homeMetadata, id, document, origin, platform} = data
   const suggestedButtons: React.ReactNode[] = []
   if (platform?.os === 'mac') {
     if (platform.isArm64 || platform.isArm64 == null) {

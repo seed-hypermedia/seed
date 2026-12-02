@@ -1,11 +1,65 @@
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {useMemo, useState} from 'react'
+import {createContext, createElement, useContext, useMemo, useState, type ReactNode} from 'react'
 
 // Define a type for media queries configuration
 export type MediaQueries = Record<string, {[key: string]: string | number}>
 
 // Type for the result of useMedia hook
 export type MediaQueryState = Record<string, boolean>
+
+/** Coarse viewport classification the server can derive from request headers. */
+export type ViewportClass = 'mobile' | 'desktop'
+
+/**
+ * The MediaQueryState assumed for each {@link ViewportClass} on the first render,
+ * so SSR output and the first client paint match the real viewport instead of
+ * starting all-false and flipping after hydration. Keys mirror
+ * {@link defaultMediaQueries}.
+ */
+export const VIEWPORT_CLASS_MEDIA: Record<ViewportClass, MediaQueryState> = {
+  mobile: {
+    xs: true,
+    gtXs: false,
+    sm: true,
+    gtSm: false,
+    md: true,
+    gtMd: false,
+    lg: true,
+    gtLg: false,
+    short: false,
+    tall: false,
+    hoverNone: true,
+    pointerCoarse: true,
+  },
+  desktop: {
+    xs: false,
+    gtXs: true,
+    sm: false,
+    gtSm: true,
+    md: false,
+    gtMd: true,
+    lg: false,
+    gtLg: true,
+    short: false,
+    tall: false,
+    hoverNone: false,
+    pointerCoarse: false,
+  },
+}
+
+// Context holding the server-derived MediaQueryState hint (or null when no
+// provider is mounted, e.g. the desktop Electron app, which keeps today's
+// all-false behavior).
+const MediaHintContext = createContext<MediaQueryState | null>(null)
+
+/**
+ * Provides the server-derived viewport hint to {@link useMedia} so the first
+ * render matches the real viewport class instead of starting all-false.
+ */
+export function MediaHintProvider({viewport, children}: {viewport: ViewportClass; children: ReactNode}) {
+  const value = VIEWPORT_CLASS_MEDIA[viewport]
+  return createElement(MediaHintContext.Provider, {value}, children)
+}
 
 // Default media queries configuration (can be customized)
 const defaultMediaQueries: MediaQueries = {
@@ -64,6 +118,9 @@ function createMediaProxy(mediaState: MediaQueryState): MediaQueryState {
 // Main useMedia hook with configurable media queries
 export function useMedia(customMediaQueries?: MediaQueries): MediaQueryState {
   const mediaQueries = customMediaQueries || defaultMediaQueries
+  // Server-derived hint for the default queries; null when no provider is
+  // mounted (desktop Electron app) or when custom queries are in use.
+  const hint = useContext(MediaHintContext)
 
   // Create media query strings
   const mediaQueryStrings = useMemo(() => {
@@ -74,12 +131,15 @@ export function useMedia(customMediaQueries?: MediaQueries): MediaQueryState {
     return strings
   }, [mediaQueries])
 
-  // Initialize state with false for ALL queries (SSR-safe)
-  // This ensures hydration matches SSR output - actual values set in useEffect
+  // Initialize state from the server-derived hint for the default queries so
+  // SSR output and the first client paint match the real viewport instead of
+  // starting all-false and flipping after hydration. Custom queries keep
+  // `false` (no hint exists for them). The layout effect below still corrects
+  // to the real matchMedia values.
   const [mediaStates, setMediaStates] = useState<MediaQueryState>(() => {
     const initialState: MediaQueryState = {}
     Object.keys(mediaQueryStrings).forEach((key) => {
-      initialState[key] = false
+      initialState[key] = !customMediaQueries && hint ? hint[key] ?? false : false
     })
     return initialState
   })

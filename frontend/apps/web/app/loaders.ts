@@ -1,4 +1,4 @@
-import {getQueryBlockInput} from '@shm/editor/query-block-input'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {renderDocumentToHTML} from '@shm/editor/ssr-render'
 import {resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {hmBlockToEditorBlock} from '@seed-hypermedia/client/hmblock-to-editorblock'
@@ -1011,6 +1011,24 @@ async function loadSiteResourcePayload<T extends Record<string, unknown> = Recor
       }
     }
 
+    // Prefetch the same home keys wave 1 of the resource prefetch uses so the
+    // not-found page server-renders the site name and header instead of a
+    // spinner with no site name (no dehydratedState) that then jumps to the
+    // "Document Not Found" card after hydration.
+    let notFoundDehydratedState: DehydratedState | undefined
+    try {
+      const notFoundPrefetchCtx = createPrefetchContext()
+      const client = serverUniversalClient
+      await Promise.allSettled([
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryResource(client, id)),
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryResource(client, hmId(id.uid, {latest: true}))),
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryDirectory(client, hmId(id.uid, {latest: true}), 'Children')),
+      ])
+      notFoundDehydratedState = dehydratePrefetchContext(notFoundPrefetchCtx)
+    } catch (prefetchError) {
+      console.error('Error prefetching not-found page home data', prefetchError)
+    }
+
     return wrapJSON(
       {
         id,
@@ -1019,6 +1037,7 @@ async function loadSiteResourcePayload<T extends Record<string, unknown> = Recor
         originHomeId,
         daemonError,
         metadataId,
+        dehydratedState: notFoundDehydratedState,
         ...(extraData || {}),
       },
       {status: id ? 200 : 404},

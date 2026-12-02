@@ -447,6 +447,18 @@ export function getCollectionEditorBlocks(context: DocumentMachineContext): Edit
   return contentToEditorBlocks(useDraft || context.document?.content)
 }
 
+/**
+ * Pure variant of {@link selectCollectionQueryBlock} that derives the query
+ * block from raw document content (no machine context). Used before the
+ * document machine has loaded, so SSR/hydration render the collection layout
+ * from the document prop instead of a plain document with a subscribe box.
+ */
+export function getCollectionQueryBlockFromContent(
+  content: HMBlockNode[] | EditorBlock[] | null | undefined,
+): EditorBlock | null {
+  return contentToEditorBlocks(content).find((block) => block.type === 'query') ?? null
+}
+
 function getMachineOwnedContentOverride(context: DocumentMachineContext): EditorBlock[] | undefined {
   const publishedType = deriveDocumentType(context.document?.content, context.documentId)
   // An app's body (the card embeds that list its tools and pages) is kept by the publisher, and its

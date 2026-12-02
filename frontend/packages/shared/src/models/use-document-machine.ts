@@ -12,6 +12,7 @@ import {
   documentMachine,
   reconcileLiveDocumentMaintenance,
   getCollectionEditorBlocks,
+  getCollectionQueryBlockFromContent,
   DocumentMachineContext,
   DocumentMachineEvent,
   DocumentMachineInput,
@@ -760,6 +761,11 @@ export function selectDocumentType(snapshot: DocumentMachineSnapshot) {
   return snapshot.context.documentType
 }
 
+/** Whether the document machine has a loaded document in its context. */
+export function selectHasDocument(snapshot: DocumentMachineSnapshot): boolean {
+  return snapshot.context.document != null
+}
+
 /** Whether the document machine derives the effective document as a Collection. */
 export function selectIsCollection(snapshot: DocumentMachineSnapshot): boolean {
   return snapshot.context.documentType === 'collection'
@@ -769,6 +775,10 @@ export function selectIsCollection(snapshot: DocumentMachineSnapshot): boolean {
 export function selectCollectionQueryBlock(snapshot: DocumentMachineSnapshot): EditorBlock | null {
   return getCollectionEditorBlocks(snapshot.context).find((block) => block.type === 'query') ?? null
 }
+
+// Re-exported for callers that derive the collection query block from raw
+// document content before the machine has loaded (e.g. SSR/hydration).
+export {getCollectionQueryBlockFromContent}
 
 /** Whether the user has temporarily hidden the draft to preview the published version. */
 export function selectDraftHidden(snapshot: DocumentMachineSnapshot): boolean {

@@ -36,6 +36,7 @@ import {
 } from 'lucide-react'
 import {cloneElement, isValidElement, useRef, useState} from 'react'
 import {PageTab} from './page-tabs'
+import {useMedia} from './use-media'
 import {cn} from './utils'
 import {HMIcon} from './hm-icon'
 import {getCommentAudienceAccountUids} from './members-facepile'
@@ -97,8 +98,8 @@ export function DocumentTools({
   agentHome?: boolean
   activeAgentView?: DocumentRoute['agentView']
   activeTab?: 'draft' | 'content' | 'comments' | 'collaborators' | 'citations' | 'metadata' | 'schema'
-  commentsCount?: number
-  citationsCount?: number
+  commentsCount?: number | null
+  citationsCount?: number | null
   collabsCount?: number
   /** Existing People-list data for the avatar preview. */
   collaborators?: HMListDocumentCollaboratorsOutput | null
@@ -146,7 +147,8 @@ export function DocumentTools({
   ) : undefined
   const containerRef = useRef<HTMLDivElement>(null)
   const measureRef = useRef<HTMLDivElement>(null)
-  const [showLabels, setShowLabels] = useState(true)
+  const media = useMedia()
+  const [showLabels, setShowLabels] = useState(() => !media.xs)
 
   useIsomorphicLayoutEffect(() => {
     if (!containerRef.current || !measureRef.current) return
@@ -191,8 +193,9 @@ export function DocumentTools({
     label: string
     tooltip: string
     icon: LucideIcon
-    count?: number
+    count?: number | null
     showZeroCount?: boolean
+    countPending?: boolean
     active: boolean
     route: NavRoute
     bg?: string
@@ -281,7 +284,9 @@ export function DocumentTools({
             tooltip: 'Open Document Comments',
             icon: MessageCircle,
             active: selectedTab === 'comments',
-            count: commentsCount,
+            count: commentsCount ?? 0,
+            showZeroCount: true,
+            countPending: commentsCount == null,
             route: openPanel(currentPanel?.key === 'comments' ? currentPanel : {key: 'comments', id: idWithoutBlock}),
           },
           {
@@ -299,7 +304,9 @@ export function DocumentTools({
             tooltip: 'Open Document Connections',
             icon: Route,
             active: selectedTab === 'citations',
-            count: citationsCount,
+            count: citationsCount ?? 0,
+            showZeroCount: true,
+            countPending: citationsCount == null,
             route: openPanel({
               key: 'activity',
               id: idWithoutBlock,
@@ -339,7 +346,7 @@ export function DocumentTools({
   const buttons = isAgentTabBar
     ? allButtons.filter((button) => {
         if (button.kind === 'collaborators' || button.kind === 'citations' || button.kind === 'metadata') return false
-        if (button.kind === 'comments') return button.active || commentsCount > 0
+        if (button.kind === 'comments') return button.active || (commentsCount ?? 0) > 0
         return true
       })
     : allButtons
@@ -415,6 +422,7 @@ export function DocumentTools({
               icon={button.icon}
               count={button.count}
               showZeroCount={button.showZeroCount}
+              countPending={button.countPending}
               bg={button.bg}
               showLabel
               appearance={mode === 'document' ? 'document-tool' : 'default'}
@@ -441,6 +449,7 @@ export function DocumentTools({
           icon={button.icon}
           count={button.count}
           showZeroCount={button.showZeroCount}
+          countPending={button.countPending}
           bg={button.bg}
           showLabel={hasAgent || !!resourceTabs || showLabels}
           collapsedCount={

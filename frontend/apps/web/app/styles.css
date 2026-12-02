@@ -1,6 +1,11 @@
 :root {
-  --site-header-h: 60px;
+  --site-header-h: 49px;
   --hm-host-banner-h: 0px;
+}
+@media (min-width: 768px) {
+  :root {
+    --site-header-h: 61px;
+  }
 }
 
 body {
@@ -86,18 +91,18 @@ body {
 /* === SITE HEADER DEFAULT HEIGHT ===
  * SSR fallback for --site-header-live-h (JS-measured after hydration).
  * Must match the header's actual rendered height so the footer doesn't
- * jump when the live measurement replaces the fallback: the bar header is
- * p-4 (32px) + 48px account button + 1px border at md+, and p-4 + 32px
- * menu button + 1px border below md. */
+ * jump when the live measurement replaces the fallback. The bar header is
+ * py-2 (16px) + 32px logo + 1px border below md (49px), and py-2 (16px) +
+ * 44px logo + 1px border at md+ (61px). */
 [data-header-layout='bar'] {
-  --site-header-default-h: 65px;
+  --site-header-default-h: 49px;
 }
 [data-header-layout='center'] {
   --site-header-default-h: 96px;
 }
 @media (min-width: 768px) {
   [data-header-layout='bar'] {
-    --site-header-default-h: 81px;
+    --site-header-default-h: 61px;
   }
 }
 

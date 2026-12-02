@@ -810,12 +810,16 @@ describe('QueryBlockContent card view navigation', () => {
     })
   }
 
-  it('wraps the whole card in an anchor when navigateCards is true and titleLinkOnly is false', () => {
+  it('renders a stretched-link anchor over the card when navigateCards is true and titleLinkOnly is false', () => {
     renderCard({navigateCards: true, titleLinkOnly: false})
 
     const links = container.querySelectorAll('a')
+    // The card root is a div; the stretched-link anchor is its last child
+    // and carries the navigation, so the card text lives in the div, not the anchor.
     expect(links).toHaveLength(1)
-    expect(links[0]?.textContent).toContain('Item 0')
+    expect(links[0]?.textContent).toBe('')
+    expect(container.textContent).toContain('Item 0')
+    expect(links[0]?.className).toContain('absolute inset-0')
   })
 
   it('links only the card title when titleLinkOnly is true', () => {

@@ -135,7 +135,11 @@ export function QueryBlockTable({
             )
           }
           if (descriptor.id === 'updated' || descriptor.id === 'created') {
-            return <span className="whitespace-nowrap">{formattedDate(value as any)}</span>
+            return (
+              <span className="whitespace-nowrap" suppressHydrationWarning>
+                {formattedDate(value as any)}
+              </span>
+            )
           }
           if (descriptor.id === 'children' || descriptor.id === 'comments' || descriptor.id === 'citations') {
             const icon =

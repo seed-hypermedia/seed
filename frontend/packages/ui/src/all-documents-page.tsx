@@ -444,7 +444,11 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
             header: 'Updated',
             cell: ({row}) => {
               const time = row.original.doc.updateTime
-              return <span className="text-muted-foreground text-sm whitespace-nowrap">{formattedDate(time)}</span>
+              return (
+                <span className="text-muted-foreground text-sm whitespace-nowrap" suppressHydrationWarning>
+                  {formattedDate(time)}
+                </span>
+              )
             },
           }
         }
@@ -528,7 +532,9 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
             ]}
             aria-label="View mode"
           />
-          <span className="text-muted-foreground ml-auto text-sm">{countLabel}</span>
+          <span className="text-muted-foreground ml-auto min-w-[13ch] text-right text-sm tabular-nums">
+            {countLabel}
+          </span>
         </div>
         <div className="bg-background min-h-0 flex-1 overflow-hidden rounded-lg border p-2">
           {isLoading ? (

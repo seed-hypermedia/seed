@@ -303,7 +303,7 @@ export function DocumentListItem({
             </div>
             {commentCount > 0 && !hasActions && <DocumentListItemCommentCount count={commentCount} />}
             {!itemActivitySummary && 'updateTime' in item && (
-              <SizableText size="xs" color="muted" className="font-sans">
+              <SizableText size="xs" color="muted" className="font-sans" suppressHydrationWarning>
                 {formattedDate(item.updateTime)}
               </SizableText>
             )}
