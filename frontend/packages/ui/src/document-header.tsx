@@ -108,11 +108,16 @@ export function DocumentHeader({
   }, [authors])
   const displayAuthorName = docMetadata?.displayAuthor?.trim() || null
 
+  const titleOnlyCover = hasCover && !showByline
+
   return (
     <Container
-      className={cn('dark:bg-background relative w-full rounded-lg bg-white', hasCover ? 'pt-2' : 'pt-2 md:pt-15')}
+      className={cn(
+        'dark:bg-background relative w-full rounded-lg bg-white',
+        titleOnlyCover ? '-mt-[54px] pt-2 pb-2 md:-mt-[72px] md:pb-4 lg:-mt-20' : hasCover ? 'pt-2' : 'pt-2 md:pt-15',
+      )}
       style={{
-        marginTop: hasCover ? -DOCUMENT_HEADER_COVER_OVERLAP : 0,
+        marginTop: titleOnlyCover ? undefined : hasCover ? -DOCUMENT_HEADER_COVER_OVERLAP : 0,
       }}
     >
       <div className="flex flex-col gap-2 md:gap-4">
