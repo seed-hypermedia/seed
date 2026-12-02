@@ -18,11 +18,15 @@ import {usePopoverState} from '@shm/ui/use-popover-state'
 import {cn} from '@shm/ui/utils'
 import {CellSelection} from '@tiptap/pm/tables'
 import {ChevronDown, FileText, Link, ListChecks, MessageSquare} from 'lucide-react'
-import {EditorState, TextSelection} from 'prosemirror-state'
+import {Node as PMNode} from 'prosemirror-model'
+import {EditorState, NodeSelection, TextSelection} from 'prosemirror-state'
 import {useEffect, useRef, useState} from 'react'
 import {BlockNoteEditor, BlockSpec, getBlockInfoFromSelection, PropSchema, updateGroupCommand} from './blocknote/core'
 import {getReferenceableRevision} from './blocknote/core/extensions/BlockRevision/BlockRevisionInvalidation'
-import {getNearestBlockOrCellPos} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
+import {
+  getNearestBlockOrCellPos,
+  getNearestBlockPos,
+} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
 import {getGroupInfoFromPos} from './blocknote/core/extensions/Blocks/helpers/getGroupInfoFromPos'
 import {prosemirrorPosToBlockTextOffset} from './blocknote/core/extensions/RangeSelection/RangeSelectionPlugin'
 import {
@@ -50,6 +54,35 @@ function isInlineTextSelection(state: EditorState): boolean {
     selection.$from.sameParent(selection.$to) &&
     selection.$from.parent.inlineContent
   )
+}
+
+/** Which of the options that change the selection's list apply to it. */
+type ListOptions = {lists: boolean; grid: boolean}
+
+const isGridList = (node: PMNode) => node.type.name === 'blockChildren' && node.attrs.listType === 'Grid'
+
+/** The list options apply when the selection starts and ends in the same list. */
+function availableListOptions(state: EditorState): ListOptions {
+  const {doc, selection} = state
+  if (!(selection instanceof TextSelection) && !(selection instanceof NodeSelection)) return {lists: true, grid: true}
+
+  const $start = doc.resolve(getNearestBlockPos(doc, selection.from).posBeforeNode)
+  const $end = doc.resolve(getNearestBlockPos(doc, selection.to).posBeforeNode)
+  if ($start.start() !== $end.start()) return {lists: false, grid: false}
+
+  const list = $start.parent
+  if (isGridList(list)) return {lists: true, grid: true}
+  for (let depth = $start.depth - 1; depth > 0; depth--) {
+    if (isGridList($start.node(depth))) return {lists: true, grid: false}
+  }
+  let holdsGrid = false
+  for (let index = $start.index(); index <= $end.index() && !holdsGrid; index++) {
+    list.child(index).descendants((node) => {
+      if (isGridList(node)) holdsGrid = true
+      return !holdsGrid
+    })
+  }
+  return {lists: true, grid: !holdsGrid}
 }
 
 // Whether the selection contains any text for the style buttons to format.
@@ -254,6 +287,7 @@ export function HMFormattingToolbar<Schema extends Record<string, BlockSpec<stri
   const [hasReferenceableFragment, setHasReferenceableFragment] = useState(() => !!getSelectionFragment(props.editor))
   const [isInlineText, setIsInlineText] = useState(() => isInlineTextSelection(props.editor._tiptapEditor.view.state))
   const [hasText, setHasText] = useState(() => selectionHasText(props.editor._tiptapEditor.view.state))
+  const [listOptions, setListOptions] = useState(() => availableListOptions(props.editor._tiptapEditor.view.state))
   const stylePopover = usePopoverState()
   // Keep a ref to the latest popover state so the toolbar visibility
   // subscription doesn't need to resubscribe on every render.
@@ -278,6 +312,7 @@ export function HMFormattingToolbar<Schema extends Record<string, BlockSpec<stri
     setHasReferenceableFragment(!!getSelectionFragment(props.editor))
     setIsInlineText(isInlineTextSelection(state))
     setHasText(selectionHasText(state))
+    setListOptions(availableListOptions(state))
 
     try {
       const groupInfo = getGroupInfoFromPos(state.selection.from, state)
@@ -527,15 +562,17 @@ export function HMFormattingToolbar<Schema extends Record<string, BlockSpec<stri
           <div className="flex items-center gap-2">
             {isMobile ? (
               <>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-9 w-9 shrink-0 hover:bg-black/10 dark:hover:bg-white/10"
-                  onClick={() => setIsTextMarkerDialogOpen(true)}
-                >
-                  <UnorderedList className="size-4" />
-                </Button>
+                {listOptions.lists && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-9 w-9 shrink-0 hover:bg-black/10 dark:hover:bg-white/10"
+                    onClick={() => setIsTextMarkerDialogOpen(true)}
+                  >
+                    <UnorderedList className="size-4" />
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="icon"
@@ -589,6 +626,8 @@ export function HMFormattingToolbar<Schema extends Record<string, BlockSpec<stri
                     currentBlockType={currentBlockType}
                     currentGroupType={currentGroupType}
                     currentColumnCount={currentColumnCount}
+                    hideListOptions={!listOptions.lists}
+                    hideGridOptions={!listOptions.grid}
                     currentTextColor={currentTextColor}
                     currentBackgroundColor={currentBackgroundColor}
                     currentTextSize={currentTextSize}

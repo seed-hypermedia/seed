@@ -4,13 +4,27 @@ import {InlineContent} from './blocknote/core/extensions/Blocks/api/inlineConten
 
 /**
  * Returns the blocks currently covered by the editor's selection. A ranged
- * selection that touches a block at any position counts the whole block.
+ * selection that touches a block at any position counts the whole block, with
+ * every block nested in it.
  */
 export function getSelectedFullBlocks<BSchema extends BlockSchema>(
   editor: BlockNoteEditor<BSchema>,
 ): Block<BSchema>[] | null {
   const ranged = editor.getSelection()
-  if (ranged && ranged.blocks.length > 0) return ranged.blocks as Block<BSchema>[]
+  if (ranged && ranged.blocks.length > 0) {
+    // The selection also lists the nested blocks it touches, which already come with their parent.
+    const nested = new Set<string>()
+    const addNested = (block: Block<BSchema>) =>
+      block.children.forEach((child) => {
+        nested.add(child.id)
+        addNested(child)
+      })
+    return (ranged.blocks as Block<BSchema>[]).filter((block) => {
+      if (nested.has(block.id)) return false
+      addNested(block)
+      return true
+    })
+  }
 
   const cursor = editor.getTextCursorPosition()
   if (cursor?.block) return [cursor.block as Block<BSchema>]

@@ -61,7 +61,7 @@ async function selectedBlocks(page: any) {
 
 /** Expects these blocks to be selected and every card among them, and no other card, to show the outline. */
 async function expectSelected(page: any, names: string[]) {
-  const cards = names.filter((name) => name !== 'paragraph')
+  const cards = names.filter((name) => name !== 'paragraph' && name !== 'heading')
   await expect.poll(() => selectedBlocks(page)).toEqual({selected: names, outlined: cards})
 }
 
@@ -202,6 +202,51 @@ test.describe('Card selection', () => {
         {columnCount: 2, cards: ['root-a', 'root-b']},
         {columnCount: '3', cards: ['grid-1', 'grid-2', 'grid-3']},
       ])
+  })
+
+  test('offers the list options when the range starts and ends in one list', async ({editorHelpers, page}) => {
+    void editorHelpers
+    await insertCards(page)
+    await page.evaluate(() => {
+      const editor = window.TEST_EDITOR!.editor!
+      editor.updateBlock(editor.topLevelBlocks.at(-1)!, {
+        content: [{type: 'text', text: 'text below', styles: {}}],
+      } as any)
+    })
+    /** Which options the style panel shows: Quote and the list types, and the grid columns. */
+    const shownOptions = async () => {
+      await page.getByTestId('style-options-trigger').click()
+      await expect(page.getByTestId('style-options-panel')).toBeVisible()
+      const shown = {
+        lists: await page.getByTestId('group-type-unordered').isVisible(),
+        quote: await page.getByTestId('group-type-blockquote').isVisible(),
+        grid: await page.getByTestId('grid-cols-2').isVisible(),
+      }
+      await page.keyboard.press('Escape')
+      return shown
+    }
+
+    // Cards and text in the root list, passing through the cards nested in parent.
+    await card(page, 'root-c').click({position: {x: 8, y: 8}})
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowDown')
+    await expectSelected(page, ['root-c', 'parent', 'child-1', 'child-2', 'paragraph'])
+    expect(await shownOptions()).toEqual({lists: true, quote: true, grid: true})
+
+    // Ending in child-1, the options would change the root list but not the one child-1 is in.
+    await card(page, 'root-c').click({position: {x: 8, y: 8}})
+    await card(page, 'child-1').click({position: {x: 8, y: 8}, modifiers: ['Shift']})
+    await expectSelected(page, ['root-c', 'parent', 'child-1'])
+    expect(await shownOptions()).toEqual({lists: false, quote: false, grid: false})
+
+    // A grid made of these would hold the grid that is nested in the empty paragraph.
+    await card(page, 'root-b').click({position: {x: 8, y: 8}})
+    await card(page, 'root-c').click({position: {x: 8, y: 8}, modifiers: ['Shift']})
+    expect(await shownOptions()).toEqual({lists: true, quote: true, grid: false})
+
+    // Cards of one grid keep the grid options, to change its column count.
+    await card(page, 'grid-1').click({position: {x: 8, y: 8}})
+    await card(page, 'grid-2').click({position: {x: 8, y: 8}, modifiers: ['Shift']})
+    expect(await shownOptions()).toEqual({lists: true, quote: true, grid: true})
   })
 
   test('turns a selected bulleted list of cards into a grid with the chosen column count', async ({
@@ -421,6 +466,29 @@ test.describe('Card selection', () => {
         return {text: selection.$from.parent.textContent, offset: selection.$from.parentOffset, empty: selection.empty}
       })
       expect(cursor).toEqual({text: 'intro', offset: 5, empty: true})
+    })
+
+    test('selects and removes a heading in the range, with the part of its section in it', async ({
+      editorHelpers,
+      page,
+    }) => {
+      void editorHelpers
+      await page.evaluate(
+        (blocks: any[]) => {
+          const editor = window.TEST_EDITOR!.editor!
+          editor.insertBlocks(blocks, editor.topLevelBlocks[0]!, 'after')
+        },
+        [fileCard('card-a'), {type: 'heading', content: 'Section', children: [fileCard('card-b'), fileCard('card-c')]}],
+      )
+
+      await card(page, 'card-a').click()
+      await card(page, 'card-b').click({modifiers: ['Shift']})
+      // A heading in the range used to leave every block in it unselected.
+      await expectSelected(page, ['card-a', 'heading', 'card-b'])
+
+      await page.keyboard.press('Backspace')
+
+      await expect.poll(() => outline(page)).toEqual(['paragraph', 'card-c', 'paragraph'])
     })
 
     test('removes a grid emptied of its cards', async ({editorHelpers, page}) => {
