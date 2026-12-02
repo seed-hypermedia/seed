@@ -17010,7 +17010,7 @@ const RETIRED_WRITE_OPTION_HINTS: Record<string, string> = {
   title: 'A document has no separate title — its name lives in metadata.name; pass {name} (or metadata: {name}).',
   dryRun: 'dryRun is a top-level field on the write call itself, next to address and content.',
   skipLinkCheck:
-    'The link check is no longer switched off as a whole. To link documents you are about to create, publish without those links, create them, then update to add the links, all before you delegate or wait on other work. A link that must stay dead is named one by one in options.allowMissingLinks: ["hm://…"]; every other link is still checked.',
+    'The link check is no longer switched off as a whole. To link documents you are about to create, publish without those links, create them, then update to add the links, all before you delegate or wait on other work. A link that must stay dead is named one by one in options.allowMissingLinks: ["hm://…"]; every other link is still checked. The whole rule: hm://hyper.media/agent/link-check.',
 }
 
 const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'allowMissingLinks'] as const
@@ -21313,7 +21313,7 @@ export async function assertHmContentLinks(
     throw new APIError(
       400,
       `Content links to hm:// resources that do not exist on the server: ${broken.join(' · ')}. ` +
-        'Nothing was published. Fix the links (read them to verify). If a target is a document you are about to create (a parent linking its sub-documents), publish this content now without that link, create the target, then update this document to add the link, all before you delegate or wait on other work. Only a link that must stay dead is named in options.allowMissingLinks: ["hm://…"].',
+        'Nothing was published. Fix the links (read them to verify). If a target is a document you are about to create (a parent linking its sub-documents), publish this content now without that link, create the target, then update this document to add the link, all before you delegate or wait on other work. Only a link that must stay dead is named in options.allowMissingLinks: ["hm://…"]. The whole rule: hm://hyper.media/agent/link-check.',
     )
   }
   return missing

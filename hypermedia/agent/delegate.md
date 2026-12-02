@@ -11,6 +11,8 @@ There are two kinds of child and one verb:
 
 The parent waits for the result. The one exception is `await: false`, which lets the child go on alone.
 
+A wait can be long. Finish any page you have started to publish before you delegate: see [link check](./link-check.md#a-parent-and-its-sub-documents).
+
 This page is the reference for the verb. How deep and how wide a tree of children may grow is on [delegation budgets](./delegation-budgets.md).
 
 # Model child <!-- id:9vaS9oaE -->
