@@ -37,7 +37,7 @@ A performance episode is a time when the daemon answers in seconds what it norma
 
 The file contains the SQL statements and their arguments, such as document addresses and peer ids. It stays on the machine until somebody sends it.
 
-**If you use the desktop app and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/episodes` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
+**If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/episodes` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
 
 ## Reading the breakdown
 
