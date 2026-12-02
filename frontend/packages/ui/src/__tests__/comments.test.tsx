@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react'
+import type {HMComment} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
@@ -90,6 +91,10 @@ vi.mock('@shm/shared/models/comments', () => ({
 vi.mock('@shm/shared/models/entity', () => ({
   useAccount: () => ({data: {metadata: {name: 'Alice'}}}),
   useAccounts: (ids: Array<string | null>) => ids.map((id) => ({data: id ? {metadata: {name: 'Alice'}} : undefined})),
+  useAccountsMetadata: (uids: string[]) => ({
+    data: Object.fromEntries(uids.map((uid) => [uid, {id: {uid}, metadata: {name: `Cached ${uid}`}}])),
+    isLoading: false,
+  }),
   useIsCurrentUser: () => false,
   useResources: () => [],
   useResource: () => ({
@@ -146,7 +151,7 @@ function renderCommentDiscussions(selection?: {blockId: string; blockRange: {sta
   })
 }
 
-function renderDiscussions() {
+function renderDiscussions(submittedRoots?: HMComment[]) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -154,7 +159,7 @@ function renderDiscussions() {
   act(() => {
     root!.render(
       <TooltipProvider>
-        <Discussions targetId={hmId('alice', {path: ['doc']})} />
+        <Discussions targetId={hmId('alice', {path: ['doc']})} submittedRoots={submittedRoots} />
       </TooltipProvider>,
     )
   })
@@ -436,6 +441,19 @@ describe('Discussions', () => {
     renderDiscussions()
 
     expect(container?.textContent).toContain('A direct comment on this document')
+  })
+
+  it('names the author of a just-submitted comment before the listing knows them', () => {
+    useDocumentDiscussionsMock.mockReturnValue({
+      data: {discussions: [], authors: {}},
+      error: null,
+      isLoading: false,
+    })
+
+    renderDiscussions([{...focusedComment, id: 'bob/first', author: 'bob'} as HMComment])
+
+    // The avatar takes its name and icon from the listing's authors, unlike the name link.
+    expect(container?.querySelector('[aria-label="Open Cached bob profile"]')).not.toBeNull()
   })
 
   it('renders the empty state when the document has no discussions', () => {

@@ -36,6 +36,7 @@ vi.mock('@shm/shared/models/comments', () => ({
 vi.mock('@shm/shared/models/entity', () => ({
   useAccount: () => ({data: {metadata: {name: 'Alice'}}}),
   useAccounts: (ids: Array<string | null>) => ids.map(() => ({data: {metadata: {name: 'Alice'}}})),
+  useAccountsMetadata: () => ({data: {}, isLoading: false}),
   useIsCurrentUser: () => false,
   useResources: () => [],
   useDocumentCollaborators: () => ({data: [], isLoading: false, isError: false}),

@@ -35,7 +35,7 @@ import {
   useDocumentComments,
   useDocumentDiscussions,
 } from '@shm/shared/models/comments'
-import {useIsCurrentUser, useResource} from '@shm/shared/models/entity'
+import {useAccountsMetadata, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
@@ -319,6 +319,16 @@ export const Discussions = memo(function Discussions({
 
   useHackyAuthorsSubscriptions(allAuthorIds)
 
+  // The listing only knows the authors of comments it already returned, so a comment
+  // published a moment ago by a first-time commenter takes its author from the account cache.
+  const listedAuthors = discussionsService.data?.authors
+  const unlistedAuthorIds = useMemo(
+    () => Array.from(new Set(submittedRoots.map((root) => root.author))).filter((uid) => uid && !listedAuthors?.[uid]),
+    [submittedRoots, listedAuthors],
+  )
+  const unlistedAuthors = useAccountsMetadata(unlistedAuthorIds).data
+  const authors = unlistedAuthorIds.length ? {...unlistedAuthors, ...listedAuthors} : listedAuthors
+
   const acknowledgedRoots = useRef(new Set<string>())
   useEffect(() => {
     const listedIds = new Set(
@@ -391,14 +401,14 @@ export const Discussions = memo(function Discussions({
                     commentGroup={group}
                     highlightedCommentId={newCommentIds.has(group.id) ? group.id : undefined}
                     onCommentDeleted={onCommentDeleted}
-                    authors={discussionsService.data?.authors}
+                    authors={authors}
                     targetDomain={targetDomain}
                   />
                 ) : (
                   <Comment
                     comment={comment}
                     authorId={comment.author}
-                    authorMetadata={discussionsService.data?.authors?.[comment.author]?.metadata}
+                    authorMetadata={authors?.[comment.author]?.metadata}
                     highlight={newCommentIds.has(group.id)}
                     onCommentDeleted={onCommentDeleted}
                     targetDomain={targetDomain}
