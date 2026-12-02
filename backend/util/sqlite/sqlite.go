@@ -40,6 +40,7 @@ package sqlite
 //
 // #include <blocking_step.h>
 // #include <sqlite3.h>
+// #include "step_stats.h"
 // #include <stdlib.h>
 // #include <string.h>
 // #include "wrappers.h"
@@ -795,6 +796,7 @@ type Stmt struct {
 	prepInterrupt bool // set if Prep was interrupted
 	lastHasRow    bool // last bool returned by Step
 	tracerTask    TracerTask
+	stepStats     C.step_stats // filled only while SetStepStats is on
 }
 
 func (stmt *Stmt) interrupted(loc string) error {
@@ -926,7 +928,13 @@ func (stmt *Stmt) step() (bool, error) {
 		if err := stmt.interrupted("Step"); err != nil {
 			return false, err
 		}
-		switch res := C.sqlite3_step(stmt.stmt); uint8(res) { // reduce to non-extended error code
+		var res C.int
+		if stepStatsOn.Load() {
+			res = C.step_timed(stmt.stmt, &stmt.stepStats)
+		} else {
+			res = C.sqlite3_step(stmt.stmt)
+		}
+		switch uint8(res) { // reduce to non-extended error code
 		case C.SQLITE_LOCKED:
 			if res != C.SQLITE_LOCKED_SHAREDCACHE {
 				// don't call wait_for_unlock_notify as it might deadlock, see:

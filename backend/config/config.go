@@ -512,14 +512,22 @@ func (s *Storage) BindFlags(fs *flag.FlagSet) {
 // Debug configures debugging aids.
 type Debug struct {
 	DBReindexProfileDir string
+	// EpisodeThreshold is how long a database scope has to last before the
+	// daemon considers itself in a performance episode, measures its
+	// statements in detail for two minutes and writes a capture file into
+	// the data directory. Zero turns all of that off.
+	EpisodeThreshold time.Duration
 }
 
 // Default debug configuration.
 func (d Debug) Default() Debug {
-	return Debug{}
+	return Debug{
+		EpisodeThreshold: 5 * time.Second,
+	}
 }
 
 // BindFlags binds the debug configuration flags.
 func (d *Debug) BindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&d.DBReindexProfileDir, "debug.db-reindex-profile-dir", d.DBReindexProfileDir, "Directory to write profiling data for the initial database reindexing process (this flag will force reindexing)")
+	fs.DurationVar(&d.EpisodeThreshold, "debug.episode-threshold", d.EpisodeThreshold, "Duration of a database scope that counts as a performance episode: it switches on detailed statement measurements for two minutes and writes a capture into <data-dir>/debug/episodes (0 = off)")
 }

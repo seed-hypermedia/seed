@@ -74,12 +74,13 @@ import (
 //		// handle err
 //	}
 func Exec(conn *sqlite.Conn, query string, resultFn func(stmt *sqlite.Stmt) error, args ...interface{}) error {
-	done := captureExecStart(conn, query, args)
-	defer done()
+	capture := captureExecStart(conn, query, args)
+	defer capture.done()
 	stmt, err := conn.Prepare(query)
 	if err != nil {
 		return annotateErr(err)
 	}
+	capture.attach(stmt)
 	err = exec(stmt, resultFn, args)
 	resetErr := stmt.Reset()
 	if err == nil {
@@ -94,15 +95,18 @@ func Exec(conn *sqlite.Conn, query string, resultFn func(stmt *sqlite.Stmt) erro
 //
 // It is the spiritual equivalent of sqlite3_exec.
 func ExecTransient(conn *sqlite.Conn, query string, resultFn func(stmt *sqlite.Stmt) error, args ...interface{}) (err error) {
-	done := captureExecStart(conn, query, args)
-	defer done()
+	capture := captureExecStart(conn, query, args)
+	defer capture.done()
 	var stmt *sqlite.Stmt
 	var trailingBytes int
 	stmt, trailingBytes, err = conn.PrepareTransient(query)
 	if err != nil {
 		return annotateErr(err)
 	}
+	capture.attach(stmt)
 	defer func() {
+		// The breakdown lives in the statement, which Finalize frees.
+		capture.collect()
 		ferr := stmt.Finalize()
 		if err == nil {
 			err = ferr

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"html/template"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,6 +34,9 @@ type Store struct {
 	db   *sqlitex.Pool
 	ckpt *walCheckpointer
 	kms  core.KeyStore
+
+	// unregisterDebug removes this store's section from /debug/sqlite.
+	unregisterDebug func()
 }
 
 // Open initializes the storage directory.
@@ -116,6 +120,16 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 			err = errors.Join(err, ckpt.Close())
 		}
 	}()
+	dbPath := SQLitePath(dataDir)
+	unregisterDebug := sqlitex.RegisterDebugSection(sqlitex.DebugSection{
+		Title:  "Database",
+		Render: func() template.HTML { return renderDatabaseSection(ckpt.state(dbPath, walBytesBefore)) },
+	})
+	defer func() {
+		if err != nil {
+			unregisterDebug()
+		}
+	}()
 
 	ver, err := readVersionFile(dataDir)
 	if err != nil {
@@ -163,6 +177,8 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 		device: kp,
 		db:     db,
 		ckpt:   ckpt,
+
+		unregisterDebug: unregisterDebug,
 	}
 
 	// TODO(hm24): This should probably be called from the outside somehow,
@@ -178,6 +194,11 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 // Close the storage.
 func (s *Store) Close() error {
 	var err error
+
+	if s.unregisterDebug != nil {
+		s.unregisterDebug()
+	}
+
 	if s.ckpt != nil {
 		// Stop the checkpointer (final WAL flush) before closing the pool.
 		err = errors.Join(err, s.ckpt.Close())
