@@ -56,7 +56,7 @@ The CLI signs on your machine. It never asks a [daemon](../software/daemon.md) o
 
 With `--dev`, the CLI looks for the vault in the `Seed-dev` app folder. An app started with `./dev` keeps its data in `Seed-local`, so point the CLI at that vault with `--vault <path>`. <!-- id:qfwJg4ST -->
 
-Writing into a [space](../protocol/spaces.md) you do not own takes a [capability](../protocol/permissions.md). A capability is a permission that the space gave your key. `-a, --account <uid>` on `document create` and `account profile set` finds that capability (a WRITER or AGENT one) and attaches its [CID](../cid.md) to the [blob](../protocol/blobs.md) you publish. `document update` and `document delete` do the same lookup for the document's own space without a flag. See [Permissions](../protocol/permissions.md). <!-- id:2HxII8x6 -->
+Writing into a [space](../protocol/spaces.md) you do not own takes a [capability](../protocol/permissions.md). A capability is a permission that the space gave your key. `-a, --account <uid>` on `document create` finds that capability (a WRITER or AGENT one) and attaches its [CID](../cid.md) to the [blob](../protocol/blobs.md) you publish. `document update` and `document delete` do the same lookup for the document's own space without a flag. See [Permissions](../protocol/permissions.md). <!-- id:2HxII8x6 -->
 
 # Ids <!-- id:o86uuWD- -->
 
@@ -109,7 +109,7 @@ Two things are refused before anything is published: frontmatter whose YAML does
 | `contact delete <recordId\|cid>` | a tombstone <!-- id:1hHcJgUQ --> |
 | `contact list [uid] [--account] [--subject]` | contacts by or about an account <!-- id:VE6uvTkk --> |
 | `account get <uid>`, `account list`, `account contacts <uid>` | account lookups <!-- id:38Ki-SVd --> |
-| `account profile set --name <n> [--icon ipfs://…] [--description <d>] [-a <uid>]` | publishes a [profile](../profile.md) blob; `--avatar` is another name for `--icon`; with `-a` another account's profile from a delegated key <!-- id:Kq_fbrrn --> |
+| `account profile set --name <n> [--icon ipfs://…] [--description <d>]` | publishes a [profile](../profile.md) blob for the signing key's own account; `--avatar` is another name for `--icon` <!-- id:Kq_fbrrn --> |
 | `account capabilities <id>` | who may write to a space or path <!-- id:3r9D7IXb --> |
 
 # key <!-- id:wYV1u256 -->

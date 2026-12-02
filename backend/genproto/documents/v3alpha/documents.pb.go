@@ -1276,6 +1276,7 @@ type UpdateProfileRequest struct {
 	// Required. The updated profile data.
 	Profile *Profile `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
 	// Required. Name of the key to use for signing the profile.
+	// It must be the account's own key: readers ignore profiles signed by other keys.
 	SigningKeyName string `protobuf:"bytes,3,opt,name=signing_key_name,json=signingKeyName,proto3" json:"signing_key_name,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -1454,7 +1455,12 @@ type Profile struct {
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// Output only. Time when the profile was updated.
 	// This field is set by the server, and is ignored in update requests from the client.
-	UpdateTime    *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
+	// Output only. Version of the profile: the CID of the Profile blob it is read from,
+	// which is the newest one signed by the account's own key.
+	// Use it to copy the profile elsewhere without signing it again.
+	// This field is set by the server, and is ignored in update requests from the client.
+	Version       string `protobuf:"bytes,5,opt,name=version,proto3" json:"version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1515,6 +1521,13 @@ func (x *Profile) GetUpdateTime() *timestamppb.Timestamp {
 		return x.UpdateTime
 	}
 	return nil
+}
+
+func (x *Profile) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
 }
 
 // Request to create an alias for a key.
@@ -6376,13 +6389,14 @@ const file_documents_v3alpha_documents_proto_rawDesc = "" +
 	"\ris_subscribed\x18\x04 \x01(\bR\fisSubscribed\x12#\n" +
 	"\ralias_account\x18\x05 \x01(\tR\faliasAccount\x12=\n" +
 	"\aprofile\x18\x06 \x01(\v2#.com.seed.documents.v3alpha.ProfileR\aprofile\x12V\n" +
-	"\x12home_document_info\x18\a \x01(\v2(.com.seed.documents.v3alpha.DocumentInfoR\x10homeDocumentInfo\"\x90\x01\n" +
+	"\x12home_document_info\x18\a \x01(\v2(.com.seed.documents.v3alpha.DocumentInfoR\x10homeDocumentInfo\"\xaa\x01\n" +
 	"\aProfile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04icon\x18\x02 \x01(\tR\x04icon\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12;\n" +
 	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\"c\n" +
+	"updateTime\x12\x18\n" +
+	"\aversion\x18\x05 \x01(\tR\aversion\"c\n" +
 	"\x12CreateAliasRequest\x12(\n" +
 	"\x10signing_key_name\x18\x01 \x01(\tR\x0esigningKeyName\x12#\n" +
 	"\ralias_account\x18\x02 \x01(\tR\faliasAccount\"\x88\x01\n" +

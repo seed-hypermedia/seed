@@ -2884,11 +2884,53 @@ func TestUpdateProfile(t *testing.T) {
 		SigningKeyName: "main",
 		Profile:        profile,
 	})
-	profile.UpdateTime = account.Profile.UpdateTime
 	require.NoError(t, err)
 	require.NotNil(t, account)
+	require.NotEmpty(t, account.Profile.Version)
+	profile.UpdateTime = account.Profile.UpdateTime
+	profile.Version = account.Profile.Version
 
 	testutil.StructsEqual(profile, account.Profile).Compare(t, "profiles must match")
+}
+
+func TestProfileOwnKeyOnly(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	agent := coretest.NewTester("bob").Account
+	ctx := t.Context()
+	owner := alice.me.Account.Principal()
+	start := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+
+	agentCap, err := blob.NewCapability(alice.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", start)
+	require.NoError(t, err)
+	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", owner, start.Add(time.Second))
+	require.NoError(t, err)
+	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", owner, start.Add(2*time.Second))
+	require.NoError(t, err)
+	byAgent, err := blob.NewProfile(agent, "Alice by agent", "", "By agent", owner, start.Add(3*time.Second))
+	require.NoError(t, err)
+
+	// The older blob is stored last, so storage order can't decide which one is read.
+	for _, blk := range []blocks.Block{agentCap, byAgent, newest, older} {
+		require.NoError(t, alice.idx.Put(ctx, blk))
+	}
+
+	// The agent's newer Profile is ignored, and the older description isn't merged in.
+	account, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: owner.String()})
+	require.NoError(t, err)
+	require.Equal(t, "Alice", account.Profile.Name)
+	require.Empty(t, account.Profile.Description)
+	require.Equal(t, newest.CID.String(), account.Profile.Version)
+
+	// The agent key can't sign a Profile for the account through the API either.
+	require.NoError(t, alice.keys.StoreKey(ctx, "agent", agent))
+	_, err = alice.UpdateProfile(ctx, &documents.UpdateProfileRequest{
+		Account:        owner.String(),
+		SigningKeyName: "agent",
+		Profile:        &documents.Profile{Name: "Alice by agent"},
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
 type testServer struct {

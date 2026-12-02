@@ -75,12 +75,12 @@ The [vault](../software/vault.md) stores your identity for the browser on hyper.
 
 ## Profiles <!-- id:BIeeNLIw -->
 
-A [profile](../profile.md) is a small signed blob. It gives an account a display name, an avatar and a description. Profiles are always public. An account can have many profile blobs, and readers merge them field by field. The [profile](../profile.md) type page has the fields and the merge rule. The home document is separate from the profile; see [Spaces and paths](./spaces.md). <!-- id:pVQNUcV5 -->
+A [profile](../profile.md) is a small signed blob. It gives an account a display name, an avatar and a description. Profiles are always public. Only the account's own key can set its profile, and readers use the newest one it signed. The [profile](../profile.md) type page has the fields and the rule. The home document is separate from the profile; see [Spaces and paths](./spaces.md). <!-- id:pVQNUcV5 -->
 
 ## Key linking: several keys, one identity <!-- id:l5gHckMX -->
 
 Most people end up with more than one key. A desktop app holds one, a phone holds one, and so does every browser origin where you write a [comment](./comments.md). Linking them uses the same blobs as everything else: <!-- id:s4Q12SkD -->
-  1. The main account signs a [capability](../capability.md) with role `AGENT` and an empty path, naming the other key as delegate. The other key may then write anywhere in the main space and sign profiles for it. <!-- id:sJu7Yxyi -->
+  1. The main account signs a [capability](../capability.md) with role `AGENT` and an empty path, naming the other key as delegate. The other key may then write anywhere in the main space. It can't set the main account's profile, which only the main key can do. <!-- id:sJu7Yxyi -->
   2. The other key publishes a profile whose only field is `alias`, pointing at the main account. The daemon accepts this alias only if step 1 exists. Otherwise it holds the profile aside until the capability arrives. <!-- id:zXvsLIj4 -->
   3. Optionally the other key signs a reverse `AGENT` capability back to the main account. The web sign-in flow publishes this reverse capability so the record goes both ways. It lets the main account write as the other key, so the two keys can act for each other. <!-- id:ed9cZE0G -->
 
@@ -124,12 +124,12 @@ seed-cli key import "<your words>" --name imported
 seed-cli key list                                              # name, account ID, source (vault or keyring)
 seed-cli key derive "<words>"                                  # print the account ID, store nothing
 seed-cli key export main -o main.hmkey.json --password '…'     # portable key file
-seed-cli account get z6Mk…                                     # merged profile
+seed-cli account get z6Mk…                                     # current profile
 ```
 
 - The CLI reads vault keys and keyring keys. `SEED_CLI_KEYFILE` or `SEED_CLI_MNEMONIC` override both, for use without a person present. The full reference is in [Seed CLI](../build/cli.md). <!-- id:r-A5uaoc -->
 - Profile commands are on the [profile](../profile.md) type page. Key files, the keyring and headless use are in [Keys](../build/keys.md). Browser sign-in is in [Sign in with Seed](../build/sign-in.md).
-- On the [Seed API](../build/web-api.md), `GET /api/Account?id=<uid>` returns the merged profile. If the account is an alias, it returns the account the alias points at.
+- On the [Seed API](../build/web-api.md), `GET /api/Account?id=<uid>` returns the current profile. If the account is an alias, it returns the account the alias points at.
 - [Seed Agents](../agent.md) hold their own account keys and write as themselves. An external agent, such as Claude Code with the seed-cli skill, uses the CLI commands above. It generates a key once, keeps it in the keyring or a key file, and asks the human to grant it a capability. It should never borrow the human's key. [Using Seed from your own agent](../build/agents.md) walks through it. <!-- id:oxeYf-LV -->
 
 # See also <!-- id:Ugn0v_W9 -->

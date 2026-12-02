@@ -2916,7 +2916,15 @@ func TestDelegatedProfileUpdate(t *testing.T) {
 
 	time.Sleep(30 * time.Millisecond)
 
-	// Now Bob updates Alice's profile using his delegated key.
+	// Bob's delegated key can't update Alice's profile: only Alice's own key can.
+	_, err = dmn.RPC.DocumentsV3.UpdateProfile(ctx, &documents.UpdateProfileRequest{
+		Account:        alice.String(),
+		Profile:        &documents.Profile{Name: "Alice (updated)"},
+		SigningKeyName: "bob",
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// Alice's own key replaces her whole profile, without merging in the old description.
 	updatedProfile := &documents.Profile{
 		Name: "Alice (updated)",
 	}
@@ -2924,18 +2932,17 @@ func TestDelegatedProfileUpdate(t *testing.T) {
 	_, err = dmn.RPC.DocumentsV3.UpdateProfile(ctx, &documents.UpdateProfileRequest{
 		Account:        alice.String(),
 		Profile:        updatedProfile,
-		SigningKeyName: "bob", // Using Bob's key to update Alice's profile
+		SigningKeyName: "main",
 	})
 	require.NoError(t, err)
 
-	// Verify Alice's profile was updated correctly
 	aliceAccountUpdated, err := dmn.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{
 		Id: alice.String(),
 	})
 	require.NoError(t, err)
 	require.Equal(t, updatedProfile.Name, aliceAccountUpdated.Profile.Name)
-	require.Equal(t, updatedProfile.Icon, aliceAccountUpdated.Profile.Icon)
-	require.Equal(t, initialProfile.Description, aliceAccountUpdated.Profile.Description)
+	require.Empty(t, aliceAccountUpdated.Profile.Icon)
+	require.Empty(t, aliceAccountUpdated.Profile.Description)
 
 	// Verify Bob's profile returns the alias.
 	bobAccountUpdated, err := dmn.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{

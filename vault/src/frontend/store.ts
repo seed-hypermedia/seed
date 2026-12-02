@@ -539,6 +539,56 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
     return {encoded, principal}
   }
 
+  /**
+   * Get an account from the server. On first load it may still be syncing in
+   * from the remote vault, so retry a few times when it's not found.
+   */
+  async function fetchAccount(principal: string): Promise<api.GetAccountResponse> {
+    const maxAttempts = 4
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await client.getAccount({id: principal})
+      } catch (err) {
+        const notFound = err instanceof APIError && err.statusCode === 404
+        if (!notFound || attempt >= maxAttempts) throw err
+        await new Promise((resolve) => setTimeout(resolve, 500 * attempt))
+      }
+    }
+  }
+
+  /**
+   * Load the account's current Profile blob, exactly as it was signed.
+   *
+   * This asks the server instead of using `state.profiles`, which may be out of date and
+   * only has the fields we display. The server reads only Profiles signed by the account's
+   * own key, which is what sites require. Returns undefined when the blob can't be loaded,
+   * and the site then gets the Profile when it syncs the account.
+   */
+  async function loadSignedProfile(principal: blobs.Principal): Promise<blobs.Encoded<blobs.Profile> | undefined> {
+    let account: api.GetAccountResponse
+    try {
+      account = await fetchAccount(blobs.principalToString(principal))
+    } catch (err) {
+      console.error('Failed to fetch profile', err)
+      throw new Error('Selected account profile is unavailable')
+    }
+    if (!account.profile?.name) {
+      throw new Error('Selected account profile is unavailable')
+    }
+
+    // Older servers don't return the version.
+    if (!account.profile.version) return undefined
+
+    try {
+      const cid = CID.parse(account.profile.version)
+      return blobs.decodeBlob<blobs.Profile>(await blockstore.get(cid), cid)
+    } catch (err) {
+      // Sites accept a sign-in without a Profile, so a missing blob shouldn't block it.
+      console.error(`Failed to load profile blob ${account.profile.version}`, err)
+      return undefined
+    }
+  }
+
   async function registerAccountOnNotificationServer(
     signer: blobs.NobleKeyPair,
     options: {includeEmail: boolean},
@@ -873,35 +923,23 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
       if (state.profileLoadStates[principal] === 'loading') return
       state.profileLoadStates[principal] = 'loading'
 
-      // On first load the account may still be syncing in from the remote vault,
-      // so getAccount can 404 transiently. Retry a few times before concluding
-      // "not found" — the UI shows the loading state meanwhile.
-      const maxAttempts = 4
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-          const account = await client.getAccount({id: principal})
-          const profile = account.profile
+      try {
+        const account = await fetchAccount(principal)
+        const profile = account.profile
 
-          delete state.profileLoadStates[principal]
+        delete state.profileLoadStates[principal]
 
-          if (profile) {
-            state.profiles[principal] = {
-              name: profile.name || undefined,
-              avatar: profile.icon || undefined,
-              description: profile.description || undefined,
-            }
+        if (profile) {
+          state.profiles[principal] = {
+            name: profile.name || undefined,
+            avatar: profile.icon || undefined,
+            description: profile.description || undefined,
           }
-          return
-        } catch (err) {
-          const notFound = err instanceof APIError && err.statusCode === 404
-          if (notFound && attempt < maxAttempts) {
-            await new Promise((resolve) => setTimeout(resolve, 500 * attempt))
-            continue
-          }
-          state.profileLoadStates[principal] = notFound ? 'not_found' : 'unavailable'
-          console.error('Failed to fetch profile', err)
-          return
         }
+      } catch (err) {
+        const notFound = err instanceof APIError && err.statusCode === 404
+        state.profileLoadStates[principal] = notFound ? 'not_found' : 'unavailable'
+        console.error('Failed to fetch profile', err)
       }
     },
 
@@ -2300,25 +2338,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
         await hmauth.verifyDelegationRequestProof(state.delegationRequest, configuredVaultOrigin)
 
         const issuerKeyPair = blobs.nobleKeyPairFromSeed(account.seed)
-        const issuerPrincipal = blobs.principalToString(issuerKeyPair.principal)
-        let issuerProfile = state.profiles[issuerPrincipal]
-        if (!issuerProfile && state.profileLoadStates[issuerPrincipal] !== 'unavailable') {
-          await actions.ensureProfileLoaded(issuerPrincipal)
-          issuerProfile = state.profiles[issuerPrincipal]
-        }
-        if (!issuerProfile?.name) {
-          throw new Error('Selected account profile is unavailable')
-        }
-        const encodedProfile = await blobs.createProfile(
-          issuerKeyPair,
-          {
-            name: issuerProfile.name,
-            ...(issuerProfile.avatar ? {avatar: issuerProfile.avatar} : {}),
-            ...(issuerProfile.description ? {description: issuerProfile.description} : {}),
-          },
-          Date.now(),
-        )
-        await blockstore.put(encodedProfile.cid, encodedProfile.data)
+        const signedProfile = await loadSignedProfile(issuerKeyPair.principal)
 
         const sessionKeyPrincipal = blobs.principalFromString(state.delegationRequest.sessionKeyPrincipal)
         const encoded = await hmauth.createDelegation(
@@ -2347,8 +2367,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           account: issuerKeyPair.principal,
           capability: encoded.decoded,
           capabilityCid: encoded.cid,
-          profile: encodedProfile.decoded,
-          profileCid: encodedProfile.cid,
+          ...(signedProfile ? {profile: signedProfile.decoded, profileCid: signedProfile.cid} : {}),
           notifyServerUrl: notifyServerUrlForCallback(getEffectiveNotificationServerUrl()),
         }
         const compressedCallbackData = await (async () => {
