@@ -99,6 +99,7 @@ import {
   selectCollectionQueryBlock,
   selectContext,
   selectDraftOverlayAllowed,
+  selectDraftRouteAllowed,
   selectIsCollection,
   selectIsEditing,
   selectIsUnpublishedDraft,
@@ -125,7 +126,7 @@ import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {DocumentPageView, documentPageCid} from './document-page'
-import {DraftHiddenActions, usePublishError} from './editing-toolbar'
+import {usePublishError} from './editing-toolbar'
 import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
 import {
@@ -2237,6 +2238,7 @@ function DocumentBody({
   const [managePagePermissions, setManagePagePermissions] = useState<(() => void) | null>(null)
   const onPageAccessChange = useCallback((revoke: (() => void) | null) => setManagePagePermissions(() => revoke), [])
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  const draftRouteAllowed = useDocumentSelector(selectDraftRouteAllowed)
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const shouldUseDraftOverlay = useDocumentSelector(selectShouldUseDraftOverlay)
   const isCollection = useDocumentSelector(selectIsCollection)
@@ -3134,26 +3136,17 @@ function DocumentBody({
       </AlertDialogContent>
     </AlertDialog>
   )
-  const baseDocumentContentAction = getDocumentContentAction({
+  // Draft chrome (Publish, the changes toggle, draft actions) is keyed on the route, not on the
+  // hidden preview: the Publish button anchors its popover and stays in place while hidden.
+  const documentContentAction = getDocumentContentAction({
     activeView,
     isEditing,
-    hasDraft: draftOverlayAllowed && ctx.draftId !== null,
-    editingFloatingActions: draftOverlayAllowed ? editingFloatingActions : undefined,
-    draftActions: draftOverlayAllowed ? draftActions : undefined,
+    hasDraft: draftRouteAllowed && ctx.draftId !== null,
+    editingFloatingActions: draftRouteAllowed ? editingFloatingActions : undefined,
+    draftActions: draftRouteAllowed ? draftActions : undefined,
     actionButtons,
     allMenuItems,
   })
-  // While the draft is hidden the draft chrome is suppressed, so the action slot falls back
-  // to the plain options menu; pair it with the "Show changes" restore controls then.
-  const documentContentAction =
-    baseDocumentContentAction === actionButtons ? (
-      <>
-        <DraftHiddenActions />
-        {actionButtons}
-      </>
-    ) : (
-      baseDocumentContentAction
-    )
   // A document that DEFINES a type (carries a `schemaDefinition`) gets header
   // actions: New Document / New Collection typed by it (or Create, for a signed type).
   // Use draft-merged metadata so an unpublished schemaDefinition still surfaces
