@@ -23,7 +23,6 @@ import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useStream} from '@shm/shared/use-stream'
 import {pathNameify} from '@shm/shared/utils/path'
-import {base58btc} from 'multiformats/bases/base58'
 import {useMemo} from 'react'
 
 /** An app with its current content: what adding or removing a child changes. */
@@ -58,16 +57,15 @@ export function useAppsPublisher() {
     // The universal client's `request` is the SDK client's under a differently written signature.
     const requestClient = client as unknown as Pick<SeedClient, 'request'>
 
-    async function signerUid() {
-      if (!signer) throw new Error('Select an account to sign with')
-      return base58btc.encode(new Uint8Array(await signer.getPublicKey()))
-    }
-
-    /** The writer capability `id` needs (undefined in the signer's own space) and the blob that carries it. */
+    /**
+     * The writer capability `id` needs (undefined in the account's own space) and the blob that carries it.
+     * Access is granted to the selected account, which is not always the key that signs: a browser
+     * session signs with its own key on the account's behalf, and no grant names that key.
+     */
     async function writeAccess(id: UnpackedHypermediaId) {
-      const uid = await signerUid()
-      const capability = await resolveCapability(client, id.uid, uid, hmIdPathToEntityQueryPath(id.path))
-      if (id.uid !== uid && !capability) throw new Error('Your account cannot write here')
+      if (!signer || !accountUid) throw new Error('Select an account to sign with')
+      const capability = await resolveCapability(client, id.uid, accountUid, hmIdPathToEntityQueryPath(id.path))
+      if (id.uid !== accountUid && !capability) throw new Error('Your account cannot write here')
       if (!capability) return {capability: undefined, blobs: [] as CollectedBlob[]}
       // Publish the grant beside the change, as the agent mount does, so the receiving node can verify it.
       const {data} = await encodeDagCbor((await client.request('GetCID', {cid: capability})).value)
