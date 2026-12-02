@@ -1,7 +1,6 @@
 import {logout, redirectToVaultSignIn, useLocalKeyPair} from '@/auth'
 import {createSpaceHomeDraft} from '@/document-edit/web-create-space-draft'
 import {makeWebFileUpload} from '@/document-edit/web-image-upload'
-import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
 import {webUniversalClient} from '@/universal-client'
 import {useHasExistingSpace} from '@/web-create-space-dialog'
 import {useNavigate} from '@remix-run/react'
@@ -10,6 +9,8 @@ import {Button} from '@shm/ui/button'
 import {SPACE_EXISTS_BODY, SPACE_EXISTS_TITLE} from '@shm/ui/create-space-context'
 import {CreateSpaceForm, type CreateSpaceFormState} from '@shm/ui/create-space-form'
 import {createSpaceMetadata} from '@shm/ui/create-space-platform'
+import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
@@ -44,10 +45,40 @@ function Panel({children}: {children: React.ReactNode}) {
   const viewportHeight = useVisualViewportHeight()
   return (
     <div
-      className="flex w-full justify-end bg-black/5 dark:bg-black/30"
+      className="bg-background relative flex w-full justify-end overflow-hidden"
       style={viewportHeight ? {height: viewportHeight} : {height: '100dvh'}}
     >
-      <div className="bg-background flex h-full w-full max-w-[440px] flex-col shadow-xl">{children}</div>
+      <EmptySpaceBackdrop />
+      <div className="bg-background relative flex h-full w-full max-w-[440px] flex-col shadow-xl">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * A blurred outline of a new space's home behind the panel.
+ * TODO: Replace with a blurred onboarding page.
+ */
+function EmptySpaceBackdrop() {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 select-none">
+      <div className="flex flex-col gap-7 px-20 py-8">
+        <div className="text-muted-foreground flex gap-10 font-semibold">
+          <span className="text-foreground">Home</span>
+          <span>+ Add link</span>
+        </div>
+        <div className="max-w-3xl rounded-2xl border border-emerald-200 p-8 dark:border-emerald-900">
+          <div className="text-lg font-bold">Welcome to your new space</div>
+          <div className="mt-4 text-4xl font-bold">Introduce your space here</div>
+          <div className="text-muted-foreground mt-3 text-xl">Add a summary of what your space is about</div>
+        </div>
+        <div className="text-2xl font-bold">Add your first content</div>
+        <div className="grid max-w-4xl grid-cols-3 gap-5">
+          <div className="bg-muted h-36 rounded-xl" />
+          <div className="bg-muted h-36 rounded-xl" />
+          <div className="bg-muted h-36 rounded-xl" />
+        </div>
+      </div>
+      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />
     </div>
   )
 }
@@ -88,6 +119,9 @@ export default function CreateSiteRoute() {
       ])
       const metadata = createSpaceMetadata(state, {coverCid, logoCid, faviconCid})
       const {webPath} = await createSpaceHomeDraft(metadata, accountUid)
+      // Someone not signed in yet has no space id here. Their space is marked once
+      // they sign up and it is published under their account.
+      if (accountUid) queueSpaceSettingsTip(accountUid)
       navigate(webPath)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to create space')
@@ -141,7 +175,7 @@ export default function CreateSiteRoute() {
 
   return (
     <Panel>
-      <CreateSpaceForm onComplete={handleComplete} onClose={() => navigate('/')} />
+      <CreateSpaceForm onComplete={handleComplete} accountUid={accountUid} />
       {busy ? <div className="fixed inset-0 z-50 cursor-progress" aria-hidden /> : null}
     </Panel>
   )

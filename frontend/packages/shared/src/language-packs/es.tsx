@@ -42,6 +42,8 @@ const Translations = {
   'Account Settings': 'Configuración de la cuenta',
   'Edit Profile': 'Editar perfil',
   'Open App': 'Abrir en Seed',
+  'Download app': 'Descargar la app',
+  'Create space': 'Crear espacio',
   Save: 'Guardar',
   'Save Account': 'Guardar Cuenta',
   'Account Name': 'Nombre de la cuenta',

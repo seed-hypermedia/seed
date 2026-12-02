@@ -1,8 +1,10 @@
 import {useLocalKeyPair} from '@/auth'
 import {useUpdateHomeDocument} from '@/models/site'
 import {hmId} from '@shm/shared'
+import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {DropdownMenuItem} from '@shm/ui/components/dropdown-menu'
+import {SpaceSettingsButton} from '@shm/ui/space-settings-button'
 import {useSpaceHome} from '@shm/ui/space-settings'
 import {HeaderAddLink} from '@shm/ui/space-settings-navigation'
 import {PanelsTopLeft} from 'lucide-react'
@@ -34,6 +36,21 @@ export function WebSpaceSettingsMenuItem({
       <PanelsTopLeft className="size-4" />
       Space settings
     </DropdownMenuItem>
+  )
+}
+
+/** The top bar gear that opens Space Settings, offered to the same owners as the menu entry. */
+export function WebSpaceSettingsButton({siteUid}: {siteUid: string}) {
+  const canOpen = useCanOpenSpaceSettings(siteUid)
+  const route = useNavRoute()
+  const navigate = useNavigate()
+  if (!canOpen) return null
+  return (
+    <SpaceSettingsButton
+      spaceUid={siteUid}
+      isActive={route.key === 'site-settings'}
+      onOpen={() => navigate({key: 'site-settings', id: hmId(siteUid)})}
+    />
   )
 }
 

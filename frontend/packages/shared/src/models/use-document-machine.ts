@@ -943,6 +943,12 @@ export function useDocumentNavigationOptional(): HMNavigationItem[] | undefined 
   return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectNavigation(snapshot) : undefined))
 }
 
+/** The document's metadata including unsaved edits, or undefined outside a DocumentMachineProvider. */
+export function useDocumentMetadataOptional(): HMMetadata | undefined {
+  const actorRef = useDocumentMachineRefOptional()
+  return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectMetadata(snapshot) : undefined))
+}
+
 /**
  * Minimal editor interface `useAutoRebase` needs. Compatible with BlockNote
  * editors but avoids a direct dependency on the editor package.

@@ -171,7 +171,7 @@ export default function DownloadPage() {
               </div>
             </Container>
           </NavigationLoadingContent>
-          <PageFooter />
+          <PageFooter hideDownloadApp />
         </div>
       </WebSidebarLayout>
     </WebSiteProvider>

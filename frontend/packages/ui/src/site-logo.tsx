@@ -1,5 +1,7 @@
 import {HMMetadata, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useRouteLink} from '@shm/shared'
+import type {ReactNode} from 'react'
+import {UIAvatar} from './avatar'
 import {useImageUrl} from './get-file-url'
 import {useHighlighter} from './highlight-context'
 import {HMIcon} from './hm-icon'
@@ -46,5 +48,48 @@ export function SiteLogo({id, metadata}: {id: UnpackedHypermediaId; metadata?: H
         {metadata?.name}
       </p>
     </a>
+  )
+}
+
+/**
+ * Space logo in the preview box. The logo or the favicon, else the identicon of iconId,
+ * else the name's initial when there is no account yet.
+ */
+export function SpaceLogoPreview({
+  name,
+  logoUrl,
+  faviconUrl,
+  iconId,
+  children,
+}: {
+  name: string
+  logoUrl?: string
+  faviconUrl?: string
+  iconId?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="bg-background flex min-h-14 items-center gap-4 rounded-md border px-3 py-2">
+      {logoUrl ? (
+        <img src={logoUrl} alt="Space logo preview" className="h-10 max-w-48 object-contain" />
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          {faviconUrl ? (
+            <UIAvatar size={28} url={faviconUrl} label={name} className="flex-none rounded-full bg-white" />
+          ) : iconId ? (
+            <UIAvatar size={28} id={iconId} label={name} className="flex-none rounded-full bg-white" />
+          ) : (
+            <span
+              aria-hidden
+              className="ring-border flex size-7 flex-none items-center justify-center rounded-full bg-white text-sm font-semibold text-black ring"
+            >
+              {name.trim()[0]?.toUpperCase() || '?'}
+            </span>
+          )}
+          <span className="text-foreground min-w-0 truncate font-bold select-none">{name}</span>
+        </div>
+      )}
+      {children}
+    </div>
   )
 }

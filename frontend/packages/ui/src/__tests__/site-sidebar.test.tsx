@@ -117,7 +117,7 @@ describe('site selector', () => {
     viewer.hasSpace = false
     openSelector()
     const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-    expect(options.map((option) => option.textContent)).toEqual(['Create my space', 'joined', 'older', 'missing'])
+    expect(options.map((option) => option.textContent)).toEqual(['Create space', 'joined', 'older', 'missing'])
     act(() => options[0]!.click())
     expect(createSpace).toHaveBeenCalledTimes(1)
     expect(container.querySelector('main')?.textContent).toBe('current home')
