@@ -21,7 +21,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {nanoid} from 'nanoid'
-import {assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
+import {and, assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
 import {collectChildDraftIds} from '../utils/child-draft-refs'
 import {
   getDirectChildrenLosingReferences,
@@ -1526,6 +1526,8 @@ export const documentMachine = setup({
     didChangeWhileSaving: ({context}) => context.hasChangedWhileSaving,
     hasDraftId: ({context}) => context.draftId !== null,
     hasPersistedDraft: ({context}) => context.draftId !== null && context.draftCreated,
+    /** Publish is blocked while the draft is hidden for the published preview. */
+    draftNotHidden: ({context}) => !context.draftHidden,
     hasPersistedDraftAndNoRebaseConflict: ({context}) =>
       context.draftId !== null && context.draftCreated && context.pendingRebase?.kind !== 'conflict',
     hasExistingDraft: ({context}) => context.shouldAutoEdit,
@@ -1902,7 +1904,7 @@ export const documentMachine = setup({
                 },
                 'publish.start': {
                   target: '#DocumentLifecycle.publishing',
-                  guard: 'hasPersistedDraftAndNoRebaseConflict',
+                  guard: and(['hasPersistedDraftAndNoRebaseConflict', 'draftNotHidden']),
                   actions: ['setPathOverrideFromEvent'],
                 },
                 'version.changed': [
@@ -1966,12 +1968,12 @@ export const documentMachine = setup({
                 'publish.start': [
                   {
                     target: 'saving',
-                    guard: 'hasPersistedDraftAndNoRebaseConflict',
+                    guard: and(['hasPersistedDraftAndNoRebaseConflict', 'draftNotHidden']),
                     actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                   },
                   {
                     target: 'creating',
-                    guard: 'noRebaseConflict',
+                    guard: and(['noRebaseConflict', 'draftNotHidden']),
                     actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                   },
                 ],
@@ -2050,7 +2052,7 @@ export const documentMachine = setup({
                 // Queue the publish; flushed when the in-flight create resolves
                 // and onDone raises `_save.completed` in idle.
                 'publish.start': {
-                  guard: 'noRebaseConflict',
+                  guard: and(['noRebaseConflict', 'draftNotHidden']),
                   actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                 },
                 'version.changed': [
@@ -2189,7 +2191,7 @@ export const documentMachine = setup({
                 // idempotent thanks to `markPendingPublish` being a constant
                 // assign.
                 'publish.start': {
-                  guard: 'noRebaseConflict',
+                  guard: and(['noRebaseConflict', 'draftNotHidden']),
                   actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                 },
                 'version.changed': [

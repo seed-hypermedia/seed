@@ -34,6 +34,8 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
   },
   useDocumentSend: () => vi.fn(),
   selectDocument: (s: any) => s.context.document,
+  selectDraftHidden: () => false,
+  selectCanToggleDraftHidden: () => false,
   selectDraftId: (s: any) => s.context.draftId,
   selectMetadata: (s: any) => s.context.metadata,
   selectRenameState: () => selectMock.renameState,
@@ -60,6 +62,11 @@ vi.mock('@shm/shared/models/editor-handlers-context', () => ({
 }))
 
 vi.mock('@/models/navigation', () => ({getNavigationChanges: () => []}))
+
+vi.mock('@shm/shared/utils/navigation', () => ({
+  useNavRoute: () => ({key: 'document', panel: null}),
+  useNavigate: () => vi.fn(),
+}))
 
 vi.mock('@/trpc', () => ({
   client: {createAppWindow: {mutate: vi.fn()}},
