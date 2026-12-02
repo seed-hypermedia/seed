@@ -88,9 +88,11 @@ vi.mock('@shm/ui/shape-home-announcement', () => ({LEARN_MORE_URL: 'hm://learn-m
 vi.mock('@shm/shared/models/shape-home-machines', () => ({
   createShapeHomeAnnouncementMachine: (effects: any) => ({__effects: effects}),
 }))
-vi.mock('xstate', () => {
+vi.mock('xstate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('xstate')>()
   const noop = () => ({})
   return {
+    ...actual,
     setup: () => ({createMachine: () => ({})}),
     assign: noop,
     fromPromise: noop,
