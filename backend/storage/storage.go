@@ -124,6 +124,7 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	unregisterDebug := sqlitex.RegisterDebugSection(sqlitex.DebugSection{
 		Title:  "Database",
 		Render: func() template.HTML { return renderDatabaseSection(ckpt.state(dbPath, walBytesBefore)) },
+		Status: func() string { return ckpt.state(dbPath, walBytesBefore).status() },
 	})
 	defer func() {
 		if err != nil {
