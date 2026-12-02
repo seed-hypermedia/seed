@@ -1417,7 +1417,7 @@ export type HMPrincipal = HMBytes
 
 /**
  * Profile
- * A snapshot blob giving an account its display name, avatar and description, or an alias that redirects one key to another; readers merge every profile for an account field by field.
+ * A snapshot blob giving an account its display name, avatar and description, or an alias that redirects one key to another; readers use the newest one signed by the account's own key.
  * A snapshot blob giving an account its display name, avatar and description, or an alias redirecting one key to another.
  * Schema: hm://hyper.media/profile
  */
@@ -1431,7 +1431,7 @@ export type HMProfile = HMBlob & {
   avatar?: string
   /** A short description of the account. */
   description?: string
-  /** Account the profile is for, set only when a delegated key signs on its behalf. */
+  /** Account the profile is for, set only when a delegated key signs on its behalf. Readers ignore such profiles: only the account's own key sets its profile. */
   account?: HMPrincipal
 }
 
