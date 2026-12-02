@@ -123,6 +123,17 @@ export const SEED_HOST_URL =
 
 export const SEED_ASSET_HOST = WEB_ENV.SEED_ASSET_HOST || process.env.SEED_ASSET_HOST || IME.SEED_ASSET_HOST
 
+/**
+ * GIPHY API key for the editor GIF picker. Web servers read `SEED_GIPHY_API_KEY` at runtime and inject it into the
+ * client; desktop builds read `VITE_GIPHY_API_KEY`. Empty disables GIF search.
+ */
+export const GIPHY_API_KEY: string =
+  WEB_ENV.GIPHY_API_KEY ||
+  process.env.SEED_GIPHY_API_KEY ||
+  process.env.VITE_GIPHY_API_KEY ||
+  IME.VITE_GIPHY_API_KEY ||
+  ''
+
 export const DAEMON_FILE_URL = `${SEED_ASSET_HOST || DAEMON_HTTP_URL}/ipfs`
 
 export const WEB_IDENTITY_ORIGIN =

@@ -19,6 +19,7 @@ import {RiGridFill, RiHeading, RiText, RiWindow2Fill} from 'react-icons/ri'
 import {BlockNoteEditor, BlockSpec, insertOrUpdateBlock, PartialBlock, PropSchema} from './blocknote/core'
 import {getBlockInfoFromPos} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
 import {isInGridContainer} from './blocknote/core/extensions/Blocks/nodes/BlockChildren'
+import {isGifSearchAvailable, openGifPicker} from './gif-picker'
 import {HMBlockSchema} from './schema'
 
 function selectInsertedBlock(editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) {
@@ -212,6 +213,24 @@ export function getSlashMenuItems({
         true,
       )
       selectInsertedBlock(editor)
+    },
+  })
+  slashMenuItems.push({
+    name: 'GIF',
+    aliases: ['gif', 'giphy', 'animated', 'meme'],
+    group: 'Media',
+    icon: <span className="text-[11px] font-bold tracking-tight">GIF</span>,
+    hint: 'Search and insert an animated GIF',
+    isAvailable: () => isGifSearchAvailable(),
+    execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
+      const block = editor.getTextCursorPosition().block
+      const content = block.content as any[]
+      if (content?.length === 1 && content[0].type === 'text' && content[0].text === '/') {
+        editor.updateBlock(block, {type: 'paragraph', content: ''} as PartialBlock<HMBlockSchema>)
+      }
+      const {view} = editor._tiptapEditor
+      const coords = view.coordsAtPos(view.state.selection.from)
+      openGifPicker(editor, {anchor: coords, blockId: block.id})
     },
   })
   slashMenuItems.push({

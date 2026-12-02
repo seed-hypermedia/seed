@@ -22,6 +22,7 @@ import {BlockNoteEditor, getBlockInfoFromPos, useBlockNote} from './blocknote'
 import {insertOrUpdateBlock} from './blocknote/core/extensions/SlashMenu/defaultSlashMenuItems'
 import {FILE_DROP_INSERTED_EVENT} from './blocknote/core/extensions/DragMedia/DragExtension'
 import {HyperMediaEditorView} from './editor-view'
+import {GifPickerPositioner, isGifSearchAvailable, openGifPicker} from './gif-picker'
 import {createHypermediaDocLinkPlugin} from './hypermedia-link-plugin'
 import {MobileSlashDialog} from './mobile-slash-dialog'
 import {mentionSuggestionPluginKey} from './mention-suggestion-plugin'
@@ -466,6 +467,26 @@ export function CommentEditor({
     shouldMoveCursorToEndOnFocusRef.current = moveCursorToEnd
     setIsExpanded(true)
   }
+
+  const handleGifClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    if (!isExpanded) activateEditor({moveCursorToEnd: true})
+    openGifPicker(editor, {anchor: {top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right}})
+  }
+
+  const gifButton =
+    !readOnly && isGifSearchAvailable() ? (
+      <Button
+        size="icon"
+        variant="ghost"
+        className="size-8 shrink-0 text-[11px] font-bold tracking-tight"
+        aria-label="Insert GIF"
+        title="Insert GIF"
+        onClick={handleGifClick}
+      >
+        GIF
+      </Button>
+    ) : null
 
   const getAppendInsertionPos = () => {
     return Math.max(0, editor._tiptapEditor.view.state.doc.content.size - 4)
@@ -1242,12 +1263,23 @@ export function CommentEditor({
                 </div>
               )}
 
-              {!compact && <div className="flex gap-2">{submitButton({reset, disabled: !isExpanded, getContent})}</div>}
+              {!compact && (
+                <div className="flex items-center gap-2">
+                  {gifButton}
+                  {submitButton({reset, disabled: !isExpanded, getContent})}
+                </div>
+              )}
             </div>
           ) : null}
         </div>
-        {compact && !hideSubmitToolbar && submitButton({reset, disabled: !isExpanded, getContent})}
+        {compact && !hideSubmitToolbar && (
+          <>
+            {gifButton}
+            {submitButton({reset, disabled: !isExpanded, getContent})}
+          </>
+        )}
       </div>
+      <GifPickerPositioner editor={editor} />
 
       {/* Mobile dialogs */}
       {isMobile && (

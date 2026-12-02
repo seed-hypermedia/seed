@@ -15,6 +15,7 @@ import {
 import type {SupernumbersData} from '@shm/editor/blocknote/core'
 import '@shm/editor/blocknote/core/style.css'
 import '@shm/editor/editor.css'
+import {GifPickerPositioner} from '@shm/editor/gif-picker'
 import {FragmentActionsContext, type FragmentActions} from '@shm/editor/fragment-actions-context'
 import {HMFormattingToolbar} from '@shm/editor/hm-formatting-toolbar'
 import {HypermediaLinkPreview} from '@shm/editor/hm-link-preview'
@@ -74,6 +75,7 @@ export function HyperMediaEditorView({
           <>
             <FormattingToolbarPositioner editor={editor} formattingToolbar={HMFormattingToolbar} />
             <SlashMenuPositioner editor={editor} />
+            <GifPickerPositioner editor={editor} />
             <LinkMenuPositioner editor={editor} />
           </>
         )}

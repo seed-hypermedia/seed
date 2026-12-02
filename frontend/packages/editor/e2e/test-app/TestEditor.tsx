@@ -4,6 +4,7 @@ import '@/blocknote/core/style.css'
 import '@/editor.css'
 import '@shm/ui/hm-prose.css'
 import {HMFormattingToolbar} from '@shm/editor/hm-formatting-toolbar'
+import {GifPickerPositioner} from '@shm/editor/gif-picker'
 import {HypermediaLinkPreview} from '@shm/editor/hm-link-preview'
 import {hmId, SearchResultItem, UniversalAppProvider, writeableStateStream} from '@shm/shared'
 import {NavContextProvider} from '@shm/shared/utils/navigation'
@@ -788,6 +789,7 @@ function RawModeApp({fixtureName}: {fixtureName: FixtureName}) {
                     {/* Block tools (SideMenu) — mirrors desktop editor.tsx (editable only). */}
                     {editMode !== 'off' ? <SideMenuPositioner editor={editor} placement="left" /> : null}
                     <SlashMenuPositioner editor={editor} />
+                    <GifPickerPositioner editor={editor} />
                     <FormattingToolbarPositioner editor={editor} formattingToolbar={HMFormattingToolbar} />
                     <HyperlinkToolbarPositioner
                       editor={editor}

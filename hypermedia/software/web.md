@@ -121,6 +121,7 @@ A browser identity is an Ed25519 key pair. WebCrypto makes it in a form that can
 | `DATA_DIR` | Where `config.json` lives. <!-- id:Yog9fhT0 --> |
 | `SERVICE_ADMIN_SECRET` | Admin secret for the multi-site service mode. <!-- id:7hphqAYs --> |
 | `NOTIFY_SERVICE_HOST` (`VITE_NOTIFY_SERVICE_HOST` at build time) | The [notify](./notify.md) service to use, normally `https://<site>/hm/api/notify`. The site reports it in `/hm/api/config`. <!-- id:qjnnUf-X --> |
+| `SEED_GIPHY_API_KEY` | GIPHY API key for the GIF picker in documents and comments. The server gives it to the browser at runtime. When it is unset, the GIF option is hidden. Searches send only the search words to GIPHY. A picked GIF is downloaded and stored like an uploaded image. <!-- id:webGiphyKey --> |
 | `SEED_AGENT_SERVER_URL` | The app environment this site offers. The site reports it as `appEnvironmentUrl` in `/hm/api/config`, and as `agentServerUrl`, the older name. |
 | `SEED_REQUIRE_SIGN_IN` | Members only: every page needs a signed-in member. See the [enterprise node](../operate/enterprise-node.md). |
 | `SEED_UPSTREAM_API_URL` | A public node, such as `https://hyper.media`. The site asks it for documents of spaces that its own daemon does not hold. An enterprise node uses it. |
