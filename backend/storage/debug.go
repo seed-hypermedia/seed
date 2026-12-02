@@ -41,6 +41,13 @@ type databaseState struct {
 	PageCount       int64
 	FreePages       int64
 	Tables          []tableSize
+	// Scopes and StaleScopes count the sync scopes and those among them
+	// whose stored blob set is marked stale, which the daemon rebuilds from
+	// scratch the next time each is used. HasScopes is false when the schema
+	// has no such table.
+	HasScopes   bool
+	Scopes      int64
+	StaleScopes int64
 	Checkpoint      checkpointStats
 	// Err is set when the state could only be read in part.
 	Err string
@@ -109,7 +116,32 @@ func (c *walCheckpointer) state(path string, startupWALBytes int64) databaseStat
 		st.Tables = append(st.Tables, tableSize{Name: name, MaxRowID: n})
 	}
 
+	// Two counts over a table of a few thousand rows.
+	if n, err := one("SELECT COUNT(*) FROM rbsr_scope;"); err == nil {
+		st.HasScopes = true
+		st.Scopes = n
+		st.StaleScopes, _ = one("SELECT COUNT(*) FROM rbsr_scope WHERE materialized = 0;")
+	}
+
 	return st
+}
+
+// status is the database state as one line, for the timeline of a
+// performance debug capture.
+func (st databaseState) status() string {
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "wal %.1f MiB, checkpoint behind %d", float64(st.WALBytes)/(1<<20), st.Checkpoint.BehindStreak)
+
+	if st.HasScopes {
+		fmt.Fprintf(&b, ", sync scopes %d of which stale %d", st.Scopes, st.StaleScopes)
+	}
+
+	if st.Err != "" {
+		fmt.Fprintf(&b, ", incomplete: %s", st.Err)
+	}
+
+	return b.String()
 }
 
 var databaseSectionTpl = template.Must(template.New("database").Funcs(template.FuncMap{
@@ -145,6 +177,13 @@ var databaseSectionTpl = template.Must(template.New("database").Funcs(template.F
 <tbody><tr><td>{{ago .LastAt}}</td><td class="num">{{.LastTook}}</td><td class="num">{{.SlowestTook}}</td><td class="num{{if .Busy}} warn{{end}}">{{if .Busy}}yes{{else}}no{{end}}</td><td class="num">{{.WALFrames}}</td><td class="num">{{.Checkpointed}}</td><td class="num{{if .BehindStreak}} note{{end}}">{{.BehindStreak}}</td><td class="num">{{.LongestBehindStreak}}</td><td>{{ago .LastDrainedAt}}</td><td class="num">{{bytes (mul .LargestWALFrames $.PageSize)}}</td><td class="num">{{.Passes}}</td><td class="num">{{.Failures}}</td><td class="num">{{.Truncates}}</td><td class="num">{{.TruncateFailures}}</td></tr></tbody>
 </table>
 <div class="subtitle"><em>Behind</em> counts checkpoints that left WAL pages uncopied because a reader was still using an older state; at one checkpoint a second it reads as seconds. <em>Busy</em> means the checkpoint could not get its locks at all.</div>
+{{end}}
+{{if .HasScopes}}
+<table>
+<thead><tr><th class="num">sync scopes</th><th class="num">stale</th></tr></thead>
+<tbody><tr><td class="num">{{.Scopes}}</td><td class="num{{if .StaleScopes}} note{{end}}">{{.StaleScopes}}</td></tr></tbody>
+</table>
+<div class="subtitle">A sync scope is the stored set of blobs behind one resource that the daemon syncs. A <em>stale</em> scope has to be rebuilt from scratch the next time it is used, inside a write transaction. Indexing a Capability blob, a failed index update and some migrations mark every scope stale at once.</div>
 {{end}}
 {{if .Tables}}
 <table>

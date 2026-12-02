@@ -26,14 +26,16 @@ Sometimes the daemon starts to answer in seconds what it normally answers in mil
 
 **What starts it.** Any database operation that lasts 5 seconds or more. `-debug.perf-debug-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, recorded or written.
 
-**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. It does this at most once every 10 minutes.
+**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. After that it writes one line a minute for an hour, to show whether the daemon recovers. It does this at most once every 10 minutes, and a new capture ends the timeline of the one before.
 
 **What it writes.** One file, `debug/perf_debug/perf_debug-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
 
 - `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
 - `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
-- `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory in use, and how long the Go runtime made work wait.
+- `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, how often the daemon went to the disk, the memory the machine had left, and how long the Go runtime made work wait.
 - `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
+- `timeline.txt`, one line a minute for up to an hour after the two minutes: CPU use, disk and memory figures, the size of the WAL, and how many sync scopes are stale.
+- `sqlite-end.html`, a copy of `/debug/sqlite` taken when the timeline ends.
 
 The file contains the SQL statements and their arguments, such as document addresses and peer ids. It stays on the machine until somebody sends it.
 
@@ -45,7 +47,7 @@ Start with the goroutine dumps. They show where the daemon waits:
 
 - **Many parts waiting for a database connection:** the read pool is empty. The parts that hold the connections are the ones to look at next.
 - **Parts inside a SQLite call in every dump, and `cpu.pprof` shows them using the CPU:** a query does too much work. The counters below say which one.
-- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk or for a lock. `process.txt` says whether the machine was busy.
+- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk or for a lock. `process.txt` says whether the machine was busy. Many major page faults or [block](../protocol/blocks.md) reads, with little memory available, mean the database file no longer fits in memory and reads go to the disk.
 - **Parts waiting on a lock or a channel outside the database:** the problem is in the daemon's own code at that place.
 
 During the two minutes, `/debug/sqlite` shows these columns for each statement, under "Performance debug":
@@ -58,6 +60,8 @@ During the two minutes, `/debug/sqlite` shows these columns for each statement, 
 | scan steps, sorts, autoindex | Rows visited by full table scans, sorts, and rows put into temporary indexes. High values mean a query without a useful index. |
 
 The "Database" section of the same page shows the size of the database file and of the write-ahead log (WAL), and how the background checkpoint is doing. A WAL that grows and a "behind in a row" count that keeps rising mean that readers stop the daemon from clearing the WAL, which makes every read slower.
+
+The same section counts the sync scopes and how many of them are stale. A sync scope is the stored set of [blobs](../protocol/blobs.md) behind one resource the daemon syncs. A stale scope is rebuilt from scratch the next time it is used, inside a write transaction. Indexing a [Capability](../protocol/permissions.md) blob, a failed index update and some migrations mark every scope stale at once, so a large stale count that falls slowly in `timeline.txt` means the daemon is busy rebuilding them.
 
 # Memory <!-- id:JGMXoiu6 -->
 

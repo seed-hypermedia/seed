@@ -14,11 +14,13 @@ import (
 	"runtime/pprof"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"seed/backend/util/sqlite/sqlitex"
 
 	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 	"go.uber.org/zap"
 )
@@ -33,6 +35,14 @@ const (
 	perfDebugDumps = 5
 	// perfDebugKeep is how many captures are kept; older ones are deleted.
 	perfDebugKeep = 10
+	// perfDebugFollowEvery and perfDebugFollowSteps say how often and how
+	// many times a capture writes a line to its timeline after the detail
+	// window has closed: once a minute for an hour.
+	perfDebugFollowEvery = time.Minute
+	perfDebugFollowSteps = 60
+	// perfDebugFollowFlush is how many timeline lines go by between two
+	// saves of the capture file.
+	perfDebugFollowFlush = 5
 )
 
 // perfDebugRecorder writes a capture file when the daemon detects that it
@@ -47,6 +57,24 @@ type perfDebugRecorder struct {
 	keep        int
 	log         *zap.Logger
 	writeSQLite func(io.Writer) error
+	// status returns the one-line state that goes into each timeline line.
+	status func() string
+
+	followEvery time.Duration
+	followSteps int
+	followFlush int
+
+	mu sync.Mutex
+	// stopFollow ends the timeline of the previous capture, so that only
+	// the newest capture is being followed.
+	stopFollow context.CancelFunc
+}
+
+// perfCapture is a capture file and what is in it, kept so that the file
+// can be written again with more in it.
+type perfCapture struct {
+	path  string
+	files map[string][]byte
 }
 
 func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
@@ -57,26 +85,32 @@ func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
 		keep:        perfDebugKeep,
 		log:         log,
 		writeSQLite: sqlitex.WriteDebugPage,
+		status:      sqlitex.DebugStatus,
+		followEvery: perfDebugFollowEvery,
+		followSteps: perfDebugFollowSteps,
+		followFlush: perfDebugFollowFlush,
 	}
 }
 
 // capture collects the evidence of one slowdown and writes it to a zip in
-// the recorder's directory, returning the path of the file.
+// the recorder's directory. The returned capture is not nil when the file
+// was written, even if a later step failed.
 //
 // The file is written twice. The first version is on disk as soon as the CPU
 // profile is done, so a daemon that is killed or restarted while it is slow
 // still leaves evidence behind. The second replaces it once the detail
 // window has closed, with the debug page that holds the statement counters
 // recorded during the window.
-func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEvent) (string, error) {
+func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEvent) (*perfCapture, error) {
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	path := filepath.Join(r.dir, "perf_debug-"+ep.When.Format("20060102-150405")+".zip")
 	files := map[string][]byte{}
+	c := &perfCapture{path: path, files: files}
 
-	before := readCPUUsage()
+	before := readUsage()
 
 	var profile bytes.Buffer
 
@@ -100,7 +134,7 @@ dumps:
 		var stacks bytes.Buffer
 
 		if err := pprof.Lookup("goroutine").WriteTo(&stacks, 2); err != nil {
-			return "", err
+			return nil, err
 		}
 
 		files[fmt.Sprintf("goroutines-%d.txt", i+1)] = stacks.Bytes()
@@ -114,7 +148,7 @@ dumps:
 		files["cpu.pprof"] = profile.Bytes()
 	}
 
-	after := readCPUUsage()
+	after := readUsage()
 
 	for _, name := range []string{"mutex", "block"} {
 		var b bytes.Buffer
@@ -128,12 +162,12 @@ dumps:
 
 	page, err := r.renderSQLite()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	files["sqlite.html"] = page
 	if err := writeZip(path, files); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	if wait := time.Until(ep.DetailUntil); wait > 0 {
@@ -148,15 +182,91 @@ dumps:
 
 	page, err = r.renderSQLite()
 	if err != nil {
-		return path, err
+		return c, err
 	}
 
 	files["sqlite.html"] = page
 	if err := writeZip(path, files); err != nil {
-		return path, err
+		return c, err
 	}
 
-	return path, r.prune()
+	return c, r.prune()
+}
+
+// follow keeps writing to a capture after its detail window has closed: one
+// line a minute into timeline.txt, and at the end the debug page once more
+// as sqlite-end.html. The capture shows what the daemon looked like when it
+// was slow; the timeline shows whether it got better afterwards, and what
+// changed when it did.
+//
+// It ends early when a newer capture starts being followed, so only one
+// timeline is being written at a time.
+func (r *perfDebugRecorder) follow(ctx context.Context, c *perfCapture) error {
+	if r.followSteps <= 0 {
+		return nil
+	}
+
+	fctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	r.mu.Lock()
+	if r.stopFollow != nil {
+		r.stopFollow()
+	}
+
+	r.stopFollow = cancel
+	r.mu.Unlock()
+
+	var timeline strings.Builder
+
+	timeline.WriteString("One line per interval after the detail window closed. Counts are for the interval that ends at the time shown.\n\n")
+
+	t := time.NewTimer(r.followEvery)
+	defer t.Stop()
+
+	prev := readUsage()
+
+steps:
+	for i := range r.followSteps {
+		select {
+		case <-fctx.Done():
+			break steps
+		case <-t.C:
+		}
+
+		now := readUsage()
+		fmt.Fprintf(&timeline, "%s  %s, goroutines %d", now.at.Format("15:04:05"), usageBetween(prev, now), runtime.NumGoroutine())
+
+		if r.status != nil {
+			if st := r.status(); st != "" {
+				fmt.Fprintf(&timeline, "; %s", st)
+			}
+		}
+
+		timeline.WriteString("\n")
+
+		prev = now
+		c.files["timeline.txt"] = []byte(timeline.String())
+
+		if (i+1)%max(r.followFlush, 1) == 0 {
+			if err := writeZip(c.path, c.files); err != nil {
+				return err
+			}
+		}
+
+		t.Reset(r.followEvery)
+	}
+
+	c.files["timeline.txt"] = []byte(timeline.String())
+
+	// Not when the daemon is stopping: the database may already be closed.
+	if ctx.Err() == nil {
+		if page, err := r.renderSQLite(); err == nil {
+			c.files["sqlite-end.html"] = page
+		}
+	}
+
+	return writeZip(c.path, c.files)
 }
 
 func (r *perfDebugRecorder) renderSQLite() ([]byte, error) {
@@ -233,9 +343,9 @@ func writeZip(path string, files map[string][]byte) (err error) {
 	return os.Rename(tmp.Name(), path)
 }
 
-// cpuUsage is the CPU time used so far by this process and by the whole
-// machine. Two readings give the load in between.
-type cpuUsage struct {
+// usage is what this process and the whole machine have used so far. Two
+// readings give the load in between.
+type usage struct {
 	at time.Time
 	// process is the user plus system CPU time of this process.
 	process time.Duration
@@ -244,10 +354,42 @@ type cpuUsage struct {
 	machineTotal time.Duration
 	// err says a reading could not be taken; the report then says so.
 	err error
+
+	// res is what the operating system counted for this process; resErr
+	// says it is not available on this platform.
+	res    resourceUsage
+	resErr error
+	// memTotal, memAvailable and swapUsed describe the machine; memErr says
+	// they could not be read.
+	memTotal     uint64
+	memAvailable uint64
+	swapUsed     uint64
+	memErr       error
 }
 
-func readCPUUsage() cpuUsage {
-	u := cpuUsage{at: time.Now()}
+// resourceUsage holds the counters that say whether the process is waiting
+// for the disk: pages it had to read back from disk, and block reads and
+// writes done on its behalf.
+type resourceUsage struct {
+	majorFaults int64
+	blockReads  int64
+	blockWrites int64
+}
+
+func readUsage() usage {
+	u := usage{at: time.Now()}
+	u.res, u.resErr = readResourceUsage()
+
+	if vm, err := mem.VirtualMemory(); err != nil {
+		u.memErr = err
+	} else {
+		u.memTotal, u.memAvailable = vm.Total, vm.Available
+
+		if sw, err := mem.SwapMemory(); err == nil {
+			u.swapUsed = sw.Used
+		}
+	}
+
 	seconds := func(v float64) time.Duration { return time.Duration(v * float64(time.Second)) }
 
 	p, err := process.NewProcess(int32(os.Getpid())) //nolint:gosec // A pid fits.
@@ -280,7 +422,7 @@ func readCPUUsage() cpuUsage {
 // processReport describes the process and the machine around a capture. It
 // answers the question the debug page cannot: was the daemon itself using
 // the CPU, was something else using it, or was nobody.
-func processReport(ep sqlitex.PerfDebugEvent, before, after cpuUsage, profileErr error) string {
+func processReport(ep sqlitex.PerfDebugEvent, before, after usage, profileErr error) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "performance debug started: %s\n", ep.When.Format(time.RFC3339))
@@ -321,7 +463,10 @@ func processReport(ep sqlitex.PerfDebugEvent, before, after cpuUsage, profileErr
 		fmt.Fprintf(&b, "  no cpu.pprof: %v\n", profileErr)
 	}
 
-	b.WriteString("\n")
+	// Whether the process waits for the disk, and whether the machine is
+	// short of memory, which is what turns reads of a large database file
+	// from memory copies into disk reads.
+	fmt.Fprintf(&b, "\ndisk and memory over the same time:\n  %s\n  %s\n\n", diskBetween(before, after), memoryAt(after))
 
 	if p, err := process.NewProcess(int32(os.Getpid())); err == nil { //nolint:gosec // A pid fits.
 		if mem, err := p.MemoryInfo(); err == nil {
@@ -353,6 +498,53 @@ func processReport(ep sqlitex.PerfDebugEvent, before, after cpuUsage, profileErr
 	}
 
 	return b.String()
+}
+
+// usageBetween describes the load between two readings on one line.
+func usageBetween(before, after usage) string {
+	var b strings.Builder
+
+	window := after.at.Sub(before.at)
+
+	switch {
+	case before.err != nil || after.err != nil || window <= 0:
+		b.WriteString("cpu unavailable")
+	default:
+		fmt.Fprintf(&b, "process %.0f %% of one CPU", 100*float64(after.process-before.process)/float64(window))
+
+		if total := after.machineTotal - before.machineTotal; total > 0 {
+			fmt.Fprintf(&b, ", machine %.0f %% busy", 100*float64(after.machineBusy-before.machineBusy)/float64(total))
+		}
+	}
+
+	fmt.Fprintf(&b, ", %s, %s", diskBetween(before, after), memoryAt(after))
+
+	return b.String()
+}
+
+// diskBetween says how much the process went to the disk between two
+// readings.
+func diskBetween(before, after usage) string {
+	if before.resErr != nil || after.resErr != nil {
+		return "disk counters unavailable"
+	}
+
+	return fmt.Sprintf("major page faults %d, block reads %d, block writes %d",
+		after.res.majorFaults-before.res.majorFaults,
+		after.res.blockReads-before.res.blockReads,
+		after.res.blockWrites-before.res.blockWrites)
+}
+
+// memoryAt says how much memory the machine had left at a reading.
+func memoryAt(u usage) string {
+	if u.memErr != nil {
+		return "memory unavailable"
+	}
+
+	const gib = 1 << 30
+
+	return fmt.Sprintf("memory available %.1f of %.1f GiB, swap used %.1f GiB",
+		float64(u.memAvailable)/gib, float64(u.memTotal)/gib, float64(u.swapUsed)/gib)
 }
 
 // histogramQuantile returns the upper bound of the bucket holding quantile q
@@ -412,12 +604,22 @@ func watchPerfDebug(ctx context.Context, threshold time.Duration, dataDir string
 			zap.Duration("hold", ep.Hold),
 		)
 
-		path, err := rec.capture(ctx, ep)
+		c, err := rec.capture(ctx, ep)
 		if err != nil {
+			path := ""
+			if c != nil {
+				path = c.path
+			}
+
 			log.Warn("PerfDebugCaptureFailed", zap.String("path", path), zap.Error(err))
+
 			return
 		}
 
-		log.Warn("PerfDebugCaptured", zap.String("path", path))
+		log.Warn("PerfDebugCaptured", zap.String("path", c.path))
+
+		if err := rec.follow(ctx, c); err != nil {
+			log.Warn("PerfDebugFollowFailed", zap.String("path", c.path), zap.Error(err))
+		}
 	})
 }

@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"archive/zip"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,7 +42,7 @@ func TestPerfDebugCapture(t *testing.T) {
 	}
 
 	when := time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC)
-	path, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{
+	c, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{
 		When:   when,
 		Caller: "v3alpha.(*Server).ListDirectory",
 		Hold:   37 * time.Second,
@@ -48,6 +50,7 @@ func TestPerfDebugCapture(t *testing.T) {
 		DetailUntil: when,
 	})
 	require.NoError(t, err)
+	path := c.path
 	require.Equal(t, filepath.Join(dir, "debug", "perf_debug", "perf_debug-20261202-130030.zip"), path)
 	require.Equal(t, 2, rendered, "the page is saved early and again when the detail window closes")
 
@@ -66,6 +69,8 @@ func TestPerfDebugCapture(t *testing.T) {
 	require.Contains(t, string(report), "v3alpha.(*Server).ListDirectory held a database scope for 37s")
 	require.Contains(t, string(report), "goroutines:")
 	require.Contains(t, string(report), "/sched/latencies:seconds")
+	require.Contains(t, string(report), "disk and memory over the same time:")
+	require.Contains(t, string(report), "memory available")
 
 	leftovers, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".perf_debug-*"))
 	require.NoError(t, err)
@@ -85,9 +90,9 @@ func TestPerfDebugCaptureKeepsNewest(t *testing.T) {
 
 	for i := range 4 {
 		at := when.Add(time.Duration(i) * time.Hour)
-		path, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: at, DetailUntil: at})
+		c, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: at, DetailUntil: at})
 		require.NoError(t, err)
-		paths = append(paths, path)
+		paths = append(paths, c.path)
 	}
 
 	for _, gone := range paths[:2] {
@@ -99,6 +104,90 @@ func TestPerfDebugCaptureKeepsNewest(t *testing.T) {
 		_, err := os.Stat(kept)
 		require.NoError(t, err)
 	}
+}
+
+func readZipFile(t *testing.T, path, name string) string {
+	t.Helper()
+	zr, err := zip.OpenReader(path)
+	require.NoError(t, err)
+	defer zr.Close()
+	f, err := zr.Open(name)
+	require.NoError(t, err)
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	require.NoError(t, err)
+
+	return string(b)
+}
+
+// TestPerfDebugFollow checks that a capture keeps a timeline of what the
+// daemon looked like after the slowdown, and the debug page at the end.
+func TestPerfDebugFollow(t *testing.T) {
+	rec := newPerfDebugRecorder(t.TempDir(), zap.NewNop())
+	rec.profileFor = time.Millisecond
+	rec.writeSQLite = func(w io.Writer) error {
+		_, err := io.WriteString(w, "<html>page</html>")
+		return err
+	}
+	rec.followEvery = time.Millisecond
+	rec.followSteps = 3
+	polls := 0
+	rec.status = func() string {
+		polls++
+		return "Database: sync scopes 3 of which stale 2"
+	}
+
+	when := time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC)
+	c, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: when, DetailUntil: when})
+	require.NoError(t, err)
+	require.Zero(t, polls, "nothing is polled before the timeline starts")
+	require.NotContains(t, zipNames(t, c.path), "timeline.txt")
+
+	require.NoError(t, rec.follow(t.Context(), c))
+	require.Equal(t, 3, polls)
+
+	timeline := readZipFile(t, c.path, "timeline.txt")
+	require.Equal(t, 3, strings.Count(timeline, "Database: sync scopes 3 of which stale 2"))
+	require.Contains(t, timeline, "memory available")
+	require.Contains(t, timeline, "goroutines")
+	require.Equal(t, "<html>page</html>", readZipFile(t, c.path, "sqlite-end.html"))
+}
+
+// TestPerfDebugFollowStopsForNewerCapture checks that only the newest
+// capture is being followed.
+func TestPerfDebugFollowStopsForNewerCapture(t *testing.T) {
+	rec := newPerfDebugRecorder(t.TempDir(), zap.NewNop())
+	rec.profileFor = time.Millisecond
+	rec.writeSQLite = func(io.Writer) error { return nil }
+	rec.status = nil
+	// The first timeline would never end by itself within the test.
+	rec.followEvery = time.Hour
+	rec.followSteps = 1
+
+	when := time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC)
+	first, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: when, DetailUntil: when})
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+	go func() { done <- rec.follow(t.Context(), first) }()
+
+	// Following a second capture takes over once the first has registered,
+	// which is what rec.stopFollow being set says.
+	require.Eventually(t, func() bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		return rec.stopFollow != nil
+	}, 5*time.Second, time.Millisecond)
+
+	// A second capture that is done at once: following it ends the first.
+	second, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: when.Add(time.Hour), DetailUntil: when})
+	require.NoError(t, err)
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	require.NoError(t, rec.follow(stopped, second))
+
+	require.NoError(t, <-done)
+	require.Contains(t, zipNames(t, first.path), "timeline.txt")
 }
 
 func TestWatchPerfDebugOff(t *testing.T) {
