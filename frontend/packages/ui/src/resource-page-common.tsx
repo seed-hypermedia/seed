@@ -113,6 +113,7 @@ import {
   useAccountSync,
   useAutoRebase,
   useCapabilitySync,
+  useDocumentMetadataOptional,
   useDocumentNavigationOptional,
   useDocumentSelector,
   useDocumentSend,
@@ -1233,6 +1234,7 @@ function ResourcePageContent({
   const isSiteProfile = route.key === 'site-profile'
   const media = useMedia()
   const [liveNavigationItems, setLiveNavigationItems] = useState<DocNavigationItem[] | undefined>()
+  const [liveHomeMetadata, setLiveHomeMetadata] = useState<HMMetadata | undefined>()
   const publishError = usePublishError()
   const [editNavPanePortalElement, setEditNavPanePortalElement] = useState<HTMLDivElement | null>(null)
   const [editNavMenuPortalElement, setEditNavMenuPortalElement] = useState<HTMLDivElement | null>(null)
@@ -1644,6 +1646,7 @@ function ResourcePageContent({
       editNavMenuPortalRef={setEditNavMenuPortalElement}
       transientResourceError={transientResourceError}
       liveNavigationItems={liveNavigationItems}
+      liveHomeMetadata={liveHomeMetadata}
     >
       {publishError.content}
       <DocumentMachineProvider
@@ -1669,7 +1672,11 @@ function ResourcePageContent({
         inspect={inspect}
         onPublishError={publishError.showError}
       >
-        <DocumentNavigationItemsBridge docId={renderedDocId} onItemsChange={setLiveNavigationItems} />
+        <DocumentNavigationItemsBridge
+          docId={renderedDocId}
+          onItemsChange={setLiveNavigationItems}
+          onMetadataChange={setLiveHomeMetadata}
+        />
         {editNavPane && editNavPanePortalElement ? createPortal(editNavPane, editNavPanePortalElement) : null}
         {editNavPane && editNavMenuPortalElement
           ? createPortal(
@@ -1810,11 +1817,14 @@ function getLiveHeaderNavigationItems(
 function DocumentNavigationItemsBridge({
   docId,
   onItemsChange,
+  onMetadataChange,
 }: {
   docId: UnpackedHypermediaId
   onItemsChange: (items: DocNavigationItem[] | undefined) => void
+  onMetadataChange: (metadata: HMMetadata | undefined) => void
 }) {
   const machineNav = useDocumentNavigationOptional()
+  const machineMetadata = useDocumentMetadataOptional()
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
 
@@ -1822,6 +1832,11 @@ function DocumentNavigationItemsBridge({
     onItemsChange(isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
     return () => onItemsChange(undefined)
   }, [docId.id, isHomeDoc, machineNav, onItemsChange])
+
+  useEffect(() => {
+    onMetadataChange(isHomeDoc ? machineMetadata : undefined)
+    return () => onMetadataChange(undefined)
+  }, [docId.id, isHomeDoc, machineMetadata, onMetadataChange])
 
   return null
 }
@@ -1841,6 +1856,8 @@ export interface PageShellProps {
   transientResourceError?: TransientResourceError
   /** In-flight header navigation from an active document machine. */
   liveNavigationItems?: DocNavigationItem[]
+  /** In-flight home-document metadata (icon/name/…) from an active document machine. */
+  liveHomeMetadata?: HMMetadata
   /** Starts loading a document route before navigation when the platform supports it. */
   onPrefetchDocument?: (id: UnpackedHypermediaId) => void
   fileBrowserCreateMenuItem?: MenuItemType | null
@@ -1861,6 +1878,7 @@ export function PageShell({
   editNavMenuPortalRef,
   transientResourceError,
   liveNavigationItems,
+  liveHomeMetadata,
   onPrefetchDocument,
   fileBrowserCreateMenuItem,
   fileBrowserOnIncludeDocument,
@@ -1917,6 +1935,7 @@ export function PageShell({
           directoryItems={headerData.directoryItems}
           isCenterLayout={headerData.isCenterLayout}
           document={document}
+          draftMetadata={liveHomeMetadata ? {...document?.metadata, ...liveHomeMetadata} : undefined}
           siteHomeDocument={headerData.siteHomeDocument}
           notifyServiceHost={NOTIFY_SERVICE_HOST}
           rightActions={rightActions}
@@ -1944,6 +1963,7 @@ export function PageWrapper({
   editNavMenuPortalRef,
   transientResourceError,
   liveNavigationItems,
+  liveHomeMetadata,
   onPrefetchDocument,
   fileBrowserCreateMenuItem,
   fileBrowserOnIncludeDocument,
@@ -1962,6 +1982,8 @@ export function PageWrapper({
   transientResourceError?: TransientResourceError
   /** In-flight header navigation from a document machine mounted inside this wrapper. */
   liveNavigationItems?: DocNavigationItem[]
+  /** In-flight home-document metadata (icon/name/…) from a document machine mounted inside this wrapper. */
+  liveHomeMetadata?: HMMetadata
   /** Starts loading a document route before navigation when the platform supports it. */
   onPrefetchDocument?: (id: UnpackedHypermediaId) => void
   fileBrowserCreateMenuItem?: MenuItemType | null
@@ -1975,9 +1997,11 @@ export function PageWrapper({
   // outside DocumentMachineProvider (loading/error/discovery branches), in
   // which case we fall back to the published headerData.items.
   const machineNav = useDocumentNavigationOptional()
+  const machineMetadata = useDocumentMetadataOptional()
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
   const liveItems = liveNavigationItems ?? (isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
+  const liveMetadata = liveHomeMetadata ?? (isHomeDoc ? machineMetadata : undefined)
 
   return (
     <PageShell
@@ -1991,6 +2015,7 @@ export function PageWrapper({
       editNavMenuPortalRef={editNavMenuPortalRef}
       transientResourceError={transientResourceError}
       liveNavigationItems={liveItems}
+      liveHomeMetadata={liveMetadata}
       onPrefetchDocument={onPrefetchDocument}
       fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
       fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}

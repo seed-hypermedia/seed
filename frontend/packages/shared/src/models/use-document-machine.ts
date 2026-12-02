@@ -977,6 +977,19 @@ export function useDocumentNavigationOptional(): HMNavigationItem[] | undefined 
 }
 
 /**
+ * Read the in-flight document metadata (icon, name, summary, …) from the
+ * document machine, safely. Returns `undefined` when outside a
+ * `DocumentMachineProvider` — callers should fall back to the published
+ * document metadata in that case. The machine's `metadata` starts as `{}`
+ * and is merged with each `change` event, so an empty object means no metadata
+ * edits are pending yet.
+ */
+export function useDocumentMetadataOptional(): HMMetadata | undefined {
+  const actorRef = useDocumentMachineRefOptional()
+  return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectMetadata(snapshot) : undefined))
+}
+
+/**
  * Minimal editor interface `useAutoRebase` needs. Compatible with BlockNote
  * editors but avoids a direct dependency on the editor package.
  */
