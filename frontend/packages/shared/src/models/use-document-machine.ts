@@ -978,15 +978,19 @@ export function useDocumentNavigationOptional(): HMNavigationItem[] | undefined 
 
 /**
  * Read the in-flight document metadata (icon, name, summary, …) from the
- * document machine, safely. Returns `undefined` when outside a
- * `DocumentMachineProvider` — callers should fall back to the published
- * document metadata in that case. The machine's `metadata` starts as `{}`
- * and is merged with each `change` event, so an empty object means no metadata
+ * document machine, safely. Returns the draft metadata only while the draft
+ * overlay is allowed (not hidden via "Show changes", on the latest route);
+ * otherwise returns `undefined` so callers fall back to the published
+ * document metadata. Also returns `undefined` outside a
+ * `DocumentMachineProvider`. The machine's `metadata` starts as `{}` and is
+ * merged with each `change` event, so an empty object means no metadata
  * edits are pending yet.
  */
 export function useDocumentMetadataOptional(): HMMetadata | undefined {
   const actorRef = useDocumentMachineRefOptional()
-  return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectMetadata(snapshot) : undefined))
+  return useSelector(actorRef ?? undefined, (snapshot) =>
+    snapshot && selectDraftOverlayAllowed(snapshot) ? selectMetadata(snapshot) : undefined,
+  )
 }
 
 /**

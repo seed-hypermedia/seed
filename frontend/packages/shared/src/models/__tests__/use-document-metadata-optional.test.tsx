@@ -97,7 +97,7 @@ describe('useDocumentMetadataOptional', () => {
     expect(metadata).toBeUndefined()
   })
 
-  it('returns the machine metadata after a change event carries a new icon', async () => {
+  it('returns the machine metadata after a change event carries a new icon and name', async () => {
     renderProvider(mockMachine())
     actor.send({type: 'document.loaded', document: mockDocument})
     actor.send({type: 'draft.resolved', draftId: null, content: null, cursorPosition: null})
@@ -108,9 +108,34 @@ describe('useDocumentMetadataOptional', () => {
     expect(metadata).toEqual({})
 
     actor.send({type: 'edit.start'})
-    actor.send({type: 'change', metadata: {icon: 'ipfs://new'}})
+    actor.send({type: 'change', metadata: {name: 'New name', icon: 'ipfs://new'}})
     await flush()
 
-    expect(metadata).toMatchObject({icon: 'ipfs://new'})
+    expect(metadata).toMatchObject({name: 'New name', icon: 'ipfs://new'})
+  })
+
+  it('returns undefined while the draft is hidden, then the metadata again once un-hidden', async () => {
+    renderProvider(mockMachine())
+    // Loading a published document sets context.publishedVersion, which
+    // setDraftHidden requires before it will actually hide the draft.
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'draft.resolved', draftId: null, content: null, cursorPosition: null})
+    await vi.waitFor(() => expect(actor.getSnapshot().matches('loaded')).toBe(true))
+
+    actor.send({type: 'edit.start'})
+    actor.send({type: 'change', metadata: {name: 'New name', icon: 'ipfs://new'}})
+    await flush()
+    expect(metadata).toMatchObject({name: 'New name', icon: 'ipfs://new'})
+
+    // Hiding the draft (Show changes) gates the live metadata out — the header
+    // should fall back to the published metadata while the user previews it.
+    actor.send({type: 'draftHidden.set', hidden: true})
+    await flush()
+    expect(metadata).toBeUndefined()
+
+    // Un-hiding brings the live draft metadata back.
+    actor.send({type: 'draftHidden.set', hidden: false})
+    await flush()
+    expect(metadata).toMatchObject({name: 'New name', icon: 'ipfs://new'})
   })
 })

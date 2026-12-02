@@ -156,7 +156,7 @@ describe('SiteHeader sidebar toggle', () => {
 })
 
 describe('SiteHeader home draft metadata', () => {
-  it('renders the draft icon when draftMetadata carries an in-flight icon override', () => {
+  it('renders the draft icon and name when draftMetadata carries in-flight overrides', () => {
     const homeDoc = {
       id: SITE_HOME_ID.id,
       version: 'bafypublished',
@@ -173,7 +173,7 @@ describe('SiteHeader home draft metadata', () => {
               items={[]}
               document={homeDoc}
               siteHomeDocument={null}
-              draftMetadata={{name: 'Old', icon: 'ipfs://new'}}
+              draftMetadata={{name: 'New name', icon: 'ipfs://new'}}
             />
           </SiteSidebarProvider>
         </TooltipProvider>,
@@ -183,5 +183,7 @@ describe('SiteHeader home draft metadata', () => {
     const icon = container.querySelector('[data-testid="site-icon"]')
     expect(icon).not.toBeNull()
     expect(icon?.getAttribute('data-icon')).toBe('ipfs://new')
+    expect(container.textContent).toContain('New name')
+    expect(container.textContent).not.toContain('Old')
   })
 })
