@@ -219,6 +219,8 @@ func TestDatabaseSection(t *testing.T) {
 	defer func() { require.NoError(t, w.Close()) }()
 	require.NoError(t, sqlitex.ExecTransient(w, "PRAGMA wal_autocheckpoint=0;", nil))
 	require.NoError(t, sqlitex.ExecTransient(w, "CREATE TABLE peers (pid TEXT);", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "CREATE TABLE rbsr_scope (id INTEGER PRIMARY KEY, materialized INTEGER NOT NULL DEFAULT 0);", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO rbsr_scope (materialized) VALUES (1), (0), (0);", nil))
 	for i := range 7 {
 		require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO peers (pid) VALUES (?);", nil, i))
 	}
@@ -233,7 +235,11 @@ func TestDatabaseSection(t *testing.T) {
 	require.Positive(t, st.WALBytes)
 	require.Positive(t, st.PageCount)
 	require.Equal(t, int64(4096), st.StartupWALBytes)
-	require.Equal(t, []tableSize{{Name: "peers", MaxRowID: 7}}, st.Tables)
+	require.Equal(t, []tableSize{{Name: "peers", MaxRowID: 7}, {Name: "rbsr_scope", MaxRowID: 3}}, st.Tables)
+	require.True(t, st.HasScopes)
+	require.Equal(t, int64(3), st.Scopes)
+	require.Equal(t, int64(2), st.StaleScopes)
+	require.Contains(t, st.status(), "sync scopes 3 of which stale 2")
 	require.Equal(t, int64(1), st.Checkpoint.Passes)
 
 	body := string(renderDatabaseSection(st))

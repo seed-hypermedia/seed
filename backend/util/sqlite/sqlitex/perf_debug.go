@@ -1,6 +1,7 @@
 package sqlitex
 
 import (
+	"strings"
 	"html/template"
 	"sort"
 	"sync"
@@ -245,6 +246,10 @@ type DebugSection struct {
 	// Render produces the body. It runs on every page view, so it has to be
 	// cheap, and it must return trusted HTML.
 	Render func() template.HTML
+	// Status, when set, is the state of the section as one line of plain
+	// text. A capture writes it down once a minute after a slowdown, to
+	// show whether the daemon recovers. Nothing calls it otherwise.
+	Status func() string
 }
 
 var (
@@ -280,4 +285,18 @@ func snapshotDebugSections() []DebugSection {
 	}
 
 	return out
+}
+
+// DebugStatus returns the status line of every registered section that has
+// one, as "title: status" joined by "; ".
+func DebugStatus() string {
+	var parts []string
+
+	for _, sec := range snapshotDebugSections() {
+		if sec.Status != nil {
+			parts = append(parts, sec.Title+": "+sec.Status())
+		}
+	}
+
+	return strings.Join(parts, "; ")
 }
