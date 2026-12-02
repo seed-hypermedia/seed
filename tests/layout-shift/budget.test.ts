@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
 import {describe, expect, it} from 'vitest'
 
 import {
@@ -11,6 +14,7 @@ import {
   type Baseline,
 } from './budget'
 import type {RunResult} from './measure'
+import {collectShardRuns} from './shard-report'
 
 function run(overrides: Partial<RunResult> = {}): RunResult {
   return {
@@ -207,5 +211,37 @@ describe('toBaseline / mergeBaseline / serializeBaseline', () => {
 describe('CLS_TOLERANCE', () => {
   it('is 0.0002', () => {
     expect(CLS_TOLERANCE).toBe(0.0002)
+  })
+})
+
+describe('collectShardRuns', () => {
+  it('merges final measurements and retry evidence while leaving an absent shard missing', () => {
+    const root = fs.mkdtempSync(path.join(tmpdir(), 'layout-shards-'))
+    try {
+      const desktop = path.join(root, 'layout-shift-shard-desktop', 'x--desktop')
+      const first = desktop + '--first-pass'
+      fs.mkdirSync(desktop, {recursive: true})
+      fs.mkdirSync(path.join(first, 'evidence'), {recursive: true})
+      fs.writeFileSync(path.join(desktop, 'run.json'), JSON.stringify(run()))
+      fs.writeFileSync(path.join(first, 'run.json'), JSON.stringify(run({error: 'first pass error'})))
+      fs.writeFileSync(path.join(first, 'evidence', 'shift-00-before.jpg'), 'frame')
+      const out = path.join(root, 'merged')
+      const {measured, firstPassMetrics} = collectShardRuns(root, out, [
+        {id: 'x--desktop', viewport: 'desktop'},
+        {id: 'x--mobile', viewport: 'mobile'},
+      ])
+      const evaluations = evaluate({
+        baseline: {'x--desktop': {cls: 0, jumpPx: 0}},
+        measured,
+        selected: ['x--desktop', 'x--mobile'],
+      })
+      expect(evaluations.map(({status}) => status)).toEqual(['pass', 'missing'])
+      expect(firstPassMetrics.get('x--desktop')).toEqual(runMetrics(run()))
+      expect(fs.readFileSync(path.join(out, 'x--desktop--first-pass', 'evidence', 'shift-00-before.jpg'), 'utf8')).toBe(
+        'frame',
+      )
+    } finally {
+      fs.rmSync(root, {recursive: true, force: true})
+    }
   })
 })
