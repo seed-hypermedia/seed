@@ -26,6 +26,7 @@ import {DocNavigationItem, DocumentOutline, DocumentSmallListItem, useNodesOutli
 import {MobileSearch} from './search'
 import {Separator} from './separator'
 import {SiteLogo} from './site-logo'
+import {SiteSidebarToggle} from './site-sidebar-context'
 import {Tooltip} from './tooltip'
 import useMedia from './use-media'
 import {cn} from './utils'
@@ -206,6 +207,11 @@ export function SiteHeader({
           'flex-start gap-2': !isCenterLayout,
         })}
       >
+        {!IS_DESKTOP && (
+          <div className={cn('flex shrink-0 items-center', isCenterLayout && 'md:absolute md:left-0')}>
+            <SiteSidebarToggle />
+          </div>
+        )}
         <div className={cn('flex min-w-0 overflow-hidden', isCenterLayout ? 'flex-1 justify-center' : '')}>
           <SiteLogo id={headerHomeId} metadata={draftMetadata || homeDoc.document?.metadata} />
         </div>
