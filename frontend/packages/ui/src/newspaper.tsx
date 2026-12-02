@@ -305,13 +305,21 @@ export function DocumentCardShell({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between">
         <div className="p-3">
           {title}
-          {badges}
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {badges}
+          </div>
           {summary}
-          {details}
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {details}
+          </div>
         </div>
         <div data-testid="document-card-action-row" className="flex items-center justify-between py-2 pr-2 pl-3">
-          <div className="flex items-center gap-3">{actionDetails}</div>
-          {actions}
+          <div className="pointer-events-none relative z-10 flex items-center gap-3 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {actionDetails}
+          </div>
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {actions}
+          </div>
         </div>
       </div>
     </div>
@@ -459,7 +467,7 @@ export function DocumentCard({
               e.stopPropagation()
               routeOnClick?.(e)
             }}
-            className={cn(titleClassName, 'max-w-full cursor-pointer no-underline hover:underline')}
+            className={cn(titleClassName, 'relative z-10 max-w-full cursor-pointer no-underline hover:underline')}
           >
             {title}
           </a>
@@ -516,10 +524,20 @@ export function DocumentCard({
   )
 
   if (navigateProp && linkProps) {
+    // Render the root as a div (not an <a>) so nested anchors (FacePile profile
+    // links, titleLinkOnly title, attribute links) stay valid HTML. A
+    // "stretched link" absolutely positioned over the card carries the
+    // navigation; interactive descendants sit above it with relative z-10.
     return (
-      <a {...sharedProps} {...linkAttributes} onClick={routeOnClick} {...(props as any)}>
+      <div {...sharedProps} {...props} className={cn(sharedProps.className, 'relative')}>
         {content}
-      </a>
+        <a
+          {...linkAttributes}
+          onClick={routeOnClick}
+          aria-label={title || 'Open document'}
+          className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2"
+        />
+      </div>
     )
   }
 

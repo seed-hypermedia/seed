@@ -1,0 +1,147 @@
+name: Web Layout Shift Audit
+
+# Loads every web page and runs the main click-through flows on a throttled (Slow 3G), cache-disabled
+# connection at mobile and desktop widths, against a fixture daemon. Each run is compared with its budget
+# in tests/layout-shift/baseline.json, and the job fails when a page shifts more than its budget. The report
+# goes to the job summary and, with before/after frames for each failing run, to the `layout-shift-report`
+# artifact. To accept new numbers, copy results.json from that artifact over the baseline.
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/layout-shift-audit.yml'
+      - 'frontend/**'
+      - 'tests/layout-shift/**'
+      - 'tests/integration/**'
+      - 'test-fixtures/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: layout-shift-audit
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Layout shift audit
+    # Pinned for the same reason as the integration job: Playwright 1.57 cannot install Chromium on
+    # ubuntu-26.04, which ubuntu-latest now resolves to.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Ensure llama-go submodule is initialized
+        run: |
+          GIT_BIN="$(command -v git.real || command -v git)"
+          if git ls-files --error-unmatch backend/util/llama-go >/dev/null 2>&1; then
+            "$GIT_BIN" submodule update --init --recursive backend/util/llama-go
+          else
+            mkdir -p backend/util/llama-go
+            "$GIT_BIN" -C backend/util/llama-go init
+            "$GIT_BIN" -C backend/util/llama-go remote add origin https://github.com/seed-hypermedia/llama-go.git
+            "$GIT_BIN" -C backend/util/llama-go fetch --depth 1 origin 660482b88eb506401414f289079065b76142e153
+            "$GIT_BIN" -C backend/util/llama-go checkout --detach FETCH_HEAD
+            mkdir -p backend/util/llama-go/llama.cpp
+            "$GIT_BIN" -C backend/util/llama-go/llama.cpp init
+            "$GIT_BIN" -C backend/util/llama-go/llama.cpp remote add origin https://github.com/ggerganov/llama.cpp
+            "$GIT_BIN" -C backend/util/llama-go/llama.cpp fetch --depth 1 origin 2eee6c866c89bcb101693c8b33fa6e1a7f98932c
+            "$GIT_BIN" -C backend/util/llama-go/llama.cpp checkout --detach FETCH_HEAD
+          fi
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: 'pnpm'
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.3'
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake lsof
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+      - name: Cache GGUF model
+        uses: actions/cache@v4
+        with:
+          path: backend/llm/backends/llamacpp/models/*.gguf
+          key: gguf-model-granite-v2
+          enableCrossOsArchive: true
+      - name: Download GGUF model
+        run: |
+          if [ ! -f backend/llm/backends/llamacpp/models/granite-embedding-107m-multilingual-Q8_0.gguf ]; then
+            mkdir -p backend/llm/backends/llamacpp/models
+            curl -fSL -o backend/llm/backends/llamacpp/models/granite-embedding-107m-multilingual-Q8_0.gguf \
+              "https://huggingface.co/keisuke-miyako/granite-embedding-107m-multilingual-gguf-q8_0/resolve/main/granite-embedding-107m-multilingual-Q8_0.gguf?download=true"
+          fi
+      - name: Compute llama-go submodule sha
+        id: llama-sha
+        run: echo "sha=$(git -C backend/util/llama-go rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Cache llama.cpp build
+        id: llama-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            backend/util/llama-go/libbinding.a
+            backend/util/llama-go/libllama.a
+            backend/util/llama-go/libggml*.a
+            backend/util/llama-go/libcommon.a
+            backend/util/llama-go/build
+          key: llama-cpu-linux-${{ runner.arch }}-${{ steps.llama-sha.outputs.sha }}
+      - name: Build llama.cpp (CPU-only)
+        if: steps.llama-cache.outputs.cache-hit != 'true'
+        run: |
+          cd backend/util/llama-go
+          CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF -DGGML_VULKAN=OFF -DGGML_METAL=OFF -DGGML_CUDA=OFF -DGGML_HIP=OFF -DGGML_SYCL=OFF -DGGML_BLAS=OFF" make libbinding.a
+      - name: Build daemon binary
+        run: |
+          mkdir -p plz-out/bin/backend
+          go build -tags cpu -o plz-out/bin/backend/seed-daemon-x86_64-unknown-linux-gnu ./backend/cmd/seed-daemon
+        env:
+          CGO_ENABLED: '1'
+          LIBRARY_PATH: ${{ github.workspace }}/backend/util/llama-go
+          C_INCLUDE_PATH: ${{ github.workspace }}/backend/util/llama-go
+      # The same build the integration suites serve (tests/integration/web-server.ts buildWebApp).
+      - name: Build web app
+        run: cd frontend/apps/web && pnpm build
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+      - name: Install Playwright system dependencies
+        run: cd tests && pnpm exec playwright install-deps chromium
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: cd tests && pnpm test:install-browsers
+      - name: Test budget evaluation
+        run: pnpm layout-shift:test
+      - name: Run layout shift audit
+        run: bun tests/layout-shift/audit.ts --skip-build --out="$RUNNER_TEMP/layout-shift-report"
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-shift-report
+          path: ${{ runner.temp }}/layout-shift-report
+          retention-days: 14
+          if-no-files-found: ignore

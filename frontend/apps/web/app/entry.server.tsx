@@ -242,6 +242,16 @@ async function handleRequestWithAuth(
   }
   responseHeaders.set('Permissions-Policy', 'storage-access=*')
   responseHeaders.set('Cache-Control', 'private, no-cache')
+  // The server-rendered layout depends on the viewport class derived from
+  // these headers (see viewport-class.ts); vary on them so caches don't serve
+  // a mobile SSR to a desktop visitor or vice versa.
+  const existingVary = responseHeaders.get('Vary')
+  const varyParts = existingVary ? existingVary.split(',').map((p) => p.trim().toLowerCase()) : []
+  for (const header of ['Sec-CH-UA-Mobile', 'User-Agent']) {
+    if (!varyParts.includes(header.toLowerCase())) {
+      responseHeaders.append('Vary', header)
+    }
+  }
   const sendPerfLog = logDebugRequest(url.pathname)
 
   if (url.pathname.startsWith('/ipfs/')) {

@@ -91,7 +91,7 @@ function ConnectionDocument({
           </span>
           <span className="text-muted-foreground text-xs">
             {group.sources[0]?.citation.sourceBlob?.createTime && (
-              <>{formattedDate(group.sources[0].citation.sourceBlob.createTime)} · </>
+              <span suppressHydrationWarning>{formattedDate(group.sources[0].citation.sourceBlob.createTime)} · </span>
             )}
             {group.sources.length} {group.sources.length === 1 ? 'link' : 'links'}
           </span>

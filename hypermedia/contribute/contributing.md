@@ -114,6 +114,7 @@ Run the checks for every area you changed. CI runs the same ones. One file with 
 | [CLI](../software/cli.md) | `pnpm --filter @seed-hypermedia/cli test` (a fixture suite against a real daemon) and `pnpm --filter @seed-hypermedia/cli test:unit` <!-- id:VOFZaWCk --> |
 | Desktop end to end | `pnpm desktop:test`, which packages the app and drives it with Playwright <!-- id:Gilwz1nW --> |
 | Integration | `pnpm test:integration` from the root <!-- id:x7ufnsyK --> |
+| Web layout shift | `pnpm layout-shift:audit` from the root loads every web page and the main flows on a slow, uncached connection against a fixture daemon, and compares each run with its budget in `tests/layout-shift/baseline.json`. The `Web Layout Shift Audit` workflow runs it every day and on pushes to `main` |
 | Mobile | `pnpm mobile:test`, `pnpm mobile:typecheck` <!-- id:d-fTb5LC --> |
 | App environment | `bun check` and `bun test` in `apps/`; `bun run protocol:check` when you change the protocol between the server and its clients <!-- id:8k_Msi6q --> |
 | Vault | `bun check` and `bun test` in `vault/` <!-- id:fxNXvKas --> |

@@ -28,11 +28,11 @@ export function PageFooter({id, className}: {id?: UnpackedHypermediaId | null; c
   return (
     <div data-page-footer="true" className={cn('border-border border-t px-3 py-2 sm:px-4 sm:py-2', className)}>
       <div className="flex flex-wrap items-center gap-4">
-        <ClientOnly>
-          <div>
+        <div>
+          <ClientOnly>
             <AccountFooterActions />
-          </div>
-        </ClientOnly>
+          </ClientOnly>
+        </div>
         <div className={cn('ml-auto flex items-center gap-4')}>
           <SizableText size="xs">
             {tx(

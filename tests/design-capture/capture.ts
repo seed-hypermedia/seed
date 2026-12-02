@@ -27,19 +27,12 @@ import {
 } from 'playwright'
 import {createPromiseClient} from '@connectrpc/connect'
 import {createGrpcWebTransport} from '@connectrpc/connect-web'
-import {commentRecordIdFromBlob, createComment, createSeedClient, unpackHmId} from '@seed-hypermedia/client'
-import {createDocumentUpdate, type TestAccount} from '../../frontend/apps/cli/src/test/account-helpers'
+import {createDocumentUpdate} from '../../frontend/apps/cli/src/test/account-helpers'
 import {FIXTURE_ACCOUNT, FIXTURE_ACCOUNT_ID} from '../../frontend/apps/cli/src/test/fixture-seed'
 import {Daemon} from '../../frontend/packages/shared/src/client/.generated/daemon/v1alpha/daemon_connect'
-import {createSignerFromKey} from '../../frontend/apps/cli/src/utils/signer'
-import {
-  FIXTURE_ACCOUNT_MNEMONIC,
-  FIXTURE_DESIGN_INVENTORY_MARKDOWN,
-  FIXTURE_DESIGN_INVENTORY_PATH,
-  FIXTURE_DESIGN_INVENTORY_TITLE,
-} from '../../test-fixtures/minimal-fixtures'
-import {flattenToOperations, parseMarkdown} from '../../frontend/apps/cli/src/utils/markdown'
+import {FIXTURE_ACCOUNT_MNEMONIC} from '../../test-fixtures/minimal-fixtures'
 import {setupTestEnv, type TestEnv} from '../integration/test-env'
+import {seedDesignComments, seedDesignInventory} from '../integration/design-fixtures'
 import {startVaultServer, type VaultServerInstance} from '../integration/vault-server'
 import {defaultState, encodeHash} from '../../frontend/apps/design-playground/src/theme'
 import {
@@ -61,7 +54,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const STORYBOOK_DIR = path.join(ROOT, 'frontend/packages/ui/storybook-static')
 const PLAYGROUND_DIR = path.join(ROOT, 'frontend/apps/design-playground/dist')
 const EMAIL_RENDERER = path.join(ROOT, 'frontend/apps/emails/render-all-previews.tsx')
-const TEST_IMAGE = path.join(ROOT, 'test-fixtures/design-image.png')
 const WEB_PORT = 59100
 const DAEMON_HTTP_PORT = 59101
 const DAEMON_GRPC_PORT = 59102
@@ -601,138 +593,6 @@ async function captureEmails(browser: Browser, manifest: CaptureManifest, option
   }
 }
 
-async function seedDesignInventory(serverUrl: string, account: TestAccount): Promise<void> {
-  const referenceOps = [
-    {type: 'SetAttributes' as const, attrs: [{key: ['name'], value: 'Design reference'}]},
-    {
-      type: 'ReplaceBlock' as const,
-      block: {
-        id: 'reference-intro',
-        type: 'Paragraph',
-        text: 'A compact reference for the visual language used throughout this baseline.',
-        annotations: [],
-        link: '',
-      },
-    },
-    {type: 'MoveBlocks' as const, blocks: ['reference-intro'], parent: ''},
-  ]
-  await createDocumentUpdate(serverUrl, account, 'design/reference', referenceOps)
-
-  const notesOps = [
-    {type: 'SetAttributes' as const, attrs: [{key: ['name'], value: 'Design notes'}]},
-    {
-      type: 'ReplaceBlock' as const,
-      block: {
-        id: 'notes-query',
-        type: 'Query',
-        text: '',
-        annotations: [],
-        link: '',
-        query: {
-          includes: [{space: '', path: '', mode: 'Children'}],
-          sort: [{term: 'UpdateTime', reverse: false}],
-        },
-        style: 'Table',
-        columnCount: 3,
-        banner: false,
-      },
-    },
-    {type: 'MoveBlocks' as const, blocks: ['notes-query'], parent: ''},
-  ]
-  await createDocumentUpdate(serverUrl, account, 'design/notes', notesOps)
-
-  const notes = [
-    ['01-hierarchy', 'A useful hierarchy', 'Start with a clear title, a useful summary, and one obvious next step.'],
-    ['02-color', 'Color with intent', 'Use semantic color tokens and verify contrast in light and dark themes.'],
-    [
-      '03-motion',
-      'Motion with purpose',
-      'Keep movement brief, reversible, and respectful of reduced-motion preferences.',
-    ],
-    [
-      '04-responsive',
-      'Responsive by default',
-      'Let content reflow naturally before adding breakpoint-specific exceptions.',
-    ],
-  ]
-  for (const [slug, name, text] of notes) {
-    const blockId = `note-${slug}`
-    await createDocumentUpdate(serverUrl, account, `design/notes/${slug}`, [
-      {
-        type: 'SetAttributes',
-        attrs: [
-          {key: ['name'], value: name},
-          {key: ['summary'], value: text},
-        ],
-      },
-      {
-        type: 'ReplaceBlock',
-        block: {id: blockId, type: 'Paragraph', text, annotations: [], link: ''},
-      },
-      {type: 'MoveBlocks', blocks: [blockId], parent: ''},
-    ])
-  }
-
-  const image = `data:image/png;base64,${readFileSync(TEST_IMAGE).toString('base64')}`
-  const markdown = FIXTURE_DESIGN_INVENTORY_MARKDOWN.replaceAll('{{ACCOUNT_ID}}', FIXTURE_ACCOUNT_ID).replace(
-    './design-image.png',
-    image,
-  )
-  const {tree} = parseMarkdown(markdown)
-  const articleOps = [
-    {
-      type: 'SetAttributes' as const,
-      attrs: [
-        {key: ['name'], value: FIXTURE_DESIGN_INVENTORY_TITLE},
-        {
-          key: ['summary'],
-          value: 'A field guide to content structure, shared patterns, and visual consistency.',
-        },
-      ],
-    },
-    ...flattenToOperations(tree),
-  ]
-  await createDocumentUpdate(serverUrl, account, FIXTURE_DESIGN_INVENTORY_PATH, articleOps)
-}
-
-async function seedDesignComments(serverUrl: string, account: TestAccount): Promise<void> {
-  const target = `hm://${account.accountId}/design/article`
-  const docId = unpackHmId(target)
-  if (!docId) throw new Error('Design article URL could not be parsed')
-  const client = createSeedClient(serverUrl)
-  const resource = await client.request('Resource', docId)
-  if (resource.type !== 'document' || !resource.document.version) {
-    throw new Error('Design article was not available for comment seeding')
-  }
-  const signer = createSignerFromKey(account.keyPair)
-  const publish = async (text: string, replyTo?: string): Promise<string> => {
-    const comment = await createComment(
-      {
-        content: [
-          {block: {id: `comment-${Date.now()}`, type: 'Paragraph', text, annotations: []}, children: []},
-        ] as any,
-        docId,
-        docVersion: resource.document.version,
-        blobs: [],
-        replyCommentVersion: replyTo,
-        rootReplyCommentVersion: replyTo,
-      } as any,
-      signer,
-    )
-    const blob = comment.blobs[0]?.data
-    if (!blob) throw new Error('Comment has no publishable blob')
-    const commentId = await commentRecordIdFromBlob(blob)
-    await client.publish(comment)
-    return commentId
-  }
-  const firstCommentId = await publish('A clear visual hierarchy makes this article easy to scan.')
-  const firstComment = await client.request('Comment', firstCommentId)
-  const firstCommentVersion = firstComment.version || firstComment.id
-  if (!firstCommentVersion) throw new Error('First design comment has no version')
-  await publish('The light and dark examples are both helpful.', firstCommentVersion)
-  await publish('The spacing between sections feels consistent.')
-}
-
 async function setCollectionStyle(serverUrl: string, style: 'Table' | 'List' | 'Card'): Promise<void> {
   await createDocumentUpdate(serverUrl, FIXTURE_ACCOUNT, 'design/notes', [
     {
@@ -770,7 +630,11 @@ async function openWebView(page: Page, baseUrl: string, view: string): Promise<s
   await page.goto(url.toString(), {waitUntil: 'domcontentloaded'})
   await page.locator('body').waitFor({state: 'visible', timeout: 20000})
   if (view === 'article') {
-    await page.getByText('A shared visual language', {exact: true}).waitFor({state: 'visible', timeout: 15000})
+    // The outline lists the same heading text, so wait for the article heading itself.
+    await page
+      .getByRole('heading', {name: 'A shared visual language', exact: true})
+      .first()
+      .waitFor({state: 'visible', timeout: 15000})
   } else if (view === 'article-discussion') {
     await page
       .getByText(/discussion|comments/i)

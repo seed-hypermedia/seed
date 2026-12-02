@@ -573,6 +573,17 @@ function QueryBlockToolbar({
           event.preventDefault()
         }
       }}
+      onBlur={(event) => {
+        // Keep search expanded while focus stays within the toolbar or its
+        // (portaled) popovers. React focusout bubbles through portals, so a
+        // blur with no relatedTarget or one outside both the toolbar and any
+        // popper content wrapper means focus left the toolbar entirely.
+        if (!searchExpanded) return
+        const next = event.relatedTarget as HTMLElement | null
+        if (next?.closest('[data-query-block-toolbar]')) return
+        if (next?.closest('[data-radix-popper-content-wrapper]')) return
+        searchActor.send({type: 'input.blurred'})
+      }}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div
@@ -613,6 +624,10 @@ function QueryBlockToolbar({
                       // Clicking a mention result blurs the input; let the click win.
                       const next = event.relatedTarget as HTMLElement | null
                       if (next?.closest('[data-hm-search-results]')) return
+                      // Keep search expanded while focus moves within the toolbar
+                      // or its (portaled) popovers (Sort/Filter/Attributes).
+                      if (next?.closest('[data-query-block-toolbar]')) return
+                      if (next?.closest('[data-radix-popper-content-wrapper]')) return
                       searchActor.send({type: 'input.blurred'})
                     }}
                     role="combobox"
@@ -713,15 +728,17 @@ function QueryBlockToolbar({
           }
         >
           <span
-            className="border-border bg-background text-muted-foreground inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap tabular-nums"
+            className="border-border bg-background text-muted-foreground relative inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap tabular-nums"
             aria-label={`${documentCount} documents`}
           >
-            {isUpdating ? <Spinner size="small" /> : null}
-            <span className="sr-only" aria-live="polite">
-              {isUpdating ? 'Updating results…' : ''}
+            {isUpdating ? <Spinner size="small" className="absolute inset-0 m-auto" /> : null}
+            <span className={cn('flex items-center gap-1', isUpdating && 'invisible')}>
+              <span className="sr-only" aria-live="polite">
+                {isUpdating ? 'Updating results…' : ''}
+              </span>
+              {documentCount}
+              <span className="hidden @sm/collection:inline">{documentCount === 1 ? 'document' : 'documents'}</span>
             </span>
-            {documentCount}
-            <span className="hidden @sm/collection:inline">{documentCount === 1 ? 'document' : 'documents'}</span>
           </span>
         </Tooltip>
       </div>
@@ -1479,7 +1496,12 @@ function SelectedAttributes({
               )}
               tabIndex={0}
             >
-              <span className="truncate">{displayValue}</span>
+              <span
+                className="truncate"
+                suppressHydrationWarning={descriptor.id === 'updated' || descriptor.id === 'created'}
+              >
+                {displayValue}
+              </span>
             </span>
           </Tooltip>
         )

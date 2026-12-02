@@ -14,7 +14,7 @@ import {hostnameStripProtocol} from '@shm/shared'
 import {WEB_IDENTITY_ORIGIN} from '@shm/shared/constants'
 import {Button} from '@shm/ui/button'
 import {extractIpfsUrlCid} from '@shm/ui/get-file-url'
-import {SignInLoading, Spinner} from '@shm/ui/spinner'
+import {SignInLoading} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
 import {useEffect, useState} from 'react'
 
@@ -139,13 +139,14 @@ export default function SignInPage() {
             {error}
           </SizableText>
         ) : null}
-        {waitingOnSession ? (
-          <Spinner />
-        ) : (
-          <Button onClick={signIn} loading={busy} disabled={busy} className="w-full">
-            {invite ? 'Set up your account' : 'Sign in'}
-          </Button>
-        )}
+        <Button
+          onClick={signIn}
+          loading={busy || waitingOnSession}
+          disabled={busy || waitingOnSession}
+          className="w-full"
+        >
+          {invite ? 'Set up your account' : 'Sign in'}
+        </Button>
       </div>
     </div>
   )

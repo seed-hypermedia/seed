@@ -58,17 +58,24 @@ export function CreateSpaceCallToAction({onCreate, className}: {onCreate: () => 
 }
 
 /** Not-found page state that offers space creation when the missing document is the viewer's own home. */
-export function PageNotFoundOrCreateSpace({docId}: {docId: UnpackedHypermediaId}) {
+export function PageNotFoundOrCreateSpace({
+  docId,
+  searching = false,
+}: {
+  docId: UnpackedHypermediaId
+  searching?: boolean
+}) {
   const accountUid = useSelectedAccountId()
   const openCreateSpace = useOpenCreateSpace()
   const ownSpaceMissing = useOwnSpaceMissing()
   if (!openCreateSpace || !ownSpaceMissing || docId.uid !== accountUid || docId.path?.length) {
-    return <PageNotFound />
+    return <PageNotFound searching={searching} />
   }
   return (
     <PageMessageBox
       title="You don't have a space yet"
       message="A space is your own home on the web, where you publish documents and invite people."
+      searching={searching}
     >
       <Button variant="default" onClick={openCreateSpace}>
         <Plus className="size-4" />

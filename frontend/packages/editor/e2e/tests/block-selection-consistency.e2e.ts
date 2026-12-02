@@ -323,7 +323,7 @@ test.describe('Block selection consistency across block types (real editor)', ()
 
     // Cards inside a query block are not individually selectable, so the
     // whole card is a link that navigates on the FIRST click.
-    const card = page.locator('[data-id="blk-query"] a:has-text("QueryDocOne")').first()
+    const card = page.locator('[data-id="blk-query"]').getByRole('link', {name: 'QueryDocOne'}).first()
     await card.scrollIntoViewIfNeeded()
     await page.waitForTimeout(150)
     await card.click()
