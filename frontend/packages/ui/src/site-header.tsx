@@ -478,10 +478,12 @@ export function SiteHeaderMenu({
 }) {
   const editNavPaneRef = useRef<HTMLDivElement | null>(null)
 
-  // Calculate reserved width for the edit pane. The responsive hook reserves the
-  // overflow trigger only when it is needed.
+  // Reserve room for the edit pane so the responsive hook doesn't let visible
+  // items overlap it. In the center layout the pane sits in a right flex region
+  // balanced by an equal left spacer, so the pane width is reserved on both
+  // sides; otherwise it is reserved once (right of the links).
   const editNavPaneWidth = editNavPaneRef.current?.getBoundingClientRect().width || 0
-  const reservedWidth = editNavPaneWidth + 48
+  const reservedWidth = (isCenterLayout ? 2 : 1) * editNavPaneWidth + 48
 
   const activeKey = useMemo(() => getActiveSiteHeaderItemKey(items ?? [], docId), [docId, items])
 
@@ -493,12 +495,29 @@ export function SiteHeaderMenu({
     gapWidth: 20,
   })
 
+  const hasEditNav = !!(editNavPane || editNavPanePortalRef)
+  // The pane itself stays content-sized (shrink-0) so editNavPaneWidth measures
+  // the button, not the flex region wrapping it in the center layout.
+  const editPaneEl = hasEditNav ? (
+    <div
+      // Shown on hover on desktop and always on mobile.
+      className="shrink-0 opacity-0 transition-opacity group-hover/nav:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+      ref={(node) => {
+        editNavPaneRef.current = node
+        editNavPanePortalRef?.(node)
+      }}
+    >
+      {editNavPane}
+    </div>
+  ) : null
+
   return (
     <div
       ref={containerRef}
       className={cn(
         'group/nav relative hidden w-full flex-1 items-center gap-5 overflow-hidden p-0',
-        'md:flex md:py-1 md:pr-0 md:pl-2',
+        'md:flex md:py-1',
+        isCenterLayout ? 'md:px-1' : 'md:pr-0 md:pl-2',
         isCenterLayout ? 'justify-center' : 'justify-start',
       )}
     >
@@ -528,6 +547,10 @@ export function SiteHeaderMenu({
         })}
         {/* {feedLinkButton} */}
       </div>
+
+      {/* Left spacer balances the right edit-pane region so the links stay
+          centered under the logo regardless of the button's width. */}
+      {isCenterLayout && hasEditNav && <div aria-hidden className="min-w-0 flex-1 basis-0" />}
 
       {/* Visible items */}
       {visibleItems.map((item) => {
@@ -561,18 +584,8 @@ export function SiteHeaderMenu({
           </DropdownMenu>
         </Tooltip>
       )}
-      {(editNavPane || editNavPanePortalRef) && (
-        <div
-          // Shown on hover on desktop and always on mobile.
-          className="shrink-0 opacity-0 transition-opacity group-hover/nav:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
-          ref={(node) => {
-            editNavPaneRef.current = node
-            editNavPanePortalRef?.(node)
-          }}
-        >
-          {editNavPane}
-        </div>
-      )}
+      {hasEditNav &&
+        (isCenterLayout ? <div className="flex min-w-0 flex-1 basis-0 items-center">{editPaneEl}</div> : editPaneEl)}
     </div>
   )
 }
