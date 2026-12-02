@@ -326,7 +326,11 @@ export function EditableDocumentMetadataFields({
 
   return (
     <div
-      className={cn('relative flex flex-col gap-2', metadata?.cover && 'pt-8', className)}
+      className={cn(
+        'relative flex flex-col gap-2',
+        metadata?.cover && (metadata?.icon ? 'pt-8 md:pt-0' : 'pt-8'),
+        className,
+      )}
       data-publish-shortcut="allow"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -335,7 +339,13 @@ export function EditableDocumentMetadataFields({
         metadata={metadata}
         visible={showAffordances}
         fileUpload={fileUpload}
-        className={cn('absolute left-0 z-10 -ml-2 pb-1 max-md:hidden', metadata?.cover ? 'top-0' : 'bottom-full')}
+        className={cn(
+          'absolute z-10 max-md:hidden',
+          // The header's 100px icon ends at the title's top edge. Leave a 12px gap beside it.
+          metadata?.icon
+            ? 'right-0 bottom-full left-28'
+            : cn('left-0 -ml-2 pb-1', metadata?.cover ? 'top-0' : 'bottom-full'),
+        )}
         onBeforeMetadataChange={onBeginEdit}
         onMetadata={onMetadata}
         onRequestSummary={requestSummary}
