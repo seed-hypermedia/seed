@@ -6,7 +6,7 @@ import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {CommentsProvider, InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
-import {getDocumentTitle} from '@shm/shared/content'
+import {getDocumentTitle, hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import type {DocumentContentProps} from '@shm/shared/document-content-props'
 import {canCreateChildDocuments} from '@shm/shared/document-utils'
@@ -620,6 +620,12 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                 canEdit={effectiveCanEdit}
                 signingAccountId={signingAccountId ?? undefined}
                 capabilityCid={effectiveCapabilityCid}
+                canCreateInline={canCreateInlineDraft}
+                hasSelfQuery={hasSelfQuery}
+                getEditor={getEditor}
+                setLastCreatedDraftId={setLastCreatedDraftId}
+                parentDraftId={draftData && typeof draftData === 'object' ? draftData.draftId : undefined}
+                unpublished={!currentDocument?.version}
               />
             }
             hidePublishWhenClean={isAgentPage}
@@ -670,6 +676,23 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   )
   const canCreateChildDocs =
     !!currentDocument?.version && canCreateChildDocuments(currentDocument?.visibility, draftData?.visibility)
+  // Detect a self-referential query block on the current page so inline child
+  // drafts surface through the query-block slots instead of an appended card.
+  // Checks both the published doc content and the parent's draft editor
+  // content so a query block added in an unpublished draft also applies.
+  const hasSelfQuery = useMemo(() => {
+    const parentPath = docId.path || null
+    if (existingDraftContent && hasSelfQueryBlockInEditorContent(existingDraftContent, docId.uid, parentPath)) {
+      return true
+    }
+    if (currentDocument?.content && hasQueryBlockTargetingSelf(currentDocument.content, docId.uid, parentPath)) {
+      return true
+    }
+    return false
+  }, [currentDocument?.content, existingDraftContent, docId.uid, docId.path])
+  // Stable accessor for the live editor so the New toolbar can append a draft
+  // card embed through the mounted editor (autosave persists it).
+  const getEditor = useCallback(() => editorRef.current, [])
   // The file browser's plus menu opens dialogs (Create Agent) whose content mounts here.
   const {menuItem: fileBrowserCreateMenuItem, content: fileBrowserCreateContent} = useWebCreateDocumentMenuItem({
     locationId: hmId(docId.uid),
