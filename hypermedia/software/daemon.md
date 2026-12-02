@@ -87,7 +87,7 @@ You configure the daemon with flags. These are the ones that matter most to a pe
 | `-syncing.no-discovery` | false | Refuse to fetch content the node does not have, turning off [discovery](../protocol/network.md). <!-- id:WI_pe4Gv --> |
 | `-syncing.no-pull` | false | Disable the sync scheduler, which also runs every `DiscoverEntity` request and subscription rerun. <!-- id:lb7nxWOr --> |
 | `-storage.sqlite-soft-heap-limit` | 0 | Bytes of heap memory SQLite may hold across all connections. Above it page caches recycle their oldest pages instead of growing; nothing fails. 0 means no limit. See [Daemon operations](../operate/daemon-operations.md). <!-- id:3FqHYvTh --> |
-| `-debug.episode-threshold` | 5s | How long a database operation must last before the daemon counts it as a performance episode. It then measures every statement for two minutes and writes a capture into `debug/episodes` in the data directory. 0 turns it off. See [Daemon operations](../operate/daemon-operations.md). |
+| `-debug.perf-debug-threshold` | 5s | How long a database operation must last before the daemon starts performance debugging. It then records statement counters for two minutes and writes a capture into `debug/perf_debug` in the data directory. 0 turns it off. See [Daemon operations](../operate/daemon-operations.md). |
 | `-log-level` | info | debug, info, warning or error. <!-- id:uHUvjscG --> |
 
 The [daemon network reference](../operate/daemon-network.md) lists the rest of the flags and every timeout and constant. [Self-hosting](../operate/self-hosting.md) shows the flags a site container uses. <!-- id:tQ-U3ACD -->
@@ -99,7 +99,7 @@ The data directory holds three things. <!-- id:sBs3fgUk -->
   - `vault.json` is the local vault file: the encrypted store for account keys. A secret in the OS keychain decrypts it. It is not the [vault](./vault.md) service, which can sync with it. <!-- id:hrt_nz2V -->
   - `db/db.sqlite` is the SQLite database. It holds every [blob](../protocol/blobs.md), the index derived from them, full-text search, and the domain store. <!-- id:EFYA2PwL -->
 
-A daemon that has been through a performance episode also has a `debug/episodes` directory with the captures it wrote. See [Daemon operations](../operate/daemon-operations.md).
+A daemon that has been slow also has a `debug/perf_debug` directory with the captures it wrote. See [Daemon operations](../operate/daemon-operations.md).
 
 The schema in `backend/storage/schema.sql` is the source of truth, and migrations only go forward. A reindex rebuilds everything the daemon derives from the blobs. It can take a long time on a large node. A debug flag forces a reindex with profiling. <!-- id:VHdZ4OXj -->
 

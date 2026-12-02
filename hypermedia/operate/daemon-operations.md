@@ -20,45 +20,42 @@ A client must not read every page of an expensive listing, such as `ListCitation
 
 A restart only clears the waiting requests for a few minutes. Call a fix proven only after a long period of real traffic, never after the quiet minutes that follow a restart.
 
-# Performance episodes
+# Performance debug captures
 
-A performance episode is a time when the daemon answers in seconds what it normally answers in milliseconds, and does not get better by itself. The daemon notices one on its own and writes down what it needs to find the cause.
+Sometimes the daemon starts to answer in seconds what it normally answers in milliseconds, and does not get better by itself. The daemon notices this on its own and writes down what is needed to find the cause.
 
-**What starts it.** Any database operation that lasts 5 seconds or more. `-debug.episode-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, measured or written.
+**What starts it.** Any database operation that lasts 5 seconds or more. `-debug.perf-debug-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, recorded or written.
 
-**What it costs.** Nothing until an episode starts. Then, for two minutes, the daemon measures every SQL statement, and it takes one CPU profile of 10 seconds. It does this at most once every 10 minutes.
+**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. It does this at most once every 10 minutes.
 
-**What it writes.** One file, `debug/episodes/episode-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
+**What it writes.** One file, `debug/perf_debug/perf_debug-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
 
-- `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
-- `goroutines.txt`, what every part of the daemon was doing when the episode was noticed.
+- `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
 - `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
 - `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory in use, and how long the Go runtime made work wait.
+- `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
 
 The file contains the SQL statements and their arguments, such as document addresses and peer ids. It stays on the machine until somebody sends it.
 
-**If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/episodes` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
+**If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/perf_debug` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
 
-## Reading the breakdown
+## Reading a capture
 
-During the two minutes, `/debug/sqlite` shows these columns for each statement, under "Performance episode":
+Start with the goroutine dumps. They show where the daemon waits:
+
+- **Many parts waiting for a database connection:** the read pool is empty. The parts that hold the connections are the ones to look at next.
+- **Parts inside a SQLite call in every dump, and `cpu.pprof` shows them using the CPU:** a query does too much work. The counters below say which one.
+- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk or for a lock. `process.txt` says whether the machine was busy.
+- **Parts waiting on a lock or a channel outside the database:** the problem is in the daemon's own code at that place.
+
+During the two minutes, `/debug/sqlite` shows these columns for each statement, under "Performance debug":
 
 | Column | Meaning |
 |---|---|
-| dur | The time the caller waited for the statement. It includes the Go code that ran between rows and the statements that code ran. |
-| in sqlite | The time inside SQLite itself. Statements run from inside this one are not included; they have their own rows. |
-| cpu | The part of "in sqlite" that used the CPU. |
-| off-cpu | The rest of "in sqlite": the statement was waiting, not computing. |
-| go / nested | "dur" minus "in sqlite": the time outside SQLite. |
+| dur | The time the caller waited for the statement. It includes the Go code that ran between rows and the statements that code ran, so a large value does not mean SQLite was slow. |
 | pages read | Pages read from the database file because the connection did not have them in its cache. |
-| vm steps, scan steps, sorts, autoindex | SQLite's own counts of the work done: operations, rows visited by full table scans, sorts, and rows put into temporary indexes. |
-
-They separate the possible causes:
-
-- **cpu close to "in sqlite":** SQLite is computing. High "scan steps" or "autoindex" mean a query without a useful index. High "vm steps" alone mean the query visits a lot of data.
-- **off-cpu high, many pages read:** the statement waits for the disk.
-- **off-cpu high, few pages read:** the statement waits for a lock, or for the system to give it CPU time. `process.txt` says whether the machine was busy.
-- **go / nested high:** the time is outside SQLite. `cpu.pprof` and `goroutines.txt` show where.
+| vm steps | How much work SQLite did for the statement. A slow statement with few of them was waiting, not working. |
+| scan steps, sorts, autoindex | Rows visited by full table scans, sorts, and rows put into temporary indexes. High values mean a query without a useful index. |
 
 The "Database" section of the same page shows the size of the database file and of the write-ahead log (WAL), and how the background checkpoint is doing. A WAL that grows and a "behind in a row" count that keeps rising mean that readers stop the daemon from clearing the WAL, which makes every read slower.
 

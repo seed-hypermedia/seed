@@ -12,13 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// resetEpisodes gives the test a clean, enabled episode detector and puts
+// resetPerfDebug gives the test a clean, enabled detector and puts
 // the process-wide state back when the test ends.
-func resetEpisodes(t *testing.T, threshold time.Duration) {
+func resetPerfDebug(t *testing.T, threshold time.Duration) {
 	t.Helper()
 	clean := func() {
-		SetEpisodeThreshold(0)
-		e := &episodes
+		SetPerfDebugThreshold(0)
+		e := &perfDebug
 		e.mu.Lock()
 		if e.detailTimer != nil {
 			e.detailTimer.Stop()
@@ -26,16 +26,16 @@ func resetEpisodes(t *testing.T, threshold time.Duration) {
 
 		e.detailTimer = nil
 		e.handler = nil
-		e.last = Episode{}
+		e.last = PerfDebugEvent{}
 		e.count = 0
 		e.slowest = nil
 		e.bySQL = make(map[string]*stmtAggregate)
 		e.mu.Unlock()
-		sqlite.SetStepStats(false)
+		detailOn.Store(false)
 	}
 	clean()
 	t.Cleanup(clean)
-	SetEpisodeThreshold(threshold)
+	SetPerfDebugThreshold(threshold)
 }
 
 func debugPage(t *testing.T) string {
@@ -46,47 +46,47 @@ func debugPage(t *testing.T) string {
 	return rec.Body.String()
 }
 
-func TestEpisodeDisabledByDefault(t *testing.T) {
-	resetEpisodes(t, 0)
-	fired := make(chan Episode, 1)
-	OnEpisode(func(ep Episode) { fired <- ep })
+func TestPerfDebugDisabledByDefault(t *testing.T) {
+	resetPerfDebug(t, 0)
+	fired := make(chan PerfDebugEvent, 1)
+	OnPerfDebug(func(ep PerfDebugEvent) { fired <- ep })
 
 	noteScope("caller", time.Hour, time.Now())
 
-	require.False(t, DetailActive())
+	require.False(t, PerfDebugActive())
 	require.Empty(t, fired)
-	require.Contains(t, debugPage(t), "Episode detection is off")
+	require.Contains(t, debugPage(t), "Performance debugging is off")
 }
 
-func TestEpisodeDetection(t *testing.T) {
-	resetEpisodes(t, 5*time.Second)
-	fired := make(chan Episode, 2)
-	OnEpisode(func(ep Episode) { fired <- ep })
+func TestPerfDebugDetection(t *testing.T) {
+	resetPerfDebug(t, 5*time.Second)
+	fired := make(chan PerfDebugEvent, 2)
+	OnPerfDebug(func(ep PerfDebugEvent) { fired <- ep })
 	t0 := time.Now()
 
 	noteScope("fast", 4*time.Second, t0)
-	require.False(t, DetailActive(), "a scope under the threshold is not an episode")
+	require.False(t, PerfDebugActive(), "a scope under the threshold starts nothing")
 
 	noteScope("slow", 6*time.Second, t0)
 	ep := <-fired
 	require.Equal(t, "slow", ep.Caller)
 	require.Equal(t, 6*time.Second, ep.Hold)
-	require.Equal(t, t0.Add(episodeDetailWindow), ep.DetailUntil)
-	require.True(t, DetailActive(), "detection switches the measurements on")
+	require.Equal(t, t0.Add(perfDebugWindow), ep.DetailUntil)
+	require.True(t, PerfDebugActive(), "detection switches the recording on")
 
-	noteScope("slow again", 30*time.Second, t0.Add(episodeMinInterval-time.Second))
-	require.Equal(t, 1, episodes.snapshot().Count, "a daemon that stays slow is not detected over and over")
+	noteScope("slow again", 30*time.Second, t0.Add(perfDebugMinInterval-time.Second))
+	require.Equal(t, 1, perfDebug.snapshot().Count, "a daemon that stays slow is not detected over and over")
 
-	noteScope("later", 6*time.Second, t0.Add(episodeMinInterval))
+	noteScope("later", 6*time.Second, t0.Add(perfDebugMinInterval))
 	require.Equal(t, "later", (<-fired).Caller)
-	require.Equal(t, 2, episodes.snapshot().Count)
+	require.Equal(t, 2, perfDebug.snapshot().Count)
 }
 
-// TestDetailWindowMeasuresStatements runs statements inside a scope while
-// the detail window is open and checks their breakdown reaches the page,
-// with a nested statement accounted for on its own row.
-func TestDetailWindowMeasuresStatements(t *testing.T) {
-	resetEpisodes(t, 5*time.Second)
+// TestDetailWindowRecordsCounters runs statements inside a scope while the
+// detail window is open and checks their counters reach the page, with a
+// nested statement accounted for on its own row.
+func TestDetailWindowRecordsCounters(t *testing.T) {
+	resetPerfDebug(t, 5*time.Second)
 
 	conn, err := sqlite.OpenConn(t.TempDir()+"/db.sqlite", 0)
 	require.NoError(t, err)
@@ -106,10 +106,10 @@ func TestDetailWindowMeasuresStatements(t *testing.T) {
 	}
 
 	for _, s := range scope() {
-		require.False(t, s.Measured, "nothing is measured before an episode")
+		require.False(t, s.Measured, "nothing is recorded before a slow scope")
 	}
 
-	require.Empty(t, episodes.snapshot().BySQL)
+	require.Empty(t, perfDebug.snapshot().BySQL)
 
 	noteScope("slow", 6*time.Second, time.Now())
 	stmts := scope()
@@ -118,12 +118,9 @@ func TestDetailWindowMeasuresStatements(t *testing.T) {
 		require.True(t, s.Measured)
 		require.Positive(t, s.VMSteps)
 		require.GreaterOrEqual(t, s.FullScanSteps, int64(499), "neither statement has an index to use")
-		require.GreaterOrEqual(t, s.Duration, s.StepWall)
 	}
 
-	require.Equal(t, int64(4), stmts[0].Steps, "three rows and the end")
-
-	snap := episodes.snapshot()
+	snap := perfDebug.snapshot()
 	require.Len(t, snap.BySQL, 2)
 	bySQL := map[string]stmtAggregate{}
 	for _, row := range snap.BySQL {
@@ -133,25 +130,25 @@ func TestDetailWindowMeasuresStatements(t *testing.T) {
 	require.Equal(t, int64(1), bySQL[outer].Count)
 	require.Equal(t, int64(3), bySQL[inner].Count)
 
-	episodes.recordDetailScope(txSample{When: time.Now(), Caller: "measuredCaller", Hold: time.Second, Outcome: outcomeSavepointReadOnly, Stmts: stmts})
-	episodes.recordDetailScope(txSample{Caller: "unmeasuredCaller", Hold: time.Hour, Stmts: []capturedStmt{{SQL: "SELECT 1"}}})
+	perfDebug.recordDetailScope(txSample{When: time.Now(), Caller: "measuredCaller", Hold: time.Second, Outcome: outcomeSavepointReadOnly, Stmts: stmts})
+	perfDebug.recordDetailScope(txSample{Caller: "unmeasuredCaller", Hold: time.Hour, Stmts: []capturedStmt{{SQL: "SELECT 1"}}})
 
 	body := debugPage(t)
-	require.Contains(t, body, "Measuring until")
-	require.Contains(t, body, "Statements measured, by total time in SQLite")
-	require.Contains(t, body, "Slowest measured operations")
+	require.Contains(t, body, "Recording until")
+	require.Contains(t, body, "Statements recorded, by work done")
+	require.Contains(t, body, "Slowest recorded operations")
 	require.Contains(t, body, "measuredCaller")
-	require.NotContains(t, body, "unmeasuredCaller", "only scopes with a breakdown belong in the measured ring")
+	require.NotContains(t, body, "unmeasuredCaller", "only scopes with counters belong in the recorded ring")
 	require.Contains(t, body, "scan steps")
 }
 
 func TestDetailStatementAggregateIsCapped(t *testing.T) {
-	resetEpisodes(t, time.Second)
+	resetPerfDebug(t, time.Second)
 	for i := range detailSQLCap + 50 {
-		episodes.recordDetailStmt("SELECT "+time.Duration(i).String(), time.Millisecond, stmtDetail{Steps: 1})
+		perfDebug.recordDetailStmt("SELECT "+time.Duration(i).String(), time.Millisecond, stmtDetail{VMSteps: 1})
 	}
 
-	snap := episodes.snapshot()
+	snap := perfDebug.snapshot()
 	require.Len(t, snap.BySQL, detailSQLCap+1)
 	for _, row := range snap.BySQL {
 		if row.SQL == detailOtherSQL {

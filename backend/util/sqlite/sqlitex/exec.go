@@ -105,7 +105,7 @@ func ExecTransient(conn *sqlite.Conn, query string, resultFn func(stmt *sqlite.S
 	}
 	capture.attach(stmt)
 	defer func() {
-		// The breakdown lives in the statement, which Finalize frees.
+		// The counters live in the statement, which Finalize frees.
 		capture.collect()
 		ferr := stmt.Finalize()
 		if err == nil {

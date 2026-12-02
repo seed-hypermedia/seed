@@ -24,77 +24,93 @@ import (
 )
 
 const (
-	// episodesDir is where captures go, relative to the data directory.
-	episodesDir = "debug/episodes"
-	// episodeProfileDuration is how long the CPU profile of a capture runs.
-	episodeProfileDuration = 10 * time.Second
-	// episodeKeep is how many captures are kept; older ones are deleted.
-	episodeKeep = 10
+	// perfDebugDir is where captures go, relative to the data directory.
+	perfDebugDir = "debug/perf_debug"
+	// perfDebugProfileDuration is how long the CPU profile of a capture runs.
+	perfDebugProfileDuration = 10 * time.Second
+	// perfDebugDumps is how many goroutine dumps a capture takes, spread
+	// evenly over the CPU profile.
+	perfDebugDumps = 5
+	// perfDebugKeep is how many captures are kept; older ones are deleted.
+	perfDebugKeep = 10
 )
 
-// episodeRecorder writes a capture file when the daemon detects that it is
-// in a performance episode (see sqlitex.OnEpisode). A capture is one zip
-// holding everything needed to tell where the time goes, so that a user who
-// hits an episode has a single file to send, and does not have to notice the
-// slowness in time or save a debug page by hand.
-type episodeRecorder struct {
+// perfDebugRecorder writes a capture file when the daemon detects that it
+// has become slow (see sqlitex.OnPerfDebug). A capture is one zip holding
+// what is needed to tell where the time goes, so that a user whose app got
+// slow has a single file to send, and does not have to notice the slowness
+// in time or save a debug page by hand.
+type perfDebugRecorder struct {
 	dir         string
 	profileFor  time.Duration
+	dumps       int
 	keep        int
 	log         *zap.Logger
 	writeSQLite func(io.Writer) error
 }
 
-func newEpisodeRecorder(dataDir string, log *zap.Logger) *episodeRecorder {
-	return &episodeRecorder{
-		dir:         filepath.Join(dataDir, filepath.FromSlash(episodesDir)),
-		profileFor:  episodeProfileDuration,
-		keep:        episodeKeep,
+func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
+	return &perfDebugRecorder{
+		dir:         filepath.Join(dataDir, filepath.FromSlash(perfDebugDir)),
+		profileFor:  perfDebugProfileDuration,
+		dumps:       perfDebugDumps,
+		keep:        perfDebugKeep,
 		log:         log,
 		writeSQLite: sqlitex.WriteDebugPage,
 	}
 }
 
-// capture collects the evidence of one episode and writes it to a zip in the
-// recorder's directory, returning the path of the file.
+// capture collects the evidence of one slowdown and writes it to a zip in
+// the recorder's directory, returning the path of the file.
 //
 // The file is written twice. The first version is on disk as soon as the CPU
-// profile is done, so a daemon that is killed or restarted in the middle of
-// an episode still leaves evidence behind. The second replaces it once the
-// detail window has closed, with the debug page that holds the per-statement
-// breakdown measured during the window.
-func (r *episodeRecorder) capture(ctx context.Context, ep sqlitex.Episode) (string, error) {
+// profile is done, so a daemon that is killed or restarted while it is slow
+// still leaves evidence behind. The second replaces it once the detail
+// window has closed, with the debug page that holds the statement counters
+// recorded during the window.
+func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEvent) (string, error) {
 	if err := os.MkdirAll(r.dir, 0o700); err != nil {
 		return "", err
 	}
 
-	path := filepath.Join(r.dir, "episode-"+ep.When.Format("20060102-150405")+".zip")
+	path := filepath.Join(r.dir, "perf_debug-"+ep.When.Format("20060102-150405")+".zip")
 	files := map[string][]byte{}
 
-	// Stacks first: they show what every goroutine is doing at the moment
-	// the episode was noticed, before anything below disturbs it.
-	var stacks bytes.Buffer
-
-	if err := pprof.Lookup("goroutine").WriteTo(&stacks, 2); err != nil {
-		return "", err
-	}
-
-	files["goroutines.txt"] = stacks.Bytes()
-
 	before := readCPUUsage()
+
 	var profile bytes.Buffer
 
 	profileErr := pprof.StartCPUProfile(&profile)
-	t := time.NewTimer(r.profileFor)
-	select {
-	case <-ctx.Done():
-	case <-t.C:
-	}
 
-	t.Stop()
+	// Several dumps instead of one. A single dump cannot tell a goroutine
+	// that is stuck from one that is passing through; the same goroutine at
+	// the same place in every dump is stuck. The first is taken at once, the
+	// rest are spread over the CPU profile.
+	t := time.NewTimer(0)
+	defer t.Stop()
+
+dumps:
+	for i := range r.dumps {
+		select {
+		case <-ctx.Done():
+			break dumps
+		case <-t.C:
+		}
+
+		var stacks bytes.Buffer
+
+		if err := pprof.Lookup("goroutine").WriteTo(&stacks, 2); err != nil {
+			return "", err
+		}
+
+		files[fmt.Sprintf("goroutines-%d.txt", i+1)] = stacks.Bytes()
+
+		t.Reset(r.profileFor / time.Duration(max(r.dumps-1, 1)))
+	}
 
 	if profileErr == nil {
 		pprof.StopCPUProfile()
+
 		files["cpu.pprof"] = profile.Bytes()
 	}
 
@@ -143,7 +159,7 @@ func (r *episodeRecorder) capture(ctx context.Context, ep sqlitex.Episode) (stri
 	return path, r.prune()
 }
 
-func (r *episodeRecorder) renderSQLite() ([]byte, error) {
+func (r *perfDebugRecorder) renderSQLite() ([]byte, error) {
 	var b bytes.Buffer
 
 	if err := r.writeSQLite(&b); err != nil {
@@ -154,8 +170,8 @@ func (r *episodeRecorder) renderSQLite() ([]byte, error) {
 }
 
 // prune deletes all but the newest captures. Their names sort by time.
-func (r *episodeRecorder) prune() error {
-	names, err := filepath.Glob(filepath.Join(r.dir, "episode-*.zip"))
+func (r *perfDebugRecorder) prune() error {
+	names, err := filepath.Glob(filepath.Join(r.dir, "perf_debug-*.zip"))
 	if err != nil {
 		return err
 	}
@@ -175,7 +191,7 @@ func (r *episodeRecorder) prune() error {
 // writeZip writes files into a zip at path, replacing a previous version of
 // it in one step so that a reader never sees half a file.
 func writeZip(path string, files map[string][]byte) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".episode-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".perf_debug-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -264,10 +280,10 @@ func readCPUUsage() cpuUsage {
 // processReport describes the process and the machine around a capture. It
 // answers the question the debug page cannot: was the daemon itself using
 // the CPU, was something else using it, or was nobody.
-func processReport(ep sqlitex.Episode, before, after cpuUsage, profileErr error) string {
+func processReport(ep sqlitex.PerfDebugEvent, before, after cpuUsage, profileErr error) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "episode detected: %s\n", ep.When.Format(time.RFC3339))
+	fmt.Fprintf(&b, "performance debug started: %s\n", ep.When.Format(time.RFC3339))
 	fmt.Fprintf(&b, "trigger: %s held a database scope for %s\n", ep.Caller, ep.Hold)
 	fmt.Fprintf(&b, "detail window until: %s\n\n", ep.DetailUntil.Format(time.RFC3339))
 
@@ -373,35 +389,35 @@ func histogramQuantile(h *metrics.Float64Histogram, q float64) time.Duration {
 	return 0
 }
 
-// watchEpisodes turns performance-episode detection on with the given
-// threshold and writes a capture under dataDir for each episode until ctx is
-// done. A zero threshold turns detection off, and with it the measurements
-// and the captures.
-func watchEpisodes(ctx context.Context, threshold time.Duration, dataDir string, log *zap.Logger) {
-	sqlitex.SetEpisodeThreshold(threshold)
+// watchPerfDebug turns performance debugging on with the given threshold
+// and writes a capture under dataDir each time it starts, until ctx is done.
+// A zero threshold turns detection off, and with it the recording and the
+// captures.
+func watchPerfDebug(ctx context.Context, threshold time.Duration, dataDir string, log *zap.Logger) {
+	sqlitex.SetPerfDebugThreshold(threshold)
 
 	if threshold <= 0 {
-		sqlitex.OnEpisode(nil)
+		sqlitex.OnPerfDebug(nil)
 		return
 	}
 
-	rec := newEpisodeRecorder(dataDir, log)
-	sqlitex.OnEpisode(func(ep sqlitex.Episode) {
+	rec := newPerfDebugRecorder(dataDir, log)
+	sqlitex.OnPerfDebug(func(ep sqlitex.PerfDebugEvent) {
 		if ctx.Err() != nil {
 			return
 		}
 
-		log.Warn("PerformanceEpisodeDetected",
+		log.Warn("PerfDebugStarted",
 			zap.String("caller", ep.Caller),
 			zap.Duration("hold", ep.Hold),
 		)
 
 		path, err := rec.capture(ctx, ep)
 		if err != nil {
-			log.Warn("PerformanceEpisodeCaptureFailed", zap.String("path", path), zap.Error(err))
+			log.Warn("PerfDebugCaptureFailed", zap.String("path", path), zap.Error(err))
 			return
 		}
 
-		log.Warn("PerformanceEpisodeCaptured", zap.String("path", path))
+		log.Warn("PerfDebugCaptured", zap.String("path", path))
 	})
 }

@@ -508,8 +508,8 @@ type capturedStmt struct {
 	SQL      string
 	Args     string
 	Duration time.Duration
-	// Measured says the statement ran while a performance episode's detail
-	// window was open, so stmtDetail holds its breakdown. See episode.go.
+	// Measured says the statement ran while a performance-debug window was
+	// open, so stmtDetail holds its counters. See perf_debug.go.
 	Measured bool
 	stmtDetail
 }
@@ -632,7 +632,7 @@ type execCapture struct {
 	changesBefore int
 	t0            time.Time
 
-	// Set by attach, and only while a detail window is open.
+	// Set by attach, and only while a performance-debug window is open.
 	stmt            *sqlite.Stmt
 	missesBefore    int64
 	attributedStart int64
@@ -690,15 +690,16 @@ func captureExecStart(conn *sqlite.Conn, sql string, args []interface{}) execCap
 	return e
 }
 
-// attach hands the prepared statement to the capture. While a performance
-// episode's detail window is open it zeroes the statement's counters so that
-// collect reads the cost of this execution alone; otherwise it does nothing.
+// attach hands the prepared statement to the capture. While a
+// performance-debug window is open it zeroes the statement's counters so
+// that collect reads the work of this execution alone; otherwise it does
+// nothing.
 func (e *execCapture) attach(stmt *sqlite.Stmt) {
-	if e.c == nil || !sqlite.StepStatsEnabled() {
+	if e.c == nil || !detailOn.Load() {
 		return
 	}
 
-	stmt.ResetStats()
+	stmt.ResetCounters()
 	e.stmt = stmt
 	e.missesBefore = e.conn.CacheMisses()
 	e.c.mu.Lock()
@@ -706,7 +707,7 @@ func (e *execCapture) attach(stmt *sqlite.Stmt) {
 	e.c.mu.Unlock()
 }
 
-// collect reads the statement's breakdown. It must run while the statement
+// collect reads the statement's counters. It must run while the statement
 // is still alive, so ExecTransient calls it before Finalize; for cached
 // statements done calls it.
 func (e *execCapture) collect() {
@@ -715,7 +716,6 @@ func (e *execCapture) collect() {
 	}
 
 	e.collected = true
-	st := e.stmt.StepStats()
 	ct := e.stmt.Counters()
 	misses := e.conn.CacheMisses() - e.missesBefore
 
@@ -725,9 +725,6 @@ func (e *execCapture) collect() {
 	e.c.mu.Unlock()
 
 	e.detail = stmtDetail{
-		StepWall:      st.Wall,
-		StepCPU:       st.CPU,
-		Steps:         st.Steps,
 		CacheMisses:   misses,
 		VMSteps:       ct.VMSteps,
 		FullScanSteps: ct.FullScanSteps,
@@ -758,7 +755,7 @@ func (e *execCapture) done() {
 	c.mu.Unlock()
 
 	if e.collected {
-		episodes.recordDetailStmt(truncate(collapseSQL(e.sql), captureSQLCap), d, e.detail)
+		perfDebug.recordDetailStmt(truncate(collapseSQL(e.sql), captureSQLCap), d, e.detail)
 	}
 
 	// Lazy writer-slot promotion. Two complementary signals:
@@ -1186,7 +1183,7 @@ func (t *txTracker) recordTx(caller string, beginWait, hold, poolWait time.Durat
 			t.recentWrite = insertTopK(t.recentWrite, sample, recentWriteCap)
 		}
 		t.mu.Unlock()
-		episodes.recordDetailScope(sample)
+		perfDebug.recordDetailScope(sample)
 	}
 }
 

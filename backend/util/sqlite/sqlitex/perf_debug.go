@@ -6,24 +6,22 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"seed/backend/util/sqlite"
 )
 
-// A performance episode is a period in which database scopes take seconds
-// instead of milliseconds. This file detects one and switches on the detailed
-// per-statement measurements that say where the time goes. Nothing here runs
-// until a scope crosses the threshold: an episode does not go away by itself,
-// so measuring from the moment it is noticed loses nothing and keeps normal
-// operation free of the cost.
+// Performance debugging starts when a database scope takes seconds instead
+// of milliseconds. This file notices that and, for a while, records SQLite's
+// own counters for every statement, which say whether a query does too much
+// work. Nothing here runs until a scope crosses the threshold: a daemon that
+// got slow stays slow, so looking from the moment it is noticed loses
+// nothing and keeps normal operation free of the cost.
 
 const (
-	// episodeDetailWindow is how long the detailed measurements stay on
-	// after an episode is detected.
-	episodeDetailWindow = 2 * time.Minute
-	// episodeMinInterval is the shortest time between two detections, so a
+	// perfDebugWindow is how long statement counters are recorded after a
+	// slow scope is detected.
+	perfDebugWindow = 2 * time.Minute
+	// perfDebugMinInterval is the shortest time between two detections, so a
 	// daemon that stays slow does not measure and capture continuously.
-	episodeMinInterval = 10 * time.Minute
+	perfDebugMinInterval = 10 * time.Minute
 	// detailRingCap caps the slowest scopes kept from detail windows.
 	detailRingCap = 100
 	// detailSQLCap caps the distinct statements aggregated in a detail
@@ -32,30 +30,30 @@ const (
 	detailOtherSQL = "(other statements)"
 )
 
-// Episode describes the scope that made the daemon decide it is in a
-// performance episode.
-type Episode struct {
+// PerfDebugEvent describes the scope that was slow enough to start
+// performance debugging.
+type PerfDebugEvent struct {
 	// When is the time the slow scope finished.
 	When time.Time
 	// Caller is the function that ran the slow scope.
 	Caller string
 	// Hold is how long the scope lasted.
 	Hold time.Duration
-	// DetailUntil is when the detailed measurements switch off again.
+	// DetailUntil is when the recording of statement counters stops again.
 	DetailUntil time.Time
 }
 
-// episodeThresholdNs is the scope duration that counts as an episode, in
-// nanoseconds. Zero disables detection, which is the default: the process
-// that wants it calls [SetEpisodeThreshold].
-var episodeThresholdNs atomic.Int64
+// perfDebugThresholdNs is the scope duration that starts performance
+// debugging, in nanoseconds. Zero disables detection, which is the default: the process
+// that wants it calls [SetPerfDebugThreshold].
+var perfDebugThresholdNs atomic.Int64
 
-var episodes = episodeState{bySQL: make(map[string]*stmtAggregate)}
+var perfDebug = perfDebugState{bySQL: make(map[string]*stmtAggregate)}
 
-type episodeState struct {
+type perfDebugState struct {
 	mu          sync.Mutex
-	handler     func(Episode)
-	last        Episode
+	handler     func(PerfDebugEvent)
+	last        PerfDebugEvent
 	count       int
 	detailTimer *time.Timer
 
@@ -74,15 +72,9 @@ type stmtAggregate struct {
 	stmtDetail
 }
 
-// stmtDetail is the breakdown of what one statement cost. It is filled only
-// while a detail window is open.
+// stmtDetail is the work one statement did, as SQLite counts it. It is
+// filled only while a detail window is open.
 type stmtDetail struct {
-	// StepWall is the wall time inside sqlite3_step.
-	StepWall time.Duration
-	// StepCPU is the CPU time inside sqlite3_step.
-	StepCPU time.Duration
-	// Steps is the number of sqlite3_step calls.
-	Steps int64
 	// CacheMisses is the number of pages read from the database file
 	// because the connection's page cache did not hold them. Pages read by
 	// statements nested in this one are counted on those statements.
@@ -96,9 +88,6 @@ type stmtDetail struct {
 }
 
 func (d *stmtDetail) add(o stmtDetail) {
-	d.StepWall += o.StepWall
-	d.StepCPU += o.StepCPU
-	d.Steps += o.Steps
 	d.CacheMisses += o.CacheMisses
 	d.VMSteps += o.VMSteps
 	d.FullScanSteps += o.FullScanSteps
@@ -106,64 +95,68 @@ func (d *stmtDetail) add(o stmtDetail) {
 	d.AutoIndexRows += o.AutoIndexRows
 }
 
-// SetEpisodeThreshold sets how long a database scope has to last before the
-// process considers itself in a performance episode. Zero turns detection
-// off, together with everything that follows from it.
-func SetEpisodeThreshold(d time.Duration) {
-	episodeThresholdNs.Store(int64(d))
+// SetPerfDebugThreshold sets how long a database scope has to last before
+// performance debugging starts. Zero turns detection off, together with
+// everything that follows from it.
+func SetPerfDebugThreshold(d time.Duration) {
+	perfDebugThresholdNs.Store(int64(d))
 }
 
-// OnEpisode registers fn to be called, on its own goroutine, each time an
-// episode is detected. Detection is limited to once every ten minutes. Only
+// OnPerfDebug registers fn to be called, on its own goroutine, each time
+// performance debugging starts, which is at most once every ten minutes. Only
 // one function can be registered; a later call replaces the earlier one.
-func OnEpisode(fn func(Episode)) {
-	episodes.mu.Lock()
-	episodes.handler = fn
-	episodes.mu.Unlock()
+func OnPerfDebug(fn func(PerfDebugEvent)) {
+	perfDebug.mu.Lock()
+	perfDebug.handler = fn
+	perfDebug.mu.Unlock()
 }
 
-// DetailActive reports whether the detailed per-statement measurements are
-// switched on right now.
-func DetailActive() bool {
-	return sqlite.StepStatsEnabled()
+// PerfDebugActive reports whether statement counters are being recorded
+// right now.
+func PerfDebugActive() bool {
+	return detailOn.Load()
 }
+
+// detailOn says a detail window is open. It is the one thing every statement
+// checks in normal operation.
+var detailOn atomic.Bool
 
 // noteScope is called for every completed scope. It is the whole cost of
-// episode detection in normal operation: one atomic load and a comparison.
+// detection in normal operation: one atomic load and a comparison.
 func noteScope(caller string, hold time.Duration, now time.Time) {
-	threshold := episodeThresholdNs.Load()
+	threshold := perfDebugThresholdNs.Load()
 	if threshold <= 0 || int64(hold) < threshold {
 		return
 	}
 
-	e := &episodes
+	e := &perfDebug
 	e.mu.Lock()
-	if e.count > 0 && now.Sub(e.last.When) < episodeMinInterval {
+	if e.count > 0 && now.Sub(e.last.When) < perfDebugMinInterval {
 		e.mu.Unlock()
 		return
 	}
 
-	ep := Episode{When: now, Caller: caller, Hold: hold, DetailUntil: now.Add(episodeDetailWindow)}
-	e.last = ep
+	ev := PerfDebugEvent{When: now, Caller: caller, Hold: hold, DetailUntil: now.Add(perfDebugWindow)}
+	e.last = ev
 	e.count++
-	sqlite.SetStepStats(true)
+	detailOn.Store(true)
 
 	if e.detailTimer != nil {
 		e.detailTimer.Stop()
 	}
 
-	e.detailTimer = time.AfterFunc(episodeDetailWindow, func() { sqlite.SetStepStats(false) })
+	e.detailTimer = time.AfterFunc(perfDebugWindow, func() { detailOn.Store(false) })
 	handler := e.handler
 	e.mu.Unlock()
 
 	if handler != nil {
-		go handler(ep)
+		go handler(ev)
 	}
 }
 
 // recordDetailStmt adds one statement measured in a detail window to the
 // per-statement totals.
-func (e *episodeState) recordDetailStmt(sql string, dur time.Duration, d stmtDetail) {
+func (e *perfDebugState) recordDetailStmt(sql string, dur time.Duration, d stmtDetail) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -189,7 +182,7 @@ func (e *episodeState) recordDetailStmt(sql string, dur time.Duration, d stmtDet
 // The regular rings rank by hold since startup, so the scopes of a detail
 // window could lose their place to older and slower rows that have no
 // breakdown; this ring holds only measured ones.
-func (e *episodeState) recordDetailScope(sample txSample) {
+func (e *perfDebugState) recordDetailScope(sample txSample) {
 	measured := false
 	for i := range sample.Stmts {
 		if sample.Stmts[i].Measured {
@@ -207,11 +200,11 @@ func (e *episodeState) recordDetailScope(sample txSample) {
 	e.mu.Unlock()
 }
 
-// episodeSnapshot is a copy of the episode state for the debug page.
-type episodeSnapshot struct {
+// perfDebugSnapshot is a copy of the state for the debug page.
+type perfDebugSnapshot struct {
 	Threshold time.Duration
 	Count     int
-	Last      Episode
+	Last      PerfDebugEvent
 	Slowest   []txSample
 	BySQL     []stmtAggregateRow
 }
@@ -221,11 +214,11 @@ type stmtAggregateRow struct {
 	stmtAggregate
 }
 
-func (e *episodeState) snapshot() episodeSnapshot {
+func (e *perfDebugState) snapshot() perfDebugSnapshot {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	snap := episodeSnapshot{
-		Threshold: time.Duration(episodeThresholdNs.Load()),
+	snap := perfDebugSnapshot{
+		Threshold: time.Duration(perfDebugThresholdNs.Load()),
 		Count:     e.count,
 		Last:      e.last,
 		Slowest:   append([]txSample(nil), e.slowest...),
@@ -235,11 +228,10 @@ func (e *episodeState) snapshot() episodeSnapshot {
 		snap.BySQL = append(snap.BySQL, stmtAggregateRow{SQL: sql, stmtAggregate: *agg})
 	}
 
-	// Step wall is the time SQLite itself took, which is what an
-	// investigation wants ranked; Duration would rank outer statements
+	// Ranked by the work SQLite did. Duration would rank outer statements
 	// first only because their inner ones ran inside them.
 	sort.Slice(snap.BySQL, func(i, j int) bool {
-		return snap.BySQL[i].StepWall > snap.BySQL[j].StepWall
+		return snap.BySQL[i].VMSteps > snap.BySQL[j].VMSteps
 	})
 	return snap
 }

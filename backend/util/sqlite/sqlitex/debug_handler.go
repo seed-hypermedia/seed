@@ -40,8 +40,8 @@ type sqlitePage struct {
 	// there, so it has to say both.
 	Uptime  string
 	Runtime string
-	// Episode is what performance-episode detection has seen and measured.
-	Episode episodeView
+	// PerfDebug is what performance debugging has seen and recorded.
+	PerfDebug perfDebugView
 	// Sections are the parts contributed through RegisterDebugSection.
 	Sections []sectionView
 	// Memory is SQLite's heap across every connection in the process, its
@@ -254,7 +254,7 @@ type recentRow struct {
 	ErrMsg string
 	Stmts  []recentStmt
 	// Measured says at least one statement carries the breakdown of a
-	// performance episode's detail window, which adds columns to the
+	// performance-debug window, which adds columns to the
 	// statements table.
 	Measured bool
 	// HeldBy is populated for begin_busy rows: each entry is the caller +
@@ -301,22 +301,13 @@ type recentStmt struct {
 	Args     string
 	DurMs    float64
 	DurClass string
-	// Measured says the breakdown below is filled; see stmtDetail.
+	// Measured says the counters below are filled; see stmtDetail.
 	Measured bool
 	detailView
 }
 
 // detailView is the page-render form of stmtDetail.
 type detailView struct {
-	// StepMs is the wall time inside SQLite, CPUMs the part of it spent on
-	// the CPU, and OffCPUMs the rest: disk, locks, or waiting to be
-	// scheduled. GoMs is the caller-visible time outside SQLite.
-	StepMs        float64
-	CPUMs         float64
-	OffCPUMs      float64
-	OffCPUClass   string
-	GoMs          float64
-	Steps         int64
 	CacheMisses   int64
 	VMSteps       int64
 	FullScanSteps int64
@@ -324,26 +315,12 @@ type detailView struct {
 	AutoIndexRows int64
 }
 
-func newDetailView(dur time.Duration, d stmtDetail) detailView {
-	ms := func(v time.Duration) float64 { return float64(v) / float64(time.Millisecond) }
-	off := max(d.StepWall-d.StepCPU, 0)
-	return detailView{
-		StepMs:        ms(d.StepWall),
-		CPUMs:         ms(d.StepCPU),
-		OffCPUMs:      ms(off),
-		OffCPUClass:   classForHoldMs(ms(off)),
-		GoMs:          ms(max(dur-d.StepWall, 0)),
-		Steps:         d.Steps,
-		CacheMisses:   d.CacheMisses,
-		VMSteps:       d.VMSteps,
-		FullScanSteps: d.FullScanSteps,
-		Sorts:         d.Sorts,
-		AutoIndexRows: d.AutoIndexRows,
-	}
+func newDetailView(d stmtDetail) detailView {
+	return detailView(d)
 }
 
-// episodeView is the page-render form of episodeSnapshot.
-type episodeView struct {
+// perfDebugView is the page-render form of perfDebugSnapshot.
+type perfDebugView struct {
 	// Enabled is false when detection is switched off.
 	Enabled     bool
 	ThresholdMs float64
@@ -397,7 +374,7 @@ func buildSQLitePage() sqlitePage {
 		GeneratedAt:            now.Format(time.RFC3339),
 		Uptime:                 now.Sub(snap.TrackerStart).Truncate(time.Second).String(),
 		Runtime:                fmt.Sprintf("%s/%s, %d CPUs, %s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), runtime.Version()),
-		Episode:                buildEpisodeView(now),
+		PerfDebug:              buildPerfDebugView(now),
 		LeakedTxRepairs:        LeakedTxRepairs(),
 		LeakedTxRepairFailures: LeakedTxRepairFailures(),
 		Memory: memoryView{
@@ -695,7 +672,7 @@ func renderRecent(samples []txSample) []recentRow {
 			}
 			if cs.Measured {
 				measured = true
-				stmts[i].detailView = newDetailView(cs.Duration, cs.stmtDetail)
+				stmts[i].detailView = newDetailView(cs.stmtDetail)
 			}
 		}
 		var drained []drainedEntry
@@ -751,10 +728,10 @@ func renderRecent(samples []txSample) []recentRow {
 	return out
 }
 
-func buildEpisodeView(now time.Time) episodeView {
-	snap := episodes.snapshot()
+func buildPerfDebugView(now time.Time) perfDebugView {
+	snap := perfDebug.snapshot()
 
-	v := episodeView{
+	v := perfDebugView{
 		Enabled:     snap.Threshold > 0,
 		ThresholdMs: float64(snap.Threshold) / float64(time.Millisecond),
 		Count:       snap.Count,
@@ -764,7 +741,7 @@ func buildEpisodeView(now time.Time) episodeView {
 		v.LastWhen = snap.Last.When.Format(time.RFC3339)
 		v.LastCaller = snap.Last.Caller
 		v.LastHoldMs = float64(snap.Last.Hold) / float64(time.Millisecond)
-		v.DetailActive = DetailActive() && now.Before(snap.Last.DetailUntil)
+		v.DetailActive = PerfDebugActive() && now.Before(snap.Last.DetailUntil)
 		v.DetailUntil = snap.Last.DetailUntil.Format("15:04:05")
 	}
 
@@ -773,7 +750,7 @@ func buildEpisodeView(now time.Time) episodeView {
 			SQL:        row.SQL,
 			Count:      row.Count,
 			DurMs:      float64(row.Duration) / float64(time.Millisecond),
-			detailView: newDetailView(row.Duration, row.stmtDetail),
+			detailView: newDetailView(row.stmtDetail),
 		})
 	}
 
@@ -955,38 +932,35 @@ th.grp{background:#ececec;text-align:center}
 <p>Color thresholds: yellow ≥ 100 ms, red ≥ 1 s. The busy_timeout itself is 10 s.</p>
 </details>
 
-<h2>Performance episode</h2>
-{{if not .Episode.Enabled}}
-<div class="subtitle">Episode detection is off (<code>-debug.episode-threshold=0</code>).</div>
+<h2>Performance debug</h2>
+{{if not .PerfDebug.Enabled}}
+<div class="subtitle">Performance debugging is off (<code>-debug.perf-debug-threshold=0</code>).</div>
 {{else}}
-<div class="subtitle">A database scope that lasts {{fmtMs .Episode.ThresholdMs}} or longer counts as a performance episode. Detecting one switches on per-statement measurements for two minutes and makes the daemon write a capture file; nothing is measured before that. Detected {{.Episode.Count}} time(s) since start{{if .Episode.Count}}; last at {{.Episode.LastWhen}} by <code>{{.Episode.LastCaller}}</code> ({{fmtMs .Episode.LastHoldMs}}){{end}}. {{if .Episode.DetailActive}}<strong>Measuring until {{.Episode.DetailUntil}}.</strong>{{else}}Not measuring right now.{{end}}</div>
+<div class="subtitle">A database scope that lasts {{fmtMs .PerfDebug.ThresholdMs}} or longer starts performance debugging: for two minutes the daemon records SQLite's own counters for every statement, and it writes a capture file with goroutine dumps and a CPU profile. Nothing is recorded before that. Started {{.PerfDebug.Count}} time(s) since the daemon started{{if .PerfDebug.Count}}; last at {{.PerfDebug.LastWhen}} by <code>{{.PerfDebug.LastCaller}}</code> ({{fmtMs .PerfDebug.LastHoldMs}}){{end}}. {{if .PerfDebug.DetailActive}}<strong>Recording until {{.PerfDebug.DetailUntil}}.</strong>{{else}}Not recording right now.{{end}}</div>
 {{end}}
-{{if .Episode.BySQL}}
-<details class="help"><summary>How to read the breakdown</summary>
+{{if .PerfDebug.BySQL}}
+<details class="help"><summary>How to read the counters</summary>
 <dl>
-<dt>dur</dt><dd>Caller-visible time of the statement, from before it was prepared until it was reset. It includes the Go code that ran between rows, and any statements that code ran.</dd>
-<dt>in sqlite</dt><dd>Wall time inside <code>sqlite3_step</code>. Statements nested in this one are not included; they have their own rows.</dd>
-<dt>cpu</dt><dd>CPU time the thread used inside <code>sqlite3_step</code>. When this is close to <em>in sqlite</em>, SQLite was computing: look at <em>vm steps</em> and <em>scan steps</em> for a plan that does too much work.</dd>
-<dt>off-cpu</dt><dd><em>in sqlite</em> minus <em>cpu</em>: the thread was inside SQLite but not running. With many <em>pages read</em> it was waiting for the disk. With few, it was waiting for a lock or for the operating system to schedule it.</dd>
-<dt>go / nested</dt><dd><em>dur</em> minus <em>in sqlite</em>: time outside SQLite, in Go code or in nested statements.</dd>
-<dt>pages read</dt><dd>Pages read from the database file because the connection's cache did not hold them.</dd>
-<dt>vm steps, scan steps, sorts, autoindex</dt><dd>SQLite's own counters: virtual machine operations, forward steps of full table scans, sort operations, and rows put into automatic indexes.</dd>
+<dt>dur</dt><dd>Caller-visible time of the statement, from before it was prepared until it was reset. It includes the Go code that ran between rows, and any statements that code ran, so it does not say by itself that SQLite was slow. The goroutine dumps and the CPU profile in the capture file say where that time went.</dd>
+<dt>pages read</dt><dd>Pages read from the database file because the connection's cache did not hold them. Pages read by statements nested in this one are counted on those statements.</dd>
+<dt>vm steps</dt><dd>Virtual machine operations: how much work SQLite did for the statement. A slow statement with few of them was waiting, not working.</dd>
+<dt>scan steps, sorts, autoindex</dt><dd>Forward steps of full table scans, sort operations, and rows put into automatic indexes. High values mean the query has no useful index.</dd>
 </dl>
 </details>
-<h3>Statements measured, by total time in SQLite</h3>
+<h3>Statements recorded, by work done</h3>
 <table class="agg">
-<thead><tr><th class="num">count</th><th class="num">&Sigma; dur</th><th class="num">&Sigma; in sqlite</th><th class="num">&Sigma; cpu</th><th class="num">&Sigma; off-cpu</th><th class="num">&Sigma; go / nested</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th></tr></thead>
+<thead><tr><th class="num">count</th><th class="num">&Sigma; dur</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th></tr></thead>
 <tbody>
-{{range .Episode.BySQL}}
-<tr><td class="num">{{.Count}}</td><td class="num">{{fmtMs .DurMs}}</td><td class="num">{{fmtMs .StepMs}}</td><td class="num">{{fmtMs .CPUMs}}</td><td class="num {{.OffCPUClass}}">{{fmtMs .OffCPUMs}}</td><td class="num">{{fmtMs .GoMs}}</td><td class="num">{{.CacheMisses}}</td><td class="num">{{.VMSteps}}</td><td class="num">{{.FullScanSteps}}</td><td class="num">{{.Sorts}}</td><td class="num">{{.AutoIndexRows}}</td><td><code>{{.SQL}}</code></td></tr>
+{{range .PerfDebug.BySQL}}
+<tr><td class="num">{{.Count}}</td><td class="num">{{fmtMs .DurMs}}</td><td class="num">{{.CacheMisses}}</td><td class="num">{{.VMSteps}}</td><td class="num">{{.FullScanSteps}}</td><td class="num">{{.Sorts}}</td><td class="num">{{.AutoIndexRows}}</td><td><code>{{.SQL}}</code></td></tr>
 {{end}}
 </tbody>
 </table>
 {{end}}
-{{if .Episode.Slowest}}
-<details><summary><strong>Slowest measured operations</strong> — {{len .Episode.Slowest}} (click to expand)</summary>
-<div class="subtitle">Operations of 100 ms or more that ran while measurements were on. Expand a row for the breakdown of its statements.</div>
-{{template "recentTable" .Episode.Slowest}}
+{{if .PerfDebug.Slowest}}
+<details><summary><strong>Slowest recorded operations</strong> — {{len .PerfDebug.Slowest}} (click to expand)</summary>
+<div class="subtitle">Operations of 100 ms or more that ran while recording was on. Expand a row for the counters of its statements.</div>
+{{template "recentTable" .PerfDebug.Slowest}}
 </details>
 {{end}}
 
@@ -1297,10 +1271,10 @@ Sorted by <em>contender events</em> desc first, then <em>Σ held during wait</em
 <details><summary>statements ({{len $r.Stmts}})</summary>
 {{if $r.Measured}}
 <table class="inner measured">
-<thead><tr><th class="num">#</th><th class="num">dur</th><th class="num">in sqlite</th><th class="num">cpu</th><th class="num">off-cpu</th><th class="num">go / nested</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th><th>args</th></tr></thead>
+<thead><tr><th class="num">#</th><th class="num">dur</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th><th>args</th></tr></thead>
 <tbody>
 {{range $j, $s := $r.Stmts}}
-<tr><td class="num">{{$j}}</td><td class="num {{$s.DurClass}}">{{fmtMs $s.DurMs}}</td>{{if $s.Measured}}<td class="num">{{fmtMs $s.StepMs}}</td><td class="num">{{fmtMs $s.CPUMs}}</td><td class="num {{$s.OffCPUClass}}">{{fmtMs $s.OffCPUMs}}</td><td class="num">{{fmtMs $s.GoMs}}</td><td class="num">{{$s.CacheMisses}}</td><td class="num">{{$s.VMSteps}}</td><td class="num">{{$s.FullScanSteps}}</td><td class="num">{{$s.Sorts}}</td><td class="num">{{$s.AutoIndexRows}}</td>{{else}}<td class="num" colspan="9">not measured</td>{{end}}<td><code>{{$s.SQL}}</code></td><td><code>{{$s.Args}}</code></td></tr>
+<tr><td class="num">{{$j}}</td><td class="num {{$s.DurClass}}">{{fmtMs $s.DurMs}}</td>{{if $s.Measured}}<td class="num">{{$s.CacheMisses}}</td><td class="num">{{$s.VMSteps}}</td><td class="num">{{$s.FullScanSteps}}</td><td class="num">{{$s.Sorts}}</td><td class="num">{{$s.AutoIndexRows}}</td>{{else}}<td class="num" colspan="5">not recorded</td>{{end}}<td><code>{{$s.SQL}}</code></td><td><code>{{$s.Args}}</code></td></tr>
 {{end}}
 </tbody>
 </table>

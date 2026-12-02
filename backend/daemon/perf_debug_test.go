@@ -27,10 +27,11 @@ func zipNames(t *testing.T, path string) map[string]int {
 	return out
 }
 
-func TestEpisodeCapture(t *testing.T) {
+func TestPerfDebugCapture(t *testing.T) {
 	dir := t.TempDir()
-	rec := newEpisodeRecorder(dir, zap.NewNop())
+	rec := newPerfDebugRecorder(dir, zap.NewNop())
 	rec.profileFor = time.Millisecond
+	rec.dumps = 3
 	rendered := 0
 	rec.writeSQLite = func(w io.Writer) error {
 		rendered++
@@ -39,7 +40,7 @@ func TestEpisodeCapture(t *testing.T) {
 	}
 
 	when := time.Date(2026, 12, 2, 13, 0, 30, 0, time.UTC)
-	path, err := rec.capture(t.Context(), sqlitex.Episode{
+	path, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{
 		When:   when,
 		Caller: "v3alpha.(*Server).ListDirectory",
 		Hold:   37 * time.Second,
@@ -47,11 +48,11 @@ func TestEpisodeCapture(t *testing.T) {
 		DetailUntil: when,
 	})
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(dir, "debug", "episodes", "episode-20261202-130030.zip"), path)
+	require.Equal(t, filepath.Join(dir, "debug", "perf_debug", "perf_debug-20261202-130030.zip"), path)
 	require.Equal(t, 2, rendered, "the page is saved early and again when the detail window closes")
 
 	names := zipNames(t, path)
-	for _, name := range []string{"goroutines.txt", "process.txt", "sqlite.html", "mutex.pprof", "block.pprof"} {
+	for _, name := range []string{"goroutines-1.txt", "goroutines-2.txt", "goroutines-3.txt", "process.txt", "sqlite.html", "mutex.pprof", "block.pprof"} {
 		require.Positive(t, names[name], name)
 	}
 
@@ -66,14 +67,14 @@ func TestEpisodeCapture(t *testing.T) {
 	require.Contains(t, string(report), "goroutines:")
 	require.Contains(t, string(report), "/sched/latencies:seconds")
 
-	leftovers, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".episode-*"))
+	leftovers, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".perf_debug-*"))
 	require.NoError(t, err)
 	require.Empty(t, leftovers, "no temporary file is left behind")
 }
 
-func TestEpisodeCaptureKeepsNewest(t *testing.T) {
+func TestPerfDebugCaptureKeepsNewest(t *testing.T) {
 	dir := t.TempDir()
-	rec := newEpisodeRecorder(dir, zap.NewNop())
+	rec := newPerfDebugRecorder(dir, zap.NewNop())
 	rec.profileFor = time.Millisecond
 	rec.keep = 2
 	rec.writeSQLite = func(io.Writer) error { return nil }
@@ -84,7 +85,7 @@ func TestEpisodeCaptureKeepsNewest(t *testing.T) {
 
 	for i := range 4 {
 		at := when.Add(time.Duration(i) * time.Hour)
-		path, err := rec.capture(t.Context(), sqlitex.Episode{When: at, DetailUntil: at})
+		path, err := rec.capture(t.Context(), sqlitex.PerfDebugEvent{When: at, DetailUntil: at})
 		require.NoError(t, err)
 		paths = append(paths, path)
 	}
@@ -100,10 +101,10 @@ func TestEpisodeCaptureKeepsNewest(t *testing.T) {
 	}
 }
 
-func TestWatchEpisodesOff(t *testing.T) {
-	t.Cleanup(func() { sqlitex.SetEpisodeThreshold(0) })
+func TestWatchPerfDebugOff(t *testing.T) {
+	t.Cleanup(func() { sqlitex.SetPerfDebugThreshold(0) })
 	dir := t.TempDir()
-	watchEpisodes(t.Context(), 0, dir, zap.NewNop())
+	watchPerfDebug(t.Context(), 0, dir, zap.NewNop())
 	_, err := os.Stat(filepath.Join(dir, "debug"))
 	require.ErrorIs(t, err, os.ErrNotExist, "nothing is created while detection is off")
 }
