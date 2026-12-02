@@ -131,7 +131,7 @@ To run CI on your machine before you push, use [agent-ci](https://agent-ci.dev).
 
 # Merging a pull request
 
-A maintainer approves a pull request, and then it merges. You do not need to wait for the checks and come back: comment `/merge-when-green` on your own pull request and it is squash-merged as soon as a maintainer has approved its current commit and every check on that commit has passed. `/merge-cancel` takes it out of the queue. A push after the approval needs a new approval.
+A maintainer approves a pull request, and then it merges. You do not need to wait for the checks and come back: post `/merge-when-green` on your own pull request and it is squash-merged as soon as a maintainer has approved its current commit and every check on that commit has passed. `/merge-cancel` takes it out of the queue. A push after the approval needs a new approval.
 
 GitHub does not let the author of a pull request approve it. So a coding agent that works for a maintainer opens its pull requests from an account of its own, such as a GitHub App, and the maintainer reviews them like anyone else's. An approval from an agent or a bot never counts.
 
