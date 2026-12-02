@@ -10,7 +10,7 @@ import {useAccount} from '@shm/shared/models/entity'
 import type {NavRoute} from '@shm/shared/routes'
 import {useTx} from '@shm/shared/translation'
 import {useNavRoute} from '@shm/shared/utils/navigation'
-import {Check, ChevronDown, Folder, ListTree, X} from 'lucide-react'
+import {Check, ChevronDown, ListTree, X} from 'lucide-react'
 import {ReactNode, useMemo, useState} from 'react'
 import {Button} from './button'
 import {
@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from './components/dropdown-menu'
 import {Container} from './container'
+import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DocumentDate} from './document-date'
 import {useHighlighter} from './highlight-context'
 import {HMIcon} from './hm-icon'
@@ -44,6 +45,8 @@ export type BreadcrumbEntry =
   | {
       id: UnpackedHypermediaId
       metadata: HMMetadata
+      isCollection?: boolean
+      visibility?: HMResourceVisibility
       isLoading?: boolean
       isNotFound?: boolean
       isTombstone?: boolean
@@ -406,7 +409,7 @@ export function Breadcrumbs({breadcrumbs, className}: {breadcrumbs: BreadcrumbEn
 
 type DocumentBreadcrumbEntry = Extract<BreadcrumbEntry, {id: any}>
 
-/** Compact mobile access to the same hierarchy shown by the inline breadcrumbs. */
+/** Compact access to the same hierarchy shown by the inline breadcrumbs. */
 export function DocumentPathMenu({breadcrumbs}: {breadcrumbs: BreadcrumbEntry[]}) {
   if (breadcrumbs.length < 2) return null
 
@@ -418,8 +421,8 @@ export function DocumentPathMenu({breadcrumbs}: {breadcrumbs: BreadcrumbEntry[]}
           <ChevronDown className="size-3" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionPadding={16} className="w-80 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel className="text-muted-foreground text-xs">Document path</DropdownMenuLabel>
+      <DropdownMenuContent align="start" collisionPadding={16} className="w-80 max-w-[calc(100vw-2rem)] p-1.5">
+        <DropdownMenuLabel className="text-muted-foreground px-2 py-2 text-xs">Document path</DropdownMenuLabel>
         {breadcrumbs.map((crumb, depth) => {
           const isCurrent = depth === breadcrumbs.length - 1
           return 'id' in crumb ? (
@@ -443,22 +446,29 @@ function PathMenuItem({
   depth,
   isCurrent,
   linkProps,
+  icon,
   children,
 }: {
   depth: number
   isCurrent: boolean
   linkProps?: React.AnchorHTMLAttributes<HTMLAnchorElement>
+  icon?: ReactNode
   children: ReactNode
 }) {
   const content = (
     <>
-      {depth === 0 ? <Home className="size-4" /> : !isCurrent ? <Folder className="size-4" /> : null}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
+      <span data-path-label="" className="min-w-0 flex-1 truncate">
+        {children}
+      </span>
       {isCurrent ? <Check className="size-4" aria-hidden /> : null}
     </>
   )
-  const className = cn('min-w-0', isCurrent && 'font-semibold data-[disabled]:opacity-100')
-  const style = {paddingLeft: 8 + Math.min(depth, 8) * 14}
+  const className = cn(
+    'min-h-10 min-w-0 gap-2.5 text-sm',
+    isCurrent && 'bg-accent/50 font-semibold data-[disabled]:opacity-100',
+  )
+  const style = {paddingLeft: 8 + Math.min(depth, 6) * 12}
   return (
     <DropdownMenuItem asChild disabled={isCurrent || !linkProps} className={className} style={style}>
       {isCurrent || !linkProps ? (
@@ -482,7 +492,7 @@ function HomeBreadcrumb({
   const linkProps = useRouteLink({key: 'document', id: crumb.id})
   if (menuDepth !== undefined) {
     return (
-      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps}>
+      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps} icon={<Home className="size-4" />}>
         Home
       </PathMenuItem>
     )
@@ -518,8 +528,13 @@ function BreadcrumbLink({
 
   const renderText = (className: string, label: ReactNode = displayName) =>
     menuDepth !== undefined ? (
-      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps}>
-        <span className={cn('block', className)}>{label}</span>
+      <PathMenuItem
+        depth={menuDepth}
+        isCurrent={isCurrent}
+        linkProps={linkProps}
+        icon={<DocumentKindIcon kind={getDocumentKind(crumb)} className="size-4" />}
+      >
+        <span className={cn('block', className, 'text-sm')}>{label}</span>
       </PathMenuItem>
     ) : isCurrent ? (
       <span aria-current="page" className={className}>

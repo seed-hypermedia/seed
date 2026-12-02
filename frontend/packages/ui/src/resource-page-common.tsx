@@ -301,6 +301,7 @@ export function getDraftBreadcrumbEntry({
   draft,
   publishedMetadata,
   currentMetadata,
+  isCollection = draft.isCollection,
   isUnpublishedDraft,
   isLoading,
 }: {
@@ -308,6 +309,7 @@ export function getDraftBreadcrumbEntry({
   draft: HMListedDraft
   publishedMetadata?: HMMetadata
   currentMetadata?: HMMetadata
+  isCollection?: boolean
   isUnpublishedDraft: boolean
   isLoading: boolean
 }): BreadcrumbEntry {
@@ -316,6 +318,8 @@ export function getDraftBreadcrumbEntry({
     id,
     metadata,
     draftId: draft.id,
+    isCollection,
+    visibility: draft.visibility,
     fallbackName: isUnpublishedDraft
       ? draft.visibility === 'PRIVATE'
         ? 'New Private Document'
@@ -2598,6 +2602,11 @@ function DocumentBody({
               ? result.data.document.metadata
               : undefined,
           currentMetadata: isCurrent && draftOverlayAllowed ? ctx.metadata : undefined,
+          isCollection: isCurrent
+            ? isCollection
+            : draft.isCollection ??
+              (result?.data?.type === 'document' &&
+                deriveDocumentType(result.data.document.content, id) === 'collection'),
           isUnpublishedDraft: draftIsUnpublished,
           isLoading: !isCurrent && !draftIsUnpublished && (!result || result.isLoading || result.isDiscovering),
         })
@@ -2606,7 +2615,8 @@ function DocumentBody({
       if (reservedDraftBreadcrumbName) {
         return {
           id,
-          metadata: currentDraftName ? {name: currentDraftName} : {},
+          metadata: isCurrent ? metadata : {},
+          isCollection: isCurrent ? isCollection : undefined,
           fallbackName,
           isLoading: false,
           isTombstone: false,
@@ -2645,6 +2655,10 @@ function DocumentBody({
       return {
         id,
         metadata: itemMetadata,
+        isCollection: isCurrent
+          ? isCollection
+          : data?.type === 'document' && deriveDocumentType(data.document.content, id) === 'collection',
+        visibility: isCurrent ? document.visibility : data?.type === 'document' ? data.document.visibility : undefined,
         draftId: showAsUnpublishedDraft && existingDraft ? existingDraft.id : undefined,
         fallbackName,
         isLoading: !result || result?.isDiscovering || result?.isLoading,
@@ -2689,6 +2703,8 @@ function DocumentBody({
     return items
   }, [
     isHomeDoc,
+    isCollection,
+    document.visibility,
     breadcrumbIds,
     breadcrumbResults,
     draftsForBreadcrumbs,

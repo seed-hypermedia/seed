@@ -29,6 +29,33 @@ export function DocumentTopBar({
     onCollapse: () => void
   }
 }) {
+  const breadcrumbSpaceRef = useRef<HTMLDivElement>(null)
+  const breadcrumbTrailRef = useRef<HTMLDivElement>(null)
+  const statusRef = useRef<HTMLDivElement>(null)
+  const [pathOverflow, setPathOverflow] = useState(false)
+  const showPathMenu = !!breadcrumbs && breadcrumbs.length > 1 && pathOverflow
+
+  // Measure the full trail, even while the menu is visible, so growing the pane,
+  // changing a title, or adding toolbar actions can switch either way. Like the
+  // site navigation, this responds to actual available space, not a breakpoint.
+  useEffect(() => {
+    const space = breadcrumbSpaceRef.current
+    const trail = breadcrumbTrailRef.current
+    if (!space || !trail) return
+    const update = () => {
+      const availableWidth = space.getBoundingClientRect().width
+      if (!availableWidth) return
+      const statusWidth = statusRef.current ? statusRef.current.getBoundingClientRect().width + 8 : 0
+      setPathOverflow(trail.getBoundingClientRect().width + statusWidth > availableWidth)
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(space)
+    observer.observe(trail)
+    if (statusRef.current) observer.observe(statusRef.current)
+    return () => observer.disconnect()
+  }, [breadcrumbs, status])
+
   const barRef = useRef<HTMLDivElement>(null)
   const [offscreenButton, setOffscreenButton] = useState<Element | null>(null)
   const inlineButton = collapseAction?.inlineButton
@@ -61,16 +88,30 @@ export function DocumentTopBar({
         isMobile && 'sticky top-0',
       )}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div
+        ref={breadcrumbSpaceRef}
+        data-breadcrumb-space=""
+        className="relative flex min-w-0 flex-1 items-center gap-2"
+      >
         {breadcrumbs?.length ? (
-          isMobile ? (
-            <DocumentPathMenu breadcrumbs={breadcrumbs} />
-          ) : (
-            <Breadcrumbs breadcrumbs={breadcrumbs} />
-          )
+          <>
+            <div
+              aria-hidden={showPathMenu || undefined}
+              className={
+                showPathMenu
+                  ? 'pointer-events-none invisible absolute inset-x-0 overflow-hidden'
+                  : 'min-w-0 overflow-hidden'
+              }
+            >
+              <div ref={breadcrumbTrailRef} data-breadcrumb-trail="" className="w-max">
+                <Breadcrumbs breadcrumbs={breadcrumbs} />
+              </div>
+            </div>
+            {showPathMenu ? <DocumentPathMenu breadcrumbs={breadcrumbs} /> : null}
+          </>
         ) : null}
         {status ? (
-          <div data-document-status="" className="flex shrink-0 items-center gap-1">
+          <div ref={statusRef} data-document-status="" className="flex shrink-0 items-center gap-1">
             {status}
           </div>
         ) : null}

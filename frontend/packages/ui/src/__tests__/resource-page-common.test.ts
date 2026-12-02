@@ -99,6 +99,12 @@ describe('draft breadcrumb metadata', () => {
     })
   })
 
+  it('preserves a draft collection kind and allows live conversion to override it', () => {
+    const input = {id, draft: {...draft, deps: [], isCollection: true}, isUnpublishedDraft: true, isLoading: false}
+    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'PUBLIC'})
+    expect(getDraftBreadcrumbEntry({...input, isCollection: false})).toMatchObject({isCollection: false})
+  })
+
   it('shows a loading state until an ancestor title is available', () => {
     expect(
       getDraftBreadcrumbEntry({id, draft: {...draft, deps: []}, isUnpublishedDraft: false, isLoading: true}),

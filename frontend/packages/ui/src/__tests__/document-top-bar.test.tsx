@@ -23,9 +23,15 @@ vi.mock('@shm/shared/utils/navigation', () => ({
   useNavRoute: () => ({key: 'document'}),
 }))
 
+import {HM_APP_TYPE, HM_TOOL_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
+import {AGENT_DOCUMENT_TYPE} from '../site-agents'
 import {DocumentTopBar} from '../document-top-bar'
 import {SiteSidebarProvider} from '../site-sidebar-context'
 
+let availableWidth = 800
+let trailWidth = 350
+let statusWidth = 0
+let resizeCallbacks: Array<() => void>
 let container: HTMLDivElement
 let root: Root
 const openRoute = vi.fn()
@@ -37,6 +43,30 @@ let observers: Array<{
 
 beforeEach(() => {
   openRoute.mockClear()
+  availableWidth = 800
+  trailWidth = 350
+  statusWidth = 0
+  resizeCallbacks = []
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const width = this.hasAttribute('data-breadcrumb-space')
+      ? availableWidth
+      : this.hasAttribute('data-breadcrumb-trail')
+        ? trailWidth
+        : this.hasAttribute('data-document-status')
+          ? statusWidth
+          : 0
+    return {width, height: 32, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 32, toJSON() {}} as DOMRect
+  })
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: () => void) {
+        resizeCallbacks.push(callback)
+      }
+      observe() {}
+      disconnect() {}
+    },
+  )
   vi.stubGlobal('PointerEvent', MouseEvent)
   observers = []
   vi.stubGlobal(
@@ -72,6 +102,7 @@ afterEach(() => {
   })
   container.remove()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 function render(node: React.ReactNode) {
@@ -195,7 +226,8 @@ describe('DocumentTopBar', () => {
     expect(container.querySelectorAll('a')).toHaveLength(0)
   })
 
-  it('replaces mobile crumbs with a path menu in hierarchy order and marks the current document', () => {
+  it('replaces overflowing crumbs with a path menu in hierarchy order and marks the current document', () => {
+    availableWidth = 120
     render(
       <DocumentTopBar
         isMobile
@@ -207,13 +239,13 @@ describe('DocumentTopBar', () => {
         ]}
       />,
     )
-    expect(container.querySelector('nav[aria-label="Breadcrumb"]')).toBeNull()
+    expect(container.querySelector('nav[aria-label="Breadcrumb"]')?.closest('[aria-hidden="true"]')).not.toBeNull()
     expect(container.querySelector('[aria-label="Document path"]')).not.toBeNull()
     openPathMenu()
     const items = Array.from(document.querySelectorAll('[role="menuitem"]'))
     expect(items.map((item) => item.textContent)).toEqual(['Home', 'Projects', 'Mobile', 'Navigation guidelines'])
     expect(items.slice(0, 3).every((item) => item.tagName === 'A')).toBe(true)
-    expect(items.map((item) => (item as HTMLElement).style.paddingLeft)).toEqual(['8px', '22px', '36px', '50px'])
+    expect(items.map((item) => (item as HTMLElement).style.paddingLeft)).toEqual(['8px', '20px', '32px', '44px'])
     const current = items[3]!
     expect(current.getAttribute('aria-current')).toBe('page')
     expect(current.tagName).toBe('DIV')
@@ -230,11 +262,12 @@ describe('DocumentTopBar', () => {
     for (const breadcrumbs of [[], [{id: hmId('site'), metadata: {name: 'Site'}}]]) {
       render(<DocumentTopBar isMobile breadcrumbs={breadcrumbs} />)
       expect(container.querySelector('[aria-label="Document path"]')).toBeNull()
-      expect(container.querySelector('nav[aria-label="Breadcrumb"]')).toBeNull()
+      expect(container.querySelectorAll('nav[aria-label="Breadcrumb"]')).toHaveLength(breadcrumbs.length ? 1 : 0)
     }
   })
 
   it('preserves draft, loading, missing and error labels in the mobile menu', () => {
+    availableWidth = 120
     render(
       <DocumentTopBar
         isMobile
@@ -264,13 +297,68 @@ describe('DocumentTopBar', () => {
       'Unpublished section',
       'Private draft',
     ])
-    expect(document.querySelector('[aria-current="page"] .italic')).not.toBeNull()
+    expect(document.querySelector('[role="menuitem"][aria-current="page"] .italic')).not.toBeNull()
     const draftParent = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
       (item) => item.textContent === 'Draft parent',
     )!
     act(() => draftParent.click())
     expect(openRoute).toHaveBeenCalledWith({key: 'draft', id: 'draft-parent'}, undefined)
   })
+
+  it('switches on available space, including status and title changes, regardless of mobile viewport', () => {
+    const breadcrumbs = [
+      {id: hmId('site'), metadata: {}},
+      {id: hmId('site', {path: ['doc']}), metadata: {name: 'Document'}},
+    ]
+    render(<DocumentTopBar isMobile breadcrumbs={breadcrumbs} status={<span>Private</span>} />)
+    const menu = () => container.querySelector('[aria-label="Document path"]')
+    expect(menu()).toBeNull()
+    availableWidth = 300
+    act(() => resizeCallbacks.forEach((callback) => callback()))
+    expect(menu()).not.toBeNull()
+    availableWidth = 400
+    act(() => resizeCallbacks.forEach((callback) => callback()))
+    expect(menu()).toBeNull()
+    statusWidth = 60
+    act(() => resizeCallbacks.forEach((callback) => callback()))
+    expect(menu()).not.toBeNull()
+    statusWidth = 0
+    trailWidth = 420
+    act(() => resizeCallbacks.forEach((callback) => callback()))
+    expect(menu()).not.toBeNull()
+    trailWidth = 200
+    act(() => resizeCallbacks.forEach((callback) => callback()))
+    expect(menu()).toBeNull()
+  })
+
+  it.each([
+    [{}, false, 'Document'],
+    [{}, true, 'Collection'],
+    [{type: AGENT_DOCUMENT_TYPE}, true, 'Agent'],
+    [{type: HM_APP_TYPE}, false, 'App'],
+    [{type: HM_TOOL_TYPE}, false, 'Tool'],
+    [{type: HM_TRIGGER_TYPE}, false, 'Trigger'],
+  ] as const)(
+    'uses the document kind icon for ancestors and the current page (%s)',
+    (metadata, isCollection, label) => {
+      availableWidth = 120
+      render(
+        <DocumentTopBar
+          isMobile
+          breadcrumbs={[
+            {id: hmId('site'), metadata: {}},
+            {id: hmId('site', {path: ['parent']}), metadata: {...metadata, name: 'Parent'}, isCollection},
+            {id: hmId('site', {path: ['parent', 'child']}), metadata: {...metadata, name: 'Child'}, isCollection},
+          ]}
+        />,
+      )
+      openPathMenu()
+      const items = Array.from(document.querySelectorAll('[role="menuitem"]'))
+      expect(items[1]?.querySelector(`svg[aria-label="${label}"]`)).not.toBeNull()
+      expect(items[2]?.querySelector(`svg[aria-label="${label}"]`)).not.toBeNull()
+      expect(document.querySelector('svg.lucide-folder')).toBeNull()
+    },
+  )
 
   it('leaves the sidebar toggle to the site header', () => {
     render(
