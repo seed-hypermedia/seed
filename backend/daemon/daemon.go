@@ -166,6 +166,8 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 	// errgroup's context either way.
 	go runMallocTrim(ctx)
 
+	watchPerfDebug(ctx, cfg.Debug.PerfDebugThreshold, cfg.DataDir, a.log)
+
 	tp := trace.NewTracerProvider(
 		trace.WithSampler(trace.AlwaysSample()),
 	)
