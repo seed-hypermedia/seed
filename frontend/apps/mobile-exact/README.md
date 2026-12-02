@@ -22,9 +22,11 @@ checkout layout.
 
 ## Internal TestFlight
 
-GitHub Actions runs the Bun tests for pull requests that touch this app or its workflow, and for every push to `main`.
-Clipper polls for successful `push` runs from this repository's `main`. It builds passing pushes in order, including
-pushes that arrived while Clipper was offline. Each commit must be on remote main and have the production bundle ID.
+GitHub Actions runs the Bun tests for pull requests that touch this app or its workflow, and for pushes to `main` that
+touch this app, the vault or the workflow. Clipper polls for successful `push` runs from this repository's `main`. It
+builds passing pushes in order, including pushes that arrived while Clipper was offline. Each commit must be on remote
+main and have the production bundle ID. A push that leaves this directory as it was in the last build on TestFlight is
+not built and gets no **TestFlight / Clipper** status.
 
 Using Clipper with the Mintter Technologies S.L. App Store Connect key in
 `~/.config/secrets/appstoreconnect-mintter-seed/key.json`, set `BUN` to the pinned Bun executable and run

@@ -22,8 +22,11 @@ class DeliveryTests(unittest.TestCase):
         self.status = Mock()
         self.jobs = [self.job]
         self.bundle = "media.hyper.seed"
+        self.unchanged = set()
 
         def git_call(command, **kwargs):
+            if command[1] == "diff":
+                return Mock(returncode=0 if command[4] in self.unchanged else 1)
             return Mock(returncode=0)
 
         for ctx in [
@@ -61,6 +64,26 @@ class DeliveryTests(unittest.TestCase):
         worker.tick()
         worker.tick()
         self.assertEqual([call.args[0]["sha"] for call in self.deliver.call_args_list], ["abc", "next", "latest"])
+
+    def test_pushes_that_leave_the_app_alone_are_not_delivered(self):
+        worker.tick()
+        self.unchanged = {"docs", "web"}
+        self.jobs = [dict(self.job, id=23, head_sha="app"), dict(self.job, id=22, head_sha="web"),
+                     dict(self.job, id=21, head_sha="docs"), self.job]
+        worker.tick()
+        worker.tick()
+        self.assertEqual([call.args[0]["sha"] for call in self.deliver.call_args_list], ["abc", "app"])
+        self.assertEqual([call.args[0] for call in self.status.call_args_list], ["abc", "abc", "app", "app"])
+        self.assertEqual(json.loads(self.state.read_text())["shipped"], "app")
+
+    def test_an_undelivered_app_change_is_built_with_the_next_push(self):
+        self.deliver.side_effect = [None, ValueError("export failed"), None]
+        worker.tick()
+        self.jobs = [dict(self.job, id=21, head_sha="app"), self.job]
+        worker.tick()
+        self.jobs.insert(0, dict(self.job, id=22, head_sha="docs"))
+        worker.tick()
+        self.assertEqual([call.args[0]["sha"] for call in self.deliver.call_args_list], ["abc", "app", "docs"])
 
     def test_failure_waits_for_a_new_attempt(self):
         self.deliver.side_effect = ValueError("export failed")

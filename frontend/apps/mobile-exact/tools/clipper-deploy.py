@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy tested Seed Exact pushes from main in order. Run from Clipper's launch agent."""
+"""Deploy tested main pushes that change Seed Exact, in order. Run from Clipper's launch agent."""
 import datetime
 import fcntl
 import json
@@ -87,6 +87,8 @@ def tick():
         return  # Armed before the PR merges.
     previous = json.loads(STATE.read_text()) if STATE.exists() else {}
     cursor = previous.get("attempt", [0])[0]
+    # The commit whose app is on TestFlight. Older state files only record it as a successful sha.
+    shipped = previous.get("shipped") or (previous.get("sha") if previous.get("phase") == "success" else None)
     endpoint = f"repos/{REPO}/actions/workflows/seed-exact.yml/runs?branch=main&event=push&per_page=100"
     candidates = []
     page = 1
@@ -114,14 +116,21 @@ def tick():
         if subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], cwd=SEED).returncode:
             continue
         manifest = json.loads(output("git", "show", f"{sha}:{APP}/app.json"))
-        if manifest["app"]["id"] == "media.hyper.seed":
-            break
+        if manifest["app"]["id"] != "media.hyper.seed":
+            continue
+        if shipped and not subprocess.run(["git", "diff", "--quiet", shipped, sha, "--", APP], cwd=SEED).returncode:
+            # The app is already on TestFlight as built from these files. Move past the push.
+            previous = dict(previous, attempt=attempt, sha=sha, phase="unchanged", shipped=shipped, reported=True)
+            save(previous)
+            continue
+        break
     else:
         return
     if previous.get("attempt") == attempt:
         state = previous
     else:
-        state = dict(attempt=attempt, sha=sha, build=allocate_build(previous.get("build")), phase="pending")
+        state = dict(attempt=attempt, sha=sha, build=allocate_build(previous.get("build")), phase="pending",
+                     shipped=shipped)
         save(state)
     if state["phase"] == "pending":
         status(sha, "pending", f"Building Seed Exact {state['build']}", job["html_url"])
@@ -133,6 +142,7 @@ def tick():
             state["phase"] = "failure"
         else:
             state["phase"] = "success"
+            state["shipped"] = sha
         save(state)
     if not state.get("reported"):
         message = ("Available to internal testers" if state["phase"] == "success" else "Delivery failed")
