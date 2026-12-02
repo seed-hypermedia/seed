@@ -146,6 +146,11 @@ jobs:
           --out="$RUNNER_TEMP/layout-shift-report"
         env:
           VIEWPORT: ${{ matrix.viewport }}
+      - name: Mark failed shard attempts
+        if: ${{ failure() && github.run_attempt > 1 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/layout-shift-report"
+          echo "Shard attempt failed" > "$RUNNER_TEMP/layout-shift-report/shard-failed.txt"
       - name: Upload shard
         if: always()
         uses: actions/upload-artifact@v4
@@ -154,6 +159,7 @@ jobs:
           path: ${{ runner.temp }}/layout-shift-report
           retention-days: 14
           if-no-files-found: ignore
+          overwrite: true
 
   audit:
     name: Layout shift audit
@@ -183,6 +189,7 @@ jobs:
           path: ${{ runner.temp }}/layout-shift-report
           retention-days: 14
           if-no-files-found: ignore
+          overwrite: true
       - name: Require successful shards
         if: ${{ !cancelled() }}
         env:
