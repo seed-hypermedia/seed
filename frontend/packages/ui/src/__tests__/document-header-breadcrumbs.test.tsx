@@ -191,12 +191,12 @@ describe('DocumentHeader Breadcrumbs', () => {
     }
   })
 
-  it('renders an editor remove button on the actual document icon', () => {
+  it.each([{path: []}, {path: ['doc']}])('renders an editor remove button on the actual icon at $path', ({path}) => {
     const onRemoveIcon = vi.fn()
 
     renderWithProvider(
       <DocumentHeader
-        docId={hmId('site', {path: ['doc']})}
+        docId={hmId('site', {path})}
         docMetadata={{name: 'Doc', icon: 'ipfs://icon-cid'} as any}
         authors={[]}
         updateTime={null}
@@ -310,6 +310,20 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(container.querySelector('.pb-2')).toBeNull()
   })
 
+  it('treats a temporary home draft path as a home header', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site', {path: ['temporary-draft']})}
+        docMetadata={{}}
+        authors={[]}
+        updateTime={null}
+        isHomeDocument
+        showByline={false}
+      />,
+    )
+    expect(container.textContent).toContain('Unknown Space')
+  })
+
   it('renders the home document title and summary with no byline', () => {
     renderWithProvider(
       <DocumentHeader
@@ -326,6 +340,27 @@ describe('DocumentHeader Breadcrumbs', () => {
     // No author byline and no date row.
     expect(container.textContent).not.toContain('Alice')
     expect(container.querySelector('.pb-2')).toBeNull()
+  })
+
+  it('keeps the mobile metadata action available without the home byline', () => {
+    const onAdd = vi.fn()
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'My Space'}}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+        mobileBylineAction={<button onClick={onAdd}>Add document metadata</button>}
+      />,
+    )
+
+    const actions = Array.from(container.querySelectorAll('button')).filter(
+      (button) => button.textContent === 'Add document metadata',
+    )
+    expect(actions).toHaveLength(1)
+    act(() => actions[0]!.click())
+    expect(onAdd).toHaveBeenCalledOnce()
   })
 
   it('renders "Unknown Space" for a home document with no name', () => {

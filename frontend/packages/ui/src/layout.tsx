@@ -1,4 +1,5 @@
 import {HMMetadata} from '@seed-hypermedia/client/hm-types'
+import {getDocumentContentWidth} from '@shm/shared/utils/document-layout'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 import {forwardRef, useMemo, useRef, useState} from 'react'
 import {ScrollArea} from './components/scroll-area'
@@ -26,17 +27,15 @@ export type BreakpointConfig = {
   tabletBreakpoint: number
 }
 
-export const widthValues = {
-  S: 600,
-  M: 700,
-  L: 900,
-}
+export {documentWidthValues as widthValues} from '@shm/shared/utils/document-layout'
 
 export const useDocumentLayout = (
   config: Partial<
     BreakpointConfig & {
       contentWidth: HMMetadata['contentWidth']
       showSidebars: boolean
+      /** Home uses a wider column for the same Small/Medium/Large setting. */
+      isHomeDocument: boolean
     }
   > = {},
 ) => {
@@ -45,7 +44,10 @@ export const useDocumentLayout = (
   const media = useMedia()
 
   // Get content width configuration
-  const contentMaxWidth = useMemo(() => getContentWidth(config.contentWidth), [config.contentWidth])
+  const contentMaxWidth = useMemo(
+    () => getDocumentContentWidth(config.contentWidth, config.isHomeDocument),
+    [config.contentWidth, config.isHomeDocument],
+  )
 
   // State for layout booleans - only updates when crossing breakpoints
   const [layoutState, setLayoutState] = useState(() => {
@@ -184,11 +186,4 @@ export const useDocumentLayout = (
     }),
     [layoutState.showSidebars, layoutState.showCollapsed, contentMaxWidth, config.showSidebars, media.gtSm],
   )
-}
-
-function getContentWidth(contentWidth: HMMetadata['contentWidth']) {
-  if (contentWidth === 'S') return widthValues.S
-  if (contentWidth === 'M') return widthValues.M
-  if (contentWidth === 'L') return widthValues.L
-  return widthValues.M
 }

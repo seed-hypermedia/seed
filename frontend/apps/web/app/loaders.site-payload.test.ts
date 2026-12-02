@@ -62,22 +62,45 @@ vi.mock('./server-universal-client', () => ({
 
 const docId = hmId(SITE_UID, {path: ['notes'], latest: true})
 
-async function load(userAgent: string, viewTerm: string | null, opts: {withContent?: boolean} = {}) {
+async function load(userAgent: string, viewTerm: string | null, opts: {withContent?: boolean; home?: boolean} = {}) {
   const {loadSiteResource, loadSiteResourceWithContent} = await import('./loaders')
   const {parseRequest} = await import('./request')
   const parsedRequest = parseRequest(
     new Request(`https://example.com/notes${viewTerm ? `/:${viewTerm}` : ''}`, {headers: {'user-agent': userAgent}}),
   )
+  const resourceId = opts.home ? hmId(SITE_UID, {latest: true}) : docId
   const extra = {viewTerm, isInspect: false}
   const response = opts.withContent
-    ? await loadSiteResourceWithContent(parsedRequest, docId, extra)
-    : await loadSiteResource(parsedRequest, docId, extra)
+    ? await loadSiteResourceWithContent(parsedRequest, resourceId, extra)
+    : await loadSiteResource(parsedRequest, resourceId, extra)
   return deserialize<any>(await response.json())
 }
 
 describe('document route payload', () => {
   beforeEach(() => {
     renderDocumentToHTML.mockClear()
+  })
+
+  it.each([
+    {width: 'S', home: true, expected: 668},
+    {width: 'M', home: true, expected: 868},
+    {width: 'L', home: true, expected: 1068},
+    {width: undefined, home: true, expected: 868},
+    {width: 'S', home: false, expected: 568},
+    {width: 'M', home: false, expected: 668},
+    {width: 'L', home: false, expected: 868},
+  ] as const)('renders SSR media at the $width width for home=$home', async ({width, home, expected}) => {
+    const metadata = document.metadata
+    document.metadata = {...metadata, contentWidth: width}
+    try {
+      await load(BROWSER_UA, null, {home})
+      expect(renderDocumentToHTML).toHaveBeenLastCalledWith(
+        document.content,
+        expect.objectContaining({editorWidth: expected}),
+      )
+    } finally {
+      document.metadata = metadata
+    }
   })
 
   it('ships the document without its content; the dehydrated resource query carries it', async () => {

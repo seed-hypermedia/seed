@@ -195,11 +195,7 @@ import {DirectoryPageContent} from './directory-page'
 import {CommentsFooterContext, DiscussionsPageContent} from './discussions-page'
 import {DocumentCover} from './document-cover'
 import {AuthorPayload, BreadcrumbEntry, DocumentHeader} from './document-header'
-import {
-  DocumentMetadataAffordanceButtons,
-  EditableDocumentMetadataFields,
-  HomeDocumentMetadataAffordanceBar,
-} from './document-metadata-affordances'
+import {DocumentMetadataAffordanceButtons, EditableDocumentMetadataFields} from './document-metadata-affordances'
 import {DocumentMetadataView} from './document-metadata-view'
 import {DocumentTools} from './document-tools'
 import {DocumentTopBar} from './document-top-bar'
@@ -2685,6 +2681,7 @@ function DocumentBody({
   const {showSidebars, showCollapsed, sidebarProps, mainContentProps, elementRef, wrapperProps, contentMaxWidth} =
     useDocumentLayout({
       contentWidth: display.contentWidth,
+      isHomeDocument: isHomeDoc,
       showSidebars: !isHomeDoc && display.showOutline && activeView === 'content',
     })
 
@@ -3311,9 +3308,6 @@ function DocumentBody({
           onChangeCover={canEditCurrentRoute && metadata?.cover && fileUpload ? changeCover : undefined}
         />
       )}
-      {isHomeDoc && canEditCurrentRoute && activeView === 'content' ? (
-        <HomeDocumentMetadataControls metadata={metadata as any} fileUpload={fileUpload} />
-      ) : null}
 
       {!isMobile ? (
         <div
@@ -3322,15 +3316,32 @@ function DocumentBody({
             wrapperProps.className,
             'flex-none',
             !showSidebars && 'justify-center',
+            // Compensate for Home's extra side padding only at the same desktop breakpoint.
+            isHomeDoc && 'md:[--home-header-extra-width:32px]',
             fullWidthHeader && '!block w-full',
           )}
-          style={fullWidthHeader ? {...wrapperProps.style, maxWidth: undefined} : wrapperProps.style}
+          style={
+            fullWidthHeader
+              ? {...wrapperProps.style, maxWidth: undefined}
+              : isHomeDoc
+                ? {...wrapperProps.style, maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`}
+                : wrapperProps.style
+          }
         >
           {showSidebars && !isCollection && <div {...sidebarProps} className={cn(sidebarProps.className, '!h-auto')} />}
           <div
             {...mainContentProps}
             className={cn(mainContentProps.className, 'flex flex-col', fullWidthHeader && '!w-full !max-w-none')}
-            style={fullWidthHeader ? {...mainContentProps.style, maxWidth: undefined} : mainContentProps.style}
+            style={
+              fullWidthHeader
+                ? {...mainContentProps.style, maxWidth: undefined}
+                : isHomeDoc
+                  ? {
+                      ...mainContentProps.style,
+                      maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`,
+                    }
+                  : mainContentProps.style
+            }
           >
             {!isAgentDocument &&
               !appKind &&
@@ -3345,6 +3356,7 @@ function DocumentBody({
                   fileUpload={fileUpload}
                   flushByline={isCollection}
                   showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ) : (
                 <DocumentHeader
@@ -3356,6 +3368,7 @@ function DocumentBody({
                   version={document.version}
                   flushByline={isCollection}
                   showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ))}
           </div>
@@ -3379,6 +3392,7 @@ function DocumentBody({
                 fileUpload={fileUpload}
                 flushByline={isCollection}
                 showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ) : (
               <DocumentHeader
@@ -3390,6 +3404,7 @@ function DocumentBody({
                 version={document.version}
                 flushByline={isCollection}
                 showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ))}
         </div>
@@ -3732,6 +3747,7 @@ function EditableDocumentHeader({
   fileUpload,
   flushByline,
   showByline = true,
+  isHomeDocument,
   titleAccessory,
 }: {
   docId: UnpackedHypermediaId
@@ -3743,13 +3759,18 @@ function EditableDocumentHeader({
   fileUpload?: (file: File) => Promise<string>
   flushByline?: boolean
   showByline?: boolean
+  isHomeDocument: boolean
   titleAccessory?: React.ReactNode
 }) {
   const ctx = useDocumentSelector(selectContext)
   const isEditing = useDocumentSelector(selectIsEditing)
+  const isUnpublishedDraft = useDocumentSelector(selectIsUnpublishedDraft)
   const focusTitleOnMount = useDocumentSelector(selectShouldFocusDraftTitle)
   const send = useDocumentSend()
   const [summaryRequested, setSummaryRequested] = useState(false)
+  // The automatically created home genesis is not a user's first publication.
+  const showEmptySummary =
+    isHomeDocument && (isUnpublishedDraft || (!!ctx.document?.genesis && ctx.document.version === ctx.document.genesis))
 
   // Use machine context metadata if it has been changed, otherwise fall back to document metadata
   const name = ctx.metadata?.name ?? docMetadata?.name ?? ''
@@ -3766,12 +3787,14 @@ function EditableDocumentHeader({
       version={version}
       flushByline={flushByline}
       showByline={showByline}
+      isHomeDocument={isHomeDocument}
       titleAccessory={titleAccessory}
       mobileBylineAction={
         <DocumentMetadataAffordanceButtons
           metadata={metadata}
           visible
           mobileOnly
+          hideSummaryButton={showEmptySummary}
           fileUpload={fileUpload}
           onBeforeMetadataChange={() => {
             if (!isEditing) send({type: 'edit.start'})
@@ -3809,6 +3832,8 @@ function EditableDocumentHeader({
         metadata={metadata}
         fileUpload={fileUpload}
         focusTitleOnMount={focusTitleOnMount}
+        isHomeDocument={isHomeDocument}
+        showEmptySummary={showEmptySummary}
         onBeginEdit={() => {
           if (!isEditing) send({type: 'edit.start'})
         }}
@@ -3996,29 +4021,6 @@ function CommentsPanelContent({
         }
       />
     </CommentsProvider>
-  )
-}
-
-function HomeDocumentMetadataControls({
-  metadata,
-  fileUpload,
-}: {
-  metadata: HMDocument['metadata']
-  fileUpload?: (file: File) => Promise<string>
-}) {
-  const send = useDocumentSend()
-  const {beginEditIfNeeded} = useEditorGate()
-
-  return (
-    <HomeDocumentMetadataAffordanceBar
-      metadata={metadata}
-      fileUpload={fileUpload}
-      onBeginEdit={beginEditIfNeeded}
-      onMetadata={(patch) => {
-        beginEditIfNeeded()
-        send({type: 'change', metadata: patch})
-      }}
-    />
   )
 }
 

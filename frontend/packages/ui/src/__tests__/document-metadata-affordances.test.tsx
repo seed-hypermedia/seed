@@ -7,11 +7,7 @@ vi.mock('../image-processing', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../image-processing')>()),
   processImage: vi.fn((file: File) => Promise.resolve(file)),
 }))
-import {
-  DocumentMetadataAffordanceButtons,
-  EditableDocumentMetadataFields,
-  HomeDocumentMetadataAffordanceBar,
-} from '../document-metadata-affordances'
+import {DocumentMetadataAffordanceButtons, EditableDocumentMetadataFields} from '../document-metadata-affordances'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY, processImage} from '../image-processing'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
@@ -274,6 +270,37 @@ describe('EditableDocumentMetadataFields', () => {
     })
     return {onMetadata}
   }
+
+  it('keeps the first home summary visible after blur and restores optional behavior after publishing', async () => {
+    await renderFields({name: '', isHomeDocument: true, showEmptySummary: true, fileUpload: vi.fn()})
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    const summary = container.querySelector<HTMLTextAreaElement>('[aria-label="Document summary"]')!
+    expect(title.placeholder).toBe('Name your space')
+    expect(summary).not.toBeNull()
+    expect(summary.placeholder).toBe('Add a summary of what your space is about')
+    expect(buttonWithText('Add Summary')).toBeNull()
+    act(() => summary.focus())
+    act(() => title.focus())
+    expect(container.querySelector('[aria-label="Document summary"]')).not.toBeNull()
+
+    await renderFields({name: '', isHomeDocument: true, showEmptySummary: false, fileUpload: vi.fn()})
+    expect(container.querySelector('[aria-label="Document summary"]')).toBeNull()
+    expect(buttonWithText('Add Summary')).not.toBeNull()
+    click(buttonWithText('Add Summary'))
+    expect(container.querySelector('[aria-label="Document summary"]')).not.toBeNull()
+  })
+
+  it('preserves ordinary document placeholders and optional summary', async () => {
+    await renderFields({name: ''})
+    expect(container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!.placeholder).toBe(
+      'Document Title',
+    )
+    expect(container.querySelector('[aria-label="Document summary"]')).toBeNull()
+    click(buttonWithText('Add Summary'))
+    expect(container.querySelector<HTMLTextAreaElement>('[aria-label="Document summary"]')!.placeholder).toBe(
+      'Document Summary',
+    )
+  })
 
   it('positions desktop affordances above the title without reserving layout height', async () => {
     await renderFields({fileUpload: vi.fn()})
@@ -604,37 +631,5 @@ describe('EditableDocumentMetadataFields', () => {
     const summary = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Document summary"]')
     expect(summary).not.toBeNull()
     expect(document.activeElement).toBe(summary)
-  })
-})
-
-describe('HomeDocumentMetadataAffordanceBar', () => {
-  async function renderHomeBar(
-    props: Partial<
-      React.ComponentProps<typeof import('../document-metadata-affordances').HomeDocumentMetadataAffordanceBar>
-    > = {},
-  ) {
-    const onMetadata = props.onMetadata ?? vi.fn()
-    act(() => {
-      root.render(
-        <HomeDocumentMetadataAffordanceBar metadata={{}} onMetadata={onMetadata} onBeginEdit={vi.fn()} {...props} />,
-      )
-    })
-    return {onMetadata}
-  }
-
-  it('renders a focusable top affordance area for home documents', async () => {
-    await renderHomeBar({fileUpload: vi.fn()})
-    const bar = container.querySelector<HTMLElement>('[data-home-document-metadata-affordances]')
-    expect(bar).not.toBeNull()
-    expect(bar?.tabIndex).toBe(-1)
-    expect(buttonWithText('Add icon')).not.toBeNull()
-    expect(container.querySelector('[data-document-metadata-affordances]')?.className).toContain('opacity-100')
-  })
-
-  it('does not render summary controls for home documents', async () => {
-    await renderHomeBar({metadata: {summary: 'Home summary'}, fileUpload: vi.fn()})
-
-    expect(buttonWithText('Add Summary')).toBeNull()
-    expect(container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Document summary"]')).toBeNull()
   })
 })
