@@ -131,3 +131,34 @@ describe('copying a document into an app', () => {
     expect(publishedRef().path).toBe('/weather/convert-2')
   })
 })
+
+describe('writing in a space the account was granted', () => {
+  const teamDoc = hmId(bob.accountId, {path: ['ion']})
+
+  /** The node, holding one writer grant in Bob's space for `delegate`. */
+  function grantWriter(delegate: string) {
+    const request = mocks.client.request as (key: string, input: unknown) => Promise<unknown>
+    mocks.client.request = async (key: string, input: unknown) => {
+      if (key === 'ListCapabilities')
+        return {capabilities: [{id: 'writer-grant', account: bob.accountId, delegate, role: 'WRITER', path: ''}]}
+      if (key === 'GetCID') return {value: {type: 'Capability'}}
+      return request(key, input)
+    }
+    renderToStaticMarkup(<Probe />)
+  }
+
+  it('uses the grant of the selected account when a session key signs for it', async () => {
+    // A browser session: Alice's account is selected, and a key of the session's own signs.
+    const session = makeSigner(7)
+    mocks.client.getSigner = () => session
+    grantWriter(alice.accountId)
+
+    await publisher.update(teamDoc, [{type: 'SetAttributes', attrs: [{key: ['name'], value: 'Ion'}]}])
+    expect(published.map((blob) => blob.cid)).toEqual(['writer-grant', 'host-change'])
+  })
+
+  it('refuses when the grant names another account', async () => {
+    grantWriter(makeSigner(9).accountId)
+    await expect(publisher.update(teamDoc, [])).rejects.toThrow('Your account cannot write here')
+  })
+})

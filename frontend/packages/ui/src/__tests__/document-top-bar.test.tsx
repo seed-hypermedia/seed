@@ -24,6 +24,7 @@ vi.mock('@shm/shared/utils/navigation', () => ({
 }))
 
 import {DocumentTopBar} from '../document-top-bar'
+import {SiteSidebarProvider} from '../site-sidebar-context'
 
 let container: HTMLDivElement
 let root: Root
@@ -269,5 +270,18 @@ describe('DocumentTopBar', () => {
     )!
     act(() => draftParent.click())
     expect(openRoute).toHaveBeenCalledWith({key: 'draft', id: 'draft-parent'}, undefined)
+  })
+
+  it('leaves the sidebar toggle to the site header', () => {
+    render(
+      <SiteSidebarProvider open={false} setOpen={() => {}}>
+        <DocumentTopBar
+          breadcrumbs={[{id: hmId('site'), metadata: {name: 'Site'}}]}
+          actions={<button type="button">Publish</button>}
+        />
+      </SiteSidebarProvider>,
+    )
+
+    expect(container.querySelector('[aria-label="Open sidebar"]')).toBeNull()
   })
 })

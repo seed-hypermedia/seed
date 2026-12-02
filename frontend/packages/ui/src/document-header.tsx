@@ -35,6 +35,7 @@ import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
 const DOCUMENT_HEADER_COVER_OVERLAP = 120
+const HOME_HEADER_COVER_OVERLAP = 64
 const DOCUMENT_ICON_HEADER_OVERLAP = 40
 
 export type AuthorPayload = HMMetadataPayload
@@ -64,6 +65,7 @@ export function DocumentHeader({
   documentTools,
   showTitle = true,
   showByline = true,
+  isHomeDocument = !docId?.path?.length,
   children,
   onRemoveIcon,
   onChangeIcon,
@@ -80,8 +82,10 @@ export function DocumentHeader({
   visibility?: HMResourceVisibility
   version?: HMDocument['version'] | null
   showTitle?: boolean
-  /** Show the authors/date/siteUrl/mobileBylineAction row. Default true; set false to hide the whole row (e.g. home documents). */
+  /** Show the authors/date/siteUrl row. Metadata actions remain available when hidden (e.g. home documents). */
   showByline?: boolean
+  /** Includes new home drafts whose temporary route has a non-root path. */
+  isHomeDocument?: boolean
   children?: React.ReactNode
   onRemoveIcon?: () => void
   /** Replaces the document icon with an image chosen in the icon picker. */
@@ -95,7 +99,7 @@ export function DocumentHeader({
   const hasCover = useMemo(() => !!docMetadata?.cover, [docMetadata])
   const hasIcon = useMemo(() => !!docMetadata?.icon, [docMetadata])
   const [iconPickerOpen, setIconPickerOpen] = useState(false)
-  const isHomeDoc = !docId?.path?.length
+  const coverOverlap = isHomeDocument ? HOME_HEADER_COVER_OVERLAP : DOCUMENT_HEADER_COVER_OVERLAP
   const highlighter = useHighlighter()
   const displayAuthors = useMemo(() => {
     const seen = new Set<string>()
@@ -110,13 +114,23 @@ export function DocumentHeader({
 
   return (
     <Container
-      className={cn('dark:bg-background relative w-full rounded-lg bg-white', hasCover ? 'pt-2' : 'pt-2 md:pt-15')}
+      className={cn(
+        'dark:bg-background relative w-full rounded-lg bg-white',
+        isHomeDocument
+          ? cn('px-4 pt-4 pb-4 md:px-8 md:pb-6', hasCover ? 'md:pt-6' : 'md:pt-15')
+          : hasCover
+            ? 'pt-2'
+            : 'pt-2 md:pt-15',
+        isHomeDocument && hasCover && 'rounded-b-none',
+      )}
       style={{
-        marginTop: hasCover ? -DOCUMENT_HEADER_COVER_OVERLAP : 0,
+        marginTop: hasCover ? -coverOverlap : 0,
+        // A title-only home must still reach the bottom of the cover.
+        minHeight: isHomeDocument && hasCover ? coverOverlap : undefined,
       }}
     >
       <div className="flex flex-col gap-2 md:gap-4">
-        {!isHomeDoc && docId && hasIcon ? (
+        {docId && hasIcon ? (
           <div
             className="group/icon relative -mb-2 flex w-fit md:-mb-4"
             style={{
@@ -174,17 +188,22 @@ export function DocumentHeader({
             {showTitle && (
               <div className="flex items-center gap-3">
                 <SizableText
-                  className="min-w-0 text-2xl max-md:leading-tight md:text-4xl lg:text-5xl"
+                  className={cn(
+                    'min-w-0 max-md:leading-tight',
+                    isHomeDocument ? 'text-3xl md:text-5xl lg:text-6xl' : 'text-2xl md:text-4xl lg:text-5xl',
+                  )}
                   weight="bold"
                   {...highlighter(docId)}
                 >
-                  {isHomeDoc ? getSpaceName(docMetadata) : docMetadata?.name}
+                  {isHomeDocument ? getSpaceName(docMetadata) : docMetadata?.name}
                 </SizableText>
                 {titleAccessory}
               </div>
             )}
             {docMetadata?.summary ? (
-              <span className="text-muted-foreground font-sans text-xl">{docMetadata?.summary}</span>
+              <span className={cn('text-muted-foreground font-sans', isHomeDocument ? 'text-2xl' : 'text-xl')}>
+                {docMetadata?.summary}
+              </span>
             ) : null}
           </>
         )}
@@ -264,6 +283,8 @@ export function DocumentHeader({
               {mobileBylineAction}
             </div>
           </div>
+        ) : mobileBylineAction ? (
+          <div className="flex justify-end md:hidden">{mobileBylineAction}</div>
         ) : null}
       </div>
       {documentTools}

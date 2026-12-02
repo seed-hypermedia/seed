@@ -21,7 +21,6 @@ import (
 	"seed/backend/util/colx"
 	"seed/backend/util/dqb"
 	"seed/backend/util/errutil"
-	"seed/backend/util/lwwmap"
 	"seed/backend/util/maybe"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -1779,24 +1778,23 @@ func (srv *Server) baseAccountQuery() *dqb.SelectQuery {
 			"subs.id IS NOT NULL AS is_subscribed",
 			"(SELECT 1 FROM unread_resources WHERE iri >= 'hm://' || spaces.id AND iri < 'hm://' || spaces.id || X'FFFF') AS is_unread",
 			"(SELECT COALESCE(json_group_object(dak.key, json_object('key', dak.key, 'v', da.value, 't', da.timestamp, 'o', da.operation, 'a', da.actor, 'k', da.kind)), '{}') FROM document_attributes da JOIN document_attribute_keys dak ON dak.id = da.key WHERE da.resource = (SELECT resources.id FROM resources WHERE iri = 'hm://' || spaces.id)) AS metadata",
+			// Only the account's own key can set its profile, so we read its newest Profile signed by that key.
+			// Profiles signed by agent keys for the account are still indexed, but are ignored.
 			`(
-	SELECT
-		json_group_array(json_object(
-			'ts', ts,
-			'profile', json(extra_attrs)
-		))
-	FROM (
-        SELECT
-        	*,
-            ROW_NUMBER() OVER (PARTITION BY resource, author ORDER BY ts DESC) AS rn
-		FROM structural_blobs
-		WHERE resource = (SELECT id FROM resources WHERE iri = 'hm://' || spaces.id)
-		AND type = 'Profile'
-		AND extra_attrs IS NOT NULL
-	) ranked
-	WHERE rn = 1
-	GROUP BY resource
-) AS profiles`,
+	SELECT json_object(
+		'id', sb.id,
+		'ts', sb.ts,
+		'profile', json(sb.extra_attrs)
+	)
+	FROM structural_blobs sb
+	JOIN resources r ON r.id = sb.resource
+	WHERE r.iri = 'hm://' || spaces.id
+	AND sb.type = 'Profile'
+	AND sb.author = r.owner
+	AND sb.extra_attrs IS NOT NULL
+	ORDER BY sb.ts DESC, sb.id DESC
+	LIMIT 1
+) AS profile`,
 		).
 		From("spaces").
 		LeftJoin("(SELECT DISTINCT substr(iri, 6, 48) AS id FROM subscriptions) subs", "spaces.id = subs.id")
@@ -1860,7 +1858,7 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		isSubscribed     = row.ColumnInt(seq()) != 0
 		isUnread         = row.ColumnInt64(seq()) > 0
 		metadataJSON     = row.ColumnBytesUnsafe(seq())
-		profilesJSON     = row.ColumnBytesUnsafe(seq())
+		profileRaw       = row.ColumnBytesUnsafe(seq())
 	)
 
 	var attrs blob.DocIndexedAttrs
@@ -1909,60 +1907,33 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		IsSubscribed: isSubscribed,
 	}
 
-	if len(profilesJSON) > 0 {
-		profile := lwwmap.New()
+	if len(profileRaw) > 0 {
+		var p dbProfile
 
-		var profiles []dbProfile
-
-		if err := json.Unmarshal(profilesJSON, &profiles); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal profiles: %w", err)
+		if err := json.Unmarshal(profileRaw, &p); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal profile: %w", err)
 		}
 
-		for _, p := range profiles {
-			if p.Profile.Alias > 0 {
-				profile.Set(p.Ts, []string{"alias"}, p.Profile.Alias)
-			}
-
-			if p.Profile.Name != "" {
-				profile.Set(p.Ts, []string{"name"}, p.Profile.Name)
-			}
-
-			if p.Profile.Icon != "" {
-				profile.Set(p.Ts, []string{"icon"}, p.Profile.Icon)
-			}
-
-			if p.Profile.Description != "" {
-				profile.Set(p.Ts, []string{"description"}, p.Profile.Description)
-			}
-		}
-
-		// If we have alias we ignore all the other profile fields.
-		aliasID, ok := profile.Get([]string{"alias"})
-		if ok {
-			alias, err := lookup.PublicKey(aliasID.(int64))
+		// An alias profile redirects to another account and has no other fields.
+		if p.Profile.Alias > 0 {
+			alias, err := lookup.PublicKey(p.Profile.Alias)
 			if err != nil {
 				return nil, fmt.Errorf("failed to lookup alias: %w", err)
 			}
 			item.AliasAccount = alias.String()
 		} else {
-			item.Profile = &documents.Profile{}
-
-			name, ok := profile.Get([]string{"name"})
-			if ok {
-				item.Profile.Name = name.(string)
+			c, err := lookup.CID(p.ID)
+			if err != nil {
+				return nil, fmt.Errorf("failed to lookup profile blob: %w", err)
 			}
 
-			icon, ok := profile.Get([]string{"icon"})
-			if ok {
-				item.Profile.Icon = icon.(string)
+			item.Profile = &documents.Profile{
+				Name:        p.Profile.Name,
+				Icon:        p.Profile.Icon,
+				Description: p.Profile.Description,
+				UpdateTime:  timestamppb.New(time.UnixMilli(p.Ts)),
+				Version:     c.String(),
 			}
-
-			description, ok := profile.Get([]string{"description"})
-			if ok {
-				item.Profile.Description = description.(string)
-			}
-
-			item.Profile.UpdateTime = timestamppb.New(time.UnixMilli(profile.MaxTS()))
 		}
 	}
 
@@ -1974,6 +1945,7 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 }
 
 type dbProfile struct {
+	ID      int64 `json:"id"`
 	Ts      int64 `json:"ts"`
 	Profile struct {
 		Alias       int64  `json:"alias"`
@@ -2008,8 +1980,9 @@ func (srv *Server) UpdateProfile(ctx context.Context, in *documents.UpdateProfil
 		return nil, err
 	}
 
-	if err := srv.checkWriteAccess(ctx, acc, "", kp); err != nil {
-		return nil, err
+	// Readers ignore profiles that other keys sign for the account, so don't create them.
+	if !kp.Principal().Equal(acc) {
+		return nil, status.Errorf(codes.PermissionDenied, "only the account's own key can sign its profile: key '%s' is not account '%s'", kp.Principal(), acc)
 	}
 
 	sb, err := blob.NewProfile(kp, in.Profile.Name, blob.URI(in.Profile.Icon), in.Profile.Description, acc, cclock.New().MustNow())

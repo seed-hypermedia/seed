@@ -1,6 +1,6 @@
 ---
 name: Daemon operations
-summary: This page shows how to find out why a Seed daemon is slow or uses too much memory, with the read pool, the SQLite page caches, the debug pages and the flag that limits the heap.
+summary: This page shows how to find out why a Seed daemon is slow or uses too much memory, with the capture it writes when it gets slow, the read pool, the SQLite page caches, the debug pages and the flag that limits the heap.
 ---
 The [daemon](../software/daemon.md) is the program that stores, indexes and [syncs](../protocol/network.md) Seed content. This page is for the person who runs one, on a [site](../protocol/sites.md) or on their own machine, and finds it slow or large.
 
@@ -20,6 +20,45 @@ A client must not read every page of an expensive listing, such as `ListCitation
 
 A restart only clears the waiting requests for a few minutes. Call a fix proven only after a long period of real traffic, never after the quiet minutes that follow a restart.
 
+# Performance debug captures
+
+Sometimes the daemon starts to answer in seconds what it normally answers in milliseconds, and does not get better by itself. The daemon notices this on its own and writes down what is needed to find the cause.
+
+**What starts it.** Any database operation that lasts 5 seconds or more. `-debug.perf-debug-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, recorded or written.
+
+**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. It does this at most once every 10 minutes.
+
+**What it writes.** One file, `debug/perf_debug/perf_debug-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
+
+- `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
+- `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
+- `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory in use, and how long the Go runtime made work wait.
+- `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
+
+The file contains the SQL statements and their arguments, such as document addresses and peer ids. It stays on the machine until somebody sends it.
+
+**If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/perf_debug` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
+
+## Reading a capture
+
+Start with the goroutine dumps. They show where the daemon waits:
+
+- **Many parts waiting for a database connection:** the read pool is empty. The parts that hold the connections are the ones to look at next.
+- **Parts inside a SQLite call in every dump, and `cpu.pprof` shows them using the CPU:** a query does too much work. The counters below say which one.
+- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk or for a lock. `process.txt` says whether the machine was busy.
+- **Parts waiting on a lock or a channel outside the database:** the problem is in the daemon's own code at that place.
+
+During the two minutes, `/debug/sqlite` shows these columns for each statement, under "Performance debug":
+
+| Column | Meaning |
+|---|---|
+| dur | The time the caller waited for the statement. It includes the Go code that ran between rows and the statements that code ran, so a large value does not mean SQLite was slow. |
+| pages read | Pages read from the database file because the connection did not have them in its cache. |
+| vm steps | How much work SQLite did for the statement. A slow statement with few of them was waiting, not working. |
+| scan steps, sorts, autoindex | Rows visited by full table scans, sorts, and rows put into temporary indexes. High values mean a query without a useful index. |
+
+The "Database" section of the same page shows the size of the database file and of the write-ahead log (WAL), and how the background checkpoint is doing. A WAL that grows and a "behind in a row" count that keeps rising mean that readers stop the daemon from clearing the WAL, which makes every read slower.
+
 # Memory <!-- id:JGMXoiu6 -->
 
 Most of the memory the daemon uses is C heap, not Go heap. Every connection in the pool keeps its own SQLite page cache of up to 256 MiB (`cache_size` in [sqlite.go](https://github.com/seed-hypermedia/seed/blob/main/backend/storage/sqlite.go)). The same limit applies to the in-memory sort buffer of each running ORDER BY or GROUP BY. SQLite frees that memory quickly: in WAL mode a reader drops its whole cache when it starts a read after a commit, and a sort buffer goes away with its statement. <!-- id:Ulhs26Dc -->
@@ -34,7 +73,7 @@ On Linux the daemon therefore calls `malloc_trim(0)` once a minute. That gives w
 
 Two debug pages show where the memory is:
 
-- `/debug/sqlite` shows SQLite's heap, its highest point, and every connection's page cache with hit and miss counts.
+- `/debug/sqlite` shows SQLite's heap, its highest point, and every connection's page cache with hit and miss counts. It also shows the database and WAL file sizes.
 - `/debug/malloc` shows the memory the process holds, glibc's totals, the record of trims, and the report for each arena.
 
 `-storage.sqlite-soft-heap-limit` limits the total in use. Above it, page caches reuse their oldest pages and do not grow. These pages and this flag are for one case: the system kills a daemon for lack of memory at many gigabytes, while its Go heap is under 1 GB.

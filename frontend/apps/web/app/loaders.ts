@@ -1,5 +1,6 @@
 import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {renderDocumentToHTML} from '@shm/editor/ssr-render'
+import {getDocumentContentWidth} from '@shm/shared/utils/document-layout'
 import {resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {hmBlockToEditorBlock} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {Code, ConnectError} from '@connectrpc/connect'
@@ -366,13 +367,6 @@ function stringifyWithBigInt(value: unknown): string {
   return JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
 }
 
-/** Mirrors getContentWidth in @shm/ui/layout (S/M/L → px). */
-function getContentWidthValue(contentWidth: unknown): number {
-  if (contentWidth === 'S') return 600
-  if (contentWidth === 'L') return 900
-  return 700
-}
-
 /** Cheap stable fingerprint (djb2) for SSR cache keys. */
 function hashString(s: string): string {
   let h = 5381
@@ -542,7 +536,10 @@ async function loadResourcePayload(
         // Resolved against the space's setting the same way the page does, so
         // the server render matches the width the client settles on.
         editorWidth:
-          getContentWidthValue(resolveDocumentDisplay(document.metadata, homeDocument?.metadata).contentWidth) - 32,
+          getDocumentContentWidth(
+            resolveDocumentDisplay(document.metadata, homeDocument?.metadata).contentWidth,
+            !docId.path?.length,
+          ) - 32,
         // The same context values WebSiteProvider passes on the client, so
         // block components produce identical URLs server-side.
         appContext: {

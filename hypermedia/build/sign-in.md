@@ -59,6 +59,8 @@ The vault sends the browser to `redirect_uri?data=<payload>&state=<state>`. When
 {account, capability, capabilityCid, profile?, profileCid?, notifyServerUrl?}
 ```
 
+`profile` is the account's current [profile](../profile.md) blob: the newest one signed by the account's own key. The vault sends the original blob and does not sign a new one when someone signs in. It leaves out `profile` and `profileCid` when it can't load the blob, or when the server is too old to return the profile's `version`.
+
 `handleCallback` does these checks, in this order. Only then can you use the session. <!-- id:5aq9zVzw -->
 
 1. It decodes the payload.

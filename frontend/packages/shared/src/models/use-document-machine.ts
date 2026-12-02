@@ -794,6 +794,17 @@ export function selectDraftOverlayAllowed(snapshot: DocumentMachineSnapshot): bo
   )
 }
 
+/** Whether the current route is one where the draft applies, ignoring the hidden preview flag. */
+export function selectDraftRouteAllowed(snapshot: DocumentMachineSnapshot): boolean {
+  return shouldAllowDraftOverlay(snapshot.context.isLatestVersion, snapshot.context.routeVersion)
+}
+
+/** Whether the user can toggle hiding their draft changes to preview the published version. */
+export function selectCanToggleDraftHidden(snapshot: DocumentMachineSnapshot): boolean {
+  const ctx = snapshot.context
+  return ctx.canEdit && !!ctx.draftId && !!ctx.publishedVersion && selectDraftRouteAllowed(snapshot)
+}
+
 /** Whether the current route can start or continue document edits. */
 export function selectCanEditCurrentRoute(snapshot: DocumentMachineSnapshot): boolean {
   return snapshot.context.canEdit && selectDraftOverlayAllowed(snapshot)
@@ -839,6 +850,18 @@ export function selectRenderableBlocks(snapshot: DocumentMachineSnapshot): HMBlo
 
 /** The blocks the editor should render: draft content (if available) or published document content. */
 export const selectBlocks = selectRenderableBlocks
+
+/**
+ * The draft's blocks regardless of the hidden preview flag: draft content whenever the current
+ * route allows the draft, otherwise the published document's content. Unlike `selectBlocks`,
+ * this keeps returning draft content while the draft is hidden so unpublished-change counts
+ * still reflect the real diff.
+ */
+export function selectDraftBlocks(snapshot: DocumentMachineSnapshot): HMBlockNode[] {
+  const ctx = snapshot.context
+  if (selectDraftRouteAllowed(snapshot) && ctx.draftContent) return ctx.draftContent
+  return ctx.document?.content ?? []
+}
 
 /** Published content in editor-block format. Baseline for unpublished-change diffs. */
 export function selectEditorBaseline(snapshot: DocumentMachineSnapshot): EditorBlock[] | null {

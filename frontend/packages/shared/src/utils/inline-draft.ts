@@ -10,6 +10,9 @@ import type {
 export type InlineDraftOptions = {
   initialContent?: HMBlockNode[]
   name?: string
+  /** Merged over `{name}` into the draft's metadata. Used by the New toolbar
+   * to preserve schema metadata from the document creation request. */
+  metadata?: HMMetadata
 }
 
 /**
@@ -51,7 +54,7 @@ export function buildInlineDraftWrite({
 }): InlineDraftWrite {
   const parentPath = parentId.path ?? []
   const draftPath = [...parentPath, `-${draftId}`]
-  const metadata: HMMetadata = {name: options?.name ?? ''}
+  const metadata: HMMetadata = {name: options?.name ?? '', ...(options?.metadata ?? {})}
   return {
     id: draftId,
     locationUid: parentId.uid,

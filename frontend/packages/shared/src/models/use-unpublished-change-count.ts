@@ -13,7 +13,7 @@ import {getNavigationChanges} from '../utils/navigation-changes'
 import {useEditorHandlersRef} from './editor-handlers-context'
 import {
   selectBindingSchemaDrafts,
-  selectBlocks,
+  selectDraftBlocks,
   selectDocument,
   selectIsEditing,
   selectMetadata,
@@ -67,7 +67,9 @@ export function useUnpublishedChangeCount(): number {
   const metadata = useDocumentSelector(selectMetadata)
   const navigation = useDocumentSelector(selectNavigation)
   const publishedDoc = useDocumentSelector(selectDocument)
-  const blocks = useDocumentSelector(selectBlocks)
+  // Draft blocks even while hidden — the count behind the "N changes hidden"
+  // toggle must not collapse to 0 when the preview shows published content.
+  const blocks = useDocumentSelector(selectDraftBlocks)
   const saveStatus = useDocumentSelector(selectSaveStatus)
   const schemaDraft = useDocumentSelector(selectSchemaDraft)
   const bindingSchemaDrafts = useDocumentSelector(selectBindingSchemaDrafts)

@@ -998,6 +998,7 @@ export class UpdateProfileRequest extends Message<UpdateProfileRequest> {
 
   /**
    * Required. Name of the key to use for signing the profile.
+   * It must be the account's own key: readers ignore profiles signed by other keys.
    *
    * @generated from field: string signing_key_name = 3;
    */
@@ -1168,6 +1169,16 @@ export class Profile extends Message<Profile> {
    */
   updateTime?: Timestamp;
 
+  /**
+   * Output only. Version of the profile: the CID of the Profile blob it is read from,
+   * which is the newest one signed by the account's own key.
+   * Use it to copy the profile elsewhere without signing it again.
+   * This field is set by the server, and is ignored in update requests from the client.
+   *
+   * @generated from field: string version = 5;
+   */
+  version = "";
+
   constructor(data?: PartialMessage<Profile>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1180,6 +1191,7 @@ export class Profile extends Message<Profile> {
     { no: 2, name: "icon", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "update_time", kind: "message", T: Timestamp },
+    { no: 5, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Profile {

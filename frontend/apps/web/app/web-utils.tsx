@@ -10,11 +10,18 @@ import {
   useUniversalAppContext,
   useUniversalClient,
 } from '@shm/shared'
-import {documentCreationMachine, inferDocumentSchema, resolveDocumentCreationDestination} from '@shm/shared'
+import {
+  documentCreationMachine,
+  inferDocumentSchema,
+  resolveDocumentCreationDestination,
+  resolveInlineCreationPlacement,
+} from '@shm/shared'
 import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {createDefaultCollectionQueryBlock, deriveDocumentType} from '@shm/shared/models/document-machine'
+import {useDraftActions} from '@shm/editor/draft-actions-context'
+import {appendDraftCardToEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
 import {useAccount, useResource, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
@@ -80,7 +87,7 @@ import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {LogoutDialog, useCreateAccount, useLocalKeyPair} from './auth'
 import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './document-edit/web-create-draft'
-import {listWebDocChildDrafts} from './document-edit/web-draft-db'
+import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-edit/web-draft-db'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
@@ -323,6 +330,47 @@ function useWebCreateAgentAtLocation(
   return {open, content: dialog.content}
 }
 
+/**
+ * Append a draft Card embed for `draftId` to the current doc's editor content.
+ * Inserts through the live editor when mounted so autosave persists it; falls
+ * back to writing the parent draft content directly (via
+ * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
+ * published-preview / metadata state on an editable published doc).
+ */
+function appendWebDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+  const editor = getEditor()
+  if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
+    const blocks = editor.topLevelBlocks
+    const lastBlock = blocks[blocks.length - 1]
+    const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}} as any
+    if (lastBlock) {
+      editor.insertBlocks([embedBlock], lastBlock, 'after')
+    } else {
+      editor.insertBlocks([embedBlock], blocks[0] ?? {id: ''}, 'before')
+    }
+    return
+  }
+  if (!parentDraftId) return
+  void (async () => {
+    try {
+      const draft = await getWebDocDraft(parentDraftId)
+      if (!draft) return
+      const {content, addedBlockIds} = appendDraftCardToEditorBlocks(
+        (draft.content || []) as any[],
+        draftId,
+        nanoid(10),
+      )
+      if (!addedBlockIds.length) return
+      await putWebDocDraft({
+        ...draft,
+        content: content as any,
+      })
+    } catch (error) {
+      console.error('Failed to append inline draft card to parent draft', error)
+    }
+  })()
+}
+
 function WebActorCreateButton({
   locationId,
   signingAccountId,
@@ -333,6 +381,12 @@ function WebActorCreateButton({
   capabilityCid,
   schema,
   onFinished,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   signingAccountId: string
@@ -343,9 +397,17 @@ function WebActorCreateButton({
   capabilityCid?: string
   schema?: ReturnType<typeof inferDocumentSchema>
   onFinished: () => void
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const navigate = useNavigate()
   const client = useUniversalClient()
+  const draftActions = useDraftActions()
   const inputRef = useRef<HTMLInputElement>(null)
   const destination = resolveDocumentCreationDestination(locationId, {
     canEditCurrent: true,
@@ -368,6 +430,30 @@ function WebActorCreateButton({
         schema,
       }),
       create: async (request) => {
+        const placement = resolveInlineCreationPlacement({
+          request,
+          currentId: locationId,
+          currentIsCollection,
+          hasSelfQuery,
+          canCreateInline,
+        })
+        // Inline creation reuses the DraftActions provider so the on-disk draft
+        // shape stays identical to the slash-menu / "Turn into doc" path.
+        if (placement !== 'navigate' && draftActions?.onCreateInlineDraft) {
+          const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
+          const {draftId} = await draftActions.onCreateInlineDraft(locationId, {
+            metadata: {...(seed?.metadata ?? {}), ...request.metadata},
+            initialContent: seed
+              ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))])
+              : undefined,
+          })
+          if (placement === 'query-block') {
+            setLastCreatedDraftId(draftId)
+          } else if (placement === 'append-card') {
+            appendWebDraftCardEmbed(getEditor, draftId, parentDraftId)
+          }
+          return request.destination
+        }
         const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
         const result = await createWebDocumentDraft({
           client,
@@ -402,7 +488,7 @@ function WebActorCreateButton({
   return (
     <>
       <DocumentCreateButton
-        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'})}
+        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'}) || unpublished}
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
@@ -448,12 +534,25 @@ export function WebDocumentCreateButton({
   canEdit,
   signingAccountId,
   capabilityCid,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   currentDocument?: HMDocument
   canEdit: boolean
   signingAccountId?: string
   capabilityCid?: string
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const client = useUniversalClient()
   const parentId = locationId.path?.length ? hmId(locationId.uid, {path: locationId.path.slice(0, -1)}) : undefined
@@ -522,6 +621,12 @@ export function WebDocumentCreateButton({
       }
       schema={schema}
       onFinished={() => setGeneration((value) => value + 1)}
+      canCreateInline={canCreateInline}
+      hasSelfQuery={hasSelfQuery}
+      getEditor={getEditor}
+      setLastCreatedDraftId={setLastCreatedDraftId}
+      parentDraftId={parentDraftId}
+      unpublished={unpublished}
     />
   )
 }

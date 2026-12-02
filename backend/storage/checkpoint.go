@@ -96,6 +96,56 @@ type walCheckpointer struct {
 	mu      sync.Mutex
 	started bool
 	closed  bool
+
+	// statsMu guards stats. It is separate from mu so that reading the
+	// stats never waits for a checkpoint in progress.
+	statsMu sync.Mutex
+	stats   checkpointStats
+}
+
+// checkpointStats is what the checkpointer has seen since it started. The
+// numbers come from results the checkpoint pragma returns anyway; keeping
+// them is what makes a WAL that never drains visible.
+type checkpointStats struct {
+	// Passes and Failures count the PASSIVE checkpoints attempted and the
+	// ones that returned an error.
+	Passes   int64
+	Failures int64
+	// LastAt, LastTook and the three result columns describe the most
+	// recent PASSIVE checkpoint: Busy is 1 when it could not get the
+	// locks it needs at all, WALFrames is the size of the WAL in pages,
+	// and Checkpointed is how many of them are already in the main file.
+	// A reader still looking at an older state does not make a checkpoint
+	// busy; it leaves Checkpointed short of WALFrames.
+	LastAt       time.Time
+	LastTook     time.Duration
+	Busy         int
+	WALFrames    int
+	Checkpointed int
+	// SlowestTook is the longest a PASSIVE checkpoint has taken.
+	SlowestTook time.Duration
+	// BehindStreak is the number of consecutive checkpoints that left WAL
+	// frames uncopied, and LongestBehindStreak the largest it has been.
+	// At one checkpoint a second it reads as seconds.
+	BehindStreak        int64
+	LongestBehindStreak int64
+	// LastDrainedAt is the last time every WAL frame was in the main file,
+	// which is what allows SQLite to start the WAL over instead of
+	// appending to it.
+	LastDrainedAt time.Time
+	// LargestWALFrames is the largest WAL seen, in pages.
+	LargestWALFrames int
+	// Truncates and TruncateFailures count the attempts to shrink the WAL
+	// file after a large one drained.
+	Truncates        int64
+	TruncateFailures int64
+}
+
+// Stats returns a copy of what the checkpointer has seen so far.
+func (c *walCheckpointer) Stats() checkpointStats {
+	c.statsMu.Lock()
+	defer c.statsMu.Unlock()
+	return c.stats
 }
 
 // newWALCheckpointer opens a dedicated read-write connection to the database at
@@ -171,7 +221,9 @@ func (c *walCheckpointer) run() {
 // tick runs one PASSIVE flush and, if it fully drained a large WAL, reclaims the
 // file. Split out from run so tests can drive a single cycle deterministically.
 func (c *walCheckpointer) tick() {
+	start := time.Now()
 	busy, walFrames, checkpointed, err := c.checkpoint(checkpointPassive)
+	c.recordPass(start, time.Since(start), busy, walFrames, checkpointed, err)
 	if err != nil {
 		c.log.Debug("WALCheckpointFailed", zap.Error(err))
 		return
@@ -192,10 +244,48 @@ func (c *walCheckpointer) tick() {
 	// burst PASSIVE leaves frames outstanding, so this never fires mid-write and
 	// never blocks a commit.
 	if busy == 0 && walFrames >= walReclaimThresholdFrames && checkpointed == walFrames {
-		if _, _, _, err := c.checkpoint(checkpointTruncate); err != nil {
+		_, _, _, err := c.checkpoint(checkpointTruncate)
+		c.statsMu.Lock()
+
+		c.stats.Truncates++
+		if err != nil {
+			c.stats.TruncateFailures++
+		}
+
+		c.statsMu.Unlock()
+
+		if err != nil {
 			c.log.Debug("WALReclaimFailed", zap.Error(err))
 		}
 	}
+}
+
+// recordPass folds the result of one PASSIVE checkpoint into the stats.
+func (c *walCheckpointer) recordPass(at time.Time, took time.Duration, busy, walFrames, checkpointed int, err error) {
+	c.statsMu.Lock()
+	defer c.statsMu.Unlock()
+	st := &c.stats
+	st.Passes++
+	st.LastAt = at
+	st.LastTook = took
+
+	st.SlowestTook = max(st.SlowestTook, took)
+	if err != nil {
+		st.Failures++
+		return
+	}
+
+	st.Busy, st.WALFrames, st.Checkpointed = busy, walFrames, checkpointed
+
+	st.LargestWALFrames = max(st.LargestWALFrames, walFrames)
+	if checkpointed < walFrames {
+		st.BehindStreak++
+		st.LongestBehindStreak = max(st.LongestBehindStreak, st.BehindStreak)
+		return
+	}
+
+	st.BehindStreak = 0
+	st.LastDrainedAt = at
 }
 
 // checkpoint runs a single wal_checkpoint in the given mode and returns the

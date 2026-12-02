@@ -72,17 +72,36 @@ afterEach(() => {
   container.remove()
 })
 
-function LayoutHarness() {
-  const layout = useDocumentLayout({contentWidth: 'M', showSidebars: true})
+function LayoutHarness({
+  config = {contentWidth: 'M', showSidebars: true},
+}: {
+  config?: Parameters<typeof useDocumentLayout>[0]
+}) {
+  const layout = useDocumentLayout(config)
 
   return (
     <div ref={layout.elementRef}>
-      <div data-testid="document-wrapper" {...layout.wrapperProps} />
+      <div data-testid="document-wrapper" {...layout.wrapperProps}>
+        <div data-testid="document-column" {...layout.mainContentProps} />
+      </div>
     </div>
   )
 }
 
 describe('useDocumentLayout', () => {
+  it.each([
+    {contentWidth: 'S', document: 600, home: 700},
+    {contentWidth: 'M', document: 700, home: 900},
+    {contentWidth: 'L', document: 900, home: 1100},
+    {contentWidth: undefined, document: 700, home: 900},
+  ] as const)('uses different home and document widths for $contentWidth', ({contentWidth, document, home}) => {
+    for (const isHomeDocument of [false, true, false]) {
+      act(() => root.render(<LayoutHarness config={{contentWidth, isHomeDocument, showSidebars: false}} />))
+      const column = container.querySelector<HTMLElement>('[data-testid="document-column"]')!
+      expect(column.style.maxWidth).toBe(`${isHomeDocument ? home : document}px`)
+    }
+  })
+
   it('centers the document column when the viewport has no room for sidebars', () => {
     act(() => root.render(<LayoutHarness />))
 

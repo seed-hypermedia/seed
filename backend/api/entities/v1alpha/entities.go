@@ -669,18 +669,24 @@ matched_fts AS MATERIALIZED (
          ))
     -- An account's name is indexed once per Profile blob it ever published, and a
     -- superseded name is not what the query names today: keep a profile hit only
-    -- when its blob is the newest Profile for that account by that author, the
-    -- same rule GetAccount reads the current profile by.
+    -- when its blob is the newest Profile signed by the account's own key, the
+    -- same rule GetAccount reads the current profile by. Profiles signed by agent
+    -- keys are ignored.
     AND (fi.type != 'profile'
-         OR NOT EXISTS (
+         OR EXISTS (
            SELECT 1
            FROM structural_blobs mine
-           JOIN structural_blobs newer
-             ON newer.type = 'Profile'
-            AND newer.resource = mine.resource
-            AND newer.author = mine.author
-            AND newer.ts > mine.ts
+           JOIN resources mine_r ON mine_r.id = mine.resource
            WHERE mine.id = fi.blob_id
+             AND mine.author = mine_r.owner
+             AND NOT EXISTS (
+               SELECT 1
+               FROM structural_blobs newer
+               WHERE newer.type = 'Profile'
+                 AND newer.resource = mine.resource
+                 AND newer.author = mine.author
+                 AND (newer.ts > mine.ts OR (newer.ts = mine.ts AND newer.id > mine.id))
+             )
          ))
   ORDER BY
     (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,
@@ -747,17 +753,22 @@ matched_fts AS MATERIALIZED (
              AND root_r.iri GLOB 'hm://*'
              AND root_r.iri NOT GLOB 'hm://*/*'
          ))
-    -- See keywordSearchHead: only the newest Profile of an account counts.
+    -- See keywordSearchHead: only the account's own newest Profile counts.
     AND (fi.type != 'profile'
-         OR NOT EXISTS (
+         OR EXISTS (
            SELECT 1
            FROM structural_blobs mine
-           JOIN structural_blobs newer
-             ON newer.type = 'Profile'
-            AND newer.resource = mine.resource
-            AND newer.author = mine.author
-            AND newer.ts > mine.ts
+           JOIN resources mine_r ON mine_r.id = mine.resource
            WHERE mine.id = fi.blob_id
+             AND mine.author = mine_r.owner
+             AND NOT EXISTS (
+               SELECT 1
+               FROM structural_blobs newer
+               WHERE newer.type = 'Profile'
+                 AND newer.resource = mine.resource
+                 AND newer.author = mine.author
+                 AND (newer.ts > mine.ts OR (newer.ts = mine.ts AND newer.id > mine.id))
+             )
          ))
   ORDER BY
     (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,

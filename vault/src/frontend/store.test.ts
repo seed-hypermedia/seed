@@ -1940,6 +1940,21 @@ describe('Store', () => {
 
 describe('delegation flow', () => {
   const originalLocation = window.location
+  let serverAccount: Account
+
+  /** A client whose server returns the account that `setupDelegationState` creates. */
+  function createDelegationClient(overrides: Parameters<typeof createMockClient>[0] = {}) {
+    return createMockClient({
+      getAccount: async () => serverAccount,
+      saveVault: async () => ({success: true}),
+      ...overrides,
+    })
+  }
+
+  async function readCallbackData() {
+    const data = new URL(window.location.href).searchParams.get('data')!
+    return cbor.decode<{profile?: blobs.Profile; profileCid?: CID}>(await decompress(base64.decode(data)))
+  }
 
   async function makeSignedDelegationUrl(
     clientId = 'https://example.com',
@@ -1989,6 +2004,10 @@ describe('delegation flow', () => {
 
     // Pre-populate the blockstore so completeDelegation can fetch the profile blob.
     await blockstore.put(profile.cid, profile.data)
+    serverAccount = new Account({
+      id: blobs.principalToString(kp.principal),
+      profile: new Profile({name: 'Test', version: profile.cid.toString()}),
+    })
 
     store.state.decryptedDEK = new Uint8Array(32)
     store.state.vaultData = {
@@ -2009,6 +2028,8 @@ describe('delegation flow', () => {
       avatar: profile.decoded.avatar,
       description: profile.decoded.description,
     }
+
+    return {kp, profile}
   }
 
   beforeEach(() => {
@@ -2028,7 +2049,7 @@ describe('delegation flow', () => {
 
   test('completes delegation with signed protocol request and redirects with state', async () => {
     const saveVaultDataCalls: unknown[] = []
-    const client = createMockClient({
+    const client = createDelegationClient({
       saveVault: async (req) => {
         saveVaultDataCalls.push(req)
         return {success: true}
@@ -2063,6 +2084,88 @@ describe('delegation flow', () => {
     expect(store.state.error).toBe('')
   })
 
+  test('reuses the signed profile without signing a new one on every sign-in', async () => {
+    const bs = createMockBlockstore()
+    const store = createStore(createDelegationClient(), bs)
+    const {profile} = await setupDelegationState(store, (await makeSignedDelegationUrl()).url, bs)
+    const put = spyOn(bs, 'put')
+
+    for (let signIn = 0; signIn < 2; signIn++) {
+      store.actions.parseDelegationFromUrl((await makeSignedDelegationUrl()).url)
+      expect(await store.actions.completeDelegation()).toBe(true)
+      expect((await readCallbackData()).profileCid?.toString()).toBe(profile.cid.toString())
+    }
+
+    const storedTypes = put.mock.calls.map(([, data]) => cbor.decode<blobs.Blob>(data).type)
+    expect(storedTypes).toEqual(['Capability', 'Capability'])
+  })
+
+  test('sends the newest signed profile unchanged when the vault has old profile data', async () => {
+    const bs = createMockBlockstore()
+    const store = createStore(createDelegationClient(), bs)
+    const {kp} = await setupDelegationState(store, (await makeSignedDelegationUrl()).url, bs)
+
+    // Edited elsewhere, with a field this vault doesn't know about.
+    const edited = blobs.encode(
+      await blobs.sign(kp, {
+        type: 'Profile',
+        signer: kp.principal,
+        sig: new Uint8Array(64),
+        ts: Date.now() + 1,
+        name: 'New name',
+        futureField: 'keep me',
+      } as blobs.Profile),
+    )
+    await bs.put(edited.cid, edited.data)
+    serverAccount.profile = new Profile({name: 'New name', version: edited.cid.toString()})
+
+    expect(await store.actions.completeDelegation()).toBe(true)
+
+    const {profile, profileCid} = await readCallbackData()
+    expect(profileCid?.toString()).toBe(edited.cid.toString())
+    expect(blobs.encode(profile!).data).toEqual(edited.data)
+    expect(profile!.futureField).toBe('keep me')
+    expect(blobs.verify(profile!)).toBe(true)
+  })
+
+  test('signs in without a profile when the server does not return its version', async () => {
+    const bs = createMockBlockstore()
+    const store = createStore(createDelegationClient(), bs)
+    await setupDelegationState(store, (await makeSignedDelegationUrl()).url, bs)
+    serverAccount.profile!.version = ''
+
+    expect(await store.actions.completeDelegation()).toBe(true)
+    const callbackData = await readCallbackData()
+    expect(callbackData.profile).toBeUndefined()
+    expect(callbackData.profileCid).toBeUndefined()
+  })
+
+  test('signs in without a profile when its blob cannot be loaded', async () => {
+    const bs = createMockBlockstore({
+      get: async () => {
+        throw new Error('block not found')
+      },
+    })
+    const store = createStore(createDelegationClient(), bs)
+    await setupDelegationState(store, (await makeSignedDelegationUrl()).url, bs)
+    const consoleErrorSpy = spyOn(console, 'error').mockImplementation(() => {})
+
+    expect(await store.actions.completeDelegation()).toBe(true)
+    expect((await readCallbackData()).profile).toBeUndefined()
+    consoleErrorSpy.mockRestore()
+  })
+
+  test('does not complete delegation when the account has no profile', async () => {
+    const bs = createMockBlockstore()
+    const store = createStore(createDelegationClient(), bs)
+    await setupDelegationState(store, (await makeSignedDelegationUrl()).url, bs)
+    serverAccount.profile = undefined
+
+    expect(await store.actions.completeDelegation()).toBe(false)
+    expect(store.state.error).toContain('Selected account profile is unavailable')
+    expect(window.location.href).toBe('')
+  })
+
   test('sends signed email proof only to opted-in clients and only in the callback fragment', async () => {
     const signer = blobs.generateNobleKeyPair()
     const emailProof = {
@@ -2073,7 +2176,7 @@ describe('delegation flow', () => {
     }
     for (const optIn of [false, true]) {
       const bs = createMockBlockstore()
-      const store = createStore(createMockClient({saveVault: async () => ({success: true})}), bs)
+      const store = createStore(createDelegationClient({saveVault: async () => ({success: true})}), bs)
       const request = await makeSignedDelegationUrl(
         'https://example.com',
         'https://example.com/callback',
@@ -2095,7 +2198,7 @@ describe('delegation flow', () => {
 
   test('omits email proof from a different Vault without blocking delegation', async () => {
     const bs = createMockBlockstore()
-    const store = createStore(createMockClient({saveVault: async () => ({success: true})}), bs)
+    const store = createStore(createDelegationClient({saveVault: async () => ({success: true})}), bs)
     const request = await makeSignedDelegationUrl(
       'https://example.com',
       'https://example.com/callback',
@@ -2117,7 +2220,7 @@ describe('delegation flow', () => {
   test('uses the vault notification server URL override during delegation completion', async () => {
     const bs = createMockBlockstore()
     const store = createStore(
-      createMockClient({
+      createDelegationClient({
         saveVault: async () => ({success: true}),
       }),
       bs,
@@ -2140,7 +2243,7 @@ describe('delegation flow', () => {
 
   test('surfaces serialization errors and does not redirect during delegation completion', async () => {
     const bs = createMockBlockstore()
-    const store = createStore(createMockClient(), bs)
+    const store = createStore(createDelegationClient(), bs)
     const request = await makeSignedDelegationUrl()
     await setupDelegationState(store, request.url, bs)
 
@@ -2158,7 +2261,7 @@ describe('delegation flow', () => {
 
   test('rejects tampered proof during delegation completion', async () => {
     const bs = createMockBlockstore()
-    const store = createStore(createMockClient(), bs)
+    const store = createStore(createDelegationClient(), bs)
     const request = await makeSignedDelegationUrl()
     request.url.searchParams.set('proof', 'bad-proof')
     await setupDelegationState(store, request.url, bs)

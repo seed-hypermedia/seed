@@ -33,7 +33,7 @@
       "value": {
         "type": "hm://hyper.media/principal"
       },
-      "description": "Account the profile is for, set only when a delegated key signs on its behalf."
+      "description": "Account the profile is for, set only when a delegated key signs on its behalf. Readers ignore such profiles: only the account's own key sets its profile."
     }
   },
   "description": "A snapshot blob giving an account its display name, avatar and description, or an alias redirecting one key to another."

@@ -34,19 +34,15 @@ export type EditableDocumentMetadataFieldsProps = {
   className?: string
   titleClassName?: string
   summaryClassName?: string
+  /** Use the space introduction placeholders and larger home typography. */
+  isHomeDocument?: boolean
+  /** Keep an empty summary editable until the home's first publication. */
+  showEmptySummary?: boolean
   focusTitleOnMount?: boolean
   onCancelEdit?: () => void
   onSummaryEnter?: () => void
   summaryRequested: boolean
   onSummaryRequestedChange: (requested: boolean) => void
-}
-
-export type HomeDocumentMetadataAffordanceBarProps = {
-  metadata?: Pick<HMMetadata, 'icon' | 'cover' | 'summary'> | null
-  onMetadata: (values: Partial<HMMetadata>) => void
-  onBeginEdit: () => void
-  fileUpload?: (file: File) => Promise<string>
-  className?: string
 }
 
 function toIpfsUrl(cidOrUrl: string) {
@@ -248,6 +244,8 @@ export function EditableDocumentMetadataFields({
   titleClassName,
   summaryClassName,
   focusTitleOnMount,
+  isHomeDocument = false,
+  showEmptySummary = false,
   onCancelEdit,
   onSummaryEnter,
   summaryRequested,
@@ -258,7 +256,7 @@ export function EditableDocumentMetadataFields({
   const [hovered, setHovered] = useState(false)
   const [summaryFocused, setSummaryFocused] = useState(false)
   const summaryText = summary ?? ''
-  const showSummaryInput = !!summaryText || summaryRequested || summaryFocused
+  const showSummaryInput = showEmptySummary || !!summaryText || summaryRequested || summaryFocused
   const showAffordances = hovered || summaryRequested
 
   const reflowTextareas = useCallback(() => {
@@ -334,7 +332,7 @@ export function EditableDocumentMetadataFields({
         onMetadata={onMetadata}
         onRequestSummary={requestSummary}
         keepSummaryButtonVisible={summaryRequested}
-        hideSummaryButton={summaryFocused && !summaryRequested && !summaryText}
+        hideSummaryButton={showEmptySummary || (summaryFocused && !summaryRequested && !summaryText)}
         alwaysVisibleOnMobile
       />
       <textarea
@@ -343,6 +341,7 @@ export function EditableDocumentMetadataFields({
         aria-label="Document title"
         className={cn(
           'w-full resize-none border-none border-transparent bg-transparent text-2xl font-bold shadow-none ring-0 ring-transparent outline-none focus:ring-0 max-md:leading-tight md:text-4xl',
+          isHomeDocument && 'text-3xl md:text-5xl lg:text-6xl',
           titleClassName,
         )}
         value={name}
@@ -362,7 +361,7 @@ export function EditableDocumentMetadataFields({
             requestSummary()
           }
         }}
-        placeholder="Document Title"
+        placeholder={isHomeDocument ? 'Name your space' : 'Document Title'}
       />
       {showSummaryInput ? (
         <textarea
@@ -371,6 +370,7 @@ export function EditableDocumentMetadataFields({
           aria-label="Document summary"
           className={cn(
             'text-muted-foreground w-full resize-none border-none border-transparent bg-transparent font-sans text-xl font-normal shadow-none ring-0 ring-transparent outline-none focus:ring-0',
+            isHomeDocument && 'text-2xl',
             summaryClassName,
           )}
           value={summaryText}
@@ -405,34 +405,9 @@ export function EditableDocumentMetadataFields({
               onSummaryEnter?.()
             }
           }}
-          placeholder="Document Summary"
+          placeholder={isHomeDocument ? 'Add a summary of what your space is about' : 'Document Summary'}
         />
       ) : null}
-    </div>
-  )
-}
-
-/** Metadata affordance area used by home documents, which have no document header. */
-export function HomeDocumentMetadataAffordanceBar({
-  metadata,
-  onMetadata,
-  onBeginEdit,
-  fileUpload,
-  className,
-}: HomeDocumentMetadataAffordanceBarProps) {
-  const showAffordances = true
-
-  return (
-    <div data-home-document-metadata-affordances className={cn('flex flex-col gap-2 px-4 pt-5 sm:px-6', className)}>
-      <DocumentMetadataAffordanceButtons
-        metadata={metadata}
-        visible={showAffordances}
-        fileUpload={fileUpload}
-        onBeforeMetadataChange={onBeginEdit}
-        onMetadata={onMetadata}
-        onRequestSummary={() => {}}
-        showSummary={false}
-      />
     </div>
   )
 }

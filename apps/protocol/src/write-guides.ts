@@ -159,6 +159,16 @@ Omit \`options.action\` (or use \`document\`). Write markdown in \`content\`; pa
 {"address":"hm://SIGNER_UID/notes","content":"First paragraph.","options":{"name":"Notes","metadata":{"summary":"Working notes"},"signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
 \`\`\`
 
+## A document with sub-documents
+
+Every hm:// link is resolved before publishing, and a parent has to exist before its children. So a parent that links its children is written in this order, all in the same turn:
+
+1. Create the parent with its real text and no links to children that do not exist yet.
+2. Create each child.
+3. Update the parent to add the links, with \`options.edits\`.
+
+Finish all three before you delegate, wait on another session, or start long work. A page that only lists its children needs no links: give it a Query block (\`mode: "Children"\`). \`options.allowMissingLinks\` is not for this. Read \`hm://hyper.media/agent/link-check\` for the whole rule.
+
 ## Update
 
 Use \`options.action: "update"\` at the existing document address, and read the document first. Its body changes in one of two ways. Omit both to change only \`name\` or \`metadata\`.
@@ -276,9 +286,9 @@ A write that would leave a document out of line with its type is refused, and no
 
 Document create/update (including memory files and draft publication) checks Image, Video and File blocks plus icon/cover metadata. HTTP(S) media checks GET the exact embedded URL (never substitute another gateway), require a successful nonempty response, and require image/video MIME types and recognized signatures. Requests use public destinations only, standard ports, no credentials, bounded redirects, at most 64 distinct URLs, four requests at once, a 20-second batch deadline and a 1024-byte sample. These checks do not prove full decoding, full-file hashes, future availability or browser playback. Embed blocks, ordinary text hyperlinks and assets inside custom HTML pages are outside this check.
 
-Native ipfs:// assets may not be served until a public document references them, so preflight marks them pending-publication rather than falsely rejecting an upload. After publication, media-bearing documents are read back at the committed version; their literal asset URLs are compared and checked again (native IPFS uses the configured HM gateway). The response's assetVerification distinguishes preflight, verified and unverified. A post-publication failure returns hypermedia_write_error with published: true, the committed id/version/cids and repair guidance: the document already exists; do not blindly retry creation. Dry runs check preflight only, including draft publication, and never claim read-back verification. skipLinkCheck does not bypass media checks.
+Native ipfs:// assets may not be served until a public document references them, so preflight marks them pending-publication rather than falsely rejecting an upload. After publication, media-bearing documents are read back at the committed version; their literal asset URLs are compared and checked again (native IPFS uses the configured HM gateway). The response's assetVerification distinguishes preflight, verified and unverified. A post-publication failure returns hypermedia_write_error with published: true, the committed id/version/cids and repair guidance: the document already exists; do not blindly retry creation. Dry runs check preflight only, including draft publication, and never claim read-back verification.
 
-Every hm:// link in document content is resolved before publishing. Use \`options.skipLinkCheck: true\` only when a linked resource is about to be created. Read the resulting document before citing block-level links because publishing can change block IDs.`,
+A link to an hm:// resource that does not exist refuses the whole write: see **A document with sub-documents** above. Only a link that must be published dead is named in \`options.allowMissingLinks: ["hm://…"]\`; the result lists it under missingLinks. Read the resulting document before citing block-level links because publishing can change block IDs.`,
   },
   pages: {
     summary: 'Build schema-first pages backed by Seed resources, then publish and test their UI.',

@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import {hmId} from '@shm/shared'
+import React from 'react'
+import {act} from 'react-dom/test-utils'
+import {createRoot, type Root} from 'react-dom/client'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {SiteSidebarProvider} from '../site-sidebar-context'
+import {SiteHeader} from '../site-header'
+import {TooltipProvider} from '../tooltip'
+;(globalThis as typeof globalThis & {React?: typeof React}).React = React
+;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
+
+const platform = vi.hoisted(() => ({desktop: false}))
+vi.mock('@shm/shared/constants', async () => {
+  const actual = await vi.importActual<typeof import('@shm/shared/constants')>('@shm/shared/constants')
+  return {
+    ...actual,
+    get IS_DESKTOP() {
+      return platform.desktop
+    },
+  }
+})
+
+vi.mock('@shm/shared/home-draft-context', () => ({
+  useIsHomeDraftOverride: () => null,
+}))
+
+vi.mock('@shm/shared', async () => {
+  const actual = await vi.importActual<typeof import('@shm/shared')>('@shm/shared')
+  return {
+    ...actual,
+    useRouteLink: (route: {key: string; id?: {id?: string}}) => ({
+      href: `/${route.key}`,
+      'data-resourceid': route.id?.id,
+    }),
+    useValidatedWebRouteLink: (target: unknown, opts?: {onClick?: () => void; newWindow?: boolean}) => ({
+      href: '#',
+      onClick: opts?.onClick,
+    }),
+  }
+})
+
+vi.mock('../assistant-panel-toggle', () => ({
+  AssistantPanelHeaderButton: () => null,
+  AssistantPanelMenuItem: () => null,
+}))
+
+vi.mock('../document-maintenance', () => ({
+  DocumentMaintenanceTrigger: () => null,
+}))
+
+vi.mock('../navigation', () => ({
+  DocumentSmallListItem: () => null,
+  useNodesOutline: () => ({nodes: []}),
+  DocumentOutline: () => null,
+}))
+
+vi.mock('../search', () => ({
+  MobileSearch: () => null,
+}))
+
+vi.mock('../use-responsive-items', () => ({
+  useResponsiveItems: ({items}: {items: {key: string}[]}) => ({
+    containerRef: {current: null},
+    itemRefs: {current: new Map()},
+    visibleItems: items,
+    overflowItems: [],
+  }),
+}))
+
+vi.mock('../get-file-url', () => ({
+  useImageUrl: () => () => null,
+}))
+
+vi.mock('../highlight-context', () => ({
+  useHighlighter: () => () => ({}),
+}))
+
+vi.mock('../hm-icon', () => ({
+  HMIcon: () => null,
+}))
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  platform.desktop = false
+  localStorage.clear()
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
+const SITE_HOME_ID = hmId('site')
+
+function renderHeader({open = false, setOpen = vi.fn()}: {open?: boolean; setOpen?: (open: boolean) => void} = {}) {
+  act(() => {
+    root.render(
+      <TooltipProvider>
+        <SiteSidebarProvider open={open} setOpen={setOpen}>
+          <SiteHeader
+            siteHomeId={SITE_HOME_ID}
+            docId={SITE_HOME_ID}
+            items={[]}
+            siteHomeDocument={null}
+            document={undefined}
+          />
+        </SiteSidebarProvider>
+      </TooltipProvider>,
+    )
+  })
+}
+
+describe('SiteHeader sidebar toggle', () => {
+  it('renders the Open sidebar toggle before the site logo link on web', () => {
+    renderHeader({open: false})
+
+    const toggle = container.querySelector('[aria-label="Open sidebar"]')
+    const logo = container.querySelector('a[data-resourceid]')
+    expect(toggle).not.toBeNull()
+    expect(logo).not.toBeNull()
+    // Toggle precedes the logo in document order.
+    expect(toggle!.compareDocumentPosition(logo!) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+  })
+
+  it('calls setOpen(true) when the Open sidebar toggle is clicked', () => {
+    const setOpen = vi.fn()
+    renderHeader({open: false, setOpen})
+
+    act(() => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Open sidebar"]')!.click()
+    })
+
+    expect(setOpen).toHaveBeenCalledWith(true)
+  })
+
+  it('does not render a sidebar toggle in the header on desktop', () => {
+    platform.desktop = true
+    renderHeader({open: false})
+
+    expect(container.querySelector('[aria-label="Open sidebar"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Close sidebar"]')).toBeNull()
+  })
+})

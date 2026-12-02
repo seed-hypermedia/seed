@@ -303,6 +303,7 @@ message UpdateProfileRequest {
   Profile profile = 2;
 
   // Required. Name of the key to use for signing the profile.
+  // It must be the account's own key: readers ignore profiles signed by other keys.
   string signing_key_name = 3;
 }
 
@@ -355,6 +356,12 @@ message Profile {
   // Output only. Time when the profile was updated.
   // This field is set by the server, and is ignored in update requests from the client.
   google.protobuf.Timestamp update_time = 4;
+
+  // Output only. Version of the profile: the CID of the Profile blob it is read from,
+  // which is the newest one signed by the account's own key.
+  // Use it to copy the profile elsewhere without signing it again.
+  // This field is set by the server, and is ignored in update requests from the client.
+  string version = 5;
 }
 
 // Request to create an alias for a key.

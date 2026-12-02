@@ -1,4 +1,4 @@
-import type {HMBlockNode, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import type {HMBlockNode, HMMetadata, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {createContext, useContext} from 'react'
 
 /** Options accepted by DraftActions.onCreateInlineDraft. Used by
@@ -7,6 +7,9 @@ import {createContext, useContext} from 'react'
 export type CreateInlineDraftOptions = {
   initialContent?: HMBlockNode[]
   name?: string
+  /** Merged over `{name}` into the draft's metadata. Used by the New toolbar
+   * to preserve schema metadata from the document creation request. */
+  metadata?: HMMetadata
 }
 
 /**

@@ -101,6 +101,7 @@ import {
   selectCollectionQueryBlock,
   selectContext,
   selectDraftOverlayAllowed,
+  selectDraftRouteAllowed,
   selectHasDocument,
   selectIsCollection,
   selectIsEditing,
@@ -128,7 +129,7 @@ import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {DocumentPageView, documentPageCid} from './document-page'
-import {DraftHiddenActions, usePublishError} from './editing-toolbar'
+import {usePublishError} from './editing-toolbar'
 import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
 import {
@@ -197,11 +198,7 @@ import {DirectoryPageContent} from './directory-page'
 import {CommentsFooterContext, DiscussionsPageContent} from './discussions-page'
 import {DocumentCover} from './document-cover'
 import {AuthorPayload, BreadcrumbEntry, DocumentHeader} from './document-header'
-import {
-  DocumentMetadataAffordanceButtons,
-  EditableDocumentMetadataFields,
-  HomeDocumentMetadataAffordanceBar,
-} from './document-metadata-affordances'
+import {DocumentMetadataAffordanceButtons, EditableDocumentMetadataFields} from './document-metadata-affordances'
 import {DocumentMetadataView} from './document-metadata-view'
 import {DocumentTools} from './document-tools'
 import {DocumentTopBar} from './document-top-bar'
@@ -2249,6 +2246,7 @@ function DocumentBody({
   const [managePagePermissions, setManagePagePermissions] = useState<(() => void) | null>(null)
   const onPageAccessChange = useCallback((revoke: (() => void) | null) => setManagePagePermissions(() => revoke), [])
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  const draftRouteAllowed = useDocumentSelector(selectDraftRouteAllowed)
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const shouldUseDraftOverlay = useDocumentSelector(selectShouldUseDraftOverlay)
   const hasDocument = useDocumentSelector(selectHasDocument)
@@ -2715,6 +2713,7 @@ function DocumentBody({
   const {showSidebars, showCollapsed, sidebarProps, mainContentProps, elementRef, wrapperProps, contentMaxWidth} =
     useDocumentLayout({
       contentWidth: display.contentWidth,
+      isHomeDocument: isHomeDoc,
       showSidebars: !isHomeDoc && display.showOutline && activeView === 'content',
     })
 
@@ -3166,26 +3165,17 @@ function DocumentBody({
       </AlertDialogContent>
     </AlertDialog>
   )
-  const baseDocumentContentAction = getDocumentContentAction({
+  // Draft chrome (Publish, the changes toggle, draft actions) is keyed on the route, not on the
+  // hidden preview: the Publish button anchors its popover and stays in place while hidden.
+  const documentContentAction = getDocumentContentAction({
     activeView,
     isEditing,
-    hasDraft: draftOverlayAllowed && ctx.draftId !== null,
-    editingFloatingActions: draftOverlayAllowed ? editingFloatingActions : undefined,
-    draftActions: draftOverlayAllowed ? draftActions : undefined,
+    hasDraft: draftRouteAllowed && ctx.draftId !== null,
+    editingFloatingActions: draftRouteAllowed ? editingFloatingActions : undefined,
+    draftActions: draftRouteAllowed ? draftActions : undefined,
     actionButtons,
     allMenuItems,
   })
-  // While the draft is hidden the draft chrome is suppressed, so the action slot falls back
-  // to the plain options menu; pair it with the "Show changes" restore controls then.
-  const documentContentAction =
-    baseDocumentContentAction === actionButtons ? (
-      <>
-        <DraftHiddenActions />
-        {actionButtons}
-      </>
-    ) : (
-      baseDocumentContentAction
-    )
   // A document that DEFINES a type (carries a `schemaDefinition`) gets header
   // actions: New Document / New Collection typed by it (or Create, for a signed type).
   // Use draft-merged metadata so an unpublished schemaDefinition still surfaces
@@ -3350,9 +3340,6 @@ function DocumentBody({
           onChangeCover={canEditCurrentRoute && metadata?.cover && fileUpload ? changeCover : undefined}
         />
       )}
-      {isHomeDoc && canEditCurrentRoute && activeView === 'content' ? (
-        <HomeDocumentMetadataControls metadata={metadata as any} fileUpload={fileUpload} />
-      ) : null}
 
       {!isMobile ? (
         <div
@@ -3361,15 +3348,32 @@ function DocumentBody({
             wrapperProps.className,
             'flex-none',
             !showSidebars && 'justify-center',
+            // Compensate for Home's extra side padding only at the same desktop breakpoint.
+            isHomeDoc && 'md:[--home-header-extra-width:32px]',
             fullWidthHeader && '!block w-full',
           )}
-          style={fullWidthHeader ? {...wrapperProps.style, maxWidth: undefined} : wrapperProps.style}
+          style={
+            fullWidthHeader
+              ? {...wrapperProps.style, maxWidth: undefined}
+              : isHomeDoc
+                ? {...wrapperProps.style, maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`}
+                : wrapperProps.style
+          }
         >
           {showSidebars && !isCollection && <div {...sidebarProps} className={cn(sidebarProps.className, '!h-auto')} />}
           <div
             {...mainContentProps}
             className={cn(mainContentProps.className, 'flex flex-col', fullWidthHeader && '!w-full !max-w-none')}
-            style={fullWidthHeader ? {...mainContentProps.style, maxWidth: undefined} : mainContentProps.style}
+            style={
+              fullWidthHeader
+                ? {...mainContentProps.style, maxWidth: undefined}
+                : isHomeDoc
+                  ? {
+                      ...mainContentProps.style,
+                      maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`,
+                    }
+                  : mainContentProps.style
+            }
           >
             {!isAgentDocument &&
               !appKind &&
@@ -3384,6 +3388,7 @@ function DocumentBody({
                   fileUpload={fileUpload}
                   flushByline={isCollection}
                   showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ) : (
                 <DocumentHeader
@@ -3395,6 +3400,7 @@ function DocumentBody({
                   version={document.version}
                   flushByline={isCollection}
                   showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ))}
           </div>
@@ -3418,6 +3424,7 @@ function DocumentBody({
                 fileUpload={fileUpload}
                 flushByline={isCollection}
                 showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ) : (
               <DocumentHeader
@@ -3429,6 +3436,7 @@ function DocumentBody({
                 version={document.version}
                 flushByline={isCollection}
                 showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ))}
         </div>
@@ -3779,6 +3787,7 @@ function EditableDocumentHeader({
   fileUpload,
   flushByline,
   showByline = true,
+  isHomeDocument,
   titleAccessory,
 }: {
   docId: UnpackedHypermediaId
@@ -3790,13 +3799,18 @@ function EditableDocumentHeader({
   fileUpload?: (file: File) => Promise<string>
   flushByline?: boolean
   showByline?: boolean
+  isHomeDocument: boolean
   titleAccessory?: React.ReactNode
 }) {
   const ctx = useDocumentSelector(selectContext)
   const isEditing = useDocumentSelector(selectIsEditing)
+  const isUnpublishedDraft = useDocumentSelector(selectIsUnpublishedDraft)
   const focusTitleOnMount = useDocumentSelector(selectShouldFocusDraftTitle)
   const send = useDocumentSend()
   const [summaryRequested, setSummaryRequested] = useState(false)
+  // The automatically created home genesis is not a user's first publication.
+  const showEmptySummary =
+    isHomeDocument && (isUnpublishedDraft || (!!ctx.document?.genesis && ctx.document.version === ctx.document.genesis))
 
   // Use machine context metadata if it has been changed, otherwise fall back to document metadata
   const name = ctx.metadata?.name ?? docMetadata?.name ?? ''
@@ -3813,12 +3827,14 @@ function EditableDocumentHeader({
       version={version}
       flushByline={flushByline}
       showByline={showByline}
+      isHomeDocument={isHomeDocument}
       titleAccessory={titleAccessory}
       mobileBylineAction={
         <DocumentMetadataAffordanceButtons
           metadata={metadata}
           visible
           mobileOnly
+          hideSummaryButton={showEmptySummary}
           fileUpload={fileUpload}
           onBeforeMetadataChange={() => {
             if (!isEditing) send({type: 'edit.start'})
@@ -3856,6 +3872,8 @@ function EditableDocumentHeader({
         metadata={metadata}
         fileUpload={fileUpload}
         focusTitleOnMount={focusTitleOnMount}
+        isHomeDocument={isHomeDocument}
+        showEmptySummary={showEmptySummary}
         onBeginEdit={() => {
           if (!isEditing) send({type: 'edit.start'})
         }}
@@ -4043,29 +4061,6 @@ function CommentsPanelContent({
         }
       />
     </CommentsProvider>
-  )
-}
-
-function HomeDocumentMetadataControls({
-  metadata,
-  fileUpload,
-}: {
-  metadata: HMDocument['metadata']
-  fileUpload?: (file: File) => Promise<string>
-}) {
-  const send = useDocumentSend()
-  const {beginEditIfNeeded} = useEditorGate()
-
-  return (
-    <HomeDocumentMetadataAffordanceBar
-      metadata={metadata}
-      fileUpload={fileUpload}
-      onBeginEdit={beginEditIfNeeded}
-      onMetadata={(patch) => {
-        beginEditIfNeeded()
-        send({type: 'change', metadata: patch})
-      }}
-    />
   )
 }
 
