@@ -1,0 +1,21 @@
+// New test process: arm Query failure before any directory cache is populated.
+test "a failed directory load offers Retry and recovers"
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/hm/z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/mobile"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Mobile"
+  fail fetch "https://hyper.media/api/Query" times 1
+  tap "open-directory"
+  clock settle
+  clock data
+  expect tree has "retry"
+  pass fetch "https://hyper.media/api/Query"
+  tap "retry"
+  clock settle
+  clock data
+  expect tree has "dir-row-0"
+  expect tree missing "retry"

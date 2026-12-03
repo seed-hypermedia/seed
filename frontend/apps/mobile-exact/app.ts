@@ -16,6 +16,7 @@ import {sources as vault} from './src/vault/sources'
 export const grants = [
   'net.fetch https:',
   // >>> grants
+  'net.fetch https://hyper.media', // pkg:read production directory and fault-injection tests
   'net.fetch https://dev.hyper.media', // pkg:profile live dev tests
   'net.fetch http://127.0.0.1:4790', // pkg:activity local notify test server
   'secret.keep seed-keys',
