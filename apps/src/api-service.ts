@@ -149,6 +149,7 @@ import {
   triggerSourceToMetadata,
 } from '@seed-hypermedia/client/apps'
 import {withTimeout} from '@/poll-loop'
+import {describeMissingDocument, discoverMissingDocument} from '@/document-discovery'
 import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
 import type {CollectedBlob, ContentChange, DocumentOperation} from '@seed-hypermedia/client'
@@ -21936,7 +21937,22 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
   // own) are followed so the agent gets content — but never silently: `id` is the address the
   // content was actually read from, and `redirect` spells out where the request went and what a
   // write to either address would do. A write to the requested address does NOT edit the target.
-  const followed = await followRedirects(client, id)
+  let followed = await followRedirects(client, id)
+  // The server's node holds only what it has been sent or has looked for, and a document published
+  // through another node (the author's desktop, another site) is neither. So a miss is not
+  // believed until the node has searched the network, and one that stands says what it means.
+  let missing: string | undefined
+  if (followed.resource.type === 'not-found' && !commentHint?.exact) {
+    const outcome = await discoverMissingDocument(client, followed.targetId)
+    if (outcome === 'found') followed = await followRedirects(client, id)
+    if (followed.resource.type === 'not-found') {
+      missing = describeMissingDocument(
+        packHmId(followed.targetId),
+        serverUrl,
+        outcome === 'found' ? 'pending' : outcome,
+      )
+    }
+  }
   const resource = followed.resource
   if (resource.type === 'comment') {
     return commentReadResult({requestedId, resource, client, serverUrl, format: outputFormat, dev: dev === true})
@@ -21992,6 +22008,7 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
     return result
   }
 
+  if (missing) result.notice = missing
   if (resource.type === 'not-found' && commentHint?.exact) {
     result.notice = `No comment ${commentHint.commentId} is known to ${serverUrl}. Comment ids are <authorUid>/<tsid>; the target document's discussion is readable at <target document id>/:comments.`
   }

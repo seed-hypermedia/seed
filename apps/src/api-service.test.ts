@@ -987,6 +987,79 @@ describe('api service', () => {
     }
   })
 
+  /** A node that does not hold `address` until DiscoveryStatus has been asked, then answers as `search` says. */
+  const undiscoveredNodeFetch = (address: string, search: 'found' | 'failed', requests: string[]) => {
+    let asked = false
+    return mock(async (url: string | URL) => {
+      const href = decodeURIComponent(String(url))
+      if (href.includes('/api/DiscoveryStatus')) {
+        asked = true
+        requests.push('DiscoveryStatus')
+        return Response.json(serialize({state: search}))
+      }
+      if (href.includes('/api/Resource')) {
+        const requested = href.match(/hm:\/\/[^&]+/)?.[0]
+        requests.push(requested || href)
+        if (requested !== address || !asked || search !== 'found')
+          return Response.json(serialize({type: 'not-found', id: unpackHmId(requested || address)}))
+        return Response.json(
+          serialize({
+            type: 'document',
+            id: unpackHmId(address),
+            document: {
+              content: [{block: {id: 'b1', type: 'Paragraph', text: 'Shows what each version changed'}, children: []}],
+              version: 'v1',
+              account: 'z6MkElsewhere',
+              authors: ['z6MkElsewhere'],
+              path: '/document-history',
+              createTime: '',
+              updateTime: '',
+              metadata: {name: 'Document History'},
+              genesis: 'genesis',
+              visibility: 'PUBLIC',
+            },
+          }),
+        )
+      }
+      throw new Error(`Unexpected fetch: ${href}`)
+    }) as unknown as typeof fetch
+  }
+
+  test('read tool asks the network for a document its server does not hold, then reads it', async () => {
+    // An agent on staging was asked about the app page its user had open. The app had been
+    // published through another site, so staging's node had never been sent it: read answered
+    // not-found in 20 ms and the agent explained the feature from unrelated docs instead.
+    const address = 'hm://z6MkElsewhere/document-history'
+    const originalFetch = globalThis.fetch
+    const requests: string[] = []
+    globalThis.fetch = undiscoveredNodeFetch(address, 'found', requests)
+    try {
+      const result = await apisvc.readHypermedia({id: address})
+      expect(requests.slice(0, 3)).toEqual([address, 'DiscoveryStatus', address])
+      expect(result.title).toBe('Document History')
+      expect(result.markdown).toContain('Shows what each version changed')
+      expect(result.notice).toBeUndefined()
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('read tool says a document the network search did not find may exist elsewhere', async () => {
+    const address = 'hm://z6MkElsewhere/nowhere'
+    const originalFetch = globalThis.fetch
+    const requests: string[] = []
+    globalThis.fetch = undiscoveredNodeFetch(address, 'failed', requests)
+    try {
+      const result = await apisvc.readHypermedia({id: address})
+      expect(requests).toEqual([address, 'DiscoveryStatus'])
+      expect((result.resource as {type: string}).type).toBe('not-found')
+      expect(result.notice).toContain(`does not hold ${address}, and its search of the network did not find it`)
+      expect(result.notice).toContain('It may still exist on a node this server cannot reach')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   // Comment fixtures: real-shaped ids (48-char account uid, 14-char TSID) so the read verb's
   // comment-id recognizer applies to them exactly as it does to production addresses.
   const fakeUid = (seed: string) => 'z6Mk' + seed.repeat(44).slice(0, 44)

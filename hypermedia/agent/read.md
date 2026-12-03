@@ -66,7 +66,7 @@ A contract that enters the transcript this way [promotes](./promotion.md) the to
 
 # Hypermedia addresses
 
-A bare `hm://` address is read from the server the [app environment](../software/app-environment.md) is configured with, the same server `write` publishes to. If that server does not have the document, the read fails with `not-found`. It never falls back to a public gateway. <!-- id:IXwpItUm -->
+A bare `hm://` address is read from the server the [app environment](../software/app-environment.md) is configured with, the same server `write` publishes to. If that server's node does not hold the document, the read asks the node to search the peer-to-peer network for it and waits up to 25 seconds, because a document published through another node (its author's device, another site) is never sent to this one. A document the search finds is read as usual. One it does not find comes back as `not-found` with a `notice`: the server could not get the document, which is not proof that it does not exist. A search that failed is remembered for a minute, so reading the same missing address again does not wait again. The read never falls back to a public gateway. <!-- id:IXwpItUm -->
 
 - The configured server is `SEED_APPS_HM_SERVER_URL`. In every desktop environment it is the local node.
 - A [gateway](../protocol/sites.md) or site URL is read from the URL's own origin.

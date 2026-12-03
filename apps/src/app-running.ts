@@ -39,6 +39,7 @@ import {
   buildAppToolProgram,
   type CodeExecutor,
 } from '@/code-exec'
+import {discoverDocument as discoverOnNetwork} from '@/document-discovery'
 import {validateToolCode} from '@/tool-code'
 import {MAX_TOOL_INPUT_BYTES, MAX_TOOL_OUTPUT_BYTES, recordedJson} from '@/tool-files'
 
@@ -201,32 +202,12 @@ async function loadDocumentAt(
   return {id: at, document: resource.document as HMDocument}
 }
 
-/** How long a request waits for this server's node to find a document it does not hold. */
-const DISCOVERY_TIMEOUT_MS = 25_000
-const DISCOVERY_POLL_MS = 1_500
 /** How long RunApp waits for a newer version of an app that names another server. */
 const STALE_APP_WAIT_MS = 8_000
 
-/**
- * Asks this server's node to find the latest version of a document on the network and waits for
- * it (`DiscoveryStatus` starts the search and reports on it). True once the node holds it; false
- * when the search fails, runs out of time, or the node cannot be asked.
- */
-async function discoverDocument(
-  client: SeedClient,
-  id: UnpackedHypermediaId,
-  timeoutMs = DISCOVERY_TIMEOUT_MS,
-): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const status = await client
-      .request('DiscoveryStatus', {uid: id.uid, path: id.path ?? [], latest: true})
-      .catch(() => null)
-    if (!status || status.state === 'failed') return false
-    if (status.state === 'found') return true
-    if (Date.now() + DISCOVERY_POLL_MS > deadline) return false
-    await new Promise((resolve) => setTimeout(resolve, DISCOVERY_POLL_MS))
-  }
+/** True once this server's node holds the latest version of a document it was asked to find. */
+async function discoverDocument(client: SeedClient, id: UnpackedHypermediaId, timeoutMs?: number): Promise<boolean> {
+  return (await discoverOnNetwork(client, {...id, version: null, latest: true}, timeoutMs)) === 'found'
 }
 
 /**
