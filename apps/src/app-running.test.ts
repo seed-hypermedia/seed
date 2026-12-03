@@ -128,7 +128,15 @@ describe('running apps', () => {
           )
         if (href.includes('/weather/get-weather'))
           return Response.json(
-            serialize(document(toolUrl, {name: 'get-weather', type: 'hm://hyper.media/tool', code: 'ipfs://bafycode'})),
+            // A public utility: viewers may call it.
+            serialize(
+              document(toolUrl, {
+                name: 'get-weather',
+                type: 'hm://hyper.media/tool',
+                code: 'ipfs://bafycode',
+                callableBy: 'viewers',
+              }),
+            ),
           )
         if (href.includes('/weather'))
           return Response.json(
@@ -241,15 +249,20 @@ describe('running apps', () => {
       expect(await (await http.read(new Request(`${base}/${space}/weather/get-weather`))).json()).toMatchObject({
         app: appUrl,
         tool: {id: toolUrl},
-        calls: [{input: {city: 'Lisbon'}}],
+        // Unsigned readers see that calls happened, never what they carried.
+        calls: [{toolId: toolUrl, ok: true}],
       })
+      expect(
+        JSON.stringify(await (await http.read(new Request(`${base}/${space}/weather/get-weather`))).json()),
+      ).not.toContain('Lisbon')
       // Calling is signed: an anonymous POST is refused with where to send the signed action.
       const posted = await http.call()
       expect(posted.status).toBe(405)
       expect(await posted.json()).toMatchObject({error: expect.stringContaining('CallAppTool')})
       expect((await http.read(new Request(`${base}/${space}/nope`))).status).toBe(404)
 
-      // A run is readable on its own, with who triggered it and the tool version that ran.
+      // A run is readable on its own by whoever made it (and the app's writers), with who
+      // triggered it and the tool version that ran.
       const one = await send(stranger, {_: 'GetAppToolCall', callId: (call as {call: {id: string}}).call.id})
       expect(one).toMatchObject({
         _: 'AppToolCallResponse',
@@ -271,7 +284,11 @@ describe('running apps', () => {
         `INSERT INTO agents (id, account_id, definition_cbor, state_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(agentUrl, space, new Uint8Array([160]), 'x', 'ready', now, now)
       expect(await send(stranger, {_: 'GetAppRun', appId: agentUrl})).toMatchObject({run: {appId: agentUrl}})
-      const agentCall = await send(stranger, {
+      // The agent's tool does not allow viewers: a stranger is refused before it runs.
+      expect(
+        await send(stranger, {_: 'CallAppTool', appId: agentUrl, toolId: agentToolUrl, input: {city: 'Oslo'}}),
+      ).toMatchObject({error: expect.stringContaining('Only the writers of this app or agent')})
+      const agentCall = await send(owner, {
         _: 'CallAppTool',
         appId: agentUrl,
         toolId: agentToolUrl,
@@ -281,10 +298,56 @@ describe('running apps', () => {
       // Its tool ran without private config: the tool reports that, as code would.
       expect((agentCall as {call: {error?: string}}).call.error).toContain('apiKey')
 
-      // Stopping forgets the run and its private config.
+      // An agent has private config like an app, with no Run step: one store for every host.
+      expect(await send(stranger, {_: 'GetHostConfig', hostId: agentUrl})).toEqual({
+        _: 'HostConfigResponse',
+        config: {hostId: agentUrl, privateConfigKeys: []},
+      })
+      expect(
+        await send(stranger, {_: 'SetHostPrivateConfig', hostId: agentUrl, privateConfig: {apiKey: 'nope'}}),
+      ).toMatchObject({error: expect.stringContaining('write to the app’s space')})
+      expect(
+        await send(owner, {
+          _: 'SetHostPrivateConfig',
+          hostId: agentUrl,
+          privateConfig: {apiKey: 'agent-key', extra: 'x'},
+        }),
+      ).toMatchObject({
+        config: {
+          hostId: agentUrl,
+          privateConfigKeys: ['apiKey', 'extra'],
+          updatedBy: space,
+          updatedAt: expect.any(Number),
+        },
+      })
+      // A null removes a field; the others keep their values.
+      expect(
+        await send(owner, {_: 'SetHostPrivateConfig', hostId: agentUrl, privateConfig: {extra: null}}),
+      ).toMatchObject({config: {privateConfigKeys: ['apiKey']}})
+      const agentCallWithKey = await send(owner, {
+        _: 'CallAppTool',
+        appId: agentUrl,
+        toolId: agentToolUrl,
+        input: {city: 'Oslo'},
+      })
+      expect(agentCallWithKey).toMatchObject({call: {output: {city: 'Oslo', keyLength: 'agent-key'.length}}})
+      // The values never come back, and they are stored encrypted.
+      expect(JSON.stringify(await send(owner, {_: 'GetHostConfig', hostId: agentUrl}))).not.toContain('agent-key')
+      const stored = db
+        .query('SELECT private_config_ciphertext AS c FROM host_config WHERE host_id = ?')
+        .get(agentUrl) as {
+        c: Uint8Array
+      }
+      expect(Buffer.from(stored.c).toString('utf8')).not.toContain('agent-key')
+
+      // Stopping an app forgets its run and its private config, and nothing of other hosts.
       expect(await send(owner, {_: 'StopApp', appId: appUrl})).toMatchObject({run: null})
       expect(await send(owner, {_: 'GetAppRun', appId: appUrl})).toMatchObject({run: null})
       expect(db.query('SELECT count(*) AS n FROM app_runs').get()).toEqual({n: 0})
+      expect(await send(owner, {_: 'GetHostConfig', hostId: appUrl})).toMatchObject({config: {privateConfigKeys: []}})
+      expect(await send(owner, {_: 'GetHostConfig', hostId: agentUrl})).toMatchObject({
+        config: {privateConfigKeys: ['apiKey']},
+      })
     } finally {
       globalThis.fetch = originalFetch
       cleanup()
@@ -335,6 +398,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -428,8 +492,8 @@ export default async function (_input: unknown, ctx: any) {
         copy: {name: 'copy.md', mimeType: 'text/markdown', data: base64('HELLO')},
         assets: [{name: 'assets/one.bin', mimeType: 'application/octet-stream', data: 'AQID'}],
       })
-      // The record, which anyone can read, names each file and its size and holds no bytes.
-      const recorded = appRunning.getAppToolCall(deps, {callId: call.id})
+      // The record names each file and its size and holds no bytes.
+      const recorded = await appRunning.getAppToolCall(deps, {callId: call.id}, [owner])
       expect(recorded.input).toEqual({file: {name: 'doc.txt', mimeType: 'text/plain', size: 5}})
       expect(call.input).toEqual(recorded.input)
       expect(recorded.output).toEqual({
@@ -448,7 +512,7 @@ export default async function (_input: unknown, ctx: any) {
       // A long value comes back whole; the record says only how long it was.
       const big = await appRunning.callAppTool(deps, owner, {appId: appUrl, toolId: `${appUrl}/big`, input: {}})
       expect((big.output as {text: string}).text).toHaveLength(300000)
-      expect(appRunning.getAppToolCall(deps, {callId: big.id}).output).toEqual({
+      expect((await appRunning.getAppToolCall(deps, {callId: big.id}, [owner])).output).toEqual({
         title: 'Long',
         text: '[300000 bytes not recorded]',
       })
@@ -525,6 +589,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -576,7 +641,8 @@ export default async function (_input: unknown, ctx: any) {
     const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
     const app = (url: string, content: unknown[]) =>
       document(url, owner, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, content)
-    const tool = {name: 'convert', type: 'hm://hyper.media/tool'}
+    // The tool lets a host's viewers call it, so the calls below can come from a stranger.
+    const tool = {name: 'convert', type: 'hm://hyper.media/tool', callableBy: 'viewers'}
     globalThis.fetch = mock(async (url: string | URL | Request) => {
       const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
       if (href.includes('/ipfs/bafyone/index.ts')) return new Response(code(1))
@@ -709,6 +775,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -766,7 +833,8 @@ export default async function (_input: unknown, ctx: any) {
     const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
     const app = (url: string, content: unknown[]) =>
       document(url, owner, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, content)
-    const tool = {name: 'datalab', type: 'hm://hyper.media/tool'}
+    // A stranger makes the calls below, so the tool says viewers may call it.
+    const tool = {name: 'datalab', type: 'hm://hyper.media/tool', callableBy: 'viewers'}
     globalThis.fetch = mock(async (url: string | URL | Request) => {
       const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
       if (href.includes('/ipfs/bafyold/index.ts')) return new Response(code('old'))
@@ -817,7 +885,9 @@ export default async function (_input: unknown, ctx: any) {
       expect(followed.error).toBeUndefined()
       expect(followed.output).toEqual({ran: 'new'})
       expect(followed).toMatchObject({appId: latestApp, toolId: newUrl, toolVersion: V2})
-      expect(appRunning.listAppToolCalls(deps, {toolId: newUrl}).map((recorded) => recorded.id)).toEqual([followed.id])
+      expect(
+        (await appRunning.listAppToolCalls(deps, {toolId: newUrl}, [owner])).map((recorded) => recorded.id),
+      ).toEqual([followed.id])
 
       // A pinned card asked for one exact version, and a move changes nothing about what it runs.
       const pinned = await call(stranger, {appId: pinnedApp})
@@ -878,6 +948,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -933,7 +1004,9 @@ export default async function (_input: unknown, ctx: any) {
       // Its parent is an ordinary document, which lists nothing.
       if (href.includes('/tools')) return Response.json(serialize(document(`hm://${owner}/tools`, {name: 'Tools'})))
       if (href.includes('/app/inner'))
-        return Response.json(serialize(document(innerUrl, {...tool, privateConfigSchema: `ipfs://${SCHEMA_CID}`})))
+        return Response.json(
+          serialize(document(innerUrl, {...tool, callableBy: 'viewers', privateConfigSchema: `ipfs://${SCHEMA_CID}`})),
+        )
       return Response.json(
         serialize(
           document(appUrl, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, [
@@ -962,9 +1035,10 @@ export default async function (_input: unknown, ctx: any) {
       // The server finds the host when the caller names none.
       expect((await call(owner, undefined, toolUrl)).output).toEqual(named.output)
       await expect(call(stranger, toolUrl, toolUrl)).rejects.toThrow('only someone who can write its space')
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(3)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(3)
 
-      // A tool that an app lists belongs to the app: it runs with the app, for every caller.
+      // A tool that an app lists belongs to the app: it runs with the app, for the callers the tool
+      // allows (this one allows viewers).
       await expect(appRunning.runApp(deps, owner, {appId: innerUrl})).rejects.toThrow('run that instead')
       await expect(call(stranger, innerUrl, innerUrl)).rejects.toThrow('call it there')
       // The app holds the secrets. The tool says which it needs, and the app must have them.
@@ -991,7 +1065,7 @@ export default async function (_input: unknown, ctx: any) {
       expect(tested).toMatchObject({output: {greeting: 'hello Ada', key: 't0k'}, logs: 'checking Ada'})
       expect(tested.error).toBeUndefined()
       // A test run is not a call: nothing is recorded, and the published code is unchanged.
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(3)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(3)
       expect((await call(owner, toolUrl, toolUrl)).output).toMatchObject({greeting: 'hi Ada'})
 
       // A draft that fails says why; one that is not a tool is refused before it runs.
@@ -1053,7 +1127,7 @@ export default async function (_input: unknown, ctx: any) {
         (await appRunning.callAppTool(appsOnly, stranger, {toolId: innerUrl, input: {name: 'Ada'}})).error,
       ).toBeUndefined()
       // Those calls were recorded like any other: two more of the tool on its own.
-      expect(appRunning.listAppToolCalls(deps, {toolId: toolUrl})).toHaveLength(5)
+      expect(await appRunning.listAppToolCalls(deps, {toolId: toolUrl}, [owner])).toHaveLength(5)
 
       // Without the secrets, a draft still runs; it then has no private config.
       await appRunning.stopApp(deps, owner, {appId: toolUrl})

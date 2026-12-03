@@ -134,7 +134,7 @@ A mounted agent's screens are views of its document. Each has an address: a `:` 
 | `<document>/:memory` | the memory browser |
 | `<document>/:access` | People |
 | `<document>/:settings` | Settings |
-| `<document>/:settings/prompt`, `/permissions`, `/identities`, `/mcp` | the pages under Settings |
+| `<document>/:settings/prompt`, `/permissions`, `/config`, `/mcp` | the pages under Settings |
 
 `/:tools` opens the permissions page. On the root of a space, `/:settings` opens the space's settings, not an agent's. Links that share a session or a message open Seed's web UI, never the app environment.
 
