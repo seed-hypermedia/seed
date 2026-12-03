@@ -27,6 +27,8 @@ import {
 import {SigningIdentityIcon} from '../agents/signing-identity-icon'
 import {Button} from '../button'
 import {useAppDialog} from '../universal-dialog'
+import {AlertDialogDescription, AlertDialogFooter, AlertDialogTitle} from '../components/alert-dialog'
+import {DialogDescription, DialogTitle} from '../components/dialog'
 import {Input} from '../components/input'
 import {OptionsDropdown} from '../options-dropdown'
 import {SizableText} from '../text'
@@ -435,13 +437,14 @@ export function SigningKeyRow({
   const held = useSigningIdentities(serverUrl, accountUid)
   const mine = identity ?? held.data?.find((candidate) => candidate.accountId === account)
   const editDialog = useAppDialog(EditAgentAccountDialog)
-  const [confirming, setConfirming] = useState(false)
-  const [exporting, setExporting] = useState(false)
-  const [password, setPassword] = useState('')
-  const exportKey = useExportHostSigningKey(serverUrl, exportFrom)
+  const exportDialog = useAppDialog(ExportSigningKeyDialog)
+  const deleteDialog = useAppDialog(DeleteSigningKeyDialog, {isAlert: true})
+  const keyName = mine?.label || abbreviateUid(account)
   return (
     <div className="group/key border-border bg-card grid gap-2 rounded-xl border px-4 py-3">
       {editDialog.content}
+      {exportDialog.content}
+      {deleteDialog.content}
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <SigningKeyChip identity={mine} account={account} />
@@ -469,7 +472,7 @@ export function SigningKeyRow({
             size="iconSm"
             className="text-muted-foreground"
             aria-label="Export this key"
-            onClick={() => setExporting(true)}
+            onClick={() => exportDialog.open({serverUrl, hostId: exportFrom, account, name: mine?.label, keyName})}
           >
             <Download className="size-3.5" />
           </Button>
@@ -480,86 +483,115 @@ export function SigningKeyRow({
             size="iconSm"
             className="text-muted-foreground hover:text-destructive"
             aria-label="Delete this key"
-            onClick={() => setConfirming(true)}
+            onClick={() => deleteDialog.open({keyName, onConfirm: onDelete})}
           >
             <Trash2 className="size-3.5" />
           </Button>
         ) : null}
       </div>
       <SigningKeyAccess account={account} space={space} places={places} />
-      {exporting && exportFrom ? (
-        <form
-          className="border-border grid gap-2 rounded-lg border p-3"
-          onSubmit={async (event) => {
-            event.preventDefault()
-            try {
-              const file = await exportKey.mutateAsync({
-                account,
-                password: password || undefined,
-                name: mine?.label,
-              })
-              saveTextFile(file.fileName, file.json)
-              setExporting(false)
-              setPassword('')
-            } catch (error) {
-              toast.error(error instanceof Error ? error.message : 'Could not export the key')
-            }
+    </div>
+  )
+}
+
+/**
+ * Exports a host's key as a key file, with an optional password that encrypts it. The file saves
+ * from here, and the dialog closes once it has.
+ */
+export function ExportSigningKeyDialog({
+  input,
+  onClose,
+}: {
+  input: {serverUrl: string | undefined; hostId: string; account: string; name?: string; keyName: string}
+  onClose: () => void
+}) {
+  const [password, setPassword] = useState('')
+  const exportKey = useExportHostSigningKey(input.serverUrl, input.hostId)
+  return (
+    <form
+      className="grid gap-4"
+      data-testid="export-signing-key"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        try {
+          const file = await exportKey.mutateAsync({
+            account: input.account,
+            password: password || undefined,
+            name: input.name,
+          })
+          saveTextFile(file.fileName, file.json)
+          onClose()
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : 'Could not export the key')
+        }
+      }}
+    >
+      <DialogTitle>Export “{input.keyName}”</DialogTitle>
+      <DialogDescription>
+        The key file is the account: whoever has it can publish as this account from anywhere, so keep it somewhere
+        safe. The server keeps its copy and goes on signing with it.
+      </DialogDescription>
+      <label className="grid gap-1.5">
+        <SizableText size="sm" weight="medium">
+          Password
+        </SizableText>
+        <Input
+          type="password"
+          autoComplete="new-password"
+          autoFocus
+          placeholder="Password to encrypt the file"
+          aria-label="Password to encrypt the key file"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <SizableText size="xs" color="muted">
+          {password
+            ? 'The file can only be opened with this password.'
+            : 'Without a password, anyone who gets the file can use the key.'}
+        </SizableText>
+      </label>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="default" disabled={exportKey.isLoading}>
+          {exportKey.isLoading ? 'Exporting…' : password ? 'Export key file' : 'Export without a password'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Confirms deleting a host's key. Used with `useAppDialog(…, {isAlert: true})`: it renders inside
+ * an AlertDialog root, so it uses the AlertDialog parts. */
+export function DeleteSigningKeyDialog({
+  input,
+  onClose,
+}: {
+  input: {keyName: string; onConfirm: () => void}
+  onClose: () => void
+}) {
+  return (
+    <div className="grid gap-4" data-testid="delete-signing-key">
+      <AlertDialogTitle>Delete “{input.keyName}”?</AlertDialogTitle>
+      <AlertDialogDescription>
+        The server deletes this key for good: nothing can publish as this account again, unless you kept an exported key
+        file. What it already published stays.
+      </AlertDialogDescription>
+      <AlertDialogFooter>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          variant="destructive"
+          onClick={() => {
+            input.onConfirm()
+            onClose()
           }}
         >
-          <SizableText size="xs" color="muted">
-            Export this key as a key file. The file is the account: whoever has it can publish as this account from
-            anywhere, so keep it somewhere safe. The server keeps its copy and goes on signing with it.
-          </SizableText>
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              className="h-8 w-56"
-              type="password"
-              autoComplete="new-password"
-              placeholder="Password to encrypt the file"
-              aria-label="Password to encrypt the key file"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <Button size="xs" type="submit" disabled={exportKey.isLoading}>
-              {exportKey.isLoading ? 'Exporting…' : password ? 'Export key file' : 'Export without a password'}
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              type="button"
-              onClick={() => {
-                setExporting(false)
-                setPassword('')
-              }}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : null}
-      {confirming && onDelete ? (
-        <div className="border-destructive/40 grid gap-2 rounded-lg border p-3">
-          <SizableText size="xs" color="destructive">
-            Delete this key? The server deletes it for good: nothing can publish as this account again, unless you kept
-            an exported key file. What it already published stays.
-          </SizableText>
-          <div className="flex gap-2">
-            <Button
-              size="xs"
-              variant="destructive"
-              onClick={() => {
-                setConfirming(false)
-                onDelete()
-              }}
-            >
-              Delete key
-            </Button>
-            <Button size="xs" variant="ghost" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      ) : null}
+          Delete key
+        </Button>
+      </AlertDialogFooter>
     </div>
   )
 }
