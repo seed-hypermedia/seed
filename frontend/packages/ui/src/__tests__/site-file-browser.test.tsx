@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
+import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
 import {latestId} from '@shm/shared/utils/entity-id-url'
 import {UniversalAppContext} from '@shm/shared/routing'
 import {useContext, type ReactNode} from 'react'
@@ -631,5 +632,268 @@ describe('SiteFileBrowser', () => {
     expect(allDocumentsEntry?.getAttribute('aria-current')).toBe('page')
     const homeEntry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Home')
     expect(homeEntry?.getAttribute('aria-current')).toBeNull()
+  })
+})
+
+// Pins must live in the same browser as the sidebar's document tree.
+describe('sidebar pins', () => {
+  const pin = {siteUid: 'site', path: ['guide'], title: 'Saved guide', seenVersion: 'v1', createdAt: '2026-01-01'}
+  let guide: HMDocumentInfo
+  beforeEach(() => {
+    guide = {...makeDoc(['guide'], 'Guide'), version: 'v2'}
+  })
+  function setPinDirectory({directory: rows, drafts}: {directory?: HMDocumentInfo[]; drafts: unknown[]}) {
+    setDirectory({directory: rows ?? [], drafts})
+    if (!rows) useDirectoryMock.mockReturnValue({data: undefined, isInitialLoading: false})
+    for (const doc of rows ?? []) infos.set(doc.id.id, doc)
+    setCards(
+      'hm://site',
+      (rows ?? []).map((doc) => doc.id.id),
+    )
+  }
+
+  function renderBrowser(
+    actions: DocumentActionsContextValue,
+    props: Partial<React.ComponentProps<typeof SiteFileBrowser>> = {},
+  ) {
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <Routing>
+            <DocumentActionsProvider {...actions}>
+              <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} {...props} />
+            </DocumentActionsProvider>
+          </Routing>
+        </TooltipProvider>,
+      ),
+    )
+  }
+
+  it('uses the slug fallback when pinning a published tree row without a title', () => {
+    const untitled = {...guide, metadata: {name: ''}}
+    setPinDirectory({directory: [untitled], drafts: []})
+    const pinDocument = vi.fn()
+    renderBrowser({pinDocument})
+
+    const button = container.querySelector<HTMLButtonElement>('[aria-label="Pin guide"]')
+    expect(button).not.toBeNull()
+    act(() => button!.click())
+    expect(pinDocument).toHaveBeenCalledWith(latestId(untitled.id), 'guide', 'v2')
+    expect(container.textContent).not.toContain('Untitled')
+  })
+
+  it('offers pinning only for documents in the space that stores the pins', () => {
+    const external = makeDoc(['guide'], 'Other guide', 'PUBLIC', {space: 'other'})
+    setCards('hm://site', [external.id.id])
+    renderBrowser({pinDocument: vi.fn()})
+    expect(container.textContent).toContain('Other guide')
+    expect(container.querySelector('[aria-label="Pin Other guide"]')).toBeNull()
+  })
+
+  it('pins a published tree row without navigating and excludes unpublished drafts', () => {
+    setPinDirectory({
+      directory: [guide],
+      drafts: [{id: 'draft', metadata: {name: 'Draft'}, locationId: hmId('site')}],
+    })
+    const pinDocument = vi.fn()
+    const onAfterNavigate = vi.fn()
+    renderBrowser({pinDocument}, {onAfterNavigate})
+    const button = container.querySelector<HTMLButtonElement>('[aria-label="Pin Guide"]')
+    expect(button).not.toBeNull()
+    act(() => button!.click())
+    expect(pinDocument).toHaveBeenCalledWith(latestId(guide.id), 'Guide', 'v2')
+    expect(onAfterNavigate).not.toHaveBeenCalled()
+    expect(container.querySelector('[aria-label="Pin Draft"]')).toBeNull()
+  })
+
+  it('shows compact pins above the tree and opens the latest document', () => {
+    setPinDirectory({directory: [guide], drafts: []})
+    const getPinsForSite = vi.fn(() => [pin])
+    const onAfterNavigate = vi.fn()
+    renderBrowser({getPinsForSite}, {onAfterNavigate})
+    const section = container.querySelector('[aria-label="Pinned documents"]')!
+    expect(section).not.toBeNull()
+    expect(section.compareDocumentPosition(container.querySelector('[aria-label="Space documents"]')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    )
+    expect(section.querySelector('[aria-label="Document updated"]')).not.toBeNull()
+    act(() =>
+      Array.from(section.querySelectorAll('a'))
+        .find((b) => b.textContent === 'Guide')!
+        .click(),
+    )
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(guide.id)}, undefined)
+    expect(getPinsForSite).toHaveBeenCalledWith('site')
+  })
+
+  it('does not mark pins missing while the directory is unavailable', () => {
+    setPinDirectory({directory: undefined, drafts: []})
+    renderBrowser({getPinsForSite: () => [pin]})
+    expect(container.textContent).toContain('Saved guide')
+    expect(container.querySelector('[aria-label="Document unavailable"]')).toBeNull()
+  })
+
+  it('retains the saved title for missing documents and supports collapsing pins', () => {
+    setPinDirectory({directory: [], drafts: []})
+    renderBrowser({getPinsForSite: () => [pin], unpinDocument: vi.fn()})
+    expect(container.querySelector('[aria-label="Document unavailable"]')).not.toBeNull()
+    const heading = container.querySelector<HTMLButtonElement>('[aria-label="Collapse pinned documents"]')!
+    expect(heading).not.toBeNull()
+    act(() => heading.click())
+    expect(container.textContent).not.toContain('Saved guide')
+    expect(container.querySelector('[aria-label="Expand pinned documents"]')).not.toBeNull()
+  })
+
+  it('hides pins while filtering and scopes pins to the selected site', () => {
+    setPinDirectory({directory: [guide], drafts: []})
+    const getPinsForSite = (uid: string) => (uid === 'site' ? [pin] : [])
+    renderBrowser({getPinsForSite}, {searchVisible: true})
+    const input = container.querySelector<HTMLInputElement>('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Guide')
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(container.querySelector('[aria-label="Pinned documents"]')).toBeNull()
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '')
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(container.querySelector('[aria-label="Pinned documents"]')).not.toBeNull()
+    renderBrowser({getPinsForSite}, {siteId: hmId('other')})
+    expect(container.querySelector('[aria-label="Pinned documents"]')).toBeNull()
+  })
+
+  it('separates personal pins from the tree and supports keyboard ordering', () => {
+    setPinDirectory({directory: [guide], drafts: []})
+    const movePin = vi.fn()
+    const onAfterNavigate = vi.fn()
+    renderBrowser({getPinsForSite: () => [pin, {...pin, path: ['notes'], title: 'Notes'}], movePin}, {onAfterNavigate})
+    expect(container.querySelector('[data-slot="separator"]')).not.toBeNull()
+    const handle = container.querySelector<HTMLButtonElement>('[aria-label="Reorder Guide"]')
+    expect(handle).not.toBeNull()
+    act(() => handle!.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', altKey: true, bubbles: true})))
+    expect(movePin).toHaveBeenCalledWith('site', 0, 1)
+    expect(onAfterNavigate).not.toHaveBeenCalled()
+    movePin.mockClear()
+    act(() => handle!.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', altKey: true, bubbles: true})))
+    expect(movePin).not.toHaveBeenCalled()
+  })
+
+  it('reorders with native drag events, ignores outside drops, and keeps navigation separate', () => {
+    const notes = {...makeDoc(['notes'], 'Notes'), version: 'v1'}
+    setPinDirectory({directory: [guide, notes], drafts: []})
+    const movePin = vi.fn()
+    const onAfterNavigate = vi.fn()
+    renderBrowser({getPinsForSite: () => [pin, {...pin, path: ['notes'], title: 'Notes'}], movePin}, {onAfterNavigate})
+    const source = container.querySelector<HTMLElement>('[data-pin-id="site:guide"]')!
+    const target = container.querySelector<HTMLElement>('[data-pin-id="site:notes"]')!
+    const handle = source.querySelector('[aria-label="Reorder Guide"]')!
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      setData: (key: string, value: string) => data.set(key, value),
+      getData: (key: string) => data.get(key),
+      types: [],
+      setDragImage: vi.fn(),
+    }
+    const hitTest = vi.fn(() => [handle])
+    const original = document.elementsFromPoint
+    document.elementsFromPoint = hitTest
+    const dragEvent = (element: Element, type: string, y = 10) => {
+      const event = new MouseEvent(type, {bubbles: true, cancelable: true, clientX: 10, clientY: y})
+      Object.defineProperty(event, 'dataTransfer', {value: dataTransfer})
+      act(() => element.dispatchEvent(event))
+    }
+    try {
+      dragEvent(source, 'dragstart')
+      dragEvent(target, 'dragenter')
+      expect(target.querySelector('[data-drop-edge="after"]')).not.toBeNull()
+      dragEvent(target, 'drop')
+      dragEvent(source, 'dragend')
+      expect(movePin).toHaveBeenCalledWith('site', 0, 1)
+      expect(target.querySelector('[data-drop-edge]')).toBeNull()
+      expect(onAfterNavigate).not.toHaveBeenCalled()
+      movePin.mockClear()
+      hitTest.mockReturnValue([target.querySelector('[aria-label="Reorder Notes"]')!])
+      dragEvent(target, 'dragstart')
+      dragEvent(source, 'dragenter', -1)
+      expect(source.querySelector('[data-drop-edge="before"]')).not.toBeNull()
+      dragEvent(source, 'drop', -1)
+      dragEvent(target, 'dragend')
+      expect(movePin).toHaveBeenCalledWith('site', 1, 0)
+      movePin.mockClear()
+      hitTest.mockReturnValue([handle])
+      dragEvent(source, 'dragstart')
+      dragEvent(target, 'dragenter')
+      dragEvent(source, 'dragend')
+      expect(movePin).not.toHaveBeenCalled()
+      expect(target.querySelector('[data-drop-edge]')).toBeNull()
+      dragEvent(source, 'dragstart')
+      dragEvent(document.body, 'dragenter')
+      dragEvent(document.body, 'drop')
+      dragEvent(source, 'dragend')
+      expect(movePin).not.toHaveBeenCalled()
+    } finally {
+      document.elementsFromPoint = original
+    }
+  })
+
+  it.each(['current', 'missing', 'unavailable', 'outdated-without-action'])(
+    'hides redundant menus for %s pins and keeps direct Unpin',
+    (state) => {
+      setPinDirectory({
+        directory:
+          state === 'missing'
+            ? []
+            : state === 'unavailable'
+              ? undefined
+              : [{...guide, version: state === 'current' ? 'v1' : 'v2'}],
+        drafts: [],
+      })
+      const unpinDocument = vi.fn()
+      const onAfterNavigate = vi.fn()
+      renderBrowser({getPinsForSite: () => [pin], unpinDocument}, {onAfterNavigate})
+      const section = container.querySelector('[aria-label="Pinned documents"]')!
+      expect(section.querySelector('[aria-label^="Pin options"]')).toBeNull()
+      const unpin = section.querySelector<HTMLButtonElement>('[aria-label^="Unpin "]')!
+      expect(unpin).not.toBeNull()
+      act(() => unpin.click())
+      expect(unpinDocument).toHaveBeenCalledWith(latestId(guide.id))
+      expect(onAfterNavigate).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps status and removal actions without ordering menu items', () => {
+    const second = {...makeDoc(['notes'], 'Notes'), version: 'v1'}
+    setPinDirectory({directory: [guide, second], drafts: []})
+    const movePin = vi.fn()
+    const acknowledgePin = vi.fn()
+    const unpinDocument = vi.fn()
+    renderBrowser({
+      getPinsForSite: () => [pin, {...pin, path: ['notes'], title: 'Notes'}],
+      movePin,
+      acknowledgePin,
+      unpinDocument,
+    })
+    function select(title: string, label: string) {
+      const trigger = container.querySelector(`[aria-label="Pin options for ${title}"]`)!
+      act(() => trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0})))
+      const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (item) => item.textContent === label,
+      )!
+      expect(item).toBeDefined()
+      act(() => item.click())
+    }
+    const trigger = container.querySelector('[aria-label="Pin options for Guide"]')!
+    act(() => trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0})))
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual([
+      'Mark as up to date',
+    ])
+    act(() => (document.querySelector('[role="menuitem"]') as HTMLElement).click())
+    select('Guide', 'Mark as up to date')
+    expect(acknowledgePin).toHaveBeenCalledWith(latestId(guide.id), 'v2', 'Guide')
+    act(() =>
+      container.querySelector<HTMLButtonElement>('[data-pin-id="site:guide"] [aria-label="Unpin Guide"]')!.click(),
+    )
+    expect(unpinDocument).toHaveBeenCalledWith(latestId(guide.id))
   })
 })
