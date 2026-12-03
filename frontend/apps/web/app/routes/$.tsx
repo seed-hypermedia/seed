@@ -71,6 +71,7 @@ type ExtendedSitePayload = SiteDocumentPayload & {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
   agentMemoryPath?: string
   isInspect?: boolean
@@ -140,6 +141,7 @@ function extractViewTermFromPath(pathParts: string[]): {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
   path: string[]
   viewTerm: ViewRouteKey | null
@@ -468,6 +470,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
   let appView: DocumentRoute['appView']
   let toolCallId: string | undefined
   let agentSessionId: string | undefined
+  let agentRunId: string | undefined
   let agentTriggerId: string | undefined
 
   // Determine document type based on URL pattern
@@ -491,6 +494,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
     appView = extracted.appView
     toolCallId = extracted.toolCallId
     agentSessionId = extracted.agentSessionId
+    agentRunId = extracted.agentRunId
     agentTriggerId = extracted.agentTriggerId
     viewTerm = extracted.viewTerm
     if (extracted.activityFilter) {
@@ -519,6 +523,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
     appView = extracted.appView
     toolCallId = extracted.toolCallId
     agentSessionId = extracted.agentSessionId
+    agentRunId = extracted.agentRunId
     agentTriggerId = extracted.agentTriggerId
     viewTerm = extracted.viewTerm
     if (extracted.activityFilter) {
@@ -544,6 +549,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
     appView,
     toolCallId,
     agentSessionId,
+    agentRunId,
     agentTriggerId: agentTriggerId || parsedRequest.url.searchParams.get('trigger') || undefined,
     agentMemoryPath: parsedRequest.url.searchParams.get('file') || undefined,
     prefersLanguages: parsedRequest.prefersLanguages,
@@ -664,6 +670,7 @@ export default function UnifiedDocumentPage() {
             toolCallId: siteData.toolCallId,
             agentView: siteData.agentView,
             agentSessionId: siteData.agentSessionId,
+            agentRunId: siteData.agentRunId,
             agentTriggerId: siteData.agentTriggerId,
             agentMemoryPath: siteData.agentMemoryPath,
           }

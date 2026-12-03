@@ -101,6 +101,27 @@ describe('hypermediaUrlToRoute', () => {
     expect(hypermediaUrlToRoute('hm://alice/:settings/members')).toMatchObject({key: 'site-settings', tab: 'members'})
   })
 
+  test('a run of a mounted agent has the same document URL on the web and in the desktop omnibar', () => {
+    const agentId = 'hm://alice/helper'
+    const route = {key: 'agent-run', agentId, runId: 'run/1', serverUrl: 'https://api.example'} as const
+    expect(routeToHref(route)).toBe('/hm/alice/helper/:run/run%2F1')
+    expect(routeToHmUrl(route)).toBe('hm://alice/helper/:run/run%2F1')
+    const webUrl = routeToUrl(route, {hostname: 'https://seed.example'})
+    expect(webUrl).toBe('https://seed.example/hm/alice/helper/:run/run%2F1')
+    for (const url of ['hm://alice/helper/:run/run%2F1', webUrl!]) {
+      expect(hypermediaUrlToRoute(url)).toMatchObject({
+        key: 'document',
+        id: {id: agentId},
+        agentView: 'run',
+        agentRunId: 'run/1',
+      })
+    }
+    // A run of an agent that is not a document keeps its server-route address.
+    expect(routeToHref({key: 'agent-run', runId: 'r1', serverUrl: 'https://api.example'})).toBe(
+      '/hm/agents/run/r1?server=https%3A%2F%2Fapi.example',
+    )
+  })
+
   test('canonical agent navigation uses document URLs and preserves session and tool details', () => {
     const agentId = 'hm://alice/helper'
     expect(

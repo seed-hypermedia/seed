@@ -57,11 +57,14 @@ function AgentRunPage({
   routeServerUrl,
   routeAgentId,
   selectedAccountId,
+  embedded = false,
 }: {
   runId: string
   routeServerUrl?: string
   routeAgentId?: string
   selectedAccountId: string
+  /** Shown under a mounted agent document's tabs, which already name the agent. */
+  embedded?: boolean
 }) {
   const navigate = useNavigate()
   const replace = useNavigate('replace')
@@ -78,6 +81,13 @@ function AgentRunPage({
     if (!redirectSessionId) return
     replace({key: 'agent-session', sessionId: redirectSessionId, agentId: redirectAgentId, serverUrl})
   }, [redirectSessionId, redirectAgentId, serverUrl, replace])
+  // A run of a mounted agent lives at the agent document's `:run/<id>`, which web and desktop both
+  // address the same way; the server-route form is only for agents that are not documents.
+  const mountedAgentId = redirectSessionId || embedded ? undefined : routeAgentId || loaded?.agentId
+  useEffect(() => {
+    if (!mountedAgentId?.startsWith('hm://')) return
+    replace({key: 'agent-run', runId, agentId: mountedAgentId, serverUrl})
+  }, [mountedAgentId, runId, serverUrl, replace])
   // While the session takes over, the page shows the loading state, never a flash of the record.
   const focus = redirectSessionId ? undefined : loaded
   const children = useMemo(() => (focus ? descendantsOf(runsById, focus.id) : []), [runsById, focus?.id])
@@ -118,12 +128,14 @@ function AgentRunPage({
   return (
     <PanelContainer className="overflow-y-auto">
       <Container className="max-w-4xl gap-4 pt-4 pb-8">
-        <AgentBreadcrumb
-          serverUrl={serverUrl}
-          agentId={agentId}
-          agentName={agent.data?.agent.definition.name}
-          items={[{label: focus ? runTitle(focus) : 'Run'}]}
-        />
+        {embedded ? null : (
+          <AgentBreadcrumb
+            serverUrl={serverUrl}
+            agentId={agentId}
+            agentName={agent.data?.agent.definition.name}
+            items={[{label: focus ? runTitle(focus) : 'Run'}]}
+          />
+        )}
         {(run.isLoading && !focus) || redirectSessionId ? (
           <div className="flex flex-1 items-center justify-center py-12">
             <Spinner size="large" className="text-muted-foreground" />
@@ -224,6 +236,32 @@ function RunLoadNotice({error, onRetry, retryPending}: {error: unknown; onRetry:
     <Notice tone={notice.tone} title={notice.title} onRetry={onRetry} retryPending={retryPending}>
       {notice.detail}
     </Notice>
+  )
+}
+
+/**
+ * One run as a mounted agent's `:run/<id>` view, read with the signed-in account. The agent
+ * document supplies the server and the agent; the run itself is loaded from there.
+ */
+export function AgentRunView({
+  runId,
+  routeServerUrl,
+  routeAgentId,
+}: {
+  runId: string
+  routeServerUrl?: string
+  routeAgentId?: string
+}) {
+  const selectedAccountId = useSelectedAccountId()
+  if (!selectedAccountId) return <AgentsNoAccountPage />
+  return (
+    <AgentRunPage
+      runId={runId}
+      routeServerUrl={routeServerUrl}
+      routeAgentId={routeAgentId}
+      selectedAccountId={selectedAccountId}
+      embedded
+    />
   )
 }
 
