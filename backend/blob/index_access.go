@@ -51,8 +51,11 @@ func (idx *Index) ResolveSiteConfig(ctx context.Context, siteURL string) (SiteCo
 // Access is granted if:
 //  1. The CID is allowlisted for an active push operation, OR
 //  2. We have the blob locally, AND
-//     a. The blob is public (no visibility spaces), OR
+//     a. The blob is public, OR
 //     b. The peer can access at least one of the blob's visibility spaces.
+//
+// A blob with no visibility rows is denied: a file nothing visible links to
+// yet, such as an unpublished upload, must not be served to peers.
 func (idx *Index) CanPeerAccessCID(peerID peer.ID, c cid.Cid) bool {
 	ctx := context.Background()
 	// Fast path: check if blob is allowlisted for this peer (e.g., during push).
@@ -76,11 +79,8 @@ func (idx *Index) CanPeerAccessCID(peerID peer.ID, c cid.Cid) bool {
 		return false
 	}
 
-	// If blob has no spaces, it's public.
-	if len(spaces) == 0 {
-		return true
-	}
-
+	// A blob with no spaces has no visibility rows: nothing visible links to it,
+	// so it's denied by falling through the loop below.
 	// Check if peer can access any of the spaces.
 	for _, space := range spaces {
 		canAccess, err := idx.canPeerAccessSpace(ctx, peerID, space)

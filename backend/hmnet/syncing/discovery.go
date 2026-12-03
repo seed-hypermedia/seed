@@ -857,6 +857,12 @@ func loadRBSRStore(conn *sqlite.Conn, dkeys map[DiscoveryKey]struct{}, store *au
 				visibilityJSON = row.ColumnTextUnsafe(inc())
 			)
 
+			// A blob with no visibility rows is served to no one, so advertising it
+			// would make peers wait for a block they can't get.
+			if visibilityJSON == "[]" {
+				continue
+			}
+
 			c := cid.NewCidV1(uint64(codec), hash)
 
 			key := c.KeyString()

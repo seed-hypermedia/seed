@@ -391,6 +391,11 @@ func buildStoreFromScopes(conn *sqlite.Conn, scopeIDs []int64, store *authorized
 			visibilityJSON = row.ColumnTextUnsafe(inc())
 		)
 
+		// Same as loadRBSRStore: a blob with no visibility rows is not advertised.
+		if visibilityJSON == "[]" {
+			continue
+		}
+
 		c := cid.NewCidV1(uint64(codec), hash) //nolint:gosec
 
 		key := c.KeyString()
