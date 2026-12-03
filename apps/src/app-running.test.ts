@@ -775,6 +775,7 @@ export default async function (_input: unknown, ctx: any) {
       encrypt: (plain) => plain,
       decrypt: (ciphertext) => ciphertext,
       serverId: 'this-server',
+      holdsSigningKey: () => false,
       publicUrl: SERVER,
       codeExec: {
         enabled: true,
@@ -832,7 +833,8 @@ export default async function (_input: unknown, ctx: any) {
     const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
     const app = (url: string, content: unknown[]) =>
       document(url, owner, {name: 'App', type: 'hm://hyper.media/app', appEnvironmentUrl: SERVER}, content)
-    const tool = {name: 'datalab', type: 'hm://hyper.media/tool'}
+    // A stranger makes the calls below, so the tool says viewers may call it.
+    const tool = {name: 'datalab', type: 'hm://hyper.media/tool', callableBy: 'viewers'}
     globalThis.fetch = mock(async (url: string | URL | Request) => {
       const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
       if (href.includes('/ipfs/bafyold/index.ts')) return new Response(code('old'))
@@ -883,7 +885,9 @@ export default async function (_input: unknown, ctx: any) {
       expect(followed.error).toBeUndefined()
       expect(followed.output).toEqual({ran: 'new'})
       expect(followed).toMatchObject({appId: latestApp, toolId: newUrl, toolVersion: V2})
-      expect(appRunning.listAppToolCalls(deps, {toolId: newUrl}).map((recorded) => recorded.id)).toEqual([followed.id])
+      expect(
+        (await appRunning.listAppToolCalls(deps, {toolId: newUrl}, [owner])).map((recorded) => recorded.id),
+      ).toEqual([followed.id])
 
       // A pinned card asked for one exact version, and a move changes nothing about what it runs.
       const pinned = await call(stranger, {appId: pinnedApp})
