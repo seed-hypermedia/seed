@@ -941,33 +941,29 @@ export function AgentDetailPage({
                   {/* What the agent's tools need from it: their secrets, kept by the server above, and
                       their settings. */}
                   {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}
-                  <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                    <div className="min-w-0">
-                      <SizableText size="sm" weight="bold" className="block">
-                        Instructions
-                      </SizableText>
-                      <SizableText size="xs" color="muted" className="block truncate">
-                        {agentDocId
-                          ? 'Its document, on the Home tab: read at the start of every turn.'
-                          : hasPromptContent(systemPrompt)
+                  {/* A mounted agent's instructions are its document, on the Home tab: no row for them here. */}
+                  {agentDocId ? null : (
+                    <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                      <div className="min-w-0">
+                        <SizableText size="sm" weight="bold" className="block">
+                          Instructions
+                        </SizableText>
+                        <SizableText size="xs" color="muted" className="block truncate">
+                          {hasPromptContent(systemPrompt)
                             ? 'Instructions the agent starts every session with.'
                             : 'Not set yet.'}
-                      </SizableText>
+                        </SizableText>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate({key: 'agent', agentId, serverUrl, tab: 'prompt'})}
+                      >
+                        <ScrollText className="size-4" />
+                        {canWrite ? 'Edit prompt' : 'View prompt'}
+                      </Button>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        // A mounted agent's instructions are its document: open it, to edit like any document.
-                        agentDocId
-                          ? navigate({key: 'document', id: agentDocId})
-                          : navigate({key: 'agent', agentId, serverUrl, tab: 'prompt'})
-                      }
-                    >
-                      <ScrollText className="size-4" />
-                      {agentDocId ? 'Open Home' : canWrite ? 'Edit prompt' : 'View prompt'}
-                    </Button>
-                  </div>
+                  )}
                   <AgentSettingsPageRow
                     title="Permissions"
                     description={describeAgentPermissions(agent.data.agent.definition)}
