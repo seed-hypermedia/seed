@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="760" viewBox="0 0 1280 760" font-family="Helvetica, Arial, sans-serif">
+<rect width="1280" height="760" fill="#ffffff"/>
+<text x="40" y="52" font-size="26" font-weight="700" fill="#0f172a">A blob indexed late is never reported to whoever follows the activity feed</text>
+<text x="40" y="82" font-size="16" fill="#475569">The follower asks for events with a blob id above its watermark. A held-back blob keeps the id it arrived with.</text>
+<text x="40" y="128" font-size="13" font-weight="700" fill="#64748b" letter-spacing="1">WHAT ARRIVES</text>
+<text x="372" y="128" font-size="13" font-weight="700" fill="#64748b" letter-spacing="1">BLOBS BY ID (THE ORDER THE FEED USES)</text>
+<text x="930" y="128" font-size="13" font-weight="700" fill="#64748b" letter-spacing="1">THE FOLLOWER HEARS</text>
+<line x1="40" y1="140" x2="1240" y2="140" stroke="#e2e8f0"/>
+<circle cx="54" cy="192" r="14" fill="#0f172a"/><text x="54" y="197" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="80" y="197" font-size="16" font-weight="700" fill="#0f172a">Document /seen arrives</text>
+<text x="80" y="218" font-size="13.5" fill="#475569">its Change, then its Ref</text>
+<text x="930" y="204" font-size="16" font-weight="700" fill="#0f172a">Ref 2</text>
+<rect x="377" y="180" width="74" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="414.0" y="203" font-size="15" font-weight="700" fill="#475569" text-anchor="middle">1</text>
+<text x="414.0" y="222" font-size="12.5" fill="#475569" text-anchor="middle">Change</text>
+<rect x="461" y="180" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="498.0" y="203" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">2</text>
+<text x="498.0" y="222" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<line x1="540" y1="164" x2="540" y2="244" stroke="#059669" stroke-width="3"/>
+<text x="540" y="158" font-size="12.5" font-weight="700" fill="#059669" text-anchor="middle">watermark 2</text>
+<line x1="40" y1="280" x2="1240" y2="280" stroke="#e2e8f0"/>
+<circle cx="54" cy="332" r="14" fill="#0f172a"/><text x="54" y="337" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="80" y="337" font-size="16" font-weight="700" fill="#0f172a">/late arrives out of order</text>
+<text x="80" y="358" font-size="13.5" fill="#475569">a Ref and a Comment, before</text>
+<text x="80" y="377" font-size="13.5" fill="#475569">the Change they name</text>
+<text x="930" y="344" font-size="16" font-weight="700" fill="#0f172a">nothing</text>
+<text x="930" y="365" font-size="13.5" fill="#475569">held-back blobs are not indexed</text>
+<rect x="377" y="320" width="74" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="414.0" y="343" font-size="15" font-weight="700" fill="#475569" text-anchor="middle">1</text>
+<text x="414.0" y="362" font-size="12.5" fill="#475569" text-anchor="middle">Change</text>
+<rect x="461" y="320" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="498.0" y="343" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">2</text>
+<text x="498.0" y="362" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<rect x="545" y="320" width="74" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="582.0" y="343" font-size="15" font-weight="700" fill="#92400e" text-anchor="middle">3</text>
+<text x="582.0" y="362" font-size="12.5" fill="#92400e" text-anchor="middle">Ref</text>
+<rect x="629" y="320" width="74" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="666.0" y="343" font-size="15" font-weight="700" fill="#92400e" text-anchor="middle">4</text>
+<text x="666.0" y="362" font-size="12.5" fill="#92400e" text-anchor="middle">Comment</text>
+<line x1="540" y1="304" x2="540" y2="384" stroke="#059669" stroke-width="3"/>
+<text x="540" y="298" font-size="12.5" font-weight="700" fill="#059669" text-anchor="middle">watermark 2</text>
+<line x1="40" y1="420" x2="1240" y2="420" stroke="#e2e8f0"/>
+<circle cx="54" cy="472" r="14" fill="#0f172a"/><text x="54" y="477" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="80" y="477" font-size="16" font-weight="700" fill="#0f172a">/seen changes again</text>
+<text x="80" y="498" font-size="13.5" fill="#475569">one more Ref</text>
+<text x="930" y="484" font-size="16" font-weight="700" fill="#0f172a">Ref 5</text>
+<text x="930" y="505" font-size="13.5" fill="#475569">the watermark passes 3 and 4</text>
+<rect x="377" y="460" width="74" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="414.0" y="483" font-size="15" font-weight="700" fill="#475569" text-anchor="middle">1</text>
+<text x="414.0" y="502" font-size="12.5" fill="#475569" text-anchor="middle">Change</text>
+<rect x="461" y="460" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="498.0" y="483" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">2</text>
+<text x="498.0" y="502" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<rect x="545" y="460" width="74" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="582.0" y="483" font-size="15" font-weight="700" fill="#92400e" text-anchor="middle">3</text>
+<text x="582.0" y="502" font-size="12.5" fill="#92400e" text-anchor="middle">Ref</text>
+<rect x="629" y="460" width="74" height="54" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="666.0" y="483" font-size="15" font-weight="700" fill="#92400e" text-anchor="middle">4</text>
+<text x="666.0" y="502" font-size="12.5" fill="#92400e" text-anchor="middle">Comment</text>
+<rect x="713" y="460" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="750.0" y="483" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">5</text>
+<text x="750.0" y="502" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<line x1="792" y1="444" x2="792" y2="524" stroke="#059669" stroke-width="3"/>
+<text x="792" y="438" font-size="12.5" font-weight="700" fill="#059669" text-anchor="middle">watermark 5</text>
+<line x1="40" y1="560" x2="1240" y2="560" stroke="#e2e8f0"/>
+<circle cx="54" cy="612" r="14" fill="#0f172a"/><text x="54" y="617" font-size="14" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="80" y="617" font-size="16" font-weight="700" fill="#0f172a">The Change for /late arrives</text>
+<text x="80" y="638" font-size="13.5" fill="#475569">the index now applies the</text>
+<text x="80" y="657" font-size="13.5" fill="#475569">Ref and the Comment</text>
+<text x="930" y="624" font-size="16" font-weight="700" fill="#dc2626">nothing, ever</text>
+<text x="930" y="645" font-size="13.5" fill="#475569">3 and 4 are below the watermark</text>
+<rect x="377" y="600" width="74" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="414.0" y="623" font-size="15" font-weight="700" fill="#475569" text-anchor="middle">1</text>
+<text x="414.0" y="642" font-size="12.5" fill="#475569" text-anchor="middle">Change</text>
+<rect x="461" y="600" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="498.0" y="623" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">2</text>
+<text x="498.0" y="642" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<rect x="545" y="600" width="74" height="54" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="582.0" y="623" font-size="15" font-weight="700" fill="#991b1b" text-anchor="middle">3</text>
+<text x="582.0" y="642" font-size="12.5" fill="#991b1b" text-anchor="middle">Ref</text>
+<rect x="629" y="600" width="74" height="54" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="666.0" y="623" font-size="15" font-weight="700" fill="#991b1b" text-anchor="middle">4</text>
+<text x="666.0" y="642" font-size="12.5" fill="#991b1b" text-anchor="middle">Comment</text>
+<rect x="713" y="600" width="74" height="54" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="750.0" y="623" font-size="15" font-weight="700" fill="#1e3a8a" text-anchor="middle">5</text>
+<text x="750.0" y="642" font-size="12.5" fill="#1e3a8a" text-anchor="middle">Ref</text>
+<rect x="797" y="600" width="74" height="54" rx="8" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="834.0" y="623" font-size="15" font-weight="700" fill="#475569" text-anchor="middle">6</text>
+<text x="834.0" y="642" font-size="12.5" fill="#475569" text-anchor="middle">Change</text>
+<line x1="792" y1="584" x2="792" y2="664" stroke="#059669" stroke-width="3"/>
+<text x="792" y="578" font-size="12.5" font-weight="700" fill="#059669" text-anchor="middle">watermark 5</text>
+<line x1="40" y1="684" x2="1240" y2="684" stroke="#e2e8f0"/>
+<rect x="40" y="706" width="26" height="20" rx="5" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+<text x="76" y="721" font-size="13.5" fill="#334155">indexed, in the feed</text>
+<rect x="250" y="706" width="26" height="20" rx="5" fill="#f1f5f9" stroke="#94a3b8" stroke-width="2"/>
+<text x="286" y="721" font-size="13.5" fill="#334155">Change: indexed, never in the feed</text>
+<rect x="560" y="706" width="26" height="20" rx="5" fill="#fffbeb" stroke="#d97706" stroke-width="2" stroke-dasharray="5 3"/>
+<text x="596" y="721" font-size="13.5" fill="#334155">held back, not indexed</text>
+<rect x="790" y="706" width="26" height="20" rx="5" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<text x="826" y="721" font-size="13.5" fill="#334155">indexed late under its old id: never reported</text>
+</svg>
