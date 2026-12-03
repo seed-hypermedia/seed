@@ -3,6 +3,8 @@ package daemon
 import (
 	"archive/zip"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 
 	"seed/backend/util/sqlite/sqlitex"
 
+	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -71,6 +74,10 @@ func TestPerfDebugCapture(t *testing.T) {
 	require.Contains(t, string(report), "/sched/latencies:seconds")
 	require.Contains(t, string(report), "disk and memory over the same time:")
 	require.Contains(t, string(report), "memory available")
+	require.Contains(t, string(report), "what the operating system counted over the same time:")
+	require.Contains(t, string(report), "disks of the machine over the same time:")
+	require.Contains(t, string(report), "volume of the data directory:\n  file system ")
+	require.Contains(t, string(report), "processes that used the most CPU over the same time")
 
 	leftovers, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".perf_debug-*"))
 	require.NoError(t, err)
@@ -196,4 +203,71 @@ func TestWatchPerfDebugOff(t *testing.T) {
 	watchPerfDebug(t.Context(), 0, dir, zap.NewNop())
 	_, err := os.Stat(filepath.Join(dir, "debug"))
 	require.ErrorIs(t, err, os.ErrNotExist, "nothing is created while detection is off")
+}
+
+func TestOSBetween(t *testing.T) {
+	before := osReading{counters: []osCounter{
+		{name: "read from disk", value: 1 << 20, unit: unitBytes},
+		{name: "paged in", value: 10, unit: unitPages},
+		{name: "waited for a CPU for", value: uint64(time.Second), unit: unitDuration},
+		{name: "CPU time in class background", value: 5, unit: unitDuration, skipZero: true},
+		{name: "went backwards", value: 9, unit: unitPages},
+	}}
+	after := osReading{
+		counters: []osCounter{
+			{name: "read from disk", value: 4 << 20, unit: unitBytes},
+			{name: "paged in", value: 10, unit: unitPages},
+			{name: "waited for a CPU for", value: uint64(3500 * time.Millisecond), unit: unitDuration},
+			{name: "CPU time in class background", value: 5, unit: unitDuration, skipZero: true},
+			{name: "went backwards", value: 3, unit: unitPages},
+			{name: "not in the first reading", value: 3, unit: unitPages},
+		},
+		facts: []string{"disk priority: default"},
+	}
+
+	require.Equal(t, []string{
+		"read from disk: 3.0 MiB",
+		"paged in: 0 pages",
+		"waited for a CPU for: 2.5s",
+		"disk priority: default",
+	}, osBetween(before, after))
+
+	require.Equal(t, []string{"unavailable: boom"}, osBetween(osReading{err: errors.New("boom")}, after))
+}
+
+func TestTopProcesses(t *testing.T) {
+	self := int32(os.Getpid()) //nolint:gosec // A pid fits.
+	at := time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)
+	before := machineReading{at: at, cpu: map[int32]time.Duration{self: time.Second, -7: time.Second, -8: 4 * time.Second}}
+	after := machineReading{at: at.Add(10 * time.Second), cpu: map[int32]time.Duration{
+		self: 2 * time.Second,
+		// Used five CPUs.
+		-7: 51 * time.Second,
+		// Used nothing, so it is not listed.
+		-8: 4 * time.Second,
+		// Started in between.
+		-9: 500 * time.Millisecond,
+	}}
+
+	lines := topProcesses(before, after)
+	require.Len(t, lines, 4)
+	require.Equal(t, "500 %  ?, pid -7", lines[0])
+	require.Contains(t, lines[1], " 10 %  ")
+	require.Contains(t, lines[1], fmt.Sprintf("(this process), pid %d", self))
+	require.Equal(t, "  5 %  ?, pid -9", lines[2])
+	require.Equal(t, "4 processes could be read; the ones of other users may be missing", lines[3])
+}
+
+func TestDisksBetween(t *testing.T) {
+	before := machineReading{disks: map[string]disk.IOCountersStat{
+		"disk0": {ReadCount: 100, ReadBytes: 1 << 20, ReadTime: 50, WriteCount: 10, WriteBytes: 1 << 20, WriteTime: 5},
+		"disk1": {ReadCount: 7},
+	}}
+	after := machineReading{disks: map[string]disk.IOCountersStat{
+		"disk0": {ReadCount: 300, ReadBytes: 9 << 20, ReadTime: 6050, WriteCount: 10, WriteBytes: 1 << 20, WriteTime: 5},
+		"disk1": {ReadCount: 7},
+	}}
+
+	require.Equal(t, []string{"disk0: 200 reads, 8.0 MiB, 30.00 ms each; 0 writes"}, disksBetween(before, after))
+	require.Equal(t, []string{"no disk did anything"}, disksBetween(before, before))
 }
