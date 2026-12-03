@@ -13,7 +13,7 @@ import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/sh
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useQuery} from '@tanstack/react-query'
 import {ChevronsUpDown, Plus, Search} from 'lucide-react'
-import {useState, type ReactNode} from 'react'
+import {useEffect, useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {
   DropdownMenu,
@@ -29,6 +29,22 @@ import {HMIcon} from './hm-icon'
 import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
+
+/** Tells whether the user is working in this window. */
+function useWindowFocused() {
+  const [focused, setFocused] = useState(() => typeof document === 'undefined' || document.hasFocus())
+  useEffect(() => {
+    const update = () => setFocused(document.hasFocus())
+    update()
+    window.addEventListener('focus', update)
+    window.addEventListener('blur', update)
+    return () => {
+      window.removeEventListener('focus', update)
+      window.removeEventListener('blur', update)
+    }
+  }, [])
+  return focused
+}
 
 /** Shared sidebar content for web and desktop; platform shells own its size and visibility. */
 export function SiteSidebar({
@@ -63,6 +79,7 @@ export function SiteSidebar({
     ),
   )
   const client = useUniversalClient()
+  const windowFocused = useWindowFocused()
   const activityOrder = useQuery({
     queryKey: [queryKeys.LIST_ACCOUNTS, 'sidebar-activity-order'],
     enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!client.listAccounts,
@@ -76,7 +93,9 @@ export function SiteSidebar({
       } while (pageToken)
       return uids
     },
-    refetchInterval: 15_000,
+    // Each desktop window polls by itself, so only the one in use does: with every window polling, the daemon got
+    // the same request once per open window at the same moment.
+    refetchInterval: windowFocused ? 15_000 : false,
   })
   const activityRanks = new Map(activityOrder.data?.map((uid, index) => [uid, index]))
   const spacesHomeMetadata = useSpacesHomeMetadata(siteUids)

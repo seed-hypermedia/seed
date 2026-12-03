@@ -53,6 +53,7 @@ vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
 
 let queryClient: QueryClient
 let activityOrder: string[]
+let activityRequests: number
 let unread: Record<string, number>
 let createSpace: ReturnType<typeof vi.fn<() => void>>
 let container: HTMLDivElement
@@ -60,6 +61,7 @@ let root: Root
 beforeEach(() => {
   queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
   activityOrder = []
+  activityRequests = 0
   unread = {}
   viewer.uid = 'own'
   viewer.desktop = false
@@ -88,6 +90,7 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
         universalClient={
           {
             listAccounts: async ({pageToken}: {pageToken: string}) => ({
+              ...(activityRequests++, {}),
               accounts: (pageToken ? activityOrder.slice(1) : activityOrder.slice(0, 1)).map((id) => ({id})),
               nextPageToken: !pageToken && activityOrder.length > 1 ? 'next' : '',
             }),
@@ -175,6 +178,34 @@ describe('site selector', () => {
     act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
     expect(container.querySelector('main')?.textContent).toBe('older home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('older')
+  })
+
+  it('asks for the activity order again only while its window has the focus', async () => {
+    vi.useFakeTimers()
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    try {
+      act(() => root.render(<Page />))
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      expect(activityRequests).toBe(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(activityRequests).toBe(1)
+
+      hasFocus.mockReturnValue(true)
+      act(() => void window.dispatchEvent(new Event('focus')))
+      await act(() => vi.advanceTimersByTimeAsync(100))
+      const afterFocus = activityRequests
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(activityRequests).toBe(afterFocus + 1)
+
+      hasFocus.mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('blur')))
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(activityRequests).toBe(afterFocus + 1)
+    } finally {
+      hasFocus.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it('updates membership when switching accounts and leaving sites', () => {
