@@ -60,7 +60,6 @@ import {
   useCommentDraftReferences,
   isRouteEqualToCommentTarget,
   useCommentsServiceContext,
-  useHackyAuthorsSubscriptions,
 } from '@shm/shared/comments-service-provider'
 import {IS_DESKTOP, NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
 import {blockToPlainText} from '@shm/shared/content-to-text'
@@ -78,6 +77,7 @@ import {useIsSiteOwner} from '@shm/shared/models/capabilities'
 import type {DocumentMachineEvent, TransientResourceError} from '@shm/shared/models/document-machine'
 import {
   useAccount,
+  useAccountSubscriptions,
   useAccountsMetadata,
   useCitations,
   useDirectory,
@@ -2760,7 +2760,7 @@ function DocumentBody({
 
   // Fetch author metadata for document header and subscribe for discovery
   const accountsMetadata = useAccountsMetadata(document.authors || [])
-  useHackyAuthorsSubscriptions(document.authors || [])
+  useAccountSubscriptions(document.authors || [])
   const authorPayloads: AuthorPayload[] = useMemo(() => {
     return (document.authors || []).map((uid) => {
       const data = accountsMetadata.data[uid]

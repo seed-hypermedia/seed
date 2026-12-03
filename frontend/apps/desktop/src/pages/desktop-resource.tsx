@@ -45,7 +45,6 @@ import {useSelectedAccount, useSelectedAccountId} from '@/selected-account'
 import {reportTelemetry, telemetryKeyForId, TelemetryStage} from '@/telemetry'
 import {client} from '@/trpc'
 import {DesktopShapeHomeHelper} from '../components/shape-home-helper'
-import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
 import {convertBlocksToMarkdown} from '@/utils/blocks-to-markdown'
 import {getPublishedResourceIdForDraftRoute} from '@/utils/draft-route'
 import {fileUpload} from '@/utils/file-upload'
@@ -1349,7 +1348,6 @@ export default function DesktopResourcePage() {
     <div className={pageFrameStyles}>
       {fileBrowserCreateContent}
       <CommentsProvider
-        useHackyAuthorsSubscriptions={useHackyAuthorsSubscriptions}
         onReplyClick={onReplyClick}
         onReplyCountClick={onReplyCountClick}
         renderInlineEditor={renderDesktopInlineEditor}

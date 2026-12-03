@@ -652,7 +652,8 @@ export function EditProfileDialog({onClose, input}: {onClose: () => void; input:
       invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
       invalidateQueries([queryKeys.ENTITY, id.id])
       invalidateQueries([queryKeys.RESOLVED_ENTITY, id.id])
-      invalidateQueries([queryKeys.ACCOUNT])
+      // The account that owns the profile; cached aliases of it are refreshed along with it.
+      invalidateQueries([queryKeys.ACCOUNT, account.data?.id.uid ?? input.accountUid])
     },
   })
   return (

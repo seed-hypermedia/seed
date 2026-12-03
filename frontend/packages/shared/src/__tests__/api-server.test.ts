@@ -236,14 +236,15 @@ describe('handleApiRequest schema introspection', () => {
       ],
     })
     const listContacts = vi.fn().mockResolvedValue({contacts: []})
-    const getAccount = vi.fn(async ({id}: {id: string}) => ({
-      aliasAccount: '',
-      profile: {name: id === 'z6Mksite' ? 'Site Owner' : 'Collaborator'},
-      homeDocumentInfo: {version: 'v1'},
+    const batchGetAccounts = vi.fn(async ({ids}: {ids: string[]}) => ({
+      accounts: Object.fromEntries(
+        ids.map((id) => [id, {aliasAccount: '', profile: {name: id === 'z6Mksite' ? 'Site Owner' : 'Collaborator'}}]),
+      ),
+      errors: {},
     }))
     const grpcClient = {
       accessControl: {listCapabilities},
-      documents: {listContacts, getAccount},
+      documents: {listContacts, batchGetAccounts},
     } as any
     const queryDaemon = vi.fn()
     const result = await handleApiRequest(

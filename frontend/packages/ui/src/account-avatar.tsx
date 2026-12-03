@@ -3,7 +3,8 @@ import {useRouteLink, useUniversalAppContext} from '@shm/shared'
 import {getContactMetadata} from '@shm/shared/content'
 import {abbreviateUid} from '@shm/shared/utils/abbreviate'
 import {hmId} from '@shm/shared/utils/entity-id-url'
-import {useResource} from '@shm/shared/models/entity'
+import {useCachedAccount} from '@shm/shared/models/account-cache'
+import {useAccount} from '@shm/shared/models/entity'
 import type {MouseEventHandler} from 'react'
 import {HMIcon} from './hm-icon'
 import {HoverCard, HoverCardContent, HoverCardTrigger} from './hover-card'
@@ -11,11 +12,16 @@ import {Spinner} from './spinner'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
-/** A linked account avatar with identity details on hover and keyboard focus. */
+/**
+ * A linked account avatar with identity details on hover and keyboard focus.
+ *
+ * `name` and `icon` are what the caller's own data says. When the account cache knows the account,
+ * its profile wins, so an avatar always agrees with the name shown beside it.
+ */
 export function AccountAvatar({
   id,
-  name,
-  icon,
+  name: givenName,
+  icon: givenIcon,
   size = 32,
   className,
   siteUid,
@@ -30,6 +36,9 @@ export function AccountAvatar({
   onClick?: MouseEventHandler<HTMLAnchorElement>
 }) {
   const accountId = hmId(id.uid)
+  const cached = useCachedAccount(id.uid)?.metadata
+  const name = cached?.name || givenName
+  const icon = cached?.icon || givenIcon
   const route = siteUid
     ? {
         key: 'site-profile' as const,
@@ -76,8 +85,7 @@ export function AccountAvatar({
 
 /** An account avatar that loads its current profile metadata. */
 export function LoadedAccountAvatar({id, size}: {id: UnpackedHypermediaId; size?: number}) {
-  const account = useResource(hmId(id.uid))
-  const metadata = account.data?.type === 'document' ? account.data.document.metadata : undefined
+  const metadata = useAccount(id.uid).data?.metadata
   return <AccountAvatar id={id} name={metadata?.name} icon={metadata?.icon} size={size} />
 }
 

@@ -3,7 +3,7 @@ import {describe, expect, test} from 'vitest'
 import {accountMetadataFromAccount} from '../account-metadata'
 
 describe('accountMetadataFromAccount', () => {
-  test('prefers profile fields over home metadata fields', () => {
+  test('takes name, icon and summary from the profile and ignores home metadata', () => {
     const metadata = Struct.fromJson({
       name: 'Home Name',
       icon: 'home-icon',
@@ -23,7 +23,7 @@ describe('accountMetadataFromAccount', () => {
     expect(result.name).toBe('Profile Name')
     expect(result.icon).toBe('profile-icon')
     expect(result.summary).toBe('Profile Description')
-    expect(result.layout).toBe('Seed/Experimental/Newspaper')
+    expect(result.layout).toBeUndefined()
   })
 
   test('drops home metadata name/icon/summary when profile fields are missing or empty', () => {
@@ -83,7 +83,7 @@ describe('accountMetadataFromAccount', () => {
     expect(result.summary).toBeUndefined()
   })
 
-  test('non-identity fields still come through from home metadata', () => {
+  test('siteUrl is the only field taken from home metadata', () => {
     const homeMetadata = Struct.fromJson({
       name: 'Home Name',
       icon: 'home-icon',
@@ -97,8 +97,11 @@ describe('accountMetadataFromAccount', () => {
       profile: {name: 'Profile Name'},
     })
 
-    expect(result.name).toBe('Profile Name')
-    expect(result.layout).toBe('Seed/Experimental/Newspaper')
-    expect(result.siteUrl).toBe('https://example.com')
+    expect(result).toEqual({
+      name: 'Profile Name',
+      icon: undefined,
+      summary: undefined,
+      siteUrl: 'https://example.com',
+    })
   })
 })

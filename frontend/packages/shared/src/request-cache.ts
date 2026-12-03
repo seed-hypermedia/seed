@@ -8,7 +8,7 @@
 
 import {toPlainMessage} from '@bufbuild/protobuf'
 import {HMContactItem} from '@seed-hypermedia/client/hm-types'
-import {accountMetadataFromAccount} from './account-metadata'
+import {loadAccount} from './api-account'
 import {Comment, Document} from './client'
 import {GRPCClient} from './grpc-client'
 import {hmId} from './utils'
@@ -130,64 +130,23 @@ export function createRequestCache(grpcClient: GRPCClient): RequestCache {
 }
 
 /**
- * Resolves an account ID to a contact item with metadata.
- * Uses the cache for contacts lookup to avoid duplicate listContacts calls.
- *
- * This is a cache-aware version of resolveAccount from account-utils.ts
+ * Resolves an account to a contact item: its profile, with the name the current account gave it
+ * as a contact when there is one. Contacts come from the cache to avoid duplicate listContacts calls.
  */
 async function resolveAccountWithCache(
   grpcClient: GRPCClient,
   accountId: string,
   currentAccount: string | undefined,
   cache: RequestCache,
-  maxDepth: number = 10,
 ): Promise<HMContactItem> {
-  if (maxDepth === 0) {
-    throw new Error(`Max alias resolution depth reached: ${accountId}`)
+  const account = await loadAccount(grpcClient, accountId)
+  if (account.type === 'account-not-found') {
+    return {id: hmId(accountId), metadata: {name: abbreviateUid(accountId)}}
   }
-
-  // Fetch the account document to get metadata and check for alias
-  let grpcAccount
-  try {
-    grpcAccount = await grpcClient.documents.getAccount({id: accountId})
-  } catch (error) {
-    // If account is not found, return minimal contact item with just the ID
-    const id = hmId(accountId)
-    return {
-      id,
-      metadata: {
-        name: abbreviateUid(accountId),
-      },
-    }
-  }
-
-  // Check if it's an alias account - if so, recursively resolve
-  if (grpcAccount.aliasAccount) {
-    return cache.getAccount(grpcAccount.aliasAccount, currentAccount)
-  }
-
-  const metadata = accountMetadataFromAccount(grpcAccount)
-
-  // Check if current user has a contact for this account (using cache)
   const contactsList = currentAccount ? await cache.getContacts(currentAccount) : null
-
-  const contact = contactsList?.find((c) => c.subject === accountId)
-
-  const id = hmId(accountId)
-  // If there's a contact, override the name in metadata
-  if (contact) {
-    return {
-      id,
-      metadata: {
-        ...(metadata || {}),
-        name: contact.name,
-      },
-    }
-  }
-
-  // Return the account with its original metadata
+  const contact = contactsList?.find((c) => c.subject === account.id.uid)
   return {
-    id,
-    metadata,
+    id: account.id,
+    metadata: contact ? {...account.metadata, name: contact.name} : account.metadata ?? undefined,
   }
 }

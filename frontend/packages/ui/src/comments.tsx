@@ -5,7 +5,6 @@ import {
   HMComment,
   HMCommentGroup,
   HMDocument,
-  HMMetadata,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
@@ -17,14 +16,8 @@ import {
   useUniversalAppContext,
 } from '@shm/shared'
 
-import {HMListDiscussionsOutput} from '@seed-hypermedia/client/hm-types'
 import {getCommentThread, getSubmittedCommentGroups, sortCommentGroupsByCreation} from '@shm/shared/comments'
-import {
-  useCommentsServiceContext,
-  useDeleteComment,
-  useHackyAuthorsSubscriptions,
-  useUpdateComment,
-} from '@shm/shared/comments-service-provider'
+import {useCommentsServiceContext, useDeleteComment, useUpdateComment} from '@shm/shared/comments-service-provider'
 import {extractRefs} from '@shm/shared/content'
 import {commentToText} from '@shm/shared/content-to-text'
 import {useDocumentActions} from '@shm/shared/document-actions-context'
@@ -35,7 +28,7 @@ import {
   useDocumentComments,
   useDocumentDiscussions,
 } from '@shm/shared/models/comments'
-import {useIsCurrentUser, useResource} from '@shm/shared/models/entity'
+import {useAccount, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
@@ -116,18 +109,6 @@ export function CommentDiscussions({
     [commentsService.data?.comments, commentId],
   )
   const highlightedCommentId = replyCommentId || commentId
-  const allAuthorIds = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          [thread?.root, ...(thread?.replies ?? [])].flatMap((comment) => (comment?.author ? [comment.author] : [])),
-        ),
-      ),
-    [thread],
-  )
-
-  useHackyAuthorsSubscriptions(allAuthorIds)
-
   const {showDeletedContent} = useCommentsServiceContext()
 
   const commentResource = useResource(commentId ? commentIdToHmId(commentId) : null, {subscribed: true})
@@ -267,7 +248,6 @@ export function CommentDiscussions({
                 <Comment
                   comment={comment}
                   authorId={comment.author}
-                  authorMetadata={commentsService.data?.authors?.[comment.author]?.metadata}
                   targetDomain={targetDomain}
                   highlight={isEntirelyHighlighted && comment.id === highlightedCommentId}
                   selection={comment.id === highlightedCommentId ? selection : undefined}
@@ -303,21 +283,6 @@ export const Discussions = memo(function Discussions({
   scrollKey?: string
 }) {
   const discussionsService = useDocumentDiscussions(targetId, commentId)
-
-  // Subscribe to all authors in discussions
-  const allAuthorIds = useMemo(() => {
-    const authors = new Set<string>()
-    if (discussionsService.data?.discussions) {
-      discussionsService.data.discussions.forEach((cg) => {
-        cg.comments.forEach((c) => {
-          if (c.author) authors.add(c.author)
-        })
-      })
-    }
-    return Array.from(authors)
-  }, [discussionsService.data?.discussions])
-
-  useHackyAuthorsSubscriptions(allAuthorIds)
 
   const acknowledgedRoots = useRef(new Set<string>())
   useEffect(() => {
@@ -391,14 +356,12 @@ export const Discussions = memo(function Discussions({
                     commentGroup={group}
                     highlightedCommentId={newCommentIds.has(group.id) ? group.id : undefined}
                     onCommentDeleted={onCommentDeleted}
-                    authors={discussionsService.data?.authors}
                     targetDomain={targetDomain}
                   />
                 ) : (
                   <Comment
                     comment={comment}
                     authorId={comment.author}
-                    authorMetadata={discussionsService.data?.authors?.[comment.author]?.metadata}
                     highlight={newCommentIds.has(group.id)}
                     onCommentDeleted={onCommentDeleted}
                     targetDomain={targetDomain}
@@ -442,19 +405,6 @@ export function BlockDiscussions({
   const commentsService = useBlockDiscussions(targetId)
   const doc = useResource(targetId)
 
-  // Subscribe to all authors in block discussions
-  const allAuthorIds = useMemo(() => {
-    const authors = new Set<string>()
-    if (commentsService.data?.comments) {
-      commentsService.data.comments.forEach((c) => {
-        if (c.author) authors.add(c.author)
-      })
-    }
-    return Array.from(authors)
-  }, [commentsService.data?.comments])
-
-  useHackyAuthorsSubscriptions(allAuthorIds)
-
   let quotedContent = null
   let panelContent = null
 
@@ -492,13 +442,7 @@ export function BlockDiscussions({
         {commentsService.data.comments.map((comment) => {
           return (
             <div key={comment.id} className={cn('p-2')}>
-              <Comment
-                key={comment.id}
-                comment={comment}
-                authorId={comment.author}
-                authorMetadata={commentsService.data.authors[comment.author]?.metadata}
-                targetDomain={targetDomain}
-              />
+              <Comment key={comment.id} comment={comment} authorId={comment.author} targetDomain={targetDomain} />
             </div>
           )
         })}
@@ -585,7 +529,6 @@ function LazyCommentGroup({
 
 export const CommentGroup = memo(function CommentGroup({
   commentGroup,
-  authors,
   enableReplies = true,
   highlightLastComment = false,
   highlightedCommentId,
@@ -593,7 +536,6 @@ export const CommentGroup = memo(function CommentGroup({
   targetDomain,
 }: {
   commentGroup: HMCommentGroup
-  authors?: HMListDiscussionsOutput['authors']
   enableReplies?: boolean
   highlightLastComment?: boolean
   highlightedCommentId?: string
@@ -611,7 +553,6 @@ export const CommentGroup = memo(function CommentGroup({
             key={comment.id}
             comment={comment}
             onCommentDeleted={onCommentDeleted}
-            authorMetadata={comment.author ? authors?.[comment.author]?.metadata : null}
             authorId={comment.author}
             enableReplies={enableReplies}
             highlight={
@@ -628,7 +569,6 @@ export const CommentGroup = memo(function CommentGroup({
 export const Comment = memo(function Comment({
   comment,
   onCommentDeleted,
-  authorMetadata,
   authorId,
   enableReplies = true,
   highlight = false,
@@ -640,7 +580,6 @@ export const Comment = memo(function Comment({
 }: {
   comment: HMComment
   onCommentDeleted?: (commentId: string) => void
-  authorMetadata?: HMMetadata | null
   authorId?: string | null
   enableReplies?: boolean
   highlight?: boolean
@@ -670,7 +609,11 @@ export const Comment = memo(function Comment({
 
   const bookmarkResolvedNames = useMentionNames(useMemo(() => extractRefs(comment.content), [comment.content]))
 
-  const authorHmId = comment.author || authorId ? hmId(authorId || comment.author) : null
+  const authorUid = authorId || comment.author || null
+  const authorHmId = authorUid ? hmId(authorUid) : null
+  // The author is read from the account cache, which every comment listing fills. The comment
+  // subscribes to its own author, so a profile that arrives later updates only this comment.
+  const authorMetadata = useAccount(authorUid, {subscribe: true}).data?.metadata
   const docId = getCommentTargetId(comment)
   const commentHmId = commentIdToHmId(comment.id)
   const bookmarkTitle = commentBookmarkTitle(comment.content, bookmarkResolvedNames)
