@@ -49,7 +49,7 @@ export type DocPage = {
   dirHref: string
   shareUrl: string
 }
-export type DirItem = {id: string; href: string; title: string; kind: 'Document' | 'Collection' | 'Agent' | 'App'; resourceUrl: string; depth: number; path: string}
+export type DirItem = {id: string; href: string; title: string; kind: 'Document' | 'Collection' | 'Agent' | 'App'; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
 export type AuthorPage = {
   uid: string
@@ -435,19 +435,6 @@ export async function loadDocs(server: string, refs: string[]): Promise<DocPage[
 
 // ─── directory ─────────────────────────────────────────────────────────────
 
-/** Only open indexed resources on the current reader's HTTPS origin. Neither metadata nor a route supplies a URL. */
-function resourceUrl(server: string, uid: string, path: string[]): string {
-  try {
-    const site = new URL(server)
-    if (site.protocol !== 'https:' || site.username || site.password || site.href !== site.origin + '/') return ''
-    if (!/^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$/.test(uid)) return ''
-    if (path.some((s) => !s || s === '.' || s === '..' || /[/\\]/.test(s) || s.startsWith(':'))) return ''
-    return `${site.origin}/hm/${[uid, ...path].map(encodeURIComponent).join('/')}`
-  } catch {
-    return ''
-  }
-}
-
 /** The space's documents as a tree in reading order: siblings by title, children under their parent. */
 export function treeOrder(server: string, uid: string, results: any[]): DirItem[] {
   type Node = {item: DirItem; kids: Node[]}
@@ -460,7 +447,7 @@ export function treeOrder(server: string, uid: string, results: any[]): DirItem[
     const type = r?.metadata?.type
     const kind = type === 'hm://hyper.media/agent' ? 'Agent' : type === 'hm://hyper.media/app' ? 'App' : r?.isCollection === true ? 'Collection' : 'Document'
     nodes.set(path.join('/'), {
-      item: {id: ref, href: docHref(ref), title, kind, resourceUrl: kind === 'Agent' || kind === 'App' ? resourceUrl(server, uid, path) : '', depth: path.length - 1, path: path.join('/')},
+      item: {id: ref, href: docHref(ref), title, kind, depth: path.length - 1, path: path.join('/')},
       kids: [],
     })
   }
@@ -496,7 +483,7 @@ export async function loadDirectory(server: string, uid: string): Promise<DirPag
       accountMeta(server, uid).catch(() => ({name: '', icon: ''})),
     ])
     if (!Array.isArray(res?.results)) throw new Error("Couldn't load this space.")
-    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', kind: 'Document', resourceUrl: '', depth: 0, path: ''}
+    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', kind: 'Document', depth: 0, path: ''}
     const page: DirPage = {
       uid,
       server,

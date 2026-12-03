@@ -1,5 +1,5 @@
-// A read-only path through the real Develop Seed directory. The agent and app must
-// stay in this site's resource viewer; finding a native document title is not enough.
+// The directory finds all four kinds; tapping reads the publication without running code.
+// Interactive app/agent hosting is a separate, origin-bound feature.
 test "find a collection, agent and app alongside documents in the current space"
   clock data
   tap "open-site"
@@ -18,18 +18,20 @@ test "find a collection, agent and app alongside documents in the current space"
   expect text "dir-kind-0" == "Agent"
   tap "dir-row-0"
   clock settle
-  expect text "resource-title" == "Clerk"
-  expect tree has "resource-page"
-  tap "resource-back"
+  clock data
+  expect text "doc-title" == "Clerk"
+  tap "open-directory"
+  clock data
   clock settle
   type "directory-search" "CRM"
   clock settle
   expect text "dir-kind-0" == "App"
   tap "dir-row-0"
   clock settle
-  expect text "resource-title" == "CRM"
-  expect tree has "resource-page"
-  tap "resource-back"
+  clock data
+  expect text "doc-title" == "CRM"
+  tap "open-directory"
+  clock data
   clock settle
   type "directory-search" "Issue Tracker"
   clock settle

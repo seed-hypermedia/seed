@@ -8,9 +8,6 @@ use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, Agen
 use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
 use MeScreen, MeIdentityScreen, MeCreateScreen, MeImportScreen, MeServerScreen, MeIdentity, MeProfile, MeWords, MeReply, MeCheck, MeExport from "./me.contract"
 
-// >>> pkg:read imports
-use SpaceResourceScreen from "./read.contract"
-// <<< pkg:read imports
 
 // >>> pkg:profile imports
 use ProfileScreen, ProfilePage, ProfileReply from "./profile.contract"
@@ -33,7 +30,6 @@ routes nav
     // >>> pkg:read routes
     open-site "/open-site"
     directory "/dir/:uid"
-    space-resource "/space-resource/:uid/:ref"
     author "/a/:uid"
     // <<< pkg:read routes
     // >>> pkg:discuss routes
@@ -102,7 +98,7 @@ component App
   derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
   // Do not request covered detail routes on the visible entry's server.
   derive readVisible = readStack.slice(-1)
-  derive dirUid = match first(readVisible.filter(e => e.name == "directory" or e.name == "space-resource")) { case some(e) => e.params.uid, case none => "" }
+  derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
   derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
   derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
@@ -321,8 +317,6 @@ component App
   action readOpenDir(uid: string)
     dirQuery = ""
     nav = push(nav, path("directory", uid))
-  action readOpenResource(uid: string, ref: string)
-    nav = push(nav, path("space-resource", uid, ref))
   action readDirSearch(v: string)
     dirQuery = v
   action readDirClose
@@ -762,10 +756,8 @@ component App
               // >>> pkg:read view
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
-              if e.name == "space-resource"
-                SpaceResourceScreen(eid=`${e.id}`, uid=e.params.uid, ref=e.params.ref, server=readContextServer, dir=directory, loading=pending(directory), close=back, retry=readDirRetry)
               if e.name == "directory"
-                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, server=readContextServer, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, resource=readOpenResource, close=readDirClose, retry=readDirRetry)
+                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, server=readContextServer, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
               if e.name == "author"
                 AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry)
               // <<< pkg:read view
