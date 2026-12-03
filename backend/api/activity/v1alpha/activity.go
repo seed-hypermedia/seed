@@ -130,6 +130,50 @@ func (srv *Server) RegisterServer(rpc grpc.ServiceRegistrar) {
 // key signed it for, or else its author.
 const authorFilterExpr = "COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)"
 
+// authorFilterMain keeps a statement to the blobs of one account. It is an
+// equality on the indexed expression, so structural_blobs_by_account returns
+// that account's blobs already in claimed-time order and the statement stops
+// at its LIMIT. A list of accounts (IN) seeks the same index but has to sort
+// everything the accounts ever wrote before it can return a page, which
+// measured 318 ms for an account with 35 thousand blobs on a production
+// database. So a request for several authors runs once per author, and the
+// pages are merged afterwards.
+//
+// The operand must have no affinity (hence +id): see structural_blobs_by_tsid
+// in schema.sql.
+const authorFilterMain = authorFilterExpr + " = (SELECT +id FROM public_keys WHERE principal = :author) AND "
+
+// feedFetch is one statement a page of the feed is merged from.
+type feedFetch struct {
+	query string
+	args  []any
+}
+
+// feedCoverage tracks how deep the fetches of one page reached. Every fetch is
+// limited to the page size, so a fetch that filled its limit only covered
+// cursors down to the last row it returned.
+type feedCoverage struct {
+	limit int
+	// full is set once a fetch filled its limit: older rows may remain.
+	full bool
+	// floor is the highest cursor at which a full fetch stopped, or zero when
+	// no fetch filled its limit.
+	floor int64
+}
+
+// add records a finished fetch: the rows it returned and the cursor of its
+// last row.
+func (c *feedCoverage) add(rows int, last int64) {
+	if rows < c.limit {
+		return
+	}
+
+	c.full = true
+	if last > c.floor {
+		c.floor = last
+	}
+}
+
 func buildMainEventsQuery(filtersStr string, orderByObserved bool) string {
 	var (
 		selectStr            = "SELECT " + storage.BlobsID + ", " + storage.StructuralBlobsType + ", " + storage.PublicKeysPrincipal + ", " + storage.ResourcesIRI + ", " + storage.StructuralBlobsTs + ", " + storage.BlobsInsertTime + ", " + storage.BlobsMultihash + ", " + storage.BlobsCodec + ", " + "structural_blobs.extra_attrs->>'tsid' AS tsid" + ", " + "structural_blobs.extra_attrs" + ", " + storage.StructuralBlobsGenesisBlob
@@ -227,30 +271,24 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 	if err != nil {
 		return nil, err
 	}
+	// authorPrincipals holds every author the request filters by, aliases
+	// included. The feed is fetched once per author, see authorFilterMain.
+	var authorPrincipals [][]byte
+
 	if len(filterAuthors) > 0 {
-		// Filter on the account-or-author expression itself so it can seek
-		// structural_blobs_by_account. Filtering on public_keys.principal leaves
-		// the join's INTEGER-affinity id as the only operand, which makes SQLite
-		// skip the expression index and walk the whole feed instead.
-		filtersStr = authorFilterExpr + " IN (SELECT +id FROM public_keys WHERE principal IN ("
 		authorsJSON = "["
-		for i, user := range filterAuthors {
-			if i > 0 {
-				filtersStr += ", "
-			}
+		for _, user := range filterAuthors {
 			principal, err := core.DecodePrincipal(user)
 			if err != nil {
 				return nil, fmt.Errorf("Invalid user filter [%s]: %w", user, err)
 			}
-			principalHex := strings.ToUpper(hex.EncodeToString(principal))
-			authorsJSON += "\"" + principalHex + "\", "
-			filtersStr += "unhex('" + principalHex + "')"
+			authorPrincipals = append(authorPrincipals, principal)
+			authorsJSON += "\"" + strings.ToUpper(hex.EncodeToString(principal)) + "\", "
 		}
 		if len(authorsJSON) > 1 {
 			authorsJSON = strings.TrimSuffix(authorsJSON, ", ")
 		}
 		authorsJSON += "]"
-		filtersStr += ")) AND "
 	}
 
 	// An event-type filter names blob types, served by the main events query,
@@ -312,23 +350,34 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 	// Append the page-token binds after :iris_json (which, when present, appears first in the SQL)
 	// and after PageSize has been defaulted, so :idx and :page_size bind to the correct values.
 	mainEventsArgs = append(mainEventsArgs, cursorValue, req.PageSize)
-	var getEventsStr = buildMainEventsQuery(filtersStr, orderByObserved)
+	mainFetches := []feedFetch{{query: buildMainEventsQuery(filtersStr, orderByObserved), args: mainEventsArgs}}
+
+	if len(authorPrincipals) > 0 {
+		mainFetches = mainFetches[:0]
+		query := buildMainEventsQuery(authorFilterMain+filtersStr, orderByObserved)
+		for _, principal := range authorPrincipals {
+			// :author is the first parameter of the statement.
+			mainFetches = append(mainFetches, feedFetch{query: query, args: append([]any{principal}, mainEventsArgs...)})
+		}
+	}
+
+	// Every fetch below is limited to the page size, and the page is merged
+	// from all of them.
+	coverage := feedCoverage{limit: int(req.PageSize)}
 	var refIDs, resources, genesisBlobIDs []string
-	// Count rows returned by the main DB fetch (pre-filter). Used to decide whether to
-	// emit a next-page token even if the deleted/dedup filters shorten the visible page.
-	var mainRawCount int
-	// Smallest cursor value returned by the main DB fetch (rows stream in
-	// cursor-descending order, so the last row sets it). Together with
-	// mentionsScanFloor this bounds how deep the merged page may reach — see
-	// the coverageFloor clamp below.
-	var mainScanFloor int64
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		if skipMainEvents {
 			return nil
 		}
 
-		err := sqlitex.ExecTransient(conn, getEventsStr, func(stmt *sqlite.Stmt) error {
-			mainRawCount++
+		// Rows stream in cursor-descending order, so the last row is the
+		// deepest cursor a fetch reached.
+		var rows int
+
+		var floor int64
+
+		collect := func(stmt *sqlite.Stmt) error {
+			rows++
 			id := stmt.ColumnInt64(0)
 			eventType := stmt.ColumnText(1)
 			author := stmt.ColumnBytes(2)
@@ -378,7 +427,7 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 			if orderByObserved {
 				cursor = id
 			}
-			mainScanFloor = cursor
+			floor = cursor
 			eventCursors = append(eventCursors, feedCursor{
 				cursorValue: cursor,
 				blobID:      id,
@@ -387,7 +436,20 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 			})
 			genesisBlobIDs = append(genesisBlobIDs, strconv.FormatInt(stmt.ColumnInt64(10), 10))
 			return nil
-		}, mainEventsArgs...)
+		}
+
+		var err error
+
+		for _, fetch := range mainFetches {
+			rows, floor = 0, 0
+
+			if err = sqlitex.ExecTransient(conn, fetch.query, collect, fetch.args...); err != nil {
+				break
+			}
+
+			coverage.add(rows, floor)
+		}
+
 		if err != nil {
 			return fmt.Errorf("Problem collecting activity feed, Probably token out of range or no feed at all: %w", err)
 		}
@@ -464,13 +526,6 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 	}
 
 	var deletedList []string
-
-	// Count rows returned by the mentions DB fetch (pre-filter). Used together with
-	// mainRawCount to decide whether more pages exist after post-fetch filtering.
-	var mentionsRawCount int
-	// Smallest cursor value returned by the mentions DB fetch (same contract
-	// as mainScanFloor).
-	var mentionsScanFloor int64
 
 	// Add mentions to the events list
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
@@ -576,8 +631,35 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 			}
 		}
 
-		if err := sqlitex.ExecTransient(conn, queryStr, func(stmt *sqlite.Stmt) error {
-			mentionsRawCount++
+		fetches := []feedFetch{{query: queryStr, args: args}}
+		// Mentions by an author, over every resource and in claimed-time order,
+		// come from that author's own blobs. The statement above would walk the
+		// blobs of everybody, newest first, until it had a page of the author's.
+		if noResourceFilter && len(authorPrincipals) > 0 && !orderByObserved {
+			query := listMentionsCoreByAuthor
+			if linkTypesJSON != "" {
+				query += linkTypesFilterMentions
+			}
+
+			query = strings.TrimSpace(query + limitMentionsByClaimed)
+
+			fetches = fetches[:0]
+			for _, principal := range authorPrincipals {
+				fetchArgs := []any{principal, cursorValue}
+				if linkTypesJSON != "" {
+					fetchArgs = append(fetchArgs, linkTypesJSON)
+				}
+
+				fetches = append(fetches, feedFetch{query: query, args: append(fetchArgs, req.PageSize)})
+			}
+		}
+
+		var rows int
+
+		var floor int64
+
+		collect := func(stmt *sqlite.Stmt) error {
+			rows++
 			var (
 				sourceDoc  string
 				target     = stmt.ColumnText(0)
@@ -642,7 +724,7 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 			if orderByObserved {
 				cursor = blobID
 			}
-			mentionsScanFloor = cursor
+			floor = cursor
 			eventCursors = append(eventCursors, feedCursor{
 				cursorValue: cursor,
 				blobID:      blobID,
@@ -658,9 +740,18 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 				}, "\x00"),
 			})
 			return nil
-		}, args...); err != nil {
-			return err
 		}
+
+		for _, fetch := range fetches {
+			rows, floor = 0, 0
+
+			if err := sqlitex.ExecTransient(conn, fetch.query, collect, fetch.args...); err != nil {
+				return err
+			}
+
+			coverage.add(rows, floor)
+		}
+
 		return nil
 	}); err != nil {
 		return nil, err
@@ -689,17 +780,11 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 
 	// Each DB fetch above is limited to PageSize rows, so a fetch that filled
 	// its limit only covered cursors down to its scan floor. The merged page
-	// must not emit anything below the deepest such floor: the other fetch
-	// hasn't scanned that far yet, and the next-page token (the minimum cursor
-	// of the page) would skip everything in between — events lost on every
-	// subsequent page. Clamped events are re-fetched by the next page.
-	var coverageFloor int64
-	if mainRawCount >= int(req.PageSize) && mainScanFloor > coverageFloor {
-		coverageFloor = mainScanFloor
-	}
-	if mentionsRawCount >= int(req.PageSize) && mentionsScanFloor > coverageFloor {
-		coverageFloor = mentionsScanFloor
-	}
+	// must not emit anything below the highest such floor: the fetch that
+	// stopped there hasn't scanned any deeper yet, and the next-page token (the
+	// minimum cursor of the page) would skip everything in between — events lost
+	// on every subsequent page. Clamped events are re-fetched by the next page.
+	coverageFloor := coverage.floor
 	if coverageFloor > 0 {
 		kept := events[:0]
 		keptCursors := eventCursors[:0]
@@ -747,10 +832,10 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 	}
 
 	// Next page token based on the minimum cursor value in the returned page.
-	// Emit a token whenever either DB fetch returned a full batch, because the
+	// Emit a token whenever any DB fetch returned a full batch, because the
 	// deleted/dedup filters above can shorten the visible page below req.PageSize
 	// while older rows remain in the database.
-	rawHasMore := mainRawCount >= int(req.PageSize) || mentionsRawCount >= int(req.PageSize) || truncated
+	rawHasMore := coverage.full || truncated
 	var nextPageToken string
 	if pageLen > 0 && rawHasMore {
 		minCursor := eventCursors[0].cursorValue
@@ -1180,6 +1265,22 @@ func useSourceOrderedMentions(conn *sqlite.Conn, targetsJSON string, pageSize in
 // resource (a semantic no-op that nevertheless forces a full scan).
 var listMentionsCoreNoTargets = listMentionsCoreSelect + `
 WHERE structural_blobs.id <= :idx
+`
+
+// mentionsAuthorJoin starts the mentions query from the blobs of one account.
+const mentionsAuthorJoin = `FROM structural_blobs INDEXED BY structural_blobs_by_account
+CROSS JOIN resource_links INDEXED BY resource_links_by_source ON structural_blobs.id = resource_links.source`
+
+// listMentionsCoreByAuthor is the unfiltered variant for one author in
+// claimed-time order. listMentionsCoreNoTargets with an author filter walks
+// the blobs of every account, newest first, and checks the author on each: an
+// account with fewer links than the page size made it walk the whole table,
+// 793 ms on a production database. This one reads only the account's own
+// blobs, in order, and took 0.14 ms for the same request. See authorFilterMain
+// for why it is an equality and not a list.
+var listMentionsCoreByAuthor = strings.Replace(listMentionsCoreSelect, mentionsTargetJoin, mentionsAuthorJoin, 1) + `
+WHERE ` + authorFilterExpr + ` = (SELECT +id FROM public_keys WHERE principal = :author)
+AND structural_blobs.ts <= :idx
 `
 
 var authorsFilterMentions = `

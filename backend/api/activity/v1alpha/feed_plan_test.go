@@ -81,7 +81,13 @@ func TestFeedQueriesUseIndexedOrdering(t *testing.T) {
 		// An author filter is selective too: it must seek the account index
 		// rather than walk the whole feed in ts order looking for that author's
 		// rows, which took the full table for a rarely posting account.
-		{name: "main/claimed/authors", query: buildMainEventsQuery(authorFilterExpr+" IN (SELECT +id FROM public_keys WHERE principal IN (unhex('ABCD'))) AND ", false), drivenBy: "structural_blobs_by_account", maySort: true},
+		//
+		// It is one author per statement. The account index then returns the
+		// blobs in claimed-time order, so neither query may sort: a list of
+		// authors had to sort everything they ever wrote to return a page.
+		{name: "main/claimed/author", query: buildMainEventsQuery(authorFilterMain, false), drivenBy: "structural_blobs_by_account"},
+		{name: "main/observed/author", query: buildMainEventsQuery(authorFilterMain, true), drivenBy: "structural_blobs", maySort: true},
+		{name: "mentions/claimed/author", query: listMentionsCoreByAuthor + linkTypesFilterMentions + limitMentionsByClaimed, drivenBy: "structural_blobs_by_account"},
 		{name: "mentions/claimed/filtered", query: claimedOrder(listMentionsCore), drivenBy: "resource_links", maySort: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
