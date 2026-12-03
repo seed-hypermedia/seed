@@ -1,5 +1,6 @@
 import {type RunInfo, type RunJournalEntryInfo, type RunPlan, type RunStatus} from './client'
 import {ToolCallLine} from './message-rendering'
+import {isPlanFullySettled} from './agent-session-rows'
 import {ParkedRunActions} from './run-parked-actions'
 import {
   RunWorkHierarchy,
@@ -184,12 +185,13 @@ export function SessionRunCard({
     )
   }
 
-  // Todo-list fallback. A plan with nothing left to do is just noise once its run is over.
+  // Todo-list fallback: pinned only while it is still active. A complete checklist (every step done,
+  // failed or skipped) belongs to the transcript, which inserts it by the same rule; pinning it too
+  // would show the one list twice. Likewise once the transcript holds the run that owns the plan.
   if (!sessionPlan?.steps.length) return null
   const settled = !!root
-  if (settled && sessionPlan.steps.every((step) => step.status === 'done' || step.status === 'skipped')) {
-    return null
-  }
+  if (settled && isPlanFullySettled(sessionPlan)) return null
+  if (sessionPlan.ownerRunId && frozenRunIds?.has(sessionPlan.ownerRunId)) return null
   return (
     <RunCardShell compact={compact}>
       <CardScrollArea compact={compact}>
