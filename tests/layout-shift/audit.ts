@@ -10,7 +10,7 @@
  * Usage:
  *   bun tests/layout-shift/audit.ts [--only=<ids>] [--viewports=mobile,desktop]
  *     [--out=<dir>] [--skip-build] [--update-baseline] [--profile=slow3g|slow4g|none]
- *     [--parallel=3] [--keep-frames]
+ *     [--parallel=3] [--keep-frames] [--merge-shards=<dir>]
  *
  * Flags:
  *   --only=<scenario ids>      Comma-separated scenario ids to run (default: all).
@@ -21,6 +21,7 @@
  *   --profile=slow3g|slow4g|none  Network profile (default: slow3g).
  *   --parallel=3               Number of parallel browser workers (default: 3).
  *   --keep-frames              Keep the per-run frames/ directories (deleted by default).
+ *   --merge-shards=<dir>       Re-evaluate downloaded viewport artifacts without running Chromium.
  *
  * Exit code: 1 if any run has a failing status (with --update-baseline: only errors/missing fail).
  */
@@ -30,8 +31,6 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
-
-import {chromium} from 'playwright'
 
 import {
   FAILING_STATUS,
@@ -46,11 +45,11 @@ import {
   type Metrics,
   type RunStatus,
 } from './budget'
-import {measureRun, type ProfileName, PROFILES} from './measure'
+import {measureRun, type ProfileName, PROFILES, type RunResult} from './measure'
+import {collectShardRuns} from './shard-report'
 import {SCENARIOS, type Scenario, type Viewport} from './scenarios'
 
-import {FIXTURE_ACCOUNT, seedCollectionStyleVariants, seedDesignComments, seedDesignInventory} from '../integration'
-import {setupTestEnv, type TestEnv} from '../integration/test-env'
+import type {TestEnv} from '../integration/test-env'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BASELINE_PATH = path.join(ROOT, 'tests/layout-shift/baseline.json')
@@ -68,6 +67,7 @@ function parseOptions(argv: string[]) {
       profile: {type: 'string', default: 'slow3g'},
       parallel: {type: 'string', default: '3'},
       'keep-frames': {type: 'boolean', default: false},
+      'merge-shards': {type: 'string'},
     },
   })
   const profile = values.profile as ProfileName
@@ -91,6 +91,7 @@ function parseOptions(argv: string[]) {
     profile,
     parallel: Math.max(1, Number(values.parallel)),
     keepFrames: !!values['keep-frames'],
+    mergeShards: values['merge-shards'],
   }
 }
 
@@ -113,6 +114,20 @@ function commit(): string {
 function readBaseline(): Baseline {
   if (!fs.existsSync(BASELINE_PATH)) return {}
   return JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'))
+}
+
+function writeReport(
+  opts: {out: string; profile: ProfileName},
+  evaluations: ReturnType<typeof evaluate>,
+  measured: RunResult[],
+  firstPassMetrics: Map<string, Metrics>,
+) {
+  fs.writeFileSync(path.join(opts.out, 'results.json'), serializeBaseline(toBaseline(measured)))
+  const report = renderReport({commit: commit(), profile: opts.profile, evaluations, measured, firstPassMetrics})
+  fs.writeFileSync(path.join(opts.out, 'report.md'), report)
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report)
+  }
 }
 
 /** Copy the nearest before/after frames for each counted shift/move (max 20 per kind) into `runDir/evidence`. */
@@ -155,9 +170,27 @@ async function main() {
   const selected = jobs.map(([s, v]) => `${s.id}--${v}`)
   console.log(`[audit] ${selected.length} runs selected`)
 
+  if (opts.mergeShards) {
+    const {measured, firstPassMetrics} = collectShardRuns(
+      opts.mergeShards,
+      opts.out,
+      jobs.map(([s, viewport]) => ({id: `${s.id}--${viewport}`, viewport})),
+    )
+    const evaluations = evaluate({baseline: readBaseline(), measured, selected})
+    writeReport(opts, evaluations, measured, firstPassMetrics)
+    if (evaluations.some((e) => FAILING_STATUS.includes(e.status))) process.exitCode = 1
+    return
+  }
+
   let env: TestEnv | undefined
   let browser: import('playwright').Browser | undefined
   try {
+    const [{chromium}, {setupTestEnv}, fixtures] = await Promise.all([
+      import('playwright'),
+      import('../integration/test-env'),
+      import('../integration/design-fixtures'),
+    ])
+    const {FIXTURE_ACCOUNT, seedCollectionStyleVariants, seedDesignComments, seedDesignInventory} = fixtures
     env = await setupTestEnv({
       webPort: 59300,
       daemonHttpPort: 59301,
@@ -220,16 +253,7 @@ async function main() {
     const measured = [...firstPass.values()]
     const evaluations = evaluate({baseline, measured, selected})
 
-    // Write results.json (toBaseline of final measurements).
-    const resultsBaseline = toBaseline(measured)
-    fs.writeFileSync(path.join(opts.out, 'results.json'), serializeBaseline(resultsBaseline))
-
-    // Write report.md and append to GITHUB_STEP_SUMMARY.
-    const report = renderReport({commit: commit(), profile: opts.profile, evaluations, measured, firstPassMetrics})
-    fs.writeFileSync(path.join(opts.out, 'report.md'), report)
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, report)
-    }
+    writeReport(opts, evaluations, measured, firstPassMetrics)
 
     // Copy evidence frames for non-pass runs.
     for (const e of evaluations) {
