@@ -111,6 +111,7 @@ func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEve
 	c := &perfCapture{path: path, files: files}
 
 	before := readUsage()
+	machineBefore := readMachine()
 
 	var profile bytes.Buffer
 
@@ -149,6 +150,7 @@ dumps:
 	}
 
 	after := readUsage()
+	machineAfter := readMachine()
 
 	for _, name := range []string{"mutex", "block"} {
 		var b bytes.Buffer
@@ -158,7 +160,8 @@ dumps:
 		}
 	}
 
-	files["process.txt"] = []byte(processReport(ep, before, after, profileErr))
+	report := processReport(ep, before, after, profileErr) + machineReport(before, after, machineBefore, machineAfter, r.dir)
+	files["process.txt"] = []byte(report)
 
 	page, err := r.renderSQLite()
 	if err != nil {
@@ -365,6 +368,9 @@ type usage struct {
 	memAvailable uint64
 	swapUsed     uint64
 	memErr       error
+
+	// sys is what only this operating system counts, see osReading.
+	sys osReading
 }
 
 // resourceUsage holds the counters that say whether the process is waiting
@@ -379,6 +385,7 @@ type resourceUsage struct {
 func readUsage() usage {
 	u := usage{at: time.Now()}
 	u.res, u.resErr = readResourceUsage()
+	u.sys = readOS()
 
 	if vm, err := mem.VirtualMemory(); err != nil {
 		u.memErr = err
@@ -500,6 +507,29 @@ func processReport(ep sqlitex.PerfDebugEvent, before, after usage, profileErr er
 	return b.String()
 }
 
+// machineReport is the part of process.txt that says why a daemon that uses
+// little CPU is slow all the same: whether its disk reads were real and how
+// long the disk took for them, whether it had to wait for a CPU and for
+// which other process, and whether the machine was short of memory.
+func machineReport(before, after usage, machineBefore, machineAfter machineReading, dir string) string {
+	var b strings.Builder
+
+	section := func(title string, lines []string) {
+		fmt.Fprintf(&b, "\n%s:\n", title)
+
+		for _, l := range lines {
+			fmt.Fprintf(&b, "  %s\n", l)
+		}
+	}
+
+	section("what the operating system counted over the same time", osBetween(before.sys, after.sys))
+	section("disks of the machine over the same time", disksBetween(machineBefore, machineAfter))
+	section("volume of the data directory", []string{volumeOf(dir)})
+	section("processes that used the most CPU over the same time, 100 % being one CPU", topProcesses(machineBefore, machineAfter))
+
+	return b.String()
+}
+
 // usageBetween describes the load between two readings on one line.
 func usageBetween(before, after usage) string {
 	var b strings.Builder
@@ -527,6 +557,12 @@ func usageBetween(before, after usage) string {
 func diskBetween(before, after usage) string {
 	if before.resErr != nil || after.resErr != nil {
 		return "disk counters unavailable"
+	}
+
+	// macOS does not count reads and writes of file data here; the figures
+	// that do are in the section the operating system fills.
+	if runtime.GOOS == "darwin" {
+		return fmt.Sprintf("major page faults %d", after.res.majorFaults-before.res.majorFaults)
 	}
 
 	return fmt.Sprintf("major page faults %d, block reads %d, block writes %d",

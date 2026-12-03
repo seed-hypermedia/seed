@@ -32,12 +32,12 @@ Sometimes the daemon starts to answer in seconds what it normally answers in mil
 
 - `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
 - `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
-- `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, how often the daemon went to the disk, the memory the machine had left, and how long the Go runtime made work wait.
+- `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory the machine had left, and how long the Go runtime made work wait. It also holds what the operating system counted over the same time: how much the daemon really read from the disk, what each disk of the machine did and how long a read took, the volume the data directory is on, and the processes that used the most CPU.
 - `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
 - `timeline.txt`, one line a minute for up to an hour after the two minutes: CPU use, disk and memory figures, the size of the WAL, and how many sync scopes are stale.
 - `sqlite-end.html`, a copy of `/debug/sqlite` taken when the timeline ends.
 
-The file contains the SQL statements and their arguments, such as document addresses and peer ids. It stays on the machine until somebody sends it.
+The file contains the SQL statements and their arguments, such as document addresses and peer ids, and the names of the eight processes that used the most CPU on the machine. It stays on the machine until somebody sends it.
 
 **If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/perf_debug` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
 
@@ -47,8 +47,19 @@ Start with the goroutine dumps. They show where the daemon waits:
 
 - **Many parts waiting for a database connection:** the read pool is empty. The parts that hold the connections are the ones to look at next.
 - **Parts inside a SQLite call in every dump, and `cpu.pprof` shows them using the CPU:** a query does too much work. The counters below say which one.
-- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk or for a lock. `process.txt` says whether the machine was busy. Many major page faults or [block](../protocol/blocks.md) reads, with little memory available, mean the database file no longer fits in memory and reads go to the disk.
+- **Parts inside a SQLite call in every dump, and little CPU use:** SQLite waits for the disk, for a CPU or for a lock. `process.txt` says which, see below.
 - **Parts waiting on a lock or a channel outside the database:** the problem is in the daemon's own code at that place.
+
+When the daemon is slow and uses little CPU, `process.txt` tells the possible causes apart:
+
+| What `process.txt` shows | Cause |
+|---|---|
+| The daemon read a lot from disk, and the disk needed many milliseconds for each read | The disk is slow or busy. The volume line says whether it is an external or network disk; swap and compression figures say whether the machine is busy moving memory to disk. |
+| The daemon read a lot from disk, and the disk was fast for each read | The amount read is the problem: the database file does not fit in the memory the machine has left. |
+| The disk was fast for each read, and the statements on the debug page still needed milliseconds for each page they read | The operating system holds the daemon's reads back. On macOS the disk priority and background lines say so. |
+| The daemon's threads waited for a CPU for a time close to the length of the capture, or longer | The daemon does not get to run. The process list says who uses the CPUs; on macOS the scheduling class lines say whether the daemon runs in a low class. |
+
+The counters of the operating system are complete on macOS and partial on Linux, where the daemon reports its own disk reads and the pressure figures of the kernel. Windows has none of them.
 
 During the two minutes, `/debug/sqlite` shows these columns for each statement, under "Performance debug":
 
