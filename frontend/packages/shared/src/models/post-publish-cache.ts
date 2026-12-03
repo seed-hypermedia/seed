@@ -1,4 +1,4 @@
-import {HMDocument, HMDocumentInfo, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {HMDocument, HMDocumentInfoResult, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {invalidateQueries, setQueriesDataByKey, updateQueriesDataByKey} from './query-client'
 import {documentInfoQueryKey, isDocumentInfoQueryKey, queryKeys} from './query-keys'
 
@@ -29,9 +29,10 @@ export function invalidateAfterPublish(docId: UnpackedHypermediaId, newDocument:
   // now instead of waiting for the refetch.
   if (newDocument.navigationCards) {
     const navigationCards = newDocument.navigationCards
-    updateQueriesDataByKey(documentInfoQueryKey(docId.id), (info) =>
-      info ? {...(info as HMDocumentInfo), navigationCards} : info,
-    )
+    updateQueriesDataByKey(documentInfoQueryKey(docId.id), (info) => {
+      const typed = info as HMDocumentInfoResult | undefined
+      return typed?.type === 'document' ? {...typed, navigationCards} : typed
+    })
   }
   invalidateQueries(documentInfoQueryKey(docId.id))
   // Deliberately DO NOT invalidate the ENTITY query for this doc: it would
