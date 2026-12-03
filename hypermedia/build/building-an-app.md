@@ -25,7 +25,7 @@ Open the New menu of a [space](../protocol/spaces.md) and choose **New → App**
 
 An app opens as tabs instead of a text document, like an agent:
 
-- **Home** shows the app's `homePage` (one of its own pages) running in place. Without a home page, it shows an overview with the app's tool, page and trigger counts and whether the app is running.
+- **Home** shows the app's `homePage` (one of its own pages) running in place. Without a home page, it shows an overview with the app's tool, page and trigger counts and whether the app is running. The home page takes its [input](../page-input.md) from the app's own URL: `<app>?p.count=3` opens Home with `count` set, and when the page changes its input, the app's URL changes with it.
 - **Tools**, **Pages** and **Triggers** list the embedded children in order. Documents under the app that it does not list appear under **Not in this app**. Each has an **Add** button that lists it.
 - **Settings** edits the name and description. **Delete App** in the options menu deletes the app document.
 

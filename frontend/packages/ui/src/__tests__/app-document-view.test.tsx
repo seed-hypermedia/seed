@@ -24,11 +24,13 @@ const mocks = vi.hoisted(() => ({
   resources: new Map<string, unknown>(),
   directory: [] as unknown[],
   missing: {public: [] as string[], private: [] as string[]},
+  home: undefined as unknown,
+  homePageProps: [] as Record<string, unknown>[],
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
   useResources: (ids: {id: string}[]) => ids.map((id) => ({data: mocks.resources.get(id.id), isInitialLoading: false})),
-  useResource: () => ({data: undefined}),
+  useResource: () => ({data: mocks.home}),
   useDirectory: () => ({data: mocks.directory}),
 }))
 // The overview asks which required config the app lacks; these apps lack none.
@@ -56,8 +58,11 @@ vi.mock('../apps/publish', () => ({
   setAttribute: vi.fn(),
 }))
 vi.mock('../document-page', () => ({
-  DocumentPageView: () => <div data-testid="home-page" />,
-  documentPageCid: () => null,
+  DocumentPageView: (props: Record<string, unknown>) => {
+    mocks.homePageProps.push(props)
+    return <div data-testid="home-page" />
+  },
+  documentPageCid: () => (mocks.home ? 'bafyhome' : null),
 }))
 
 function doc(metadata: Record<string, unknown>, content: unknown[] = []): HMDocument {
@@ -89,6 +94,8 @@ beforeEach(() => {
   mocks.update.mockClear()
   mocks.request.mockReset()
   mocks.openDialog.mockClear()
+  mocks.home = undefined
+  mocks.homePageProps.length = 0
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -224,6 +231,33 @@ describe('AppDocumentView', () => {
     expect(container.textContent).toContain('1 page')
     expect(container.querySelector('[data-testid="home-page"]')).toBeNull()
     expect(container.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('gives the home page the input in the app’s own URL, and puts its new input there', () => {
+    mocks.home = {type: 'document', document: doc({name: 'Radar', type: 'hm://hyper.media/page'})}
+    const withHome = doc({...app.metadata, homePage: radarId.id}, app.content as unknown[])
+    const navigateInput = vi.fn()
+    const view = (params: Record<string, string>) => (
+      <AppDocumentView
+        docId={{...appId, pageParams: params}}
+        document={withHome}
+        appView={undefined}
+        canEdit
+        homePageInputParams={params}
+        onHomePageInputNavigate={navigateInput}
+      />
+    )
+    act(() => root.render(view({city: '"Lisbon"'})))
+    expect(container.querySelector('[data-testid="home-page"]')).not.toBeNull()
+    const first = mocks.homePageProps.at(-1)!
+    expect(first.inputParams).toEqual({city: '"Lisbon"'})
+    ;(first.onInputNavigate as typeof navigateInput)({city: '"Porto"'}, 'push')
+    expect(navigateInput).toHaveBeenCalledWith({city: '"Porto"'}, 'push')
+    // New input must reach the same page session, not start the page again under a new id.
+    act(() => root.render(view({city: '"Porto"'})))
+    const second = mocks.homePageProps.at(-1)!
+    expect(second.inputParams).toEqual({city: '"Porto"'})
+    expect(second.docId).toBe(first.docId)
   })
 
   it('says in red, on the overview, which required config the app lacks', () => {
