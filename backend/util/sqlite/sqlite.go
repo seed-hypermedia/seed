@@ -1585,6 +1585,15 @@ func MemoryStatisticsEnabled() bool {
 	return memoryStatisticsOn.Load()
 }
 
+// Initialize configures SQLite for the process. Opening a connection does it
+// too, so it only has to be called by code that touches SQLite before any
+// connection exists, such as the registration of an automatic extension:
+// SQLite initializes itself on first use, and from then on refuses the
+// settings applied here (MemoryStatistics and Logger).
+func Initialize() {
+	sqliteInit.Do(sqliteInitFn)
+}
+
 func sqliteInitFn() {
 	// SQLite itself keeps the total unless told otherwise, and only takes
 	// the setting before it is initialized, which is now.
