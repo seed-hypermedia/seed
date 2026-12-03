@@ -29,10 +29,12 @@ import {serialize} from 'superjson'
 import * as blobs from '@shm/shared/blobs'
 import * as apisvc from '../src/api-service'
 import * as cbor from '../src/cbor'
+import {answerSmokeAgentDocument, smokeAgentDocumentId} from './smoke-mount'
 
 const repoDir = path.resolve(import.meta.dirname, '..')
 const scratch = await mkdtemp(path.join(tmpdir(), 'seed-agents-outbox-smoke-'))
 const account = blobs.generateNobleKeyPair()
+const accountId = blobs.principalToString(account.principal)
 const isMac = process.platform === 'darwin'
 let failures = 0
 
@@ -113,6 +115,8 @@ const hmStub = Bun.serve({
   port: 0,
   fetch(req) {
     const url = new URL(req.url)
+    const answer = answerSmokeAgentDocument(req, accountId, 'Outbox Smoke')
+    if (answer) return answer
     if (url.pathname === '/api/ListEvents') return Response.json(serialize({events: [], nextPageToken: ''}))
     return new Response('not found', {status: 404})
   },
@@ -247,9 +251,17 @@ async function setUpAgent(daemon: Daemon): Promise<string> {
       modelProvider: 'fake',
       model: 'fake',
     },
+    mount: {documentId: smokeAgentDocumentId(accountId)},
   })
   assert(created._ === 'CreateAgentResponse', `CreateAgent: ${created.message}`)
   return String(created.agentId)
+}
+
+/** Where the server keeps an agent's files. It is not derived from the agent's id. */
+function agentStateDir(dbPath: string, agentId: string): string {
+  const row = query<{state_dir: string}>(dbPath, `SELECT state_dir FROM agents WHERE id = ?`, [agentId])[0]
+  assert(row?.state_dir, `agent ${agentId} has no state directory`)
+  return row.state_dir
 }
 
 async function newSession(daemon: Daemon, agentId: string): Promise<string> {
@@ -411,7 +423,7 @@ await scenario('a memory write leaves a succeeded receipt and a well-formed tran
     rows.length === 1 && rows[0]?.status === 'succeeded' && rows[0]?.kind === 'memory-write',
     `outbox rows: ${JSON.stringify(rows)}`,
   )
-  const notes = path.join(mainDataDir, 'agents', agentId, 'memory', 'notes.md')
+  const notes = path.join(agentStateDir(mainDb, agentId), 'memory', 'notes.md')
   assert(fs.existsSync(notes), `memory file missing at ${notes}`)
 })
 
@@ -454,7 +466,7 @@ await scenario('kill -9 mid-download, restart: not repeated, answered as interru
   )
   assert(events.at(-1)?.content?.includes('did not retry'), `no final answer: ${JSON.stringify(events.at(-1))}`)
   assert(
-    !fs.existsSync(path.join(mainDataDir, 'agents', agentId, 'memory', 'downloaded.txt')),
+    !fs.existsSync(path.join(agentStateDir(mainDb, agentId), 'memory', 'downloaded.txt')),
     'the file was written anyway',
   )
 })

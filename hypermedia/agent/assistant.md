@@ -1,24 +1,14 @@
 ---
-name: The Assistant and window context
-summary: The built-in Assistant is an ordinary agent that the desktop app creates on its local server, and the assistant panel tells the agent you talk to what is on your screen.
+name: The assistant panel and window context
+summary: The assistant panel is a client of the app environment like every other screen, and it tells the agent you talk to what is on your screen.
 ---
-The assistant panel is the column of the [Seed app](../software/desktop.md) where you chat with an [agent](../agent.md) beside what you are reading. Two things about it need explaining. One is the agent called **Assistant**, which appears there without anyone creating it. The other is the **window context**: what is on your screen, which the panel sends with each message. The panel's layout is described in [Agents in the Seed app](./in-the-app.md).
+The assistant panel is the column of the [Seed app](../software/desktop.md) where you chat with an [agent](../agent.md) beside what you are reading. This page explains the **window context**: what is on your screen, which the panel sends with each message. The panel's layout is described in [Agents in the Seed app](./in-the-app.md).
 
-# The built-in Assistant
+No separate chat system stands behind the panel. It is a client of the [app environment](../software/app-environment.md) like every other screen, and it builds no system prompt of its own. It lists the agents of the space on screen and the agents you own or were given access to.
 
-The **Assistant** is an ordinary agent. The desktop app creates it on the app's own local server when three things are true:
+# There is no built-in Assistant
 
-- the local server runs agents: the app is attached to a development server, or the **Local app environment** switch is on with **Agents** checked under it;
-- a [model provider](./model-providers.md) exists there;
-- your [account](../protocol/identity.md) has no agent there yet.
-
-What is special about it:
-
-- The app creates it with a fixed key that makes a repeat harmless. Two windows that start at the same moment create one Assistant, not two. An Assistant that was deleted is not created again.
-- Its only [callable](./callables.md) [grant](./grants.md) is `search`.
-- It has no [signing identity](./identity.md), so it cannot publish.
-
-No separate chat system stands behind it. The panel is a client of the [app environment](../software/app-environment.md) like every other screen, and it builds no system prompt of its own.
+The desktop app used to create an agent called **Assistant** on its own local server, without a document. It no longer does. An agent is created from the **New** menu of a space, as a [document](./mounting.md), on the local server or a hosted one. An Assistant that already exists is given a document in its owner's space like every other [agent from before agents were documents](./mounting.md#agents-from-before-agents-were-documents), and keeps its chats.
 
 # Window context
 

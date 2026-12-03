@@ -1780,16 +1780,17 @@ func (srv *Server) baseAccountQuery() *dqb.SelectQuery {
 			"(SELECT COALESCE(json_group_object(dak.key, json_object('key', dak.key, 'v', da.value, 't', da.timestamp, 'o', da.operation, 'a', da.actor, 'k', da.kind)), '{}') FROM document_attributes da JOIN document_attribute_keys dak ON dak.id = da.key WHERE da.resource = (SELECT resources.id FROM resources WHERE iri = 'hm://' || spaces.id)) AS metadata",
 			// Only the account's own key can set its profile, so we read its newest Profile signed by that key.
 			// Profiles signed by agent keys for the account are still indexed, but are ignored.
+			// The index is pinned: left alone, SQLite reads structural_blobs_by_type to get the Profiles
+			// already ordered by time, and so walks the Profiles of every account for each account listed.
 			`(
 	SELECT json_object(
 		'id', sb.id,
 		'ts', sb.ts,
 		'profile', json(sb.extra_attrs)
 	)
-	FROM structural_blobs sb
-	JOIN resources r ON r.id = sb.resource
+	FROM resources r
+	CROSS JOIN structural_blobs sb INDEXED BY structural_blobs_by_resource ON sb.resource = r.id AND sb.type = 'Profile'
 	WHERE r.iri = 'hm://' || spaces.id
-	AND sb.type = 'Profile'
 	AND sb.author = r.owner
 	AND sb.extra_attrs IS NOT NULL
 	ORDER BY sb.ts DESC, sb.id DESC
@@ -2204,6 +2205,7 @@ func getDocumentInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob.IRI) 
 	if err != nil {
 		return nil, err
 	}
+
 	if err := fillRepublishDisplayFields(conn, lookup, info); err != nil {
 		return nil, err
 	}

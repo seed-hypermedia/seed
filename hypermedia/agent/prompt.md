@@ -70,7 +70,7 @@ One exception: when a reader takes a turn in a session that used the browser, th
 
 Three more blocks are attached to a message:
 
-- **`<window_context>`**: what was on the person's screen, appended to the message it came with. It is kept out of the message's own content, so transcripts stay clean. See [The Assistant and window context](./assistant.md). <!-- id:PVCZPZJK -->
+- **`<window_context>`**: what was on the person's screen, appended to the message it came with. It is kept out of the message's own content, so transcripts stay clean. See [The assistant panel and window context](./assistant.md). <!-- id:PVCZPZJK -->
 - **`<attachments>`**: the name, type, size and id of each attached file, never the bytes. Its guidance uses the verbs: `read attachment:<id>` to see an image or read a text file, `write ~/memory/<path>` to keep one across sessions, and `write ipfs://` to publish one. <!-- id:kugrsi3z -->
 - **`<message_sender>`**: in a shared agent, the account that sent each message.
 

@@ -4,6 +4,7 @@ import {Code, ConnectError} from '@connectrpc/connect'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import type {Event} from '@shm/shared'
 import {
+  documentFromResource,
   getEventId,
   getMentionsOfDocument,
   isNotificationEventTooOld,
@@ -88,6 +89,24 @@ function createMentionEvent(
     observeTime: toTimestamp(Date.UTC(2026, 0, 1, 12, 0, 0)) as PlainMessage<Event>['observeTime'],
   }
 }
+
+describe('documentFromResource', () => {
+  const id = {id: `hm://${TEST_ACCOUNT}/doc`, uid: TEST_ACCOUNT, path: ['doc']} as any
+
+  it('returns the document of a document resource', () => {
+    const document = {content: [], metadata: {name: 'Doc'}} as any
+    expect(documentFromResource({type: 'document', id, document})).toBe(document)
+  })
+
+  it('treats a document deleted or redirected before evaluation as nothing to notify about', () => {
+    expect(documentFromResource({type: 'tombstone', id})).toBeNull()
+    expect(documentFromResource({type: 'redirect', id, redirectTarget: id, republish: false})).toBeNull()
+  })
+
+  it('still throws for resources that are not documents', () => {
+    expect(() => documentFromResource({type: 'not-found', id})).toThrow('Expected document resource, got not-found')
+  })
+})
 
 describe('isNotificationEventTooOld', () => {
   it('accepts events seen within the last hour', () => {

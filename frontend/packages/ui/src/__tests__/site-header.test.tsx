@@ -77,7 +77,7 @@ vi.mock('../highlight-context', () => ({
 }))
 
 vi.mock('../hm-icon', () => ({
-  HMIcon: () => null,
+  HMIcon: ({icon}: {icon?: string}) => <span data-testid="site-icon" data-icon={icon ?? ''} />,
 }))
 
 let container: HTMLDivElement
@@ -152,5 +152,38 @@ describe('SiteHeader sidebar toggle', () => {
 
     expect(container.querySelector('[aria-label="Open sidebar"]')).toBeNull()
     expect(container.querySelector('[aria-label="Close sidebar"]')).toBeNull()
+  })
+})
+
+describe('SiteHeader home draft metadata', () => {
+  it('renders the draft icon and name when draftMetadata carries in-flight overrides', () => {
+    const homeDoc = {
+      id: SITE_HOME_ID.id,
+      version: 'bafypublished',
+      metadata: {name: 'Old', icon: 'ipfs://old'},
+    } as any
+
+    act(() => {
+      root.render(
+        <TooltipProvider>
+          <SiteSidebarProvider open={false} setOpen={vi.fn()}>
+            <SiteHeader
+              siteHomeId={SITE_HOME_ID}
+              docId={SITE_HOME_ID}
+              items={[]}
+              document={homeDoc}
+              siteHomeDocument={null}
+              draftMetadata={{name: 'New name', icon: 'ipfs://new'}}
+            />
+          </SiteSidebarProvider>
+        </TooltipProvider>,
+      )
+    })
+
+    const icon = container.querySelector('[data-testid="site-icon"]')
+    expect(icon).not.toBeNull()
+    expect(icon?.getAttribute('data-icon')).toBe('ipfs://new')
+    expect(container.textContent).toContain('New name')
+    expect(container.textContent).not.toContain('Old')
   })
 })

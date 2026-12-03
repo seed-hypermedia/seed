@@ -56,9 +56,9 @@ import {
   useAgentServerUrls,
   useAgentSession,
   useLocalAgentServerUrl,
-  useOrphanAgents,
 } from '@shm/ui/agents/models'
-import {ASSISTANT_TOGGLE_LABEL, OrphanAgentsDot, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
+import {useAdoptLegacyAgents} from '@shm/ui/agents/adopt-agents'
+import {ASSISTANT_TOGGLE_LABEL, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
 import {Button} from '@shm/ui/button'
 import {
   DropdownMenu,
@@ -527,12 +527,11 @@ function AssistantChatButton() {
   // start from now.
   const agentServerUrls = useAgentServerUrls()
   useAgentReadBaseline(agentServerUrls.data, agentsAccountUid)
-  // Orphan agents (owned, in no space yet) are flagged here too: the panel's card is where they get
-  // adopted, and this button is how someone learns to open it.
-  const orphanAgents = useOrphanAgents(agentsAccountUid)
+  // Agents from before agents were documents get a document in the account's own space, in the
+  // background. This button is in every window, so this is where that runs.
+  useAdoptLegacyAgents(agentsAccountUid)
   if (!toggle) return null
   const isActive = toggle.isOpen
-  const orphans = orphanAgents.settled ? orphanAgents.agents.length : 0
   return (
     <Tooltip content={ASSISTANT_TOGGLE_LABEL} asChild>
       <Button
@@ -547,7 +546,6 @@ function AssistantChatButton() {
         onClick={toggle.toggle}
       >
         <Bot className="size-4" />
-        <OrphanAgentsDot orphans={orphans} />
       </Button>
     </Tooltip>
   )

@@ -12,88 +12,8 @@ import {pathNameify} from '@shm/shared/utils/path'
 import {useQuery} from '@tanstack/react-query'
 import {base58btc} from 'multiformats/bases/base58'
 import {useRef, useState} from 'react'
-import {Bot} from 'lucide-react'
 import {Button} from '../button'
 import {DocumentDestinationDialog, type DocumentDestinationSubmitInput} from '../document-destination-dialog'
-import {useAppDialog} from '../universal-dialog'
-import {sendAgentAction, type AgentInfo} from './client'
-import {useNavigate} from './navigation'
-import {getAgentsPlatform} from './platform'
-
-/**
- * Persistent invitation to give an unmounted agent a document and usable UI links. Shown only to
- * someone who can act on it: the owner, on a server that hosts mounts. Collaborators see nothing,
- * since there is nothing they can do about it.
- */
-export function AgentMountBanner({agent, serverUrl}: {agent: AgentInfo; serverUrl: string}) {
-  const accountUid = getAgentsPlatform().useAccountUid()
-  const dialog = useAppDialog(MountAgentDialog)
-  const canAdopt =
-    !agent.id.startsWith('hm://') &&
-    agent.accessRole === 'owner' &&
-    !!accountUid &&
-    isMountableAgentServerUrl(serverUrl)
-  if (!canAdopt) return null
-  return (
-    <>
-      <div
-        role="region"
-        aria-label="Adopt agent"
-        className="bg-muted border-border flex shrink-0 items-center justify-between gap-4 border-b px-5 py-3"
-      >
-        <div className="flex items-center gap-3">
-          <Bot className="text-muted-foreground size-5 shrink-0" />
-          <div className="flex flex-col gap-0.5">
-            <span className="text-sm font-medium">Give this agent a home</span>
-            <span className="text-muted-foreground text-xs">
-              Adopt it into a space to share links to its sessions, tools and settings.
-            </span>
-          </div>
-        </div>
-        <Button variant="default" onClick={() => dialog.open({agent, serverUrl, accountUid: accountUid!})}>
-          Adopt agent
-        </Button>
-      </div>
-      {dialog.content}
-    </>
-  )
-}
-
-export {unmountedOwnedAgents} from './orphan-agents'
-
-/** Picks a document for an orphan agent and adopts it there (the protocol action is MountAgent). */
-export function MountAgentDialog({
-  input,
-  onClose,
-}: {
-  input: {agent: AgentInfo; serverUrl: string; accountUid: string}
-  onClose: () => void
-}) {
-  const navigate = useNavigate()
-  return (
-    <AgentMountDestination
-      accountUid={input.accountUid}
-      serverUrl={input.serverUrl}
-      name={input.agent.definition.name}
-      // Mounting moves the agent's prompt into its document, which is its system prompt from then on.
-      content={
-        Array.isArray(input.agent.definition.systemPrompt)
-          ? (input.agent.definition.systemPrompt as unknown as HMBlockNode[])
-          : undefined
-      }
-      onClose={onClose}
-      onSubmit={async (_destination, mount) => {
-        await sendAgentAction({
-          serverUrl: input.serverUrl,
-          accountUid: input.accountUid,
-          action: {_: 'MountAgent', agentId: input.agent.id, ...mount},
-        })
-        invalidateQueries(['agents'])
-      }}
-      onSuccess={({to}) => navigate({key: 'document', id: to, agentView: 'sessions'})}
-    />
-  )
-}
 
 /** A document published for an agent mount, retained across retries so a retry reuses the same signed blobs. */
 export type PreparedAgentMount = {id: string; blobs: {cid: string; data: Uint8Array}[]}
@@ -173,13 +93,12 @@ export async function findFreeAgentMountPath(
   throw new Error(`Too many documents named "${slug}" already exist here. Choose another name.`)
 }
 
-/** Chooses and publishes a document before creating or mounting an agent at that location. */
+/** Chooses and publishes a document before creating an agent at that location. */
 export function AgentMountDestination({
   accountUid,
   serverUrl,
   name,
   content,
-  creating = false,
   onClose,
   onSubmit,
   onSuccess,
@@ -187,9 +106,8 @@ export function AgentMountDestination({
   accountUid: string
   serverUrl: string
   name: string
-  /** The document's starting body: the agent's instructions (an existing agent brings its own prompt). */
+  /** The document's starting body: the agent's instructions. */
   content?: HMBlockNode[]
-  creating?: boolean
   onClose: () => void
   onSubmit: (destination: DocumentDestinationSubmitInput, mount: NonNullable<CreateAgent['mount']>) => Promise<void>
   onSuccess: (destination: DocumentDestinationSubmitInput) => void
@@ -238,10 +156,10 @@ export function AgentMountDestination({
     )
   return (
     <DocumentDestinationDialog
-      input={{id: hmId(accountUid), mode: creating ? 'create-agent' : 'mount-agent', mountName: name}}
+      input={{id: hmId(accountUid), mode: 'create-agent', mountName: name}}
       onClose={onClose}
       selectedAccountUid={accountUid}
-      enabledModes={['mount-agent', 'create-agent']}
+      enabledModes={['create-agent']}
       resumableDestination={resumableDestination}
       writableDocuments={(locations.data || []).map((id, index) => ({
         id,

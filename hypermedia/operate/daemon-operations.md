@@ -77,10 +77,12 @@ On Linux the daemon therefore calls `malloc_trim(0)` once a minute. That gives w
 
 Two debug pages show where the memory is:
 
-- `/debug/sqlite` shows SQLite's heap, its highest point, and every connection's page cache with hit and miss counts. It also shows the database and WAL file sizes.
+- `/debug/sqlite` shows every connection's page cache with hit and miss counts, and the database and WAL file sizes. With `-storage.sqlite-memory-stats` it also shows SQLite's heap and its highest point.
 - `/debug/malloc` shows the memory the process holds, glibc's totals, the record of trims, and the report for each arena.
 
-`-storage.sqlite-soft-heap-limit` limits the total in use. Above it, page caches reuse their oldest pages and do not grow. These pages and this flag are for one case: the system kills a daemon for lack of memory at many gigabytes, while its Go heap is under 1 GB.
+`-storage.sqlite-memory-stats` is off by default. To keep the heap total, SQLite takes one lock shared by the whole process on every allocation, and queries that run at the same time then wait for each other. Turn it on only while you look into memory.
+
+`-storage.sqlite-soft-heap-limit` limits the total in use, and turns the total on. Above it, page caches reuse their oldest pages and do not grow. These pages and this flag are for one case: the system kills a daemon for lack of memory at many gigabytes, while its Go heap is under 1 GB.
 
 The `/debug/*` pages follow the same access rules as the rest of the daemon's API.
 

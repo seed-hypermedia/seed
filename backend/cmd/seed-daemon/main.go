@@ -27,6 +27,7 @@ import (
 	"seed/backend/storage/vault"
 	"seed/backend/util/grpcprom"
 	"seed/backend/util/pprofx"
+	"seed/backend/util/sqlite"
 
 	"github.com/burdiyan/go/mainutil"
 	"github.com/getsentry/sentry-go"
@@ -170,6 +171,9 @@ func runDaemon(cfg config.Config) error {
 
 		log.Info("UsingLocalVaultKeyStore", zap.String("path", filepath.Join(cfg.Base.DataDir, "vault.json")))
 	}
+
+	// SQLite reads this once, when the first connection is opened.
+	sqlite.MemoryStatistics = cfg.Storage.SQLiteMemoryStats || cfg.Storage.SQLiteSoftHeapLimit > 0
 
 	dir, err := storage.Open(cfg.Base.DataDir, nil, ks, cfg.LogLevel)
 	if err != nil {

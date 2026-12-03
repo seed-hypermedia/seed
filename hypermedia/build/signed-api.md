@@ -76,12 +76,11 @@ Reference: [agents](./signed-api-agents.md).
 | Action | Level | What it does |
 | --- | --- | --- |
 | `ListAgents` | account | Lists the agents the account owns or collaborates on. |
-| `CreateAgent` | account | Creates an agent from a definition. |
+| `CreateAgent` | account | Creates an agent from a definition, at a published document. |
 | `GetAgent` | reader | Returns one agent and its session count. |
 | `UpdateAgent` | writer | Replaces the agent definition. |
 | `DeleteAgent` | owner | Deletes the agent with its sessions, triggers and state. |
-| `MountAgent` | owner | Gives an agent the identity of a published [document](../protocol/documents.md). |
-| `UnmountAgent` | owner | Takes a mounted agent out of its document. |
+| `MountAgent` | owner | Gives an agent that has no document the identity of a published [document](../protocol/documents.md). |
 | `ListAgentInvites` | account | Lists pending invitations sent to the account. |
 | `AcceptAgentInvite` | account | Accepts an invitation and returns the agent. |
 | `DeclineAgentInvite` | account | Deletes a pending invitation. |

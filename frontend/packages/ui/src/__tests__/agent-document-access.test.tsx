@@ -77,7 +77,7 @@ describe('MountedAgentDocument access states', () => {
       expect(text).toContain('localhost:3051')
       expect(text).not.toContain('z6MkVisitor')
       expect(text).toContain('People tab')
-      expect(text).toContain('orphaned or deleted')
+      expect(text).toContain('was deleted')
       expect(text).not.toContain('No agent is registered')
       // No Retry button: the page polls until a grant or an invite changes the answer.
       expect(Array.from(container.querySelectorAll('button')).map((button) => button.textContent)).toEqual([])

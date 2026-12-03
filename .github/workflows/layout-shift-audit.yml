@@ -28,8 +28,12 @@ permissions:
   contents: read
 
 jobs:
-  audit:
-    name: Layout shift audit
+  measure:
+    name: Layout shift (${{ matrix.viewport }})
+    strategy:
+      fail-fast: false
+      matrix:
+        viewport: [mobile, desktop]
     # Pinned for the same reason as the integration job: Playwright 1.57 cannot install Chromium on
     # ubuntu-26.04, which ubuntu-latest now resolves to.
     runs-on: ubuntu-24.04
@@ -134,9 +138,49 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: cd tests && pnpm test:install-browsers
       - name: Test budget evaluation
+        if: matrix.viewport == 'mobile'
         run: pnpm layout-shift:test
       - name: Run layout shift audit
-        run: bun tests/layout-shift/audit.ts --skip-build --out="$RUNNER_TEMP/layout-shift-report"
+        run:
+          bun tests/layout-shift/audit.ts --skip-build --viewports "${VIEWPORT}"
+          --out="$RUNNER_TEMP/layout-shift-report"
+        env:
+          VIEWPORT: ${{ matrix.viewport }}
+      - name: Mark failed shard attempts
+        if: ${{ failure() && github.run_attempt > 1 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/layout-shift-report"
+          echo "Shard attempt failed" > "$RUNNER_TEMP/layout-shift-report/shard-failed.txt"
+      - name: Upload shard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: layout-shift-shard-${{ matrix.viewport }}
+          path: ${{ runner.temp }}/layout-shift-report
+          retention-days: 14
+          if-no-files-found: ignore
+          overwrite: true
+
+  audit:
+    name: Layout shift audit
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.10'
+      - name: Download shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: layout-shift-shard-*
+          path: ${{ runner.temp }}/layout-shift-shards
+      - name: Merge layout shift reports
+        run:
+          bun tests/layout-shift/audit.ts --merge-shards "$RUNNER_TEMP/layout-shift-shards"
+          --out="$RUNNER_TEMP/layout-shift-report"
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@v4
@@ -145,3 +189,9 @@ jobs:
           path: ${{ runner.temp }}/layout-shift-report
           retention-days: 14
           if-no-files-found: ignore
+          overwrite: true
+      - name: Require successful shards
+        if: ${{ !cancelled() }}
+        env:
+          SHARD_STATUS: ${{ needs.measure.result }}
+        run: test "$SHARD_STATUS" = success

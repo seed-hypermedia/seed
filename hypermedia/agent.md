@@ -72,7 +72,7 @@ Requests to the server are signed in the same way. Every request to an app envir
 **To use an agent in the app**
 
 - [Agents in the Seed app](./agent/in-the-app.md): the screens, from the assistant panel to the run card.
-- [Agents are documents](./agent/mounting.md): creating, naming, adopting and deleting an agent.
+- [Agents are documents](./agent/mounting.md): creating, naming and deleting an agent, and what happens to agents from before agents were documents.
 - [Sharing an agent](./agent/sharing.md): collaborators and public access.
 - [Model providers](./agent/model-providers.md): connecting a model.
 - [Agent Guide](./agent/guide.md): the default instructions every new agent starts with.

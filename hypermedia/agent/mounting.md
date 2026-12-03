@@ -1,6 +1,6 @@
 ---
 name: Agents are documents
-summary: An agent lives in a space as a document that names the server it runs on, and that document decides the agent's name, its address, who finds it, and what happens when it is deleted.
+summary: An agent lives in a space as a document that names the server it runs on, and that document decides the agent's name, its address, who finds it, and what happens when it is deleted. There is no agent without one.
 ---
 An [agent](../agent.md) is found the way any other content is found: as a [document](../protocol/documents.md) in a [space](../protocol/spaces.md). The document is called the agent's **mount document**. It says which [app environment](../software/app-environment.md) runs the agent. Its name is the agent's name. Its body is the agent's instructions.
 
@@ -31,7 +31,7 @@ A document can name a local server or a hosted one. A server on localhost or a p
 
 # Creating an agent
 
-You create an agent the way you create a document. Pick **Agent** from the **New** menu of a [home document](../protocol/spaces.md), or from the plus button beside Home in the file browser. This is the only way a person creates one. The built-in [Assistant](./assistant.md) is the exception: the desktop app creates it. Agents are always children of the home document, so no other document offers the entry.
+You create an agent the way you create a document. Pick **Agent** from the **New** menu of a [home document](../protocol/spaces.md), or from the plus button beside Home in the file browser. This is the only way an agent is created: the server refuses to create one that has no document. Agents are always children of the home document, so no other document offers the entry.
 
 The dialog asks for a name, a model, and what the agent may write. It shows the server the agent will run on (**Runs on**) with a **Change** link. The server is chosen in this order:
 
@@ -52,19 +52,21 @@ If the document is published and the server action fails, **Retry** uses the sam
 
 # The name follows the document
 
-The server copies the document's `name` onto the agent when the agent is created or adopted. Editing the agent's definition cannot change the name. To rename the agent, rename the document: edit the title and publish. The server checks every mounted agent's document when it starts and once a minute after that, and applies a changed name.
+The server copies the document's `name` onto the agent when the agent is created. Editing the agent's definition cannot change the name. To rename the agent, rename the document: edit the title and publish. The server checks every mounted agent's document when it starts and once a minute after that, and applies a changed name.
 
-# Adopting and orphaning
+# Agents from before agents were documents
 
-An agent that lives in no space is an **orphan agent**. Its id is an id of its server, not a document id. Its own page shows an **Adopt agent** banner that stays until the agent is adopted. The [assistant panel](./in-the-app.md) lists the account's orphan agents with an **Adopt** button on each.
+Agents used to exist without a document. Such an agent lives on its server under an id of the server's own. There is no way to make one any more, and nothing in the app lists or opens one.
 
-To **adopt** an orphan is to give it a document. Its owner picks a space and a URL path. The space can be their own, or any space whose home document their signing identity can write to. The document takes the agent's name. The app says "adopt". The protocol action and the code say "mount" (`MountAgent`). The two words mean the same thing.
+The app finishes the move for each one. When an owner opens the desktop or web app, it looks for agents of theirs that have no document, on the servers it talks to. For each one it publishes a document in the owner's own space, at a path made from the agent's name, and tells the server the agent lives there (`MountAgent`). Nobody is asked. The owner finds the agent in their space, and can move or rename the document afterwards like any other.
 
-Adopting waits until the agent is idle and its memory uploads have finished. The server changes every reference in one transaction. It keeps the memory directory and the session history, and it keeps answering to the old server id as a second name. If the document is published and the server action fails, retrying in the dialog uses the same document again.
+The server changes every reference in one transaction. It keeps the memory directory, the sessions and the triggers, and it keeps answering to the old id as a second name. Instructions kept as blocks become the body of the document. Instructions kept as plain text stay in the agent's definition, which the server still reads when the document has none.
 
-To **orphan** an agent is the reverse. In developer mode, the options menu of an adopted agent's document offers **Orphan agent**. The server gives the agent its earlier id back, or a fresh one, and keeps its sessions, memory and triggers (`UnmountAgent`, owner only). The document is deleted and the agent's own page opens, so the agent can be adopted again.
+The move waits until the agent is idle and its memory uploads have finished. If it cannot be done yet, the app tries again every few minutes, and the assistant panel says which agent is waiting and why. The document published for it is remembered, so a retry never publishes a second one.
 
-An agent with a document cannot be moved to another document or another server. The **Move** action in Settings is offered only for an agent without a document.
+Until it has a document, such an agent is dormant. Its owner can read it and its sessions, and the app can mount it. The server refuses to start a session with it or to take a message for one (409). An owner who never opens the app again keeps their agent's data on the server, untouched. Triggers of a dormant agent are not stopped.
+
+An agent cannot be taken out of its document, and cannot be moved to another server.
 
 # Deleting
 
@@ -74,7 +76,7 @@ A mounted agent has no delete action of its own. To delete the agent, delete its
 
 Two capabilities connect the agent and the space that holds its document.
 
-**The space can write the agent's space.** Creating or mounting an agent gives the account that owns the mount location `WRITER` access to the whole space of the agent's primary [signing identity](./identity.md). The agent's key signs that capability.
+**The space can write the agent's space.** Creating an agent gives the account that owns the mount location `WRITER` access to the whole space of the agent's primary [signing identity](./identity.md). The agent's key signs that capability.
 
 **The agent can write some part of the space.** This is the agent's **write scope**. You choose it in the create dialog, and the People tab shows it under **What this agent can write**:
 
@@ -99,7 +101,7 @@ A space has no agent settings and no list of agents. Its agents are its mount do
 
 A server by itself does not lead a reader to agents. `ListAgents` returns only agents the caller owns or accepted an invitation to. So a visitor who asks a space's server for a list gets an empty one.
 
-An agent the reader cannot see is left out of lists. On the agent's own page the reader is told why. The page names the server and the reader's account. It gives the fix: ask the owner to share it from the People tab, or sign in as the owner. It also notes that an orphaned or deleted agent looks the same from outside. An account the owner has invited sees the invitation there, with its role and an **Accept invite** button.
+An agent the reader cannot see is left out of lists. On the agent's own page the reader is told why. The page names the server and the reader's account. It gives the fix: ask the owner to share it from the People tab, or sign in as the owner. It also notes that a deleted agent looks the same from outside. An account the owner has invited sees the invitation there, with its role and an **Accept invite** button.
 
 Mounted agents are listed in the path order of their documents. The first one is the default of the assistant panel. So someone who arrives at a space can open the panel and start chatting without any setup. A space offers no agents when it has no mount documents, or when the reader can see none of its mounted agents. An agent's name, icon and status are read from the agent itself.
 
@@ -112,7 +114,7 @@ Mounted agents are listed in the path order of their documents. The first one is
 - A reader who is not signed in gets no button, because every request to an app environment is signed.
 - The deployment's default server (`SEED_AGENT_SERVER_URL`) is where a new agent is created. It is also the server an [app](../app.md) runs on when the app names none.
 
-One exception: a reader who owns orphan agents. The web client asks the deployment's default server, and the servers the site's mounts name, for the account's own agents. While any orphan remains, the button stays visible with a red dot, so the reader can find the adopt card.
+One exception: a reader who owns agents from before agents were documents. The web client asks the deployment's default server, and the servers the site's mounts name, for the account's own agents, and gives each one without a document a document in the reader's space, as described above.
 
 **The [desktop app](../software/desktop.md)** adds the account's own agents. It talks to the app's local server, to the servers it remembers the user putting an agent or app on, and to the servers the mount documents of the space on screen name. Nobody edits that list. A server joins it when the user creates an agent or app on it or moves an agent to it, and leaves it through the assistant panel's **Stop checking this server**. The app remembers each server under one URL. A server can answer at several, and it names the one clients should use as `publicUrl` in its [health](../operate/endpoints-and-health.md). The app switches a remembered URL to that one when the server answering there reports the same `serverId`. A space never names a local server as its own default, since only the computer running it can reach it. <!-- id:tQSjmGEz -->
 
@@ -136,7 +138,7 @@ A mounted agent's screens are views of its document. Each has an address: a `:` 
 
 `/:tools` opens the permissions page. On the root of a space, `/:settings` opens the space's settings, not an agent's. Links that share a session or a message open Seed's web UI, never the app environment.
 
-An agent without a document, and any session or [run](./runs.md), also has a web address under `/hm/agents/`:
+Any session or [run](./runs.md) also has a web address under `/hm/agents/`, and so does an agent without a document that someone shared with you:
 
 - `/hm/agents/agent/<id>?server=&tab=&trigger=&file=`
 - `/hm/agents/session/<id>?server=&agent=`
