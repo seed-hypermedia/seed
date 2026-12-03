@@ -114,7 +114,7 @@ vi.mock('@shm/ui/agents/account', () => ({useSelectedAccountId: () => 'account-1
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => 'account-1'}))
 vi.mock('@shm/ui/agents/navigation', () => ({
   useNavigate: () => mockState.navigate,
-  useClickNavigate: () => vi.fn(),
+  useClickNavigate: () => mockState.navigate,
   useOpenUrl: () => vi.fn(),
   resolveHypermediaRoute: () => null,
 }))
@@ -296,24 +296,36 @@ describe('assistant sidebar', () => {
     expect(composer()).not.toBeNull()
   })
 
-  it('titles the header Agents and closes from its close button', () => {
+  it('titles the header with the agent picker and closes from its close button', () => {
     const onClose = vi.fn()
     act(() => {
       root.render(<AssistantPanel onClose={onClose} />)
     })
-    expect(document.body.textContent).toContain('Agents')
+    expect(pickerTrigger()?.textContent).toBe('All agents')
     click(document.body.querySelector('button[aria-label="Close panel"]') as HTMLButtonElement)
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the agent picker on the list but not while a chat is open', () => {
+  it("tags each chat under All agents with its agent, and the tag opens the agent's page", () => {
+    act(() => {
+      root.render(<AssistantPanel />)
+    })
+    const tag = document.body.querySelector('[data-agent-tag]') as HTMLButtonElement
+    expect(tag).toBeTruthy()
+    click(tag)
+    // The tag is its own target: the chat under it stays closed.
+    expect(hasActiveSession()).toBe(false)
+    expect(mockState.navigate.mock.calls[0]![0]).toMatchObject({key: 'agent'})
+  })
+
+  it('keeps the agent picker in the header on the list and while a chat is open', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
     expect(pickerTrigger()).toBeTruthy()
     clickText('Doc questions')
     expect(hasActiveSession()).toBe(true)
-    expect(pickerTrigger()).toBeNull()
+    expect(pickerTrigger()).toBeTruthy()
     click(buttonByTitle('Back to chats'))
     expect(pickerTrigger()).toBeTruthy()
   })
@@ -380,8 +392,8 @@ describe('assistant sidebar', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
-    // Words, never a colored dot (#1310).
-    expect(document.body.textContent).toContain('New reply')
+    // A working chat says so in words; an unread one gets no label, and never a colored dot (#1310).
+    expect(document.body.textContent).not.toContain('New reply')
     expect(document.body.textContent).toContain('Working')
     expect(document.body.querySelector('[data-testid="agent-activity-mark"]')).toBeNull()
   })

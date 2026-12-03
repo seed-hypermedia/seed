@@ -463,9 +463,10 @@ export function AssistantPanel({
       {/* Account-wide live updates are mounted by the shell (desktop title bar, web assistant host)
           so they also run while this panel is closed, feeding the unread indicator. */}
       {deleteDialog.content}
-      <PanelHeader title="Agents" onExpand={expandRoute ? () => navigate(expandRoute) : undefined} onClose={onClose} />
-      {activeSession ? null : (
-        <div className="border-border shrink-0 border-b px-4 py-2 md:px-5">
+      {/* The header names whose chats are listed and is the dropdown that changes it. */}
+      <PanelHeader
+        title="Agents"
+        titleContent={
           <AssistantAgentPicker
             agents={agents}
             activeAgent={filterAgent}
@@ -479,8 +480,10 @@ export function AssistantPanel({
               setStored(null)
             }}
           />
-        </div>
-      )}
+        }
+        onExpand={expandRoute ? () => navigate(expandRoute) : undefined}
+        onClose={onClose}
+      />
       {activeSession ? (
         <>
           <div className="border-border flex items-center gap-1 border-b px-1 py-1">
@@ -669,7 +672,7 @@ export function AssistantPanel({
 }
 
 /**
- * Agent filter shown under the panel header while the chat list is showing.
+ * The panel header's title: names whose chats are listed and opens the list of agents to choose from.
  *
  * Filters the chat list below to one agent, or to all of them ("All agents", the default); the
  * composer under the list follows the choice. Agents are grouped under the space they live in.
@@ -710,16 +713,19 @@ function AssistantAgentPicker({
   })
 
   return (
-    <div data-agent-picker className="flex max-w-full min-w-0 items-center">
+    <div data-agent-picker className="-ml-2 flex min-w-0 items-center">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <Button size="sm" variant="outline" className="max-w-full min-w-0 rounded-full">
-            <Bot className="size-3.5 shrink-0" aria-hidden />
+          <button
+            type="button"
+            className="hover:bg-muted flex max-w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left"
+            aria-label="Choose an agent"
+          >
             <span className="min-w-0 truncate">
               {activeAgent ? activeAgent.agent.definition.name : pending ? 'Loading…' : 'All agents'}
             </span>
-            <ChevronDown className="text-muted-foreground size-3 shrink-0" aria-hidden />
-          </Button>
+            <ChevronDown className="text-muted-foreground size-4 shrink-0" aria-hidden />
+          </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="max-h-96 w-72 overflow-y-auto p-1">
           {groups.length ? (

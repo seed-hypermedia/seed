@@ -104,6 +104,7 @@ export function AgentSessionsFeed({
             activity={readState ? sessionRowActivity(session, serverUrl, readState, agent?.activity) : undefined}
             onOpen={(event) => open({serverUrl, agentId: session.agentId, sessionId: session.id}, event)}
             onOpenSession={(child, event) => open({serverUrl, agentId: child.agentId, sessionId: child.id}, event)}
+            onOpenAgent={(event) => clickNavigate({key: 'agent', agentId: session.agentId, serverUrl}, event)}
             onOpenTrigger={() =>
               session.startedByTrigger
                 ? navigate({
