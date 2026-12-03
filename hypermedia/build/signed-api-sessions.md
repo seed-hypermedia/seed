@@ -324,7 +324,7 @@ Sends a named signal to a run that waits on `ctx.waitForEvent`, and wakes it wit
 
 ## `ExplainRun`
 
-`{_: 'ExplainRun', runId, refresh?}` → `{_: 'ExplainRunResponse', runId, explanation, model?, createdAt}`. Asks the run's agent to explain the run to a person: `explanation` is Markdown with three sections, what the code does, what happened and what the result means. The server makes one tool-less call with the agent's own model, giving it the script, its input, the journal folded by call site (`buildRunTrace`), its children and its output or error, each cut to a bounded size. Like a chat message it spends the agent's model, so it needs the `chat` role. The answer is kept in memory for the run as it is; asking again returns it without a model call until the run changes, the server restarts, or `refresh` is `true`. A run with no agent is refused with 400.
+`{_: 'ExplainRun', runId, refresh?}` → `{_: 'ExplainRunResponse', runId, explanation, model?, createdAt}`. Asks the run's agent to explain the run to a person: `explanation` is Markdown with three sections, what the code does, what happened and what the result means. The server makes one tool-less call with the agent's own model, giving it the script, its input, the journal folded by the place in the code that made each call (`buildRunTrace`), its children and its output or error, each cut to a bounded size. Like a chat message it spends the agent's model, so it needs the `chat` role. The answer is kept in memory for the run as it is; asking again returns it without a model call until the run changes, the server restarts, or `refresh` is `true`. A run with no agent is refused with 400.
 
 # Subscribe
 
