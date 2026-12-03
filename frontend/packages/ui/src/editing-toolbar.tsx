@@ -409,8 +409,7 @@ export function PublishPopoverBody({
           variant={publishDisabled ? 'ghost' : 'brand'}
           className={cn(
             'h-11 text-base font-semibold',
-            publishDisabled &&
-              'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 disabled:opacity-100 dark:bg-neutral-800 dark:text-neutral-400',
+            publishDisabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100',
           )}
           disabled={publishDisabled}
           onClick={() => onPublish()}
@@ -476,11 +475,7 @@ const PublishTrigger = forwardRef<
       size="sm"
       variant={enabled ? 'green' : 'ghost'}
       disabled={disabled}
-      className={cn(
-        'gap-1.5',
-        !enabled &&
-          'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 disabled:opacity-100 dark:bg-neutral-800 dark:text-neutral-400',
-      )}
+      className={cn('gap-1.5', !enabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100')}
       onClick={onClick}
     >
       <span>Publish</span>
