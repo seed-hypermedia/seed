@@ -497,6 +497,12 @@ type Storage struct {
 	// connection of the process, in bytes. Above it page caches recycle
 	// their oldest pages instead of growing. Zero means no limit.
 	SQLiteSoftHeapLimit int64
+
+	// SQLiteMemoryStats makes SQLite keep the total of the heap memory it
+	// holds, for /debug/sqlite. It costs a process-wide lock on every SQLite
+	// allocation, so it is off unless asked for. A soft heap limit needs the
+	// total and turns it on by itself.
+	SQLiteMemoryStats bool
 }
 
 // Default storage configuration.
@@ -506,7 +512,8 @@ func (s Storage) Default() Storage {
 
 // BindFlags binds the storage configuration flags.
 func (s *Storage) BindFlags(fs *flag.FlagSet) {
-	fs.Int64Var(&s.SQLiteSoftHeapLimit, "storage.sqlite-soft-heap-limit", s.SQLiteSoftHeapLimit, "Bytes of heap memory SQLite may hold across all connections before page caches recycle instead of growing (0 = no limit)")
+	fs.Int64Var(&s.SQLiteSoftHeapLimit, "storage.sqlite-soft-heap-limit", s.SQLiteSoftHeapLimit, "Bytes of heap memory SQLite may hold across all connections before page caches recycle instead of growing (0 = no limit; turns on storage.sqlite-memory-stats)")
+	fs.BoolVar(&s.SQLiteMemoryStats, "storage.sqlite-memory-stats", s.SQLiteMemoryStats, "Make SQLite keep the total of its heap memory for /debug/sqlite; every SQLite allocation then takes a process-wide lock, which slows concurrent queries")
 }
 
 // Debug configures debugging aids.

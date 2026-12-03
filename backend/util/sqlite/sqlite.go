@@ -60,6 +60,10 @@ package sqlite
 //	sqlite3_config(SQLITE_CONFIG_LOG, log_fn, NULL);
 // }
 //
+// static int config_memstatus(int onoff) {
+//	return sqlite3_config(SQLITE_CONFIG_MEMSTATUS, onoff);
+// }
+//
 // static int db_config_onoff(sqlite3* db, int op, int onoff) {
 //   return sqlite3_db_config(db, op, onoff, NULL);
 // }
@@ -648,6 +652,8 @@ func (conn *Conn) LastInsertRowID() int64 {
 	return int64(C.sqlite3_last_insert_rowid(conn.conn))
 }
 
+// MemoryUsed is zero unless MemoryStatistics is on.
+//
 // MemoryUsed reports the bytes of heap memory SQLite holds right now across
 // every connection in the process: page caches, sorters, prepared statements
 // and schemas. It is the number the soft heap limit compares against.
@@ -671,6 +677,7 @@ func MemoryHighwater(reset bool) int64 {
 // SoftHeapLimit reports the process-wide soft heap limit in bytes, or zero
 // when there is none.
 func SoftHeapLimit() int64 {
+	sqliteInit.Do(sqliteInitFn)
 	return int64(C.sqlite3_soft_heap_limit64(-1))
 }
 
@@ -678,10 +685,13 @@ func SoftHeapLimit() int64 {
 // process. Above the limit every page cache recycles its oldest pages instead
 // of growing, so a connection keeps its full cache_size budget until the
 // process total crosses the cap, and no allocation ever fails because of it.
-// Zero removes the limit. It returns the previous limit.
+// Zero removes the limit. It returns the previous limit. The limit has no
+// effect unless MemoryStatistics is on, because SQLite then does not know how
+// much memory it holds.
 //
 // https://www.sqlite.org/c3ref/hard_heap_limit64.html
 func SetSoftHeapLimit(n int64) int64 {
+	sqliteInit.Do(sqliteInitFn)
 	return int64(C.sqlite3_soft_heap_limit64(C.sqlite3_int64(n)))
 }
 
@@ -1553,11 +1563,39 @@ func (conn *Conn) Limit(id Limit, value int) int {
 	return int(C.sqlite3_limit(conn.conn, C.int(id), C.int(value)))
 }
 
+// MemoryStatistics makes SQLite keep the process-wide total of the heap memory
+// it holds, which MemoryUsed, MemoryHighwater and the soft heap limit need.
+// It is off by default because SQLite then takes one process-wide mutex on
+// every allocation and every free, so connections that run allocation-heavy
+// statements at the same time wait for each other. Set it before the first
+// connection is opened; later changes have no effect.
+var MemoryStatistics bool
+
 var (
 	sqliteInit sync.Once
+
+	memoryStatisticsOn atomic.Bool
 )
 
+// MemoryStatisticsEnabled reports whether SQLite keeps the totals that
+// MemoryUsed and MemoryHighwater return. When it does not, both return zero
+// and a soft heap limit is never reached.
+func MemoryStatisticsEnabled() bool {
+	sqliteInit.Do(sqliteInitFn)
+	return memoryStatisticsOn.Load()
+}
+
 func sqliteInitFn() {
+	// SQLite itself keeps the total unless told otherwise, and only takes
+	// the setting before it is initialized, which is now.
+	var onoff C.int
+	if MemoryStatistics {
+		onoff = 1
+	}
+	// A refusal means SQLite was initialized some other way and kept its
+	// default, which is on.
+	memoryStatisticsOn.Store(C.config_memstatus(onoff) != C.SQLITE_OK || MemoryStatistics)
+
 	if Logger != nil {
 		C.enable_logging()
 	}
