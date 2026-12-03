@@ -430,4 +430,132 @@ describe('BlockHoverActionsPositioner', () => {
     expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
     expect(container.querySelector('[aria-label$="comments"]')).toBeNull()
   })
+
+  it('pins the vertical actions clear of the scroll-area vertical scrollbar', () => {
+    const originalInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', {value: 700, configurable: true})
+    try {
+      const scrollArea = document.createElement('div')
+      scrollArea.dataset.slot = 'scroll-area'
+      const viewport = document.createElement('div')
+      viewport.dataset.slot = 'scroll-area-viewport'
+      Object.defineProperty(viewport, 'getBoundingClientRect', {
+        value: () => ({
+          top: 0,
+          right: 698,
+          bottom: 800,
+          left: 2,
+          width: 696,
+          height: 800,
+          x: 2,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      })
+      const scrollbar = document.createElement('div')
+      scrollbar.dataset.slot = 'scroll-area-scrollbar'
+      scrollbar.dataset.orientation = 'vertical'
+      Object.defineProperty(scrollbar, 'getBoundingClientRect', {
+        value: () => ({
+          top: 0,
+          right: 698,
+          bottom: 800,
+          left: 688,
+          width: 10,
+          height: 800,
+          x: 688,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      })
+      scrollArea.appendChild(viewport)
+      scrollArea.appendChild(scrollbar)
+      document.body.appendChild(scrollArea)
+      viewport.appendChild(editorDom)
+
+      const block = document.createElement('div')
+      block.dataset.id = 'block-1'
+      appendPublishedContent(block)
+      editorDom.appendChild(block)
+
+      renderPositioner()
+
+      act(() => {
+        listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 682)})
+      })
+
+      const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+      const wrapper = copyButton.parentElement?.parentElement as HTMLElement
+
+      expect(wrapper.style.right).toBe('16px')
+      expect(wrapper.style.left).toBe('')
+      scrollArea.remove()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {value: originalInnerWidth, configurable: true})
+    }
+  })
+
+  it('pins the vertical actions clear of a scroll area narrower than the window', () => {
+    const originalInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', {value: 1200, configurable: true})
+    try {
+      const scrollArea = document.createElement('div')
+      scrollArea.dataset.slot = 'scroll-area'
+      const viewport = document.createElement('div')
+      viewport.dataset.slot = 'scroll-area-viewport'
+      Object.defineProperty(viewport, 'getBoundingClientRect', {
+        value: () => ({
+          top: 0,
+          right: 900,
+          bottom: 800,
+          left: 2,
+          width: 898,
+          height: 800,
+          x: 2,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      })
+      const scrollbar = document.createElement('div')
+      scrollbar.dataset.slot = 'scroll-area-scrollbar'
+      scrollbar.dataset.orientation = 'vertical'
+      Object.defineProperty(scrollbar, 'getBoundingClientRect', {
+        value: () => ({
+          top: 0,
+          right: 900,
+          bottom: 800,
+          left: 890,
+          width: 10,
+          height: 800,
+          x: 890,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      })
+      scrollArea.appendChild(viewport)
+      scrollArea.appendChild(scrollbar)
+      document.body.appendChild(scrollArea)
+      viewport.appendChild(editorDom)
+
+      const block = document.createElement('div')
+      block.dataset.id = 'block-1'
+      appendPublishedContent(block)
+      editorDom.appendChild(block)
+
+      renderPositioner()
+
+      act(() => {
+        listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 860)})
+      })
+
+      const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+      const wrapper = copyButton.parentElement?.parentElement as HTMLElement
+
+      expect(wrapper.style.right).toBe('314px')
+      expect(wrapper.style.left).toBe('')
+      scrollArea.remove()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {value: originalInnerWidth, configurable: true})
+    }
+  })
 })
