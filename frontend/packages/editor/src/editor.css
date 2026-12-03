@@ -56,16 +56,23 @@
   text-decoration-thickness: 2px;
 } */
 
-.ProseMirror .link-placeholder {
-  width: 16px;
-  height: 16px;
+.ProseMirror .link-pending {
+  /* A pasted link whose Hypermedia resolution is still running: the link colour, dimmed and
+   * breathing, until it settles into a plain or Hypermedia link. */
   opacity: 0.5;
-  border: 3px solid currentColor;
-  border-bottom-color: transparent;
-  border-radius: 50%;
-  display: inline-block;
-  box-sizing: border-box;
-  animation: rotation 1s linear infinite;
+  animation: link-pending-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes link-pending-pulse {
+  to {
+    opacity: 0.75;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror .link-pending {
+    animation: none;
+  }
 }
 
 .video-iframe {

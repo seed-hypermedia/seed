@@ -12,9 +12,9 @@ import {
 } from '@shm/shared/utils/entity-id-url'
 import {StateStream} from '@shm/shared/utils/stream'
 import {Editor} from '@tiptap/core'
-import {Fragment, Mark, MarkType, Slice} from '@tiptap/pm/model'
-import {Plugin, PluginKey} from '@tiptap/pm/state'
-import {Decoration, DecorationSet} from '@tiptap/pm/view'
+import {Fragment, Mark, MarkType, Node as ProseMirrorNode, Slice} from '@tiptap/pm/model'
+import {EditorState, Plugin, PluginKey} from '@tiptap/pm/state'
+import {Decoration, DecorationSet, EditorView} from '@tiptap/pm/view'
 import {find} from 'linkifyjs'
 import {nanoid} from 'nanoid'
 import {getLinkMenuItems} from '../../blocknote/core/extensions/LinkMenu/defaultLinkMenuItems'
@@ -52,35 +52,33 @@ function pastedCommentHmId(commentId: string, text: string): UnpackedHypermediaI
   return {...commentHmId, hostname}
 }
 
+const pastePluginKey = new PluginKey<DecorationSet>('handlePasteLink')
+
+/** Class of the inline decoration on a pasted link whose Hypermedia resolution is still running. */
+export const PENDING_LINK_CLASS = 'link-pending'
+
+/** Finds the current range of a pending pasted link, following any edits made since the paste. */
+function findPendingLink(state: EditorState, id: string): {from: number; to: number} | null {
+  const deco = pastePluginKey.getState(state)?.find(undefined, undefined, (spec) => spec.pendingLinkId === id)[0]
+  return deco ? {from: deco.from, to: deco.to} : null
+}
+
 export function pasteHandler(options: PasteHandlerOptions): Plugin {
   let pastePlugin = new Plugin({
-    key: new PluginKey('handlePasteLink'),
+    key: pastePluginKey,
     state: {
       init() {
         return DecorationSet.empty
       },
       apply(tr, set) {
-        // Adjust decoration positions to changes made by the transaction
+        // Adjust pending-link decorations to changes made by the transaction
         set = set.map(tr.mapping, tr.doc)
-        // See if the transaction adds or removes any placeholders
-        let action = tr.getMeta('link-placeholder')
-        if (action && action.add) {
-          let widget = document.createElement('span')
-          widget.contentEditable = 'false'
-          widget.classList.add('link-placeholder')
-          let deco = Decoration.widget(action.add.pos, widget, {
-            link: action.add.link,
-          })
-          set = set.add(tr.doc, [deco])
-        } else if (action && action.remove) {
-          set = set.remove(
-            set.find(
-              // @ts-expect-error
-              null,
-              null,
-              (spec) => spec.link.href == action.remove.link.href,
-            ),
-          )
+        const pending = tr.getMeta(pastePluginKey)?.pendingLink
+        if (pending?.add) {
+          const {id, from, to} = pending.add
+          set = set.add(tr.doc, [Decoration.inline(from, to, {class: PENDING_LINK_CLASS}, {pendingLinkId: id})])
+        } else if (pending?.remove) {
+          set = set.remove(set.find(undefined, undefined, (spec) => spec.pendingLinkId === pending.remove))
         }
         return set
       },
@@ -276,165 +274,60 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
         }
 
         if (selection.empty && unpackedHmId?.uid) {
-          let tr = view.state.tr
-
-          let pos = tr.selection.from
-          if (options.universalClient) {
-            fetchResourceTitle(unpackedHmId, options.universalClient, unpackedHmId.blockRef)
-              .then(({title, version, type}) => {
-                // When blockRef is present, use the fetched version to ensure
-                // we reference the specific version containing the block
-                const resolvedVersion = unpackedHmId.blockRef && !unpackedHmId.version ? version : unpackedHmId.version
-                const normalizedHmUrl = packHmId(
-                  hmId(unpackedHmId.uid, {
-                    ...unpackedHmId,
-                    version: resolvedVersion,
-                  }),
-                )
-                // Block-fragment links → host can land them as Embed blocks.
-                if (unpackedHmId.blockRef && options.onPasteHypermediaBlockFragment) {
-                  const handled = options.onPasteHypermediaBlockFragment(normalizedHmUrl)
-                  if (handled !== false) return
-                }
-                if (title) {
-                  view.dispatch(
-                    tr.insertText(title, pos).addMark(
-                      pos,
-                      pos + title.length,
-                      options.editor.schema.mark('link', {
-                        href: normalizedHmUrl,
-                      }),
-                    ),
-                  )
-
-                  view.dispatch(
-                    view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
-                      activate: true,
-                      ref: normalizedHmUrl,
-                      items: getLinkMenuItems({
-                        isLoading: false,
-                        hmId: unpackHmId(normalizedHmUrl),
-                        sourceUrl: normalizedHmUrl,
-                        title,
-                        type,
-                        gwUrl: options.gwUrl,
-                        latestVersion: version,
-                      }),
-                    }),
-                  )
-                } else {
-                  view.dispatch(
-                    tr.insertText(normalizedHmUrl, pos).addMark(
-                      pos,
-                      pos + normalizedHmUrl.length,
-                      options.editor.schema.mark('link', {
-                        href: normalizedHmUrl,
-                      }),
-                    ),
-                  )
-
-                  view.dispatch(
-                    view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
-                      activate: true,
-                      ref: normalizedHmUrl,
-                      items: getLinkMenuItems({
-                        isLoading: false,
-                        sourceUrl: normalizedHmUrl,
-                        hmId: unpackHmId(normalizedHmUrl),
-                        gwUrl: options.gwUrl,
-                        latestVersion: version,
-                      }),
-                    }),
-                  )
-                }
-              })
-              .catch((err) => {
-                // Fallback: use original URL without resolved version
-                const normalizedHmUrl = packHmId(hmId(unpackedHmId.uid, unpackedHmId))
-                if (unpackedHmId.blockRef && options.onPasteHypermediaBlockFragment) {
-                  const handled = options.onPasteHypermediaBlockFragment(normalizedHmUrl)
-                  if (handled !== false) return
-                }
-                view.dispatch(
-                  tr.insertText(normalizedHmUrl, pos).addMark(
-                    pos,
-                    pos + normalizedHmUrl.length,
-                    options.editor.schema.mark('link', {
-                      href: normalizedHmUrl,
-                    }),
-                  ),
-                )
-
-                view.dispatch(
-                  view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
-                    activate: true,
-                    ref: normalizedHmUrl,
-                    items: getLinkMenuItems({
-                      isLoading: false,
-                      sourceUrl: normalizedHmUrl,
-                      hmId: unpackHmId(normalizedHmUrl),
-                      gwUrl: options.gwUrl,
-                    }),
-                  }),
-                )
-              })
-
+          const normalizedHmUrl = packHmId(hmId(unpackedHmId.uid, unpackedHmId))
+          if (!options.universalClient) {
+            insertLink(view, normalizedHmUrl, normalizedHmUrl)
+            showHmLinkMenu(view, normalizedHmUrl, {hmId: unpackHmId(normalizedHmUrl)})
             return true
           }
 
-          const normalizedHmUrl = packHmId(hmId(unpackedHmId.uid, unpackedHmId))
-          view.dispatch(
-            tr.insertText(normalizedHmUrl, pos).addMark(
-              pos,
-              pos + normalizedHmUrl.length,
-              options.editor.schema.mark('link', {
-                href: normalizedHmUrl,
-              }),
-            ),
-          )
-
-          view.dispatch(
-            view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
-              activate: true,
-              ref: normalizedHmUrl,
-              items: getLinkMenuItems({
-                isLoading: false,
-                sourceUrl: normalizedHmUrl,
-                hmId: unpackHmId(normalizedHmUrl),
-                gwUrl: options.gwUrl,
-              }),
-            }),
-          )
+          // Show the link right away and swap in the title once the resource loads.
+          const pendingId = insertLink(view, normalizedHmUrl, normalizedHmUrl, {pending: true})
+          fetchResourceTitle(unpackedHmId, options.universalClient, unpackedHmId.blockRef)
+            .then(({title, version, type}) => {
+              // When blockRef is present, use the fetched version to ensure
+              // we reference the specific version containing the block
+              const resolvedVersion = unpackedHmId.blockRef && !unpackedHmId.version ? version : unpackedHmId.version
+              const resolvedHmUrl = packHmId(hmId(unpackedHmId.uid, {...unpackedHmId, version: resolvedVersion}))
+              // Block-fragment links → host can land them as Embed blocks.
+              if (unpackedHmId.blockRef && options.onPasteHypermediaBlockFragment) {
+                if (embedPendingLink(view, pendingId, normalizedHmUrl, resolvedHmUrl, options)) return
+              }
+              const displayText = title || resolvedHmUrl
+              if (!settlePendingLink(view, pendingId, normalizedHmUrl, {text: displayText, href: resolvedHmUrl})) return
+              showHmLinkMenu(view, resolvedHmUrl, {
+                hmId: unpackHmId(resolvedHmUrl),
+                title: title || undefined,
+                type,
+                latestVersion: version,
+              })
+            })
+            .catch(() => {
+              // Fallback: keep the link as pasted, without a resolved version or title.
+              if (unpackedHmId.blockRef && options.onPasteHypermediaBlockFragment) {
+                if (embedPendingLink(view, pendingId, normalizedHmUrl, normalizedHmUrl, options)) return
+              }
+              if (!settlePendingLink(view, pendingId, normalizedHmUrl, null)) return
+              showHmLinkMenu(view, normalizedHmUrl, {hmId: unpackHmId(normalizedHmUrl)})
+            })
           return true
         }
 
-        // Check if the link is hm link or web URL
+        // A web URL that may belong to a Hypermedia site. Insert it immediately as a pending
+        // link; resolution runs in the background and upgrades it in place when it is a
+        // Hypermedia resource. Typing never waits on the network.
         if (selection.empty && link && !unpackedHmId) {
-          // Capture position before async work, since document state may change.
-          const insertPos = view.state.selection.$from.pos
-
-          // Synchronously insert the raw URL with a link mark.
-          // - The hm-resolved path overwrites it with the document title.
-          // - The web path keeps it.
-          // - handleWebUrl's internal web case already
-          //   assumes the URL is in the doc and will delete+replace if it later
-          //   resolves to an hm resource.
-          const insertWebUrl = () => {
-            view.dispatch(
-              view.state.tr
-                .insertText(link.href, insertPos)
-                .addMark(
-                  insertPos,
-                  insertPos + link.href.length,
-                  options.editor.schema.mark('link', {href: link.href}),
-                ),
-            )
-          }
-
+          const pendingId = insertLink(view, link.href, link.href, {pending: true})
+          view.dispatch(
+            view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
+              activate: true,
+              link: link.href,
+              items: getLinkMenuItems({isLoading: true, gwUrl: options.gwUrl}),
+            }),
+          )
           ;(async () => {
             try {
               const linkMetaResult = await resolveHypermediaUrl(link.href, {domainResolver: options.domainResolver})
-
               if (linkMetaResult?.hmId) {
                 const fullHmUrl = packHmId(linkMetaResult.hmId)
 
@@ -444,33 +337,21 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
                 let type: 'Comment' | 'Document' = linkMetaResult.type === 'Comment' ? 'Comment' : 'Document'
                 let latestVersion = linkMetaResult.hmId.version ?? null
                 if ((!title || !latestVersion) && options.universalClient) {
-                  const fetched = await fetchResourceTitle(
-                    linkMetaResult.hmId,
-                    options.universalClient,
-                    linkMetaResult.hmId.blockRef,
-                  )
-                  title = title || fetched.title
-                  type = fetched.type || type
-                  latestVersion = latestVersion ?? fetched.version
+                  try {
+                    const fetched = await fetchResourceTitle(
+                      linkMetaResult.hmId,
+                      options.universalClient,
+                      linkMetaResult.hmId.blockRef,
+                    )
+                    title = title || fetched.title
+                    type = fetched.type || type
+                    latestVersion = latestVersion ?? fetched.version
+                  } catch {
+                    // The link is still a Hypermedia link without its title.
+                  }
                 }
 
-                const displayText = title || fullHmUrl
-
-                let tr = view.state.tr
-
-                view.dispatch(
-                  tr
-                    .insertText(displayText, insertPos)
-                    .addMark(
-                      insertPos,
-                      insertPos + displayText.length,
-                      options.editor.schema.mark('link', {
-                        href: fullHmUrl,
-                      }),
-                    )
-                    .scrollIntoView(),
-                )
-
+                if (!settlePendingLink(view, pendingId, link.href, {text: title || fullHmUrl, href: fullHmUrl})) return
                 view.dispatch(
                   view.state.tr.setMeta(linkMenuPluginKey, {
                     activate: true,
@@ -486,15 +367,13 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
                     }),
                   }),
                 )
-              } else {
-                insertWebUrl()
-                handleWebUrl(view, link, options)
+                return
               }
             } catch (err) {
               console.log('Error checking for hypermedia site:', err)
-              insertWebUrl()
-              handleWebUrl(view, link, options)
             }
+            if (!settlePendingLink(view, pendingId, link.href, null)) return
+            showWebLinkMenu(view, link, options)
           })()
 
           return true
@@ -529,169 +408,115 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
     return ['web', '']
   }
 
-  function handleWebUrl(view: any, link: any, options: PasteHandlerOptions) {
+  /** Shows the link menu for a pasted URL that is not a Hypermedia resource. */
+  function showWebLinkMenu(view: EditorView, link: {href: string}, options: PasteHandlerOptions) {
     const [mediaCase, fileName] = checkMediaUrl(link.href)
-
+    const media = mediaCase === 'web' ? undefined : mediaCase
     view.dispatch(
-      view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
-        activate: true,
+      view.state.tr.setMeta(linkMenuPluginKey, {
         link: link.href,
         items: getLinkMenuItems({
-          isLoading: true,
+          isLoading: false,
+          media,
+          sourceUrl: mediaCase === 'image' || mediaCase === 'file' ? undefined : link.href,
+          fileName: media ? fileName : undefined,
           gwUrl: options.gwUrl,
         }),
       }),
     )
+  }
 
-    switch (mediaCase) {
-      case 'image':
-        view.dispatch(
-          view.state.tr.setMeta(linkMenuPluginKey, {
-            link: link.href,
-            items: getLinkMenuItems({
-              isLoading: false,
-              media: 'image',
-              fileName: fileName,
-              gwUrl: options.gwUrl,
-            }),
-          }),
-        )
-        break
-      case 'file':
-        view.dispatch(
-          view.state.tr.setMeta(linkMenuPluginKey, {
-            link: link.href,
-            items: getLinkMenuItems({
-              isLoading: false,
-              media: 'file',
-              fileName: fileName,
-              gwUrl: options.gwUrl,
-            }),
-          }),
-        )
-        break
-      case 'video':
-        view.dispatch(
-          view.state.tr.setMeta(linkMenuPluginKey, {
-            link: link.href,
-            items: getLinkMenuItems({
-              isLoading: false,
-              media: 'video',
-              sourceUrl: link.href,
-              fileName: fileName,
-              gwUrl: options.gwUrl,
-            }),
-          }),
-        )
-        break
-      case 'twitter':
-        view.dispatch(
-          view.state.tr.setMeta(linkMenuPluginKey, {
-            link: link.href,
-            items: getLinkMenuItems({
-              isLoading: false,
-              media: 'twitter',
-              sourceUrl: link.href,
-              fileName: fileName,
-              gwUrl: options.gwUrl,
-            }),
-          }),
-        )
-        break
-      case 'instagram':
-        view.dispatch(
-          view.state.tr.setMeta(linkMenuPluginKey, {
-            link: link.href,
-            items: getLinkMenuItems({
-              isLoading: false,
-              media: 'instagram',
-              sourceUrl: link.href,
-              fileName: fileName,
-              gwUrl: options.gwUrl,
-            }),
-          }),
-        )
-        break
-      case 'web': {
-        const metaPromise = resolveHypermediaUrl(link.href, {domainResolver: options.domainResolver})
-          .then(async (linkMetaResult) => {
-            if (!linkMetaResult?.hmId) return false
-            const fullHmUrl = packHmId(linkMetaResult.hmId)
-            const currentPos = view.state.selection.$from.pos - link.href.length
+  /** Shows the link menu for a link that has been inserted as a Hypermedia link. */
+  function showHmLinkMenu(
+    view: EditorView,
+    hmUrl: string,
+    extra: {
+      hmId: UnpackedHypermediaId | null
+      title?: string
+      type?: 'Comment' | 'Document'
+      latestVersion?: string | null
+    },
+  ) {
+    view.dispatch(
+      view.state.tr.scrollIntoView().setMeta(linkMenuPluginKey, {
+        activate: true,
+        ref: hmUrl,
+        items: getLinkMenuItems({
+          isLoading: false,
+          sourceUrl: hmUrl,
+          gwUrl: options.gwUrl,
+          ...extra,
+        }),
+      }),
+    )
+  }
 
-            // If title or version is missing (e.g. domain store resolution),
-            // fetch the resource for them.
-            let title = linkMetaResult.title
-            let type: 'Comment' | 'Document' = linkMetaResult.type === 'Comment' ? 'Comment' : 'Document'
-            let latestVersion = linkMetaResult.hmId.version ?? null
-            if ((!title || !latestVersion) && options.universalClient) {
-              const fetched = await fetchResourceTitle(
-                linkMetaResult.hmId,
-                options.universalClient,
-                linkMetaResult.hmId.blockRef,
-              )
-              title = title || fetched.title
-              type = fetched.type || type
-              latestVersion = latestVersion ?? fetched.version
-            }
+  /** Inserts `text` linked to `href` at the cursor. With `pending`, the link is decorated as
+   * unresolved and the returned id is later passed to {@link settlePendingLink}. */
+  function insertLink(view: EditorView, text: string, href: string, opts?: {pending?: boolean}): string {
+    const id = nanoid(8)
+    const from = view.state.selection.from
+    const to = from + text.length
+    const tr = view.state.tr.insertText(text, from).addMark(from, to, options.type.create({href}))
+    if (opts?.pending) tr.setMeta(pastePluginKey, {pendingLink: {add: {id, from, to}}})
+    view.dispatch(tr.scrollIntoView())
+    return id
+  }
 
-            if (title) {
-              view.dispatch(
-                view.state.tr
-                  .deleteRange(currentPos, currentPos + link.href.length)
-                  .insertText(title, currentPos)
-                  .addMark(
-                    currentPos,
-                    currentPos + title.length,
-                    options.editor.schema.mark('link', {
-                      href: fullHmUrl,
-                    }),
-                  ),
-              )
-            }
-
-            view.dispatch(
-              view.state.tr.setMeta(linkMenuPluginKey, {
-                link: fullHmUrl,
-                items: getLinkMenuItems({
-                  hmId: linkMetaResult.hmId,
-                  isLoading: false,
-                  sourceUrl: fullHmUrl,
-                  title,
-                  type,
-                  gwUrl: options.gwUrl,
-                  latestVersion,
-                }),
-              }),
-            )
-            return true
-          })
-          .catch((err) => {
-            console.log('ERROR FETCHING web link')
-            console.log(err)
-          })
-        metaPromise
-          .then((embedResult) => {
-            if (!embedResult) {
-              view.dispatch(
-                view.state.tr.setMeta(linkMenuPluginKey, {
-                  items: getLinkMenuItems({
-                    isLoading: false,
-                    sourceUrl: link.href,
-                    gwUrl: options.gwUrl,
-                  }),
-                }),
-              )
-            }
-          })
-          .catch((err) => {
-            console.log(err)
-          })
-        break
-      }
-      default:
-        break
+  /** Ends the pending state of a pasted link. When `replacement` is given and the user has not
+   * edited or removed the link in the meantime, its text and href are replaced. Returns whether
+   * the link is still in the document as pasted, so callers know whether to show its menu. */
+  function settlePendingLink(
+    view: EditorView,
+    id: string,
+    pastedHref: string,
+    replacement: {text: string; href: string} | null,
+  ): boolean {
+    const range = findPendingLink(view.state, id)
+    // The autolink plugin would treat URL text turning into a title as a link being edited away
+    // and strip the mark from its last character.
+    const tr = view.state.tr.setMeta(pastePluginKey, {pendingLink: {remove: id}}).setMeta('preventAutolink', true)
+    const intact = !!range && isLinkIntact(view.state.doc, range, pastedHref)
+    if (range && intact && replacement) {
+      const marks = (view.state.doc.nodeAt(range.from)?.marks ?? []).filter((m) => m.type !== options.type)
+      tr.replaceWith(
+        range.from,
+        range.to,
+        view.state.schema.text(replacement.text, [...marks, options.type.create({href: replacement.href})]),
+      )
     }
+    view.dispatch(tr)
+    return intact
+  }
+
+  /** Replaces an intact pending block-fragment link with an Embed block through the host editor.
+   * Returns true when the paste is fully handled (embedded, or the link is gone). */
+  function embedPendingLink(
+    view: EditorView,
+    id: string,
+    pastedHref: string,
+    resolvedHmUrl: string,
+    options: PasteHandlerOptions,
+  ): boolean {
+    const range = findPendingLink(view.state, id)
+    if (!range || !isLinkIntact(view.state.doc, range, pastedHref)) {
+      view.dispatch(view.state.tr.setMeta(pastePluginKey, {pendingLink: {remove: id}}))
+      return true
+    }
+    view.dispatch(view.state.tr.delete(range.from, range.to).setMeta(pastePluginKey, {pendingLink: {remove: id}}))
+    if (options.onPasteHypermediaBlockFragment?.(resolvedHmUrl) !== false) return true
+    insertLink(view, resolvedHmUrl, resolvedHmUrl)
+    return true
+  }
+
+  /** True when the text in `range` is still exactly the pasted link, carrying its link mark. */
+  function isLinkIntact(doc: ProseMirrorNode, range: {from: number; to: number}, href: string): boolean {
+    if (doc.textBetween(range.from, range.to) !== href) return false
+    let intact = true
+    doc.nodesBetween(range.from, range.to, (node) => {
+      if (node.isText && !node.marks.some((m) => m.type === options.type && m.attrs.href === href)) intact = false
+    })
+    return intact
   }
 
   return pastePlugin
