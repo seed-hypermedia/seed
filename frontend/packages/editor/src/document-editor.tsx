@@ -214,7 +214,14 @@ export function DocumentEditor({
   const editor = useBlockNote<HMBlockSchema>(
     {
       editable: false,
-      willBeEditable: canEdit,
+      // This editor toggles editability at runtime while `canEdit` may
+      // arrive asynchronously (capability.changed) after creation.
+      // BlockNoteEditor only registers enableInputRules/enablePasteRules
+      // when `editable || willBeEditable`, and later toggling `isEditable`
+      // does not re-register them — so markdown shortcuts would silently
+      // no-op until the editor is recreated. Pass `willBeEditable: true`
+      // so rules are always registered (they stay inert while read-only).
+      willBeEditable: true,
       renderType: 'document',
       blockSchema: hmBlockSchema,
       importWebFile: importWebFile as any,
