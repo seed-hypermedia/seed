@@ -2205,6 +2205,7 @@ func getDocumentInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob.IRI) 
 	if err != nil {
 		return nil, err
 	}
+
 	if err := fillRepublishDisplayFields(conn, lookup, info); err != nil {
 		return nil, err
 	}
