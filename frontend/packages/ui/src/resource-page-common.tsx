@@ -1169,7 +1169,7 @@ function getPanelTitle(panelKey: string | null): string {
 /** Renders a resource with a document-scoped queue for comment references. */
 export function ResourcePage(props: ResourcePageProps) {
   return (
-    <CommentDraftReferenceProvider key={props.docId.id}>
+    <CommentDraftReferenceProvider documentId={props.docId.id}>
       <ResourcePageContent {...props} />
     </CommentDraftReferenceProvider>
   )
