@@ -278,6 +278,12 @@ export function labelOfQueryKey(key: QueryKey) {
   }
 }
 
+/**
+ * Every space the node knows, most recently active first: the order the sidebar lists spaces in.
+ * It sits under `LIST_ACCOUNTS`, so whatever invalidates the account list refreshes it too.
+ */
+export const ACCOUNT_ACTIVITY_ORDER_QUERY_KEY = [queryKeys.LIST_ACCOUNTS, 'sidebar-activity-order']
+
 export function fullInvalidate(invalidate: (key: QueryKey) => void) {
   Object.keys(queryKeys).forEach((key) => {
     if (key === 'FEED') return // the feed does not need to be invalidated, because GEED_LATEST_EVENT is invalidated and the user will be prompted for new items

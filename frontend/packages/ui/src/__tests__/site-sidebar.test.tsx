@@ -5,6 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {UniversalAppProvider} from '@shm/shared/routing'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {CreateSpaceProvider} from '../create-space-context'
 import {SiteSidebar} from '../site-sidebar'
@@ -53,6 +54,7 @@ vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
 
 let queryClient: QueryClient
 let activityOrder: string[]
+let activityRequests: number
 let unread: Record<string, number>
 let createSpace: ReturnType<typeof vi.fn<() => void>>
 let container: HTMLDivElement
@@ -60,6 +62,7 @@ let root: Root
 beforeEach(() => {
   queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
   activityOrder = []
+  activityRequests = 0
   unread = {}
   viewer.uid = 'own'
   viewer.desktop = false
@@ -87,7 +90,10 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
         openUrl={() => {}}
         universalClient={
           {
+            // The desktop reads the order through its main process, which keeps it fresh without a timer.
+            listAccountActivityOrder: viewer.desktop ? async () => (activityRequests++, activityOrder) : undefined,
             listAccounts: async ({pageToken}: {pageToken: string}) => ({
+              ...(pageToken ? {} : (activityRequests++, {})),
               accounts: (pageToken ? activityOrder.slice(1) : activityOrder.slice(0, 1)).map((id) => ({id})),
               nextPageToken: !pageToken && activityOrder.length > 1 ? 'next' : '',
             }),
@@ -175,6 +181,61 @@ describe('site selector', () => {
     act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
     expect(container.querySelector('main')?.textContent).toBe('older home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('older')
+  })
+
+  describe('activity order freshness', () => {
+    const settle = () => act(() => vi.advanceTimersByTimeAsync(100))
+    const menuItems = () => Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('never asks on a timer on the desktop, and reorders as soon as the order is invalidated', async () => {
+      viewer.desktop = true
+      activityOrder = ['joined', 'older']
+      openSelector()
+      await settle()
+      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
+      expect(activityRequests).toBe(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+
+      // What the desktop main process broadcasts when a document change, comment or profile arrives. A window in
+      // the background is kept current too.
+      const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('blur')))
+      activityOrder = ['older', 'joined']
+      await act(() => queryClient.invalidateQueries({queryKey: [queryKeys.LIST_ACCOUNTS]}))
+      await settle()
+      hasFocus.mockRestore()
+      expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
+      expect(activityRequests).toBe(2)
+    })
+
+    it('reads the order once more when a window is shown again after a long time', async () => {
+      viewer.desktop = true
+      act(() => root.render(<Page />))
+      await settle()
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+      act(() => root.unmount())
+      root = createRoot(container)
+      act(() => root.render(<Page />))
+      await settle()
+      expect(activityRequests).toBe(2)
+    })
+
+    it('still polls on the web, which has no signal for the order', async () => {
+      act(() => root.render(<Page />))
+      await settle()
+      expect(activityRequests).toBe(1)
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(activityRequests).toBe(2)
+    })
   })
 
   it('updates membership when switching accounts and leaving sites', () => {
