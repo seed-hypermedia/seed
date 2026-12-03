@@ -137,6 +137,7 @@ export async function resolveOmnibarUrlToRoute(url: string, opts?: ResolveOption
     accountUid,
     agentView,
     agentSessionId,
+    agentRunId,
     agentTriggerId,
     settingsTab,
   } = extractViewTermFromUrl(url)
@@ -157,6 +158,7 @@ export async function resolveOmnibarUrlToRoute(url: string, opts?: ResolveOption
         id: result.hmId,
         agentView: agentView || 'settings',
         agentSessionId,
+        agentRunId,
         agentTriggerId: agentTriggerId || query.get('trigger') || undefined,
         agentMemoryPath: query.get('file') || undefined,
       }

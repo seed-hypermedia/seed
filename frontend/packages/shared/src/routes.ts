@@ -333,6 +333,7 @@ export const documentRouteSchema = z.object({
     .enum([
       'sessions',
       'session',
+      'run', // one durable run of the agent that has no transcript (a script, a session-less firing)
       'tools', // older links and saved routes; opens the permissions page
       'settings',
       'triggers',
@@ -349,6 +350,8 @@ export const documentRouteSchema = z.object({
   /** One recorded run (call) of a tool, shown as its own page: `<tool>/:call/<id>`. */
   toolCallId: z.string().optional(),
   agentSessionId: z.string().optional(),
+  /** The run shown by the `run` agent view: `<agent>/:run/<id>`. */
+  agentRunId: z.string().optional(),
   agentTriggerId: z.string().optional(),
   agentMemoryPath: z.string().optional(),
   isBlockFocused: z.boolean().optional(),

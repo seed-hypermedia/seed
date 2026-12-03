@@ -16,6 +16,7 @@ type ResourceBookmarkItem = {
   /** A mounted agent's view (`/:sessions`, `/:session/ID`, ...), kept so the bookmark reopens it. */
   agentView?: DocumentRoute['agentView']
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
   agentMemoryPath?: string
 }
@@ -82,6 +83,7 @@ export function bookmarkItemsFromStored(bookmarks: StoredBookmark[]): BookmarkIt
         accountUid,
         agentView,
         agentSessionId,
+        agentRunId,
         agentTriggerId,
       } = extractViewTermFromUrl(bookmark.url)
       const id = unpackHmId(cleanUrl)
@@ -91,6 +93,7 @@ export function bookmarkItemsFromStored(bookmarks: StoredBookmark[]): BookmarkIt
       if (agentView) {
         item.agentView = agentView
         if (agentSessionId) item.agentSessionId = agentSessionId
+        if (agentRunId) item.agentRunId = agentRunId
         if (agentTriggerId) item.agentTriggerId = agentTriggerId
         const file = bookmark.url.match(/[?&]file=([^&#]+)/)?.[1]
         if (file) item.agentMemoryPath = decodeURIComponent(file)

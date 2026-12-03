@@ -67,6 +67,7 @@ export function extractAgentDocumentView(parts: string[]): {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
 } | null {
   if (parts.at(-2) === ':call' && parts.at(-1)) {
@@ -78,6 +79,9 @@ export function extractAgentDocumentView(parts: string[]): {
   }
   if (parts.at(-2) === ':session' && parts.at(-1)) {
     return {path: parts.slice(0, -2), agentView: 'session', agentSessionId: parts.at(-1)}
+  }
+  if (parts.at(-2) === ':run' && parts.at(-1)) {
+    return {path: parts.slice(0, -2), agentView: 'run', agentRunId: parts.at(-1)}
   }
   if (parts.at(-2) === ':triggers' && parts.at(-1)) {
     return {path: parts.slice(0, -2), agentView: 'triggers', agentTriggerId: parts.at(-1)}
@@ -109,9 +113,10 @@ export function isAgentSettingsPage(view: string | undefined): view is AgentSett
 
 /** Converts canonical agent IDs to document navigation; legacy server IDs retain their routes. */
 export function mountedAgentRoute(route: NavRoute): NavRoute {
-  if (route.key !== 'agent' && route.key !== 'agent-session') return route
+  if (route.key !== 'agent' && route.key !== 'agent-session' && route.key !== 'agent-run') return route
   const id = route.agentId ? unpackHmId(route.agentId) : null
   if (!id?.path?.length) return route
+  if (route.key === 'agent-run') return {key: 'document', id, agentView: 'run', agentRunId: route.runId}
   return route.key === 'agent-session'
     ? {key: 'document', id, agentView: 'session', agentSessionId: route.sessionId}
     : {
@@ -140,6 +145,10 @@ export function agentDocumentViewPath(route: DocumentRoute): string | undefined 
   // A session view with no id is the list; `:session/` would parse back as a document path.
   if (route.agentView === 'session') {
     return route.agentSessionId ? `:session/${encodeURIComponent(route.agentSessionId)}` : ':sessions'
+  }
+  // A run has no list of its own; without an id the address is the agent's sessions.
+  if (route.agentView === 'run') {
+    return route.agentRunId ? `:run/${encodeURIComponent(route.agentRunId)}` : ':sessions'
   }
   return `:${route.agentView}`
 }
@@ -172,7 +181,7 @@ export function isViewTermPath(pathOrUrl: string): boolean {
     .some(
       (segment) =>
         (VIEW_TERMS as readonly string[]).includes(segment) ||
-        [':sessions', ':session', ':tools', ':triggers', ':memory', ':prompt', ':access'].includes(segment),
+        [':sessions', ':session', ':run', ':tools', ':triggers', ':memory', ':prompt', ':access'].includes(segment),
     )
 }
 
@@ -230,6 +239,7 @@ export function extractViewTermFromUrl(url: string): {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
 } {
   const {url: inspectCleanUrl, isInspect} = extractInspectPrefixFromUrl(url)
@@ -252,7 +262,7 @@ export function extractViewTermFromUrl(url: string): {
     }
   }
   const agentMatch = inspectCleanUrl.match(
-    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+))(?=[?#]|$)/,
+    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+)|:run\/([^/?#]+))(?=[?#]|$)/,
   )
   if (agentMatch) {
     try {
@@ -262,15 +272,18 @@ export function extractViewTermFromUrl(url: string): {
         viewTerm: null,
         agentView: (agentMatch[2]
           ? 'session'
-          : agentMatch[3]
-            ? 'triggers'
-            : agentMatch[1]!.startsWith(':settings/')
-              ? agentMatch[1]!.slice(':settings/'.length)
-              : agentMatch[1] === ':tools'
-                ? 'permissions'
-                : agentMatch[1]!.slice(1)) as DocumentRoute['agentView'],
+          : agentMatch[4]
+            ? 'run'
+            : agentMatch[3]
+              ? 'triggers'
+              : agentMatch[1]!.startsWith(':settings/')
+                ? agentMatch[1]!.slice(':settings/'.length)
+                : agentMatch[1] === ':tools'
+                  ? 'permissions'
+                  : agentMatch[1]!.slice(1)) as DocumentRoute['agentView'],
         ...(agentMatch[2] ? {agentSessionId: decodeURIComponent(agentMatch[2])} : {}),
         ...(agentMatch[3] ? {agentTriggerId: decodeURIComponent(agentMatch[3])} : {}),
+        ...(agentMatch[4] ? {agentRunId: decodeURIComponent(agentMatch[4])} : {}),
       }
     } catch {
       return {url: inspectCleanUrl, isInspect, viewTerm: null}

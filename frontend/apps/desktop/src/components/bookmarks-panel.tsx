@@ -69,6 +69,7 @@ export function bookmarkRoute(bookmark: BookmarkItem) {
       id: bookmark.id,
       agentView: bookmark.agentView,
       agentSessionId: bookmark.agentSessionId,
+      agentRunId: bookmark.agentRunId,
       agentTriggerId: bookmark.agentTriggerId,
       agentMemoryPath: bookmark.agentMemoryPath,
     }

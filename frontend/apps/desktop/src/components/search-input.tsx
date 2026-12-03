@@ -553,6 +553,7 @@ function useURLHandler() {
       accountUid,
       agentView,
       agentSessionId,
+      agentRunId,
       agentTriggerId,
       settingsTab,
     } = extractViewTermFromUrl(httpSearch)
@@ -573,6 +574,7 @@ function useURLHandler() {
           ...directRoute,
           agentView: agentView || 'settings',
           agentSessionId,
+          agentRunId,
           agentTriggerId: agentTriggerId || query.get('trigger') || undefined,
           agentMemoryPath: query.get('file') || undefined,
         }
