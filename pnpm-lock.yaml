@@ -1995,6 +1995,9 @@ importers:
       jdenticon:
         specifier: ^3.3.0
         version: 3.3.0
+      lowlight:
+        specifier: 3.1.0
+        version: 3.1.0
       lucide-react:
         specifier: ^0.511.0
         version: 0.511.0(react@18.2.0)
@@ -2013,6 +2016,9 @@ importers:
       pele:
         specifier: 1.6.0
         version: 1.6.0
+      prettier:
+        specifier: 3.1.1
+        version: 3.1.1
       react-day-picker:
         specifier: ^9.8.1
         version: 9.13.0(react@18.2.0)

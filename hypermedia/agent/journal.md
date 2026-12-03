@@ -8,7 +8,7 @@ The journal is what lets a script stop and start again safely. To resume a run a
 
 The table is `run_journal` in [persistence](../operate/persistence.md). Its key is the run id and `seq`, a number that counts up within one run.
 
-Only script runs have a journal. A model run's record is the [log](./log.md) of its [session](./session.md). A script has no transcript, so the journal is also what a person sees of it. On a [run page](./in-the-app.md), the **Activity** drawer is the journal, one line per entry. The **Tool calls** list is the journal's call entries, each paired with its result. <!-- id:i98ZVBBM -->
+Only script runs have a journal. A model run's record is the [log](./log.md) of its [session](./session.md). A script has no transcript, so the journal is also what a person sees of it. On a [run page](./in-the-app.md), **How it ran** is the journal folded: call entries paired with their results and grouped by the place in the code that made them, steps folded by label, and `timer` entries drawn as time asleep. The **Raw journal** drawer is the journal itself, one line per entry. <!-- id:i98ZVBBM -->
 
 # Journal entries <!-- id:NzcNQsdp -->
 

@@ -153,7 +153,7 @@ A waiting run stays pinned, because you answer it there:
 
 The app builds everything on the card from `ListRuns` and the signed `runs/<rootRunId>` subscription, so a reload loses nothing. <!-- id:HBZRMtDD -->
 
-A child row, and the link on a `delegate` tool row, opens the child's transcript when the child has a session. A script has no session, so its row opens its **run page**: its status, origin and timing, the work, **Code** and **Activity**. For the same reason, a card for a script has an **Open run page** arrow, and a card for a run with a session does not: the session the card sits in is that run's record. If you open the run page of a run that has a session, the app opens the session instead.
+A child row, and the link on a `delegate` tool row, opens the child's transcript when the child has a session. A script has no session, so its row opens its **run page**: its status, origin and timing, its **Result**, **How it ran** (a timeline and its calls folded by call site), its **Code** with each line's call count, and an **Explain** button that asks the agent to explain the run in plain language. For the same reason, a card for a script has an **Open run page** arrow, and a card for a run with a session does not: the session the card sits in is that run's record. If you open the run page of a run that has a session, the app opens the session instead.
 
 ## Continuation <!-- id:FDM7RGpy -->
 

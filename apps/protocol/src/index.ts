@@ -284,6 +284,7 @@ export type UnsignedAgentAction =
   | CancelRun
   | SignalRun
   | GetRunJournal
+  | ExplainRun
   | Subscribe
   | RegisterSigner
 
@@ -1078,6 +1079,19 @@ export type GetRunJournal = {
   _: 'GetRunJournal'
   runId: string
   afterSeq?: number
+}
+
+/**
+ * Asks the run's agent to explain a run in plain language: what its code does, what happened when
+ * it ran and what its result means. One tool-less model call with the agent's own model, billed like
+ * chatting with it. The answer is kept for the run's current state, so asking again is free until
+ * the run changes or `refresh` is set.
+ */
+export type ExplainRun = {
+  _: 'ExplainRun'
+  runId: string
+  /** Ask the model again even when an explanation of this state of the run is kept. */
+  refresh?: boolean
 }
 
 /**
@@ -2670,6 +2684,13 @@ export type RetrySessionResponse = {
 export type GetRunResponse = {
   _: 'GetRunResponse'
   run: RunInfo
+  /**
+   * What a script run was given: the `input` argument its default export received. Only on
+   * `GetRun`, never in lists, since it can be large. Absent for agent runs.
+   */
+  input?: unknown
+  /** What a finished script run returned. Absent for agent runs and runs that returned nothing. */
+  output?: unknown
 }
 
 /** Successful response for `ListRuns`. */
@@ -2699,6 +2720,18 @@ export type GetRunJournalResponse = {
   _: 'GetRunJournalResponse'
   runId: string
   entries: RunJournalEntryInfo[]
+}
+
+/** Successful response for `ExplainRun`. */
+export type ExplainRunResponse = {
+  _: 'ExplainRunResponse'
+  runId: string
+  /** Markdown: what the code does, what happened, and what the result means. */
+  explanation: string
+  /** The model that wrote it. */
+  model?: string
+  /** When the explanation was written. */
+  createdAt: number
 }
 
 /** Successful response for `UploadSessionAttachment`. */
@@ -2822,6 +2855,7 @@ export type AgentResponse =
   | CancelRunResponse
   | SignalRunResponse
   | GetRunJournalResponse
+  | ExplainRunResponse
   | UpdateSessionResponse
   | DeleteSessionResponse
   | GetSessionResponse
@@ -2839,3 +2873,4 @@ export type AgentResponse =
   | ErrorResponse
 
 export * from './write-guides'
+export * from './run-trace'
