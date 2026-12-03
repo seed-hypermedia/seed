@@ -41,6 +41,32 @@ auditConfig:
     # Router 7 independently of Remix.
     - GHSA-337j-9hxr-rhxg
     - GHSA-wrjc-x8rr-h8h6
+    # React Router 6 has no patched release for the trailing-slash ReDoS either. Its
+    # matching lives in @remix-run/router, patched locally with the react-router 7.18.3
+    # fix; security CI exercises every shipped build in
+    # scripts/security/remix-router-trailing-slash.test.cjs.
+    - GHSA-x8j4-g9rr-8j87
+    # tar 7 has no patched release for these; the fixes exist only in tar 8, a rewrite
+    # without the Node stream API that @electron/node-gyp uses to download headers.
+    # tar is reached only through the desktop build tooling (@electron/node-gyp,
+    # @electron/rebuild), which unpacks Node and Electron headers and the clang
+    # toolchain at build time. No application code imports it and it never unpacks an
+    # archive a user supplies. Remove these when Electron Forge's tooling runs on tar 8.
+    - GHSA-3wwj-8j6r-q339
+    - GHSA-4pf9-5fpx-xmr6
+    - GHSA-7c32-79xj-j3jp
+    - GHSA-9hmx-4f52-v64x
+    - GHSA-ffhw-4r4q-5cwv
+    - GHSA-gvrf-jx37-rjv5
+    - GHSA-hqgx-p3r3-2cfg
+    - GHSA-jmj2-9c5q-vw73
+    - GHSA-mhqm-9wj8-w7r4
+    - GHSA-mpg7-vg3p-wc3m
+    - GHSA-ph3c-p786-j4rp
+    - GHSA-qv2w-fc3h-pm27
+    - GHSA-rgjp-p5j7-w36x
+    - GHSA-wpwg-r92p-fjjh
+    - GHSA-xm6h-2993-3ch9
 # trustPolicy: "no-downgrade"
 # Blocks installation if a package's trust level has decreased compared to its
 # previous release (e.g. was provenance-attested, now unsigned).
@@ -126,6 +152,7 @@ patchedDependencies:
   'glob@11.1.0': 'patches/glob@11.1.0.patch'
   'glob@13.0.6': 'patches/glob@13.0.6.patch'
   'minimatch@7.4.8': 'patches/minimatch@7.4.8.patch'
+  '@remix-run/router@1.23.3': patches/@remix-run__router@1.23.3.patch
 
 # Version pins and security overrides (was package.json#pnpm.overrides).
 overrides:
@@ -177,7 +204,7 @@ overrides:
   'minimatch@^7': '7.4.8'
   'minimatch@^9': '9.0.7'
   'minimatch@^10': '10.2.4'
-  'cross-spawn': '7.0.6'
+  'cross-spawn': '7.1.2'
   'shell-quote': '1.11.0'
   'basic-ftp': '5.3.1'
   'lodash': '4.18.1'
@@ -246,14 +273,12 @@ overrides:
   'hono@<4.12.18': '4.13.11'
   'ip-address@<=10.1.0': '10.7.4'
   'hono@<4.12.16': '4.13.11'
-  'ws@>=8.0.0 <8.20.1': '8.20.1'
   '@tootallnate/once@<2.0.1': '2.0.1'
   'uuid@<11.1.1': '11.1.1'
   'hono@<4.12.21': '4.13.11'
   'mermaid@>=11.0.0-alpha.1 <11.16.1': '11.16.1'
   'brace-expansion@>=5.0.0 <5.0.6': '5.0.12'
   'joi@<17.13.4': '17.13.4'
-  'ws@>=8.0.0 <8.21.0': '8.21.0'
   'ws@>=7.0.0 <7.5.11': '7.5.11'
   'ws@>=6.0.0 <6.2.4': '6.2.4'
   'form-data@>=4.0.0 <4.0.6': '4.0.6'
@@ -279,7 +304,7 @@ overrides:
   'js-yaml@<3.15.0': '3.15.2'
   'gray-matter@4.0.3>js-yaml': '3.15.2'
   'js-yaml@>=4.0.0 <=4.1.1': '4.2.0'
-  'ws': '8.21.0'
+  'ws': '8.23.1'
   'js-yaml': '5.4.1'
   'esbuild': '0.27.2'
   'fast-xml-parser': '5.7.2'
