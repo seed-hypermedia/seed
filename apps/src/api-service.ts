@@ -16149,7 +16149,7 @@ function triggersListing(context: AgentServicePiToolContext): Record<string, unk
     }. Read ~/triggers/<name> for one. A trigger with a document (most are) is changed through that document: write its address with options.action "update" and options.trigger; read ~/tools/write/triggers. Write ~/triggers/<name> only for what a document cannot express (a workflow script, a wake).`,
     triggers: rows.map(triggerListingEntry),
     contract: [
-      'write ~/triggers/<name> with JSON content {source, prompt, enabled?, continuation?}.',
+      "write ~/triggers/<name> with JSON content {source, prompt, enabled?, continuation?, name?}. <name> may be the trigger's name or id; name in the content renames an existing trigger, and an edit without it keeps the current name.",
       'Choose the source by what should start it:',
       '  someone @mentions an account → {type: "user-mention", mentionedAccounts: [uid], resourcePrefix?}',
       '  someone replies directly to a comment by an account → {type: "comment-reply", repliedToAccounts: [uid], resourcePrefix?} (never fires on the account replying to itself)',
@@ -16466,8 +16466,18 @@ async function writeTriggerAddress(
   if (!isRecord(parsed)) {
     throw new APIError(400, 'write ~/triggers/<name> expects JSON content: {source, prompt, enabled?, continuation?}')
   }
-  // The address is the name; a name inside the content must not silently retarget the write.
-  const trigger = normalizeAgentTriggerInput({...parsed, name} as api.AgentTriggerInput)
+  // The address picks the trigger, so a name in the content never retargets the write: it renames the trigger the
+  // address found. Without one, an edit keeps the current name (the address may be the trigger's id), and a new
+  // trigger takes its address as its name.
+  const trigger = normalizeAgentTriggerInput({
+    ...parsed,
+    name: row && parsed.name !== undefined ? parsed.name : row?.name ?? name,
+  } as api.AgentTriggerInput)
+  if (row && trigger.name !== row.name) {
+    const clashes = triggerRowsByAddressName(context.db, context.accountId, context.agentId, trigger.name)
+    if (clashes.some((other) => other.id !== row.id))
+      throw new APIError(409, `Another trigger is already named "${trigger.name}". Choose a different name.`)
+  }
   assertTriggerContinuationCallable(context.db, context.accountId, context.agentId, trigger.continuation)
   assertAgentTriggerWriteIntent(trigger, row, options)
   // A mounted agent's new trigger is a document, in the app it works for or under the agent, so its
