@@ -1819,6 +1819,7 @@ export class Service {
             command: 'document.update',
             dryRun: false,
             input: {...input, edit: document.id.id},
+            missingLinks: [],
           })
         : await writeDocumentCreate(client, signer, {
             command: 'document.create',
@@ -1828,6 +1829,7 @@ export class Service {
               account: document.id.uid,
               path: document.id.path?.length ? `/${document.id.path.join('/')}` : '',
             },
+            missingLinks: [],
           })
     if (result.type === 'hypermedia_write_error') throw new APIError(400, String(result.message))
     return {version: typeof result.version === 'string' ? result.version : ''}
