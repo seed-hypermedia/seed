@@ -16,6 +16,8 @@ Every page declares `inputSchema`, a reference to a published HM struct schema. 
 
 Input lives in the page URL. Each field `name` becomes the query parameter `p.name`. Its value is JSON encoded and then URL encoded. For example `?p.prompt=%22Hello%22&p.count=3`. Seed's own version and panel parameters are separate. Anyone who sees the URL sees the input, so do not put secrets in it. <!-- id:BfRaf7SO -->
 
+A page shown as the Home of an [app](./app.md) has no URL of its own there. Its input is then the `p.<name>` parameters of the app's URL, and `seed.input.push` and `seed.input.replace` change the app's URL.
+
 # Reading and changing input
 
 [The page SDK](./build/page-sdk.md) provides `seed.input.get()`, `seed.input.push(values)`, `seed.input.replace(values)` and `seed.input.onChange(listener)`. Push adds a history entry. Replace updates the current one. Both take the complete input object and check it against the declared schema before they change the URL. Back and Forward, in the browser and on the desktop, restore the input without restarting the page. If an incoming URL is invalid, the page gets input errors, so it can show the viewer how to correct it. <!-- id:Tirgg5Rw -->

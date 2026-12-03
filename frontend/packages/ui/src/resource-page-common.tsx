@@ -3576,6 +3576,13 @@ function DocumentBody({
             canEdit={!!canEditCurrentRoute}
             onPageAccessChange={onPageAccessChange}
             onPageParametersChange={onPageParametersChange}
+            homePageInputParams={route.id.pageParams}
+            onHomePageInputNavigate={(pageParams, mode) => {
+              // The home page has no URL of its own here, so its input rides on the app's.
+              const next = {...route, id: {...docId, pageParams}} as NavRoute
+              if (mode === 'replace') replaceRoute(next)
+              else navigate(next)
+            }}
           />
         ) : route.key === 'document' && appKind === 'tool' && route.toolCallId ? (
           <ResourceViewBoundary resetKey={docId.id}>

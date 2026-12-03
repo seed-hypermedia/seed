@@ -92,6 +92,8 @@ export function AppDocumentView({
   canEdit,
   onPageAccessChange,
   onPageParametersChange,
+  homePageInputParams,
+  onHomePageInputNavigate,
 }: {
   docId: UnpackedHypermediaId
   document: HMDocument
@@ -101,6 +103,10 @@ export function AppDocumentView({
   onPageAccessChange?: (manage: (() => void) | null) => void
   /** Hands the home page's parameter editor to the host's options menu. */
   onPageParametersChange?: (edit: (() => void) | null) => void
+  /** The `p.<name>` parameters of the app's own URL: on Home they are the home page's input. */
+  homePageInputParams?: Record<string, string>
+  /** Puts the home page's new input in the app's own URL. */
+  onHomePageInputNavigate?: (params: Record<string, string>, mode: 'push' | 'replace') => void
 }) {
   const app: AppRef = useMemo(() => ({id: docId, document}), [docId, document])
   const children = useAppChildren(docId, document)
@@ -115,6 +121,8 @@ export function AppDocumentView({
       appChildren={children}
       onPageAccessChange={onPageAccessChange}
       onPageParametersChange={onPageParametersChange}
+      inputParams={homePageInputParams}
+      onInputNavigate={onHomePageInputNavigate}
     />
   )
 }
@@ -132,17 +140,26 @@ function AppHomeTab({
   appChildren: children,
   onPageAccessChange,
   onPageParametersChange,
+  inputParams,
+  onInputNavigate,
 }: {
   app: AppRef
   appChildren: ReturnType<typeof useAppChildren>
   onPageAccessChange?: (manage: (() => void) | null) => void
   onPageParametersChange?: (edit: (() => void) | null) => void
+  inputParams?: Record<string, string>
+  onInputNavigate?: (params: Record<string, string>, mode: 'push' | 'replace') => void
 }) {
   const navigate = useNavigate()
+  // Keyed on the addresses, not on `app`: the app's id changes with every input change, and a new
+  // home id would start the page again.
+  const homePage = app.document.metadata.homePage
+  const appAddress = app.id.id
   const homeId = useMemo(() => {
-    const id = app.document.metadata.homePage ? unpackHmId(app.document.metadata.homePage) : null
+    const id = homePage ? unpackHmId(homePage) : null
     return id && isAppChildId(app.id, id) ? id : null
-  }, [app])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [homePage, appAddress])
   const home = useResource(homeId)
   const homeDocument = home.data?.type === 'document' ? home.data.document : null
   const homeCid = documentPageCid(homeDocument)
@@ -154,6 +171,8 @@ function AppHomeTab({
           document={homeDocument}
           cid={homeCid}
           fill
+          inputParams={inputParams}
+          onInputNavigate={onInputNavigate}
           onAccountAccessChange={onPageAccessChange}
           onParametersChange={onPageParametersChange}
         />
