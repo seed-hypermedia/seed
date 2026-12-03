@@ -12044,7 +12044,7 @@ export class Service {
   /**
    * One follow-up for a comment trigger whose run ended on an answer that was never posted.
    *
-   * The agent's thread is private, so an answer left there is silence to the person who asked —
+   * The person who commented is not in the agent's session, so an answer left there is silence to them —
    * and the run still counts as succeeded. This asks once, in the same thread, whether that was
    * meant: it names the exact reply call and leaves staying silent as a valid outcome, because
    * some agents are set up to read mentions without answering. It never posts anything itself.
@@ -12075,7 +12075,7 @@ export class Service {
             type: 'text',
             text: [
               '<reply_check>',
-              'Automated check, not a message from a person. Your run ended without posting a comment, so the person who commented has seen nothing: your last message exists only in this private thread.',
+              'Automated check, not a message from a person. Your run ended without posting a comment, so the person who commented has seen nothing: they are not in this session, and your last message is only here.',
               `If that message was meant for them, post it now as a threaded reply: ${reply}`,
               'If you already replied another way, or not replying is what your instructions call for here, post nothing and answer with one line saying so.',
               '</reply_check>',
@@ -13027,11 +13027,11 @@ export async function triggerPromptMessage(
         ...(reply
           ? [
               '',
-              '<reply_channel>',
-              'This thread is private. The person who commented sees nothing you write here as a plain message: a reply to them exists only once you post it as a threaded comment, with exactly this call:',
+              '<how_to_reply>',
+              'A comment started this session. The person who wrote it is not in this session and will never see your messages here. Your answer reaches them only if you post it as a reply comment, with this call:',
               reply,
-              'Post that comment before you finish. If the prompt above or your own instructions call for no reply here, post nothing.',
-              '</reply_channel>',
+              'Post that comment before you finish. If the prompt above or your own instructions say not to answer this comment, post nothing.',
+              '</how_to_reply>',
             ]
           : []),
         '',

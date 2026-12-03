@@ -5050,8 +5050,8 @@ describe('api service', () => {
       // The first prompt names the reply call before the context, not only after it.
       expect(prompts[0]).toContain(replyCall)
       expect(prompts[0]).not.toContain('<reply_check>')
-      expect(prompts[0]!.indexOf('<reply_channel>')).toBeLessThan(prompts[0]!.indexOf('<trigger_context>'))
-      expect(prompts[0]!.indexOf('<reply_channel>')).toBeGreaterThan(prompts[0]!.indexOf('Answer the comment.'))
+      expect(prompts[0]!.indexOf('<how_to_reply>')).toBeLessThan(prompts[0]!.indexOf('<trigger_context>'))
+      expect(prompts[0]!.indexOf('<how_to_reply>')).toBeGreaterThan(prompts[0]!.indexOf('Answer the comment.'))
 
       // The answer stayed in the thread, so the agent is asked once; its refusal is the end of it.
       expect(prompts).toHaveLength(2)
