@@ -344,6 +344,19 @@ func TestCapabilitiesSyncAfterScopeQuiesced(t *testing.T) {
 // TestExactChildSyncWithTransitiveAgents exercises original signed capabilities
 // across author -> relay -> subscriber, including an off-tree grant arriving
 // after the relay has materialized the subscriber's exact-child scope.
+// Queries are registered once, when the package loads. Registering one while
+// the tests run appends to the global query list that TestDBQueries is reading
+// at the same time.
+var (
+	qCountStoredBlobs = dqb.Str(`
+		SELECT COUNT(*) FROM blobs WHERE multihash = ? AND size >= 0;
+	`)
+
+	qMaterializedExactScope = dqb.Str(`
+		SELECT id FROM rbsr_scope WHERE iri = ? AND kind = 0 AND materialized = 1;
+	`)
+)
+
 func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -439,9 +452,7 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 			for _, id := range ids {
 				c, err := cid.Decode(id)
 				require.NoError(t, err)
-				count, err := sqlitex.QueryOnePool[int64](ctx, app.Storage.DB(), dqb.Str(`
-					SELECT COUNT(*) FROM blobs WHERE multihash = ? AND size >= 0;
-				`)(), []byte(c.Hash()))
+				count, err := sqlitex.QueryOnePool[int64](ctx, app.Storage.DB(), qCountStoredBlobs(), []byte(c.Hash()))
 				require.NoError(t, err)
 				require.Zero(t, count, "unrequested Ref/Change %s for %s%s", id, doc.Account, doc.Path)
 			}
@@ -507,9 +518,7 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 	_, err = subscriber.RPC.DocumentsV3.GetCapability(ctx, &documents.GetCapabilityRequest{Id: siblingGrant.Id})
 	require.Error(t, err, "an unrelated sibling grant must not replicate")
 
-	warmScope, err := sqlitex.QueryOnePool[int64](ctx, relay.Storage.DB(), dqb.Str(`
-		SELECT id FROM rbsr_scope WHERE iri = ? AND kind = 0 AND materialized = 1;
-	`)(), string(childIRI))
+	warmScope, err := sqlitex.QueryOnePool[int64](ctx, relay.Storage.DB(), qMaterializedExactScope(), string(childIRI))
 	require.NoError(t, err, "the relay's exact scope must be materialized before the late grant")
 	require.Positive(t, warmScope)
 
