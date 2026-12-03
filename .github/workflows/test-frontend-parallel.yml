@@ -18,6 +18,12 @@ on:
     branches-ignore:
       - 'renovate/**'
 
+concurrency:
+  group:
+    frontend-tests-${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow,
+    github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Job 1a: Prettier + ts-directive scan. No type checker — cheapest possible
   # lint signal, fails fast on formatting regressions while the expensive
