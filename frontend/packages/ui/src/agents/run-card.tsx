@@ -557,7 +557,14 @@ function journalEntryLine(entry: RunJournalEntryInfo): ActivityLine | null {
  * above this is to stay glanceable. Entries span every run in the tree, oldest first, so the newest
  * line sits at the bottom where the drawer is already scrolled.
  */
-export function RunActivityDrawer({journal}: {journal: RunJournalEntryInfo[]}) {
+export function RunActivityDrawer({
+  journal,
+  label = 'Activity',
+}: {
+  journal: RunJournalEntryInfo[]
+  /** The drawer's name; the run page calls it the raw journal, since it shows the trace above it. */
+  label?: string
+}) {
   const [open, setOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const lines = useMemo(() => {
@@ -585,7 +592,7 @@ export function RunActivityDrawer({journal}: {journal: RunJournalEntryInfo[]}) {
         onClick={() => setOpen((current) => !current)}
       >
         {open ? <ChevronDown className="size-3 flex-none" /> : <ChevronRight className="size-3 flex-none" />}
-        Activity
+        {label}
         <span className="opacity-70">{lines.length}</span>
       </button>
       {open ? (

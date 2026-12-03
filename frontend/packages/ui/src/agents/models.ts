@@ -3022,6 +3022,51 @@ export function useRun(
 /** Run statuses that never change again. */
 const TERMINAL_RUN_STATUSES: RunStatus[] = ['succeeded', 'failed', 'canceled']
 
+/**
+ * What a script run was given and what it returned (`GetRun`'s `input` and `output`). Keyed by the
+ * run's status, so the output arrives when the run finishes without polling for it.
+ */
+export function useRunIO(
+  serverUrl: string | undefined,
+  accountUid: string | null | undefined,
+  runId: string | undefined,
+  status: RunStatus | undefined,
+) {
+  return useQuery({
+    queryKey: ['agents', 'runs', 'run-io', serverUrl, accountUid, runId, status],
+    queryFn: async (): Promise<{input?: unknown; output?: unknown}> => {
+      if (!serverUrl || !accountUid || !runId) return {}
+      const res = await sendAgentAction({serverUrl, accountUid, action: {_: 'GetRun', runId}})
+      if (res._ !== 'GetRunResponse') throw new Error('Unexpected GetRun response')
+      return {input: res.input, output: res.output}
+    },
+    enabled: !!serverUrl && !!accountUid && !!runId && !!status,
+    keepPreviousData: true,
+    retry: false,
+    useErrorBoundary: false,
+  })
+}
+
+/**
+ * Asks the run's agent to explain the run: what its code does, what happened and what the result
+ * means. The server keeps the answer for the run's current state, so asking again is free unless
+ * `refresh` is passed.
+ */
+export function useExplainRun(serverUrl: string | undefined, accountUid: string | null | undefined) {
+  return useMutation({
+    mutationFn: async ({runId, refresh}: {runId: string; refresh?: boolean}) => {
+      if (!serverUrl || !accountUid) throw new Error('Not signed in')
+      const res = await sendAgentAction({
+        serverUrl,
+        accountUid,
+        action: {_: 'ExplainRun', runId, ...(refresh ? {refresh} : {})},
+      })
+      if (res._ !== 'ExplainRunResponse') throw new Error('Unexpected ExplainRun response')
+      return res
+    },
+  })
+}
+
 /** Lists the root runs of one session, newest first. Root runs only — a sub-session's run is not one. */
 export function useSessionRuns(
   serverUrl: string | undefined,
