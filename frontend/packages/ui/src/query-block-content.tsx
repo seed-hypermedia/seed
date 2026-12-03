@@ -335,7 +335,7 @@ export function QueryBlockContent({
   const hasItems = sortedItems.length > 0 || hasPrependItems || !!tableDrafts?.drafts.length || !!bannerContent
 
   return (
-    <div className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border">
+    <div className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border font-sans">
       {showControls ? (
         <QueryBlockToolbar
           actions={toolbarActions}
