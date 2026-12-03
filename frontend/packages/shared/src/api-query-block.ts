@@ -13,12 +13,14 @@ import {HMRequestImplementation} from './api-types'
 import {queryToQueryDocumentsRequest} from './models/query-block-sort'
 import {prepareHMDocumentInfo} from './models/entity'
 import {loadAccount} from './api-account'
+import {MAX_REDIRECT_HOPS} from './redirects'
 import {
   filterQueryBlockDocuments,
   getQueryBlockFilterOptions,
   getQueryBlockRefKey,
   type QueryBlockRefLabels,
 } from './models/query-block-filter'
+import type {DocumentInfo} from './client/grpc-types'
 
 function readMetadataStringField(
   metadata: {toJson: (opts: {emitDefaultValues: boolean; enumAsInteger: boolean}) => unknown} | undefined,
@@ -83,16 +85,29 @@ function createInstrumentedGRPCClient(
   ) as GRPCClient
 }
 
-async function loadQueryTargetName(grpcClient: GRPCClient, id: UnpackedHypermediaId) {
-  try {
-    const docInfo = await grpcClient.documents.getDocumentInfo({
-      account: id.uid,
-      path: hmIdPathToEntityQueryPath(id.path),
-    })
-    return readMetadataStringField(docInfo.metadata, 'name') ?? id.path?.[id.path.length - 1] ?? id.uid
-  } catch {
-    return id.path?.[id.path.length - 1] ?? id.uid
+/** Follows indexed moves while keeping a republished collection at its own address. */
+async function resolveMovedQueryTarget(
+  grpcClient: GRPCClient,
+  id: UnpackedHypermediaId,
+): Promise<{id: UnpackedHypermediaId; info: DocumentInfo | null}> {
+  const visited = new Set<string>()
+  let target = id
+  while (!visited.has(target.id) && visited.size <= MAX_REDIRECT_HOPS) {
+    visited.add(target.id)
+    let info: DocumentInfo
+    try {
+      info = await grpcClient.documents.getDocumentInfo({
+        account: target.uid,
+        path: hmIdPathToEntityQueryPath(target.path),
+      })
+    } catch {
+      break
+    }
+    const redirect = info.redirectInfo
+    if (!redirect || redirect.republish) return {id: target, info}
+    target = hmId(redirect.account, {path: entityQueryPathToHmIdPath(redirect.path)})
   }
+  return {id, info: null}
 }
 
 function getQueryBlockItemSummary(item: {
@@ -235,16 +250,33 @@ async function loadVisibleAccountsMetadata(
  * Resolves query-block results through the QueryDocuments API, preserving the
  * previous resolver's semantics: the target document itself is excluded and, in
  * "Children" mode, only direct children are kept.
+ *
+ * The include target is first resolved through move redirects (see
+ * {@link resolveMovedQueryTarget}) so a moved collection still lists its
+ * children. The resolved {@link DocumentInfo} is returned so the caller can
+ * derive the target name without a second GetDocumentInfo call.
  */
 async function resolveQueryDocuments(
   grpcClient: GRPCClient,
   query: HMQuery,
-): Promise<{in: UnpackedHypermediaId; results: HMDocumentInfo[]; mode: 'Children' | 'AllDescendants'} | null> {
-  const request = queryToQueryDocumentsRequest(query)
+): Promise<{
+  in: UnpackedHypermediaId
+  results: HMDocumentInfo[]
+  mode: 'Children' | 'AllDescendants'
+  targetInfo: DocumentInfo | null
+} | null> {
+  const include = query.includes[0]
+  if (!include?.space) return null
+  const initialId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
+  const resolved = await resolveMovedQueryTarget(grpcClient, initialId)
+
+  const resolvedQuery: HMQuery = {
+    ...query,
+    includes: [{...include, space: resolved.id.uid, path: hmIdPathToEntityQueryPath(resolved.id.path)}],
+  }
+  const request = queryToQueryDocumentsRequest(resolvedQuery)
   if (!request) return null
-  const include = query.includes[0]!
-  const inId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
-  if (!inId) return null
+  const inId = hmId(resolved.id.uid, {path: resolved.id.path})
 
   const documents: HMDocumentInfo[] = []
   let pageToken = ''
@@ -264,7 +296,7 @@ async function resolveQueryDocuments(
     return true
   })
 
-  return {in: inId, results, mode}
+  return {in: inId, results, mode, targetInfo: resolved.info}
 }
 
 /**
@@ -314,7 +346,10 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
       perf.returnedItemCount = results.length
 
       const queryTargetNameStartedAt = now()
-      const queryTargetName = await loadQueryTargetName(instrumentedGrpcClient, queryResult.in)
+      const queryTargetName =
+        readMetadataStringField(queryResult.targetInfo?.metadata, 'name') ??
+        queryResult.in.path?.[queryResult.in.path.length - 1] ??
+        queryResult.in.uid
       perf.phaseDurationsMs.queryTargetName += now() - queryTargetNameStartedAt
 
       const interactionSummaries: Record<string, HMQueryBlockItemSummary> = {}
