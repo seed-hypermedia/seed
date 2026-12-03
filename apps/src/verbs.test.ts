@@ -828,6 +828,27 @@ describe('trigger introspection (~/triggers/ and ~/self)', () => {
     expect((one.source as {type: string}).type).toBe('schedule')
   })
 
+  test('an edit by id keeps the name, and a name in the content renames the trigger', async () => {
+    const context = makeContext()
+    const saved = await executeWriteVerb(context, {address: '~/triggers/hourly', content: scheduleTrigger})
+    const id = String(saved.id)
+
+    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: scheduleTrigger})
+    expect((await executeReadVerb(context, {address: `~/triggers/${id}`})).name).toBe('hourly')
+
+    const renamed = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'Hourly news summary'})
+    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: renamed})
+    const after = await executeReadVerb(context, {address: '~/triggers/Hourly news summary'})
+    expect(after.id).toBe(id)
+    expect(context.db.query<{n: number}, []>(`SELECT count(*) AS n FROM agent_triggers`).get()?.n).toBe(1)
+
+    await executeWriteVerb(context, {address: '~/triggers/other', content: scheduleTrigger})
+    const clash = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'other'})
+    await expect(executeWriteVerb(context, {address: `~/triggers/${id}`, content: clash})).rejects.toThrow(
+      'Another trigger is already named "other"',
+    )
+  })
+
   test('the agent can disable and re-enable a trigger by writing it', async () => {
     const context = makeContext()
     const mentionTrigger = (enabled: boolean) =>

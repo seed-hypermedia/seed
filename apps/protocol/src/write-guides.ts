@@ -95,7 +95,7 @@ A trigger's \`continuation\` decides what a firing does. The default starts a th
 {"address":"~/triggers/deploy-hook","content":"{\"source\":{\"type\":\"webhook\"},\"continuation\":{\"kind\":\"tool\",\"tool\":\"record-deploy\",\"input\":{\"payload\":\"$event.payload\"},\"onFailure\":\"thread\"},\"prompt\":\"The deploy recorder failed; investigate and fix the record.\"}"}
 \`\`\`
 
-Replace the stored trigger to edit it, write with \`enabled: false\` to disable it, or use \`options: {delete: true}\` to remove it. An edit keeps the kind of source that starts the trigger; switching kinds needs \`options: {replaceSource: true}\`, and interval schedules under 5 minutes need \`options: {frequentSchedule: true}\`, only when the user asked for exactly that. Writes to ~/triggers do not use a signer. A stored trigger that a document can express is published as a trigger document under you once you can write your document, and from then on it is that document.`,
+Replace the stored trigger to edit it (address it by name or id), add \`name\` to the content to rename it, write with \`enabled: false\` to disable it, or use \`options: {delete: true}\` to remove it. An edit keeps the kind of source that starts the trigger; switching kinds needs \`options: {replaceSource: true}\`, and interval schedules under 5 minutes need \`options: {frequentSchedule: true}\`, only when the user asked for exactly that. Writes to ~/triggers do not use a signer. A stored trigger that a document can express is published as a trigger document under you once you can write your document, and from then on it is that document.`,
   },
   ipfs: {
     summary: 'Publish a file to IPFS, or a JSON object: a schema, an object that follows one, or a signed blob.',

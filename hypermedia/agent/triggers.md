@@ -161,7 +161,7 @@ Apps have a **Triggers** tab too. It lists trigger documents only, because an ap
 An agent manages its own triggers with the [read](./read.md) and [write](./write.md) [verbs](./tools.md): <!-- id:KA4JCbvJ -->
   - `read ~/triggers/` lists them, of both forms, with the write contract inline. <!-- id:BdwUYPMG -->
   - `read ~/triggers/<name>` returns one trigger with its five most recent firings. <!-- id:fB7qLr6W -->
-  - `write ~/triggers/<name>` creates, edits, enables, disables, or deletes a trigger stored on the server, by name or id. It keeps `enabled` as written. <!-- id:PqNfXf2G -->
+  - `write ~/triggers/<name>` creates, edits, enables, disables, or deletes a trigger stored on the server, by name or id. It keeps `enabled` as written. A `name` in the content renames the trigger; an edit without one keeps its current name. <!-- id:PqNfXf2G -->
   - `write hm://<account>/<agent or app path>/<name>` with `options.trigger` publishes a trigger document. An agent that already has trigger documents must use this for every new trigger a document can express. `~/triggers/<name>` then takes only the rest.
 
 The [Space index](./space-index.md) always tells the agent about this, so an agent can complete "do this every morning" in one turn. Nobody has to approve: agents manage their own triggers directly. The [security](./security.md) page records what that means for the threat model. <!-- id:j1HGdgrc -->
