@@ -22,7 +22,7 @@ import type {Event} from '@shm/shared/client/.generated/activity/v1alpha/activit
 import {DISCOVERY_DEBOUNCE_MS} from '@shm/shared/constants'
 import {DiscoveryScope, discoveryUrl} from '@shm/shared/discovery'
 import {getErrorMessage, HMRedirectError, HMResourceTombstoneError} from '@shm/shared/models/entity'
-import {queryKeys} from '@shm/shared/models/query-keys'
+import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {createResourceFetcher} from '@shm/shared/resource-loader'
 import {tryUntilSuccess} from '@shm/shared/try-until-success'
@@ -121,6 +121,10 @@ function getDiscoveryPollInterval(): number {
 
 // Debounce window for batching invalidations
 const INVALIDATION_DEBOUNCE_MS = 100
+
+// The least time between two refreshes of the spaces' activity order. A sync delivers Refs and
+// Comments for minutes on end, and each refresh lists every account the node knows.
+const ACTIVITY_ORDER_REFRESH_MIN_MS = 5_000
 
 // Max entries for lastKnownVersions to prevent unbounded memory growth
 const MAX_KNOWN_VERSIONS = 500
@@ -308,6 +312,30 @@ function scheduleInvalidation(resource: string) {
   if (!state.debounceTimer) {
     state.debounceTimer = setTimeout(flushInvalidations, INVALIDATION_DEBOUNCE_MS)
   }
+}
+
+// ============ Activity Order ============
+
+let activityOrderTimer: ReturnType<typeof setTimeout> | null = null
+let activityOrderPending = false
+
+/**
+ * Tells every window that the spaces' activity order changed. The first change after a quiet
+ * stretch goes out at once; changes during a burst are merged into one refresh when the interval
+ * ends, so the last change is never left unreported.
+ */
+function invalidateActivityOrder() {
+  if (activityOrderTimer) {
+    activityOrderPending = true
+    return
+  }
+  appInvalidateQueries(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY)
+  activityOrderTimer = setTimeout(() => {
+    activityOrderTimer = null
+    if (!activityOrderPending) return
+    activityOrderPending = false
+    invalidateActivityOrder()
+  }, ACTIVITY_ORDER_REFRESH_MIN_MS)
 }
 
 // ============ Activity Feed Polling ============
@@ -600,6 +628,13 @@ function processEventsInner(events: Event[]) {
   if (seenBlobTypes.has('comment') || seenBlobTypes.has('ref')) {
     appInvalidateQueries([queryKeys.CITATIONS])
     appInvalidateQueries([queryKeys.DOC_CITATIONS])
+  }
+
+  // A space's activity time is its latest document change or comment (`spaces.last_change_time`
+  // and `last_comment_time` in the daemon), which Ref and Comment blobs move, tombstones included.
+  // Profile blobs reach the same query through the LIST_ACCOUNTS invalidation above.
+  if (seenBlobTypes.has('comment') || seenBlobTypes.has('ref')) {
+    invalidateActivityOrder()
   }
 
   // Any feed-visible event type → invalidate feed caches once for the whole batch

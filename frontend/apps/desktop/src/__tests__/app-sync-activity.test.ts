@@ -1,6 +1,6 @@
 import {QueryClient, QueryObserver} from '@tanstack/react-query'
-import {beforeEach, describe, expect, it, vi} from 'vitest'
-import {queryKeys} from '@shm/shared/models/query-keys'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
+import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
 
 // ---- Mocks for heavy Electron/gRPC deps ----
 
@@ -163,6 +163,79 @@ describe('activity event processing', () => {
         client.clear()
         appInvalidateQueriesMock.mockReset()
       }
+    })
+
+    describe('activity order', () => {
+      const orderInvalidations = () =>
+        appInvalidateQueriesMock.mock.calls.filter(
+          (call) => JSON.stringify(call[0]) === JSON.stringify(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY),
+        ).length
+      const comment = () =>
+        makeBlobEvent(
+          'Comment',
+          'hm://z6MkAuthor/comment',
+          'z6MkAuthor',
+          JSON.stringify({target: 'hm://z6MkOwner/doc'}),
+        )
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+      })
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it('is refreshed at once by a document change and by a comment', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/doc?v=abc')])
+        expect(orderInvalidations()).toBe(1)
+
+        vi.resetModules()
+        appInvalidateQueriesMock.mockClear()
+        const fresh = await loadModule()
+        fresh.processEvents([comment()])
+        expect(orderInvalidations()).toBe(1)
+      })
+
+      it('is refreshed by a deleted document, which moves its space too', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/doc', 'z6MkOwner', JSON.stringify({tombstone: true}))])
+        expect(orderInvalidations()).toBe(1)
+      })
+
+      it('is left alone by blobs that do not move a space', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([
+          makeBlobEvent('Capability', 'hm://z6MkOwner/doc'),
+          makeBlobEvent('Contact', 'hm://z6MkOwner'),
+          makeBlobEvent('DagPB', ''),
+        ])
+        expect(orderInvalidations()).toBe(0)
+      })
+
+      it('merges a burst into one refresh that still reports the last change', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/a')])
+        expect(orderInvalidations()).toBe(1)
+
+        // A sync keeps delivering: nothing more goes out until the interval ends.
+        for (let i = 0; i < 4; i++) {
+          await vi.advanceTimersByTimeAsync(1_000)
+          processEvents([makeBlobEvent('Ref', `hm://z6MkOwner/b${i}`), comment()])
+        }
+        expect(orderInvalidations()).toBe(1)
+
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(orderInvalidations()).toBe(2)
+
+        // The burst is over: no refresh without a change.
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(orderInvalidations()).toBe(2)
+
+        // And the next change after the quiet stretch is immediate again.
+        processEvents([comment()])
+        expect(orderInvalidations()).toBe(3)
+      })
     })
 
     it('ripples profile invalidations across account, collaborators, search, and feed', async () => {

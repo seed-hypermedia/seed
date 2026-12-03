@@ -10,10 +10,10 @@ import {
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
-import {queryKeys} from '@shm/shared/models/query-keys'
-import {useQuery} from '@tanstack/react-query'
+import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY} from '@shm/shared/models/query-keys'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {ChevronsUpDown, Plus, Search} from 'lucide-react'
-import {useState, type ReactNode} from 'react'
+import {useEffect, useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {
   DropdownMenu,
@@ -29,6 +29,29 @@ import {HMIcon} from './hm-icon'
 import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
+
+// How often the web re-reads the activity order. The web has no signal for it yet: the change stream names
+// resources a page watches, not the spaces an account has joined.
+const WEB_ACTIVITY_ORDER_POLL_MS = 15_000
+// How old the activity order may be before a window that regains the focus reads it again. Nothing is asked on a
+// timer; this only covers a change the activity feed never reported.
+const ACTIVITY_ORDER_STALE_MS = 60_000
+
+/** Tells whether the user is working in this window. */
+function useWindowFocused() {
+  const [focused, setFocused] = useState(() => typeof document === 'undefined' || document.hasFocus())
+  useEffect(() => {
+    const update = () => setFocused(document.hasFocus())
+    update()
+    window.addEventListener('focus', update)
+    window.addEventListener('blur', update)
+    return () => {
+      window.removeEventListener('focus', update)
+      window.removeEventListener('blur', update)
+    }
+  }, [])
+  return focused
+}
 
 /** Shared sidebar content for web and desktop; platform shells own its size and visibility. */
 export function SiteSidebar({
@@ -63,9 +86,14 @@ export function SiteSidebar({
     ),
   )
   const client = useUniversalClient()
+  // The desktop does not poll: its main process follows the activity feed and invalidates this query when a
+  // document change, comment or profile arrives. Every window hears that, so only the one in use reads the order
+  // again; the others keep what they have, stay invalidated, and catch up when they get the focus.
+  const windowFocused = useWindowFocused()
+  const hasActivityOrder = useQueryClient().getQueryData(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY) !== undefined
   const activityOrder = useQuery({
-    queryKey: [queryKeys.LIST_ACCOUNTS, 'sidebar-activity-order'],
-    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!client.listAccounts,
+    queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY,
+    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!client.listAccounts && (windowFocused || !hasActivityOrder),
     queryFn: async () => {
       const uids: string[] = []
       let pageToken = ''
@@ -76,7 +104,8 @@ export function SiteSidebar({
       } while (pageToken)
       return uids
     },
-    refetchInterval: 15_000,
+    staleTime: ACTIVITY_ORDER_STALE_MS,
+    refetchInterval: IS_DESKTOP ? false : WEB_ACTIVITY_ORDER_POLL_MS,
   })
   const activityRanks = new Map(activityOrder.data?.map((uid, index) => [uid, index]))
   const spacesHomeMetadata = useSpacesHomeMetadata(siteUids)

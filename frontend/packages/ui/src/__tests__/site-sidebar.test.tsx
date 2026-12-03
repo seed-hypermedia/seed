@@ -5,6 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {UniversalAppProvider} from '@shm/shared/routing'
+import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {CreateSpaceProvider} from '../create-space-context'
 import {SiteSidebar} from '../site-sidebar'
@@ -53,6 +54,7 @@ vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
 
 let queryClient: QueryClient
 let activityOrder: string[]
+let activityRequests: number
 let unread: Record<string, number>
 let createSpace: ReturnType<typeof vi.fn<() => void>>
 let container: HTMLDivElement
@@ -60,6 +62,7 @@ let root: Root
 beforeEach(() => {
   queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
   activityOrder = []
+  activityRequests = 0
   unread = {}
   viewer.uid = 'own'
   viewer.desktop = false
@@ -88,6 +91,7 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
         universalClient={
           {
             listAccounts: async ({pageToken}: {pageToken: string}) => ({
+              ...(pageToken ? {} : (activityRequests++, {})),
               accounts: (pageToken ? activityOrder.slice(1) : activityOrder.slice(0, 1)).map((id) => ({id})),
               nextPageToken: !pageToken && activityOrder.length > 1 ? 'next' : '',
             }),
@@ -175,6 +179,102 @@ describe('site selector', () => {
     act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
     expect(container.querySelector('main')?.textContent).toBe('older home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('older')
+  })
+
+  describe('activity order freshness', () => {
+    let hasFocus: {mockReturnValue: (focused: boolean) => unknown; mockRestore: () => void}
+    const setFocus = (focused: boolean) => {
+      hasFocus.mockReturnValue(focused)
+      act(() => void window.dispatchEvent(new Event(focused ? 'focus' : 'blur')))
+    }
+    const settle = () => act(() => vi.advanceTimersByTimeAsync(100))
+    const menuItems = () => Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    beforeEach(() => {
+      vi.useFakeTimers()
+      hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    })
+    afterEach(() => {
+      hasFocus.mockRestore()
+      vi.useRealTimers()
+    })
+
+    it('never asks on a timer on the desktop, and reorders as soon as the order is invalidated', async () => {
+      viewer.desktop = true
+      activityOrder = ['joined', 'older']
+      openSelector()
+      await settle()
+      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
+      expect(activityRequests).toBe(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+
+      // What the desktop main process broadcasts when a document change or comment arrives.
+      activityOrder = ['older', 'joined']
+      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
+      await settle()
+      expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
+      expect(activityRequests).toBe(2)
+
+      // A profile change invalidates the whole account list, which covers the order too.
+      activityOrder = ['joined', 'older']
+      await act(() => queryClient.invalidateQueries({queryKey: [queryKeys.LIST_ACCOUNTS]}))
+      await settle()
+      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
+      expect(activityRequests).toBe(3)
+    })
+
+    it('leaves a window out of use alone until it gets the focus, then catches it up', async () => {
+      viewer.desktop = true
+      hasFocus.mockReturnValue(false)
+      activityOrder = ['joined', 'older']
+      openSelector()
+      await settle()
+      // A window opened in the background still reads the order once.
+      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
+      expect(activityRequests).toBe(1)
+
+      activityOrder = ['older', 'joined']
+      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
+      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
+      await settle()
+      expect(activityRequests).toBe(1)
+
+      setFocus(true)
+      await settle()
+      expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
+      expect(activityRequests).toBe(2)
+
+      // Nothing changed while it was away this time, and it was read a moment ago: no request.
+      setFocus(false)
+      setFocus(true)
+      await settle()
+      expect(activityRequests).toBe(2)
+    })
+
+    it('reads the order again when a window returns after a long time away', async () => {
+      viewer.desktop = true
+      act(() => root.render(<Page />))
+      await settle()
+      setFocus(false)
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+      setFocus(true)
+      await settle()
+      expect(activityRequests).toBe(2)
+    })
+
+    it('polls on the web only while its tab has the focus', async () => {
+      act(() => root.render(<Page />))
+      await settle()
+      expect(activityRequests).toBe(1)
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(activityRequests).toBe(2)
+
+      setFocus(false)
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(activityRequests).toBe(2)
+    })
   })
 
   it('updates membership when switching accounts and leaving sites', () => {
