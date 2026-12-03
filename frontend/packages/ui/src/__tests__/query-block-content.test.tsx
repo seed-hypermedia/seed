@@ -93,6 +93,17 @@ function makeItems(count: number) {
 }
 
 describe('QueryBlockContent controls', () => {
+  it.each(['Table', 'List', 'Card'] as const)('sets sans typography at the %s query boundary', (style) => {
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(1)} style={style} accountsMetadata={{}} />)
+    })
+
+    const collection = container.querySelector('[class*="@container/collection"]')
+    expect(collection).not.toBeNull()
+    // The query may sit inside an editor with serif prose; child styles must not inherit it.
+    expect(collection?.classList.contains('font-sans')).toBe(true)
+  })
+
   it('shows the toolbar by default, so callers that never set it keep it', () => {
     act(() => {
       root.render(<QueryBlockContent items={makeItems(2)} style="List" accountsMetadata={{}} />)
