@@ -30,10 +30,9 @@ runs:
       if: inputs.matrix-os == 'ubuntu-latest'
       run: |
         sudo apt-get update
-        sudo apt-get install -y gcc-12 g++-12
+        sudo apt-get install -y gcc-12 g++-12 libgtk-3-dev webkit2gtk-4.0 libayatana-appindicator3-dev librsvg2-dev patchelf rpm libc6 python3 build-essential sqlite3 libsqlite3-dev elfutils libnss3 libnspr4 libasound2t64 libnotify4 libpulse0 libxss1 libxtst6 squashfs-tools cmake libgomp1
         sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-12 100
         sudo update-alternatives --install /usr/bin/g++ g++ /usr/bin/g++-12 100
-        sudo apt-get install -y libgtk-3-dev webkit2gtk-4.0 libayatana-appindicator3-dev librsvg2-dev patchelf rpm libc6 python3 build-essential sqlite3 libsqlite3-dev elfutils libnss3 libnspr4 libasound2t64 libnotify4 libpulse0 libxss1 libxtst6 squashfs-tools cmake libgomp1
         # Newer runner images no longer ship libpcre3: its absence must not stop the whole setup.
         sudo apt-get install -y libpcre3 || echo "libpcre3 is not available on this runner; continuing"
         # Snap-related packages temporarily disabled - focusing on flatpak
@@ -61,53 +60,61 @@ runs:
         Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$vulkanVersion"
         Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$vulkanVersion\Bin"
 
-    # llama.cpp static libraries depend only on the submodule commit + the
-    # build-type flags the per-OS step below passes in. Keying on the
-    # submodule SHA + OS + build-type gives us a deterministic cache bucket
-    # per (OS, GPU backend) combination.
-    - name: Compute llama-go submodule sha
-      id: llama-sha
+    - name: Fingerprint llama.cpp build inputs
+      id: llama-inputs
       shell: bash
-      run: echo "sha=$(git -C backend/util/llama-go rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      run: |
+        set -euo pipefail
+        fingerprint=$(
+          {
+            set -e
+            git -C backend/util/llama-go rev-parse HEAD
+            git -C backend/util/llama-go/llama.cpp rev-parse HEAD
+            git hash-object "$GITHUB_ACTION_PATH/action.yml"
+            echo "${ImageOS:-}"
+            cmake --version
+            case "$RUNNER_OS" in
+              Windows)
+                export PATH="/c/mingw64/bin:$PATH"
+                echo "$VULKAN_SDK"
+                gcc --version
+                g++ --version
+                gcc -march=native -Q --help=target
+                ;;
+              macOS)
+                cc --version
+                c++ --version
+                xcrun --show-sdk-version
+                sysctl -n machdep.cpu.brand_string
+                sysctl -a | awk '/^machdep\.cpu\..*features:|^hw\.optional\./' | LC_ALL=C sort
+                ;;
+              Linux)
+                gcc-12 --version
+                g++-12 --version
+                dpkg-query -W libc6-dev libstdc++-12-dev libvulkan-dev glslc libshaderc1
+                ;;
+            esac
+          } | git hash-object --stdin
+        )
+        echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
-    - name: Cache llama.cpp build (Linux / macOS)
-      id: llama-cache-unix
-      if: ${{ !startsWith(inputs['matrix-os'], 'windows') }}
-      uses: actions/cache@v4
+    - name: Restore llama.cpp link libraries
+      id: llama-cache
+      uses: actions/cache/restore@v4
       with:
-        path: |
-          backend/util/llama-go/libbinding.a
-          backend/util/llama-go/libllama.a
-          backend/util/llama-go/libggml*.a
-          backend/util/llama-go/libcommon.a
-          backend/util/llama-go/build
-        key: llama-${{ inputs.matrix-os }}-${{ steps.llama-sha.outputs.sha }}
-
-    - name: Cache llama.cpp build (Windows)
-      id: llama-cache-windows
-      if: ${{ startsWith(inputs['matrix-os'], 'windows') }}
-      uses: actions/cache@v4
-      with:
-        path: |
-          backend/util/llama-go/libllama.a
-          backend/util/llama-go/libggml.a
-          backend/util/llama-go/libggml-base.a
-          backend/util/llama-go/libggml-cpu.a
-          backend/util/llama-go/libggml-vulkan.a
-          backend/util/llama-go/libcommon.a
-          backend/util/llama-go/libvulkan-1.a
-          backend/util/llama-go/build
-        key: llama-${{ inputs['matrix-os'] }}-${{ steps.llama-sha.outputs.sha }}
+        path: backend/util/llama-go/lib*.a
+        key: llama-desktop-v2-${{ inputs.matrix-os }}-${{ runner.arch }}-${{ steps.llama-inputs.outputs.fingerprint }}
 
     - name: 'Build llama.cpp (Linux)'
-      if: inputs.matrix-os == 'ubuntu-latest' && steps.llama-cache-unix.outputs.cache-hit != 'true'
+      if: inputs.matrix-os == 'ubuntu-latest' && steps.llama-cache.outputs.cache-hit != 'true'
       run: |
         cd backend/util/llama-go
-        BUILD_TYPE=vulkan CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF" make libbinding.a
+        # Match the daemon Docker image's portable AVX2 target rather than the host CPU.
+        BUILD_TYPE=vulkan CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_AVX=ON -DGGML_AVX512=OFF" make CC=gcc-12 CXX=g++-12 libbinding.a
       shell: bash
 
     - name: 'Build llama.cpp (macOS)'
-      if: startsWith(inputs.matrix-os, 'macos') && steps.llama-cache-unix.outputs.cache-hit != 'true'
+      if: startsWith(inputs.matrix-os, 'macos') && steps.llama-cache.outputs.cache-hit != 'true'
       run: |
         cd backend/util/llama-go
         BUILD_TYPE=metal CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DGGML_METAL_MACOSX_VERSION_MIN=13.0" make libbinding.a
@@ -116,7 +123,7 @@ runs:
         MACOSX_DEPLOYMENT_TARGET: '13.0'
 
     - name: 'Build llama.cpp (Windows)'
-      if: ${{ startsWith(inputs['matrix-os'], 'windows') && steps.llama-cache-windows.outputs.cache-hit != 'true' }}
+      if: ${{ startsWith(inputs['matrix-os'], 'windows') && steps.llama-cache.outputs.cache-hit != 'true' }}
       shell: bash
       run: |
         set -euo pipefail
@@ -157,6 +164,13 @@ runs:
 
         echo "All llama.cpp libraries built successfully"
 
+    - name: Save llama.cpp link libraries
+      if: steps.llama-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: backend/util/llama-go/lib*.a
+        key: ${{ steps.llama-cache.outputs.cache-primary-key }}
+
     # Additional packages for Flatpak building
 
     - name: 'Setup Flatpak'
@@ -173,42 +187,6 @@ runs:
         # Snapcraft setup temporarily disabled - focusing on flatpak
         # echo "SNAPCRAFT_BUILD_ENVIRONMENT=host" >> $GITHUB_ENV
       shell: bash
-
-    - name: Setup cache Ubuntu
-      uses: actions/cache@v4
-      if: inputs.matrix-os == 'ubuntu-latest'
-      with:
-        path: |
-          ~/.cache/go-build
-          ~/go/pkg/mod
-        key: ${{ inputs.matrix-os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ inputs.matrix-os }}-go-
-
-    # NB: the previous revision used `inputs.matrix.os`, which is not a valid
-    # expression for a composite-action input and always evaluated to null —
-    # so the macOS Go cache was silently disabled. Use `inputs.matrix-os`.
-    - name: Setup cache Macos
-      uses: actions/cache@v4
-      if: startsWith(inputs.matrix-os, 'macos')
-      with:
-        path: |
-          ~/Library/Caches/go-build
-          ~/go/pkg/mod
-        key: ${{ inputs.matrix-os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ inputs.matrix-os }}-go-
-
-    - name: Setup cache Windows
-      uses: actions/cache@v4
-      if: ${{ startsWith(inputs['matrix-os'], 'windows') }}
-      with:
-        path: |
-          ~\AppData\Local\go-build
-          ~\go\pkg\mod
-        key: ${{ inputs.matrix-os }}-go-${{ hashFiles('**/go.sum') }}
-        restore-keys: |
-          ${{ inputs.matrix-os }}-go-
 
     - name: Install pnpm
       uses: pnpm/action-setup@v4
