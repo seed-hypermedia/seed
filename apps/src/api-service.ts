@@ -951,6 +951,19 @@ function classifyRunError(error: unknown): runs.RunErrorInfo {
   }
 }
 
+/**
+ * What a script run was given and what it returned. A workflow's stored input wraps the script's
+ * own `input` argument with spawn bookkeeping (`planStepId`, `parentToolCallId`); only the argument
+ * is the script's.
+ */
+function workflowRunIO(run: runs.RunRecord): {input?: unknown; output?: unknown} {
+  const wrapped = isPlainRecord(run.input) && 'input' in run.input ? run.input.input : run.input
+  return {
+    ...(wrapped === undefined || wrapped === null ? {} : {input: wrapped}),
+    ...(run.output === undefined || run.output === null ? {} : {output: run.output}),
+  }
+}
+
 /** Public run metadata derived from a run record. */
 function runInfoFromRecord(run: runs.RunRecord): api.RunInfo {
   const inputRecord = isPlainRecord(run.input) ? run.input : undefined
@@ -2048,6 +2061,8 @@ export class Service {
         return this.#signalRun(accountId, envelope.action.runId, envelope.action.signal, envelope.action.payload)
       case 'GetRunJournal':
         return this.#getRunJournal(accountId, envelope.action.runId, envelope.action.afterSeq)
+      case 'ExplainRun':
+        return this.#explainRun(accountId, envelope.action.runId, envelope.action.refresh === true)
       case 'Subscribe':
         throw new APIError(400, 'Subscribe is only supported over WebSocket')
       default:
@@ -2210,6 +2225,9 @@ export class Service {
       case 'CancelRun':
       case 'SignalRun':
         return fromRun(action.runId, 'writer')
+      // The explanation spends the agent's model, like a chat message does.
+      case 'ExplainRun':
+        return fromRun(action.runId, 'chat')
       default:
         return actorAccountId
     }
@@ -7186,7 +7204,93 @@ export class Service {
   #getRun(accountId: string, runId: string): api.GetRunResponse {
     const run = runs.getRun(this.#db, accountId, normalizeBoundedString(runId, 'Run ID', MAX_NAME_BYTES))
     if (!run) throw new APIError(404, 'Run not found')
-    return {_: 'GetRunResponse', run: this.#withChildRunCounts([run])[0]!}
+    const io = run.kind === 'workflow' ? workflowRunIO(run) : {}
+    return {
+      _: 'GetRunResponse',
+      run: this.#withChildRunCounts([run])[0]!,
+      ...(io.input === undefined ? {} : {input: io.input}),
+      ...(io.output === undefined ? {} : {output: io.output}),
+    }
+  }
+
+  /** Explanations already written, by run id and the run's `updatedAt`; small and in memory. */
+  #runExplanations = new Map<string, api.ExplainRunResponse>()
+
+  async #explainRun(accountId: string, runId: string, refresh: boolean): Promise<api.ExplainRunResponse> {
+    const run = runs.getRun(this.#db, accountId, normalizeBoundedString(runId, 'Run ID', MAX_NAME_BYTES))
+    if (!run) throw new APIError(404, 'Run not found')
+    if (!run.agentId) throw new APIError(400, 'This run has no agent to explain it')
+    const cacheKey = `${run.id}:${run.updatedAt}`
+    const kept = refresh ? undefined : this.#runExplanations.get(cacheKey)
+    if (kept) return kept
+    const definition = this.#agentDefinition(accountId, run.agentId)
+    const tree = runs.listRunTree(this.#db, accountId, run.rootRunId)
+    const children = tree.filter((candidate) => candidate.parentRunId === run.id)
+    const journal = stmt<{seq: number; entry_cbor: Uint8Array; created_at: number}, [string]>(
+      this.#db,
+      // The newest entries are the ones that explain how the run ended; a capped journal keeps them.
+      `SELECT seq, entry_cbor, created_at FROM run_journal WHERE run_id = ? ORDER BY seq DESC LIMIT 4000`,
+    )
+      .all(run.id)
+      .reverse()
+      .map((row) => ({
+        runId: run.id,
+        seq: row.seq,
+        entry: cbor.decode<Record<string, unknown>>(row.entry_cbor),
+        createdAt: row.created_at,
+      }))
+    const io = run.kind === 'workflow' ? workflowRunIO(run) : {}
+    const digest = protocol.runExplanationDigest({
+      title: run.title,
+      status: run.status,
+      ...(run.sourceText ? {sourceText: run.sourceText} : {}),
+      ...(io.input === undefined ? {} : {input: io.input}),
+      ...(io.output === undefined ? {} : {output: io.output}),
+      ...(run.error ? {error: run.error} : {}),
+      ...(run.startedAt ? {startedAt: run.startedAt} : {}),
+      ...(run.finishedAt ? {finishedAt: run.finishedAt} : {}),
+      children: children.map((child) => ({
+        id: child.id,
+        title: child.title,
+        status: child.status,
+        kind: child.kind,
+        ...(child.error ? {error: {message: child.error.message}} : {}),
+      })),
+      trace: protocol.buildRunTrace(journal),
+    })
+    const hooks: ProviderRequestHooks = {}
+    const {provider, models, model} = await this.piProviderRuntimeForTitle(accountId, definition, hooks)
+    const reasoningSupport = modelReasoningSupport(provider.type, definition.model)
+    hooks.onPayload = (payload) => {
+      const next = applyReasoningEffort(payload, definition, reasoningSupport)
+      return provider.modelDefaults ? mergePiPayloadDefaults(next, provider.modelDefaults) : next
+    }
+    const answer = await models.completeSimple(
+      model,
+      {
+        systemPrompt: protocol.RUN_EXPLAIN_SYSTEM_PROMPT,
+        messages: [{role: 'user', content: digest, timestamp: Date.now()}],
+      },
+      {maxRetries: durableSession.PROVIDER_REQUEST_MAX_RETRIES},
+    )
+    const explanation =
+      answer.stopReason === 'error' || answer.stopReason === 'aborted' ? '' : piAssistantText(answer).trim()
+    if (!explanation) {
+      throw new APIError(502, answer.errorMessage || 'The model returned no explanation; try again')
+    }
+    const response: api.ExplainRunResponse = {
+      _: 'ExplainRunResponse',
+      runId: run.id,
+      explanation,
+      ...(definition.model ? {model: definition.model} : {}),
+      createdAt: Date.now(),
+    }
+    this.#runExplanations.set(cacheKey, response)
+    // Oldest first out: a Map iterates in insertion order.
+    if (this.#runExplanations.size > 200) {
+      this.#runExplanations.delete(this.#runExplanations.keys().next().value!)
+    }
+    return response
   }
 
   /** Decorates run infos with how many children each spawned, in one grouped query. */

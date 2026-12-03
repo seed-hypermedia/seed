@@ -282,7 +282,7 @@ Only the owner of the session's agent can send them. The browser works only on a
 
 ## `GetRun` <!-- id:Jj_eiypN -->
 
-`{_: 'GetRun', runId}` → `{_: 'GetRunResponse', run: RunInfo}`. The answer is 404 when you may not read the run, or when its agent was deleted (`runs.agent_id` is NULL). The history of such a run stays in the database, but `GetRun`, `ListRuns {rootRunId}`, `GetRunJournal` and a `runs/` subscription cannot reach it. <!-- id:9wrExQSN -->
+`{_: 'GetRun', runId}` → `{_: 'GetRunResponse', run: RunInfo, input?, output?}`. For a script run, `input` is the `input` argument the script was started with and `output` is what it returned; neither is in `ListRuns`, since both can be large. The answer is 404 when you may not read the run, or when its agent was deleted (`runs.agent_id` is NULL). The history of such a run stays in the database, but `GetRun`, `ListRuns {rootRunId}`, `GetRunJournal` and a `runs/` subscription cannot reach it. <!-- id:9wrExQSN -->
 
 ## `ListRuns` <!-- id:vPQfRrOv -->
 
@@ -321,6 +321,10 @@ Sends a named signal to a run that waits on `ctx.waitForEvent`, and wakes it wit
 ## `GetRunJournal` <!-- id:Gpszao3B -->
 
 `{_: 'GetRunJournal', runId, afterSeq?}` → `{_: 'GetRunJournalResponse', runId, entries}`. It returns the stored [journal](../agent/journal.md) entries of a script run (`{runId, seq, entry, createdAt}`). For an agent run the list is empty. Send `afterSeq` to get only the entries after that number, as with session events. <!-- id:YfIYxv-k -->
+
+## `ExplainRun`
+
+`{_: 'ExplainRun', runId, refresh?}` → `{_: 'ExplainRunResponse', runId, explanation, model?, createdAt}`. Asks the run's agent to explain the run to a person: `explanation` is Markdown with three sections, what the code does, what happened and what the result means. The server makes one tool-less call with the agent's own model, giving it the script, its input, the journal folded by call site (`buildRunTrace`), its children and its output or error, each cut to a bounded size. Like a chat message it spends the agent's model, so it needs the `chat` role. The answer is kept in memory for the run as it is; asking again returns it without a model call until the run changes, the server restarts, or `refresh` is `true`. A run with no agent is refused with 400.
 
 # Subscribe
 

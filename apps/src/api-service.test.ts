@@ -10594,9 +10594,17 @@ describe('api service', () => {
         '}',
       ].join('\n')
 
+      const explainDigests: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const body = JSON.parse(await fetchBodyText(url, init))
         const system = String((body.messages?.[0] as {content?: string} | undefined)?.content ?? '')
+        if (system.includes('run-explaining assistant')) {
+          explainDigests.push(JSON.stringify(body.messages.slice(1)))
+          return openAIStreamResponse([
+            {id: 'explain', choices: [{delta: {content: '## What the code does\n- Writes a note.'}}]},
+            {id: 'explain', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+          ])
+        }
         if (system.includes('worker Gamma')) {
           return openAIStreamResponse([
             {id: 'gamma', choices: [{delta: {content: 'Gamma says hi.'}}]},
@@ -10696,6 +10704,36 @@ describe('api service', () => {
       expect(kinds).toContain('call')
       expect(kinds).toContain('result')
       expect(kinds).toContain('log')
+
+      // The run page reads what the script was given and what it returned, without spawn bookkeeping.
+      const loaded = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'GetRun', runId: workflowRun!.id}}),
+      )
+      if (loaded._ !== 'GetRunResponse') throw new Error('unexpected response')
+      expect(loaded.input).toEqual({note: 'hello from the workflow'})
+      expect(loaded.output).toEqual({note: 'hello from the workflow', worker: 'Gamma says hi.'})
+
+      // Explaining a run is one model call over a digest of the code, the trace and the result, and
+      // the answer is kept: asking again does not call the model until a refresh is asked for.
+      const explain = async (refresh?: boolean) =>
+        svc!.message(
+          await apisvc.createSignedEnvelope(account, {
+            action: {_: 'ExplainRun', runId: workflowRun!.id, ...(refresh ? {refresh} : {})},
+          }),
+        )
+      const explained = await explain()
+      if (explained._ !== 'ExplainRunResponse') throw new Error('unexpected response')
+      expect(explained.explanation).toBe('## What the code does\n- Writes a note.')
+      expect(explainDigests).toHaveLength(1)
+      expect(explainDigests[0]).toContain("ctx.call('write'")
+      expect(explainDigests[0]).toContain('1× write: write')
+      expect(explainDigests[0]).toContain('Write note')
+      expect(explainDigests[0]).toContain('Gamma says hi.')
+      expect((await explain()) as unknown).toEqual(explained)
+      expect(explainDigests).toHaveLength(1)
+      await explain(true)
+      expect(explainDigests).toHaveLength(2)
+
       // The worker session nests under the chat session.
       const children = await svc.message(
         await apisvc.createSignedEnvelope(account, {
