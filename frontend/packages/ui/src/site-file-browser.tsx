@@ -1,5 +1,6 @@
 import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
+import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {useDirectory, useDocumentInfo, useResolvedHmId} from '@shm/shared/models/entity'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
@@ -19,6 +20,7 @@ import {
   Layers,
   Link2,
   Lock,
+  Pin,
   Plus,
   Search,
   Wrench,
@@ -31,6 +33,7 @@ import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
 import {Input} from './components/input'
 import {ScrollArea} from './components/scroll-area'
 import type {MenuItemType} from './options-dropdown'
+import {SitePinnedDocuments} from './site-pinned-documents'
 import {Spinner} from './spinner'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -70,6 +73,23 @@ function DocumentLink({
   return <a {...props} href={href} onClick={onClick} />
 }
 
+function SidebarPinButton({id, title, version}: {id: UnpackedHypermediaId; title: string; version?: string}) {
+  const actions = useDocumentActions()
+  if (!actions.pinDocument) return null
+  const pinned = actions.isPinned?.(id)
+  return (
+    <Button
+      variant="ghost"
+      size="iconSm"
+      aria-label={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
+      className="text-icon shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+      onClick={() => (pinned ? actions.unpinDocument?.(id) : actions.pinDocument?.(id, title, version ?? null))}
+    >
+      <Pin className={cn('size-3.5', pinned && 'fill-current')} />
+    </Button>
+  )
+}
+
 /** Renders published Card navigation, with directory search and unpublished drafts. */
 export function SiteFileBrowser({
   siteId,
@@ -99,6 +119,7 @@ export function SiteFileBrowser({
   const {documents, unpublishedDraftIds} = useMemo(() => listSpaceDocuments(directory, drafts), [directory, drafts])
   const matches = useMemo(() => filterDocumentsByTitle(documents, query), [documents, query])
   const navigation: CardNavigationProps = {
+    siteUid: siteId.uid,
     activeDocumentId,
     onAfterNavigate,
     onPrefetch,
@@ -218,6 +239,15 @@ export function SiteFileBrowser({
 
       <ScrollArea className="scroll-area-full-height min-h-0 flex-1" viewportClassName="[&>div]:!block">
         <div className="px-2 pb-4">
+          {!searching && (
+            <SitePinnedDocuments
+              key={siteId.uid}
+              siteId={siteId}
+              directory={countDirectory.data}
+              activeDocumentId={activeDocumentId}
+              onAfterNavigate={onAfterNavigate}
+            />
+          )}
           <div
             className={cn(
               'flex min-w-0 items-center rounded-md',
@@ -268,7 +298,7 @@ export function SiteFileBrowser({
                       key={doc.id.id}
                       role="listitem"
                       className={cn(
-                        'flex min-w-0 items-center rounded-md',
+                        'group flex min-w-0 items-center rounded-md',
                         isActive && 'bg-accent text-accent-foreground',
                       )}
                     >
@@ -288,6 +318,9 @@ export function SiteFileBrowser({
                         )}
                         <span className="truncate">{titleOf(doc)}</span>
                       </DocumentLink>
+                      {!unpublishedDraftIds.has(doc.id.id) && (
+                        <SidebarPinButton id={navigationId} title={titleOf(doc)} version={doc.version} />
+                      )}
                     </div>
                   )
                 })}
@@ -329,7 +362,9 @@ export function SiteFileBrowser({
   )
 }
 
-type CardNavigationProps = Pick<SiteFileBrowserProps, 'activeDocumentId' | 'onAfterNavigate' | 'onPrefetch'>
+type CardNavigationProps = Pick<SiteFileBrowserProps, 'activeDocumentId' | 'onAfterNavigate' | 'onPrefetch'> & {
+  siteUid: string
+}
 
 /** How a row reached its document through redirects. */
 type RedirectWalk = {
@@ -505,7 +540,7 @@ function CardNavigationEntry({
   if (isRoot) return contents
   return (
     <div role="treeitem" aria-expanded={hasChildren ? expanded : undefined}>
-      <div className={cn('flex min-w-0 items-center rounded-md', isActive && 'bg-accent text-accent-foreground')}>
+      <div className={cn('group flex min-w-0 items-center rounded-md', isActive && 'bg-accent text-accent-foreground')}>
         {hasChildren ? (
           <button
             type="button"
@@ -549,6 +584,9 @@ function CardNavigationEntry({
             </Tooltip>
           ) : null}
         </DocumentLink>
+        {info && navigationId.uid === props.siteUid && (
+          <SidebarPinButton id={navigationId} title={title} version={info.version} />
+        )}
       </div>
       {expanded && hasChildren ? (
         <div role="group" className="pl-4">
