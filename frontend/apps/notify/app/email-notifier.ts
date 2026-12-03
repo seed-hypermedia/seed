@@ -15,6 +15,7 @@ import {
   HMCommentSchema,
   HMDocument,
   HMMetadata,
+  HMResource,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
@@ -58,11 +59,18 @@ import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
 import {grpcClient, requestAPI} from './notify-request'
 
-async function getDocument(id: UnpackedHypermediaId) {
-  const resource = await requestAPI('Resource', id)
+/**
+ * Returns the document of a loaded resource, or null when there is no document to notify about: the resource was
+ * redirected, or deleted between the event and its evaluation. Anything else is unexpected and throws.
+ */
+export function documentFromResource(resource: HMResource): HMDocument | null {
   if (resource.type === 'document') return resource.document
-  if (resource.type === 'redirect') return null
+  if (resource.type === 'redirect' || resource.type === 'tombstone') return null
   throw new Error(`Expected document resource, got ${resource.type}`)
+}
+
+async function getDocument(id: UnpackedHypermediaId) {
+  return documentFromResource(await requestAPI('Resource', id))
 }
 
 // Track if notification processing is actually running (survives timeout)
@@ -1519,13 +1527,16 @@ async function evaluateMentionEventForNotifications(
       reply: mentionComment.threadRoot ? mentionComment.id : undefined,
     })
   } else {
-    const sourceDocument = await getDocument(
+    const sourceResource = await requestAPI(
+      'Resource',
       hmId(sourceId.uid, {
         path: sourceId.path,
         version: mentionEvent.sourceBlob?.cid || sourceId.version || null,
       }),
     )
-    sourceContent = sourceDocument?.content || []
+    // The mentioning document was deleted before we got to it: there is nothing left to point the reader at.
+    if (sourceResource.type === 'tombstone') return
+    sourceContent = documentFromResource(sourceResource)?.content || []
     mentionUrl = await buildVerifiedResourceUrl(sourceDocId.uid, {
       siteUrl,
       siteOwnerUid: sourceDocId.uid,
