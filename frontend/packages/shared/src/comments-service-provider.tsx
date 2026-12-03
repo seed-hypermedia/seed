@@ -25,14 +25,34 @@ const CommentDraftReferencesContext = createContext<{
 } | null>(null)
 
 /** Keeps reference requests available until the matching comment editor is ready. */
-export function CommentDraftReferenceProvider({children}: PropsWithChildren) {
-  const [references, setReferences] = useState<CommentDraftReference[]>([])
-  const appendReference = useCallback((reference: CommentDraftReference) => {
-    setReferences((pending) => [...pending, reference])
-  }, [])
-  const consumeReference = useCallback((reference: CommentDraftReference) => {
-    setReferences((pending) => pending.filter((item) => item !== reference))
-  }, [])
+export function CommentDraftReferenceProvider({children, documentId}: PropsWithChildren<{documentId?: string}>) {
+  // A route change must clear draft references without keying the provider: a keyed provider
+  // remounts the entire ResourcePage subtree, including the space sidebar and its scroll viewport.
+  const [pending, setPending] = useState<{documentId?: string; references: CommentDraftReference[]}>(() => ({
+    documentId,
+    references: [],
+  }))
+  const references = pending.documentId === documentId ? pending.references : []
+  const appendReference = useCallback(
+    (reference: CommentDraftReference) => {
+      setPending((previous) => ({
+        documentId,
+        references: [...(previous.documentId === documentId ? previous.references : []), reference],
+      }))
+    },
+    [documentId],
+  )
+  const consumeReference = useCallback(
+    (reference: CommentDraftReference) => {
+      setPending((previous) => ({
+        documentId,
+        references: (previous.documentId === documentId ? previous.references : []).filter(
+          (item) => item !== reference,
+        ),
+      }))
+    },
+    [documentId],
+  )
   const value = useMemo(
     () => ({references, appendReference, consumeReference}),
     [references, appendReference, consumeReference],
