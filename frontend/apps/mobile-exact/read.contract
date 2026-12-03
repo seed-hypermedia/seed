@@ -63,6 +63,8 @@ shape DocPage
   shareUrl: string
 
 shape DirItem
+  kind: string
+  resourceUrl: string
   id: string
   href: string
   title: string
@@ -358,6 +360,7 @@ component DirectoryScreen
   props
     eid: string
     uid: string
+    server: string
     current: string
     active: bool
     dir: DirPage
@@ -365,11 +368,17 @@ component DirectoryScreen
     query: string
     search: action
     open: action
+    resource: action
     close: action
     retry: action
   derive q = query.trim().toLowerCase()
-  derive mine = dir.uid == uid
+  derive mine = dir.uid == uid and dir.server == server
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
+  action pick(it: DirItem)
+    if it.kind == "Agent" or it.kind == "App"
+      resource(uid, it.id)
+    else
+      open(it.href)
   view
     column navigationKey=eid navigationPresentation="modal" navigationScroll=`dir-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
@@ -377,7 +386,7 @@ component DirectoryScreen
           image "symbol:close"
         text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
       row padding="8px 16px"
-        input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
+        input type="search" value=query input=search placeholder="Search this space" aria-label="Search this space" flex=1 min-width=0 testId=tid(active, "directory-search")
       list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
         if not mine or (loading and dir.items.length == 0 and dir.error == "")
           section
@@ -390,10 +399,11 @@ component DirectoryScreen
             if rows.length == 0 and dir.error == ""
               text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
             for it, i in rows key=it.id
-              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+              button press=pick(it) aria-label=`Open ${it.title}, ${it.kind}` display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
                 if q == "" and it.depth > 0
                   column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
-                text it.title flex=1 min-width=0 color="-exact-label"
+                text it.title flex=1 min-width=0 color="-exact-label" testId=tid(active, `dir-title-${i}`)
+                text it.kind font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, `dir-kind-${i}`)
                 if it.id == current
                   image "symbol:checkmark" color="brand" aria-label="Current document"
 
@@ -471,3 +481,47 @@ component OpenSiteScreen
         section
           button press=submit disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
             text (busy ? "Opening…" : "Open")
+
+// Only a public, typed directory result may supply the guest URL. The route carries identifiers, not a URL.
+component SpaceResourceScreen
+  props
+    eid: string
+    uid: string
+    ref: string
+    server: string
+    dir: DirPage
+    loading: bool
+    close: action
+    retry: action
+  state failed = false
+  action didFail
+    failed = true
+  action didLoad
+    failed = false
+  action retryPage
+    failed = false
+    reload("space-guest")
+  derive mine = dir.uid == uid and dir.server == server
+  derive item = first(dir.items.filter(i => i.id == ref and (i.kind == "Agent" or i.kind == "App")))
+  view
+    column navigationKey=eid position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        button press=close aria-label="Back to directory" testId="resource-back"
+          image "symbol:back"
+        text (match item { case some(it) => it.title, case none => "Space resource" }) role="heading" flex=1 testId="resource-title"
+      if not mine or loading
+        progress aria-label="Loading"
+      else
+        if dir.error != ""
+          StatusLine(message=dir.error, retry=retry)
+        else
+          match item
+            case some(it)
+              if it.resourceUrl != ""
+                if failed
+                  StatusLine(message="Couldn’t open this resource.", retry=retryPage)
+                iframe id="space-guest" src=it.resourceUrl partition="space-resource" navigateerror=didFail navigatesuccess=didLoad flex=1 min-height=0 testId="resource-page"
+              else
+                text "This resource needs a secure Seed site. Go back and open the site over HTTPS."
+            case none
+              text "This resource isn’t in this space’s public directory. Go back and choose another item."
