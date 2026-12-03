@@ -86,7 +86,8 @@ You configure the daemon with flags. These are the ones that matter most to a pe
 | `-lndhub.disabled` | false | Turn off the wallet integration. Payment calls fail. |
 | `-syncing.no-discovery` | false | Refuse to fetch content the node does not have, turning off [discovery](../protocol/network.md). <!-- id:WI_pe4Gv --> |
 | `-syncing.no-pull` | false | Disable the sync scheduler, which also runs every `DiscoverEntity` request and subscription rerun. <!-- id:lb7nxWOr --> |
-| `-storage.sqlite-soft-heap-limit` | 0 | Bytes of heap memory SQLite may hold across all connections. Above it page caches recycle their oldest pages instead of growing; nothing fails. 0 means no limit. See [Daemon operations](../operate/daemon-operations.md). <!-- id:3FqHYvTh --> |
+| `-storage.sqlite-soft-heap-limit` | 0 | Bytes of heap memory SQLite may hold across all connections. Above it page caches recycle their oldest pages instead of growing; nothing fails. 0 means no limit. A limit turns on `-storage.sqlite-memory-stats`. See [Daemon operations](../operate/daemon-operations.md). <!-- id:3FqHYvTh --> |
+| `-storage.sqlite-memory-stats` | false | Make SQLite keep the total of its heap memory, which `/debug/sqlite` shows. Every SQLite allocation then takes one lock shared by the whole process, so queries that run at the same time slow each other down. See [Daemon operations](../operate/daemon-operations.md). |
 | `-debug.perf-debug-threshold` | 5s | How long a database operation must last before the daemon starts performance debugging. It then records statement counters for two minutes and writes a capture into `debug/perf_debug` in the data directory. 0 turns it off. See [Daemon operations](../operate/daemon-operations.md). |
 | `-log-level` | info | debug, info, warning or error. <!-- id:uHUvjscG --> |
 

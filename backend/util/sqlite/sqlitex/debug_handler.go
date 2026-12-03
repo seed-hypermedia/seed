@@ -84,6 +84,9 @@ type sqlitePage struct {
 
 // memoryView renders the Memory section. Sizes are in MiB.
 type memoryView struct {
+	// Tracked is false when SQLite does not keep its heap totals, which
+	// leaves UsedMB and HighwaterMB at zero.
+	Tracked     bool
 	UsedMB      float64
 	HighwaterMB float64
 	// SoftLimitMB is zero when no limit is set.
@@ -378,6 +381,7 @@ func buildSQLitePage() sqlitePage {
 		LeakedTxRepairs:        LeakedTxRepairs(),
 		LeakedTxRepairFailures: LeakedTxRepairFailures(),
 		Memory: memoryView{
+			Tracked:     sqlite.MemoryStatisticsEnabled(),
 			UsedMB:      float64(sqlite.MemoryUsed()) / (1 << 20),
 			HighwaterMB: float64(sqlite.MemoryHighwater(false)) / (1 << 20),
 			SoftLimitMB: float64(sqlite.SoftHeapLimit()) / (1 << 20),
@@ -970,10 +974,10 @@ th.grp{background:#ececec;text-align:center}
 {{end}}
 
 <h2>Memory</h2>
-<div class="subtitle">SQLite's heap across every connection in the process (<code>sqlite3_memory_used</code>), its peak since start, and the process-wide soft limit (<code>-storage.sqlite-soft-heap-limit</code>; above it page caches recycle their oldest pages instead of growing, nothing fails). Per connection: the page cache as sampled the last time the connection came back to its pool. Each connection owns a private cache of up to <code>cache_size</code>, and in WAL mode a reader drops the whole cache when it starts a read after a commit, so on a busy node these numbers swing. A low hit % on a reader means the private cache rarely serves a page twice and the kernel's page cache would have served the read just as well. Memory SQLite frees stays with glibc until the daemon's periodic <code>malloc_trim</code> returns it; <a href="/debug/malloc">/debug/malloc</a> shows that side.</div>
+<div class="subtitle">SQLite's heap across every connection in the process (<code>sqlite3_memory_used</code>), its peak since start, and the process-wide soft limit (<code>-storage.sqlite-soft-heap-limit</code>; above it page caches recycle their oldest pages instead of growing, nothing fails). The heap figures need <code>-storage.sqlite-memory-stats</code>, which is off by default because SQLite then takes one process-wide lock on every allocation. Per connection: the page cache as sampled the last time the connection came back to its pool. Each connection owns a private cache of up to <code>cache_size</code>, and in WAL mode a reader drops the whole cache when it starts a read after a commit, so on a busy node these numbers swing. A low hit % on a reader means the private cache rarely serves a page twice and the kernel's page cache would have served the read just as well. Memory SQLite frees stays with glibc until the daemon's periodic <code>malloc_trim</code> returns it; <a href="/debug/malloc">/debug/malloc</a> shows that side.</div>
 <table>
 <thead><tr><th class="num">heap used</th><th class="num">peak</th><th class="num">soft limit</th></tr></thead>
-<tbody><tr><td class="num">{{fmtMB .Memory.UsedMB}}</td><td class="num">{{fmtMB .Memory.HighwaterMB}}</td><td class="num">{{if .Memory.SoftLimitMB}}{{fmtMB .Memory.SoftLimitMB}}{{else}}off{{end}}</td></tr></tbody>
+<tbody><tr>{{if .Memory.Tracked}}<td class="num">{{fmtMB .Memory.UsedMB}}</td><td class="num">{{fmtMB .Memory.HighwaterMB}}</td>{{else}}<td class="num">not tracked</td><td class="num">not tracked</td>{{end}}<td class="num">{{if .Memory.SoftLimitMB}}{{fmtMB .Memory.SoftLimitMB}}{{else}}off{{end}}</td></tr></tbody>
 </table>
 {{if .Memory.Conns}}
 <table>
