@@ -46,6 +46,7 @@ export {
   ExternalLink,
   Star as Favorite,
   File,
+  FileCode,
   FileInput,
   FileOutput,
   FileText,
