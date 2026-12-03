@@ -1061,6 +1061,8 @@ export class Service {
   /** Whether subscription (OAuth) provider sign-in is offered (server opt-in). */
   readonly #subscriptionAuthEnabled: boolean
   readonly #features: readonly api.AppEnvironmentFeature[]
+  /** See the `requireAgentDocument` option. */
+  readonly #requireAgentDocument: boolean
   #sandboxWarmUp: SandboxWarmUp = {state: 'off'}
   /** Per session, the tool documentation (tool address and version) its agent has been given. */
   readonly #toolDocumentationGiven = new Map<string, Set<string>>()
@@ -1164,6 +1166,13 @@ export class Service {
       subscriptionAuth?: boolean
       /** What this server runs (tools on their own, apps, agents); all of them when omitted. */
       features?: readonly api.AppEnvironmentFeature[]
+      /**
+       * Agents are documents. With this on (every deployment: see main.ts), an agent can only be
+       * created at a document, and an agent from before that rule, which has none, is dormant: it
+       * keeps its chats, memory and triggers, and its owner can give it a document (`MountAgent`,
+       * which the apps do on their own), but nobody can start a chat with it or message one.
+       */
+      requireAgentDocument?: boolean
       /** Generate titles for untitled sessions with a dedicated model call (default off: tests mock providers). */
       titleGeneration?: boolean
       /** Run-queue concurrency caps; see {@link runs.RunQueue} for the defaults. */
@@ -1218,6 +1227,7 @@ export class Service {
     this.#codeExec = options.codeExecutor ?? createCodeExecutor(options.exec ?? defaultCodeExecConfig())
     this.#subscriptionAuthEnabled = options.subscriptionAuth ?? false
     this.#features = options.features ?? protocol.APP_ENVIRONMENT_FEATURES
+    this.#requireAgentDocument = options.requireAgentDocument === true
     this.#titleGenerationEnabled = options.titleGeneration ?? false
     this.#storage = options.storage
     this.#runQueue = new runs.RunQueue(db, {
@@ -1754,29 +1764,6 @@ export class Service {
         this.#emit({type: 'agent-change', accountId, agent: response.agent})
         return response
       }
-      case 'UnmountAgent': {
-        const action = envelope.action
-        let nextId: string
-        try {
-          nextId = agentMount.unmountAgent(this.#db, verified.accountId, action, () => {
-            for (const upload of this.#uploads.values()) {
-              if (upload.target.kind === 'memory' && upload.target.agentId === action.agentId) {
-                throw new Error('Finish uploading files before orphaning this agent')
-              }
-            }
-          })
-        } catch (error) {
-          throw new APIError(409, errorMessage(error))
-        }
-        const response = this.#getAgent(accountId, nextId, verified.accountId)
-        this.#collaboratorAudience.delete(action.agentId)
-        this.#collaboratorAudience.delete(nextId)
-        invalidateSpaceIndex(accountId)
-        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: action.agentId})
-        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: nextId})
-        this.#emit({type: 'agent-change', accountId, agent: response.agent})
-        return response
-      }
       case 'ListModelProviders':
         return this.#listModelProviders(accountId)
       case 'ListProviderModels':
@@ -1966,6 +1953,7 @@ export class Service {
       case 'UploadAgentMemoryFileToIpfs':
         return this.#uploadAgentMemoryFileToIpfs(accountId, envelope.action.agentId, envelope.action.path)
       case 'CreateSession':
+        this.#assertAgentHasDocument(envelope.action.agentId)
         return this.#createSession(
           accountId,
           envelope.action.agentId,
@@ -2013,6 +2001,7 @@ export class Service {
           envelope.action.continueAgent,
         )
       case 'MessageSession':
+        this.#assertAgentHasDocument(this.#sessionAgentId(accountId, envelope.action.sessionId))
         this.#rememberTimezone(accountId, envelope.action.timezone)
         return this.#messageSession(
           accountId,
@@ -2063,6 +2052,30 @@ export class Service {
       default:
         throw new UnsupportedActionError((envelope.action as {_?: string})._)
     }
+  }
+
+  /** The agent a session belongs to, or undefined for a session that is not this account's. */
+  #sessionAgentId(accountId: string, sessionId: string): string | undefined {
+    return (
+      stmt<{agent_id: string | null}, [string, string]>(
+        this.#db,
+        'SELECT agent_id FROM sessions WHERE id = ? AND account_id = ?',
+      ).get(sessionId, accountId)?.agent_id ?? undefined
+    )
+  }
+
+  /**
+   * Refuses to start work with an agent that has no document (see `requireAgentDocument`). Such an
+   * agent is from before agents were documents; the apps give it a document in its owner's space
+   * the next time the owner opens one. Anything that is not an agent row here is let through.
+   */
+  #assertAgentHasDocument(agentId: string | undefined): void {
+    if (!this.#requireAgentDocument || !agentId || agentId.startsWith('hm://')) return
+    if (!stmt(this.#db, 'SELECT id FROM agents WHERE id = ?').get(agentId)) return
+    throw new APIError(
+      409,
+      'This agent has no page in a space yet. Its owner gets one for it by opening Seed; it keeps its chats and memory.',
+    )
   }
 
   /**
@@ -2148,7 +2161,6 @@ export class Service {
         return fromAgent(action.agentId, 'chat')
       case 'DeleteAgent':
       case 'MountAgent':
-      case 'UnmountAgent':
         return this.#requireAgentAccess(actorAccountId, action.agentId, 'owner').ownerAccountId
       case 'GetAgentTrigger':
         return fromTrigger(action.triggerId)
@@ -2536,6 +2548,12 @@ export class Service {
       clientRequestId,
       {definition: rawDefinition, ...(mount ? {mount} : {})},
       async () => {
+        if (!mount && this.#requireAgentDocument) {
+          throw new APIError(
+            400,
+            'An agent is created as a document in a space. Create it from the New menu of a space in an up-to-date Seed app.',
+          )
+        }
         // The mount document's name attribute is the agent's name; the request's name only
         // matters for an agent that has no document.
         let definitionToCreate = rawDefinition

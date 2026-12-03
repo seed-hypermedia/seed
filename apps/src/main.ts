@@ -674,6 +674,8 @@ async function main(): Promise<void> {
     exec: cfg.exec,
     subscriptionAuth: cfg.subscriptionAuth,
     features: cfg.features,
+    // Agents are documents, on every deployment. Not a setting.
+    requireAgentDocument: true,
     titleGeneration: cfg.titleGeneration,
     runQueue: cfg.runQueue,
     storage: {path: filepath.dirname(filepath.resolve(cfg.dbPath)), minFreeBytes: cfg.storage.minFreeDiskBytes},

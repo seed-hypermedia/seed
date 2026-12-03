@@ -5,6 +5,7 @@ import {Text} from './text'
 /** Shared 48px title row for desktop panels and mobile drawers. */
 export function PanelHeader({
   title,
+  titleContent,
   titleId,
   count,
   onBack,
@@ -12,6 +13,8 @@ export function PanelHeader({
   onClose,
 }: {
   title: string
+  /** Shown in place of the title text, e.g. a dropdown that names what the panel shows. */
+  titleContent?: React.ReactNode
   titleId?: string
   count?: number
   onBack?: () => void
@@ -32,7 +35,7 @@ export function PanelHeader({
         </Button>
       )}
       <Text id={titleId} weight="semibold" size="lg" className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="truncate">{title}</span>
+        {titleContent ?? <span className="truncate">{title}</span>}
         {count !== undefined && (
           <span className="bg-muted text-muted-foreground shrink-0 rounded-full px-2 py-0.5 text-xs font-medium">
             {count}

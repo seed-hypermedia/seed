@@ -36,7 +36,7 @@ When `signingKey` names a key that is no longer granted, the first granted key i
 
 Each turn, the model gets the granted identities as a list of profile names and public keys, primary first. So when a user says a name, the model knows which key to sign with. See [what an agent is told](./prompt.md).
 
-An agent with no signing identity cannot publish. The built-in [Assistant](./assistant.md) has none.
+An agent with no signing identity cannot publish.
 
 Publishing also needs the `publish` [grant](./grants.md). The agent does not use its identities until that grant is on.
 

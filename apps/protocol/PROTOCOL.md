@@ -110,3 +110,17 @@ with `MIN_CLIENT_PROTOCOL <= 1`.
   prompt, and matched sources, so later edits cannot rewrite their explanation.
 - `MIN_CLIENT_PROTOCOL` remains 1. Older clients can continue using unrelated agent features; compound-trigger editing
   requires an updated app. Older servers need upgrading before a new client can save compound conditions.
+
+## Protocol 4
+
+2026-12-01, agents are documents and nothing else.
+
+- `UnmountAgent` is removed. It was a developer tool that took an agent out of its document, which left an agent with no
+  document. A client that still sends it gets the ordinary unsupported-action error. There is no shim.
+- `CreateAgent.mount` is still optional in the type, for the server's own tests, but every deployment refuses a
+  `CreateAgent` without it (400). Clients from before agents were documents can no longer create an agent; they are told
+  to update.
+- An agent that has no document is dormant: `CreateSession` for it and `MessageSession` into one of its sessions are
+  refused (409). Reading it, listing its sessions and `MountAgent` still work, so its owner's app can give it a
+  document. Triggers of such an agent are not stopped by this change.
+- No response changed shape, so `MIN_CLIENT_PROTOCOL` stays at 1.

@@ -212,7 +212,6 @@ export type UnsignedAgentAction =
   | DeclineAgentInvite
   | CreateAgent
   | MountAgent
-  | UnmountAgent
   | ListModelProviders
   | ListProviderModels
   | ListSigningIdentities
@@ -378,7 +377,11 @@ export type DeclineAgentInvite = {
 export type CreateAgent = {
   _: 'CreateAgent'
   definition: AgentDefinition
-  /** Create directly at this published document; omitted by legacy clients. */
+  /**
+   * The published document the agent is created at. A server that requires agents to be documents
+   * (every deployment) refuses a request without it; only clients from before agents were
+   * documents leave it out.
+   */
   mount?: Pick<MountAgent, 'documentId' | 'blobs'>
   clientRequestId?: string
 }
@@ -390,17 +393,6 @@ export type MountAgent = {
   documentId: string
   /** Signed document blobs, also published locally by the client, for immediate server discovery. */
   blobs?: {cid: string; data: Uint8Array}[]
-}
-
-/**
- * Takes a mounted agent out of its document: it gets back the server id it had before the mount
- * (or a fresh one) and keeps its sessions, memory and triggers. The client deletes the document.
- * Owner-only; a developer tool for undoing an adoption.
- */
-export type UnmountAgent = {
-  _: 'UnmountAgent'
-  /** The agent's current `hm://` id. */
-  agentId: string
 }
 
 /** Whether an agent address is an HTTP(S) endpoint without embedded credentials. */

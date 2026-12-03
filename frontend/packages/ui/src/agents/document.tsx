@@ -60,7 +60,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
     )
   if (!hasAgent) {
     // The server answers 404 both for an agent that is not shared with this account and for one it
-    // no longer hosts (orphaned, deleted). The document says an agent lives here, so name both.
+    // no longer hosts (deleted). The document says an agent lives here, so name both.
     const serverHost = (() => {
       try {
         return new URL(serverUrl).host
@@ -108,7 +108,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
               <SizableText color="muted" className="break-words">
                 The app environment at {serverHost} has no agent for this document that your signed-in account can see.
                 Ask the agent's owner to share it with you from its People tab, or sign in as the owner. If the agent
-                was orphaned or deleted, the server no longer knows this document.
+                was deleted, the server no longer knows this document.
               </SizableText>
               <SizableText size="xs" color="muted">
                 This page checks again every few seconds.
