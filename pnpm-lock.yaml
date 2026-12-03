@@ -51,7 +51,7 @@ overrides:
   minimatch@^7: 7.4.8
   minimatch@^9: 9.0.7
   minimatch@^10: 10.2.4
-  cross-spawn: 7.0.6
+  cross-spawn: 7.1.2
   shell-quote: 1.11.0
   basic-ftp: 5.3.1
   lodash: 4.18.1
@@ -120,14 +120,12 @@ overrides:
   hono@<4.12.18: 4.13.11
   ip-address@<=10.1.0: 10.7.4
   hono@<4.12.16: 4.13.11
-  ws@>=8.0.0 <8.20.1: 8.20.1
   '@tootallnate/once@<2.0.1': 2.0.1
   uuid@<11.1.1: 11.1.1
   hono@<4.12.21: 4.13.11
   mermaid@>=11.0.0-alpha.1 <11.16.1: 11.16.1
   brace-expansion@>=5.0.0 <5.0.6: 5.0.12
   joi@<17.13.4: 17.13.4
-  ws@>=8.0.0 <8.21.0: 8.21.0
   ws@>=7.0.0 <7.5.11: 7.5.11
   ws@>=6.0.0 <6.2.4: 6.2.4
   form-data@>=4.0.0 <4.0.6: 4.0.6
@@ -153,7 +151,7 @@ overrides:
   js-yaml@<3.15.0: 3.15.2
   gray-matter@4.0.3>js-yaml: 3.15.2
   js-yaml@>=4.0.0 <=4.1.1: 4.2.0
-  ws: 8.21.0
+  ws: 8.23.1
   js-yaml: 5.4.1
   esbuild: 0.27.2
   fast-xml-parser: 5.7.2
@@ -200,6 +198,7 @@ overrides:
 
 patchedDependencies:
   '@electron/notarize@2.5.0': 75baf70d9bbc3a44306a85fc3feaa0d20f298ff073e41cc066494b4079e752ce
+  '@remix-run/router@1.23.3': b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45
   '@tiptap/core@2.0.3': b361d98d1d17311f25cd2623c91f75ffb26d8ab76d19f16a48139f46dfb9fc91
   appdmg@0.6.6: b79de5cc1695d87f92549dfb4d17f7e5b17aebb2802c5c18b8180f41eadbcf67
   braces@3.0.3: 411c7a2716df27d1e0730797fc85bd5963800936996ac9c692467d88838fc047
@@ -247,7 +246,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.4.4
+        version: 1.4.5
       '@types/glob':
         specifier: ^8.1.0
         version: 8.1.0
@@ -377,7 +376,7 @@ importers:
         version: link:../../packages/client
       '@types/bun':
         specifier: latest
-        version: 1.4.4
+        version: 1.4.5
       '@types/node':
         specifier: ^20.0.0
         version: 20.19.30
@@ -919,8 +918,8 @@ importers:
         specifier: ^6.0.0
         version: 6.1.0(react@18.2.0)
       react-router-dom:
-        specifier: 7.18.2
-        version: 7.18.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+        specifier: 7.18.7
+        version: 7.18.7(@types/react@18.2.64)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
     devDependencies:
       '@types/react':
         specifier: 18.2.64
@@ -1175,8 +1174,8 @@ importers:
         specifier: 18.2.0
         version: 18.2.0(react@18.2.0)
       react-router-dom:
-        specifier: 7.18.2
-        version: 7.18.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+        specifier: 7.18.7
+        version: 7.18.7(@types/react@18.2.64)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
     devDependencies:
       '@types/react':
         specifier: 18.2.64
@@ -2107,7 +2106,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.4.4
+        version: 1.4.5
 
   tests:
     dependencies:
@@ -6765,8 +6764,8 @@ packages:
   '@types/bun@1.3.10':
     resolution: {integrity: sha512-0+rlrUrOrTSskibryHbvQkDOWRJwJZqZlxrUs1u4oOoTln8+WIXBPmAuCF35SWB2z4Zl3E84Nl/D0P7803nigQ==}
 
-  '@types/bun@1.4.4':
-    resolution: {integrity: sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ==}
+  '@types/bun@1.4.5':
+    resolution: {integrity: sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q==}
 
   '@types/cacheable-request@6.0.3':
     resolution: {integrity: sha512-IQ3EbTzGxIigb1I3qPZc1rWJnH0BmSKv5QYTalEwweFvyBDLSAe24zP0le/hyi7ecGfZVlIVAg4BZqb8WBwKqw==}
@@ -7859,8 +7858,8 @@ packages:
   bun-types@1.3.10:
     resolution: {integrity: sha512-tcpfCCl6XWo6nCVnpcVrxQ+9AYN1iqMIzgrSKYMB/fjLtV2eyAVEg7AxQJuCq/26R6HpKWykQXuSOq/21RYcbg==}
 
-  bun-types@1.4.4:
-    resolution: {integrity: sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ==}
+  bun-types@1.4.5:
+    resolution: {integrity: sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg==}
 
   bundle-name@4.1.1:
     resolution: {integrity: sha512-DdH81/zPLVS11EUgWq3tEu/xn+EzljlMYooDNdzWEnFha3R3NBMpMV1UqYIpjYHV/SgpFKMIX1Oh7o06SjM/oA==}
@@ -8360,8 +8359,8 @@ packages:
   cross-fetch@3.2.0:
     resolution: {integrity: sha512-Q+xVJLoGOeIMXZmbUK4HYk+69cQH6LudR0Vu/pRm2YlU/hDV9CiS0gKUMaWY5f2NeUH9C1nV3bsTlCo0FsTV1Q==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   cross-zip@4.0.1:
@@ -13122,8 +13121,8 @@ packages:
       react: 18.2.0
       react-dom: 18.2.0
 
-  react-router-dom@7.18.2:
-    resolution: {integrity: sha512-AIKJ/jgGlFb3EbfCXk5Gzshiwt+l3mqbCrNjmEWMMjqQxNJ3svBa6bgzFyCC2Sw3RA0VWF1kg3uQf2OFhxb8hw==}
+  react-router-dom@7.18.7:
+    resolution: {integrity: sha512-EBWBKV1TjvScebAIvidowN0Bfh9Bg7p54IDBRVJkFXz0wBKTBblDNLxUvCewx/GdzTiC7VWV/MOjWqsLWEMygA==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
       react: 18.2.0
@@ -13135,13 +13134,16 @@ packages:
     peerDependencies:
       react: 18.2.0
 
-  react-router@7.18.2:
-    resolution: {integrity: sha512-aUVMjFm3GAPTTZL7oYr5E7ETiqfQCHRLH+B+5afnICvf0r7kkK4eR6SMuwbSTJw/7t+12khT/Kahij49fqOCIg==}
+  react-router@7.18.7:
+    resolution: {integrity: sha512-nXl672FFobymVY/Ywbo0DnlXV/+VXOB5pOslCeuVqoegwwL7sau2yASdyGoWHvPRxAoqUBrAiFZRdli4nT7Wow==}
     engines: {node: '>=20.0.0'}
     peerDependencies:
+      '@types/react': 18.2.64
       react: 18.2.0
       react-dom: 18.2.0
     peerDependenciesMeta:
+      '@types/react':
+        optional: true
       react-dom:
         optional: true
 
@@ -14976,8 +14978,8 @@ packages:
     resolution: {integrity: sha512-+QU2zd6OTD8XWIJCbffaiQeH9U73qIqafo1x6V1snCWYGJf6cVE0cDR4D8xRzcEnfI21IFrUPzPGtcPf8AC+Rw==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -17757,12 +17759,12 @@ snapshots:
 
   '@malept/cross-spawn-promise@1.1.1':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
     optional: true
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   '@malept/electron-installer-flatpak@0.11.4(supports-color@7.2.0)':
     dependencies:
@@ -17897,7 +17899,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.0.6
       express: 5.2.1(supports-color@7.2.0)
@@ -19555,7 +19557,7 @@ snapshots:
       '@npmcli/package-json': 4.0.1(bluebird@3.7.2)
       '@remix-run/node': 2.17.5(typescript@5.8.3)
       '@remix-run/react': 2.17.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.8.3)
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       '@remix-run/server-runtime': 2.17.5(typescript@5.8.3)
       '@types/mdx': 2.0.13
       '@vanilla-extract/integration': 6.5.0(@types/node@24.19.1)(babel-plugin-macros@3.1.0)(jiti@2.6.1)(lightningcss@1.30.2)(supports-color@7.2.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.8.3)
@@ -19563,7 +19565,7 @@ snapshots:
       cacache: 17.1.4
       chalk: 4.1.2
       chokidar: 3.6.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       dotenv: 16.6.1
       es-module-lexer: 1.7.0
       esbuild: 0.27.2
@@ -19599,7 +19601,7 @@ snapshots:
       tsconfig-paths: 4.2.0
       valibot: 1.4.2(typescript@5.8.3)
       vite-node: 3.2.4(@types/node@24.19.1)(jiti@2.6.1)(lightningcss@1.30.2)(supports-color@7.2.0)(terser@5.46.0)(tsx@4.21.0)(yaml@2.8.3)
-      ws: 8.21.0
+      ws: 8.23.1
     optionalDependencies:
       '@remix-run/serve': 2.17.5(supports-color@7.2.0)(typescript@5.8.3)
       typescript: 5.8.3
@@ -19644,7 +19646,7 @@ snapshots:
 
   '@remix-run/react@2.17.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.8.3)':
     dependencies:
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       '@remix-run/server-runtime': 2.17.5(typescript@5.8.3)
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
@@ -19654,7 +19656,7 @@ snapshots:
     optionalDependencies:
       typescript: 5.8.3
 
-  '@remix-run/router@1.23.3': {}
+  '@remix-run/router@1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)': {}
 
   '@remix-run/serve@2.17.5(supports-color@7.2.0)(typescript@5.8.3)':
     dependencies:
@@ -19672,7 +19674,7 @@ snapshots:
 
   '@remix-run/server-runtime@2.17.5(typescript@5.8.3)':
     dependencies:
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       '@types/cookie': 0.6.0
       '@web3-storage/multipart-parser': 1.0.0
       cookie: 0.7.2
@@ -19686,7 +19688,7 @@ snapshots:
     dependencies:
       '@remix-run/node': 2.17.5(typescript@5.8.3)
       '@remix-run/react': 2.17.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.8.3)
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       react: 18.2.0
       react-router-dom: 6.30.6(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
     optionalDependencies:
@@ -20086,7 +20088,7 @@ snapshots:
       '@opentelemetry/semantic-conventions': 1.40.0
       '@remix-run/node': 2.17.5(typescript@5.8.3)
       '@remix-run/react': 2.17.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.8.3)
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       '@remix-run/server-runtime': 2.17.5(typescript@5.8.3)
       '@sentry/cli': 2.58.6(encoding@0.1.13)(supports-color@7.2.0)
       '@sentry/core': 10.49.0
@@ -20937,9 +20939,9 @@ snapshots:
     dependencies:
       bun-types: 1.3.10
 
-  '@types/bun@1.4.4':
+  '@types/bun@1.4.5':
     dependencies:
-      bun-types: 1.4.4
+      bun-types: 1.4.5
 
   '@types/cacheable-request@6.0.3':
     dependencies:
@@ -22415,7 +22417,7 @@ snapshots:
     dependencies:
       '@types/node': 20.19.30
 
-  bun-types@1.4.4:
+  bun-types@1.4.5:
     dependencies:
       '@types/node': 20.19.30
       undici-types: 7.24.6
@@ -22956,7 +22958,7 @@ snapshots:
 
   cross-env@7.0.3:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   cross-fetch@3.2.0(encoding@0.1.13):
     dependencies:
@@ -22964,7 +22966,7 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -23842,7 +23844,7 @@ snapshots:
       '@ungap/structured-clone': 1.3.0
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.1(supports-color@7.2.0)
       doctrine: 3.0.0
       escape-string-regexp: 4.0.0
@@ -23889,7 +23891,7 @@ snapshots:
       '@types/estree': 1.0.8
       ajv: 6.14.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.1(supports-color@7.2.0)
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -24002,7 +24004,7 @@ snapshots:
 
   execa@0.7.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 3.0.0
       is-stream: 1.1.0
       npm-run-path: 2.0.2
@@ -24012,7 +24014,7 @@ snapshots:
 
   execa@1.0.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 4.1.0
       is-stream: 1.1.0
       npm-run-path: 2.0.2
@@ -24022,7 +24024,7 @@ snapshots:
 
   execa@5.1.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 2.1.0
       is-stream: 2.0.1
@@ -24034,7 +24036,7 @@ snapshots:
 
   execa@7.2.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 6.0.1
       human-signals: 4.3.1
       is-stream: 3.0.0
@@ -24340,7 +24342,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data@4.0.6:
@@ -24710,7 +24712,7 @@ snapshots:
       buffer-image-size: 0.6.4
       entities: 7.0.1
       whatwg-mimetype: 3.0.0
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -25847,7 +25849,7 @@ snapshots:
       whatwg-encoding: 2.0.0
       whatwg-mimetype: 3.0.0
       whatwg-url: 12.0.1
-      ws: 8.21.0
+      ws: 8.23.1
       xml-name-validator: 4.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -25875,7 +25877,7 @@ snapshots:
       whatwg-encoding: 3.1.1
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
-      ws: 8.21.0
+      ws: 8.23.1
       xml-name-validator: 5.0.0
     transitivePeerDependencies:
       - bufferutil
@@ -26008,7 +26010,7 @@ snapshots:
       third-party-web: 0.29.2
       tldts-icann: 7.4.12
       web-features: 3.37.0
-      ws: 8.21.0
+      ws: 8.23.1
       yargs: 17.7.2
       yargs-parser: 21.1.1
     transitivePeerDependencies:
@@ -28961,7 +28963,7 @@ snapshots:
       devtools-protocol: 0.0.1666840
       typed-query-selector: 2.12.2
       webdriver-bidi-protocol: 0.4.3
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - proxy-agent
@@ -29061,14 +29063,14 @@ snapshots:
   react-devtools-core@7.0.1:
     dependencies:
       shell-quote: 1.11.0
-      ws: 8.21.0
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
   react-devtools@7.0.1(supports-color@7.2.0):
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       electron: 44.9.3(supports-color@7.2.0)
       internal-ip: 6.2.0
       minimist: 1.2.8
@@ -29215,28 +29217,31 @@ snapshots:
 
   react-router-dom@6.30.6(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
       react-router: 6.30.6(react@18.2.0)
 
-  react-router-dom@7.18.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  react-router-dom@7.18.7(@types/react@18.2.64)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
-      react-router: 7.18.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      react-router: 7.18.7(@types/react@18.2.64)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+    transitivePeerDependencies:
+      - '@types/react'
 
   react-router@6.30.6(react@18.2.0):
     dependencies:
-      '@remix-run/router': 1.23.3
+      '@remix-run/router': 1.23.3(patch_hash=b38e1fb9c535c9b94cea7bd702076e6e45a94e686bf0bd042c2b78f4cbf12c45)
       react: 18.2.0
 
-  react-router@7.18.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  react-router@7.18.7(@types/react@18.2.64)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       cookie: 1.1.1
       react: 18.2.0
       set-cookie-parser: 2.7.2
     optionalDependencies:
+      '@types/react': 18.2.64
       react-dom: 18.2.0(react@18.2.0)
 
   react-style-singleton@2.2.3(@types/react@18.2.64)(react@18.2.0):
@@ -30031,7 +30036,7 @@ snapshots:
       recast: 0.23.11
       semver: 7.8.5
       use-sync-external-store: 1.6.0(react@18.2.0)
-      ws: 8.21.0
+      ws: 8.23.1
     optionalDependencies:
       '@types/react': 18.2.64
       prettier: 3.1.1
@@ -31502,7 +31507,7 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@8.21.0: {}
+  ws@8.23.1: {}
 
   wsl-utils@0.1.0:
     dependencies:
