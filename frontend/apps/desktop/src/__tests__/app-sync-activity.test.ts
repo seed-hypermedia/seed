@@ -1,6 +1,6 @@
 import {QueryClient, QueryObserver} from '@tanstack/react-query'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
+import {queryKeys} from '@shm/shared/models/query-keys'
 
 // ---- Mocks for heavy Electron/gRPC deps ----
 
@@ -165,10 +165,10 @@ describe('activity event processing', () => {
       }
     })
 
-    describe('activity order', () => {
+    describe('account list', () => {
       const orderInvalidations = () =>
         appInvalidateQueriesMock.mock.calls.filter(
-          (call) => JSON.stringify(call[0]) === JSON.stringify(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY),
+          (call) => JSON.stringify(call[0]) === JSON.stringify([queryKeys.LIST_ACCOUNTS]),
         ).length
       const comment = () =>
         makeBlobEvent(
@@ -205,12 +205,14 @@ describe('activity event processing', () => {
 
       it('is left alone by blobs that do not move a space', async () => {
         const {processEvents} = await loadModule()
-        processEvents([
-          makeBlobEvent('Capability', 'hm://z6MkOwner/doc'),
-          makeBlobEvent('Contact', 'hm://z6MkOwner'),
-          makeBlobEvent('DagPB', ''),
-        ])
+        processEvents([makeBlobEvent('Contact', 'hm://z6MkOwner'), makeBlobEvent('DagPB', '')])
         expect(orderInvalidations()).toBe(0)
+      })
+
+      it('is refreshed by a capability, which lets the daemon index documents it was holding back', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Capability', 'hm://z6MkOwner/doc')])
+        expect(orderInvalidations()).toBe(1)
       })
 
       it('merges a burst into one refresh that still reports the last change', async () => {

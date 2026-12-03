@@ -22,7 +22,7 @@ import type {Event} from '@shm/shared/client/.generated/activity/v1alpha/activit
 import {DISCOVERY_DEBOUNCE_MS} from '@shm/shared/constants'
 import {DiscoveryScope, discoveryUrl} from '@shm/shared/discovery'
 import {getErrorMessage, HMRedirectError, HMResourceTombstoneError} from '@shm/shared/models/entity'
-import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {createResourceFetcher} from '@shm/shared/resource-loader'
 import {tryUntilSuccess} from '@shm/shared/try-until-success'
@@ -31,6 +31,7 @@ import {hmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {StateStream, writeableStateStream} from '@shm/shared/utils/stream'
 import {observable} from '@trpc/server/observable'
 import z from 'zod'
+import {readAccountActivityOrder} from './app-account-activity'
 import {isAnyWindowFocused, onAppFocusChange} from './app-focus'
 import {appInvalidateQueries, getInvalidationTargetWindowCount} from './app-invalidation'
 import {t} from './app-trpc'
@@ -122,9 +123,9 @@ function getDiscoveryPollInterval(): number {
 // Debounce window for batching invalidations
 const INVALIDATION_DEBOUNCE_MS = 100
 
-// The least time between two refreshes of the spaces' activity order. A sync delivers Refs and
-// Comments for minutes on end, and each refresh lists every account the node knows.
-const ACTIVITY_ORDER_REFRESH_MIN_MS = 5_000
+// The least time between two refreshes of the account list. A sync delivers Refs and Comments for
+// minutes on end, and each refresh lists every account the node knows.
+const ACCOUNT_LIST_REFRESH_MIN_MS = 5_000
 
 // Max entries for lastKnownVersions to prevent unbounded memory growth
 const MAX_KNOWN_VERSIONS = 500
@@ -314,28 +315,28 @@ function scheduleInvalidation(resource: string) {
   }
 }
 
-// ============ Activity Order ============
+// ============ Account List ============
 
-let activityOrderTimer: ReturnType<typeof setTimeout> | null = null
-let activityOrderPending = false
+let accountListTimer: ReturnType<typeof setTimeout> | null = null
+let accountListPending = false
 
 /**
- * Tells every window that the spaces' activity order changed. The first change after a quiet
- * stretch goes out at once; changes during a burst are merged into one refresh when the interval
- * ends, so the last change is never left unreported.
+ * Tells every window that the account list and its activity order changed. The first change
+ * after a quiet stretch goes out at once; changes during a burst are merged into one refresh when
+ * the interval ends, so the last change is never left unreported.
  */
-function invalidateActivityOrder() {
-  if (activityOrderTimer) {
-    activityOrderPending = true
+function invalidateAccountList() {
+  if (accountListTimer) {
+    accountListPending = true
     return
   }
-  appInvalidateQueries(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY)
-  activityOrderTimer = setTimeout(() => {
-    activityOrderTimer = null
-    if (!activityOrderPending) return
-    activityOrderPending = false
-    invalidateActivityOrder()
-  }, ACTIVITY_ORDER_REFRESH_MIN_MS)
+  appInvalidateQueries([queryKeys.LIST_ACCOUNTS])
+  accountListTimer = setTimeout(() => {
+    accountListTimer = null
+    if (!accountListPending) return
+    accountListPending = false
+    invalidateAccountList()
+  }, ACCOUNT_LIST_REFRESH_MIN_MS)
 }
 
 // ============ Activity Feed Polling ============
@@ -630,11 +631,15 @@ function processEventsInner(events: Event[]) {
     appInvalidateQueries([queryKeys.DOC_CITATIONS])
   }
 
-  // A space's activity time is its latest document change or comment (`spaces.last_change_time`
+  // Nothing polls the account list, so every blob that changes what it returns must be named
+  // here. Its order is each space's latest document change or comment (`spaces.last_change_time`
   // and `last_comment_time` in the daemon), which Ref and Comment blobs move, tombstones included.
-  // Profile blobs reach the same query through the LIST_ACCOUNTS invalidation above.
-  if (seenBlobTypes.has('comment') || seenBlobTypes.has('ref')) {
-    invalidateActivityOrder()
+  // A Ref also brings a new space into the list and changes the home document an account is shown
+  // by. A Capability counts too: the daemon holds back a Ref whose signer is not a writer yet and
+  // indexes it when the Capability arrives, under its old blob id, so the feed never reports that
+  // Ref by itself. Profile blobs are handled above.
+  if (seenBlobTypes.has('comment') || seenBlobTypes.has('ref') || seenBlobTypes.has('capability')) {
+    invalidateAccountList()
   }
 
   // Any feed-visible event type → invalidate feed caches once for the whole batch
@@ -1141,6 +1146,9 @@ const unpackedHmIdSchema = z.object({
 })
 
 export const syncApi = t.router({
+  // Every space the node knows, most recently active first, read once for all windows.
+  accountActivityOrder: t.procedure.query(() => readAccountActivityOrder()),
+
   // Subscribe to a resource - starts discovery and activity polling
   subscribe: t.procedure
     .input(

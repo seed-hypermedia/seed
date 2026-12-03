@@ -66,6 +66,12 @@ export type UniversalClient = {
     request: ListAccountsRequest,
     options?: UniversalClientRequestOptions,
   ) => Promise<ListAccountsResponse>
+  /**
+   * Every space the node knows, most recently active first. Offered where the host keeps the
+   * `LIST_ACCOUNTS` queries fresh by itself (the desktop), so the caller need not poll; without
+   * it, page through `listAccounts`.
+   */
+  listAccountActivityOrder?: () => Promise<string[]>
   /** Lists document attribute names for autocomplete. */
   listDocumentAttributeNames?: (
     request: ListDocumentAttributeNamesRequest,

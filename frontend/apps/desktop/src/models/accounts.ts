@@ -11,6 +11,10 @@ import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {useQueries, useQuery, UseQueryOptions} from '@tanstack/react-query'
 
+/**
+ * The accounts the node knows. Nothing polls it: the main process invalidates `LIST_ACCOUNTS` when a
+ * Ref, Comment or Profile arrives (see `app-sync.ts`).
+ */
 export function useAccountList({queryOptions}: {queryOptions?: Partial<ListAccountsRequest>} = {}) {
   const q = useQuery({
     queryKey: [queryKeys.LIST_ACCOUNTS],
@@ -35,7 +39,9 @@ export function useAccountList({queryOptions}: {queryOptions?: Partial<ListAccou
         accountsMetadata,
       }
     },
-    refetchInterval: 1000 * 15, // 15 seconds
+    // Read again when a page showing it is opened or its window gets the focus after this long, in case the feed
+    // did not report a change.
+    staleTime: 60_000,
   })
   return q
 }

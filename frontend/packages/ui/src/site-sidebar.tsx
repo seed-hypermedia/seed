@@ -11,9 +11,9 @@ import {IS_DESKTOP} from '@shm/shared/constants'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY} from '@shm/shared/models/query-keys'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {useQuery} from '@tanstack/react-query'
 import {ChevronsUpDown, Plus, Search} from 'lucide-react'
-import {useEffect, useState, type ReactNode} from 'react'
+import {useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {
   DropdownMenu,
@@ -30,28 +30,12 @@ import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
 
-// How often the web re-reads the activity order. The web has no signal for it yet: the change stream names
-// resources a page watches, not the spaces an account has joined.
-const WEB_ACTIVITY_ORDER_POLL_MS = 15_000
-// How old the activity order may be before a window that regains the focus reads it again. Nothing is asked on a
+// How often the sidebar re-reads the activity order where nothing tells it of changes: on the web, whose change
+// stream names the resources a page watches, not the spaces an account has joined.
+const ACTIVITY_ORDER_POLL_MS = 15_000
+// How old the activity order may be before a window that is shown again reads it once more. Nothing is asked on a
 // timer; this only covers a change the activity feed never reported.
 const ACTIVITY_ORDER_STALE_MS = 60_000
-
-/** Tells whether the user is working in this window. */
-function useWindowFocused() {
-  const [focused, setFocused] = useState(() => typeof document === 'undefined' || document.hasFocus())
-  useEffect(() => {
-    const update = () => setFocused(document.hasFocus())
-    update()
-    window.addEventListener('focus', update)
-    window.addEventListener('blur', update)
-    return () => {
-      window.removeEventListener('focus', update)
-      window.removeEventListener('blur', update)
-    }
-  }, [])
-  return focused
-}
 
 /** Shared sidebar content for web and desktop; platform shells own its size and visibility. */
 export function SiteSidebar({
@@ -86,26 +70,25 @@ export function SiteSidebar({
     ),
   )
   const client = useUniversalClient()
-  // The desktop does not poll: its main process follows the activity feed and invalidates this query when a
-  // document change, comment or profile arrives. Every window hears that, so only the one in use reads the order
-  // again; the others keep what they have, stay invalidated, and catch up when they get the focus.
-  const windowFocused = useWindowFocused()
-  const hasActivityOrder = useQueryClient().getQueryData(ACCOUNT_ACTIVITY_ORDER_QUERY_KEY) !== undefined
+  // The desktop does not poll: its main process follows the activity feed, invalidates this query in every window
+  // when a document change, comment or profile arrives, and reads the order once for all of them.
+  const {listAccounts, listAccountActivityOrder} = client
   const activityOrder = useQuery({
     queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY,
-    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!client.listAccounts && (windowFocused || !hasActivityOrder),
+    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!(listAccountActivityOrder || listAccounts),
     queryFn: async () => {
+      if (listAccountActivityOrder) return listAccountActivityOrder()
       const uids: string[] = []
       let pageToken = ''
       do {
-        const response = await client.listAccounts!(new ListAccountsRequest({pageSize: 1000, pageToken}))
+        const response = await listAccounts!(new ListAccountsRequest({pageSize: 1000, pageToken}))
         uids.push(...response.accounts.map((account) => account.id))
         pageToken = response.nextPageToken
       } while (pageToken)
       return uids
     },
     staleTime: ACTIVITY_ORDER_STALE_MS,
-    refetchInterval: IS_DESKTOP ? false : WEB_ACTIVITY_ORDER_POLL_MS,
+    refetchInterval: listAccountActivityOrder ? false : ACTIVITY_ORDER_POLL_MS,
   })
   const activityRanks = new Map(activityOrder.data?.map((uid, index) => [uid, index]))
   const spacesHomeMetadata = useSpacesHomeMetadata(siteUids)

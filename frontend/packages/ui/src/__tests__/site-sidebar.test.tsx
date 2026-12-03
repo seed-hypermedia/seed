@@ -5,7 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {UniversalAppProvider} from '@shm/shared/routing'
-import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY, queryKeys} from '@shm/shared/models/query-keys'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {CreateSpaceProvider} from '../create-space-context'
 import {SiteSidebar} from '../site-sidebar'
@@ -90,6 +90,8 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
         openUrl={() => {}}
         universalClient={
           {
+            // The desktop reads the order through its main process, which keeps it fresh without a timer.
+            listAccountActivityOrder: viewer.desktop ? async () => (activityRequests++, activityOrder) : undefined,
             listAccounts: async ({pageToken}: {pageToken: string}) => ({
               ...(pageToken ? {} : (activityRequests++, {})),
               accounts: (pageToken ? activityOrder.slice(1) : activityOrder.slice(0, 1)).map((id) => ({id})),
@@ -182,19 +184,12 @@ describe('site selector', () => {
   })
 
   describe('activity order freshness', () => {
-    let hasFocus: {mockReturnValue: (focused: boolean) => unknown; mockRestore: () => void}
-    const setFocus = (focused: boolean) => {
-      hasFocus.mockReturnValue(focused)
-      act(() => void window.dispatchEvent(new Event(focused ? 'focus' : 'blur')))
-    }
     const settle = () => act(() => vi.advanceTimersByTimeAsync(100))
     const menuItems = () => Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
     beforeEach(() => {
       vi.useFakeTimers()
-      hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     })
     afterEach(() => {
-      hasFocus.mockRestore()
       vi.useRealTimers()
     })
 
@@ -209,70 +204,36 @@ describe('site selector', () => {
       await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
       expect(activityRequests).toBe(1)
 
-      // What the desktop main process broadcasts when a document change or comment arrives.
+      // What the desktop main process broadcasts when a document change, comment or profile arrives. A window in
+      // the background is kept current too.
+      const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('blur')))
       activityOrder = ['older', 'joined']
-      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
-      await settle()
-      expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
-      expect(activityRequests).toBe(2)
-
-      // A profile change invalidates the whole account list, which covers the order too.
-      activityOrder = ['joined', 'older']
       await act(() => queryClient.invalidateQueries({queryKey: [queryKeys.LIST_ACCOUNTS]}))
       await settle()
-      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
-      expect(activityRequests).toBe(3)
-    })
-
-    it('leaves a window out of use alone until it gets the focus, then catches it up', async () => {
-      viewer.desktop = true
-      hasFocus.mockReturnValue(false)
-      activityOrder = ['joined', 'older']
-      openSelector()
-      await settle()
-      // A window opened in the background still reads the order once.
-      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
-      expect(activityRequests).toBe(1)
-
-      activityOrder = ['older', 'joined']
-      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
-      await act(() => queryClient.invalidateQueries({queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY}))
-      await settle()
-      expect(activityRequests).toBe(1)
-
-      setFocus(true)
-      await settle()
+      hasFocus.mockRestore()
       expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
       expect(activityRequests).toBe(2)
-
-      // Nothing changed while it was away this time, and it was read a moment ago: no request.
-      setFocus(false)
-      setFocus(true)
-      await settle()
-      expect(activityRequests).toBe(2)
     })
 
-    it('reads the order again when a window returns after a long time away', async () => {
+    it('reads the order once more when a window is shown again after a long time', async () => {
       viewer.desktop = true
       act(() => root.render(<Page />))
       await settle()
-      setFocus(false)
       await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
       expect(activityRequests).toBe(1)
-      setFocus(true)
+      act(() => root.unmount())
+      root = createRoot(container)
+      act(() => root.render(<Page />))
       await settle()
       expect(activityRequests).toBe(2)
     })
 
-    it('polls on the web only while its tab has the focus', async () => {
+    it('still polls on the web, which has no signal for the order', async () => {
       act(() => root.render(<Page />))
       await settle()
       expect(activityRequests).toBe(1)
       await act(() => vi.advanceTimersByTimeAsync(15_000))
-      expect(activityRequests).toBe(2)
-
-      setFocus(false)
-      await act(() => vi.advanceTimersByTimeAsync(60_000))
       expect(activityRequests).toBe(2)
     })
   })

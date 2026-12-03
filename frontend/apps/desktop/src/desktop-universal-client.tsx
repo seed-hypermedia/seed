@@ -43,6 +43,7 @@ export const desktopUniversalClient: UniversalClient = {
   publish: seedClient.publish,
   queryDocuments: (request, options) => grpcClient.documents.queryDocuments(request, options),
   listAccounts: (request, options) => grpcClient.documents.listAccounts(request, options),
+  listAccountActivityOrder: () => trpcClient.sync.accountActivityOrder.query(),
   listWritableLocations: async (accountUid) => {
     const result = await grpcClient.accessControl.listCapabilitiesForDelegate({
       delegate: accountUid,
