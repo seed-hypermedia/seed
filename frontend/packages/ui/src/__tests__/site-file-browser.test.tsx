@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
+import type {HMDocumentInfo, HMResourceTombstone} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {latestId} from '@shm/shared/utils/entity-id-url'
 import {UniversalAppContext} from '@shm/shared/routing'
@@ -41,7 +41,7 @@ if (typeof PointerEvent === 'undefined') vi.stubGlobal('PointerEvent', MouseEven
 let container: HTMLDivElement
 let root: Root
 /** Indexed document info by ID. An ID without an entry fails to load, as an unknown document does. */
-let infos: Map<string, HMDocumentInfo>
+let infos: Map<string, HMDocumentInfo | HMResourceTombstone>
 let directory: HMDocumentInfo[]
 const openRoute = vi.fn()
 function Routing({children}: {children: ReactNode}) {
@@ -62,7 +62,7 @@ function makeDoc(
   {space = 'site', navigationCards = []}: {space?: string; navigationCards?: string[]} = {},
 ) {
   const id = hmId(space, {path})
-  const info = {id, path, metadata: {name}, visibility, navigationCards} as unknown as HMDocumentInfo
+  const info = {type: 'document', id, path, metadata: {name}, visibility, navigationCards} as unknown as HMDocumentInfo
   infos.set(id.id, info)
   return info
 }
@@ -71,12 +71,19 @@ function makeDoc(
 function redirect(from: string, to: string, republish = false) {
   const id = hmId('site', {path: from.split('/').slice(3)})
   infos.set(id.id, {
+    type: 'document',
     id,
     path: id.path,
     metadata: {},
     visibility: 'PUBLIC',
     redirectInfo: {type: 'redirect', target: to, republish},
   } as unknown as HMDocumentInfo)
+}
+
+/** Indexes a tombstone at a path, as a deleted document leaves behind. */
+function tombstone(from: string) {
+  const id = hmId('site', {path: from.split('/').slice(3)})
+  infos.set(id.id, {type: 'tombstone', id} as HMResourceTombstone)
 }
 
 /** Sets the published documents title search can find, and the local drafts. */
@@ -93,7 +100,7 @@ function listDirectory(id: ReturnType<typeof hmId> | null) {
 /** Sets the navigation Cards the backend derived for a document. */
 function setCards(parent: string, links: string[]) {
   const info = infos.get(parent)
-  if (!info) throw new Error(`Missing fixture ${parent}`)
+  if (!info || info.type !== 'document') throw new Error(`Missing fixture ${parent}`)
   infos.set(parent, {...info, navigationCards: links})
 }
 
@@ -309,6 +316,30 @@ describe('SiteFileBrowser', () => {
     render()
     expect(container.textContent).toContain('Guides')
     expect(container.textContent).toContain('Could not load page.')
+  })
+
+  it('hides a Card whose target was deleted', () => {
+    makeDoc(['live'], 'Live page')
+    tombstone('hm://site/deleted')
+    setCards('hm://site', ['hm://site/deleted', 'hm://site/live'])
+    render()
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
+    expect(container.querySelector('[role="treeitem"]')?.textContent).toBe('Live page')
+    expect(container.textContent).not.toContain('deleted')
+    expect(container.textContent).not.toContain('Could not load page.')
+  })
+
+  it('hides a moved Card whose new address was deleted', () => {
+    makeDoc(['live'], 'Live page')
+    // The Card points at the old path; the move redirects to a path that is a tombstone.
+    redirect('hm://site/old', 'hm://site/new')
+    tombstone('hm://site/new')
+    setCards('hm://site', ['hm://site/old', 'hm://site/live'])
+    render()
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
+    expect(container.querySelector('[role="treeitem"]')?.textContent).toBe('Live page')
+    expect(container.textContent).not.toContain('old')
+    expect(container.textContent).not.toContain('Could not load page.')
   })
 
   it('keeps unlinked unpublished drafts accessible without creating path-tree entries', () => {

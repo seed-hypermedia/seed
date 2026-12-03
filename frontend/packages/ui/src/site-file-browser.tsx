@@ -406,17 +406,13 @@ function CardNavigationBranch(props: CardNavigationBranchProps) {
 function CardNavigationRow({walk, ...props}: CardNavigationBranchProps) {
   const info = useDocumentInfo(props.id, {useErrorBoundary: false})
   const retry = () => void info.refetch()
-  const redirect = info.data?.redirectInfo
+  if (info.data?.type === 'tombstone' && props.ancestors.length > 0) return null
+  const document = info.data?.type === 'document' ? info.data : null
+  const redirect = document?.redirectInfo
   const walked = walk ?? {visited: [props.id.id], republishedAt: null}
   if (!redirect) {
     return (
-      <CardNavigationEntry
-        {...props}
-        walk={walked}
-        info={info.data ?? null}
-        isLoading={info.isInitialLoading}
-        onRetry={retry}
-      />
+      <CardNavigationEntry {...props} walk={walked} info={document} isLoading={info.isInitialLoading} onRetry={retry} />
     )
   }
   const target = unpackHmId(redirect.target)

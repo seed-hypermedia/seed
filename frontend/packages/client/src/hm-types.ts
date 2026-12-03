@@ -1586,13 +1586,20 @@ export const HMResourceMetadataRequestSchema = z.object({
 })
 export type HMResourceMetadataRequest = z.infer<typeof HMResourceMetadataRequestSchema>
 
-/** Indexed information about a published document, without its content. Null when it cannot be read. */
+/**
+ * Indexed information about a published document, without its content; or a tombstone for a confirmed deletion. Null when it cannot be read.
+ */
 export const HMDocumentInfoRequestSchema = z.object({
   key: z.literal('DocumentInfo'),
   input: unpackedHmIdSchema,
-  output: HMDocumentInfoSchema.nullable(),
+  output: z.union([HMDocumentInfoSchema, HMResourceTombstoneSchema]).nullable(),
 })
 export type HMDocumentInfoRequest = z.infer<typeof HMDocumentInfoRequestSchema>
+
+/**
+ * A document's indexed info, or a tombstone for a confirmed deletion; null when it cannot be read.
+ */
+export type HMDocumentInfoResult = HMDocumentInfoRequest['output']
 
 export const HMAccountRequestSchema = z.object({
   key: z.literal('Account'),
