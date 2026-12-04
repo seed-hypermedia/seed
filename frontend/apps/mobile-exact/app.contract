@@ -18,8 +18,8 @@ use ProfileScreen, ProfilePage, ProfileReply from "./profile.contract"
 use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contract"
 // <<< pkg:vault imports
 
-// Keep document links on the server of the visible reader, without changing account settings.
-fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
+// Scope generated lookup refs only. Leave original addresses and already-scoped content refs alone.
+fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") and not url.slice(3).toLowerCase().startsWith("%40site%3a") and not url.slice(3).toLowerCase().startsWith("%40read%3a") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
 
 // Data crosses the Exact seam as a projection. Only the data module writes desktop-shaped records.
 shape BookmarkWriteReply

@@ -2,22 +2,22 @@
 // stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
 
 import {
-  exactDocumentRef,
   canonicalBookmarkUrl,
   bookmarkRef,
   type Bookmark,
   type BookmarkCheck,
   type BookmarkSnapshot,
 } from './bookmarks'
+import {CID} from 'multiformats/cid'
+import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
+  addressRouteOfRef,
   authorHref,
   blockRefFromUrl,
   directoryHref,
   docHref,
   hmUrl,
-  hostOf,
-  linkOfRef,
   mediaUrl,
   parseRef,
   refFromUrl,
@@ -261,25 +261,57 @@ function isPublic(info: any): boolean {
 
 // ─── documents ─────────────────────────────────────────────────────────────
 
+// A daemon may reorder heads or serialize a base58btc CID in base32. Compare identities, not wire spellings.
+function sameVersion(requested: string, returned: unknown): boolean {
+  if (typeof returned !== 'string') return false
+  if (requested === returned) return true // the address parser already validated the requested heads
+  const canonical = (v: string) =>
+    v
+      .split('.')
+      .map((h) => CID.parse(h).toString())
+      .sort()
+      .join('.')
+  try {
+    return canonical(requested) === canonical(returned)
+  } catch {
+    return false
+  }
+}
+
 async function fetchDocument(
   server: string,
   ref: string,
+  version?: string,
   visited = new Set<string>(),
   exact = false,
 ): Promise<{ref: string; doc: any}> {
   if (visited.has(ref) || visited.size >= 10)
     throw new Error('This document has a redirect loop or too many redirects.')
   visited.add(ref)
-  const res = await api(server, 'Resource', {id: hmUrl(ref)})
-  if (res?.type === 'redirect' && res.redirectTarget) {
-    if (exact) throw new Error('The saved address redirects to another document.')
-    const target =
-      typeof res.redirectTarget === 'string'
-        ? refFromUrl(res.redirectTarget)
-        : res.redirectTarget?.id
-          ? refFromUrl(res.redirectTarget.id)
-          : null
-    if (target) return fetchDocument(server, target, visited)
+  const id = hmUrl(ref) + (version ? `?v=${encodeURIComponent(version)}` : '')
+  const res = await api(server, 'Resource', {id})
+  if (res?.type === 'redirect') {
+    // A move is not proof that another document is the requested revision.
+    const republish = res.republish === true
+    if (exact && !republish) throw new Error('The saved address redirects to another document.')
+    if (version && !republish) throw new Error('The pinned document was redirected.')
+    const target = res.redirectTarget
+    const url = typeof target === 'string' ? target : target?.id
+    const next = typeof url === 'string' ? planSeedRead(parseSeedAddress(url)) : null
+    if (
+      next?.kind !== 'read' ||
+      next.address.source.kind !== 'account' ||
+      (next.address.target.kind !== 'publication' && next.address.target.kind !== 'resource') ||
+      next.address.fragment ||
+      next.address.rawQuery !== null ||
+      target?.version ||
+      target?.blockRef ||
+      Object.keys(target?.pageParams ?? {}).length
+    )
+      throw new Error('This redirect target is not a plain document.')
+    const resolved = await fetchDocument(server, refOf(next.uid, next.address.target.path), version, visited, exact)
+    // Display a republished body at the mirror. The target identity and version were checked at its own hop.
+    return republish ? {ref, doc: resolved.doc} : resolved
   }
   if (res?.type !== 'document') {
     const what =
@@ -288,6 +320,14 @@ async function fetchDocument(
         : `This document is unavailable (${res?.type ?? 'unknown'}).`
     throw new Error(what)
   }
+  const {uid, path} = parseRef(ref)
+  if (
+    (res.document?.account !== undefined && res.document.account !== uid) ||
+    (res.document?.path !== undefined && res.document.path !== (path.length ? `/${path.join('/')}` : ''))
+  )
+    throw new Error('The server returned a different document.')
+  if (version && !sameVersion(version, res.document?.version))
+    throw new Error('The server did not return the requested document version.')
   return {ref, doc: res.document}
 }
 
@@ -344,45 +384,37 @@ async function childItems(server: string, uid: string, path: string[], content: 
   return results.map((r: any) => itemOf(server, r, names)).filter((i: DocItem) => !refd.has(i.id))
 }
 
-/**
- * A deep link (the `doc` route's parameter is then a whole URL) → a ref: `hm://uid/a` and `https://host/hm/uid/a`
- * directly; a site page `https://host/a/b` through that site's home account (`host/hm/api/config`, the current
- * server's when it is the same host). Null: not a document link.
- */
-export async function resolveLink(server: string, url: string): Promise<string | null> {
-  const direct = refFromUrl(url)
-  if (direct) return direct
-  const site = siteUrlParts(url)
-  if (!site) return null
-  const origin = hostOf(site.origin) === hostOf(server) ? server : site.origin
-  const home = await siteHomeUid(origin)
-  return refOf(home, site.path)
+/** Only a positive registration for this exact origin can turn a site URL into a document. */
+async function resolveAddress(link: string): Promise<ReadPlan> {
+  const address = parseSeedAddress(link)
+  const plan = planSeedRead(address)
+  if (plan.kind === 'web' && !siteUrlParts(/^https?:\/\//i.test(link) ? link : `https://${link}`)) return plan
+  if (plan.kind !== 'web' && plan.kind !== 'resolve-site') return plan
+  const uid = await siteHomeUid(plan.origin)
+  return planSeedRead(address, {origin: plan.origin, uid})
 }
 
-function linkServer(server: string, link: string): string {
-  try {
-    return /^https?:\/\//i.test(link) ? new URL(link).origin : server
-  } catch {
-    return server
+async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
+  let requestedRef: string
+  let version: string | undefined
+  if (link !== undefined) {
+    const plan = await resolveAddress(link)
+    if (plan.kind !== 'read') {
+      if (plan.kind === 'unsupported') throw new Error(`This reader cannot open the requested ${plan.reason}.`)
+      throw new Error('This link is not a Hypermedia document.')
+    }
+    const {target, fragment} = plan.address
+    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment)
+      throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
+    server = plan.origin ?? server
+    requestedRef = refOf(plan.uid, target.path)
+    version = target.version.kind === 'pinned' ? target.version.value : undefined
+  } else {
+    const {uid, path} = parseRef(requested)
+    requestedRef = requested === '' ? await siteHomeUid(server) : refOf(uid, path)
+    if (!requestedRef) throw new Error('This link is not a document.')
   }
-}
-
-async function buildPage(server: string, requested: string): Promise<DocPage> {
-  const saved = requested.startsWith('bookmark:')
-  const url = saved ? requested.slice('bookmark:'.length) : requested
-  if (saved && !exactDocumentRef(url)) throw new Error('This version of the reader cannot open this exact address.')
-  const link = linkOfRef(url)
-  // A typed web address is read from its own server, never silently from the default.
-  server = linkServer(server, link)
-  let parsed = parseRef(requested)
-  if (link) {
-    const r = await resolveLink(server, link)
-    if (!r) throw new Error('This link is not a Hypermedia document.')
-    parsed = parseRef(r)
-  }
-  const requestedRef = requested === '' ? await siteHomeUid(server) : parsed.uid ? refOf(parsed.uid, parsed.path) : ''
-  if (!requestedRef) throw new Error('This link is not a document.')
-  const {ref, doc} = await fetchDocument(server, requestedRef, new Set(), saved)
+  const {ref, doc} = await fetchDocument(server, requestedRef, version, new Set(), requested.startsWith('bookmark:'))
   const {uid, path} = parseRef(ref)
   const content: HMBlockNode[] = doc.content ?? []
 
@@ -456,14 +488,17 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     dirHref: directoryHref(uid),
     bookmarkUrl: address === hmUrl(ref) ? address : '',
     version: typeof doc.version === 'string' ? doc.version : '',
-    shareUrl: `${server}/hm/${hmUrl(ref).slice(5)}`,
+    shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
   }
 }
 
-function failedPage(server: string, ref: string, e: unknown): DocPage {
-  const link = linkOfRef(ref)
-  server = linkServer(server, link)
-  const {uid, path} = ref.startsWith('bookmark:') || linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
+function failedPage(server: string, ref: string, link: string | undefined, e: unknown): DocPage {
+  const address = link === undefined ? null : parseSeedAddress(link)
+  if (address && address.kind !== 'invalid') {
+    const origin = address.kind === 'seed' ? address.source.origin : address.origin
+    server = origin ?? server
+  }
+  const {uid, path} = link === undefined ? parseRef(ref) : {uid: '', path: [] as string[]}
   return {
     ref,
     server,
@@ -481,7 +516,7 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
     dirHref: uid ? directoryHref(uid) : '',
     bookmarkUrl: '',
     version: '',
-    shareUrl: '',
+    shareUrl: address && address.kind !== 'invalid' ? link ?? '' : '',
   }
 }
 
@@ -492,12 +527,15 @@ export async function loadDoc(server: string, ref: string): Promise<DocPage> {
   let p = inflight.get(key)
   if (!p) {
     const started = generation(server)
-    p = buildPage(server, ref).then(
+    // Keep the full scoped ref in the cache key, but use the original link for parsing and Share.
+    const route = ref.startsWith('bookmark:') ? {link: ref.slice(9), contextOrigin: null} : addressRouteOfRef(ref)
+    const readServer = route?.contextOrigin ?? server
+    p = buildPage(readServer, ref, route?.link).then(
       (page) => {
         if (generation(server) === started) docCache.set(key, page)
         return page
       },
-      (e) => failedPage(server, ref, e),
+      (e) => failedPage(readServer, ref, route?.link, e),
     )
     const request = p
     p.finally(() => {

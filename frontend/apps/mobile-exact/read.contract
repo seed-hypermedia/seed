@@ -247,7 +247,7 @@ component DocBlockView
                 column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
                   DocItemRow(item=it, testId=tid(active, `query-item-${j}`))
         if b.kind == "button"
-          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none"
+          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none" testId=tid(active, `block-button-${index}`)
             text b.title font="-exact-headline" color="ink.on-brand"
         if b.kind == "media"
           link href=b.href display="flex" flex-direction="row" gap=10 align-items="center" padding=12 border-radius=10 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
@@ -304,7 +304,11 @@ component DocScreen
   action toggleCurrent
     toggleBookmark(page.bookmarkUrl, title, page.version, bookmarkComments, page.at)
   action shareDoc
-    share(title=page.title, url=page.shareUrl)
+    // Exact accepts only absolute HTTP(S) in url. Pass hm:// and bare-site addresses verbatim as a single text item.
+    if page.shareUrl.toLowerCase().startsWith("https://") or page.shareUrl.toLowerCase().startsWith("http://")
+      share(title=page.title, url=page.shareUrl)
+    else
+      share(title=page.title, text=page.shareUrl)
   view
     column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
@@ -340,7 +344,7 @@ component DocScreen
                   button press=removeBookmark(ref.slice(9)) testId=tid(active, "bookmark-failed-remove")
                     text "Remove bookmark"
               StatusLine(message=page.error, retry=retry)
-              text (ref.startsWith("bookmark:") ? "Retry this address, or go back to your bookmarks." : "Check your connection, then try again.") font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
+              text (ref.startsWith("bookmark:") ? "Retry this address, or go back to your bookmarks." : (page.shareUrl != "" ? page.shareUrl : "Check your connection, then try again.")) font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
             else
               progress aria-label="Loading" testId=tid(active, "doc-loading")
         else
