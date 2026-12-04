@@ -1,6 +1,7 @@
 // pkg:read — loaders behind the Read tab's resources. Module-level caches (per server + ref) keep every doc on the
 // stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
 
+import {CID} from 'multiformats/cid'
 import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
@@ -195,6 +196,23 @@ function isPublic(info: any): boolean {
 
 // ─── documents ─────────────────────────────────────────────────────────────
 
+// A daemon may reorder heads or serialize a base58btc CID in base32. Compare identities, not wire spellings.
+function sameVersion(requested: string, returned: unknown): boolean {
+  if (typeof returned !== 'string') return false
+  if (requested === returned) return true // the address parser already validated the requested heads
+  const canonical = (v: string) =>
+    v
+      .split('.')
+      .map((h) => CID.parse(h).toString())
+      .sort()
+      .join('.')
+  try {
+    return canonical(requested) === canonical(returned)
+  } catch {
+    return false
+  }
+}
+
 async function fetchDocument(
   server: string,
   ref: string,
@@ -241,8 +259,7 @@ async function fetchDocument(
     (res.document?.path !== undefined && res.document.path !== (path.length ? `/${path.join('/')}` : ''))
   )
     throw new Error('The server returned a different document.')
-  // Head order is not identity for a multi-head version. Fail closed on absent or different heads.
-  if (version && res.document?.version?.split('.').sort().join('.') !== version.split('.').sort().join('.'))
+  if (version && !sameVersion(version, res.document?.version))
     throw new Error('The server did not return the requested document version.')
   return {ref, doc: res.document}
 }
@@ -423,7 +440,7 @@ function failedPage(server: string, ref: string, link: string | undefined, e: un
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
-    shareUrl: address && address.kind !== 'invalid' ? (link ?? '') : '',
+    shareUrl: address && address.kind !== 'invalid' ? link ?? '' : '',
   }
 }
 

@@ -11,8 +11,10 @@ const uid = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
 const version = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
 const source = `hm://${uid}/native-context-source`
 const target = `hm://${uid}/native-context-target`
-const raw = `${target}?%76=${version}&tag=a%2fb&tag=a+b`
-const historical = `${target}?v=${version}`
+// The fixture returns the same CID in the daemon's default base32 spelling.
+const requestedVersion = 'zdpuB3EqYVZAsZsYX5XywjfhMeHSs1FoJgYJtywiQ4EvozfaU'
+const raw = `${target}?%76=${requestedVersion}&tag=a%2fb&tag=a+b`
+const historical = `${target}?v=${requestedVersion}`
 const reads = []
 const json = (value) => Response.json({json: value})
 const doc = (name, content) => json({type: 'document', document: {version, metadata: {name}, authors: [], content}})

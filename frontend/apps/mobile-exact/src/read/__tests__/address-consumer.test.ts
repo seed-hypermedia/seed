@@ -49,6 +49,21 @@ test('a pin loads the packed heads; latest-with-citation loads latest. Share tak
   expect(pages.map((p) => p.shareUrl)).toEqual(urls)
 })
 
+test('Retry compares CID identity across heads and encodings without changing the address for Share', async () => {
+  const alt = 'zdpuB3EqYVZAsZsYX5XywjfhMeHSs1FoJgYJtywiQ4EvozfaU' // v in base58btc
+  const pin = `${d}?v=${alt}.${v2}`
+  const raw = `${pin}&tag=a%2fb`
+  const versions = ['', 'not-a-cid', v, `${v}.${v}`, `${v2}.${v}`]
+  const {reads} = transport(() => doc(versions.shift()!))
+  for (let i = 0; i < 5; i++) {
+    const [page] = await loadDocs(server, [raw])
+    expect(page!.shareUrl).toBe(raw)
+    if (i < 4) expect(page!.error).toContain('requested document version')
+    else expect(page).toMatchObject({title: `${v2}.${v}`, error: ''})
+  }
+  expect(reads).toEqual(Array(5).fill(pin))
+})
+
 test('failed pins retry the same requested address, never a redirect, home or latest body', async () => {
   const responses = [
     {type: 'not-found'},
