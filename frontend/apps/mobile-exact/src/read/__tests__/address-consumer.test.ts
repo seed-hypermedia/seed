@@ -1,0 +1,108 @@
+import {afterEach, expect, spyOn, test} from 'bun:test'
+import {loadDocs} from '../load'
+import {linkTarget} from '../ids'
+import {openSite} from '../open-site'
+
+const uid = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
+const d = `hm://${uid}/i/mobile-every-seed-address`
+const v = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
+const v2 = 'bafyreidvpdmrexn2bhhuyys2ha4qtmfmvk75dqyw3r2mzvevnealg44vre'
+const server = 'https://consumer.test'
+const doc = (version: string) => ({
+  type: 'document',
+  document: {version, metadata: {name: version}, content: [], authors: []},
+})
+let fetchSpy: ReturnType<typeof spyOn>
+afterEach(() => fetchSpy?.mockRestore())
+
+function transport(resource: (id: string) => unknown) {
+  const reads: string[] = [],
+    configs: string[] = []
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    if (url.pathname === '/hm/api/config') {
+      configs.push(url.origin)
+      return Response.json({registeredAccountUid: uid})
+    }
+    if (url.pathname === '/api/Resource') {
+      const id = url.searchParams.get('id')!
+      reads.push(id)
+      return Response.json({json: resource(id)})
+    }
+    return Response.json({json: {results: []}})
+  })
+  return {reads, configs}
+}
+
+test('a pin loads the packed heads; latest-with-citation loads latest. Share takes the requested URL, not the lookup ID', async () => {
+  const heads = `${v2}.${v}`
+  const gateway = `https://GATEWAY.test:443/hm/${uid}/i/mobile-every-seed-address`
+  const {reads} = transport((id) => doc(id.includes('?v=') ? `${v}.${v2}` : v2))
+  const urls = [`${gateway}?%76=${heads}&q=a%2Bb&q=a+b`, `${d}?v=${v}&l`, d]
+  const refs = urls.map((url) => decodeURIComponent(linkTarget(url, server).slice(3)))
+  const pages = await loadDocs(server, refs)
+  expect(reads).toEqual([`${d}?v=${heads}`, d, d])
+  expect(pages.map((p) => p.error)).toEqual(['', '', ''])
+  expect(pages.map((p) => p.title)).toEqual([`${v}.${v2}`, v2, v2])
+  expect(pages.map((p) => p.ref)).toEqual(urls)
+  // DocScreen.shareDoc supplies page.shareUrl to the host; never resurrect a URL from returned metadata.
+  expect(pages.map((p) => p.shareUrl)).toEqual(urls)
+})
+
+test('failed pins retry the same requested address, never a redirect, home or latest body', async () => {
+  const responses = [
+    {type: 'not-found'},
+    {type: 'redirect', redirectTarget: `hm://${uid}/new`},
+    doc(v2),
+    {type: 'document', document: {...doc(v).document, account: uid, path: ''}},
+    doc(v),
+  ]
+  const {reads, configs} = transport(() => responses.shift())
+  const url = `${d}?v=${v}`
+  const ref = encodeURIComponent(url) // also accepted at the OS protocol boundary
+  for (let i = 0; i < 5; i++) {
+    const [page] = await loadDocs(server, [ref])
+    expect(page!.ref).toBe(ref)
+    expect(page!.shareUrl).toBe(url)
+    if (i < 4) {
+      expect(page!.error).not.toBe('')
+      expect([page!.uid, page!.title, page!.blocks]).toEqual(['', '', []])
+    } else expect(page!.title).toBe(v)
+  }
+  expect(reads).toEqual([url, url, url, url, url])
+  expect(configs).toEqual([])
+})
+
+test('focus, records and views remain exact shareable addresses, never a substituted document', async () => {
+  const {reads} = transport(() => doc(v))
+  for (const url of [
+    `${d}#Qrxw_QGI`,
+    `${d}?v=${v}#Qrxw_QGI[0:6]`,
+    `${d}?v=${v}&l#Qrxw_QGI+`,
+    `hm://${uid}/z6KmsxQDfzDCeW`,
+    `${d}/:comments/${uid}/z6KmsxQDfzDCeW?v=${v}`,
+    `${d}?panel=discussions/Qrxw_QGI`,
+    `${d}/:profile`,
+    `${d}/:future`,
+    `https://qualifier.test/hm/${uid}/:future`,
+  ]) {
+    expect(openSite(url)).toEqual({url, error: ''})
+    const href = linkTarget(url, server)
+    expect(href.startsWith('/d/')).toBe(true)
+    const [page] = await loadDocs(server, [decodeURIComponent(href.slice(3))])
+    expect(page).toMatchObject({ref: url, shareUrl: url, uid: '', title: '', blocks: [], children: []})
+    expect(page!.error).toMatch(/cannot/)
+  }
+  expect(reads).toEqual([])
+})
+
+test('bare host submissions retain spelling; legacy plain refs still share gateway URLs', async () => {
+  const {reads, configs} = transport(() => doc(v))
+  const raw = `bare-consumer.test/i/mobile-every-seed-address?v=${v}`
+  const {url: route} = openSite(raw)
+  const [site, plain] = await loadDocs(server, [route, `${uid}/i/mobile-every-seed-address`])
+  expect(site).toMatchObject({shareUrl: raw, server: 'https://bare-consumer.test', title: v})
+  expect(plain).toMatchObject({shareUrl: `${server}/hm/${uid}/i/mobile-every-seed-address`, server, title: v})
+  expect(configs).toEqual(['https://bare-consumer.test'])
+  expect(reads).toEqual([d, `${d}?v=${v}`])
+})

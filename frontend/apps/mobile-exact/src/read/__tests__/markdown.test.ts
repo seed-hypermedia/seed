@@ -57,7 +57,7 @@ describe('inline Markdown', () => {
       ],
       ctx,
     )
-    expect(md).toBe(`Hello **bold** _italic_ ~~struck~~ \`code\` [link](/d/${HM}%2Fwhy) end`)
+    expect(md).toBe(`Hello **bold** _italic_ ~~struck~~ \`code\` [link](/d/hm%3A%2F%2F${HM}%2Fwhy) end`)
   })
   test('offsets are code points: an emoji before a link does not shift it', () => {
     const md = inlineMarkdown('😀 hi there', [{type: 'Bold', starts: [2], ends: [4]}], ctx)
@@ -91,7 +91,7 @@ describe('inline Markdown', () => {
       server: S,
       names: {[link]: 'Why Hypermedia'},
     })
-    expect(md).toBe(`see [Why Hypermedia](/d/${HM}%2Fwhy) now`)
+    expect(md).toBe(`see [Why Hypermedia](/d/hm%3A%2F%2F${HM}%2Fwhy) now`)
   })
 })
 
@@ -105,7 +105,7 @@ describe('blocks → rows (real documents)', () => {
     expect(kinds.has('table')).toBe(true)
     // every hm link points into the app
     for (const r of rows) expect(r.md).not.toContain('hm://')
-    expect(rows.some((r) => r.md.includes(`](/d/${HM}%2F`))).toBe(true)
+    expect(rows.some((r) => r.md.includes(`](/d/hm%3A%2F%2F${HM}%2F`))).toBe(true)
     // the "Where to start" heading's children are an Unordered list
     expect(rows.some((r) => r.marker === '•')).toBe(true)
     // the table is a GFM pipe table with a header separator
@@ -232,4 +232,21 @@ describe('lists', () => {
     expect(formatDate('2026-09-24T11:28:24.957Z')).toBe('Sep 24, 2026')
     expect(formatDate(null)).toBe('')
   })
+})
+
+test('inline links, mentions, embeds and buttons route the original address, not its lookup ref', () => {
+  const url = `hm://${HM}/caf%C3%A9?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su&l#Qrxw_QGI[0:6]`
+  for (const type of ['Link', 'Embed']) {
+    const md = inlineMarkdown('link', [{type, starts: [0], ends: [4], link: url}], ctx)
+    const href = /\]\(([^)]+)\)/.exec(md)![1]!
+    expect(decodeURIComponent(href.slice(3))).toBe(url)
+  }
+  const pending: Pending = {embeds: new Map(), queries: new Map()}
+  const rows = blocksToRows(
+    ['Embed', 'Button'].map((type) => ({block: {id: type, type, link: url}})),
+    ctx,
+    pending,
+  )
+  for (const row of rows) expect(decodeURIComponent(row.href.slice(3))).toBe(url)
+  expect(pending.embeds.get('Embed')).toBe(url)
 })

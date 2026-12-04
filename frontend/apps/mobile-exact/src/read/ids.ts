@@ -1,5 +1,6 @@
 // pkg:read — Hypermedia ids ↔ in-app refs and routes. Pure; no clock, no randomness.
-// A "ref" is `uid` or `uid/path/segments` (no version, no fragment). The `doc` route carries it URL-encoded.
+// Lookup refs are `uid/path`; navigation carries the original address, URL-encoded once.
+import {parseSeedAddress, type SeedAddress} from './address'
 
 export type ParsedRef = {uid: string; path: string[]}
 
@@ -52,11 +53,13 @@ export function blockRefFromUrl(url: string): string {
 /**
  * A deep link arrives as the `doc` route's whole parameter (app.json `protocol_handlers`: `/d/%s`), so a ref may be a
  * URL: `hm://uid/a`, `https://host/hm/uid/a` or a site URL `https://host/a`. Returns the URL (percent-decoded once
- * when it came encoded), or "" for an ordinary ref.
+ * when it came encoded), or "" for an ordinary ref. `@site:` marks a bare-host form submission;
+ * remove only the transport marker, never manufacture HTTPS or normalize the requested address.
  */
 export function linkOfRef(ref: string): string {
-  let r = ref.trim()
-  if (/^[a-z][a-z0-9+.-]*%3A/i.test(r)) r = safeDecode(r)
+  let r = ref
+  if (/^(?:[a-z][a-z0-9+.-]*%3A|%40site%3A)/i.test(r)) r = safeDecode(r)
+  if (r.startsWith('@site:')) return r.slice('@site:'.length)
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? r : ''
 }
 
@@ -106,15 +109,37 @@ export function directoryHref(uid: string): string {
   return `/dir/${encodeURIComponent(uid)}`
 }
 
+/** Valid Seed qualifiers we can identify, but cannot display. Do not promote arbitrary service URLs. */
+export function isUnsupportedQualifier(address: SeedAddress) {
+  return address.kind === 'unsupported' && ['view', 'panel', 'record-view'].includes(address.reason)
+}
+
 /**
  * Where a link in a document goes: an hm link stays in the app, and so does a page of the current server's site
  * (`server`, when given); anything else is left as is.
  */
 export function linkTarget(url: string, server = ''): string {
-  const ref = refFromUrl(url)
-  if (ref) return docHref(/^https?:\/\//i.test(url.trim()) ? url.trim() : ref)
-  if (server && hostOf(url) === hostOf(server) && siteUrlParts(url)) return docHref(url.trim())
+  const address = parseSeedAddress(url)
+  // An address is not a lookup ref: retain origin, version, view, query spelling and fragment.
+  if (
+    ((address.kind === 'seed' || isUnsupportedQualifier(address)) && /^(hm|https?):\/\//i.test(url)) ||
+    (address.kind === 'unsupported' && /^hm:\/\//i.test(url))
+  )
+    return docHref(url)
+  if (
+    address.kind === 'web' &&
+    /^https?:\/\//i.test(url) &&
+    server &&
+    address.origin === parseWebOrigin(server) &&
+    siteUrlParts(url)
+  )
+    return docHref(url)
   return /^(https?:\/\/|mailto:|tel:|\/[^/]|#)/i.test(url) ? url : ''
+}
+
+function parseWebOrigin(server: string): string {
+  const address = parseSeedAddress(server)
+  return address.kind === 'web' ? address.origin : ''
 }
 
 /** `z6Mkm3c7…aXq8`: secondary text only. */

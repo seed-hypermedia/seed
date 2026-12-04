@@ -1,6 +1,7 @@
 // pkg:read — loaders behind the Read tab's resources. Module-level caches (per server + ref) keep every doc on the
 // stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
 
+import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
   authorHref,
@@ -8,7 +9,6 @@ import {
   directoryHref,
   docHref,
   hmUrl,
-  hostOf,
   linkOfRef,
   mediaUrl,
   parseRef,
@@ -198,20 +198,32 @@ function isPublic(info: any): boolean {
 async function fetchDocument(
   server: string,
   ref: string,
+  version?: string,
   visited = new Set<string>(),
 ): Promise<{ref: string; doc: any}> {
   if (visited.has(ref) || visited.size >= 10)
     throw new Error('This document has a redirect loop or too many redirects.')
   visited.add(ref)
-  const res = await api(server, 'Resource', {id: hmUrl(ref)})
-  if (res?.type === 'redirect' && res.redirectTarget) {
-    const target =
-      typeof res.redirectTarget === 'string'
-        ? refFromUrl(res.redirectTarget)
-        : res.redirectTarget?.id
-          ? refFromUrl(res.redirectTarget.id)
-          : null
-    if (target) return fetchDocument(server, target, visited)
+  const id = hmUrl(ref) + (version ? `?v=${encodeURIComponent(version)}` : '')
+  const res = await api(server, 'Resource', {id})
+  if (res?.type === 'redirect') {
+    // A move is not proof that another document is the requested revision.
+    if (version) throw new Error('The pinned document was redirected.')
+    const target = res.redirectTarget
+    const url = typeof target === 'string' ? target : target?.id
+    const next = typeof url === 'string' ? planSeedRead(parseSeedAddress(url)) : null
+    if (
+      next?.kind !== 'read' ||
+      next.address.source.kind !== 'account' ||
+      next.address.target.kind !== 'publication' ||
+      next.address.fragment ||
+      next.address.rawQuery !== null ||
+      target?.version ||
+      target?.blockRef ||
+      Object.keys(target?.pageParams ?? {}).length
+    )
+      throw new Error('This redirect target is not a plain document.')
+    return fetchDocument(server, refOf(next.uid, next.address.target.path), undefined, visited)
   }
   if (res?.type !== 'document') {
     const what =
@@ -220,6 +232,15 @@ async function fetchDocument(
         : `This document is unavailable (${res?.type ?? 'unknown'}).`
     throw new Error(what)
   }
+  const {uid, path} = parseRef(ref)
+  if (
+    (res.document?.account !== undefined && res.document.account !== uid) ||
+    (res.document?.path !== undefined && res.document.path !== (path.length ? `/${path.join('/')}` : ''))
+  )
+    throw new Error('The server returned a different document.')
+  // Head order is not identity for a multi-head version. Fail closed on absent or different heads.
+  if (version && res.document?.version?.split('.').sort().join('.') !== version.split('.').sort().join('.'))
+    throw new Error('The server did not return the requested document version.')
   return {ref, doc: res.document}
 }
 
@@ -276,42 +297,38 @@ async function childItems(server: string, uid: string, path: string[], content: 
   return results.map((r: any) => itemOf(server, r, names)).filter((i: DocItem) => !refd.has(i.id))
 }
 
-/**
- * A deep link (the `doc` route's parameter is then a whole URL) → a ref: `hm://uid/a` and `https://host/hm/uid/a`
- * directly; a site page `https://host/a/b` through that site's home account (`host/hm/api/config`, the current
- * server's when it is the same host). Null: not a document link.
- */
-export async function resolveLink(server: string, url: string): Promise<string | null> {
-  const direct = refFromUrl(url)
-  if (direct) return direct
-  const site = siteUrlParts(url)
-  if (!site) return null
-  const origin = hostOf(site.origin) === hostOf(server) ? server : site.origin
-  const home = await siteHomeUid(origin)
-  return refOf(home, site.path)
-}
-
-function linkServer(server: string, link: string): string {
-  try {
-    return /^https?:\/\//i.test(link) ? new URL(link).origin : server
-  } catch {
-    return server
-  }
+/** Only a positive registration for this exact origin can turn a site URL into a document. */
+async function resolveAddress(link: string): Promise<ReadPlan> {
+  const address = parseSeedAddress(link)
+  const plan = planSeedRead(address)
+  if (plan.kind === 'web' && !siteUrlParts(/^https?:\/\//i.test(link) ? link : `https://${link}`)) return plan
+  if (plan.kind !== 'web' && plan.kind !== 'resolve-site') return plan
+  const uid = await siteHomeUid(plan.origin)
+  return planSeedRead(address, {origin: plan.origin, uid})
 }
 
 async function buildPage(server: string, requested: string): Promise<DocPage> {
   const link = linkOfRef(requested)
-  // A typed web address is read from its own server, never silently from the default.
-  server = linkServer(server, link)
-  let parsed = parseRef(requested)
+  let requestedRef: string
+  let version: string | undefined
   if (link) {
-    const r = await resolveLink(server, link)
-    if (!r) throw new Error('This link is not a Hypermedia document.')
-    parsed = parseRef(r)
+    const plan = await resolveAddress(link)
+    if (plan.kind !== 'read') {
+      if (plan.kind === 'unsupported') throw new Error(`This reader cannot open the requested ${plan.reason}.`)
+      throw new Error('This link is not a Hypermedia document.')
+    }
+    const {target, fragment} = plan.address
+    if (target.kind !== 'publication' || fragment)
+      throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
+    server = plan.origin ?? server
+    requestedRef = refOf(plan.uid, target.path)
+    version = target.version.kind === 'pinned' ? target.version.value : undefined
+  } else {
+    const {uid, path} = parseRef(requested)
+    requestedRef = requested === '' ? await siteHomeUid(server) : refOf(uid, path)
+    if (!requestedRef) throw new Error('This link is not a document.')
   }
-  const requestedRef = requested === '' ? await siteHomeUid(server) : parsed.uid ? refOf(parsed.uid, parsed.path) : ''
-  if (!requestedRef) throw new Error('This link is not a document.')
-  const {ref, doc} = await fetchDocument(server, requestedRef)
+  const {ref, doc} = await fetchDocument(server, requestedRef, version)
   const {uid, path} = parseRef(ref)
   const content: HMBlockNode[] = doc.content ?? []
 
@@ -378,14 +395,18 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     blocks,
     children,
     dirHref: directoryHref(uid),
-    shareUrl: `${server}/hm/${hmUrl(ref).slice(5)}`,
+    shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
   }
 }
 
 function failedPage(server: string, ref: string, e: unknown): DocPage {
   const link = linkOfRef(ref)
-  server = linkServer(server, link)
-  const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
+  const address = link ? parseSeedAddress(link) : null
+  if (address && address.kind !== 'invalid') {
+    const origin = address.kind === 'seed' ? address.source.origin : address.origin
+    server = origin ?? server
+  }
+  const {uid, path} = link ? {uid: '', path: [] as string[]} : parseRef(ref)
   return {
     ref,
     server,
@@ -401,7 +422,7 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
-    shareUrl: '',
+    shareUrl: address && address.kind !== 'invalid' ? link : '',
   }
 }
 

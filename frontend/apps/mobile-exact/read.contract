@@ -314,7 +314,7 @@ component DocScreen
           column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.error != "" and page.ref == ref
               StatusLine(message=page.error, retry=retry)
-              text "Check your connection, then try again." font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
+              text (page.shareUrl != "" ? page.shareUrl : "Check your connection, then try again.") font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
             else
               progress aria-label="Loading" testId=tid(active, "doc-loading")
         else
