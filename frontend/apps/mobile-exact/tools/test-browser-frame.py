@@ -5,11 +5,16 @@ From mobile-exact, with agent-device on PATH and EXACT_SIM set to an exclusive s
   bun exact.mjs ios --sim "$EXACT_SIM" && python3 tools/test-browser-frame.py
 Requires the default reader on launch. Covers cross-origin redirect and failed first
 and later loads (including Share while the Retry response is held before headers).
+For --https-bookmark, set EXACT_FRAME_TLS_CERT and EXACT_FRAME_TLS_KEY
+(PEM, valid for 127.0.0.1 and already trusted by the exclusive test simulator).
+The harness does not change simulator trust or make any external fixture requests.
 Uses native AX waits because Contract's `clock until state` cannot read component-local
 `committed`. Timeout, wrong final authority, disabled Share, or failed Back exits nonzero.
 """
+import argparse
 import os
 import re
+import ssl
 import subprocess
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,7 +22,7 @@ from threading import Event, Thread
 
 
 @contextmanager
-def fixture(redirect=None, *, path=None, offline=False, response_ready=None, body=None):
+def fixture(redirect=None, *, path=None, offline=False, response_ready=None, body=None, tls=None, requests=None):
     path = path or ('/launch.html' if redirect else '/result.html')
     online = Event()
     if not offline:
@@ -25,6 +30,8 @@ def fixture(redirect=None, *, path=None, offline=False, response_ready=None, bod
 
     class Page(BaseHTTPRequestHandler):
         def do_GET(self):
+            if requests is not None and self.path != "/favicon.ico":
+                requests.append(self.path)
             if self.path != path:
                 self.send_error(404)
                 return
@@ -38,16 +45,20 @@ def fixture(redirect=None, *, path=None, offline=False, response_ready=None, bod
             self.send_response(302 if redirect else 200)
             if redirect:
                 self.send_header('Location', redirect)
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Type', 'text/html; charset=utf-8')
             self.end_headers()
             if not redirect:
                 self.wfile.write(body or b'<title>Frame test</title><h1>Real frame result</h1>')
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Page) as server:
+        if tls is not None:
+            server.socket = tls.wrap_socket(server.socket, server_side=True)
+        scheme = 'https' if tls is not None else 'http'
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
-            yield f'http://127.0.0.1:{server.server_port}', online.set
+            yield f'{scheme}://127.0.0.1:{server.server_port}', online.set
         finally:
             server.shutdown()
             thread.join()
@@ -90,7 +101,7 @@ def browse(url):
 
 
 def committed(origin):
-    label = 'Web address: Not secure · ' + origin
+    label = 'Web address: ' + ('Not secure · ' if origin.startswith('http:') else '') + origin
     device('wait', 'text', label, '30000')
     tree = device('snapshot', '-i')
     require(tree, '"' + re.escape(label) + '"$')
@@ -109,6 +120,37 @@ def redirect_case():
         committed(result)
         back_to_reader()
         print(f'PASS {launch}/launch.html → {result}; Share enabled; Back → Hypermedia')
+
+
+def https_bookmark_case(tls):
+    path = '/saved.html?source=redirect&keep=exact'
+    fragment = '#exact-fragment'
+    heading = 'Exact bookmarked destination'
+    # The server checks the query; the page checks the fragment (never sent in HTTP).
+    body = (f'<h1 id="result">Wrong fragment</h1><script>'
+            f'if (location.hash === "{fragment}") '
+            f'document.getElementById("result").textContent = "{heading}";</script>').encode()
+    launches, visits = [], []
+    with fixture(path=path, body=body, tls=tls, requests=visits) as (result, _), \
+         fixture(result + path + fragment, requests=launches) as (launch, _):
+        label = f'{result}, Web page · {result.removeprefix("https://")}'
+        row = f'role=button label="{label}"'
+        browse(launch + '/launch.html')
+        committed(result)
+        device('wait', 'text', heading, '15000')
+        device('press', 'role=button label="Bookmark"', '--settle')
+        back_to_reader()
+        device('press', row, '--settle')
+        committed(result)
+        device('wait', 'text', heading, '15000')
+        if launches != ['/launch.html'] or visits != [path, path]:
+            raise RuntimeError(f'Expected one launch and two exact commits; got {launches=} {visits=}')
+        device('press', 'role=button label="Bookmark"', '--settle')
+        device('press', 'role=button label="Return to reader"', '--settle')
+        require_reader()
+        if label in device('snapshot', '-i'):
+            raise RuntimeError('The reopened web bookmark was not removed')
+        print('PASS HTTPS redirect → save exact committed query and fragment → reopen without redirect → remove')
 
 
 def retry(origin, go_online, response_ready):
@@ -153,7 +195,19 @@ def recovery(later=False):
 
 
 if __name__ == '__main__':
-    with reader_session():
-        recovery()
-        recovery(later=True)
-        redirect_case()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--https-bookmark', action='store_true', help='run the loopback TLS bookmark journey')
+    args = parser.parse_args()
+    if args.https_bookmark:
+        cert, key = os.getenv('EXACT_FRAME_TLS_CERT'), os.getenv('EXACT_FRAME_TLS_KEY')
+        if not cert or not key:
+            parser.error('--https-bookmark needs EXACT_FRAME_TLS_CERT and EXACT_FRAME_TLS_KEY')
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(cert, key)
+        with reader_session():
+            https_bookmark_case(tls)
+    else:
+        with reader_session():
+            recovery()
+            recovery(later=True)
+            redirect_case()
