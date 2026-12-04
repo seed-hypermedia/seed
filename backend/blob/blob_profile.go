@@ -1,17 +1,14 @@
 package blob
 
 import (
-	"bytes"
 	"fmt"
 	"net/url"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"seed/backend/util/sqlite/sqlitex"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 )
 
 const (
@@ -106,14 +103,8 @@ func NewProfile(kp *core.KeyPair, name string, icon URI, description string, acc
 }
 
 func init() {
-	matcher := makeCBORTypeMatch(TypeProfile)
 	registerIndexer(TypeProfile,
 		func(c cid.Cid, data []byte) (eb Encoded[*Profile], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Profile{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err
@@ -179,7 +170,13 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 			}
 
 			if !ok {
-				return fmt.Errorf("delegated profile signer must have a valid agent capability")
+				// The agent capability may arrive later, as for alias profiles.
+				return stashError{
+					Reason: stashReasonPermissionDenied,
+					Metadata: stashMetadata{
+						DeniedSigners: []core.Principal{v.Signer},
+					},
+				}
 			}
 		}
 

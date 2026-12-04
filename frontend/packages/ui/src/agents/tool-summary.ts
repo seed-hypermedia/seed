@@ -242,6 +242,23 @@ export function toolCallAddress(item: ChatToolPart): string | undefined {
   return getFirstToolString(item.args, ['address', 'id', 'url', 'path'])
 }
 
+/**
+ * A link to the version of a tool document that a `call` ran, or undefined when the row is not such
+ * a call or the server recorded no version. A tool linked at its latest version changes when its
+ * author publishes, so the row says which one this call actually ran, and opens the tool as it was.
+ */
+export function toolVersionLink(item: ChatToolPart): {url: string; label: string} | undefined {
+  if (item.name !== 'call') return undefined
+  const tool = getToolString(item.args, 'tool')
+  const version = getToolString(item.rawOutput, 'toolVersion')
+  if (!tool?.startsWith('hm://') || !version) return undefined
+  // A tool that has moved ran from its new address, which the result names. The version belongs to
+  // the document there, so that is the address to open it at.
+  const movedTo = getToolString(item.rawOutput, 'toolId')
+  const address = (movedTo?.startsWith('hm://') ? movedTo : tool).trim().split(/[?#]/)[0]
+  return {url: `${address}?v=${version}`, label: `version ${version.slice(-6)}`}
+}
+
 function pluralize(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
@@ -353,6 +370,16 @@ function writeSummary(item: ChatToolPart, parsed: ParsedToolAddress): ToolRowSum
     case 'ipfs': {
       const url = getToolString(output, 'url')
       const source = getFirstToolString(output, ['path', 'name'])
+      // A schema says what it describes: its fields, not its content hash.
+      if (isRecord(options) && options.schema === 'schema') {
+        const fields = schemaFieldNames(getFirstToolValue(item.args, ['content']))
+        return {
+          ...base,
+          verb: 'Defined a schema',
+          label: fields.length ? fields.join(', ') : 'with no fields',
+          target: undefined,
+        }
+      }
       return {
         ...base,
         verb: 'Published',
@@ -369,9 +396,21 @@ function writeSummary(item: ChatToolPart, parsed: ParsedToolAddress): ToolRowSum
         parsed.display
       const resourceUrl = getFirstToolString(output, ['id', 'url', 'resourceUrl']) ?? parsed.address
       const updating = isRecord(options) && options.action === 'update'
+      // Name what was made: an app, a tool, a page or a trigger, not just "a document".
+      const kind = !isRecord(options)
+        ? ''
+        : options.tool !== undefined
+          ? ' tool'
+          : options.page !== undefined
+            ? ' page'
+            : options.trigger !== undefined
+              ? ' trigger'
+              : isRecord(options.metadata) && options.metadata.type === 'hm://hyper.media/app'
+                ? ' app'
+                : ''
       return {
         ...base,
-        verb: updating ? 'Updated' : 'Published',
+        verb: (updating ? 'Updated' : 'Published') + kind,
         label: title,
         target: {type: 'url', url: resourceUrl},
         title: resourceUrl,
@@ -420,4 +459,19 @@ export function detailLinkTarget(value: string): ToolLinkTarget | undefined {
   const parsed = parseToolAddress(trimmed)
   if (parsed.kind === 'unknown') return undefined
   return targetFor(parsed)
+}
+
+/** The top-level field names of a published HM struct schema, from the JSON a write sent. */
+function schemaFieldNames(content: unknown): string[] {
+  let schema: unknown = content
+  if (typeof content === 'string') {
+    try {
+      schema = JSON.parse(content)
+    } catch {
+      return []
+    }
+  }
+  if (!isRecord(schema) || !isRecord(schema.properties)) return []
+  const names = Object.keys(schema.properties)
+  return names.length > 5 ? [...names.slice(0, 5), `+${names.length - 5}`] : names
 }

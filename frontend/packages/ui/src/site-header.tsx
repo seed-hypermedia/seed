@@ -5,14 +5,15 @@ import {
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {getMetadataName, NavRoute, SearchResult, useRouteLink, useValidatedWebRouteLink} from '@shm/shared'
+import {getMetadataName, NavRoute, SearchResult, useValidatedWebRouteLink} from '@shm/shared'
 import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import React, {useEffect, useMemo, useRef, useState} from 'react'
+import {createPortal} from 'react-dom'
 import {Button} from './button'
 import {ScrollArea} from './components/scroll-area'
 import {DocumentMaintenanceTrigger} from './document-maintenance'
 import {DraftBadge} from './draft-badge'
-import {ChevronDown, Close, Menu, Search} from './icons'
+import {ChevronDown, Close, Menu} from './icons'
 import {SmallListItem} from './list-item'
 import {useResponsiveItems} from './use-responsive-items'
 
@@ -21,11 +22,11 @@ import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout
 import {Lock} from 'lucide-react'
 import {AssistantPanelHeaderButton, AssistantPanelMenuItem} from './assistant-panel-toggle'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
-import {focusExploreSearch} from './explore-search-focus'
 import {DocNavigationItem, DocumentOutline, DocumentSmallListItem, useNodesOutline} from './navigation'
 import {MobileSearch} from './search'
 import {Separator} from './separator'
 import {SiteLogo} from './site-logo'
+import {SiteSidebarToggle} from './site-sidebar-context'
 import {Tooltip} from './tooltip'
 import useMedia from './use-media'
 import {cn} from './utils'
@@ -65,44 +66,7 @@ function getActiveSiteHeaderItemKey(items: DocNavigationItem[], docId: UnpackedH
     .sort((a, b) => (b.id?.path?.length ?? 0) - (a.id?.path?.length ?? 0))[0]?.key
 }
 
-/**
- * Site header entry point to Explore page, scoped to the space being viewed.
- */
-function ExploreHeaderButton({siteHomeId}: {siteHomeId: UnpackedHypermediaId}) {
-  const linkRef = useRef<HTMLAnchorElement>(null)
-  const linkProps = useRouteLink(
-    {
-      key: 'explore',
-      context: {type: 'site', id: {...siteHomeId, latest: true, version: null}},
-    },
-    {onClick: focusExploreSearch},
-  )
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (!(event.metaKey || event.ctrlKey) || event.key !== 'k') return
-      event.preventDefault()
-      // Click the anchor rather than navigating directly, so the shortcut and the button share one
-      // navigation path and cannot drift apart.
-      linkRef.current?.click()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
-
-  return (
-    <Tooltip content="Explore">
-      <Button asChild variant="ghost" className="h-8 gap-1.5 rounded-full border-1 border-transparent px-3">
-        <a ref={linkRef} {...linkProps}>
-          <Search className="size-4" />
-          Explore
-        </a>
-      </Button>
-    </Tooltip>
-  )
-}
+export const EditNavPanePlacementContext = React.createContext<'header' | 'menu'>('header')
 
 export function SiteHeader({
   siteHomeId,
@@ -120,6 +84,7 @@ export function SiteHeader({
   isLatest: _isLatest,
   editNavPane,
   editNavPanePortalRef,
+  editNavMenuPortalRef,
   wrapperClassName,
   notifyServiceHost: _notifyServiceHost,
   routeType,
@@ -141,6 +106,7 @@ export function SiteHeader({
   isLatest?: boolean
   editNavPane?: React.ReactNode
   editNavPanePortalRef?: (node: HTMLDivElement | null) => void
+  editNavMenuPortalRef?: (node: HTMLDivElement | null) => void
   wrapperClassName?: string
   notifyServiceHost?: string
   routeType?: NavRoute['key']
@@ -163,23 +129,26 @@ export function SiteHeader({
   const homeDoc = isHomeView
     ? {document, id: docId} // On home page — document IS the home doc
     : {document: siteHomeDocument ?? undefined, id: siteHomeId} // Non-home: use site home (may be undefined while loading)
+  // Mobile-only menu trigger, rendered after the right actions so it sits at the far right.
+  const mobileMenuButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn('md:hidden')}
+      aria-label="Open menu"
+      onClick={() => {
+        setIsMobileMenuOpen(true)
+      }}
+    >
+      <Menu size={20} />
+    </Button>
+  )
   const headerSearch = (
     <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className={cn('md:hidden')}
-        onClick={() => {
-          setIsMobileMenuOpen(true)
-        }}
-      >
-        <Menu size={20} />
-      </Button>
       {siteHomeId && !IS_DESKTOP ? (
         <div className="hidden items-center gap-4 md:flex">
-          <ExploreHeaderButton siteHomeId={siteHomeId} />
           <div className="flex items-center gap-1">
-            <AssistantPanelHeaderButton siteUid={siteHomeId.uid} />
+            <AssistantPanelHeaderButton />
             <DocumentMaintenanceTrigger compact />
           </div>
         </div>
@@ -222,7 +191,7 @@ export function SiteHeader({
     <header
       ref={headerRef}
       className={cn(
-        'border-border dark:bg-background relative z-40 flex w-full transform-gpu border-b bg-white px-4 py-2 transition-transform duration-200',
+        'border-border dark:bg-background relative z-40 flex w-full transform-gpu border-b bg-white py-2 pr-4 pl-2 transition-transform duration-200',
         {
           'flex-col': isCenterLayout,
           'flex-row items-center': !isCenterLayout,
@@ -235,9 +204,14 @@ export function SiteHeader({
       <div
         className={cn('flex min-w-0 items-center self-stretch sm:shrink-0', {
           'justify-center md:relative': isCenterLayout,
-          'flex-start': !isCenterLayout,
+          'flex-start gap-2': !isCenterLayout,
         })}
       >
+        {!IS_DESKTOP && (
+          <div className={cn('flex shrink-0 items-center', isCenterLayout && 'md:absolute md:left-0')}>
+            <SiteSidebarToggle />
+          </div>
+        )}
         <div className={cn('flex min-w-0 overflow-hidden', isCenterLayout ? 'flex-1 justify-center' : '')}>
           <SiteLogo id={headerHomeId} metadata={draftMetadata || homeDoc.document?.metadata} />
         </div>
@@ -245,6 +219,7 @@ export function SiteHeader({
           <div className="flex items-center gap-2 md:absolute md:right-0">
             {!IS_DESKTOP && headerSearch}
             {rightActions}
+            {!IS_DESKTOP && mobileMenuButton}
           </div>
         ) : null}
       </div>
@@ -267,6 +242,7 @@ export function SiteHeader({
       <div className="flex items-center gap-2">
         {!isCenterLayout && headerSearch}
         {!isCenterLayout && rightActions}
+        {!isCenterLayout && mobileMenuButton}
       </div>
       <MobileMenu
         open={isMobileMenuOpen}
@@ -300,9 +276,19 @@ export function SiteHeader({
                     />
                   </div>
                 )}
+                {editNavPane || editNavMenuPortalRef ? (
+                  // Collapse for readers who aren't the owner.
+                  <div ref={editNavMenuPortalRef} className="-mt-2 mb-4 flex flex-col px-1 empty:hidden">
+                    {editNavPane ? (
+                      <EditNavPanePlacementContext.Provider value="menu">
+                        {editNavPane}
+                      </EditNavPanePlacementContext.Provider>
+                    ) : null}
+                  </div>
+                ) : null}
                 {!IS_DESKTOP && (
                   <div className="mb-4 flex flex-col gap-2 px-1">
-                    <AssistantPanelMenuItem siteUid={siteHomeId.uid} onClick={() => setIsMobileMenuOpen(false)} />
+                    <AssistantPanelMenuItem onClick={() => setIsMobileMenuOpen(false)} />
                     <DocumentMaintenanceTrigger onClick={() => setIsMobileMenuOpen(false)} />
                   </div>
                 )}
@@ -371,7 +357,7 @@ function NavItems({items, onClick}: {items?: DocNavigationItem[] | null; onClick
 }
 
 function MobileWebLinkItem({item, onClick}: {item: DocNavigationItem; onClick?: () => void}) {
-  const {linkProps} = useValidatedWebRouteLink(item.webUrl || null, {onClick})
+  const {linkProps} = useValidatedWebRouteLink(item.webUrl || null, {onClick, newWindow: true})
 
   return <SmallListItem bold title={getMetadataName(item.metadata)} {...linkProps} />
 }
@@ -412,6 +398,8 @@ function OverflowMenuItem({
       : item.id
         ? {key: 'document', id: {...item.id, latest: true, version: null}}
         : item.webUrl || '',
+    // External links open in a new tab so readers keep their place on the site.
+    {newWindow: !item.draftId && !item.id && !!item.webUrl},
   )
   return (
     <DropdownMenuItem {...linkProps}>
@@ -451,13 +439,17 @@ function HeaderLinkItem({
             id: {...id, latest: true, version: null},
           }
         : webUrl || null,
+    // External links open in a new tab so readers keep their place on the site.
+    {newWindow: !draftId && !id && !!webUrl},
   )
   return (
     <div className={cn('flex items-center gap-1 px-1')}>
       <a
         className={cn(
-          'cursor-pointer truncate border-b-2 px-1 pb-1 font-bold transition-colors select-none',
-          active ? 'border-foreground text-foreground' : 'text-muted-foreground hover:border-accent border-transparent',
+          'cursor-pointer truncate border-y-2 border-t-transparent px-1 py-1 font-bold transition-colors select-none',
+          active
+            ? 'border-b-foreground text-foreground'
+            : 'text-muted-foreground hover:border-b-accent border-b-transparent',
         )}
         {...linkProps}
       >
@@ -486,10 +478,12 @@ export function SiteHeaderMenu({
 }) {
   const editNavPaneRef = useRef<HTMLDivElement | null>(null)
 
-  // Calculate reserved width for the edit pane. The responsive hook reserves the
-  // overflow trigger only when it is needed.
+  // Reserve room for the edit pane so the responsive hook doesn't let visible
+  // items overlap it. In the center layout the pane sits in a right flex region
+  // balanced by an equal left spacer, so the pane width is reserved on both
+  // sides; otherwise it is reserved once (right of the links).
   const editNavPaneWidth = editNavPaneRef.current?.getBoundingClientRect().width || 0
-  const reservedWidth = editNavPaneWidth + 48
+  const reservedWidth = (isCenterLayout ? 2 : 1) * editNavPaneWidth + 48
 
   const activeKey = useMemo(() => getActiveSiteHeaderItemKey(items ?? [], docId), [docId, items])
 
@@ -501,12 +495,29 @@ export function SiteHeaderMenu({
     gapWidth: 20,
   })
 
+  const hasEditNav = !!(editNavPane || editNavPanePortalRef)
+  // The pane itself stays content-sized (shrink-0) so editNavPaneWidth measures
+  // the button, not the flex region wrapping it in the center layout.
+  const editPaneEl = hasEditNav ? (
+    <div
+      // Shown on hover on desktop and always on mobile.
+      className="shrink-0 opacity-0 transition-opacity group-hover/nav:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+      ref={(node) => {
+        editNavPaneRef.current = node
+        editNavPanePortalRef?.(node)
+      }}
+    >
+      {editNavPane}
+    </div>
+  ) : null
+
   return (
     <div
       ref={containerRef}
       className={cn(
-        'relative hidden w-full flex-1 items-center gap-5 overflow-hidden p-0',
-        'md:flex md:py-2 md:pr-0 md:pl-2',
+        'group/nav relative hidden w-full flex-1 items-center gap-5 overflow-hidden p-0',
+        'md:flex md:py-1',
+        isCenterLayout ? 'md:px-1' : 'md:pr-0 md:pl-2',
         isCenterLayout ? 'justify-center' : 'justify-start',
       )}
     >
@@ -536,6 +547,10 @@ export function SiteHeaderMenu({
         })}
         {/* {feedLinkButton} */}
       </div>
+
+      {/* Left spacer balances the right edit-pane region so the links stay
+          centered under the logo regardless of the button's width. */}
+      {isCenterLayout && hasEditNav && <div aria-hidden className="min-w-0 flex-1 basis-0" />}
 
       {/* Visible items */}
       {visibleItems.map((item) => {
@@ -569,21 +584,13 @@ export function SiteHeaderMenu({
           </DropdownMenu>
         </Tooltip>
       )}
-      {(editNavPane || editNavPanePortalRef) && (
-        <div
-          className="shrink-0"
-          ref={(node) => {
-            editNavPaneRef.current = node
-            editNavPanePortalRef?.(node)
-          }}
-        >
-          {editNavPane}
-        </div>
-      )}
+      {hasEditNav &&
+        (isCenterLayout ? <div className="flex min-w-0 flex-1 basis-0 items-center">{editPaneEl}</div> : editPaneEl)}
     </div>
   )
 }
 
+/** Full-screen mobile navigation, portaled above the header and document controls. */
 export function MobileMenu({
   renderContent,
   open,
@@ -593,7 +600,11 @@ export function MobileMenu({
   open: boolean
   onClose: () => void
 }) {
-  return (
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null)
+  useEffect(() => setPortalTarget(document.body), [])
+  if (!portalTarget) return null
+
+  return createPortal(
     <div
       className={cn(
         'bg-background fixed inset-0 z-50 flex h-dvh max-h-dvh flex-col transition-transform duration-200 md:hidden',
@@ -601,7 +612,7 @@ export function MobileMenu({
       )}
     >
       <div className="flex flex-0 items-center justify-end p-4">
-        <Button variant="ghost" size="icon" onClick={onClose}>
+        <Button variant="ghost" size="icon" aria-label="Close navigation menu" onClick={onClose}>
           <Close className="size-4" />
         </Button>
       </div>
@@ -609,7 +620,8 @@ export function MobileMenu({
         {open ? renderContent() : null}
         <div className="h-20"></div>
       </ScrollArea>
-    </div>
+    </div>,
+    portalTarget,
   )
 }
 

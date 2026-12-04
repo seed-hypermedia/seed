@@ -1,7 +1,10 @@
 import {hmId, unpackHmId, type NavRoute} from '@shm/shared'
+import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
+import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {describe, expect, it, vi} from 'vitest'
 import {
   getDocumentResourceRouteKey,
+  getDraftBreadcrumbEntry,
   getBlockCommentDraftReference,
   getCommentReplyPanelRoute,
   getCommentsPanelTarget,
@@ -23,7 +26,104 @@ import {
   getDocumentPagePanelMenuItems,
   BACK_TO_TOP_SCROLL_OFFSET,
   getBlockCitationsPanelRoute,
+  hasRenderableBlock,
+  getHashBlockRoute,
 } from '../resource-page-common'
+
+describe('block references in rendered content', () => {
+  const published: HMBlockNode[] = [
+    {
+      block: {id: 'heading', type: 'Heading', text: 'User Story Map', attributes: {}, annotations: []},
+      children: [
+        {
+          block: {id: 'nested-block', type: 'Paragraph', text: 'A user story', attributes: {}, annotations: []},
+          children: [],
+        },
+      ],
+    },
+  ]
+  const draft = hmBlocksToEditorContent(published)
+  draft[0]!.children.push({id: 'draft-only', type: 'paragraph', content: [], props: {}, children: []})
+
+  it.each([
+    {name: 'published', content: published},
+    {name: 'draft', content: draft},
+  ])('finds top-level and nested links in $name content', ({content}) => {
+    expect(hasRenderableBlock(content, 'heading')).toBe(true)
+    expect(hasRenderableBlock(content, 'nested-block')).toBe(true)
+    expect(hasRenderableBlock(content, 'missing')).toBe(false)
+  })
+
+  it('finds newly added blocks only in the draft', () => {
+    expect(hasRenderableBlock(draft, 'draft-only')).toBe(true)
+    expect(hasRenderableBlock(published, 'draft-only')).toBe(false)
+  })
+
+  it('reports deleted blocks and empty content as missing', () => {
+    const removed = [{...draft[0]!, children: []}]
+    expect(hasRenderableBlock(removed, 'nested-block')).toBe(false)
+    expect(hasRenderableBlock([], 'heading')).toBe(false)
+  })
+})
+
+describe('draft breadcrumb metadata', () => {
+  const id = hmId('alice', {path: ['opaque-document-id']})
+  const draft = {id: 'draft-1', metadata: {}, visibility: 'PUBLIC', deps: [], lastUpdateTime: 0} as const
+
+  it('retains the published title for a body-only draft, including ancestor breadcrumbs', () => {
+    const entry = getDraftBreadcrumbEntry({
+      id,
+      draft: {...draft, deps: []},
+      publishedMetadata: {name: 'Document title'},
+      isUnpublishedDraft: false,
+      isLoading: false,
+    })
+    expect(entry).toMatchObject({metadata: {name: 'Document title'}, draftId: 'draft-1', isLoading: false})
+  })
+
+  it('applies saved draft titles and prefers the latest live title edit', () => {
+    const input = {
+      id,
+      draft: {...draft, deps: [], metadata: {name: 'Saved draft title'}},
+      publishedMetadata: {name: 'Published title'},
+      isUnpublishedDraft: false,
+      isLoading: false,
+    }
+    expect(getDraftBreadcrumbEntry(input)).toMatchObject({metadata: {name: 'Saved draft title'}})
+    expect(getDraftBreadcrumbEntry({...input, currentMetadata: {name: 'Live title'}})).toMatchObject({
+      metadata: {name: 'Live title'},
+    })
+    expect(getDraftBreadcrumbEntry({...input, currentMetadata: {name: ''}})).toMatchObject({
+      metadata: {name: ''},
+      fallbackName: 'Untitled Document',
+    })
+  })
+
+  it('preserves a draft collection kind and allows live conversion to override it', () => {
+    const input = {id, draft: {...draft, deps: [], isCollection: true}, isUnpublishedDraft: true, isLoading: false}
+    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'PUBLIC'})
+    expect(getDraftBreadcrumbEntry({...input, isCollection: false})).toMatchObject({isCollection: false})
+  })
+
+  it('shows a loading state until an ancestor title is available', () => {
+    expect(
+      getDraftBreadcrumbEntry({id, draft: {...draft, deps: []}, isUnpublishedDraft: false, isLoading: true}),
+    ).toMatchObject({isLoading: true})
+  })
+
+  it.each(['PUBLIC', 'PRIVATE'] as const)('uses a friendly label for an untitled %s draft', (visibility) => {
+    expect(
+      getDraftBreadcrumbEntry({
+        id,
+        draft: {...draft, deps: [], visibility},
+        isUnpublishedDraft: true,
+        isLoading: false,
+      }),
+    ).toMatchObject({
+      fallbackName: visibility === 'PRIVATE' ? 'New Private Document' : 'New Document',
+    })
+  })
+})
 
 describe('back to top visibility', () => {
   it('uses a 200px visibility threshold', () => {
@@ -57,10 +157,10 @@ describe('orderDocumentMenuItems', () => {
         item('copy-link'),
         item('directory'),
         item('versions'),
-        item('options'),
+        item('space-settings'),
         item('new'),
       ]).map(({key}) => key),
-    ).toEqual(['new', 'options', 'versions', 'copy-link', 'move', 'export', 'inspect', 'delete'])
+    ).toEqual(['new', 'space-settings', 'versions', 'copy-link', 'move', 'export', 'inspect', 'delete'])
   })
 })
 
@@ -74,7 +174,13 @@ describe('custom HTML page panel menu', () => {
     expect(open.mock.calls.map(([panel]) => panel.key)).toEqual(['collaborators', 'comments', 'activity', 'metadata'])
     for (const [panel] of open.mock.calls)
       expect(panel.id).toMatchObject({uid: 'alice', path: ['app'], version: 'v1', blockRef: null, blockRange: null})
-    expect(open.mock.calls[2]![0].filterEventType).toEqual(['comment/Embed', 'doc/Embed', 'doc/Link', 'doc/Button'])
+    expect(open.mock.calls[2]![0].filterEventType).toEqual([
+      'comment/Embed',
+      'doc/Embed',
+      'doc/Link',
+      'doc/Button',
+      'metadata/Link',
+    ])
   })
 })
 
@@ -829,5 +935,33 @@ describe('resolveEffectiveExistingDraft', () => {
   it('returns false when settled with no draft, or when the draft should not be used', () => {
     expect(resolveEffectiveExistingDraft(false, true)).toBe(false)
     expect(resolveEffectiveExistingDraft(draft, false)).toBe(false)
+  })
+})
+
+describe('getHashBlockRoute', () => {
+  const page = hmId('site', {path: ['meeting-notes', 'tech-sync']})
+
+  it('selects the hash block on the page document', () => {
+    expect(getHashBlockRoute({key: 'document', id: page}, page, '#blk')).toMatchObject({
+      key: 'document',
+      id: {uid: 'site', path: ['meeting-notes', 'tech-sync'], blockRef: 'blk'},
+    })
+  })
+
+  it('leaves a route that still describes the previous document unchanged', () => {
+    // Regression: opening a connection's location mounted the source page while web still held the
+    // previous document's route, so the source block was applied to that document ("Block not found").
+    const previous: NavRoute = {
+      key: 'document',
+      id: hmId('site', {path: ['notes', 'parent-ids']}),
+      panel: {key: 'activity', id: hmId('site', {path: ['notes', 'parent-ids']})} as any,
+    }
+    expect(getHashBlockRoute(previous, page, '#blk')).toBeNull()
+    expect(getHashBlockRoute({key: 'comments', id: previous.id} as NavRoute, page, '#blk')).toBeNull()
+  })
+
+  it('keeps an existing block selection and ignores an empty hash', () => {
+    expect(getHashBlockRoute({key: 'document', id: {...page, blockRef: 'other'}}, page, '#blk')).toBeNull()
+    expect(getHashBlockRoute({key: 'document', id: page}, page, '')).toBeNull()
   })
 })

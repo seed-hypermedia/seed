@@ -2,13 +2,10 @@ import {reconcileChildRemovalIntent} from '@shm/shared/utils/confirmed-child-del
 import {getCleanupJobParent} from '@shm/shared/models/document-card-cleanup-machine'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
-import {
-  executeConfirmedChildDeletion,
-  resolveDirectDocumentReferences,
-} from '@shm/shared/utils/confirmed-child-deletion'
+import {contentReferencesDocument, executeConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
 import type {UniversalClient} from '@shm/shared/universal-client'
-import {rebaseDocumentReferenceDraft, findPublishedCardPosition} from '@shm/shared/utils/document-reference-rebase'
-import type {HMDocument} from '@seed-hypermedia/client/hm-types'
+import {rebaseDocumentReferenceDraft} from '@shm/shared/utils/document-reference-rebase'
+import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {unpackHmId} from '@seed-hypermedia/client/hm-types'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {queryKeys} from '@shm/shared/models/query-keys'
@@ -16,6 +13,7 @@ import {prepareHMDocument} from '@shm/shared/document-utils'
 import {
   verifyDocumentCleanupPrimary,
   planDocumentCardAppend,
+  planAddCardsJob,
   planDocumentCardRemoval,
   planDocumentCardRewrite,
 } from '@shm/shared/utils/document-card-cleanup'
@@ -154,7 +152,6 @@ function invalidateParent(parentDocumentId: string) {
   appInvalidateQueries([queryKeys.DOC_LIST_DIRECTORY, parentDocumentId, 'Children'])
   appInvalidateQueries([queryKeys.DOC_LIST_DIRECTORY, parentDocumentId, 'AllDescendants'])
   appInvalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY, parentDocumentId])
-  appInvalidateQueries([queryKeys.DOC_LIST_UNREFERENCED, parent.uid])
 }
 
 async function resolveParentCapability(
@@ -236,18 +233,16 @@ async function reconcileParentDraft(
     base = prepareHMDocument(document).content || []
   }
   const previousContent = editorBlocksToHMBlockNodes(draft.content || [])
-  function resolveTemporaryCards(blocks: any[]): any[] {
-    return blocks.map((block) => ({
-      ...block,
-      ...(job.operation === 'add' && job.childDraftId && block.props?.draftId === job.childDraftId
-        ? {props: {...block.props, draftId: '', url: getJobTargetDocumentId(job), revision: undefined}}
-        : {}),
-      children: resolveTemporaryCards(block.children || []),
-    }))
-  }
-  const mine = editorBlocksToHMBlockNodes(resolveTemporaryCards(draft.content || []))
+  // draftId survives the HM conversion, so the shared transform converts the
+  // tracked card and removes any duplicates for the same child.
+  const mine = editorBlocksToHMBlockNodes(draft.content || [])
   const result = rebaseDocumentReferenceDraft(
-    {...job, sourceDocumentId: job.source?.id, targetDocumentId: job.target?.id},
+    {
+      ...job,
+      sourceDocumentId: job.source?.id,
+      targetDocumentId: job.target?.id,
+      cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
+    },
     base,
     mine,
     publishedDocument.content || [],
@@ -277,12 +272,13 @@ async function reconcileParentDraft(
     cardBlockId: job.cardBlockId,
     childDraftId: job.childDraftId,
     targetBlockId: job.targetBlockId,
-    operation: getJobOperation(job) as 'add' | 'remove' | 'rewrite',
+    operation: getJobOperation(job) as 'add' | 'remove' | 'rewrite' | 'add-cards',
     sourceDocumentId: getJobSourceDocumentId(job),
     targetDocumentId: getJobTargetDocumentId(job),
     deletedDocumentId: job.source?.id,
     previousContent,
     publishedDocument,
+    conflictedBlockIds: result.conflictedBlockIds,
     autoReload: false,
   })
 }
@@ -351,15 +347,7 @@ function createCleanupActor() {
           if (nested) return nested
         }
       }
-      const blockId = find(draft?.content || [])
-      if (!blockId || !draft) return undefined
-      const published = await loadParentDocument(getCleanupJobParent(job).id, job)
-      const position = findPublishedCardPosition(
-        published?.content || [],
-        editorBlocksToHMBlockNodes(draft.content || []),
-        blockId,
-      )
-      return {blockId, parentId: position?.parent || '', leftSibling: position?.leftSibling || ''}
+      return find(draft?.content || [])
     },
     reconcileParentDraft: (job, document) => {
       if (storageError) throw new Error(storageError)
@@ -369,6 +357,23 @@ function createCleanupActor() {
       const operation = getJobOperation(job)
       const sourceDocumentId = getJobSourceDocumentId(job)
       const targetDocumentId = getJobTargetDocumentId(job)
+      if (operation === 'add-cards') {
+        const plan = await planAddCardsJob(
+          seedClient.request.bind(seedClient) as any,
+          job.cardTargets || [],
+          getCleanupJobParent(job).id,
+          parentDocument as any,
+        )
+        cleanupDebug(`${CLEANUP_LOG_PREFIX} published parent plan`, {
+          jobId: job.id,
+          operation,
+          parentDocumentId: getCleanupJobParent(job).id,
+          changeCount: plan.changes.length,
+          addedTargetIds: plan.addedTargetIds,
+          skippedTargetIds: plan.skippedTargetIds,
+        })
+        return plan
+      }
       const plan =
         operation === 'add' && targetDocumentId
           ? planDocumentCardAppend(
@@ -393,16 +398,8 @@ function createCleanupActor() {
         removedBlockIds: 'removedBlockIds' in plan ? plan.removedBlockIds : [],
       })
       if (operation === 'add' && plan.changes.length && targetDocumentId) {
-        const references = await resolveDirectDocumentReferences((parentDocument as HMDocument).content || [])
-        if (references.ids.some((id) => id.id === targetDocumentId)) return {changes: [], removedBlockIds: []}
-        if (job.cardParentId !== undefined) {
-          for (const change of plan.changes) {
-            if (change.op.case === 'moveBlock') {
-              change.op.value.parent = job.cardParentId
-              change.op.value.leftSibling = job.cardLeftSibling || ''
-            }
-          }
-        }
+        if (await contentReferencesDocument((parentDocument as HMDocument).content || [], targetDocumentId))
+          return {changes: [], removedBlockIds: []}
       }
       const targetIdentity = job.target || (operation === 'add' ? job.source : undefined)
       if ((operation === 'add' || operation === 'rewrite') && plan.changes.length && targetIdentity) {
@@ -560,7 +557,7 @@ export const documentCardCleanupApi = t.router({
   enqueue: t.procedure
     .input(
       z.object({
-        operation: z.enum(['remove', 'add', 'rewrite', 'delete-child']).optional(),
+        operation: z.enum(['remove', 'add', 'rewrite', 'delete-child', 'add-cards']).optional(),
         deletedDocumentId: z.string().optional(),
         sourceDocumentId: z.string().optional(),
         targetDocumentId: z.string().optional(),
@@ -580,6 +577,7 @@ export const documentCardCleanupApi = t.router({
         targetBlockId: z.string().optional(),
         approvedSubtree: z.array(z.object({id: z.string(), version: z.string()})).optional(),
         authorizingParentVersion: z.string().optional(),
+        targetDocumentIds: z.array(z.string()).optional(),
       }),
     )
     .mutation(async ({input}) => {
@@ -593,6 +591,17 @@ export const documentCardCleanupApi = t.router({
       const sourceDocumentId = input.sourceDocumentId || input.deletedDocumentId
       const targetDocumentId = input.targetDocumentId
 
+      let cardTargets: Array<{id: UnpackedHypermediaId; blockId: string}> | undefined
+      if (operation === 'add-cards') {
+        const targetIds = input.targetDocumentIds || []
+        cardTargets = targetIds
+          .map((documentId) => {
+            const id = unpackHmId(documentId)
+            return id ? {id, blockId: nanoid(10)} : null
+          })
+          .filter((t): t is {id: UnpackedHypermediaId; blockId: string} => t !== null)
+      }
+
       const intentId = input.awaitingPrimary ? nanoid(16) : undefined
       const jobId = cleanupJobId({
         targetBlockId: input.targetBlockId,
@@ -603,6 +612,7 @@ export const documentCardCleanupApi = t.router({
         targetDocumentId,
         parentDocumentId: parent.id,
         signingAccountUid: input.signingAccountUid,
+        cardTargetIds: cardTargets?.map((t) => t.id.id),
       })
       if (getPublicSnapshot().jobs.some((job) => job.id === jobId && isDocumentCardCleanupJobActive(job))) {
         return {enqueued: false, reason: 'duplicate' as const, jobId}
@@ -623,6 +633,7 @@ export const documentCardCleanupApi = t.router({
         targetBlockId: input.targetBlockId,
         approvedSubtree: input.approvedSubtree,
         authorizingParentVersion: input.authorizingParentVersion,
+        cardTargets,
       } as any)
       if (storageError) throw new Error(storageError)
       return {enqueued: true, jobId}

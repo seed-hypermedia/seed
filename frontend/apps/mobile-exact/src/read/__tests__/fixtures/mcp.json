@@ -1,0 +1,2670 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "c625NrrN",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Link",
+        "starts": [
+         34
+        ],
+        "ends": [
+         56
+        ],
+        "attributes": {},
+        "link": "https://modelcontextprotocol.io"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         75
+        ],
+        "ends": [
+         82
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/identity"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         127
+        ],
+        "ends": [
+         142
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/model-providers"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         307
+        ],
+        "ends": [
+         320
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/tool-document"
+       },
+       {
+        "type": "Code",
+        "starts": [
+         336
+        ],
+        "ends": [
+         344
+        ],
+        "attributes": {},
+        "link": ""
+       },
+       {
+        "type": "Link",
+        "starts": [
+         369
+        ],
+        "ends": [
+         380
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/space-index"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         392
+        ],
+        "ends": [
+         400
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/contract"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         421
+        ],
+        "ends": [
+         425
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/call"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         431
+        ],
+        "ends": [
+         439
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/promotion"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         472
+        ],
+        "ends": [
+         477
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/tools"
+       }
+      ],
+      "text": "Agents can call tools from remote Model Context Protocol (MCP) servers. An account connects servers the same way it configures model providers, and each agent enables the servers it may use. The model-facing surface does not change. The verbs are still the whole surface, and every remote tool arrives as a tool document in the agent's ~/tools/. So it is listed in the Space index, read as a contract, dispatched through call, and promoted like any builtin or lambda (see tools).",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "BeWYleM1",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           11
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent"
+         }
+        ],
+        "text": "Seed Agents is an MCP client. It connects to MCP servers that other people run. Seed has no MCP server that exposes Hypermedia to outside assistants.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "cjYyi-9w",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           27
+          ],
+          "ends": [
+           33
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blobs"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           76
+          ],
+          "ends": [
+           79
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sdk"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           87
+          ],
+          "ends": [
+           90
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/cli"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           342
+          ],
+          "ends": [
+           373
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents"
+         }
+        ],
+        "text": "Hypermedia content must be signed on the device that holds the key, and the SDK or the CLI built on it does that signing. A hosted MCP server takes plain tool calls and acts on them remotely, so it would need your private key. Keys should never leave your device. The full reasoning, and how to run an MCP interface locally on the SDK, is in Why there is no Seed MCP server.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "Q7N_J4rc",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           109
+          ],
+          "ends": [
+           130
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           179
+          ],
+          "ends": [
+           186
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/identity"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           319
+          ],
+          "ends": [
+           325
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           329
+          ],
+          "ends": [
+           334
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           335
+          ],
+          "ends": [
+           345
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/permissions"
+         }
+        ],
+        "text": "An agents server does sign content, and that fits the same rule. The keys it signs with are the agent's own. CreateSigningIdentity generates a new key on that server, publishes a profile for it, and stores the key encrypted. Your account key stays on your device. For the agent to publish in your space, you delegate a WRITER or AGENT capability to the agent's key.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "LrPb8BxH",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           182
+          ],
+          "ends": [
+           203
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           281
+          ],
+          "ends": [
+           292
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           293
+          ],
+          "ends": [
+           296
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/keys"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           412
+          ],
+          "ends": [
+           439
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/agents"
+         }
+        ],
+        "text": "Agent keys are less secure than your personal identity by design, because the agents server holds them. That is one reason to give an agent its own key instead of your personal one. ImportSigningIdentity, the Import key button in the accounts dialog, sends the seed of an existing .hmkey.json key to the server, so only import a key made for the agent. If you don't want a hosted server to hold your agent keys, self-host the agents server.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "Dwg2TLco",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Why Seed has no MCP server of its own",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "Ef0YAJO-",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             4
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "http: Streamable HTTP (the current MCP transport);",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "b6zqDtTy",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             3
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "sse: legacy HTTP+SSE.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "nVH6VoZU",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           5
+          ],
+          "ends": [
+           28
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           94
+          ],
+          "ends": [
+           99
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Only remote HTTP MCP servers work. The hosted, multi-tenant Agents service never spawns local stdio subprocesses. It accepts two transports:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "OWJU85Jp",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           5
+          ],
+          "ends": [
+           14
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "When transport is unset, the service tries Streamable HTTP first and falls back to SSE if the connect fails, following the MCP backwards-compatibility guidance. It reports the first error.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "yI5pbk6f",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           20
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           52
+          ],
+          "ends": [
+           75
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Authentication uses static request headers, usually Authorization: Bearer …, stored as encrypted account secrets. There is no interactive OAuth flow. You cannot connect an MCP server that needs a browser login unless you can paste a token you already have in as a header.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "8Uz98Y4J",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           6
+          ],
+          "ends": [
+           23
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           81
+          ],
+          "ends": [
+           109
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           111
+          ],
+          "ends": [
+           131
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           150
+          ],
+          "ends": [
+           175
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           220
+          ],
+          "ends": [
+           245
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Code: agents/src/mcp.ts (connect, discover, proxy, the per-run connection pool), agents/src/tool-documents.ts (syncMcpToolDocuments, the projection), agents/src/api-service.ts (actions and runtime wiring). The client is @modelcontextprotocol/sdk.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "S2QKCy5-",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Scope and transports",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Code",
+        "id": "GqUFP_6J",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "account ──< mcp_servers (name, config, discovered tools, status)\nagent.definition.mcpServers = ['github', 'linear']         ← the grant\nagent's tool_documents ⊇ {kind: 'mcp', name: 'github__create_issue', server: 'github', remoteName: 'create_issue', …}",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "s6JkDM8T",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             13
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             15
+            ],
+            "ends": [
+             26
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Link",
+            "starts": [
+             32
+            ],
+            "ends": [
+             43
+            ],
+            "attributes": {},
+            "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/persistence"
+           },
+           {
+            "type": "Code",
+            "starts": [
+             46
+            ],
+            "ends": [
+             57
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             61
+            ],
+            "ends": [
+             101
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             103
+            ],
+            "ends": [
+             113
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             167
+            ],
+            "ends": [
+             178
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             182
+            ],
+            "ends": [
+             237
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Server record (mcp_servers, see persistence): config_cbor is {url, transport?, headers?, secretRefs?}. tools_cbor is the tool list from the last successful discovery. status_cbor is {state: 'ok' | 'error' | 'unknown', error?, checkedAt?}.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "hGv-qhDO",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             5
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             7
+            ],
+            "ends": [
+             28
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Link",
+            "starts": [
+             82
+            ],
+            "ends": [
+             88
+            ],
+            "attributes": {},
+            "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/grants"
+           },
+           {
+            "type": "Code",
+            "starts": [
+             115
+            ],
+            "ends": [
+             141
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Grant: definition.mcpServers names the servers an agent may call, at most 16 (see grants). Server names are slugs (^[a-z0-9][a-z0-9_-]{0,31}$) because they prefix every projected tool name.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "gv4IQ0Vg",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             10
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             53
+            ],
+            "ends": [
+             56
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             77
+            ],
+            "ends": [
+             93
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             127
+            ],
+            "ends": [
+             140
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             303
+            ],
+            "ends": [
+             309
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             314
+            ],
+            "ends": [
+             324
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Link",
+            "starts": [
+             330
+            ],
+            "ends": [
+             333
+            ],
+            "attributes": {},
+            "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blobs"
+           },
+           {
+            "type": "Code",
+            "starts": [
+             415
+            ],
+            "ends": [
+             437
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             457
+            ],
+            "ends": [
+             460
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             517
+            ],
+            "ends": [
+             528
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             529
+            ],
+            "ends": [
+             540
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             569
+            ],
+            "ends": [
+             584
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             627
+            ],
+            "ends": [
+             641
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Projection: every tool of every enabled server is an mcp tool document named <server>__<tool>. The remote name is sanitized to [A-Za-z0-9_-], and the whole name is capped at 64 characters, which is what providers accept as a tool name. The document carries the remote description and input schema, plus server and remoteName. Its CID is its version, so when a server changes a contract the document gets a new CID. syncMcpToolDocuments() brings one agent's mcp documents in line with its grant. It runs right away on CreateAgent/UpdateAgent, on every discovery, and on DeleteMcpServer. As a best-effort refresh it also runs on ListAgentTools, at run start, and before a user's palette verb. It is idempotent and touches only the database. If an authored lambda already holds a name, the lambda keeps it and the conflict is logged.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "PO23EJwG",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "ADKoGGwK",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           45
+          ],
+          "ends": [
+           52
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           57
+          ],
+          "ends": [
+           60
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           129
+          ],
+          "ends": [
+           133
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           319
+          ],
+          "ends": [
+           335
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "The remote input schema is kept whole, minus $schema and $id. The bounded local validator ignores keywords it does not model. So call still validates what it can, touch-expand answers a miss with the real contract, and a promoted tool hands the provider the full schema. Only a root that is not an object falls back to {type: 'object'}.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "1RSrme3h",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "The model",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "gDBCqG_n",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             3
+            ],
+            "ends": [
+             15
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Bold",
+            "starts": [
+             138
+            ],
+            "ends": [
+             149
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "on SetMcpServer. The response carries the result, so a client shows \"connected, N tools\" or the exact failure at once. A failed discovery still saves the record, because the owner may be fixing a header or the server may be down;",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "f9tEWTJb",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             3
+            ],
+            "ends": [
+             19
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "on RefreshMcpServer;",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "H5rigbeb",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [],
+          "text": "quietly, whenever a run opens a connection to the server (see below). A server that added tools yesterday is current the next time any agent calls it.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "GcPRKHRI",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "The service connects to a server to list its tools at these times:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "r_UXCaDW",
+        "revision": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           251
+          ],
+          "ends": [
+           270
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "A failed discovery records the error and keeps the last good tool list. An outage must not strip tools from agents that will call them once the server is back. A changed tool list is projected again onto every agent that enables the server, and emits agent-tools-changed, so an open MCP servers page updates live.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "T5ec9JKZ",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Discovery",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "iygQm_x8",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           16
+          ],
+          "ends": [
+           32
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           72
+          ],
+          "ends": [
+           76
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           106
+          ],
+          "ends": [
+           123
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           285
+          ],
+          "ends": [
+           296
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           301
+          ],
+          "ends": [
+           307
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/script"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           316
+          ],
+          "ends": [
+           324
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           339
+          ],
+          "ends": [
+           353
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/wrench-palette"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           360
+          ],
+          "ends": [
+           377
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Connections are lazy and per run. Nothing opens at run start. The first call of a server's tool connects (McpConnectionPool, where concurrent calls share the handshake), and the run's teardown closes whatever it opened. The pool exists in all three places a verb runs: the agent turn (#runPiAgent), a script child's ctx.call, and a user's wrench palette verb (InvokeSessionTool). No place that can make a call lacks it.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "IesStjEC",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [],
+          "text": "Validate the input against the document. A miss returns the contract, exactly like a builtin.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "0K8mZwC3",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             24
+            ],
+            "ends": [
+             45
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Check the grant itself (definition.mcpServers includes the document's server). The projection is a cache of the grant. It is not the grant.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "OMcO8pAO",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [],
+          "text": "Proxy the call over the pool with a 120s timeout.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "TmDelVzG",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             25
+            ],
+            "ends": [
+             32
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Bold",
+            "starts": [
+             64
+            ],
+            "ends": [
+             70
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Link",
+            "starts": [
+             89
+            ],
+            "ends": [
+             92
+            ],
+            "attributes": {},
+            "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/log"
+           },
+           {
+            "type": "Code",
+            "starts": [
+             96
+            ],
+            "ends": [
+             113
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "A server-reported error (isError) and any transport failure are thrown. They land on the log as tool_result.error, which the model can react to.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "tSB7qBHL",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             14
+            ],
+            "ends": [
+             71
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             73
+            ],
+            "ends": [
+             81
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             177
+            ],
+            "ends": [
+             184
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             188
+            ],
+            "ends": [
+             207
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             273
+            ],
+            "ends": [
+             277
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             326
+            ],
+            "ends": [
+             332
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             349
+            ],
+            "ends": [
+             366
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             484
+            ],
+            "ends": [
+             491
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             497
+            ],
+            "ends": [
+             501
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             516
+            ],
+            "ends": [
+             524
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             593
+            ],
+            "ends": [
+             604
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             612
+            ],
+            "ends": [
+             616
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "The result is {summary, argument?, text?, result?, images?, durationMs}. argument is the call's first string argument, if it is short enough (≤ 80 chars) to name what happened. summary is <tool> · <argument>, or \"Ran <tool> on the <server> MCP server\" without an argument. text is the joined text content, bounded at 256 KiB. result is the server's structuredContent. Image content goes to vision models as inline parts, and the durable event keeps only the count. The chat row shows summary on a call row, and just argument on a promoted row, whose label already names the server and tool. A description on the call wins over both.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "6Yzn2rcM",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {
+         "childrenType": "Ordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           14
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           16
+          ],
+          "ends": [
+           30
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           53
+          ],
+          "ends": [
+           57
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           87
+          ],
+          "ends": [
+           90
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "executeMcpTool (api-service.ts) is the executor that call dispatches to for an enabled mcp document:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "vlilaTLx",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           9
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           36
+          ],
+          "ends": [
+           69
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           75
+          ],
+          "ends": [
+           79
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           213
+          ],
+          "ends": [
+           237
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Promotion covers remote tools. Once read ~/tools/github__create_issue or a call of it has entered the transcript, the next turn hands the provider that document's name, description, and schema as a provider tool (toolMetadataFromDocument). The promotion filter admits the enabled callable set plus the agent's own enabled non-builtin documents, derived again from the definition at run start. A hallucinated name that matches nothing does nothing.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "mqiujPTt",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           11
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           34
+          ],
+          "ends": [
+           86
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           145
+          ],
+          "ends": [
+           223
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           279
+          ],
+          "ends": [
+           292
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Space index: remote tools list as - github__create_issue — Open an issue. (github MCP). A server with more than six tools collapses to one line, - github__* — 23 tools from the github MCP server (read ~/tools/ to list them), so a large server does not overflow the index budget. read ~/tools/ always lists every tool.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "_uzhv_kC",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           11
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           11
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           20
+          ],
+          "ends": [
+           37
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "read ~/self reports grants.mcpServers.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "4uUfX7oE",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Runtime",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "QDr9JzQY",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             14
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             23
+            ],
+            "ends": [
+             53
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "ListMcpServers returns {servers: RedactedMcpServer[]}",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "bPXP3def",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             27
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             36
+            ],
+            "ends": [
+             44
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "SetMcpServer {name, config} returns {server}. It creates or updates by name, then discovers.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "A9ToD6Up",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             23
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             32
+            ],
+            "ends": [
+             40
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "RefreshMcpServer {name} returns {server}. It discovers again.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "pYZU1WNL",
+          "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             22
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             31
+            ],
+            "ends": [
+             37
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             93
+            ],
+            "ends": [
+             105
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             144
+            ],
+            "ends": [
+             154
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "DeleteMcpServer {name} returns {name}. It deletes the record and the header secrets it owns (mcp-<name>-…), removes the name from every agent's mcpServers, and drops their projected documents.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "0AVScR1v",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           56
+          ],
+          "ends": [
+           66
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/signed-api"
+         }
+        ],
+        "text": "These are account-scoped and use the standard envelope (signed API):",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "somuEqlA",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           17
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           21
+          ],
+          "ends": [
+           128
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           135
+          ],
+          "ends": [
+           140
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           150
+          ],
+          "ends": [
+           194
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           202
+          ],
+          "ends": [
+           210
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "RedactedMcpServer is {id, name, url, transport, headerNames, secretHeaderNames, hasSecrets, tools, status, createdAt, updatedAt}. Each tools entry is {name, toolName, description?, inputSchema?}, where toolName is the document name. Secret values never appear in any response.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "dyULjlLO",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Signed actions",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "de103FVW",
+        "revision": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           32
+          ],
+          "ends": [
+           43
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           54
+          ],
+          "ends": [
+           64
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/desktop-ui"
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           148
+          ],
+          "ends": [
+           159
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           196
+          ],
+          "ends": [
+           200
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           363
+          ],
+          "ends": [
+           373
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "The agent's Settings tab has an MCP servers page (see desktop UI). Each account server has one row with a per-agent checkbox, the tool count (or an Unreachable chip with the error underneath), an Auth chip when a secret header is set, the host, and refresh and remove buttons that show on hover. Clicking the row expands its tools, and a tool opens its contract. Add server takes a URL (the name is suggested from the host), an optional auth header, and the transport under Advanced. The dialog reports the connect result and enables the server for the current agent.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "RUHSVzo5",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Desktop and web UI",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "17Xg_wEo",
+        "revision": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+        "attributes": {},
+        "annotations": [],
+        "text": "The MCP servers page with two connected servers, one expanded:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Image",
+        "id": "XLYrrLZA",
+        "revision": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+        "attributes": {},
+        "annotations": [],
+        "text": "MCP servers page",
+        "link": "ipfs://bafybeidwdn2m5uk3hfcbg7xdqftall32rzuum7qkj3ooluqbq7fvof4e64"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "BwtA2LBC",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "Adding a server. The name is suggested from the URL, and the record connects on save:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Image",
+        "id": "hjMKkMD_",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "Add MCP server dialog",
+        "link": "ipfs://bafkreicw7mi45yejxyzcir7wjwgt3a5vna3lnbkmilt5whc2gxqcxdwusy"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "i3J72GP_",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           40
+          ],
+          "ends": [
+           44
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "A session calling a remote tool through call, and a later turn using the promoted tool directly:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Image",
+        "id": "NSSN0t2A",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "Session calling an MCP tool",
+        "link": "ipfs://bafybeibzb3rav5vl2wmbdatvbgmacc4wr243qu4sui5v4hfwlw6krmpwpy"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Image",
+        "id": "kfmFme7s",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "Session using a promoted MCP tool",
+        "link": "ipfs://bafybeihggvitrknklabs2j57h2pkw5jmqqsaiu6l6jswsio42ib7cajnn4"
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "qIYK5ezJ",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Screenshots",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "_CkkzuvV",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           110
+          ],
+          "ends": [
+           124
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           184
+          ],
+          "ends": [
+           192
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/security"
+         }
+        ],
+        "text": "The service reaches a server with URLs and headers the account configured. The same outbound-network rules as read https://… apply. There is no private-network allow or deny list yet (security).",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "D1pDTsHJ",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [],
+        "text": "Header values are encrypted at rest and redacted everywhere. The client refuses to send one to a remote agents server that is not on HTTPS.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "ebC4wvxV",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           110
+          ],
+          "ends": [
+           117
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "An enabled server's tools can do whatever the remote server can do. Enabling a server is a grant as strong as execute, so the owner should trust the server.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "jJUfsRjO",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           39
+          ],
+          "ends": [
+           53
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "The projection is never the authority. executeMcpTool checks the grant again, and promotion is filtered against the agent's own enabled documents.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "fiOE6Odd",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "Security notes",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "fWdWlKKb",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           22
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           215
+          ],
+          "ends": [
+           244
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "agents/src/mcp.test.ts: naming, headers, result flattening, a real Streamable HTTP round trip (auth header included), discovery, and the pool (one handshake per server, shared by concurrent calls, closed together). agents/src/mcp-test-server.ts is the throwaway server the tests start.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "N1jdjOQv",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           33
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "agents/src/tool-documents.test.ts: the projection: sync, CID bump on a contract change, removal when disabled, lambda-name conflicts, refusal to delete or replace a remote tool.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "zF_OhFKt",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           24
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           26
+          ],
+          "ends": [
+           30
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "agents/src/verbs.test.ts: call dispatch to a remote tool, touch-expand on a miss, thrown server and transport errors, the grant check, image content, index and listing tags, and the per-server collapse.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "-mezCZ8h",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           30
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           209
+          ],
+          "ends": [
+           220
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           221
+          ],
+          "ends": [
+           232
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           378
+          ],
+          "ends": [
+           382
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "agents/src/api-service.test.ts: the actions end to end against a live test server. It covers discovery on save, invalid names, URLs, and headers, a saved but unreachable server, projection onto agents through CreateAgent/UpdateAgent, and delete scrubbing agents and secrets. It also runs a full session: the user calls a remote tool from the palette, the agent calls it through call, and the tool is promoted on the next turn.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "5L5OTGEm",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "Tests",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "qgB8xKaF",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           5
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/tools"
+         }
+        ],
+        "text": "Tools",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "l49WGpFN",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           6
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/grants"
+         }
+        ],
+        "text": "Grants",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "Q3Dg5LhN",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           13
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/tool-document"
+         }
+        ],
+        "text": "Tool document",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "ei-dRYjr",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           8
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/security"
+         }
+        ],
+        "text": "Security",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "2fqIPl6q",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           10
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/signed-api"
+         }
+        ],
+        "text": "Signed API",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "iqVg_ymP",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           15
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/model-providers"
+         }
+        ],
+        "text": "Model providers",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "COGSkyzI",
+        "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           27
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents"
+         }
+        ],
+        "text": "External agents and the SDK",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "TndNkW8b",
+      "revision": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "See also",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreifqxknjl2ouuypubuuqde5udbatjij7hcnf53c5xgtlxo3mitnlau",
+   "account": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "authors": [
+    "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+   ],
+   "path": "/agent/mcp",
+   "createTime": "2026-09-24T11:28:17.450Z",
+   "updateTime": "2026-11-04T13:59:09.572Z",
+   "metadata": {
+    "name": "MCP Servers",
+    "summary": "How an account connects remote Model Context Protocol servers so its agents can call their tools as ordinary tool documents, which makes Seed Agents an MCP client."
+   },
+   "detachedBlocks": {},
+   "genesis": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+   "generationInfo": {
+    "genesis": "bafyreib3jcet6von26rnxs2ofxmh23narhgp7nyx722wsfmt2dtxszzxje",
+    "generation": "1793800749572"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/mcp",
+   "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "path": [
+    "agent",
+    "mcp"
+   ],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

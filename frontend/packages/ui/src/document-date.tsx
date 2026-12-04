@@ -49,7 +49,7 @@ export function DocumentDate({
         size="sm"
         key="original-publish-date"
       >
-        {tx('Original Publish date')}: {displayText}
+        {tx('Original Publish date')}: <span suppressHydrationWarning>{displayText}</span>
       </SizableText>,
     )
   }
@@ -60,6 +60,7 @@ export function DocumentDate({
           size="xs"
           color={metadata?.displayPublishTime ? 'brand' : 'muted'}
           className="shrink-0 grow-0 cursor-default"
+          suppressHydrationWarning
         >
           {displayText}
         </SizableText>

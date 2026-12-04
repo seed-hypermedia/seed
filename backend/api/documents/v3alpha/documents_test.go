@@ -16,6 +16,7 @@ import (
 	"seed/backend/logging"
 	"seed/backend/storage"
 	"seed/backend/testutil"
+	"seed/backend/util/cclock"
 	"seed/backend/util/colx"
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
@@ -34,6 +35,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -201,6 +203,7 @@ func TestDocumentChangePublishing(t *testing.T) {
 		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
 	}
 
+	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
 	testutil.StructsEqual(want, doc).
 		IgnoreFields(documents.Block{}, "Revision").
 		IgnoreFields(documents.Document{}, "CreateTime", "UpdateTime", "Version", "Genesis", "GenerationInfo").
@@ -294,12 +297,13 @@ func TestListRootDocuments(t *testing.T) {
 
 // stampDerivedFields sets the index-derived fields on an expected listing item.
 // Listings carry first_image_in_content for every document without a
-// cover/icon (empty = "derived, no image") and is_collection for every
-// document, while DocumentToListItem — converting from a raw Document — leaves
-// both unset.
+// cover/icon (empty = "derived, no image"), and is_collection and
+// navigation_cards for every document, while DocumentToListItem — converting from a raw Document — leaves
+// the first two unset and copies the Document's own navigation_cards.
 func stampDerivedFields(d *documents.DocumentInfo) *documents.DocumentInfo {
 	d.FirstImageInContent = proto.String("")
 	d.IsCollection = proto.Bool(false)
+	d.NavigationCards = &documents.NavigationCards{}
 	return d
 }
 
@@ -465,15 +469,6 @@ func TestListDocuments(t *testing.T) {
 	require.NoError(t, err)
 
 	testutil.StructsEqual(list, list2).Compare(t, "list with no account ID must be allowed")
-}
-
-func TestListUnreferencedDocuments(t *testing.T) {
-	t.Parallel()
-	alice := newTestDocsAPI(t, "alice")
-	account := alice.me.Account.PublicKey.String()
-
-	_, err := alice.ListUnreferencedDocuments(t.Context(), &documents.ListUnreferencedDocumentsRequest{Account: account})
-	require.Equal(t, codes.Unavailable, status.Code(err))
 }
 
 func TestGetDocumentWithVersion(t *testing.T) {
@@ -712,6 +707,7 @@ func TestDocumentChangePublishingWithTimestamp(t *testing.T) {
 		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
 	}
 
+	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
 	testutil.StructsEqual(want, doc).
 		IgnoreFields(documents.Block{}, "Revision").
 		IgnoreFields(documents.Document{}, "Version", "Genesis", "GenerationInfo").
@@ -1234,6 +1230,94 @@ func TestListDirectory(t *testing.T) {
 	)
 }
 
+func TestListDirectoryPaginationLatestGeneration(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := t.Context()
+	account := alice.me.Account.PublicKey.String()
+	baseTime := time.UnixMilli(1730000000000).UTC()
+
+	publish := func(path string, timestamp time.Time) *documents.Document {
+		t.Helper()
+		doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main",
+			Account:        account,
+			Path:           path,
+			Timestamp:      timestamppb.New(timestamp),
+			Changes: []*documents.DocumentChange{
+				{Op: &documents.DocumentChange_SetMetadata_{
+					SetMetadata: &documents.DocumentChange_SetMetadata{Key: "name", Value: path},
+				}},
+			},
+		})
+		require.NoError(t, err)
+		return doc
+	}
+
+	republished := publish("/republished", baseTime)
+	publish("/between", baseTime.Add(time.Second))
+	latest, err := alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           republished.Path,
+		Generation:     republished.GenerationInfo.Generation + 1,
+		Timestamp:      timestamppb.New(baseTime.Add(2 * time.Second)),
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Version_{
+				Version: &documents.RefTarget_Version{
+					Genesis: republished.Genesis,
+					Version: republished.Version,
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	for _, descending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("descending=%v", descending), func(t *testing.T) {
+			var paths []string
+
+			pageToken := ""
+			for {
+				page, err := alice.ListDirectory(t.Context(), &documents.ListDirectoryRequest{
+					Account:   account,
+					Recursive: true,
+					PageSize:  1,
+					PageToken: pageToken,
+					SortOptions: &documents.SortOptions{
+						Attribute:  documents.SortAttribute_ACTIVITY_TIME,
+						Descending: descending,
+					},
+				})
+				require.NoError(t, err)
+				for _, doc := range page.Documents {
+					require.NotContains(t, paths, doc.Path, "a previous generation must not reappear on a later page")
+
+					paths = append(paths, doc.Path)
+					if doc.Path == republished.Path {
+						require.Equal(t, latest.GenerationInfo.Generation, doc.GenerationInfo.Generation)
+					}
+				}
+
+				if page.NextPageToken == "" {
+					break
+				}
+
+				require.NotEqual(t, pageToken, page.NextPageToken)
+				pageToken = page.NextPageToken
+			}
+
+			want := []string{"/between", "/republished"}
+			if descending {
+				slices.Reverse(want)
+			}
+
+			require.Equal(t, want, paths)
+		})
+	}
+}
+
 func TestListDirectoryChildrenCount(t *testing.T) {
 	t.Parallel()
 
@@ -1277,6 +1361,131 @@ func TestListDirectoryChildrenCount(t *testing.T) {
 	require.Equal(t, int32(1), children["/parent/kid-a"], "kid-a has one child")
 	require.Equal(t, int32(0), children["/parent/kid-b"])
 	require.Equal(t, int32(0), children["/loner"])
+}
+
+func TestDocumentInfoNavigationCards(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := context.Background()
+	aliceSpace := alice.me.Account.PublicKey.String()
+	card := must.Do2(structpb.NewStruct(map[string]any{"view": "Card"}))
+	embed := func(id, left, link string) []*documents.DocumentChange {
+		return []*documents.DocumentChange{
+			{Op: &documents.DocumentChange_MoveBlock_{
+				MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: id, Parent: "", LeftSibling: left},
+			}},
+			{Op: &documents.DocumentChange_ReplaceBlock{
+				ReplaceBlock: &documents.Block{Id: id, Type: "Embed", Link: link, Attributes: card},
+			}},
+		}
+	}
+
+	changes := []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+		SetMetadata: &documents.DocumentChange_SetMetadata{Key: "name", Value: "Home"},
+	}}}
+	changes = append(changes, embed("team", "", "hm://"+aliceSpace+"/team")...)
+	changes = append(changes, embed("pinned", "team", "hm://"+aliceSpace+"/old?v=bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi")...)
+	changes = append(changes, embed("blog", "pinned", "hm://"+aliceSpace+"/blog?l")...)
+	home, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        aliceSpace,
+		Changes:        changes,
+	})
+	require.NoError(t, err)
+
+	cards := func() []string {
+		info, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: aliceSpace})
+		require.NoError(t, err)
+		require.NotNil(t, info.NavigationCards, "the indexer derives navigation Cards for every document")
+		return info.NavigationCards.Targets
+	}
+
+	both := []string{"hm://" + aliceSpace + "/team", "hm://" + aliceSpace + "/blog"}
+	require.Equal(t, both, cards(), "latest Cards in reading order; a pinned Card is not navigation")
+	require.Equal(t, both, home.NavigationCards.GetTargets(), "the published document carries its own Cards")
+
+	edited, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        aliceSpace,
+		BaseVersion:    home.Version,
+		Changes:        []*documents.DocumentChange{{Op: &documents.DocumentChange_DeleteBlock{DeleteBlock: "team"}}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"hm://" + aliceSpace + "/blog"}, cards(), "a removed Card leaves navigation")
+	require.Equal(t, []string{"hm://" + aliceSpace + "/blog"}, edited.NavigationCards.GetTargets())
+
+	old, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: aliceSpace, Version: home.Version})
+	require.NoError(t, err)
+	require.Equal(t, both, old.NavigationCards.GetTargets(), "a pinned version reports the Cards it had")
+}
+
+// A Ref that arrives late, with an older timestamp than the latest indexed Ref,
+// can still change the merged heads. The navigation derived from those heads
+// must replace the previous value, not lose a timestamp tie to it.
+func TestDocumentInfoNavigationCardsLateOlderRef(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := context.Background()
+	aliceSpace := alice.me.Account.PublicKey.String()
+	card := must.Do2(structpb.NewStruct(map[string]any{"view": "Card"}))
+	embed := func(id, left, link string) []*documents.DocumentChange {
+		return []*documents.DocumentChange{
+			{Op: &documents.DocumentChange_MoveBlock_{
+				MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: id, Parent: "", LeftSibling: left},
+			}},
+			{Op: &documents.DocumentChange_ReplaceBlock{
+				ReplaceBlock: &documents.Block{Id: id, Type: "Embed", Link: link, Attributes: card},
+			}},
+		}
+	}
+
+	t0 := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	changes := []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+		SetMetadata: &documents.DocumentChange_SetMetadata{Key: "name", Value: "Home"},
+	}}}
+	changes = append(changes, embed("team", "", "hm://"+aliceSpace+"/team")...)
+	changes = append(changes, embed("blog", "team", "hm://"+aliceSpace+"/blog")...)
+	home, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        aliceSpace,
+		Changes:        changes,
+		Timestamp:      timestamppb.New(t0),
+	})
+	require.NoError(t, err)
+
+	// The newer branch is indexed first and leaves the Cards alone.
+	_, err = alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        aliceSpace,
+		BaseVersion:    home.Version,
+		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "name", Value: "Home renamed"},
+		}}},
+		Timestamp: timestamppb.New(t0.Add(20 * time.Minute)),
+	})
+	require.NoError(t, err)
+
+	// The older concurrent branch arrives late and removes a Card.
+	_, err = alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        aliceSpace,
+		BaseVersion:    home.Version,
+		Changes:        []*documents.DocumentChange{{Op: &documents.DocumentChange_DeleteBlock{DeleteBlock: "team"}}},
+		Timestamp:      timestamppb.New(t0.Add(10 * time.Minute)),
+	})
+	require.NoError(t, err)
+
+	doc, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: aliceSpace})
+	require.NoError(t, err)
+	require.Contains(t, doc.Version, ".", "both branches must be merged heads")
+
+	info, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: aliceSpace})
+	require.NoError(t, err)
+	require.NotNil(t, info.NavigationCards)
+	require.Equal(t, []string{"hm://" + aliceSpace + "/blog"}, info.NavigationCards.Targets,
+		"navigation must follow the merged heads, including the late older branch")
 }
 
 func TestListDirectoryDerivesFallbackCoverImage(t *testing.T) {
@@ -1474,7 +1683,7 @@ func TestReindexDerivesFallbackCoverImage(t *testing.T) {
 	)
 
 	// A document that had no cover when its image was first indexed, and gained
-	// one later. See the assertion below for why the two paths differ here.
+	// one later.
 	c1 := publish("/cover-added-later", "",
 		setMeta("name", "Cover Later"),
 		moveBlock("c1", ""),
@@ -1508,12 +1717,12 @@ func TestReindexDerivesFallbackCoverImage(t *testing.T) {
 	require.Equal(t, image, img)
 
 	_, ok = firstImage("/cover-added-later")
-	require.True(t, ok, "incremental indexing derives before the cover exists, and the value lingers")
+	require.False(t, ok, "gaining a cover drops the fallback derived before it")
 
 	require.NoError(t, alice.idx.Reindex(ctx), "reindex must succeed")
 
-	// The reindex derives once per generation from its final merged heads
-	// instead of once per Ref, and must land on the same value.
+	// The reindex derives once per document from its final merged heads, and
+	// must land on the same values as incremental indexing.
 	img, ok = firstImage("/with-image")
 	require.True(t, ok, "reindex must re-derive the fallback cover")
 	require.Equal(t, image, img, "reindex must derive the same image as incremental indexing")
@@ -1522,12 +1731,6 @@ func TestReindexDerivesFallbackCoverImage(t *testing.T) {
 	require.True(t, ok, "imageless doc must keep the empty sentinel after a reindex")
 	require.Empty(t, img)
 
-	// The one intended difference between the two paths. Incrementally, the
-	// value is derived while the document still has no cover and then lingers in
-	// the LWW map; the end-of-reindex pass evaluates the guard against the final
-	// metadata and skips the document entirely. This is invisible to clients:
-	// an explicit cover takes precedence over the derived fallback everywhere it
-	// is read, so the lingering value is unreachable either way.
 	_, ok = firstImage("/cover-added-later")
 	require.False(t, ok, "a doc that gained a cover must not carry a derived fallback after reindex")
 }
@@ -1869,7 +2072,10 @@ func TestDocumentAttributesDoNotResurrectStructurallyReplacedValues(t *testing.T
 		discard(&discardErr)
 		require.NoError(t, discardErr)
 		release()
-		require.Equal(t, []string{"theme.Color:n"}, stored, "SQLite must remove the replaced parent instead of hiding it in a view")
+		// The replaced parent stays only as a null tombstone row, like the deleted
+		// child: no view, and every reader skips null rows. The tombstone keeps
+		// its order so it still supersedes older children indexed later.
+		require.Equal(t, []string{"theme:n", "theme.Color:n"}, stored, "the replaced parent must only remain as a tombstone")
 	}
 
 	inverse, err := alice.PublishDocumentChangeForTest(ctx, apitest.NewChangeBuilder(alice.me.Account.Principal(), "/shadowed-inverse", "", "main").
@@ -2678,11 +2884,53 @@ func TestUpdateProfile(t *testing.T) {
 		SigningKeyName: "main",
 		Profile:        profile,
 	})
-	profile.UpdateTime = account.Profile.UpdateTime
 	require.NoError(t, err)
 	require.NotNil(t, account)
+	require.NotEmpty(t, account.Profile.Version)
+	profile.UpdateTime = account.Profile.UpdateTime
+	profile.Version = account.Profile.Version
 
 	testutil.StructsEqual(profile, account.Profile).Compare(t, "profiles must match")
+}
+
+func TestProfileOwnKeyOnly(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	agent := coretest.NewTester("bob").Account
+	ctx := t.Context()
+	owner := alice.me.Account.Principal()
+	start := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+
+	agentCap, err := blob.NewCapability(alice.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", start)
+	require.NoError(t, err)
+	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", owner, start.Add(time.Second))
+	require.NoError(t, err)
+	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", owner, start.Add(2*time.Second))
+	require.NoError(t, err)
+	byAgent, err := blob.NewProfile(agent, "Alice by agent", "", "By agent", owner, start.Add(3*time.Second))
+	require.NoError(t, err)
+
+	// The older blob is stored last, so storage order can't decide which one is read.
+	for _, blk := range []blocks.Block{agentCap, byAgent, newest, older} {
+		require.NoError(t, alice.idx.Put(ctx, blk))
+	}
+
+	// The agent's newer Profile is ignored, and the older description isn't merged in.
+	account, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: owner.String()})
+	require.NoError(t, err)
+	require.Equal(t, "Alice", account.Profile.Name)
+	require.Empty(t, account.Profile.Description)
+	require.Equal(t, newest.CID.String(), account.Profile.Version)
+
+	// The agent key can't sign a Profile for the account through the API either.
+	require.NoError(t, alice.keys.StoreKey(ctx, "agent", agent))
+	_, err = alice.UpdateProfile(ctx, &documents.UpdateProfileRequest{
+		Account:        owner.String(),
+		SigningKeyName: "agent",
+		Profile:        &documents.Profile{Name: "Alice by agent"},
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
 type testServer struct {
@@ -2767,11 +3015,11 @@ func (srv testServer) PublishDocumentChangeForTest(ctx context.Context, in *apit
 	return doc.Hydrate(ctx)
 }
 
-func newTestDocsAPI(t *testing.T, name string) testServer {
+func newTestDocsAPI(t testing.TB, name string) testServer {
 	return newTestDocsAPIWithConfig(t, name, config.Base{})
 }
 
-func newTestDocsAPIWithConfig(t *testing.T, name string, cfg config.Base) testServer {
+func newTestDocsAPIWithConfig(t testing.TB, name string, cfg config.Base) testServer {
 	u := coretest.NewTester(name)
 	db := storage.MakeTestMemoryDB(t)
 	ks := keystore.NewMemory()
@@ -2943,6 +3191,7 @@ func TestDetachedBlocks(t *testing.T) {
 
 	require.NotNil(t, doc.DetachedBlocks, "document must have detached blocks")
 
+	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
 	testutil.StructsEqual(want, doc).
 		IgnoreFields(documents.Block{}, "Revision").
 		IgnoreFields(documents.Document{}, "CreateTime", "UpdateTime", "Version", "Genesis", "GenerationInfo").
@@ -3300,6 +3549,7 @@ func TestPrepareChangeAndSubmit(t *testing.T) {
 				ReplaceBlock: &documents.Block{Id: "c", Type: "paragraph", Text: "Block C"},
 			}},
 		},
+		Message: "Add block C",
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, prepared.UnsignedChange, "must return unsigned CBOR bytes")
@@ -3343,6 +3593,26 @@ func TestPrepareChangeAndSubmit(t *testing.T) {
 
 	// Step 7: Verify the version includes our submitted change CID.
 	require.Contains(t, got.Version, signedChange.CID.String(), "version must reference the submitted change")
+
+	// Step 8: The change message survives client-side signing and is reported by the changes API.
+	info, err := alice.GetDocumentChange(ctx, &documents.GetDocumentChangeRequest{Id: signedChange.CID.String()})
+	require.NoError(t, err)
+	require.Equal(t, "Add block C", info.Message)
+
+	list, err := alice.ListDocumentChanges(ctx, &documents.ListDocumentChangesRequest{
+		Account: alice.me.Account.PublicKey.String(),
+		Path:    "/prepare-test",
+		Version: got.Version,
+	})
+	require.NoError(t, err)
+	messages := map[string]string{}
+	for _, c := range list.Changes {
+		messages[c.Id] = c.Message
+	}
+
+	require.Equal(t, "Add block C", messages[signedChange.CID.String()])
+	require.Contains(t, messages, doc.Version)
+	require.Equal(t, "", messages[doc.Version], "changes created without a message must report none")
 }
 
 func TestPrepareChangeTakesOverRedirect(t *testing.T) {
@@ -3556,9 +3826,14 @@ func TestPrepareChangeTakesOverMoveRedirect(t *testing.T) {
 	publishRedirectTestDoc(ctx, t, alice, "main", space, "/old-home", "Was here")
 	createRedirectRef(ctx, t, alice, "main", space, "/old-home", space, "/new-home", false)
 
-	// The move really is a tombstone: the query behind GetDocumentInfo cannot see it.
-	_, err = alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
-	require.Error(t, err, "a moved path must be invisible to the listing queries")
+	// A move redirect is a tombstone, but GetDocumentInfo reports it as redirect info
+	// (republish=false) so the sidebar can resolve the moved Card to its target.
+	movedInfo, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
+	require.NoError(t, err, "a moved path must be reported as redirect info, not hidden")
+	require.NotNil(t, movedInfo.RedirectInfo, "a moved path must carry redirect info")
+	require.Equal(t, space, movedInfo.RedirectInfo.Account, "the redirect points at the target space")
+	require.Equal(t, "/new-home", movedInfo.RedirectInfo.Path, "the redirect points at the target path")
+	require.False(t, movedInfo.RedirectInfo.Republish, "a move redirect is not a republish")
 
 	prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
 		Account:     space,
@@ -3572,6 +3847,84 @@ func TestPrepareChangeTakesOverMoveRedirect(t *testing.T) {
 	require.NoError(t, cbornode.DecodeInto(prepared.UnsignedChange, &unsigned))
 	require.Equal(t, targetGenesis, unsigned.Genesis, "the change must build on the move target's genesis")
 	require.NotEmpty(t, unsigned.Deps, "the change must depend on the move target's heads")
+}
+
+// GetDocumentInfo and BatchGetDocumentInfo report a moved path as redirect info (republish=false)
+// instead of NotFound, so the space sidebar can resolve a Card whose target was moved. A plain
+// deletion (a tombstone with no redirect) still reports NotFound.
+func TestGetDocumentInfoReportsMoveRedirect(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	alice := newTestDocsAPI(t, "alice")
+	space := alice.me.Account.PublicKey.String()
+
+	publishRedirectTestDoc(ctx, t, alice, "main", space, "/new-home", "Moved here")
+	createRedirectRef(ctx, t, alice, "main", space, "/old-home", space, "/new-home", false)
+
+	// A plain deletion: publish a doc, then tombstone it without a redirect target.
+	publishRedirectTestDoc(ctx, t, alice, "main", space, "/deleted", "Gone for good")
+	_, err := alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main",
+		Account:        space,
+		Path:           "/deleted",
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Tombstone_{
+				Tombstone: &documents.RefTarget_Tombstone{},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	wantRedirect := &documents.RefTarget_Redirect{
+		Account:   space,
+		Path:      "/new-home",
+		Republish: false,
+	}
+
+	t.Run("GetDocumentInfo reports the move redirect", func(t *testing.T) {
+		t.Parallel()
+
+		info, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/old-home"})
+		require.NoError(t, err)
+		require.NotNil(t, info.RedirectInfo, "a moved path must carry redirect info")
+		require.Equal(t, wantRedirect.Account, info.RedirectInfo.Account)
+		require.Equal(t, wantRedirect.Path, info.RedirectInfo.Path)
+		require.False(t, info.RedirectInfo.Republish)
+	})
+
+	t.Run("BatchGetDocumentInfo reports the move redirect", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{
+			Requests: []*documents.GetDocumentInfoRequest{
+				{Account: space, Path: "/old-home"},
+			},
+		})
+		require.NoError(t, err)
+		require.Len(t, got.Documents, 1)
+		info := got.Documents[0]
+		require.NotNil(t, info.RedirectInfo, "a moved path must carry redirect info")
+		require.Equal(t, wantRedirect.Account, info.RedirectInfo.Account)
+		require.Equal(t, wantRedirect.Path, info.RedirectInfo.Path)
+		require.False(t, info.RedirectInfo.Republish)
+	})
+
+	t.Run("a plain deletion stays NotFound", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: space, Path: "/deleted"})
+		require.Error(t, err, "a plain tombstone without a redirect must stay NotFound")
+		require.Equal(t, codes.NotFound, status.Code(err))
+
+		_, err = alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{
+			Requests: []*documents.GetDocumentInfoRequest{
+				{Account: space, Path: "/deleted"},
+			},
+		})
+		require.Error(t, err, "a plain tombstone without a redirect must stay NotFound in batch")
+		require.Equal(t, codes.NotFound, status.Code(err))
+	})
 }
 
 func TestPrepareChangeRedirectChainLimits(t *testing.T) {
@@ -3723,6 +4076,61 @@ func TestPrepareChangeRefusesPrivateRedirectTargetOnServerModeNode(t *testing.T)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
+// PrepareChange must stamp the new change after its dependencies, even when the wall clock hasn't
+// passed them yet: another device's clock can run ahead, and two edits can land in one millisecond.
+func TestPrepareChangeStampsAfterDependencies(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	alice := newTestDocsAPI(t, "alice")
+	space := alice.me.Account.PublicKey.String()
+
+	doc := publishRedirectTestDoc(ctx, t, alice, "main", space, "/clock", "First")
+	genesis, err := cid.Decode(doc.Genesis)
+	require.NoError(t, err)
+
+	prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+		Account:     space,
+		Path:        "/clock",
+		BaseVersion: doc.Version,
+		Changes:     appendBlockChange("b", "Second", "a"),
+	})
+	require.NoError(t, err)
+
+	// Stamp the parent ahead of the wall clock, within the clock's skew threshold.
+	var ahead blob.Change
+
+	require.NoError(t, cbornode.DecodeInto(prepared.UnsignedChange, &ahead))
+	ahead.Ts = ahead.Ts.Add(5 * time.Second)
+	aheadBytes, err := cbornode.DumpObject(&ahead)
+	require.NoError(t, err)
+
+	parent, err := signPreparedChangeBlob(aheadBytes, alice.me.Account)
+	require.NoError(t, err)
+
+	ref, err := blob.NewRef(alice.me.Account, doc.GenerationInfo.Generation, genesis, alice.me.Account.Principal(),
+		"/clock", []cid.Cid{parent.CID}, time.Now().Round(blob.ClockPrecision), blob.VisibilityPublic)
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{parent, ref}))
+
+	latest, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: space, Path: "/clock"})
+	require.NoError(t, err)
+	require.Len(t, latest.Content, 2)
+
+	prepared, err = alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+		Account:     space,
+		Path:        "/clock",
+		BaseVersion: latest.Version,
+		Changes:     appendBlockChange("c", "Third", "b"),
+	})
+	require.NoError(t, err)
+
+	var child blob.Change
+
+	require.NoError(t, cbornode.DecodeInto(prepared.UnsignedChange, &child))
+	require.True(t, child.Ts.After(ahead.Ts), "the change must be stamped after its dependency")
+}
+
 // The case from #1074: bob republishes alice's document into his own space and then edits it. The
 // generation the clients pick comes from the wall clock, not from the redirect Ref, so the takeover
 // has to win on that value too, and a second edit has to keep working afterwards.
@@ -3741,7 +4149,22 @@ func TestPrepareChangeTakesOverCrossSpaceRepublish(t *testing.T) {
 	targetGenesis, err := cid.Decode(target.Genesis)
 	require.NoError(t, err)
 
-	createRedirectRef(ctx, t, alice, "bob", bobSpace, "/mirror", aliceSpace, "/guide", true)
+	// Both generations come from one clock, as one client's would, so the takeover's is strictly
+	// greater. Separate wall-clock reads can land in the same millisecond and tie.
+	clock := cclock.New()
+
+	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "bob",
+		Account:        bobSpace,
+		Path:           "/mirror",
+		Generation:     clock.MustNow().UnixMilli(),
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Redirect_{
+				Redirect: &documents.RefTarget_Redirect{Account: aliceSpace, Path: "/guide", Republish: true},
+			},
+		},
+	})
+	require.NoError(t, err)
 
 	prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
 		Account:     bobSpace,
@@ -3758,15 +4181,15 @@ func TestPrepareChangeTakesOverCrossSpaceRepublish(t *testing.T) {
 	signed, err := signPreparedChangeBlob(prepared.UnsignedChange, bob.Account)
 	require.NoError(t, err)
 
-	// The generation a real client picks: a wall-clock value, not redirectRef.Generation + 1.
+	// The generation a real client picks: a clock value, not redirectRef.Generation + 1.
 	ref, err := blob.NewRef(
 		bob.Account,
-		time.Now().UnixMilli(),
+		clock.MustNow().UnixMilli(),
 		targetGenesis,
 		bob.Account.Principal(),
 		"/mirror",
 		[]cid.Cid{signed.CID},
-		time.Now().Round(blob.ClockPrecision),
+		clock.MustNow(),
 		blob.VisibilityPublic,
 	)
 	require.NoError(t, err)
@@ -3873,6 +4296,263 @@ func TestPrepareChangeBlockReordering(t *testing.T) {
 	require.Equal(t, "c", got.Content[0].Block.Id, "first block must be C after reorder")
 	require.Equal(t, "a", got.Content[1].Block.Id, "second block must be A after reorder")
 	require.Equal(t, "b", got.Content[2].Block.Id, "third block must be B after reorder")
+}
+
+// A request that re-lists a whole level starts with "first block at the start",
+// which is already true. That move used to be dropped only when the change was written,
+// leaving the block that follows it anchored on nothing: [f1, f2, f3] plus a new block
+// after f1 read back as [new, f1, f2, f3]. Similarly, clearing a map attribute and setting
+// some of the entries it already had used to store the clear only, losing the map.
+func TestPrepareChangeRelistedLevelAndClearedMap(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := context.Background()
+	account := alice.me.Account.PublicKey.String()
+
+	move := func(block, left string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_MoveBlock_{
+			MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: block, Parent: "", LeftSibling: left},
+		}}
+	}
+	replace := func(block string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_ReplaceBlock{
+			ReplaceBlock: &documents.Block{Id: block, Type: "paragraph", Text: block},
+		}}
+	}
+	attr := func(value string, key ...string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_SetAttribute_{
+			SetAttribute: &documents.DocumentChange_SetAttribute{Key: key, Value: &documents.DocumentChange_SetAttribute_StringValue{StringValue: value}},
+		}}
+	}
+	clearAttr := func(key ...string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_SetAttribute_{
+			SetAttribute: &documents.DocumentChange_SetAttribute{Key: key, Value: &documents.DocumentChange_SetAttribute_NullValue{NullValue: &emptypb.Empty{}}},
+		}}
+	}
+
+	doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           "/relist-test",
+		Changes: []*documents.DocumentChange{
+			move("f1", ""), replace("f1"),
+			move("f2", "f1"), replace("f2"),
+			move("f3", "f2"), replace("f3"),
+			attr("x", "source", "type"),
+			attr("1", "source", "a"),
+			attr("2", "source", "b"),
+		},
+	})
+	require.NoError(t, err)
+
+	prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+		Account:     account,
+		Path:        "/relist-test",
+		BaseVersion: doc.Version,
+		Changes: []*documents.DocumentChange{
+			move("f1", ""),
+			move("new", "f1"),
+			move("f2", "new"),
+			move("f3", "f2"),
+			replace("new"),
+			clearAttr("source"),
+			attr("x", "source", "type"),
+			attr("1", "source", "a"),
+		},
+	})
+	require.NoError(t, err)
+
+	kp := alice.me.Account
+	signedChange, err := signPreparedChangeBlob(prepared.UnsignedChange, kp)
+	require.NoError(t, err)
+
+	genesisCid, err := cid.Decode(doc.Genesis)
+	require.NoError(t, err)
+
+	ref, err := blob.NewRef(
+		kp,
+		doc.GenerationInfo.Generation,
+		genesisCid,
+		kp.Principal(),
+		"/relist-test",
+		[]cid.Cid{signedChange.CID},
+		time.Now().Round(blob.ClockPrecision),
+		blob.VisibilityPublic,
+	)
+	require.NoError(t, err)
+
+	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
+
+	got, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/relist-test"})
+	require.NoError(t, err)
+
+	order := make([]string, len(got.Content))
+	for i, node := range got.Content {
+		order[i] = node.Block.Id
+	}
+
+	require.Equal(t, []string{"f1", "new", "f2", "f3"}, order)
+	require.Equal(t, map[string]any{"type": "x", "a": "1"}, got.Metadata.AsMap()["source"])
+
+	// Only what changed is stored: one move, one block, and the entry that is gone.
+	stored := &blob.Change{}
+	require.NoError(t, cbornode.DecodeInto(signedChange.RawData(), stored))
+	require.Equal(t, 3, stored.Body.OpCount, "stored ops: %v", stored.Body.Ops)
+}
+
+// Requests whose moves depend on each other: a parent written after the first move of the request,
+// and a parent and its child trading places. The latter made older daemons spin forever.
+func TestPrepareChangeParentsAndChildrenInOneRequest(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := context.Background()
+	account := alice.me.Account.PublicKey.String()
+	kp := alice.me.Account
+
+	const path = "/parents-test"
+
+	move := func(block, parent, left string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_MoveBlock_{
+			MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: block, Parent: parent, LeftSibling: left},
+		}}
+	}
+	replace := func(block string) *documents.DocumentChange {
+		return &documents.DocumentChange{Op: &documents.DocumentChange_ReplaceBlock{
+			ReplaceBlock: &documents.Block{Id: block, Type: "paragraph", Text: block},
+		}}
+	}
+
+	var outline func(nodes []*documents.BlockNode) string
+
+	outline = func(nodes []*documents.BlockNode) string {
+		parts := make([]string, len(nodes))
+		for i, n := range nodes {
+			parts[i] = n.Block.Id
+			if sub := outline(n.Children); sub != "" {
+				parts[i] += "(" + sub + ")"
+			}
+		}
+
+		return strings.Join(parts, " ")
+	}
+
+	doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           path,
+		Changes: []*documents.DocumentChange{
+			move("a", "", ""), replace("a"),
+			move("b", "", "a"), replace("b"),
+		},
+	})
+	require.NoError(t, err)
+
+	genesisCid, err := cid.Decode(doc.Genesis)
+	require.NoError(t, err)
+
+	version := doc.Version
+
+	// prepare fails the test if the daemon doesn't answer, instead of hanging the whole suite.
+	prepare := func(changes ...*documents.DocumentChange) (*documents.PrepareChangeResponse, error) {
+		type result struct {
+			resp *documents.PrepareChangeResponse
+			err  error
+		}
+
+		done := make(chan result, 1)
+
+		go func() {
+			resp, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+				Account:     account,
+				Path:        path,
+				BaseVersion: version,
+				Changes:     changes,
+			})
+			done <- result{resp, err}
+		}()
+
+		select {
+		case r := <-done:
+			return r.resp, r.err
+		case <-time.After(20 * time.Second):
+			t.Fatal("PrepareChange is still running after 20s")
+			return nil, nil
+		}
+	}
+
+	// submit signs and stores the prepared change, and returns the document read back with what was stored.
+	submit := func(prepared *documents.PrepareChangeResponse) (*documents.Document, *blob.Change) {
+		signedChange, err := signPreparedChangeBlob(prepared.UnsignedChange, kp)
+		require.NoError(t, err)
+
+		ref, err := blob.NewRef(
+			kp,
+			doc.GenerationInfo.Generation,
+			genesisCid,
+			kp.Principal(),
+			path,
+			[]cid.Cid{signedChange.CID},
+			time.Now().Round(blob.ClockPrecision),
+			blob.VisibilityPublic,
+		)
+		require.NoError(t, err)
+		require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
+
+		got, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: path})
+		require.NoError(t, err)
+
+		version = got.Version
+
+		stored := &blob.Change{}
+		require.NoError(t, cbornode.DecodeInto(signedChange.RawData(), stored))
+
+		return got, stored
+	}
+
+	// P and c are written after the first move of the request, and P gets its child before its own position.
+	prepared, err := prepare(
+		replace("x1"),
+		move("x1", "a", ""),
+		replace("P"),
+		replace("c"),
+		move("c", "P", ""),
+		move("P", "", "b"),
+	)
+	require.NoError(t, err)
+
+	got, stored := submit(prepared)
+	require.Equal(t, "a(x1) b P(c)", outline(got.Content))
+	require.Empty(t, got.DetachedBlocks)
+	require.Equal(t, 6, stored.Body.OpCount, "stored ops: %v", stored.Body.Ops)
+
+	// P(c) becomes c(P), the child moved first.
+	prepared, err = prepare(
+		move("c", "", "b"),
+		move("P", "c", ""),
+	)
+	require.NoError(t, err)
+
+	got, stored = submit(prepared)
+	require.Equal(t, "a(x1) b c(P)", outline(got.Content))
+	require.Empty(t, got.DetachedBlocks)
+	require.Equal(t, 2, stored.Body.OpCount, "stored ops: %v", stored.Body.Ops)
+
+	// The parent moved first would have to go under its own child: the request is refused.
+	_, err = prepare(
+		move("c", "P", ""),
+		move("P", "", "b"),
+	)
+	require.ErrorContains(t, err, "cycle detected")
+
+	// Nothing was stored, and the document still takes changes.
+	prepared, err = prepare(move("new", "P", ""), replace("new"))
+	require.NoError(t, err)
+
+	got, stored = submit(prepared)
+	require.Equal(t, "a(x1) b c(P(new))", outline(got.Content))
+	require.Equal(t, 2, stored.Body.OpCount, "stored ops: %v", stored.Body.Ops)
 }
 
 func TestPrepareChangeMetadataUpdate(t *testing.T) {
@@ -4129,107 +4809,6 @@ func TestListDirectoryDerivesIsCollection(t *testing.T) {
 		"a stale collection flag must not outlive the shape that produced it")
 }
 
-func TestBackfillDerivesIsCollection(t *testing.T) {
-	t.Parallel()
-
-	alice := newTestDocsAPI(t, "alice")
-	ctx := context.Background()
-	aliceSpace := alice.me.Account.PublicKey.String()
-
-	publishCollection := func(path string) {
-		t.Helper()
-		_, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
-			SigningKeyName: "main",
-			Path:           path,
-			Account:        aliceSpace,
-			Changes: []*documents.DocumentChange{
-				{Op: &documents.DocumentChange_MoveBlock_{
-					MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "q1", Parent: "", LeftSibling: ""},
-				}},
-				{Op: &documents.DocumentChange_ReplaceBlock{
-					ReplaceBlock: &documents.Block{
-						Id: "q1", Type: "Query",
-						Attributes: must.Do2(structpb.NewStruct(map[string]any{
-							"query": map[string]any{
-								"includes": []any{
-									map[string]any{"space": aliceSpace, "path": path, "mode": "Children"},
-								},
-							},
-						})),
-					},
-				}},
-			},
-		})
-		require.NoError(t, err)
-	}
-
-	publishCollection("/one")
-	publishCollection("/two")
-
-	isCollection := func(path string) *bool {
-		t.Helper()
-		list, err := alice.ListDirectory(ctx, &documents.ListDirectoryRequest{
-			Account:       aliceSpace,
-			DirectoryPath: "",
-			Recursive:     true,
-		})
-		require.NoError(t, err)
-		for _, d := range list.Documents {
-			if d.Path == path {
-				return d.IsCollection
-			}
-		}
-		t.Fatalf("expected %s in the listing", path)
-		return nil
-	}
-
-	require.True(t, *isCollection("/one"))
-	require.True(t, *isCollection("/two"))
-
-	// Simulate a database indexed before the rename: move the derived attribute
-	// to the legacy key, leaving the documents exactly as an older daemon left them.
-	// This is the state the asynchronous backfill exists to repair — without a
-	// full reindex, and without blocking startup.
-	{
-		conn, release, err := alice.db.WriteConn(ctx)
-		require.NoError(t, err)
-		err = sqlitex.Exec(conn, `
-			INSERT INTO document_attribute_keys (key, search_key)
-			VALUES (?, ?)
-			ON CONFLICT (key) DO NOTHING
-		`, nil, "$db.isFolder", "$db.isFolder")
-		require.NoError(t, err)
-		err = sqlitex.Exec(conn, `
-			UPDATE document_attributes
-			SET key = (SELECT id FROM document_attribute_keys WHERE key = ?)
-			WHERE key = (SELECT id FROM document_attribute_keys WHERE key = ?)
-		`, nil, "$db.isFolder", blob.IsCollectionAttr)
-		release()
-		require.NoError(t, err)
-	}
-
-	require.True(t, *isCollection("/one"), "the legacy indexed value must remain visible while backfill catches up")
-	require.True(t, *isCollection("/two"))
-
-	// One bounded pass picks up exactly what it was asked for, leaving the rest
-	// for the next one — the property that keeps a backfill off the write path
-	// for long.
-	n, err := alice.idx.BackfillDocFields(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, 1, n, "a bounded pass must derive at most its batch size")
-
-	n, err = alice.idx.BackfillDocFields(ctx, 10)
-	require.NoError(t, err)
-	require.Equal(t, 1, n, "the second pass picks up the generation the first left")
-
-	require.True(t, *isCollection("/one"))
-	require.True(t, *isCollection("/two"))
-
-	n, err = alice.idx.BackfillDocFields(ctx, 10)
-	require.NoError(t, err)
-	require.Zero(t, n, "a drained backfill must report nothing pending, so the worker can stop")
-}
-
 func TestListingRepublishedDocumentPresentsTargetDisplayFields(t *testing.T) {
 	t.Parallel()
 
@@ -4416,4 +4995,127 @@ func TestHomeGenesisBootstrap(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, sdkGenesisCID.String(), got.Genesis)
 	})
+}
+
+// Applying the same changes twice must not produce any ops the second time,
+// regardless of the types of the values involved. The document is loaded from
+// the blob store here, so the committed state went through the CBOR round trip.
+func TestPrepareChangeIdenticalChangesAreNoOp(t *testing.T) {
+	t.Parallel()
+
+	alice := newTestDocsAPI(t, "alice")
+	ctx := context.Background()
+
+	setAttr := func(value any, key ...string) *documents.DocumentChange {
+		attr := &documents.DocumentChange_SetAttribute{Key: key}
+		switch v := value.(type) {
+		case string:
+			attr.Value = &documents.DocumentChange_SetAttribute_StringValue{StringValue: v}
+		case int:
+			attr.Value = &documents.DocumentChange_SetAttribute_IntValue{IntValue: int64(v)}
+		case bool:
+			attr.Value = &documents.DocumentChange_SetAttribute_BoolValue{BoolValue: v}
+		case nil:
+			attr.Value = &documents.DocumentChange_SetAttribute_NullValue{NullValue: &emptypb.Empty{}}
+		default:
+			t.Fatalf("unsupported value type %T", value)
+		}
+
+		return &documents.DocumentChange{Op: &documents.DocumentChange_SetAttribute_{SetAttribute: attr}}
+	}
+
+	changes := []*documents.DocumentChange{
+		{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "No-op Test"},
+		}},
+		setAttr(5, "priority"),
+		setAttr(true, "showOutline"),
+		setAttr(false, "showActivity"),
+		setAttr(nil, "cover"),
+		setAttr(3, "theme", "header", "size"),
+		setAttr("fancy", "theme", "header", "layout"),
+		{Op: &documents.DocumentChange_MoveBlock_{
+			MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "a", Parent: "", LeftSibling: ""},
+		}},
+		{Op: &documents.DocumentChange_ReplaceBlock{
+			ReplaceBlock: &documents.Block{
+				Id:   "a",
+				Type: "Image",
+				Link: "https://example.com/image.png",
+				Attributes: must.Do2(structpb.NewStruct(map[string]any{
+					"width": 300,
+					"ratio": 1.5,
+				})),
+			},
+		}},
+		{Op: &documents.DocumentChange_MoveBlock_{
+			MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "b", Parent: "", LeftSibling: "a"},
+		}},
+		{Op: &documents.DocumentChange_ReplaceBlock{
+			ReplaceBlock: &documents.Block{
+				Id:   "b",
+				Type: "Query",
+				Text: "Hello",
+				Attributes: must.Do2(structpb.NewStruct(map[string]any{
+					"query": map[string]any{"limit": 10, "includes": []any{map[string]any{"depth": 2}}},
+				})),
+				Annotations: []*documents.Annotation{{
+					Type:       "Bold",
+					Starts:     []int32{0},
+					Ends:       []int32{5},
+					Attributes: must.Do2(structpb.NewStruct(map[string]any{"weight": 700})),
+				}},
+			},
+		}},
+	}
+
+	doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        alice.me.Account.PublicKey.String(),
+		Path:           "/noop-test",
+		Changes:        changes,
+	})
+	require.NoError(t, err)
+
+	prepare := func(changes []*documents.DocumentChange) blob.Change {
+		prepared, err := alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+			Account:     alice.me.Account.PublicKey.String(),
+			Path:        "/noop-test",
+			BaseVersion: doc.Version,
+			Changes:     changes,
+		})
+		require.NoError(t, err)
+
+		var change blob.Change
+
+		require.NoError(t, cbornode.DecodeInto(prepared.UnsignedChange, &change))
+		return change
+	}
+
+	change := prepare(changes)
+	require.Empty(t, change.Body.Ops, "re-applying identical changes must not produce ops")
+	require.Equal(t, 0, change.Body.OpCount)
+
+	// Writing back the blocks exactly as the API returned them must be a no-op too.
+	var readBack []*documents.DocumentChange
+
+	for _, node := range doc.Content {
+		readBack = append(readBack, &documents.DocumentChange{
+			Op: &documents.DocumentChange_ReplaceBlock{ReplaceBlock: node.Block},
+		})
+	}
+
+	require.Len(t, readBack, 2)
+	change = prepare(readBack)
+	require.Empty(t, change.Body.Ops, "writing back blocks as read must not produce ops")
+
+	// Sanity check: a real change is still detected.
+	changed := proto.Clone(doc.Content[0].Block).(*documents.Block)
+	changed.Attributes.Fields["width"] = structpb.NewNumberValue(301)
+	change = prepare([]*documents.DocumentChange{
+		{Op: &documents.DocumentChange_ReplaceBlock{ReplaceBlock: changed}},
+		setAttr(6, "priority"),
+	})
+	require.Len(t, change.Body.Ops, 2)
+	require.Equal(t, 2, change.Body.OpCount)
 }

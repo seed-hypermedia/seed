@@ -73,6 +73,8 @@ export const NOTIFY_SERVICE_HOST = 'https://hyper.media/hm/api/notify'
 export const DEFAULT_UPSTREAM_API_URL = 'https://hyper.media'
 /** Where the agents service answers on a site's own origin. */
 export const AGENTS_API_PATH = '/hm/api/agents'
+/** The app environment's path for the same service; routed alike so either spelling reaches it. */
+export const APPS_API_PATH = '/hm/api/apps'
 /** Where the notify service answers on a site's own origin. */
 export const NOTIFY_API_PATH = '/hm/api/notify'
 export const LIGHTNING_URL_MAINNET = 'https://ln.seed.hyper.media'
@@ -423,13 +425,23 @@ export function notifyHost(config: SeedConfig): string {
 }
 
 /**
- * Public base URL of the agents service, or '' when it is not deployed. It is
- * the site itself under /hm/api/agents; on an enterprise node that path sits
+ * Public base URL of the app environment, or '' when it is not deployed. It is
+ * the site itself under /hm/api/apps; on an enterprise node that path sits
  * behind the same sign-in gate, so agents are for members only.
  */
 export function agentsHost(config: SeedConfig): string {
   if (!config.agents) return ''
-  return `https://${extractDns(config.domain)}${AGENTS_API_PATH}`
+  return `https://${extractDns(config.domain)}${APPS_API_PATH}`
+}
+
+/**
+ * Where clients reach the app server: the site itself under /hm/api/apps (Caddy
+ * routes it to seed-agents), or '' when it is not deployed. The app server names
+ * it as the `appEnvironmentUrl` of apps its agents run.
+ */
+export function appsPublicUrl(config: SeedConfig): string {
+  if (!config.agents) return ''
+  return `https://${extractDns(config.domain)}${APPS_API_PATH}`
 }
 
 /**
@@ -783,7 +795,12 @@ export async function detectOldInstall(shell: ShellRunner): Promise<OldInstallIn
 // Legacy / orphan container cleanup
 // ---------------------------------------------------------------------------
 
-/** Host ports the new compose stack publishes. Kept in sync with docker-compose.yml. */
+/**
+ * Host ports the compose stack publishes and takes over from earlier installs.
+ * Kept in sync with docker-compose.yml, except 143 (the daemon's second libp2p
+ * port, for networks that block 56000): a foreign container on 143 is a mail
+ * server, not a legacy Seed install, so it is never evicted.
+ */
 export const SEED_PUBLISHED_PORTS = [80, 443, 3000, 56000] as const
 
 /** Watchtower-style autoupdater images shipped by older installs. */
@@ -1263,7 +1280,7 @@ async function runFreshWizard(paths: DeployPaths, existing?: SeedConfig, advance
         }),
       agents: () =>
         p.confirm({
-          message: 'Run the agents service? (served at <your domain>/hm/api/agents; calls model providers)',
+          message: 'Run the agents service? (served at <your domain>/hm/api/apps; calls model providers)',
           initialValue: existing?.agents ?? false,
         }),
       email: () =>
@@ -1655,8 +1672,7 @@ async function runEnterpriseWizard(
         }),
       agents: () =>
         p.confirm({
-          message:
-            'Run the agents service? (served at <your domain>/hm/api/agents, members only; calls model providers)',
+          message: 'Run the agents service? (served at <your domain>/hm/api/apps, members only; calls model providers)',
           initialValue: existing?.agents ?? false,
         }),
       // The hosting service's email relay replaces the SMTP account; it is
@@ -1879,7 +1895,7 @@ function agentsWebhookBlock(config: SeedConfig): string {
   if (!config.agents) return ''
   return `\t@agents_webhook {
 \t\tmethod POST
-\t\tpath ${AGENTS_API_PATH}/webhooks/*
+\t\tpath ${AGENTS_API_PATH}/webhooks/* ${APPS_API_PATH}/webhooks/*
 \t}
 \thandle @agents_webhook {
 \t\treverse_proxy seed-agents:3050
@@ -1891,7 +1907,7 @@ function agentsWebhookBlock(config: SeedConfig): string {
 function agentsGatedBlock(config: SeedConfig): string {
   if (!config.agents) return ''
   return `
-\t@agents path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/*
+\t@agents path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/* ${APPS_API_PATH} ${APPS_API_PATH}/*
 \thandle @agents {
 \t\timport gate
 \t\treverse_proxy seed-agents:3050
@@ -2001,7 +2017,7 @@ export function generateCaddyfile(config: SeedConfig): string {
   if (isEnterprise(config)) return generateEnterpriseCaddyfile(config)
   // A public site: the agents service, when enabled, is open like the site.
   const agents = config.agents
-    ? `\n@agentsroute {\n\tpath ${AGENTS_API_PATH} ${AGENTS_API_PATH}/*\n}\n\nreverse_proxy @agentsroute seed-agents:3050\n`
+    ? `\n@agentsroute {\n\tpath ${AGENTS_API_PATH} ${AGENTS_API_PATH}/* ${APPS_API_PATH} ${APPS_API_PATH}/*\n}\n\nreverse_proxy @agentsroute seed-agents:3050\n`
     : ''
   return `{$SEED_SITE_HOSTNAME}
 
@@ -2366,6 +2382,7 @@ export function buildComposeEnv(config: SeedConfig, paths: DeployPaths): string 
     vars.SEED_NOTIFY_HOST = notifyHost(config)
     vars.SEED_AGENTS_HOST = agentsHost(config)
     vars.SEED_AGENTS_EXEC_BACKEND = config.agents_kvm ? 'microsandbox' : ''
+    vars.SEED_AGENTS_PUBLIC_URL = appsPublicUrl(config)
     vars.SEED_SMTP_HOST = config.smtp?.host ?? ''
     vars.SEED_SMTP_PORT = config.smtp?.port ? String(config.smtp.port) : '587'
     vars.SEED_SMTP_USER = config.smtp?.user ?? ''
@@ -2378,6 +2395,7 @@ export function buildComposeEnv(config: SeedConfig, paths: DeployPaths): string 
     // hosted agents service) and existing sites' env hash does not change.
     vars.SEED_AGENTS_HOST = agentsHost(config)
     vars.SEED_AGENTS_EXEC_BACKEND = config.agents_kvm ? 'microsandbox' : ''
+    vars.SEED_AGENTS_PUBLIC_URL = appsPublicUrl(config)
   }
 
   const profiles = composeProfiles(config)
@@ -3578,6 +3596,7 @@ async function cmdDoctor(paths: DeployPaths, shell: ShellRunner): Promise<void> 
           {container: 'seed-daemon', envVar: 'SEED_LOG_LEVEL', expected: config.compose_envs.LOG_LEVEL},
           {container: 'seed-web', envVar: 'SEED_BASE_URL', expected: config.domain},
           {container: 'seed-web', envVar: 'SEED_IS_GATEWAY', expected: String(config.gateway)},
+          {container: 'seed-web', envVar: 'SEED_ASSET_HOST', expected: config.domain},
           {container: 'seed-web', envVar: 'SEED_ENABLE_STATISTICS', expected: String(config.analytics)},
         ]
 

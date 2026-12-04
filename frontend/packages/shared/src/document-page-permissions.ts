@@ -8,7 +8,8 @@ import {packBaseId, type HMRequest, type HMDocumentFilter, type HMQuery} from '@
 
 /** A host-derived request. Pages never choose its kind, type, or permission scope. */
 export type PagePermissionRequest = {
-  kind: 'read' | 'sign' | 'publish'
+  /** `call` runs a tool of the page's app; its `resource` is the tool and its `site` the app. */
+  kind: 'read' | 'sign' | 'publish' | 'call'
   type: string
   title: string
   site?: string
@@ -28,6 +29,8 @@ export type PagePermissionDecision = 'deny' | 'once' | PagePermissionGrant['scop
 
 /** Offer scopes only when the host has established the corresponding boundary. */
 export function pagePermissionScopes(request: PagePermissionRequest): PagePermissionDecision[] {
+  if (request.kind === 'call')
+    return ['once', ...(request.resource ? ['resource' as const] : []), ...(request.site ? ['site' as const] : [])]
   if (request.kind === 'read')
     return [
       'once',
@@ -50,8 +53,14 @@ export function pagePermissionLabel(
 ): string {
   if (scope === 'once') return 'Allow once'
   if (scope === 'deny') return 'Deny'
+  if (request.kind === 'call')
+    return scope === 'resource'
+      ? 'Always allow this tool'
+      : scope === 'site'
+        ? 'Always allow all tools in this app'
+        : 'Allow running any tool'
   if (scope === 'resource') return 'Allow reading this resource'
-  if (scope === 'site') return 'Allow reading this site'
+  if (scope === 'site') return 'Allow reading this space'
   if (scope === 'all')
     return request.kind === 'read'
       ? 'Allow all reading'
@@ -74,7 +83,7 @@ export function pagePermissionLabel(
                 : request.type === 'Profile'
                   ? 'profile changes'
                   : 'publishing'
-  return scope === 'type-site' ? `Allow ${type} on this site` : `Allow all ${type}`
+  return scope === 'type-site' ? `Allow ${type} on this space` : `Allow all ${type}`
 }
 
 /** Stable host-owned persistence key; code updates intentionally inherit the page's rules. */
@@ -89,7 +98,7 @@ export function readPagePermissionGrants(storage: Pick<Storage, 'getItem'>, key:
       .array(
         z
           .object({
-            kind: z.enum(['read', 'sign', 'publish']),
+            kind: z.enum(['read', 'sign', 'publish', 'call']),
             scope: z.enum(['resource', 'site', 'type-site', 'type', 'all']),
             type: z.string().optional(),
             site: z.string().optional(),
@@ -133,6 +142,10 @@ export function createDocumentPageAccess(
     },
     snapshot() {
       return grants.map((grant) => ({...grant}))
+    },
+    /** Whether a remembered grant already covers this request, so it would not ask the viewer. */
+    granted(request: PagePermissionRequest) {
+      return matches(request)
     },
     async authorize(request: PagePermissionRequest, signal: AbortSignal) {
       const authorized = AbortSignal.any([signal, controller.signal])
@@ -196,6 +209,52 @@ export function createDocumentPageAccess(
       publications.clear()
     },
   }
+}
+
+/**
+ * A page's access controller, except that it never asks the viewer: a request no grant covers is
+ * refused. A watched read refreshes through it, so a change in the data cannot raise a prompt.
+ */
+export function documentPageAccessWithoutPrompts(
+  access: ReturnType<typeof createDocumentPageAccess>,
+): ReturnType<typeof createDocumentPageAccess> {
+  return {
+    ...access,
+    authorize: async (request, signal) => {
+      const authorized = access.signal(signal)
+      authorized.throwIfAborted()
+      if (!access.granted(request)) throw new Error('This page needs permission again to keep this data current.')
+      return authorized
+    },
+  }
+}
+
+/**
+ * Running a tool of the page's own app: a signed call to the app's server that names the viewer as
+ * who ran it. Granted per tool or for every tool of the app.
+ */
+export function pageToolCallRequest(input: {
+  app: string
+  tool: string
+  toolName: string
+  input: unknown
+}): PagePermissionRequest {
+  return {
+    kind: 'call',
+    type: 'AppTool',
+    title: `Run the tool “${input.toolName}”`,
+    site: input.app,
+    resource: input.tool,
+    details: {tool: input.tool, input: input.input},
+  }
+}
+
+/**
+ * Where a page's permissions are remembered: the app a page belongs to, so every page of one app
+ * shares them (allowing one page to read everything allows them all); the page itself otherwise.
+ */
+export function pagePermissionOwner(page: string, app: string | null | undefined): string {
+  return app || page
 }
 
 /** Fingerprint exact payload bytes, also used for recognizable signing previews. */
@@ -287,7 +346,7 @@ function querySpace(filter?: HMDocumentFilter): string | undefined {
 /** Site scopes are available only for APIs whose read boundary is explicit and enforceable. */
 export function pageReadRequest(key: HMRequest['key'], input: unknown): PagePermissionRequest {
   const object = input as Record<string, unknown> | null
-  if (key === 'Resource' || key === 'ResourceMetadata') {
+  if (key === 'Resource' || key === 'ResourceMetadata' || key === 'DocumentInfo') {
     const id = input as {uid: string; path?: string[]}
     return {
       kind: 'read',
@@ -326,5 +385,58 @@ export function pageReadRequest(key: HMRequest['key'], input: unknown): PagePerm
         ? 'Prepare a document edit'
         : `Read ${key.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}`,
     details: object ?? input,
+  }
+}
+
+/** Launch approvals belong to one viewer on this device and span every page they run. */
+export type PageRunTrust = {
+  /** Canonical page documents approved to run, including their future updates. */
+  pages: string[]
+  /** Authors whose pages may run without asking, when every author of the page is listed. */
+  authors: string[]
+}
+
+/** Per-viewer persistence key; author trust has to reach pages the viewer has never opened. */
+export function pageRunStorageKey(account: string | null): string {
+  return `seed-page-run:v1:${JSON.stringify([account])}`
+}
+
+/** Deserialize launch approvals at the host boundary, ignoring malformed or obsolete records. */
+export function readPageRunTrust(storage: Pick<Storage, 'getItem'>, key: string): PageRunTrust {
+  try {
+    return z
+      .object({pages: z.array(z.string()).max(4096), authors: z.array(z.string()).max(1024)})
+      .strict()
+      .parse(JSON.parse(storage.getItem(key) || '{"pages":[],"authors":[]}'))
+  } catch {
+    return {pages: [], authors: []}
+  }
+}
+
+/** A page runs once approved, or when no author is outside the trusted set; an unknown author asks again. */
+export function pageRunAllowed(trust: PageRunTrust, document: string, authors: readonly string[]): boolean {
+  return (
+    trust.pages.includes(document) || (authors.length > 0 && authors.every((author) => trust.authors.includes(author)))
+  )
+}
+
+/** Record a launch approval, optionally extending trust to every author of this page. */
+export function grantPageRun(
+  trust: PageRunTrust,
+  document: string,
+  authors: readonly string[],
+  trustAuthors: boolean,
+): PageRunTrust {
+  return {
+    pages: trust.pages.includes(document) ? trust.pages : [...trust.pages, document],
+    authors: trustAuthors ? Array.from(new Set([...trust.authors, ...authors])) : trust.authors,
+  }
+}
+
+/** Withdraw this page's own approval and any listed author trust. */
+export function revokePageRun(trust: PageRunTrust, document: string, authors: readonly string[] = []): PageRunTrust {
+  return {
+    pages: trust.pages.filter((page) => page !== document),
+    authors: trust.authors.filter((author) => !authors.includes(author)),
   }
 }

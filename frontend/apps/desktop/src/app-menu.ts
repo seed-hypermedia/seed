@@ -1,7 +1,7 @@
 // this menu is visible on macOS only
 // the keyboard shortcuts apply to every platform
 
-import {BrowserWindow, ipcMain, Menu, MenuItem, webContents, type WebFrameMain} from 'electron'
+import {ipcMain, Menu, MenuItem, webContents, type WebFrameMain} from 'electron'
 import {isDocumentPageURL} from '@shm/shared/document-page'
 import {dispatchFocusedWindowAppEvent, openRoute, trpc} from './app-api'
 import {getFocusedWindow} from './app-windows'
@@ -61,12 +61,6 @@ export function createAppMenu() {
         },
         {type: 'separator'},
         {
-          label: 'Reindex the Database',
-          click: () => {
-            dispatchFocusedWindowAppEvent({type: 'trigger_database_reindex'})
-          },
-        },
-        {
           label: 'Check for Updates',
           accelerator: 'CmdOrCtrl+Option+u',
           click: () => checkForUpdates(),
@@ -119,12 +113,7 @@ export function createAppMenu() {
         {role: 'pasteAndMatchStyle'},
         {role: 'delete'},
         {type: 'separator'},
-        {
-          label: 'Select All',
-          click: (_menuItem, browserWindow) => {
-            if (browserWindow instanceof BrowserWindow) browserWindow.webContents.selectAll()
-          },
-        },
+        {role: 'selectAll'},
       ],
     }),
   )
@@ -170,6 +159,14 @@ export function createAppMenu() {
             dispatchFocusedWindowAppEvent({type: 'forward'})
           },
         },
+        {
+          id: 'go_to_parent',
+          label: 'Go to Parent',
+          accelerator: 'CmdOrCtrl+Up',
+          click: () => {
+            dispatchFocusedWindowAppEvent({type: 'go_to_parent'})
+          },
+        },
         {type: 'separator'},
         {
           id: 'toggle_sidebar',
@@ -187,16 +184,6 @@ export function createAppMenu() {
           click: () => {
             openRoute({
               key: 'contacts',
-            })
-          },
-        },
-        {
-          id: 'route_agents',
-          label: 'Agents',
-          accelerator: 'CmdOrCtrl+Shift+A',
-          click: () => {
-            openRoute({
-              key: 'agents',
             })
           },
         },
@@ -230,7 +217,6 @@ export function createAppMenu() {
         },
         {
           label: 'Maximize',
-          accelerator: 'CmdOrCtrl+Up',
           click: () => {
             const window = getFocusedWindow()
             if (window) {

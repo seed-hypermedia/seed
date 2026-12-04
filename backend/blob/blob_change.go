@@ -1,21 +1,19 @@
 package blob
 
 import (
-	"bytes"
 	"cmp"
 	"fmt"
 	"iter"
 	"net/url"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 	"github.com/polydawn/refmt/obj/atlas"
+	"go.uber.org/zap"
 )
 
 // TypeChange is the type for Change blobs.
@@ -29,6 +27,8 @@ type Change struct {
 	Deps    []cid.Cid  `refmt:"deps,omitempty"`
 	Depth   int        `refmt:"depth,omitempty"`
 	Body    ChangeBody `refmt:"body,omitempty"`
+	// Message is an optional human-readable description of the change, like a commit message.
+	Message string `refmt:"message,omitempty"`
 }
 
 // ChangeBody is the body of a Change.
@@ -44,8 +44,18 @@ type ChangeBody struct {
 	Ops []OpMap `refmt:"ops,omitempty"`
 }
 
+// ChangeOption sets an optional field of a Change.
+type ChangeOption func(*Change)
+
+// WithMessage sets a human-readable description of the change, like a commit message.
+func WithMessage(msg string) ChangeOption {
+	return func(c *Change) {
+		c.Message = msg
+	}
+}
+
 // NewChange creates a new Change.
-func NewChange(signer core.Signer, genesis cid.Cid, deps []cid.Cid, depth int, body ChangeBody, ts time.Time) (eb Encoded[*Change], err error) {
+func NewChange(signer core.Signer, genesis cid.Cid, deps []cid.Cid, depth int, body ChangeBody, ts time.Time, opts ...ChangeOption) (eb Encoded[*Change], err error) {
 	if !slices.IsSortedFunc(deps, func(a, b cid.Cid) int {
 		return cmp.Compare(a.KeyString(), b.KeyString())
 	}) {
@@ -62,6 +72,10 @@ func NewChange(signer core.Signer, genesis cid.Cid, deps []cid.Cid, depth int, b
 		Deps:    deps,
 		Depth:   depth,
 		Body:    body,
+	}
+
+	for _, opt := range opts {
+		opt(cc)
 	}
 
 	if err := Sign(signer, cc, &cc.BaseBlob.Sig); err != nil {
@@ -322,14 +336,8 @@ func NewOpDeleteBlocks(blocks []string) OpMap {
 }
 
 func init() {
-	matcher := makeCBORTypeMatch(TypeChange)
 	registerIndexer(TypeChange,
 		func(c cid.Cid, data []byte) (eb Encoded[*Change], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Change{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err
@@ -379,27 +387,65 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 		sb.GenesisBlob = v.Genesis
 	}
 
-	// TODO(burdiyan): ensure deps are indexed, not just known.
-	// Although in practice deps must always be indexed first, but need to make sure.
-	for _, dep := range v.Deps {
-		ok, err := ictx.IsBlobIndexed(dep)
+	// Dependencies must be older, shallower indexed Changes of the same
+	// document. Refs rely on it: they check only their heads, and the history
+	// below is then indexed and consistent. See crossLinkRefMaybe.
+	if len(v.Deps) > 0 {
+		genesis, err := ictx.ensureBlob(v.Genesis)
 		if err != nil {
 			return err
 		}
 
-		if !ok {
-			return stashError{
-				Reason: stashReasonFailedPrecondition,
-				Metadata: stashMetadata{
-					MissingBlobs: []cid.Cid{dep},
-				},
+		for _, dep := range v.Deps {
+			depChange, err := ictx.indexedChange(dep)
+			if err != nil {
+				return err
 			}
-		}
 
-		sb.AddBlobLink("change/dep", dep)
+			if depChange.ID == 0 {
+				return stashError{
+					Reason: stashReasonFailedPrecondition,
+					Metadata: stashMetadata{
+						MissingBlobs: []cid.Cid{dep},
+					},
+				}
+			}
+
+			if !depChange.IsChange || depChange.Genesis != genesis {
+				return stashError{
+					Reason: stashReasonBadData,
+					Metadata: stashMetadata{
+						Details: fmt.Sprintf("dependency %s is not a Change of genesis %s", dep, v.Genesis),
+					},
+				}
+			}
+
+			// Replay rejects a Change that isn't newer and deeper than its
+			// dependencies, and timestamp order is then causal, which applying
+			// Refs relies on.
+			if v.Ts.UnixMilli() <= depChange.Ts {
+				return stashError{
+					Reason: stashReasonBadData,
+					Metadata: stashMetadata{
+						Details: fmt.Sprintf("change is not newer than its dependency %s", dep),
+					},
+				}
+			}
+
+			if v.Depth <= depChange.Depth {
+				return stashError{
+					Reason: stashReasonBadData,
+					Metadata: stashMetadata{
+						Details: fmt.Sprintf("change is not deeper than its dependency %s", dep),
+					},
+				}
+			}
+
+			sb.AddBlobLink("change/dep", dep)
+		}
 	}
 
-	extra := changeIndexedAttrs{Actor: uint64(author.ActorID())}
+	extra := changeIndexedAttrs{Actor: uint64(author.ActorID()), Depth: v.Depth}
 	opIndex := -1
 
 	// Each block gets at most one fts row per change.
@@ -447,21 +493,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			if err := dbFTSInsertOrReplace(ictx.conn, vs, ftsType, id, "", sb.CID.String(), sb.Ts, sb.GenesisBlob.Hash().String()); err != nil {
 				return fmt.Errorf("failed to insert record in fts table: %w", err)
 			}
-			u, err := url.Parse(vs)
-			if err != nil {
-				continue
-			}
-
-			if u.Scheme != "ipfs" {
-				continue
-			}
-
-			c, err := cid.Decode(u.Host)
-			if err != nil {
-				continue
-			}
-
-			sb.AddBlobLink("metadata/"+k, c)
+			indexMetadataValue(&sb, ictx.log, k, vs)
 		case OpSetAttributes:
 			if op.Block != "" {
 				continue
@@ -489,21 +521,10 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 				if err := dbFTSInsertOrReplace(ictx.conn, vs, ftsKey, id, "", sb.CID.String(), sb.Ts, sb.GenesisBlob.Hash().String()); err != nil {
 					return fmt.Errorf("failed to insert record in fts table: %w", err)
 				}
-				u, err := url.Parse(vs)
-				if err != nil {
-					continue
-				}
 
-				if u.Scheme != "ipfs" {
-					continue
+				if isStr {
+					indexMetadataValue(&sb, ictx.log, k, vs)
 				}
-
-				c, err := cid.Decode(u.Host)
-				if err != nil {
-					continue
-				}
-
-				sb.AddBlobLink("metadata/"+k, c)
 			}
 		case OpReplaceBlock:
 			blk := op.Block
@@ -543,26 +564,30 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 		}
 	}
 
-	// Blocks that were only moved keep their latest indexed content, re-recorded
-	// under this change's version so search can point at it.
+	// Blocks that were only moved keep their latest indexed text, recorded as an
+	// occurrence under this change's version so search can point at it. The
+	// text itself is not indexed again.
 	for _, blk := range movedBlocks {
 		if _, done := ftsWritten[blk]; done {
 			continue
 		}
-		content, _, err := dbFTSGetRawContent(ictx.conn, id, blk, sb.GenesisBlob.Hash().String())
+
+		text, err := dbFTSLatestText(ictx.conn, id, blk, sb.GenesisBlob.Hash().String())
 		if err != nil {
-			return fmt.Errorf("failed to get raw content for block %s: %w", blk, err)
+			return fmt.Errorf("failed to get latest text for block %s: %w", blk, err)
 		}
-		if content == "" {
+
+		if text == 0 {
 			continue
 		}
-		if err := dbFTSInsertOrReplace(ictx.conn, content, "document", id, blk, sb.CID.String(), sb.Ts, sb.GenesisBlob.Hash().String()); err != nil {
+
+		if err := dbFTSInsertOccurrence(ictx.conn, text, "document", id, blk, sb.CID.String(), sb.Ts, sb.GenesisBlob.Hash().String()); err != nil {
 			return fmt.Errorf("failed to insert record in fts table: %w", err)
 		}
 		ftsWritten[blk] = struct{}{}
 	}
 
-	if extra.Title != "" || len(extra.Metadata) > 0 || len(extra.Attributes) > 0 {
+	if extra.Title != "" || len(extra.Metadata) > 0 || len(extra.Attributes) > 0 || extra.Depth > 0 {
 		sb.ExtraAttrs = extra
 	}
 
@@ -570,17 +595,63 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 		return err
 	}
 
-	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.writerCache, ictx.hookIDs); err != nil {
-		return err
-	}
-
-	// Comments pinned to this change that arrived before it were indexed but
-	// couldn't be attributed to a document. Now they can.
-	if err := resettleComments(ictx, qPendingCommentsTargetingChange(), id); err != nil {
+	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.batch, ictx.hookIDs); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// MetadataLinkType is the resource link type of an hm:// reference held in document metadata:
+// an account (a bare z6Mk… id, its hm://<uid> home URL or a :profile URL) or a document URL set
+// as an attribute value, such as an `owner` field. The link's anchor is the attribute key, where
+// a block link carries the block id. Readers treat an account reference as a mention of that
+// account, so setting someone as the owner of a document notifies them and fires their mention
+// triggers, and the reference shows up among the citations of the account and the document.
+const MetadataLinkType = "metadata/Link"
+
+// indexMetadataValue records the links a string metadata value carries. An ipfs:// value is a
+// blob link typed by its key (icons, covers, schema blobs); an account id or an hm:// URL whose
+// authority is an account is a MetadataLinkType resource link anchored at the key. Everything
+// else (plain text, http URLs, hm://hyper.media/page-style type URLs) carries no link. Values
+// are user-typed, so a malformed reference is skipped rather than failing the whole change.
+func indexMetadataValue(sb *structuralBlob, log *zap.Logger, key, value string) {
+	if value == "" {
+		return
+	}
+
+	if p, err := core.DecodePrincipal(value); err == nil {
+		sb.AddResourceLink(MetadataLinkType, IRI("hm://"+p.String()), false, DocLinkMeta{Anchor: key})
+		return
+	}
+
+	u, err := url.Parse(value)
+	if err != nil {
+		return
+	}
+
+	switch u.Scheme {
+	case "ipfs":
+		c, err := cid.Decode(u.Host)
+		if err != nil {
+			return
+		}
+
+		sb.AddBlobLink("metadata/"+key, c)
+	case "hm":
+		if _, err := core.DecodePrincipal(u.Host); err != nil {
+			return
+		}
+
+		if err := indexURL(sb, log, key, MetadataLinkType, value); err != nil {
+			log.Warn("FailedToIndexMetadataLink",
+				zap.String("key", key),
+				zap.String("value", value),
+				zap.String("blobCID", sb.CID.String()),
+				zap.Error(err),
+			)
+		}
+	}
 }
 
 type changeIndexedAttrs struct {
@@ -588,6 +659,8 @@ type changeIndexedAttrs struct {
 	Metadata   map[string]any           `json:"metadata,omitempty"`
 	Attributes []indexedAttributeChange `json:"attributes,omitempty"`
 	Actor      uint64                   `json:"actor,omitempty"`
+	// Depth is the Change's depth, which Changes depending on it must exceed.
+	Depth int `json:"depth,omitempty"`
 }
 
 type indexedAttributeChange struct {

@@ -107,12 +107,11 @@ export function registerAccountCommands(program: Command) {
 
   profile
     .command('set')
-    .description('Publish a profile blob for an account')
+    .description("Publish a profile blob for the signing key's own account")
     .requiredOption('--name <value>', 'Profile display name')
     .option('--icon <value>', 'Profile icon/avatar URI (ipfs://...)')
     .option('--avatar <value>', 'Alias for --icon')
     .option('--description <value>', 'Short profile description')
-    .option('-a, --account <uid>', 'Target account UID (defaults to the signing key account)')
     .option('-k, --key <name>', 'Signing key name or account ID')
     .option('-q, --quiet', 'Output CID only')
     .action(async (options, cmd) => {
@@ -124,7 +123,6 @@ export function registerAccountCommands(program: Command) {
 
       try {
         const key = await resolveSigningKey(options.key, keyOptions(globalOpts))
-        const targetAccount = options.account?.trim() || key.accountId
         const name = options.name.trim()
         const description = options.description?.trim()
         if (!name) throw new Error('Profile name cannot be empty')
@@ -151,7 +149,6 @@ export function registerAccountCommands(program: Command) {
             name,
             ...(avatar ? {avatar} : {}),
             ...(description ? {description} : {}),
-            ...(targetAccount !== key.accountId ? {account: blobs.principalFromString(targetAccount)} : {}),
           },
           Date.now(),
         )
@@ -160,7 +157,7 @@ export function registerAccountCommands(program: Command) {
 
         const result = {
           cid: encoded.cid.toString(),
-          account: targetAccount,
+          account: key.accountId,
           profile: {
             name,
             ...(avatar ? {icon: avatar} : {}),

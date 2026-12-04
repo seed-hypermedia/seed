@@ -11,13 +11,12 @@ import {
   ListDocumentAttributeNamesResponse,
   ListDocumentAttributeValuesRequest,
   ListDocumentAttributeValuesResponse,
-  ListUnreferencedDocumentsRequest,
-  ListUnreferencedDocumentsResponse,
   QueryDocumentsResponse,
   type QueryDocumentsRequest,
 } from '@shm/shared/client/grpc-types'
+import {createChangeStreamClient} from '@shm/shared/change-stream-client'
 import {createWebUniversalClient} from '@shm/shared/create-web-universal-client'
-import {prepareHMDocumentInfo} from '@shm/shared/models/entity'
+import {invalidateQueries} from '@shm/shared/models/query-client'
 import {encode as cborEncode} from '@ipld/dag-cbor'
 import {peerIdFromString} from '@libp2p/peer-id'
 import {keyPairStore, type LocalWebIdentity} from './auth'
@@ -183,24 +182,38 @@ function isJsonValue(value: unknown): value is JsonValue {
   return Object.values(value).every(isJsonValue)
 }
 
+// The tab's one change stream. Created on first use, which only happens in a browser: nothing
+// watches during server rendering, so a stream is never opened for a crawler's page load.
+let changeStream: ReturnType<typeof createChangeStreamClient> | null = null
+
+function getChangeStream() {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return null
+  changeStream ??= createChangeStreamClient({
+    connect: (url) => new EventSource(url),
+    invalidate: (queryKey) => invalidateQueries(queryKey),
+    visibility: {
+      hidden: () => document.hidden,
+      subscribe: (changed) => {
+        document.addEventListener('visibilitychange', changed)
+        return () => document.removeEventListener('visibilitychange', changed)
+      },
+    },
+  })
+  return changeStream
+}
+
 export const webUniversalClient = createWebUniversalClient({
+  watchChanges: ({id, recursive}, onLive) =>
+    getChangeStream()?.watch({id: id.id, recursive: !!recursive}, onLive) ?? (() => {}),
+  listWritableLocations: async (accountUid) => {
+    const response = await fetch(`/hm/api/writable-locations?account=${encodeURIComponent(accountUid)}`)
+    if (!response.ok) throw new Error('Could not load writable locations')
+    return response.json()
+  },
   request: seedClient.request as UniversalClient['request'],
   publish: seedClient.publish,
   queryDocuments: async (request: QueryDocumentsRequest, options) => {
     return postDocumentRpc('QueryDocuments', request, QueryDocumentsResponse.fromJson, options?.signal)
-  },
-  listUnreferencedDocuments: async (request, options) => {
-    const response = await postDocumentRpc(
-      'ListUnreferencedDocuments',
-      new ListUnreferencedDocumentsRequest({
-        account: request.siteAccount,
-        pageSize: request.pageSize,
-        pageToken: request.pageToken,
-      }),
-      ListUnreferencedDocumentsResponse.fromJson,
-      options?.signal,
-    )
-    return {...response, documents: response.documents.map(prepareHMDocumentInfo)}
   },
   listAccounts: async (request, options) =>
     postDocumentRpc('ListAccounts', request, ListAccountsResponse.fromJson, options?.signal),

@@ -1,0 +1,45 @@
+name: Seed Exact
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/apps/mobile-exact/**'
+      - '.github/workflows/seed-exact.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/apps/mobile-exact/**'
+      - 'vault/**'
+      - '.github/workflows/seed-exact.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/apps/mobile-exact
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the vault's Bun runtime
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.10'
+      - name: Install vault dependencies
+        working-directory: vault
+        run: |
+          cp "$(command -v bun)" "$RUNNER_TEMP/vault-bun"
+          echo "VAULT_BUN=$RUNNER_TEMP/vault-bun" >> "$GITHUB_ENV"
+          bun install --frozen-lockfile
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.2'
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+      - name: Verify remote vault compatibility
+        run: |
+          bunx playwright-core install --with-deps chromium
+          REAL_VAULT=1 bun test ./.tests/real-vault/real-vault.test.ts
+      - run: python3 tools/test_clipper_deploy.py

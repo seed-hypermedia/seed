@@ -13,7 +13,7 @@ import {
 } from './chat-parts'
 import {formatElapsed, formatStepDuration, formatThinkingDuration} from './agent-run-status'
 import {serverNow, useServerNow} from './server-clock'
-import {getSeedTool, type SeedToolMetadata} from '@seed-hypermedia/agents-protocol'
+import {getSeedTool, type SeedToolMetadata} from '@seed-hypermedia/apps-protocol'
 import {
   detailLinkTarget,
   firstInlinePathValue,
@@ -27,6 +27,7 @@ import {
   resolveToolRowSummary,
   shortUrlLabel,
   toolCallAddress,
+  toolVersionLink,
   type ToolLinkTarget,
   type ToolRowSummary,
 } from './tool-summary'
@@ -50,31 +51,23 @@ import {ParkedRunActions} from './run-parked-actions'
 import {useSelectedAccountId} from './account'
 import {useClickNavigate} from './navigation'
 import {getAgentsPlatform} from './platform'
+import {getToolIcon} from './tool-icons'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {Button} from '@shm/ui/button'
 import {AccountAvatar} from '@shm/ui/account-avatar'
 import {cn} from '@shm/ui/utils'
 import {
   Activity,
-  BookOpenText,
-  Bot,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock3,
-  Compass,
   Info,
   Globe,
-  ListChecks,
   Loader2,
-  PackageCheck,
-  PenLine,
-  Route,
-  Search,
   SquareTerminal,
   UserRound,
   Workflow,
-  Wrench,
 } from 'lucide-react'
 import React, {Fragment, Suspense, useMemo, useRef, useState} from 'react'
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@shm/ui/components/dialog'
@@ -108,7 +101,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
    * model's next message lands.
    */
   isLiveTail?: boolean
-  /** Agent server URL, needed to resolve session attachment images for display. */
+  /** App environment URL, needed to resolve session attachment images for display. */
   serverUrl?: string
   /** Signing account for server-side record queries (delegate work views). */
   accountUid?: string | null
@@ -140,7 +133,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           />
         ) : isUser ? (
           <div className="flex items-start gap-1">
-            <div className="ml-6 min-w-0 flex-1 rounded-lg border border-sky-200 bg-sky-100 px-3 py-2 text-[13px] break-words text-slate-950 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-50 [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
+            <div className="bg-muted text-foreground ml-6 min-w-0 flex-1 rounded-lg border px-3 py-2 text-[13px] break-words [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
               {resolvedBlocks?.length ? (
                 <div className="text-foreground rounded-md bg-transparent px-1 py-0.5 [&_.ProseMirror]:!bg-transparent [&_.bn-container]:!bg-transparent [&_.bn-editor]:!bg-transparent [&_.hm-prose]:!font-sans [&_.hm-prose]:!text-base">
                   <Suspense fallback={<Markdown>{message.content || ''}</Markdown>}>
@@ -331,7 +324,7 @@ export const AssistantMessageParts = React.memo(function AssistantMessageParts({
   /** See ChatMessageBubble: keeps a trailing thinking group live between tool calls. */
   isLiveTail?: boolean
   rawMarkdownButton?: React.ReactNode
-  /** Agent server the parts' tool calls ran on, for tools that link to server-side records. */
+  /** App environment the parts' tool calls ran on, for tools that link to server-side records. */
   serverUrl?: string
   /** Signing account for server-side record queries (the delegate work view needs it). */
   accountUid?: string | null
@@ -514,7 +507,8 @@ function DeliberationDivider({durationMs, first}: {durationMs: number; first: bo
  */
 function StatusUpdateRow({item}: {item: ChatToolPart}) {
   const title = getToolString(item.args, 'title')
-  const description = getToolString(item.args, 'description')
+  // A reader the transcript is private to gets the server's redaction stub as the call's input.
+  const description = getToolString(item.args, 'description') ?? getToolString(item.args, 'summary')
   const isPending = item.result === undefined && item.rawOutput === undefined
   const [detailsOpen, setDetailsOpen] = useState(false)
   // The model turn that wrote this update, on the provider's clock. A status update is the one row
@@ -690,7 +684,7 @@ export function AgentErrorRow({
 
 /**
  * Resolves `attachment://<id>` links in a user message's blocks to displayable `data:` URLs by
- * fetching the session-private attachment bytes from the agent server. Blocks pass through
+ * fetching the session-private attachment bytes from the app environment. Blocks pass through
  * untouched while the fetch is in flight or when the message has no attachments.
  */
 function useAttachmentResolvedBlocks(
@@ -904,7 +898,7 @@ function useToolLinkOpener() {
       const route =
         target.type === 'memory'
           ? {key: 'agent' as const, agentId, serverUrl, tab: 'memory' as const, memoryPath: target.path}
-          : {key: 'agent' as const, agentId, serverUrl, tab: 'tools' as const}
+          : {key: 'agent' as const, agentId, serverUrl, tab: 'permissions' as const}
       clickNavigate(route, event as never)
     },
   }
@@ -1003,7 +997,7 @@ function TruncatedPayloadNotice({
 
 /**
  * Which machines a tool call touched, for the inspector. A timed-out publish reads the same as a
- * timed-out read unless the dialog says where the request went: the agent server that ran the tool,
+ * timed-out read unless the dialog says where the request went: the app environment that ran the tool,
  * and the Seed HM server that server publishes to and reads from (per its health endpoint). Every
  * `read`/`write` hits that HM server — a write may only target it — so the row is named for what
  * the operator has to go look at, not for the tool.
@@ -1020,7 +1014,7 @@ function ToolCallServersSection({args}: {args: ChatToolPart['args'] | undefined}
           : undefined
       : undefined
   const rows: {label: string; value: string}[] = [
-    {label: 'Agent server', value: serverUrl || 'Unknown'},
+    {label: 'App environment', value: serverUrl || 'Unknown'},
     {
       label: 'Hypermedia server',
       value: health.data?.hmServerUrl || (health.isError ? 'Unreachable' : health.isLoading ? 'Loading…' : 'Unknown'),
@@ -1162,20 +1156,24 @@ function getToolLinks(item: ChatToolPart) {
   const output = item.rawOutput
   const links = metadata?.render.links || []
   const seen = new Set<string>()
+  const version = toolVersionLink(item)
 
-  return links.flatMap((link) => {
-    const source = link.source === 'input' ? input : output
-    const urls = getPathValues(source, link.path)
-    const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
+  return [
+    ...(version ? [version] : []),
+    ...links.flatMap((link) => {
+      const source = link.source === 'input' ? input : output
+      const urls = getPathValues(source, link.path)
+      const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
 
-    return urls.flatMap((url, index) => {
-      if (typeof url !== 'string' || !url) return []
-      if (seen.has(url)) return []
-      seen.add(url)
-      const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
-      return [{url, label}]
-    })
-  })
+      return urls.flatMap((url, index) => {
+        if (typeof url !== 'string' || !url) return []
+        if (seen.has(url)) return []
+        seen.add(url)
+        const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
+        return [{url, label}]
+      })
+    }),
+  ]
 }
 
 function getToolSummary(item: ChatToolPart): string | undefined {
@@ -2069,35 +2067,6 @@ const toolColorClasses = {
   hidden: 'border-border bg-muted/60 text-muted-foreground',
 }
 
-/** Kind-keyed fallback icons. Every icon is distinct — a shared wrench says nothing about a row. */
-const toolIcons = {
-  search: Search,
-  read: BookOpenText,
-  resolve: Route,
-  navigate: Compass,
-  write: PenLine,
-  generic: Wrench,
-  // Hidden-kind rows are the session's own bookkeeping (status, plan) — notes about the work,
-  // not work.
-  hidden: Info,
-}
-
-/**
- * Name-keyed icons for calls whose kind icon would say the wrong thing: delegation and code
- * execution are registered as "write" tools, but a pen tells the reader nothing about spawning a
- * child or running a script.
- */
-const toolIconsByName: Record<string, typeof Wrench> = {
-  delegate: Bot,
-  sub_session: Bot,
-  run_workflow: Workflow,
-  execute: SquareTerminal,
-  execute_code: SquareTerminal,
-  return_result: PackageCheck,
-  status: Info,
-  plan: ListChecks,
-}
-
 /** Last few non-empty lines of a live output tail. */
 function lastOutputLines(outputTail: string, maxLines: number): string {
   return outputTail
@@ -2209,7 +2178,7 @@ function DelegateWorkDetails({
   // The panel does not thread a signing account through its bubbles, and the delegate view is the
   // only consumer that needs one — so it asks for itself rather than degrading silently.
   const selectedAccountId = useSelectedAccountId()
-  const {sessionId: transcriptSessionId} = React.useContext(ToolRowContext)
+  const {sessionId: transcriptSessionId, agentId} = React.useContext(ToolRowContext)
   const signingAccount = accountUid || selectedAccountId
   const reportedRunId = getToolString(item.rawOutput, 'runId') ?? item.child?.runId
   const brief = getToolString(item.args, 'brief')
@@ -2260,22 +2229,26 @@ function DelegateWorkDetails({
 
       {(sessionId || runId) && serverUrl ? (
         <div className="flex items-center gap-3">
-          {sessionId ? <OpenTranscriptLink sessionId={sessionId} serverUrl={serverUrl} /> : null}
-          {runId ? <OpenRunLink runId={runId} serverUrl={serverUrl} /> : null}
+          {/* A child with a transcript is read there; the run page is only for one without. */}
+          {sessionId ? (
+            <OpenTranscriptLink sessionId={sessionId} serverUrl={serverUrl} />
+          ) : runId ? (
+            <OpenRunLink runId={runId} serverUrl={serverUrl} agentId={agentId} />
+          ) : null}
         </div>
       ) : null}
     </div>
   )
 }
 
-/** The child run's own page: the durable record, reachable even when the child has no transcript. */
-function OpenRunLink({runId, serverUrl}: {runId: string; serverUrl: string}) {
+/** The child run's own page: the durable record of a child that has no transcript. */
+function OpenRunLink({runId, serverUrl, agentId}: {runId: string; serverUrl: string; agentId?: string}) {
   const clickNavigate = useClickNavigate()
   return (
     <button
       type="button"
       className="text-primary self-start text-[11px] hover:underline"
-      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl}, event)}
+      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl, agentId}, event)}
     >
       Open run →
     </button>
@@ -2444,7 +2417,7 @@ export function ToolCallLine({
 }: {
   item: ChatToolPart
   liveActivity?: AgentRunActivity
-  /** Agent server the run lives on; without it the embedded run record cannot be loaded. */
+  /** App environment the run lives on; without it the embedded run record cannot be loaded. */
   serverUrl?: string
   /** Signing account for server-side queries; without it the delegate work view falls back to raw details. */
   accountUid?: string | null
@@ -2470,7 +2443,7 @@ export function ToolCallLine({
       ? Workflow
       : isExecuteRow
         ? SquareTerminal
-        : toolIconsByName[item.name] ?? toolIcons[render?.kind || 'generic']
+        : getToolIcon(item.name, render?.kind)
   const isPending = item.result === undefined && item.rawOutput === undefined
   const rowLabel = isTimerWorkflow
     ? isPending
@@ -2490,6 +2463,11 @@ export function ToolCallLine({
     isDelegateToolName(item.name) && isPending && !reportedSessionId && !item.child,
   )
   const childSessionId = reportedSessionId ?? spawnedChild?.sessionId
+  // A delegation with no transcript (a script) is read on its run page, which has an address.
+  const childRunId = isDelegateToolName(item.name)
+    ? getToolString(item.rawOutput, 'runId') ?? item.child?.runId ?? spawnedChild?.id
+    : undefined
+  const clickNavigate = useClickNavigate()
   const details = getToolDetails(item)
   const summary = getToolSummary(item)
   const links = getToolLinks(item)
@@ -2582,6 +2560,12 @@ export function ToolCallLine({
                     // clickNavigate honours cmd/shift-click into a new window, like every other
                     // session row in the app.
                     onOpen={(event) => openSession({sessionId: childSessionId, serverUrl, event})}
+                  />
+                ) : childRunId && serverUrl ? (
+                  <ToolRouteLink
+                    label={summary}
+                    title={`Open ${summary}`}
+                    onOpen={(event) => clickNavigate({key: 'agent-run', runId: childRunId, serverUrl, agentId}, event)}
                   />
                 ) : (
                   <span className="text-foreground/75 min-w-0 truncate">{summary}</span>

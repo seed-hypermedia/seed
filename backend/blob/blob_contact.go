@@ -1,15 +1,12 @@
 package blob
 
 import (
-	"bytes"
 	"fmt"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 )
 
 // TypeContact is the type of the Contact blob.
@@ -95,14 +92,8 @@ func init() {
 	cbornode.RegisterCborType(ContactSubscribe{})
 	cbornode.RegisterCborType(Contact{})
 
-	matcher := makeCBORTypeMatch(TypeContact)
 	registerIndexer(TypeContact,
 		func(c cid.Cid, data []byte) (eb Encoded[*Contact], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Contact{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err
@@ -141,11 +132,41 @@ func indexContact(ictx *indexingCtx, id int64, eb Encoded[*Contact]) error {
 		return err
 	}
 
+	accountID, err := ictx.ensurePubKey(account)
+	if err != nil {
+		return err
+	}
+
+	signer, err := ictx.ensurePubKey(v.Signer)
+	if err != nil {
+		return err
+	}
+
+	allowed, err := isValidWriter(ictx.conn, signer, iri, ictx.batch)
+	if err != nil {
+		return err
+	}
+
+	if !allowed {
+		return stashError{
+			Reason: stashReasonPermissionDenied,
+			Metadata: stashMetadata{
+				DeniedSigners: []core.Principal{v.Signer},
+			},
+		}
+	}
+
 	// Contact blobs have public visibility, so no visibility spaces.
 	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, account, time.Time{}, VisibilityPublic, nil)
 
 	extraAttrs := map[string]any{
 		"tsid": eb.TSID(),
+	}
+
+	// Like delegated comments, a contact signed on behalf of its account is
+	// addressed by that account, so snapshot lookups by (authority, TSID) find it.
+	if !account.Equal(v.Signer) {
+		extraAttrs["account"] = accountID
 	}
 
 	// For active contacts, add subject and name

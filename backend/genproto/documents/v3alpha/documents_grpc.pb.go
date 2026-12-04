@@ -37,7 +37,6 @@ const (
 	Documents_ListContacts_FullMethodName                = "/com.seed.documents.v3alpha.Documents/ListContacts"
 	Documents_ListDirectory_FullMethodName               = "/com.seed.documents.v3alpha.Documents/ListDirectory"
 	Documents_ListDocuments_FullMethodName               = "/com.seed.documents.v3alpha.Documents/ListDocuments"
-	Documents_ListUnreferencedDocuments_FullMethodName   = "/com.seed.documents.v3alpha.Documents/ListUnreferencedDocuments"
 	Documents_ListRootDocuments_FullMethodName           = "/com.seed.documents.v3alpha.Documents/ListRootDocuments"
 	Documents_QueryDocuments_FullMethodName              = "/com.seed.documents.v3alpha.Documents/QueryDocuments"
 	Documents_ListDocumentAttributeNames_FullMethodName  = "/com.seed.documents.v3alpha.Documents/ListDocumentAttributeNames"
@@ -59,7 +58,10 @@ type DocumentsClient interface {
 	// Retrieves an existing document.
 	GetDocument(ctx context.Context, in *GetDocumentRequest, opts ...grpc.CallOption) (*Document, error)
 	// Retrieves the lightweight metadata about the document.
-	// Unlike GetDocument it also returns the information about republishes instead of failing.
+	// Unlike GetDocument it also returns the information about republishes and moves instead of
+	// failing. Both a republish and a move redirect are returned as redirect_info; the republish
+	// flag distinguishes them (true for a republish, false for a move). A plain deletion (a
+	// tombstone with no redirect) still returns NotFound.
 	// Also, unlike GetDocument, the DocumentInfo is only returned for the latest version of the document.
 	GetDocumentInfo(ctx context.Context, in *GetDocumentInfoRequest, opts ...grpc.CallOption) (*DocumentInfo, error)
 	// Same as GetDocumentInfo but for multiple documents at once.
@@ -99,9 +101,6 @@ type DocumentsClient interface {
 	ListDirectory(ctx context.Context, in *ListDirectoryRequest, opts ...grpc.CallOption) (*ListDirectoryResponse, error)
 	// Lists documents within the account. Only the most recent versions show up.
 	ListDocuments(ctx context.Context, in *ListDocumentsRequest, opts ...grpc.CallOption) (*ListDocumentsResponse, error)
-	// Lists published documents that are not referenced by their immediate
-	// parent's latest published content.
-	ListUnreferencedDocuments(ctx context.Context, in *ListUnreferencedDocumentsRequest, opts ...grpc.CallOption) (*ListUnreferencedDocumentsResponse, error)
 	// Lists all the root documents that we know about.
 	ListRootDocuments(ctx context.Context, in *ListRootDocumentsRequest, opts ...grpc.CallOption) (*ListRootDocumentsResponse, error)
 	// Queries the current, visible attributes of documents.
@@ -303,16 +302,6 @@ func (c *documentsClient) ListDocuments(ctx context.Context, in *ListDocumentsRe
 	return out, nil
 }
 
-func (c *documentsClient) ListUnreferencedDocuments(ctx context.Context, in *ListUnreferencedDocumentsRequest, opts ...grpc.CallOption) (*ListUnreferencedDocumentsResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ListUnreferencedDocumentsResponse)
-	err := c.cc.Invoke(ctx, Documents_ListUnreferencedDocuments_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *documentsClient) ListRootDocuments(ctx context.Context, in *ListRootDocumentsRequest, opts ...grpc.CallOption) (*ListRootDocumentsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListRootDocumentsResponse)
@@ -422,7 +411,10 @@ type DocumentsServer interface {
 	// Retrieves an existing document.
 	GetDocument(context.Context, *GetDocumentRequest) (*Document, error)
 	// Retrieves the lightweight metadata about the document.
-	// Unlike GetDocument it also returns the information about republishes instead of failing.
+	// Unlike GetDocument it also returns the information about republishes and moves instead of
+	// failing. Both a republish and a move redirect are returned as redirect_info; the republish
+	// flag distinguishes them (true for a republish, false for a move). A plain deletion (a
+	// tombstone with no redirect) still returns NotFound.
 	// Also, unlike GetDocument, the DocumentInfo is only returned for the latest version of the document.
 	GetDocumentInfo(context.Context, *GetDocumentInfoRequest) (*DocumentInfo, error)
 	// Same as GetDocumentInfo but for multiple documents at once.
@@ -462,9 +454,6 @@ type DocumentsServer interface {
 	ListDirectory(context.Context, *ListDirectoryRequest) (*ListDirectoryResponse, error)
 	// Lists documents within the account. Only the most recent versions show up.
 	ListDocuments(context.Context, *ListDocumentsRequest) (*ListDocumentsResponse, error)
-	// Lists published documents that are not referenced by their immediate
-	// parent's latest published content.
-	ListUnreferencedDocuments(context.Context, *ListUnreferencedDocumentsRequest) (*ListUnreferencedDocumentsResponse, error)
 	// Lists all the root documents that we know about.
 	ListRootDocuments(context.Context, *ListRootDocumentsRequest) (*ListRootDocumentsResponse, error)
 	// Queries the current, visible attributes of documents.
@@ -544,9 +533,6 @@ func (UnimplementedDocumentsServer) ListDirectory(context.Context, *ListDirector
 }
 func (UnimplementedDocumentsServer) ListDocuments(context.Context, *ListDocumentsRequest) (*ListDocumentsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListDocuments not implemented")
-}
-func (UnimplementedDocumentsServer) ListUnreferencedDocuments(context.Context, *ListUnreferencedDocumentsRequest) (*ListUnreferencedDocumentsResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListUnreferencedDocuments not implemented")
 }
 func (UnimplementedDocumentsServer) ListRootDocuments(context.Context, *ListRootDocumentsRequest) (*ListRootDocumentsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListRootDocuments not implemented")
@@ -904,24 +890,6 @@ func _Documents_ListDocuments_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Documents_ListUnreferencedDocuments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListUnreferencedDocumentsRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(DocumentsServer).ListUnreferencedDocuments(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: Documents_ListUnreferencedDocuments_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(DocumentsServer).ListUnreferencedDocuments(ctx, req.(*ListUnreferencedDocumentsRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _Documents_ListRootDocuments_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListRootDocumentsRequest)
 	if err := dec(in); err != nil {
@@ -1176,10 +1144,6 @@ var Documents_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDocuments",
 			Handler:    _Documents_ListDocuments_Handler,
-		},
-		{
-			MethodName: "ListUnreferencedDocuments",
-			Handler:    _Documents_ListUnreferencedDocuments_Handler,
 		},
 		{
 			MethodName: "ListRootDocuments",

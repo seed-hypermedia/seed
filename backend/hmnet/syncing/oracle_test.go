@@ -93,6 +93,9 @@ func oracleFixture(t *testing.T) (*sqlitex.Pool, string) {
 			`INSERT INTO blob_links (source, type, target) VALUES (11, 'change/dep', 12)`,
 			`INSERT INTO blob_links (source, type, target) VALUES (20, 'ref/head', 21)`,
 			`INSERT INTO blob_links (source, type, target) VALUES (30, 'ref/head', 31)`,
+
+			// Public Refs, and the Changes they head, as indexing records them.
+			`INSERT INTO blob_visibility (id, space) VALUES (10, 0), (11, 0), (12, 0), (20, 0), (21, 0), (30, 0), (31, 0)`,
 		}
 		for _, q := range stmts {
 			if err := sqlitex.Exec(conn, q, nil); err != nil {

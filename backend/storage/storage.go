@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"html/template"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -33,6 +34,9 @@ type Store struct {
 	db   *sqlitex.Pool
 	ckpt *walCheckpointer
 	kms  core.KeyStore
+
+	// unregisterDebug removes this store's section from /debug/sqlite.
+	unregisterDebug func()
 }
 
 // Open initializes the storage directory.
@@ -61,7 +65,7 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	// only files created after the flag is set inherit it.
 	maybeDisableCOW(filepath.Join(dataDir, dbDir), log)
 
-	db, err := newSQLite(sqlitePath(dataDir))
+	db, err := newSQLite(SQLitePath(dataDir))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +84,7 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	// readers yet, so a one-shot blocking TRUNCATE drains it cleanly: a brief boot
 	// delay proportional to the inherited WAL, instead of a persistent live stall.
 	var walBytesBefore int64
-	if fi, statErr := os.Stat(sqlitePath(dataDir) + "-wal"); statErr == nil {
+	if fi, statErr := os.Stat(SQLitePath(dataDir) + "-wal"); statErr == nil {
 		walBytesBefore = fi.Size()
 	}
 	if err := db.ForWrite(func(conn *sqlite.Conn) error {
@@ -105,7 +109,8 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	}); err != nil {
 		return nil, fmt.Errorf("failed to disable wal autocheckpoint: %w", err)
 	}
-	ckpt, err := newWALCheckpointer(sqlitePath(dataDir), defaultCheckpointInterval, log)
+
+	ckpt, err := newWALCheckpointer(SQLitePath(dataDir), defaultCheckpointInterval, log)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start wal checkpointer: %w", err)
 	}
@@ -113,6 +118,17 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, ckpt.Close())
+		}
+	}()
+	dbPath := SQLitePath(dataDir)
+	unregisterDebug := sqlitex.RegisterDebugSection(sqlitex.DebugSection{
+		Title:  "Database",
+		Render: func() template.HTML { return renderDatabaseSection(ckpt.state(dbPath, walBytesBefore)) },
+		Status: func() string { return ckpt.state(dbPath, walBytesBefore).status() },
+	})
+	defer func() {
+		if err != nil {
+			unregisterDebug()
 		}
 	}()
 
@@ -162,6 +178,8 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 		device: kp,
 		db:     db,
 		ckpt:   ckpt,
+
+		unregisterDebug: unregisterDebug,
 	}
 
 	// TODO(hm24): This should probably be called from the outside somehow,
@@ -177,6 +195,11 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 // Close the storage.
 func (s *Store) Close() error {
 	var err error
+
+	if s.unregisterDebug != nil {
+		s.unregisterDebug()
+	}
+
 	if s.ckpt != nil {
 		// Stop the checkpointer (final WAL flush) before closing the pool.
 		err = errors.Join(err, s.ckpt.Close())
@@ -244,6 +267,7 @@ func newSQLite(path string) (*sqlitex.Pool, error) {
 	return db, nil
 }
 
-func sqlitePath(baseDir string) string {
+// SQLitePath returns the path of the SQLite database file inside the data directory.
+func SQLitePath(baseDir string) string {
 	return filepath.Join(baseDir, dbDir, "db.sqlite")
 }

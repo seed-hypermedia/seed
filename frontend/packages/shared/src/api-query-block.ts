@@ -13,7 +13,14 @@ import {HMRequestImplementation} from './api-types'
 import {queryToQueryDocumentsRequest} from './models/query-block-sort'
 import {prepareHMDocumentInfo} from './models/entity'
 import {loadAccount} from './api-account'
-import {filterQueryBlockDocuments, getQueryBlockFilterOptions} from './models/query-block-filter'
+import {MAX_REDIRECT_HOPS} from './redirects'
+import {
+  filterQueryBlockDocuments,
+  getQueryBlockFilterOptions,
+  getQueryBlockRefKey,
+  type QueryBlockRefLabels,
+} from './models/query-block-filter'
+import type {DocumentInfo} from './client/grpc-types'
 
 function readMetadataStringField(
   metadata: {toJson: (opts: {emitDefaultValues: boolean; enumAsInteger: boolean}) => unknown} | undefined,
@@ -78,16 +85,29 @@ function createInstrumentedGRPCClient(
   ) as GRPCClient
 }
 
-async function loadQueryTargetName(grpcClient: GRPCClient, id: UnpackedHypermediaId) {
-  try {
-    const docInfo = await grpcClient.documents.getDocumentInfo({
-      account: id.uid,
-      path: hmIdPathToEntityQueryPath(id.path),
-    })
-    return readMetadataStringField(docInfo.metadata, 'name') ?? id.path?.[id.path.length - 1] ?? id.uid
-  } catch {
-    return id.path?.[id.path.length - 1] ?? id.uid
+/** Follows indexed moves while keeping a republished collection at its own address. */
+async function resolveMovedQueryTarget(
+  grpcClient: GRPCClient,
+  id: UnpackedHypermediaId,
+): Promise<{id: UnpackedHypermediaId; info: DocumentInfo | null}> {
+  const visited = new Set<string>()
+  let target = id
+  while (!visited.has(target.id) && visited.size <= MAX_REDIRECT_HOPS) {
+    visited.add(target.id)
+    let info: DocumentInfo
+    try {
+      info = await grpcClient.documents.getDocumentInfo({
+        account: target.uid,
+        path: hmIdPathToEntityQueryPath(target.path),
+      })
+    } catch {
+      break
+    }
+    const redirect = info.redirectInfo
+    if (!redirect || redirect.republish) return {id: target, info}
+    target = hmId(redirect.account, {path: entityQueryPathToHmIdPath(redirect.path)})
   }
+  return {id, info: null}
 }
 
 function getQueryBlockItemSummary(item: {
@@ -98,6 +118,85 @@ function getQueryBlockItemSummary(item: {
     children: item.activitySummary?.childrenCount ?? 0,
     authorUids: [],
   }
+}
+
+/**
+ * Collects bare account references (e.g. an `Owner: hm://<uid>` attribute) from
+ * a result's metadata, so the table can render them without a client round trip.
+ */
+function getMetadataAccountUids(metadata: HMDocumentInfo['metadata']): string[] {
+  const uids: string[] = []
+  for (const value of Object.values(metadata ?? {})) {
+    for (const candidate of Array.isArray(value) ? value : [value]) {
+      const key = getQueryBlockRefKey(candidate)
+      // Bare account refs have no path segment after the uid.
+      if (key && !key.slice('hm://'.length).includes('/')) uids.push(key.slice('hm://'.length))
+    }
+  }
+  return uids
+}
+
+/**
+ * Resolves display names for every Hypermedia reference stored in the
+ * collection's metadata (accounts via batchGetAccounts, documents via
+ * batchGetDocumentInfo) so search, filters, and filter options can match names
+ * instead of raw `hm://` links. Runs over ALL resolved results, before the
+ * limit is applied.
+ */
+async function resolveMetadataRefLabels(
+  grpcClient: GRPCClient,
+  results: HMDocumentInfo[],
+): Promise<{labels: QueryBlockRefLabels; accountsMetadata: HMAccountsMetadata; fallbackCount: number}> {
+  const labels: QueryBlockRefLabels = new Map()
+  const accountUids = new Set<string>()
+  const docRefs = new Map<string, {uid: string; path: string}>()
+  for (const item of results) {
+    for (const value of Object.values(item.metadata ?? {})) {
+      for (const candidate of Array.isArray(value) ? value : [value]) {
+        const key = getQueryBlockRefKey(candidate)
+        if (!key) continue
+        const rest = key.slice('hm://'.length)
+        const slash = rest.indexOf('/')
+        if (slash === -1) {
+          accountUids.add(rest)
+        } else if (!docRefs.has(key)) {
+          docRefs.set(key, {uid: rest.slice(0, slash), path: rest.slice(slash)})
+        }
+      }
+    }
+  }
+
+  const {accountsMetadata, fallbackCount} = await loadVisibleAccountsMetadata(grpcClient, Array.from(accountUids))
+  for (const [uid, account] of Object.entries(accountsMetadata)) {
+    const name = account.metadata?.name
+    if (name) labels.set(`hm://${uid}`, name)
+  }
+
+  if (docRefs.size) {
+    const requests = Array.from(docRefs, ([key, ref]) => ({key, account: ref.uid, path: ref.path}))
+    const collectLabel = (key: string | undefined, metadata: Parameters<typeof readMetadataStringField>[0]) => {
+      if (!key) return
+      const name = readMetadataStringField(metadata, 'name')
+      if (name) labels.set(key, name)
+    }
+    try {
+      const response = await grpcClient.documents.batchGetDocumentInfo({
+        requests: requests.map(({account, path}) => ({account, path})),
+      })
+      // The server answers in request order and fails the whole batch when any
+      // single document is missing, so fall back to per-document lookups.
+      ;(response.documents ?? []).forEach((doc, index) => collectLabel(requests[index]?.key, doc?.metadata))
+    } catch {
+      await Promise.allSettled(
+        requests.map(async (request) => {
+          const doc = await grpcClient.documents.getDocumentInfo({account: request.account, path: request.path})
+          collectLabel(request.key, doc.metadata)
+        }),
+      )
+    }
+  }
+
+  return {labels, accountsMetadata, fallbackCount}
 }
 
 async function loadVisibleAccountsMetadata(
@@ -117,12 +216,8 @@ async function loadVisibleAccountsMetadata(
       return
     }
 
-    const name =
-      nonEmptyString(account.profile?.name) ??
-      readMetadataStringField(account.homeDocumentInfo?.metadata || account.metadata, 'name')
-    const icon =
-      nonEmptyString(account.profile?.icon) ??
-      readMetadataStringField(account.homeDocumentInfo?.metadata || account.metadata, 'icon')
+    const name = nonEmptyString(account.profile?.name)
+    const icon = nonEmptyString(account.profile?.icon)
 
     accountsMetadata[uid] = {
       id: hmId(uid, {
@@ -155,16 +250,33 @@ async function loadVisibleAccountsMetadata(
  * Resolves query-block results through the QueryDocuments API, preserving the
  * previous resolver's semantics: the target document itself is excluded and, in
  * "Children" mode, only direct children are kept.
+ *
+ * The include target is first resolved through move redirects (see
+ * {@link resolveMovedQueryTarget}) so a moved collection still lists its
+ * children. The resolved {@link DocumentInfo} is returned so the caller can
+ * derive the target name without a second GetDocumentInfo call.
  */
 async function resolveQueryDocuments(
   grpcClient: GRPCClient,
   query: HMQuery,
-): Promise<{in: UnpackedHypermediaId; results: HMDocumentInfo[]; mode: 'Children' | 'AllDescendants'} | null> {
-  const request = queryToQueryDocumentsRequest(query)
+): Promise<{
+  in: UnpackedHypermediaId
+  results: HMDocumentInfo[]
+  mode: 'Children' | 'AllDescendants'
+  targetInfo: DocumentInfo | null
+} | null> {
+  const include = query.includes[0]
+  if (!include?.space) return null
+  const initialId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
+  const resolved = await resolveMovedQueryTarget(grpcClient, initialId)
+
+  const resolvedQuery: HMQuery = {
+    ...query,
+    includes: [{...include, space: resolved.id.uid, path: hmIdPathToEntityQueryPath(resolved.id.path)}],
+  }
+  const request = queryToQueryDocumentsRequest(resolvedQuery)
   if (!request) return null
-  const include = query.includes[0]!
-  const inId = hmId(include.space, {path: entityQueryPathToHmIdPath(include.path)})
-  if (!inId) return null
+  const inId = hmId(resolved.id.uid, {path: resolved.id.path})
 
   const documents: HMDocumentInfo[] = []
   let pageToken = ''
@@ -184,7 +296,7 @@ async function resolveQueryDocuments(
     return true
   })
 
-  return {in: inId, results, mode}
+  return {in: inId, results, mode, targetInfo: resolved.info}
 }
 
 /**
@@ -201,6 +313,7 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
       fallbackAccountCount: 0,
       phaseDurationsMs: {
         queryResolver: 0,
+        metadataRefLabels: 0,
         queryTargetName: 0,
         itemSummaries: 0,
         accountsMetadata: 0,
@@ -220,14 +333,23 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
       }
 
       perf.resolvedItemCount = queryResult.results.length
-      const filterOptions = getQueryBlockFilterOptions(queryResult.results)
-      const matchingResults = filterQueryBlockDocuments(queryResult.results, input.viewer)
+
+      const metadataRefLabelsStartedAt = now()
+      const refLabelsResult = await resolveMetadataRefLabels(instrumentedGrpcClient, queryResult.results)
+      perf.phaseDurationsMs.metadataRefLabels += now() - metadataRefLabelsStartedAt
+      perf.fallbackAccountCount += refLabelsResult.fallbackCount
+
+      const filterOptions = getQueryBlockFilterOptions(queryResult.results, refLabelsResult.labels)
+      const matchingResults = filterQueryBlockDocuments(queryResult.results, input.viewer, refLabelsResult.labels)
       const limit = input.query.limit
       const results = limit && limit > 0 ? matchingResults.slice(0, limit) : matchingResults
       perf.returnedItemCount = results.length
 
       const queryTargetNameStartedAt = now()
-      const queryTargetName = await loadQueryTargetName(instrumentedGrpcClient, queryResult.in)
+      const queryTargetName =
+        readMetadataStringField(queryResult.targetInfo?.metadata, 'name') ??
+        queryResult.in.path?.[queryResult.in.path.length - 1] ??
+        queryResult.in.uid
       perf.phaseDurationsMs.queryTargetName += now() - queryTargetNameStartedAt
 
       const interactionSummaries: Record<string, HMQueryBlockItemSummary> = {}
@@ -240,17 +362,25 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
 
         const contributorUids = Array.from(new Set(item.authors))
         contributorUids.slice(0, 3).forEach((uid) => visibleContributorUids.add(uid))
+        getMetadataAccountUids(item.metadata).forEach((uid) => visibleContributorUids.add(uid))
       }
       perf.phaseDurationsMs.itemSummaries += now() - itemSummariesStartedAt
       perf.visibleContributorCount = visibleContributorUids.size
 
       const accountsMetadataStartedAt = now()
-      const {accountsMetadata, fallbackCount} = await loadVisibleAccountsMetadata(
+      const missingUids = Array.from(visibleContributorUids).filter((uid) => !refLabelsResult.accountsMetadata[uid])
+      const {accountsMetadata: extraAccountsMetadata, fallbackCount} = await loadVisibleAccountsMetadata(
         instrumentedGrpcClient,
-        Array.from(visibleContributorUids),
+        missingUids,
       )
+      const mergedAccountsMetadata = {...refLabelsResult.accountsMetadata, ...extraAccountsMetadata}
+      const accountsMetadata: HMAccountsMetadata = {}
+      for (const uid of Array.from(visibleContributorUids)) {
+        const account = mergedAccountsMetadata[uid]
+        if (account) accountsMetadata[uid] = account
+      }
       perf.phaseDurationsMs.accountsMetadata += now() - accountsMetadataStartedAt
-      perf.fallbackAccountCount = fallbackCount
+      perf.fallbackAccountCount += fallbackCount
 
       return {
         queryTargetName,
@@ -289,6 +419,7 @@ export const QueryBlock: HMRequestImplementation<HMQueryBlockRequest> = {
           phaseDurationsMs: {
             total: roundMs(totalMs),
             queryResolver: roundMs(perf.phaseDurationsMs.queryResolver),
+            metadataRefLabels: roundMs(perf.phaseDurationsMs.metadataRefLabels),
             queryTargetName: roundMs(perf.phaseDurationsMs.queryTargetName),
             itemSummaries: roundMs(perf.phaseDurationsMs.itemSummaries),
             accountsMetadata: roundMs(perf.phaseDurationsMs.accountsMetadata),

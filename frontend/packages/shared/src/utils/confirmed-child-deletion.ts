@@ -52,7 +52,8 @@ async function resolveReferenceTargets(
   return Array.from(resolved.values())
 }
 
-/** Reads a fresh deletion scope, resolving authored aliases before approval and avoiding cached directory data. */
+/** Reads a fresh deletion scope, resolving authored aliases before approval and avoiding cached directory data.
+ * Redirects inside the subtree are skipped — they point to moved documents and are neither followed nor deleted. */
 export async function inspectChildDeletions(
   client: Pick<UniversalClient, 'request'>,
   {parentId, childIds, removedReferenceTargets, content, removedSelfQuery}: ConfirmChildDeletionInput,
@@ -135,7 +136,7 @@ export async function inspectChildDeletions(
     for (const id of ids) {
       const canonical = hmId(id.uid, {path: id.path})
       const resource = await client.request('Resource', canonical)
-      if (resource.type === 'tombstone') continue
+      if (resource.type === 'tombstone' || resource.type === 'redirect') continue
       if (resource.type !== 'document')
         throw new Error(`Confirmation required: ${canonical.id} is no longer the same document (${resource.type})`)
       if (!resource.document.version) throw new Error('Could not determine child document version')
@@ -363,4 +364,48 @@ export async function resolveDirectDocumentReferences(
     }
   }
   return {ids: Array.from(ids.values()), unresolved}
+}
+
+/**
+ * Reports whether authored content already references a document. hm links
+ * compare canonically without any network access; web links are resolved only
+ * when their URL path could plausibly point at the target, and all candidates
+ * resolve in parallel.
+ */
+export async function contentReferencesDocument(content: HMBlockNode[], targetDocumentId: string): Promise<boolean> {
+  const target = unpackHmId(targetDocumentId)
+  if (!target) return false
+  const canonicalTarget = hmId(target.uid, {path: target.path}).id
+  const matches = (id: UnpackedHypermediaId | null | undefined) =>
+    !!id && hmId(id.uid, {path: id.path}).id === canonicalTarget
+  const targetPath = target.path ?? []
+  const suffix = targetPath.length ? `/${targetPath.join('/')}` : null
+  const candidates: string[] = []
+  for (const link of Array.from(new Set(getDocumentReferenceLinks(content)))) {
+    const id = unpackHmId(link)
+    if (id) {
+      if (matches(id)) return true
+      continue
+    }
+    if (!/^https?:\/\//.test(link)) continue
+    if (suffix) {
+      try {
+        const pathname = decodeURIComponent(new URL(link).pathname).replace(/\/+$/, '')
+        if (!pathname.endsWith(suffix)) continue
+      } catch {
+        continue
+      }
+    }
+    candidates.push(link)
+  }
+  if (!candidates.length) return false
+  const {resolveHypermediaUrl} = await import('@seed-hypermedia/client')
+  const resolved = await Promise.all(
+    candidates.map((link) =>
+      resolveHypermediaUrl(link, {requireSuccessfulResponse: true})
+        .then((result) => result?.hmId ?? null)
+        .catch(() => null),
+    ),
+  )
+  return resolved.some(matches)
 }

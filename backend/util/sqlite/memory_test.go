@@ -10,6 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The totals these tests read are off by default.
+func init() {
+	sqlite.MemoryStatistics = true
+}
+
 // fillAndScan creates a table of about 4 MiB of blobs on a fresh connection
 // and reads every byte of it, so the connection's page cache ends up holding
 // the table unless something stops it from growing.
@@ -35,6 +40,7 @@ func TestMemoryStats(t *testing.T) {
 	cs := conn.CacheStats()
 	require.Greater(t, cs.UsedBytes, int64(3<<20), "the cache holds the table")
 	require.Positive(t, cs.Hits+cs.Misses)
+	require.True(t, sqlite.MemoryStatisticsEnabled())
 	require.Positive(t, sqlite.MemoryUsed())
 	require.GreaterOrEqual(t, sqlite.MemoryHighwater(false), sqlite.MemoryUsed())
 

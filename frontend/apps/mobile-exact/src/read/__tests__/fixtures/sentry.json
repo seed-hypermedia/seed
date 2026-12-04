@@ -1,0 +1,4983 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "Qb3WNowA",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Bold",
+        "starts": [
+         56
+        ],
+        "ends": [
+         80
+        ],
+        "attributes": {},
+        "link": ""
+       }
+      ],
+      "text": "This document covers everything that must be configured inside the Sentry web UI for our codebase setup to work end-to-end. The code-side setup (SDK init, source-map upload, release lifecycle in CI) is already done; this is the human checklist that complements it.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "g6VuoJ-J",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Code",
+        "starts": [
+         5
+        ],
+        "ends": [
+         12
+        ],
+        "attributes": {},
+        "link": ""
+       },
+       {
+        "type": "Code",
+        "starts": [
+         19
+        ],
+        "ends": [
+         44
+        ],
+        "attributes": {},
+        "link": ""
+       }
+      ],
+      "text": "Org: mintter (URL: https://mintter.sentry.io)",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "7Z14nbTZ",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {},
+      "annotations": [],
+      "text": "---",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "yVpc8fHb",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           160
+          ],
+          "ends": [
+           163
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Create one Sentry project per runtime. The \"platform\" you pick during project creation only affects defaults (suggested integrations, onboarding text), it does not change what the SDK can send. Pick the closest match.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "U5rYKGzT",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "GZMFY-n8",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "PNgp3Tbk",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "HvICCEqe",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "OeGOlcj8",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "U5rYKGzT"
+            },
+            "annotations": [],
+            "text": "Project slug",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "fU-9HUH9",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "GZMFY-n8"
+            },
+            "annotations": [],
+            "text": "What sends events",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "pGgReruq",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "PNgp3Tbk"
+            },
+            "annotations": [],
+            "text": "Sentry \"platform\" to pick",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "lbelgWrC",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "HvICCEqe"
+            },
+            "annotations": [],
+            "text": "Notes",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "5yTlwQmj",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "O1jT1Igi",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "U5rYKGzT"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               9
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "seed-site",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "G5q1oIOn",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "GZMFY-n8"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               15
+              ],
+              "ends": [
+               23
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               54
+              ],
+              "ends": [
+               67
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Remix web app (@shm/web), both server and browser via @sentry/remix",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_nt78ekZ",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "PNgp3Tbk"
+            },
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "JavaScript → Remix",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "2AkTC6TR",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "HvICCEqe"
+            },
+            "annotations": [],
+            "text": "Single project for SSR + client. Sentry's Remix tile covers both.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "MDxSCIgc",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "sYQHyVqf",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "U5rYKGzT"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               11
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "seed-notify",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "pPnftYwk",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "GZMFY-n8"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               18
+              ],
+              "ends": [
+               29
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Remix notify app (@shm/notify)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ACxgTAhV",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "PNgp3Tbk"
+            },
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "JavaScript → Remix",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "oDl5O1Mv",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "HvICCEqe"
+            },
+            "annotations": [],
+            "text": "Same as above.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "mAQPVlCb",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "49IZfcuU",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "U5rYKGzT"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               13
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "seed-electron",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "nzxlBgIW",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "GZMFY-n8"
+            },
+            "annotations": [],
+            "text": "Desktop app, main process, all renderers, preload, native crashes, daemon symbols",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "myxsR91q",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "PNgp3Tbk"
+            },
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               21
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "JavaScript → Electron",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "YNYoacNZ",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "HvICCEqe"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               25
+              ],
+              "ends": [
+               46
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               48
+              ],
+              "ends": [
+               57
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               59
+              ],
+              "ends": [
+               67
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "One project, three SDKs (@sentry/electron/main, /renderer, /preload) all post here. Native daemon debug files also upload here so crash dumps symbolicate.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "N4bQp7En",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "xKokoIk4",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "t0wdrutx",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             38
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             84
+            ],
+            "ends": [
+             97
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             170
+            ],
+            "ends": [
+             199
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             318
+            ],
+            "ends": [
+             329
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Bold",
+            "starts": [
+             352
+            ],
+            "ends": [
+             354
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "No separate project for the Go daemon. Native (Electron + Go) crashes route through seed-electron because that's where the Electron main process is initialised and where sentry-cli debug-files upload pushes daemon symbols. If we ever ship a standalone server-side Go service that should report independently, create a seed-daemon project with platform Go at that point.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "u0Kt4q-C",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Blockquote"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           3
+          ],
+          "ends": [
+           12
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           14
+          ],
+          "ends": [
+           25
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           30
+          ],
+          "ends": [
+           43
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           220
+          ],
+          "ends": [
+           235
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           237
+          ],
+          "ends": [
+           257
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "If seed-site, seed-notify, or seed-electron already exist with a different platform value (e.g. \"Browser\" or \"Node\"), don't recreate, the platform is mostly cosmetic. Just verify the slug matches what the code sends to (vite.config.mts, vite.main.config.mts, etc. all hard-code these slugs).",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "9Q8YLpil",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "Pick the platform from the table above.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "VWoJSxJ8",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "Set \"Default alerts\" → at minimum keep \"When Sentry detects a new issue\".",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "MZu-XuTo",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "Project slug: type the exact value from the table (must match the code).",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "uQN4K-Wq",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "Team: assign to your team.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "tFEaCvQf",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Ordered"
+          },
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             36
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Settings → Projects → Create Project →",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "LiR8tRv8",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "---",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "RjTzFgiL",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "How to create a project",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "xTI15CmB",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "1. Projects to create",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "_x_pa6Sh",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           51
+          ],
+          "ends": [
+           61
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           66
+          ],
+          "ends": [
+           85
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           100
+          ],
+          "ends": [
+           117
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Our CI uploads sourcemaps and creates releases via sentry-cli and @sentry/vite-plugin. Both require SENTRY_AUTH_TOKEN.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "KgrsKSpS",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               12
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "project:read",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "jNjvbXGn",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               16
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "project:releases",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "dkmY3Up-",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "org:read",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "9mnOU7RE",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               13
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "project:write (only if you want CI to be able to mutate project settings, usually skip)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "d4lSH7A7",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             17
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Scopes (minimum):",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "WpOF-rhU",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             5
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             6
+            ],
+            "ends": [
+             21
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Name: ci-mintter-seed (or similar so it's identifiable later).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "nUYTENMj",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "Copy the value once, it's not shown again.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "hnIwvjgz",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           56
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Account → User Auth Tokens → Create New Token",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "KdGJfEVS",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             22
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Rotate every 6 months. Old tokens stop working silently, releases keep getting created locally but sourcemaps fail to upload. Add a calendar reminder.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "FbQ-w1Rp",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Blockquote"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           41
+          ],
+          "ends": [
+           58
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           94
+          ],
+          "ends": [
+           136
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Save the token to GitHub repo secrets as SENTRY_AUTH_TOKEN (likely already done; verify under Settings → Secrets and variables → Actions).",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "meYv0Sf6",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "2CrCUZb3",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "2. Auth token (required for CI sourcemap + release uploads)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "6mqFACo1",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           26
+          ],
+          "ends": [
+           64
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Without this, our CI runs sentry-cli releases set-commits --auto but Sentry has no way to map commit SHAs back to authors/files, so Suspect Commits stays empty.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "GlqyDkEl",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             32
+            ],
+            "ends": [
+             51
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Authorise the GitHub app on the mintterteam/mintter (or repo owner) org.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "joJnRLkk",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             21
+            ],
+            "ends": [
+             65
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             91
+            ],
+            "ends": [
+             95
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             98
+            ],
+            "ends": [
+             105
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "After install, go to Settings → Integrations → GitHub → Configure and tick the repository (seed / mintter or whatever the repo is currently called).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "lJ8w0qo1",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             17
+            ],
+            "ends": [
+             26
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             28
+            ],
+            "ends": [
+             39
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             41
+            ],
+            "ends": [
+             54
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             57
+            ],
+            "ends": [
+             152
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "In each project (seed-site, seed-notify, seed-electron): Settings → Projects → <project> → Source Maps & Repositories → Add Repository → GitHub → <repo>.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "_0WmM5e_",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Integrations → GitHub → Install",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "yCixMmqc",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           61
+          ],
+          "ends": [
+           91
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           124
+          ],
+          "ends": [
+           140
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "After this is set, push a commit and watch the next release: Releases → <release> → Commits should show the commit list and Suspected Commit should appear on issues.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9a_F-tva",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "RzfykuEn",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "3. GitHub integration (required for blame/Suspect Commits)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "GP6n_ypU",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Each project needs explicit environments so we can filter and alert per env.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "CgITaJZX",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           17
+          ],
+          "ends": [
+           63
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "In each project: Settings → Projects → <project> → Environments",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "sXnb3dEA",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Create:",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "C1v2w42n",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "vF5getmP",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "DHNlds_v",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "C1v2w42n"
+            },
+            "annotations": [],
+            "text": "Environment",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "rn_PWP_O",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "vF5getmP"
+            },
+            "annotations": [],
+            "text": "Used by",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "PkWCXsFe",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "IhnHcl-P",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "C1v2w42n"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               10
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "production",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "8KSpKVcy",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "vF5getmP"
+            },
+            "annotations": [],
+            "text": "Web prod docker image; tagged desktop releases",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "W8VfLM-a",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Tik25i7Q",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "C1v2w42n"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               3
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "dev",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "WA9BgY8W",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "vF5getmP"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               4
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Web :dev docker image; daily desktop builds",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "2uQOULFM",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "zP83bzNV",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "C1v2w42n"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               11
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "development",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "vBh7tfNV",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "vF5getmP"
+            },
+            "annotations": [],
+            "text": "Local dev (only if you want to see local events; usually keep it but mute alerts)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "-9SPpZ7t",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "1aqDzKHk",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "C1v2w42n"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               7
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "staging",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "mqGB_zy4",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "vF5getmP"
+            },
+            "annotations": [],
+            "text": "Reserve the slug; not used yet",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "k3PHkejS",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "CqurpNpw",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "QcoJ25jv",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             5
+            ],
+            "ends": [
+             16
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Mark development as \"Hidden\" if you want to ignore local-dev noise.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "xHGhjHdn",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             60
+            ],
+            "ends": [
+             63
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Set retention rules per env if you want shorter history for dev.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "y28fnOVA",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "ajuIPBdQ",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "dDW_GqD3",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "4. Environments",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "ik2_smM2",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Crash-free sessions / users only work if Release Health is on.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ndFXlnPv",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             26
+            ],
+            "ends": [
+             39
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Specifically required for seed-electron if you want crash-rate-per-release alerts (a common one for desktop apps).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "pLKyWIUU",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "For Remix projects it's still useful but lower-priority.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "BLUamiQm",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           18
+          ],
+          "ends": [
+           77
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "For each project: Settings → Projects → <project> → Releases → Release Health → enable.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "uIf9jjLG",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "DivL7bJE",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "5. Release Health",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "f-g1qt6d",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           49
+          ],
+          "ends": [
+           70
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Bare-minimum alert set per project. Create under Alerts → Create Alert.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "guNPpMEd",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             12
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             62
+            ],
+            "ends": [
+             72
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Issue alert: new issue affecting > 25 users in 1 hour, in env production → email/Slack the team.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "UFWjDb3q",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             39
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             84
+            ],
+            "ends": [
+             94
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Metric alert (Crash-Free Session Rate): crash-free-session-rate < 99% for 5m on env production → page on-call.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "IyhoAxaY",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             12
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             46
+            ],
+            "ends": [
+             56
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Issue alert: any new fatal-level issue in env production → page immediately.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "nt50SExn",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           13
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "seed-electron",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kd5krSwR",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               12
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               54
+              ],
+              "ends": [
+               64
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Issue alert: new issue with > 100 events in 1h on env production → Slack.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Pk9gI9XE",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               28
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               66
+              ],
+              "ends": [
+               76
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Metric alert (Failure Rate): transaction failure rate > 5% on env production for 10m → Slack.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "1w5Qu17d",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               19
+              ],
+              "ends": [
+               44
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Performance alert: p75(transaction.duration) regression on the top 5 routes (compare-week-over-week) → Slack.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "rhH7wIWw",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "28Vn805O",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             18
+            ],
+            "ends": [
+             49
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Pick channels via Settings → Integrations → Slack (install the Sentry Slack app first if missing).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "oi768Cye",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "---",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "iejPWWTZ",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           9
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           12
+          ],
+          "ends": [
+           23
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "seed-site / seed-notify",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "qsI0Ql0d",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "6. Alerts",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "yl8gBzf2",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           13
+          ],
+          "ends": [
+           62
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Per project: Settings → Projects → <project> → Inbound Filters",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "G21SYjVu",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             2
+            ],
+            "ends": [
+             20
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             44
+            ],
+            "ends": [
+             53
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             58
+            ],
+            "ends": [
+             71
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "✅ Browser Extensions (huge noise source for seed-site and seed-electron renderer)",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "j3BaTDXv",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             2
+            ],
+            "ends": [
+             14
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             20
+            ],
+            "ends": [
+             29
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "✅ Web crawlers (for seed-site)",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "eXvrN7xg",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             2
+            ],
+            "ends": [
+             11
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             21
+            ],
+            "ends": [
+             34
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             63
+            ],
+            "ends": [
+             72
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "✅ Localhost (skip on seed-electron, since the renderer reports localhost URLs in normal use)",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ziIuX5zC",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             2
+            ],
+            "ends": [
+             54
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             60
+            ],
+            "ends": [
+             69
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "✅ Filter out errors known to be caused by old browsers (for seed-site)",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "Pjm-lx36",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "Toggle on:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9Yhlq1vv",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "You can also add custom URL filters, e.g. to ignore errors from preview/staging hostnames.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "RvL85hkw",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "VvxIESYk",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "7. Inbound filters (cut noise immediately)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "-s0bEFi3",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "✅ Keep \"Use default scrubbers\" on (passwords, credit cards, SSNs, common token patterns).",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "LIbXPCha",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               13
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Authorization (header)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "OeRhLNyC",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "any cookie names used for auth in the web app",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Eknoi_TG",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               3
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               5
+              ],
+              "ends": [
+               11
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "dsn, apiKey (if either ever ends up in extras)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "lNTuUPrQ",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [],
+          "text": "Add custom scrubber fields if you have known sensitive cookie/header names. At minimum:",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "WNMd-pBU",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             104
+            ],
+            "ends": [
+             125
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "✅ \"Prevent storing of IP addresses\", leave off only if you actually need GeoIP per event. Our SDKs send sendDefaultPii: false, so IPs already aren't sent.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "75zMDNU-",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           46
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           59
+          ],
+          "ends": [
+           62
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Security & Privacy → Data Scrubbing (org-level) and also per-project.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "cH1n9KRf",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "qai2dIhA",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "8. Data scrubbing",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "jUtoQUNX",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Profiling + replays + tracing-at-100% can spike costs surprisingly fast. Set caps now.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "GQwytScm",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               12
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Transactions (tracing), start low, watch a week, raise.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "grv2IPCl",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Profiles, usually correlated with transactions; cap at the same ratio.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "GVI6j5fJ",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               7
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Replays, replay-on-error is 100% sample, so spikes during incidents.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "6q1OOLcb",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               11
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Attachments, only matters if minidumps get large.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "JW6Q0g2m",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [],
+          "text": "Set a monthly cap on:",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "Bdhuy5Ta",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Subscription → Spend Allocation",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "DHU_Z_D5",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             13
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "seed-electron: 50% of transaction budget, 80% of profile budget, 60% of replay budget.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "znfdrx04",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             9
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "seed-site: 40% / 15% / 30%.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "g-amBpIA",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             11
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "seed-notify: 10% / 5% / 10%.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "RmdAP2j8",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "Recommended starting allocation (rough; tune after week 1):",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "Vp2GJoZa",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "3nA_q20g",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "9. Spend caps (do this BEFORE turning everything on)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "TFUKzmck",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           41
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Performance → Dynamic Sampling",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "CLO0N4yv",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "Slow transactions",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "NALfmnQZ",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "Transactions with errors",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "CAW3VdHD",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "Rare endpoints (preserves coverage on the long tail)",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "LcqyU575",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           81
+          ],
+          "ends": [
+           94
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Turn this on per project. It applies a server-side throttle on top of our in-app tracesSampler, prioritising:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "dYH9hT8p",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Without it, our 0.1–0.2 client sample rates can produce a flat distribution; with it, you keep the interesting events at the same volume.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "sUWp4BFt",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "zHil3bj-",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "10. Dynamic Sampling",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "-0xtllsm",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "After the first production deploy with the new setup, confirm the pipeline actually works:",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "lxBK91rP",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             35
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             77
+            ],
+            "ends": [
+             100
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             114
+            ],
+            "ends": [
+             118
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Releases → <release sha or version>, should list \"Artifacts\" with files like app/entry.client-XXX.js and matching .map.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "hL3GJxGa",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             18
+            ],
+            "ends": [
+             27
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             31
+            ],
+            "ends": [
+             44
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Bold",
+            "starts": [
+             52
+            ],
+            "ends": [
+             63
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Open any issue in seed-site or seed-electron. Click View Source on a frame. You should see original TypeScript. If you see minified JS, the release name in the SDK init doesn't match the release name in the upload.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "Ugrbg4OV",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             22
+            ],
+            "ends": [
+             29
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             53
+            ],
+            "ends": [
+             65
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             69
+            ],
+            "ends": [
+             85
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             125
+            ],
+            "ends": [
+             144
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             167
+            ],
+            "ends": [
+             179
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "If broken: check that release in the SDK init equals release.name in sentryVitePlugin. They both come from the same env var (SITE_SENTRY_RELEASE for web → commit SHA; VITE_VERSION for desktop → git tag). Confirm both are set in the failing CI run's logs.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "JPVbKqkp",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Ordered"
+        },
+        "annotations": [],
+        "text": "Source maps (web + electron renderer/main/preload)",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ghvNlsS4",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               49
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Settings → Projects → seed-electron → Debug Files.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "QrhJP8Q_",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               72
+              ],
+              "ends": [
+               90
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Italic",
+              "starts": [
+               137
+              ],
+              "ends": [
+               179
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Italic",
+              "starts": [
+               204
+              ],
+              "ends": [
+               223
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "After the first release-desktop CI run, you should see entries with the seed-daemon-<arch> filename and a build ID. One row per arch (x8664-apple-darwin, aarch64-apple-darwin, x8664-unknown-linux-gnu, x8664-pc-windows-gnu).",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "37nc5WjI",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {},
+            "annotations": [],
+            "text": "Trigger a fake daemon panic and check the resulting issue: the Go stack should be symbolicated (function names, file paths) instead of raw addresses.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "PbKJHi8M",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "childrenType": "Ordered"
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "EupnwKDS",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "---",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "a3mwSdzu",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "Native daemon symbols (electron only)",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "ueZ6GG0I",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "11. Source maps & debug files, verification steps",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "fCInZee5",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "✅ Confirm replay capture is enabled.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "LL8qO4RE",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "Set \"Block media\" + \"Mask all text\" defaults (we already pass these in code; this is a belt-and-suspenders).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "V-kUNq1-",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             56
+            ],
+            "ends": [
+             117
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Privacy: confirm sampling won't capture PII inputs, our replayIntegration({ maskAllText: true, blockAllMedia: true }) covers the common cases, but verify by watching one captured replay.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "xds0qpzr",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           41
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Projects → <project> → Replays",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "iEvXwDqQ",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "U6qK-U50",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "12. Replays",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "vABZv1H9",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           21
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           48
+          ],
+          "ends": [
+           73
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Insights → Web Vitals, this auto-populates with browserTracingIntegration from v8. After 24h of prod traffic, you should see LCP/FCP/CLS/INP per route. No config needed; just confirm it's filling.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "RHXyQkKo",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             84
+            ],
+            "ends": [
+             100
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             114
+            ],
+            "ends": [
+             124
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Check that the SDK is initialised (open prod site → DevTools → Network → filter for ingest.sentry.io → should see /envelope/ POSTs).",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "O3i6-_d6",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             25
+            ],
+            "ends": [
+             28
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             64
+            ],
+            "ends": [
+             74
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Check that you're not in dev env, Web Vitals filter defaults to production.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "metq2Ihq",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "If empty after a day:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "tDrVKaIe",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "KS1UxQiM",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "13. Web Vitals (seed-site only)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "LX3L8kmk",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           0
+          ],
+          "ends": [
+           49
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Settings → Projects → <project> → Ownership Rules",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "DJYkSH7-",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "Map paths to GitHub teams so issues auto-assign:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Code",
+        "id": "hng6T2T2",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "path:frontend/apps/web/**           #web-team\npath:frontend/apps/desktop/src/**   #desktop-team\npath:frontend/apps/notify/**        #web-team\npath:backend/**                     #backend-team",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "R_zZ50Le",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           66
+          ],
+          "ends": [
+           82
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Combined with the GitHub integration, this means a new issue from entry.client.tsx auto-assigns to the web team without anyone routing it manually.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9TvZuWpX",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "dS7YbGZF",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "14. Per-project ownership rules (optional but recommended)",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "fgpKHP67",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] All three projects exist with correct slugs.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "tqmTBBim",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             4
+            ],
+            "ends": [
+             21
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] SENTRY_AUTH_TOKEN set in GitHub Actions secrets, valid scopes.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "spgVmh2o",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] GitHub integration installed and repo linked to all three projects.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "_OyLoJVI",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             17
+            ],
+            "ends": [
+             27
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             32
+            ],
+            "ends": [
+             35
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] Environments production and dev exist per project.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "fLwItOZI",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             44
+            ],
+            "ends": [
+             52
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] First release after merge appears under Releases with commits attached.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "Rz0ihkqO",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             21
+            ],
+            "ends": [
+             32
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] Open any issue → View Source shows original TypeScript.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "FKRfB7PZ",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             4
+            ],
+            "ends": [
+             26
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             31
+            ],
+            "ends": [
+             44
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] Settings → Debug Files for seed-electron lists Go binaries with build IDs.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "PPzG5gmo",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] Inbound filters: browser extensions enabled.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "xScIm505",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] Spend caps set for all three projects.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "xHe8sF1u",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] Dynamic Sampling enabled per project.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "yd5zNiIw",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] At least the \"new issue affecting > N users\" alert exists per project, routed to Slack.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "ABO8jEFY",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "[ ] Replay quota covers expected daily volume.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "-vRyDg3H",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             37
+            ],
+            "ends": [
+             58
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "[ ] (Web only) After 24h of traffic, Insights → Web Vitals populated.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Paragraph",
+        "id": "DK-K3YXG",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {
+         "childrenType": "Unordered"
+        },
+        "annotations": [],
+        "text": "Run through this once after deploying with the new setup:",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "HAOatrdD",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "PMfl3ATS",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "15. Quick verification checklist",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "S0dAarHu",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "So you know what to change in code if a Sentry-side change requires a code change:",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "EJKZh34q",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "M3Zi98cc",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "5tEAXodJ",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Sentry setting",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "3K9uzqwU",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [],
+            "text": "Code location",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "z6Hh7-Gn",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_u2c-pN_",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Project slug",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Dqouf08F",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               33
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               35
+              ],
+              "ends": [
+               55
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               58
+              ],
+              "ends": [
+               93
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               95
+              ],
+              "ends": [
+               117
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               120
+              ],
+              "ends": [
+               203
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               205
+              ],
+              "ends": [
+               229
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               232
+              ],
+              "ends": [
+               265
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               267
+              ],
+              "ends": [
+               281
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "frontend/apps/web/vite.config.mts (project: 'seed-site'); frontend/apps/notify/vite.config.ts (project: 'seed-notify'); frontend/apps/desktop/vite.{main,renderer,preload,renderer.find-in-page}.config.mts (project: 'seed-electron'); scripts/upload-daemon-symbols.mjs (SENTRY_PROJECT default).",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "LYUvjdqG",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kaKZ8P_T",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Org slug",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "NB1gN-95",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               12
+              ],
+              "ends": [
+               26
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Same files (org: 'mintter').",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Dwv9FvKm",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "FPRXY-4a",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Release name (web)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_UVGHTjo",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               31
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               42
+              ],
+              "ends": [
+               53
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               67
+              ],
+              "ends": [
+               95
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "process.env.SITE_SENTRY_RELEASE, set from COMMIT_HASH build arg in frontend/apps/web/Dockerfile.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "zHmzuQWS",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "yFrYhMT3",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Release name (desktop)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "omxela6B",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               7
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               22
+              ],
+              "ends": [
+               43
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               46
+              ],
+              "ends": [
+               58
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               94
+              ],
+              "ends": [
+               126
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "VERSION constant from @shm/shared/constants → VITE_VERSION env var → CI sets it from git tag (needs.build-info.outputs.version).",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "aB36astE",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "RjrZQi6q",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Environment",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "XCIgLcU2",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               23
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               32
+              ],
+              "ends": [
+               50
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "SITE_SENTRY_ENVIRONMENT (web) / SENTRY_ENVIRONMENT (desktop).",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "X2CSzo-T",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "MesLDc1Z",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Sampling rates",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "x-TkX_nB",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               38
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               40
+              ],
+              "ends": [
+               84
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               86
+              ],
+              "ends": [
+               119
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               121
+              ],
+              "ends": [
+               158
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "frontend/apps/web/app/entry.client.tsx, frontend/apps/web/instrumentation.server.mjs, frontend/apps/desktop/src/main.ts, frontend/apps/desktop/src/renderer.ts.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "bZs45qBB",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "0v9YJYmI",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "What gets stripped post-upload",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "mTrgrvLd",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               35
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               44
+              ],
+              "ends": [
+               60
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "sourcemaps.filesToDeleteAfterUpload in each vite*.config.mts.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "BeDECB8J",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "2pcJQSvy",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "CI release lifecycle",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "VJu1586U",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               37
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               39
+              ],
+              "ends": [
+               54
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               56
+              ],
+              "ends": [
+               81
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               83
+              ],
+              "ends": [
+               104
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               115
+              ],
+              "ends": [
+               132
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": ".github/workflows/release-desktop.yml, dev-desktop.yml, release-docker-images.yml, dev-docker-images.yml (look for finalize-sentry-* jobs).",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "fhXy3CWe",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_FXQHG-H",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "EJKZh34q"
+            },
+            "annotations": [],
+            "text": "Daemon symbol upload",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "TH1peanL",
+            "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+            "attributes": {
+             "columnId": "M3Zi98cc"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               33
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "scripts/upload-daemon-symbols.mjs, called from the release/dev desktop workflows.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "IfWk7NiC",
+          "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "bYh45P7w",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "x3BtA-bP",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "---",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "NLHCbmsP",
+        "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+        "attributes": {},
+        "annotations": [],
+        "text": "If a setting in this doc is missing in the dashboard but the code expects it, errors will silently drop or events will appear unsymbolicated. Run through section 15 once and you're done.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "ezix6BP1",
+      "revision": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "16. Where each setting lives in code (for reference)",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreibaqxxdl24kzhg437ylleyeeqqwsvnfkus35rso75he5hvse7qbjq",
+   "account": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "authors": [
+    "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+   ],
+   "path": "/build/sentry",
+   "createTime": "2026-10-13T13:57:52.316Z",
+   "updateTime": "2026-10-27T12:05:14.511Z",
+   "metadata": {
+    "name": "Sentry Setup",
+    "summary": "Everything that must be configured inside the Sentry web UI for Seed error reporting to work end to end: projects, the auth token, the GitHub integration, environments, release health, alerts, filters, scrubbing, spend caps and sampling."
+   },
+   "detachedBlocks": {},
+   "genesis": "bafyreicethhswpvdt4yc2fr7csmcw2gjcdr2pwjxxz7djfr4ev2isba6n4",
+   "generationInfo": {
+    "genesis": "bafyreicethhswpvdt4yc2fr7csmcw2gjcdr2pwjxxz7djfr4ev2isba6n4",
+    "generation": "1793102714511"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sentry",
+   "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "path": [
+    "build",
+    "sentry"
+   ],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

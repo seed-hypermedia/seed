@@ -15,6 +15,7 @@ import {
   HMCommentSchema,
   HMDocument,
   HMMetadata,
+  HMResource,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
@@ -24,6 +25,7 @@ import {
   getAnnotations,
   hmId,
   normalizeDate,
+  UNKNOWN_PROFILE_NAME,
   unpackHmId,
 } from '@shm/shared'
 import {FeedOrder} from '@shm/shared/client/.generated/activity/v1alpha/activity_pb'
@@ -57,11 +59,18 @@ import {resolveNotificationAccount} from './notification-account-resolution'
 import {buildNotificationReadRedirectUrl} from './notification-read-redirect'
 import {grpcClient, requestAPI} from './notify-request'
 
-async function getDocument(id: UnpackedHypermediaId) {
-  const resource = await requestAPI('Resource', id)
+/**
+ * Returns the document of a loaded resource, or null when there is no document to notify about: the resource was
+ * redirected, or deleted between the event and its evaluation. Anything else is unexpected and throws.
+ */
+export function documentFromResource(resource: HMResource): HMDocument | null {
   if (resource.type === 'document') return resource.document
-  if (resource.type === 'redirect') return null
+  if (resource.type === 'redirect' || resource.type === 'tombstone') return null
   throw new Error(`Expected document resource, got ${resource.type}`)
+}
+
+async function getDocument(id: UnpackedHypermediaId) {
+  return documentFromResource(await requestAPI('Resource', id))
 }
 
 // Track if notification processing is actually running (survives timeout)
@@ -749,6 +758,7 @@ async function buildImmediateNotificationEmail(
       authorName,
       subjectName,
       documentName,
+      source: notif.source,
       commentBlocks: notif.comment?.content || [],
       actionUrl: notif.actionUrl || notif.url,
       unsubscribeUrl,
@@ -1318,7 +1328,7 @@ async function resolveContentReferenceName(
   const mentionedAccountUid = getMentionedAccountUid(id)
   if (mentionedAccountUid && mentionKind !== 'document') {
     const metadata = await getAccountMetadata(mentionedAccountUid)
-    return metadata?.name?.trim() || 'Untitled Profile'
+    return metadata?.name?.trim() || UNKNOWN_PROFILE_NAME
   }
 
   try {
@@ -1371,6 +1381,7 @@ async function buildVerifiedResourceUrl(
     path?: string[] | null
     viewTerm?: string | null
     panel?: string | null
+    reply?: string | null
     blockRef?: string | null
   },
 ): Promise<string> {
@@ -1384,6 +1395,7 @@ async function buildVerifiedResourceUrl(
           path: opts.path,
           viewTerm: opts.viewTerm,
           panel: opts.panel,
+          reply: opts.reply,
           blockRef: opts.blockRef,
           originHomeId: hmId(opts.siteOwnerUid),
         })
@@ -1396,6 +1408,7 @@ async function buildVerifiedResourceUrl(
     path: opts.path,
     viewTerm: opts.viewTerm,
     panel: opts.panel,
+    reply: opts.reply,
     blockRef: opts.blockRef,
   })
 }
@@ -1462,13 +1475,17 @@ async function evaluateMentionEventForNotifications(
   }
 
   const authorAccountId = mentionEvent.sourceBlob?.author || fallbackAuthorAccountId
+  let effectiveAuthorUid = authorAccountId
   let authorMeta: HMMetadata | null = null
   try {
-    const authorResult = await requestAPI('Account', authorAccountId)
-    authorMeta = authorResult.type === 'account' ? authorResult.metadata : null
+    const author = await resolveNotificationAccount((uid) => requestAPI('Account', uid), authorAccountId)
+    effectiveAuthorUid = author.uid
+    authorMeta = author.metadata
   } catch (error: any) {
     reportError(`Error getting mention author ${authorAccountId}: ${error.message}`)
   }
+
+  if (effectiveAuthorUid === targetAccountUid) return
 
   let siteUrl = normalizeSiteBaseUrl(targetMeta?.siteUrl)
   if (!siteUrl) {
@@ -1485,12 +1502,6 @@ async function evaluateMentionEventForNotifications(
     if (!sourceCommentId || !commentPath) {
       return
     }
-    mentionUrl = await buildVerifiedResourceUrl(sourceDocId.uid, {
-      siteUrl,
-      siteOwnerUid: sourceDocId.uid,
-      path: sourceDocId.path,
-      panel: `comments/${sourceCommentId.uid}/${commentPath}`,
-    })
     try {
       const sourceBlobCid = mentionEvent.sourceBlob?.cid
       if (sourceBlobCid) {
@@ -1508,14 +1519,24 @@ async function evaluateMentionEventForNotifications(
     // Never send/claim an unresolvable comment mention as a null-comment row.
     // A later retry or the comment blob event can still deliver it.
     if (!mentionComment?.id) return
+    mentionUrl = await buildVerifiedResourceUrl(sourceDocId.uid, {
+      siteUrl,
+      siteOwnerUid: sourceDocId.uid,
+      path: sourceDocId.path,
+      panel: `comments/${mentionComment.threadRoot || mentionComment.id}`,
+      reply: mentionComment.threadRoot ? mentionComment.id : undefined,
+    })
   } else {
-    const sourceDocument = await getDocument(
+    const sourceResource = await requestAPI(
+      'Resource',
       hmId(sourceId.uid, {
         path: sourceId.path,
         version: mentionEvent.sourceBlob?.cid || sourceId.version || null,
       }),
     )
-    sourceContent = sourceDocument?.content || []
+    // The mentioning document was deleted before we got to it: there is nothing left to point the reader at.
+    if (sourceResource.type === 'tombstone') return
+    sourceContent = documentFromResource(sourceResource)?.content || []
     mentionUrl = await buildVerifiedResourceUrl(sourceDocId.uid, {
       siteUrl,
       siteOwnerUid: sourceDocId.uid,
@@ -1648,7 +1669,8 @@ async function evaluateNewCommentForNotifications(
     siteUrl: commentSiteUrl,
     siteOwnerUid: comment.targetAccount,
     path: targetDocId.path,
-    panel: `comments/${comment.id}`,
+    panel: `comments/${comment.threadRoot || comment.id}`,
+    reply: comment.threadRoot ? comment.id : undefined,
   })
 
   // Get all mentioned users in this comment

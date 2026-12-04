@@ -12,7 +12,11 @@ import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
-const state = vi.hoisted(() => ({comments: [] as HMComment[]}))
+const state = vi.hoisted(() => ({
+  comments: [] as HMComment[],
+  detachedComments: [] as HMComment[],
+  previousResource: {type: 'not-found'} as {type: string; comment?: HMComment},
+}))
 vi.mock('@shm/shared', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@shm/shared')>()),
   useRouteLink: () => ({href: '#'}),
@@ -25,6 +29,7 @@ vi.mock('@shm/shared/comments-service-provider', async (importOriginal) => ({
 }))
 vi.mock('@shm/shared/models/comments', () => ({
   useDocumentComments: () => ({data: {comments: state.comments, authors: {}}, isLoading: false}),
+  useDocumentDiscussions: () => ({data: {discussions: []}, isLoading: false}),
   useCommentReplyCount: () => ({data: 0}),
   useCommentVersions: () => ({data: {versions: []}, isLoading: false}),
 }))
@@ -33,7 +38,18 @@ vi.mock('@shm/shared/models/entity', () => ({
   useAccounts: (ids: Array<string | null>) => ids.map(() => ({data: {metadata: {name: 'Alice'}}})),
   useIsCurrentUser: () => false,
   useResources: () => [],
-  useResource: () => ({data: {type: 'comment', comment: state.comments[0]}, isLoading: false}),
+  useDocumentCollaborators: () => ({data: [], isLoading: false, isError: false}),
+  useResource: (id: {uid: string; path?: string[]} | null) => {
+    // The app's query client keeps previous data while the next resource loads.
+    if (!id) return {data: state.previousResource, isLoading: false}
+    const key = `${id.uid}/${id.path?.[0] ?? ''}`
+    const found = [...state.comments, ...state.detachedComments].find((comment) => comment.id === key)
+    if (found) {
+      state.previousResource = {type: 'comment', comment: found}
+      return {data: state.previousResource, isLoading: false}
+    }
+    return {data: state.previousResource, isLoading: true}
+  },
 }))
 vi.mock('@shm/shared/document-actions-context', () => ({
   useDocumentActions: () => ({isBookmarked: () => false}),
@@ -52,7 +68,7 @@ vi.mock('@shm/shared/utils/navigation', () => ({
 }))
 vi.mock('../page-layout', () => ({PageLayout: ({children}: {children: React.ReactNode}) => <div>{children}</div>}))
 vi.mock('../components/scroll-area', () => ({
-  ScrollArea: ({children}: {children: React.ReactNode}) => <div>{children}</div>,
+  ScrollArea: ({children}: {children: React.ReactNode}) => <div data-slot="scroll-area-viewport">{children}</div>,
 }))
 vi.mock('../collaborators-page', () => ({getRenderedCollaboratorsCount: () => 0}))
 
@@ -84,7 +100,36 @@ let container: HTMLDivElement
 let references: ReturnType<typeof useCommentDraftReferences>
 let editorProps: CommentEditorProps
 let updateDraft: (text: string) => void
-let scrolled: HTMLElement[]
+let pageScrolledTo: HTMLElement | undefined
+const resizeCallbacks = new Set<() => void>()
+
+// jsdom has no layout. In the panel, lay each comment out 100px tall at these offsets in a scroll area that shows
+// 500px, so the panel's scroll position tells which comment it scrolled to.
+const PANEL_HEIGHT = 500
+const COMMENT_HEIGHT = 100
+const commentOffsets: Record<string, number> = {'Root message': 1000, 'Selected reply': 2000}
+
+function layOutPanel(this: HTMLElement) {
+  const panel = this.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+  if (this === panel) return {top: 0, bottom: PANEL_HEIGHT} as DOMRect
+  const texts = Object.keys(commentOffsets).filter((text) => this.textContent?.includes(text))
+  const top = panel && texts.length === 1 ? commentOffsets[texts[0]!]! - panel.scrollTop : 0
+  return {top, bottom: top + COMMENT_HEIGHT} as DOMRect
+}
+
+function getPanel() {
+  return container.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+}
+
+/** Text of the comment scrolled into view: fully inside the panel, or passed to scrollIntoView outside one. */
+function shownComment() {
+  const panel = getPanel()
+  if (!panel) return Object.keys(commentOffsets).find((text) => pageScrolledTo?.textContent?.includes(text))
+  return Object.keys(commentOffsets).find((text) => {
+    const top = commentOffsets[text]! - panel.scrollTop
+    return top >= 0 && top + COMMENT_HEIGHT <= PANEL_HEIGHT
+  })
+}
 
 function DraftEditor(props: CommentEditorProps) {
   editorProps = props
@@ -96,7 +141,7 @@ function ReferenceProbe() {
   references = useCommentDraftReferences()
   return null
 }
-function render(isPanel: boolean, replyCommentId?: string) {
+function render(isPanel: boolean, replyCommentId?: string, openComment: string | null = rootComment.id) {
   act(() => {
     root.render(
       <CommentDraftReferenceProvider>
@@ -105,7 +150,7 @@ function render(isPanel: boolean, replyCommentId?: string) {
           <DiscussionsPageContent
             docId={docId}
             isPanel={isPanel}
-            openComment={rootComment.id}
+            openComment={openComment ?? undefined}
             replyCommentId={replyCommentId}
             commentEditor={<DraftEditor docId={docId} />}
           />
@@ -115,24 +160,64 @@ function render(isPanel: boolean, replyCommentId?: string) {
   })
 }
 beforeEach(() => {
+  resizeCallbacks.clear()
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe() {
+        resizeCallbacks.add(this.callback)
+      }
+      disconnect() {
+        resizeCallbacks.delete(this.callback)
+      }
+    },
+  )
   state.comments = [rootComment, reply]
+  state.detachedComments = []
+  state.previousResource = {type: 'not-found'}
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  scrolled = []
+  pageScrolledTo = undefined
   HTMLElement.prototype.scrollIntoView = function () {
-    scrolled.push(this)
+    pageScrolledTo = this
   }
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(layOutPanel)
 })
 afterEach(() => {
   act(() => root.unmount())
   container.remove()
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView')
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockRestore()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 for (const isPanel of [true, false]) {
   describe(isPanel ? 'Panel reply selection' : 'Expanded reply selection', () => {
+    it('scrolls to the highlighted reply on entry and keeps the root reply editor visible', () => {
+      render(isPanel, reply.id)
+      expect(shownComment()).toBe('Selected reply')
+      expect(container.querySelector('.bg-highlight')?.textContent).toContain('Selected reply')
+      expect(container.querySelector('textarea')).not.toBeNull()
+      expect(editorProps.commentId).toBe(rootComment.id)
+    })
+
+    if (isPanel)
+      it('keeps the reply visible as the editor grows, until the user scrolls', () => {
+        render(isPanel, reply.id)
+        const panel = getPanel()!
+        // The growing editor shrinks the panel, which pushes the reply out of view.
+        panel.scrollTop = 0
+        act(() => resizeCallbacks.forEach((callback) => callback()))
+        expect(shownComment()).toBe('Selected reply')
+        panel.dispatchEvent(new WheelEvent('wheel', {bubbles: true}))
+        panel.scrollTop = 0
+        act(() => resizeCallbacks.forEach((callback) => callback()))
+        expect(shownComment()).toBeUndefined()
+      })
+
     it('queues the selected reply once without changing the root draft or submission target', () => {
       render(isPanel)
       act(() => updateDraft('Keep my unsent text'))
@@ -163,7 +248,7 @@ for (const isPanel of [true, false]) {
       expect(references!.references).toHaveLength(1)
       expect(references!.references[0]?.commentId).toBe(rootComment.id)
       expect(container.querySelector('textarea')?.value).toBe('Draft while reply loads')
-      expect(scrolled.at(-1)?.textContent).toContain('Selected reply')
+      expect(shownComment()).toBe('Selected reply')
     })
 
     it('does not quote the reply just submitted when navigation selects it', () => {
@@ -184,17 +269,68 @@ for (const isPanel of [true, false]) {
     it('moves focus from root to reply and keeps only the selected comment highlighted', () => {
       vi.useFakeTimers()
       render(isPanel)
-      expect(scrolled.at(-1)?.textContent).toContain('Root message')
+      expect(shownComment()).toBe('Root message')
       expect(container.querySelectorAll('.bg-highlight')).toHaveLength(1)
       expect(container.querySelector('.bg-highlight')?.textContent).toContain('Root message')
       render(isPanel, reply.id)
-      expect(scrolled.at(-1)?.textContent).toContain('Selected reply')
+      expect(shownComment()).toBe('Selected reply')
       act(() => vi.advanceTimersByTime(10000))
       expect(container.querySelectorAll('.bg-highlight')).toHaveLength(1)
       expect(container.querySelector('.bg-highlight')?.textContent).toContain('Selected reply')
       render(isPanel)
       expect(container.querySelectorAll('.bg-highlight')).toHaveLength(1)
       expect(container.querySelector('.bg-highlight')?.textContent).toContain('Root message')
+    })
+
+    it('renders the reply editor from the comment itself when the list lags behind the notification', () => {
+      state.comments = []
+      state.detachedComments = [rootComment]
+      render(isPanel, undefined, rootComment.id)
+      expect(container.querySelector('textarea')).not.toBeNull()
+      expect(editorProps.commentId).toBe(rootComment.id)
+      expect(editorProps.replyCommentVersion).toBe(rootComment.version)
+      expect(editorProps.rootReplyCommentVersion).toBe(rootComment.version)
+    })
+
+    it('targets the thread root when a lagging list opens a reply directly', () => {
+      state.comments = []
+      state.detachedComments = [reply]
+      render(isPanel, undefined, reply.id)
+      expect(container.querySelector('textarea')).not.toBeNull()
+      expect(editorProps.commentId).toBe(rootComment.id)
+      expect(editorProps.replyCommentVersion).toBe(rootComment.version)
+      expect(editorProps.rootReplyCommentVersion).toBe(rootComment.version)
+    })
+
+    it('publishes root comments after leaving a thread that loaded before its list', () => {
+      state.comments = []
+      state.detachedComments = [rootComment]
+      render(isPanel)
+      expect(editorProps.commentId).toBe(rootComment.id)
+      state.comments = [rootComment, reply]
+      state.detachedComments = []
+      render(isPanel)
+      render(isPanel, undefined, null)
+      expect(editorProps.commentId).toBeUndefined()
+      expect(editorProps.replyCommentVersion).toBeUndefined()
+      expect(editorProps.rootReplyCommentVersion).toBeUndefined()
+      expect(container.querySelector('textarea')).not.toBeNull()
+    })
+
+    it('does not reply to the previous thread while the next one loads', () => {
+      state.comments = []
+      state.detachedComments = [rootComment]
+      render(isPanel)
+      expect(editorProps.commentId).toBe(rootComment.id)
+      render(isPanel, undefined, 'alice/other-root')
+      expect(container.querySelector('textarea')).toBeNull()
+    })
+
+    it('hides the reply editor when the opened comment belongs to another document', () => {
+      state.comments = []
+      state.detachedComments = [{...rootComment, targetPath: '/other-doc'}]
+      render(isPanel, undefined, rootComment.id)
+      expect(container.querySelector('textarea')).toBeNull()
     })
   })
 }

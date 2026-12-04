@@ -4,9 +4,11 @@ import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 vi.mock('@shm/ui/agents/platform', () => ({getAgentsPlatform: () => ({})}))
+// The card for unmounted agents has its own test (ui mount-reminder.test); the list flow here is about chats.
+vi.mock('@shm/ui/agents/adopt-failures-notice', () => ({AdoptFailuresNotice: () => null}))
 
 /**
- * The sidebar mirrors the Agents page: the dropdown at the top filters the chat list to one agent
+ * The sidebar is a column of chats: the dropdown at the top filters the chat list to one agent
  * or to all of them, the list has a composer below it, and an open chat has a back button to the
  * list it came from. No dialog stands anywhere in that flow.
  */
@@ -43,13 +45,15 @@ vi.mock('@shm/ui/agents/activity', async (importOriginal) => ({
   },
 }))
 vi.mock('@shm/ui/agents/models', () => ({
+  useForgetAgentServer: () => ({mutate: vi.fn()}),
   // The create-agent dialog checks the server before offering models; here it is never reached.
   useAgentServerHealth: () => ({data: undefined, isLoading: false}),
-  LOCAL_AGENT_SERVER_LABEL: 'Local Agents',
+  LOCAL_AGENT_SERVER_LABEL: 'Local app environment',
+  useSiteUidInView: () => null,
   isLocalAgentServer: (serverUrl: string, localServerUrl?: string | null) =>
     !!localServerUrl && serverUrl === localServerUrl,
   describeAgentServer: (serverUrl: string, localServerUrl?: string | null) =>
-    localServerUrl && serverUrl === localServerUrl ? 'Local Agents' : new URL(serverUrl).host,
+    localServerUrl && serverUrl === localServerUrl ? 'Local app environment' : new URL(serverUrl).host,
   addOptimisticSessionMessage: vi.fn(),
   addOptimisticSessionToCaches: vi.fn(),
   removeOptimisticSessionFromLists: vi.fn(),
@@ -57,7 +61,7 @@ vi.mock('@shm/ui/agents/models', () => ({
   useRun: () => ({data: undefined}),
   useAgentLists: () =>
     mockState.agentLists.map((query) => ({...query, isSuccess: mockState.agentListsSettled, isError: false})),
-  useSpaceAgents: () => mockState.spaceAgents,
+  useMountedSiteAgents: () => mockState.spaceAgents,
   useAgentServerUrls: () => ({data: mockState.serverUrls, isSuccess: true, isLoading: false}),
   useAgentSession: () => ({data: undefined}),
   useAgentWebSocketSubscription: () => ({text: ''}),
@@ -110,12 +114,12 @@ vi.mock('@shm/ui/agents/account', () => ({useSelectedAccountId: () => 'account-1
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => 'account-1'}))
 vi.mock('@shm/ui/agents/navigation', () => ({
   useNavigate: () => mockState.navigate,
-  useClickNavigate: () => vi.fn(),
+  useClickNavigate: () => mockState.navigate,
   useOpenUrl: () => vi.fn(),
   resolveHypermediaRoute: () => null,
 }))
 vi.mock('@/utils/useNavigate', () => ({useNavigate: () => mockState.navigate}))
-vi.mock('@shm/shared/models/entity', () => ({useResource: () => ({data: undefined})}))
+vi.mock('@shm/shared/models/entity', () => ({useResource: () => ({data: undefined}), useResources: () => []}))
 // The real composer drags in the ProseMirror editor stack, which does not load under jsdom. The
 // mock honors the contract these tests care about: a textarea stands in for the editor, it
 // focuses itself when told to focus on mount (the default, as in the real component), it renders
@@ -222,7 +226,7 @@ function click(element: Element | null | undefined) {
 
 /** The agent dropdown's trigger, whose label is the current filter. */
 function pickerTrigger() {
-  return document.body.querySelector('.group\\/agentpicker button') as HTMLButtonElement | null
+  return document.body.querySelector('[data-agent-picker] button') as HTMLButtonElement | null
 }
 
 /** Clicks an entry inside the open agent dropdown (list rows can carry the same agent names). */
@@ -252,22 +256,25 @@ beforeEach(() => {
   mockState.spaceAgents = {agents: [], sessions: [], isLoading: false}
   mockState.agentListsSettled = true
   mockState.agentLists = [
-    {data: [{id: 'assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
-    {data: [{id: 'researcher', definition: {name: 'Researcher', model: 'gpt-5'}}]},
+    {data: [{id: 'hm://z6MkMine/assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
+    {data: [{id: 'hm://z6MkMine/researcher', definition: {name: 'Researcher', model: 'gpt-5'}}]},
   ]
   mockState.sessionEntries = [
     {
       serverUrl: REMOTE,
       session: {
         id: 's-r1',
-        agentId: 'researcher',
+        agentId: 'hm://z6MkMine/researcher',
         title: 'Web research',
         updatedAt: 400,
         status: 'idle',
         activity: {messageAt: 100, messageFrom: 'agent'},
       },
     },
-    {serverUrl: LOCAL, session: {id: 's-a1', agentId: 'assistant', title: 'Doc questions', updatedAt: 300}},
+    {
+      serverUrl: LOCAL,
+      session: {id: 's-a1', agentId: 'hm://z6MkMine/assistant', title: 'Doc questions', updatedAt: 300},
+    },
   ]
 })
 
@@ -289,6 +296,40 @@ describe('assistant sidebar', () => {
     expect(composer()).not.toBeNull()
   })
 
+  it('titles the header with the agent picker and closes from its close button', () => {
+    const onClose = vi.fn()
+    act(() => {
+      root.render(<AssistantPanel onClose={onClose} />)
+    })
+    expect(pickerTrigger()?.textContent).toBe('All agents')
+    click(document.body.querySelector('button[aria-label="Close panel"]') as HTMLButtonElement)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("tags each chat under All agents with its agent, and the tag opens the agent's page", () => {
+    act(() => {
+      root.render(<AssistantPanel />)
+    })
+    const tag = document.body.querySelector('[data-agent-tag]') as HTMLButtonElement
+    expect(tag).toBeTruthy()
+    click(tag)
+    // The tag is its own target: the chat under it stays closed.
+    expect(hasActiveSession()).toBe(false)
+    expect(mockState.navigate.mock.calls[0]![0]).toMatchObject({key: 'agent'})
+  })
+
+  it('keeps the agent picker in the header on the list and while a chat is open', () => {
+    act(() => {
+      root.render(<AssistantPanel />)
+    })
+    expect(pickerTrigger()).toBeTruthy()
+    clickText('Doc questions')
+    expect(hasActiveSession()).toBe(true)
+    expect(pickerTrigger()).toBeTruthy()
+    click(buttonByTitle('Back to chats'))
+    expect(pickerTrigger()).toBeTruthy()
+  })
+
   it('restores the remembered chat on mount, with a way back to the list', () => {
     act(() => {
       root.render(<AssistantPanel initialSessionId={`${LOCAL} | s-a1`} />)
@@ -303,9 +344,8 @@ describe('assistant sidebar', () => {
       root.render(<AssistantPanel />)
     })
     click(pickerTrigger())
-    // Grouped by server.
-    expect(document.body.textContent).toContain('Local Agents')
-    expect(document.body.textContent).toContain('agentic.seed.hyper.media')
+    // Grouped by the space an agent lives in: no section for agents that live nowhere.
+    expect(document.body.textContent).not.toContain('Orphan agents')
     clickInPicker('Researcher')
     expect(pickerTrigger()?.textContent).toContain('Researcher')
     expect(document.body.textContent).toContain('Web research')
@@ -333,7 +373,7 @@ describe('assistant sidebar', () => {
     expect(document.body.textContent).not.toContain('Doc questions')
   })
 
-  it('the list marks each chat that holds something unread, or that an agent is working in', () => {
+  it('the list marks unread and working chats in words, without a dot', () => {
     // The device has seen nothing since the baseline; the researcher's chat carries a later reply.
     mockState.sessionEntries = [
       ...mockState.sessionEntries,
@@ -341,7 +381,7 @@ describe('assistant sidebar', () => {
         serverUrl: REMOTE,
         session: {
           id: 's-r2',
-          agentId: 'researcher',
+          agentId: 'hm://z6MkMine/researcher',
           title: 'Older thread',
           updatedAt: 350,
           status: 'streaming',
@@ -352,15 +392,13 @@ describe('assistant sidebar', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
-    const marks = Array.from(document.body.querySelectorAll('[data-testid="agent-activity-mark"]')).map((el) =>
-      el.getAttribute('data-tone'),
-    )
-    expect(marks).toContain('agent')
-    expect(marks).toContain('busy')
+    // A working chat says so in words; an unread one gets no label, and never a colored dot (#1310).
+    expect(document.body.textContent).not.toContain('New reply')
     expect(document.body.textContent).toContain('Working')
+    expect(document.body.querySelector('[data-testid="agent-activity-mark"]')).toBeNull()
   })
 
-  it('points at the agent with an unread reply from the closed dropdown', () => {
+  it('shows an unread reply in the picker list without a dot on its closed trigger', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
@@ -369,7 +407,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -379,17 +417,17 @@ describe('assistant sidebar', () => {
       root.render(<AssistantPanel />)
     })
     expect(hasActiveSession()).toBe(false)
-    expect(pickerTrigger()?.querySelector('[data-testid="agent-activity-mark"]')).not.toBeNull()
+    expect(pickerTrigger()?.querySelector('[data-testid="agent-activity-mark"]')).toBeNull()
     click(pickerTrigger())
     // The researcher's row names it, in place of the model line.
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('New reply')
   })
 
-  it('opens straight onto the unread chat when there is one, marked read on arrival', () => {
+  it('opens onto the list even with an unread chat, leaving it unread for the user to pick', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'user', messageAt: 100, messageFrom: 'user', sessionId: 's-r1', busy: false},
         },
@@ -398,16 +436,15 @@ describe('assistant sidebar', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
-    expect(document.body.textContent).toContain('Web research')
-    expect(hasActiveSession()).toBe(true)
-    expect(mockState.marked).toEqual([{serverUrl: REMOTE, sessionId: 's-r1', seenAt: 100}])
+    expect(hasActiveSession()).toBe(false)
+    expect(mockState.marked).toEqual([])
   })
 
   it('a restored chat stays open even with something unread elsewhere', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -426,7 +463,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -455,7 +492,7 @@ describe('assistant sidebar', () => {
     mockState.agentLists[1] = {
       data: [
         {
-          id: 'researcher',
+          id: 'hm://z6MkMine/researcher',
           definition: {name: 'Researcher', model: 'gpt-5'},
           activity: {at: 100, kind: 'agent', messageAt: 100, messageFrom: 'agent', sessionId: 's-r1', busy: false},
         },
@@ -468,65 +505,37 @@ describe('assistant sidebar', () => {
     expect(mockState.marked).toEqual([])
   })
 
-  it('New chat in the top bar returns from a chat to the list, cursor in its composer', () => {
+  it('expands an open chat to its full session page from the top bar, with no new-chat button', () => {
     act(() => {
       root.render(<AssistantPanel initialSessionId={`${LOCAL} | s-a1`} />)
     })
     expect(hasActiveSession()).toBe(true)
-    const newChat = buttonByTitle('New chat')
-    // The button lives in the top bar beside the agent dropdown.
-    expect(newChat?.closest('.window-drag')).toBeTruthy()
-    click(newChat)
-    expect(hasActiveSession()).toBe(false)
-    expect(document.activeElement).toBe(composer())
+    expect(buttonByTitle('New chat')).toBeFalsy()
+    const expand = buttonByTitle('Expand agents')
+    click(expand)
+    expect(mockState.navigate).toHaveBeenCalledWith(expect.objectContaining({key: 'agent-session', sessionId: 's-a1'}))
   })
 
-  it('offers agent creation and the full Agents page from the agent dropdown', () => {
+  it('the agent dropdown only filters: it offers neither agent creation nor an agents page', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
 
     click(pickerTrigger())
-    clickInPicker('Agents page')
-    expect(mockState.navigate).toHaveBeenCalledWith({key: 'agents'})
-
-    click(pickerTrigger())
-    clickInPicker('New agent')
-    expect(mockState.createAgentDialogMounts).toBeGreaterThan(0)
+    const picker = document.body.querySelector('[role="dialog"]')
+    expect(picker?.textContent).not.toContain('New agent')
+    expect(picker?.textContent).not.toContain('Agents page')
+    expect(mockState.createAgentDialogMounts).toBe(0)
   })
 
-  it('filters to a newly created agent with the composer ready, staying in the sidebar', () => {
+  it('hides the expand button while the list shows all agents, since that has no full page', () => {
     act(() => {
       root.render(<AssistantPanel />)
     })
-    click(pickerTrigger())
-    clickInPicker('New agent')
-
-    // The dialog completes: the sidebar switches to the created agent, not away to its full page.
-    act(() => {
-      mockState.createAgentDialogInput?.onCreated?.({serverUrl: REMOTE, agentId: 'researcher'})
-    })
-
-    expect(mockState.navigate).not.toHaveBeenCalled()
-    expect(pickerTrigger()?.textContent).toContain('Researcher')
-    expect(document.body.textContent).not.toContain('Doc questions')
-    expect(composer()).not.toBeNull()
+    expect(buttonByTitle('Expand agents')).toBeFalsy()
   })
 
-  it('can create an agent even when none exist yet', () => {
-    mockState.agentLists = [{data: []}, {data: []}]
-    mockState.sessionEntries = []
-    act(() => {
-      root.render(<AssistantPanel />)
-    })
-
-    click(pickerTrigger())
-    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('No agents yet')
-    clickInPicker('New agent')
-    expect(mockState.createAgentDialogMounts).toBeGreaterThan(0)
-  })
-
-  it('with no agents, the body is a call to action that opens the create dialog in place', () => {
+  it('with no agents, the body says so and points at the home document New menu, with no composer', () => {
     mockState.agentLists = [{data: []}, {data: []}]
     mockState.sessionEntries = []
     act(() => {
@@ -534,13 +543,12 @@ describe('assistant sidebar', () => {
     })
 
     expect(document.body.textContent).toContain('No agents yet')
+    expect(document.body.textContent).toContain('New menu')
+    expect(document.body.textContent).not.toContain('Create an agent')
     expect(composer()).toBeNull()
-    clickText('Create an agent')
-    expect(mockState.createAgentDialogMounts).toBeGreaterThan(0)
-    act(() => {
-      mockState.createAgentDialogInput?.onCreated?.({serverUrl: REMOTE, agentId: 'researcher'})
-    })
-    expect(mockState.navigate).not.toHaveBeenCalled()
+    expect(mockState.createAgentDialogMounts).toBe(0)
+    click(pickerTrigger())
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('No agents yet')
   })
 
   it('a new chat from the footer starts with the agent of the chat that was open', () => {
@@ -562,9 +570,9 @@ describe('assistant sidebar', () => {
   })
 
   it("reopens on the remembered agent's list, even one with no chats yet", () => {
-    mockState.agentLists[1]!.data.push({id: 'fresh', definition: {name: 'Fresh', model: 'gpt-5'}})
+    mockState.agentLists[1]!.data.push({id: 'hm://z6MkMine/fresh', definition: {name: 'Fresh', model: 'gpt-5'}})
     act(() => {
-      root.render(<AssistantPanel initialAgentId={`${REMOTE} | fresh`} />)
+      root.render(<AssistantPanel initialAgentId={`${REMOTE} | hm://z6MkMine/fresh`} />)
     })
     expect(pickerTrigger()?.textContent).toContain('Fresh')
     expect(document.body.textContent).toContain('No chats with this agent yet.')
@@ -578,7 +586,7 @@ describe('assistant sidebar', () => {
     })
     click(pickerTrigger())
     clickInPicker('Researcher')
-    expect(onAgentChange).toHaveBeenLastCalledWith(`${REMOTE} | researcher`)
+    expect(onAgentChange).toHaveBeenLastCalledWith(`${REMOTE} | hm://z6MkMine/researcher`)
     click(pickerTrigger())
     clickInPicker('All agents')
     expect(onAgentChange).toHaveBeenLastCalledWith(null)
@@ -588,9 +596,14 @@ describe('assistant sidebar', () => {
     // The remote list owning the stored chat has not answered: closing the chat now would write
     // null over the remembered ref, and a reload would never restore it.
     mockState.agentListsSettled = false
-    mockState.agentLists = [{data: [{id: 'assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]}]
+    mockState.agentLists = [
+      {data: [{id: 'hm://z6MkMine/assistant', definition: {name: 'Assistant', model: 'claude-sonnet-5'}}]},
+    ]
     mockState.sessionEntries = [
-      {serverUrl: LOCAL, session: {id: 's-a1', agentId: 'assistant', title: 'Doc questions', updatedAt: 300}},
+      {
+        serverUrl: LOCAL,
+        session: {id: 's-a1', agentId: 'hm://z6MkMine/assistant', title: 'Doc questions', updatedAt: 300},
+      },
     ]
     const onSessionChange = vi.fn()
     act(() => {
@@ -604,10 +617,18 @@ describe('assistant sidebar', () => {
   it("lists a space agent's chats from its GetAgent answer, which the account-wide lists omit", () => {
     const SPACE = 'https://agents.space.example'
     mockState.spaceAgents = {
-      agents: [{serverUrl: SPACE, agent: {id: 'docs', definition: {name: 'Docs Helper', model: 'gpt-5'}}}],
+      agents: [
+        {serverUrl: SPACE, agent: {id: 'hm://z6MkMine/docs', definition: {name: 'Docs Helper', model: 'gpt-5'}}},
+      ],
       sessions: [
-        {serverUrl: SPACE, session: {id: 's-d2', agentId: 'docs', title: 'Someone asked about tags', updatedAt: 900}},
-        {serverUrl: SPACE, session: {id: 's-d1', agentId: 'docs', title: 'My first question', updatedAt: 800}},
+        {
+          serverUrl: SPACE,
+          session: {id: 's-d2', agentId: 'hm://z6MkMine/docs', title: 'Someone asked about tags', updatedAt: 900},
+        },
+        {
+          serverUrl: SPACE,
+          session: {id: 's-d1', agentId: 'hm://z6MkMine/docs', title: 'My first question', updatedAt: 800},
+        },
       ],
       isLoading: false,
     }

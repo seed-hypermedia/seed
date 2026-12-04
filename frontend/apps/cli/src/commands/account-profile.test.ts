@@ -8,7 +8,6 @@ import {deriveKeyPairFromMnemonic} from '../utils/key-derivation'
 import {runCli} from '../test/setup'
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
-const OTHER_MNEMONIC = 'legal winner thank year wave sausage worth useful legal winner thank yellow'
 const VALID_ICON = 'ipfs://bafkreigh2akiscaildcw453np5zsrm6u2i7d7gnitrukz3k5lty63k2fim'
 const VALID_CIDV0_ICON = 'ipfs://QmYwAPJzv5CZsnAzt8auVZRnB8qGErgTfDsoKDPCG7bN6F'
 
@@ -142,23 +141,6 @@ describe('account profile set', () => {
     })
   })
 
-  test('publishes delegated profile blob with account field', async () => {
-    const targetAccount = deriveKeyPairFromMnemonic(OTHER_MNEMONIC).accountId
-    const result = await runCli(
-      ['account', 'profile', 'set', '--account', targetAccount, '--name', 'Team Account', '--key', keyName, '--quiet'],
-      {server: server.url},
-    )
-
-    expect(result.exitCode).toBe(0)
-    expect(server.requests).toHaveLength(1)
-    const decoded = decodePublishedProfile(server.requests[0].blobs[0])
-    expect(decoded.decoded.name).toBe('Team Account')
-    expect(blobs.principalToString(decoded.decoded.signer)).toBe(keyAccountId)
-    expect(decoded.decoded.account).toBeDefined()
-    expect(blobs.principalToString(decoded.decoded.account!)).toBe(targetAccount)
-    expect(result.stdout).toBe(decoded.cid.toString())
-  })
-
   test('accepts --avatar as an alias for --icon', async () => {
     const result = await runCli(
       ['account', 'profile', 'set', '--name', 'Avatar Bot', '--avatar', VALID_ICON, '--key', keyName, '-q'],
@@ -181,32 +163,6 @@ describe('account profile set', () => {
     expect(server.requests).toHaveLength(1)
     const decoded = decodePublishedProfile(server.requests[0].blobs[0])
     expect(decoded.decoded.avatar).toBe(VALID_CIDV0_ICON)
-  })
-
-  test('omits account field when --account explicitly matches the signing key', async () => {
-    const result = await runCli(
-      [
-        'account',
-        'profile',
-        'set',
-        '--account',
-        `  ${keyAccountId}  `,
-        '--name',
-        'Explicit Self',
-        '--key',
-        keyName,
-        '--yaml',
-      ],
-      {server: server.url},
-    )
-
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('cid:')
-    expect(result.stdout).toContain(`account: ${keyAccountId}`)
-    expect(server.requests).toHaveLength(1)
-    const decoded = decodePublishedProfile(server.requests[0].blobs[0])
-    expect(decoded.decoded.name).toBe('Explicit Self')
-    expect(decoded.decoded.account).toBeUndefined()
   })
 
   test('accepts a 511-byte description boundary', async () => {
@@ -239,7 +195,6 @@ describe('account profile set', () => {
       ],
       ['--name', 'Long Description', '--description', 'x'.repeat(512), '--key', keyName],
       ['--name', 'Long Multibyte Description', '--description', 'é'.repeat(256), '--key', keyName],
-      ['--name', 'Bad Account', '--account', 'not-an-account', '--key', keyName],
       ['--name', 'Missing Key', '--key', `${keyName}_missing`],
     ]
 

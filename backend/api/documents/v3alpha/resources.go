@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fxamacker/cbor/v2"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	gonanoid "github.com/matoous/go-nanoid/v2"
@@ -387,7 +386,14 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 		if _, _, err := tsid.Parse(); err == nil {
 			blb, err := srv.getSnapshotResource(ctx, acc, tsid, heads)
 			if err != nil {
-				return nil, err
+				if !errors.Is(err, errNotSnapshotResource) {
+					return nil, err
+				}
+
+				// The path parses as a TSID, but whatever lives there is not a snapshot blob
+				// (e.g. a document whose path happens to look like a TSID, pinned to a Change version).
+				// Fall through and treat it as a document path.
+				blb = &snapshotBlob{}
 			}
 
 			switch v := blb.Blob.(type) {
@@ -613,7 +619,7 @@ var qResourceLookupID = dqb.Str(`
 var qCitationCommentExists = dqb.Str(`
 	SELECT 1
 	FROM structural_blobs sb
-	JOIN public_keys pk ON pk.id = sb.author
+	JOIN public_keys pk ON pk.id = COALESCE(sb.extra_attrs->>'account', sb.author)
 	WHERE sb.type = 'Comment'
 	AND pk.principal = :authority
 	AND sb.extra_attrs->>'tsid' = :tsid
@@ -764,7 +770,15 @@ live_sources AS MATERIALIZED (
   )
 )
 SELECT
-    (SELECT iri FROM redirect_ancestors WHERE depth = 0) AS source_iri,
+    -- The comment's own target document, not the requested resource. A Comment blob's
+    -- structural_blobs.resource is set to its target IRI at index time (blob_comment.go:
+    -- iri = NewIRI(v.Space(), v.Path)), so this is the document the comment was written on.
+    -- Known limitation: it is the location at write time, so a document that has since
+    -- moved reports its old path here; that path still resolves through the document's
+    -- redirect, and it is strictly better than the requested IRI the old select returned.
+    -- A LEFT JOIN keeps a row whose resource is somehow null as a citation with an empty
+    -- source document (the frontend tolerates that via sourceDocument || source).
+    src.iri AS source_iri,
     blobs.codec,
     blobs.multihash,
 	public_keys.principal AS author,
@@ -782,8 +796,9 @@ SELECT
 FROM redirect_ancestors ra
 CROSS JOIN resource_links ON resource_links.target = ra.resource
 CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
+LEFT JOIN resources src ON src.id = structural_blobs.resource
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
-JOIN public_keys ON public_keys.id = structural_blobs.author
+JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 LEFT JOIN public_blobs pb ON pb.id = blobs.id
 WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
 AND structural_blobs.type IN ('Comment')
@@ -839,41 +854,16 @@ type snapshotBlob struct {
 }
 
 func (srv *Server) getSnapshotResource(ctx context.Context, authority core.Principal, tsid blob.TSID, version []cid.Cid) (*snapshotBlob, error) {
-	// For state-based (snapshot style) blobs we only support a single version for now,
-	// so if version is specified we just get the blob corresponding to that CID.
-	if len(version) == 1 {
-		c := version[0]
-		blk, err := srv.idx.Get(ctx, c)
-		if err != nil {
-			return nil, err
-		}
-
-		var union struct {
-			Type blob.Type `cbor:"type"`
-		}
-
-		if err := cbor.Unmarshal(blk.RawData(), &union); err != nil {
-			return nil, fmt.Errorf("failed to parse blob union discriminant type")
-		}
-
-		out, err := decodeSnapshotBlob(union.Type, blk.RawData())
-		if err != nil {
-			return nil, err
-		}
-
-		tsidReal := blob.NewTSID(out.BlobTime(), blk.RawData())
-		if tsid != tsidReal {
-			return nil, status.Errorf(codes.InvalidArgument, "getResource: blob TSID '%s' does not match requested TSID '%s'", tsid, tsidReal)
-		}
-
-		return &snapshotBlob{
-			Blob: out,
-			CID:  blk.Cid(),
-		}, nil
-	}
-
 	if len(version) > 1 {
 		return nil, status.Errorf(codes.InvalidArgument, "multiple versions are not supported for state-based resources: got %d versions", len(version))
+	}
+
+	query := qGetResource()
+	args := []any{authority, tsid}
+
+	if len(version) == 1 {
+		query = qGetResourceVersion()
+		args = append(args, version[0].Type(), version[0].Hash())
 	}
 
 	var (
@@ -882,7 +872,7 @@ func (srv *Server) getSnapshotResource(ctx context.Context, authority core.Princ
 	)
 
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) (err error) {
-		rows, discard, check := sqlitex.Query(conn, qGetResource(), authority, tsid).All()
+		rows, discard, check := sqlitex.Query(conn, query, args...).All()
 		defer discard(&err)
 		for row := range rows {
 			seq := sqlite.NewIncrementor(0)
@@ -909,6 +899,16 @@ func (srv *Server) getSnapshotResource(ctx context.Context, authority core.Princ
 	}); err != nil {
 		return nil, err
 	}
+	// Nothing at this address may still be a document whose path looks like a TSID.
+	if out == nil {
+		return nil, fmt.Errorf("snapshot resource %s/%s was not found: %w", authority, tsid, errNotSnapshotResource)
+	}
+
+	// Only test deletion after selecting the canonical winner: filtering tombstones
+	// in SQL would resurrect an older version. Explicit CID reads remain historical.
+	if cmt, ok := out.(*blob.Comment); ok && len(version) == 0 && len(cmt.Body) == 0 {
+		return nil, status.Errorf(codes.NotFound, "comment %s/%s has been deleted", authority, tsid)
+	}
 
 	return &snapshotBlob{
 		CID:  c,
@@ -916,6 +916,9 @@ func (srv *Server) getSnapshotResource(ctx context.Context, authority core.Princ
 	}, nil
 }
 
+// qGetResource picks the latest version of a snapshot record. Comment versions
+// that share a timestamp are ordered by their stored hash prefix, like every other
+// comment query; other snapshot types have none and fall back to the multihash.
 var qGetResource = dqb.Str(`
 	SELECT
 		sb.type,
@@ -925,11 +928,32 @@ var qGetResource = dqb.Str(`
 		b.size
 	FROM structural_blobs sb
 	JOIN blobs b ON b.id = sb.id
-	WHERE sb.author = (SELECT id FROM public_keys WHERE principal = :authority)
+	WHERE COALESCE(sb.extra_attrs->>'account', sb.author) = (SELECT +id FROM public_keys WHERE principal = :authority)
 	AND sb.extra_attrs->>'tsid' = :tsid
+	AND b.size > 0
+	ORDER BY sb.ts DESC, sb.extra_attrs->>'hash' DESC, b.multihash DESC
+	LIMIT 1
+`)
+
+var qGetResourceVersion = dqb.Str(`
+	SELECT
+		sb.type,
+		b.codec,
+		b.multihash,
+		b.data,
+		b.size
+	FROM structural_blobs sb
+	JOIN blobs b ON b.id = sb.id
+	WHERE COALESCE(sb.extra_attrs->>'account', sb.author) = (SELECT +id FROM public_keys WHERE principal = :authority)
+	AND sb.extra_attrs->>'tsid' = :tsid
+	AND (b.codec, b.multihash) = (:codec, :multihash)
 	AND b.size > 0
 	LIMIT 1
 `)
+
+// errNotSnapshotResource is returned when a TSID lookup resolves to a blob
+// that is not a state-based (snapshot) resource, such as a document Change.
+var errNotSnapshotResource = errors.New("not a snapshot resource")
 
 func decodeSnapshotBlob(bt blob.Type, data []byte) (blob.Blob, error) {
 	var out blob.Blob
@@ -939,7 +963,7 @@ func decodeSnapshotBlob(bt blob.Type, data []byte) (blob.Blob, error) {
 	case blob.TypeContact:
 		out = &blob.Contact{}
 	default:
-		return nil, status.Errorf(codes.InvalidArgument, "getResource: blob type '%s' is not supported", bt)
+		return nil, fmt.Errorf("getResource: blob type '%s' is not supported: %w", bt, errNotSnapshotResource)
 	}
 
 	if err := cbornode.DecodeInto(data, out); err != nil {

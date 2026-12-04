@@ -1,6 +1,6 @@
 import {useMyAccountIds} from '@/models/daemon'
 import {useNavigate} from '@/utils/useNavigate'
-import {hmId, useUniversalAppContext} from '@shm/shared'
+import {getProfileName, hmId, useUniversalAppContext} from '@shm/shared'
 import {useStream} from '@shm/shared/use-stream'
 import {Button} from '@shm/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@shm/ui/components/popover'
@@ -63,7 +63,7 @@ export function SidebarFooter({isSidebarVisible = false}: {isSidebarVisible?: bo
     )
   }
   return (
-    <div className="dark:bg-background border-border bg-background mb-px flex w-full items-center rounded-md border transition-all duration-200 ease-in-out">
+    <div className="dark:bg-background border-border bg-background mb-px flex w-full items-center rounded-md border transition-colors duration-200">
       <Popover open={isOpen} onOpenChange={setIsOpen}>
         {selectedAccountData ? (
           <AccountAvatar
@@ -78,9 +78,7 @@ export function SidebarFooter({isSidebarVisible = false}: {isSidebarVisible?: bo
           className="flex w-full min-w-0 items-center justify-start rounded-md bg-transparent py-1 pr-3"
           {...highlighter(hmId(selectedIdentityValue))}
         >
-          <p className="truncate text-sm select-none">
-            {selectedAccountData?.metadata?.name || `?${selectedIdentityValue?.slice(-8) || 'Unknown'}`}
-          </p>
+          <p className="truncate text-sm select-none">{getProfileName(selectedAccountData?.metadata)}</p>
         </PopoverTrigger>
         <PopoverContent
           side="right"
@@ -103,7 +101,7 @@ export function SidebarFooter({isSidebarVisible = false}: {isSidebarVisible?: bo
                   {...highlighter(option.id)}
                 >
                   <AccountAvatar id={option.id} name={option.metadata?.name} icon={option.metadata?.icon} />
-                  {option.metadata?.name || `?${option.id.uid?.slice(-8)}`}
+                  {getProfileName(option.metadata)}
                 </div>
               ) : null,
             )}
@@ -136,6 +134,7 @@ function AppSettingsButton() {
   return (
     <Tooltip content="App Settings">
       <Button
+        variant="ghost"
         size="icon"
         className="hover:bg-muted active:bg-muted shrink-none flex size-8 items-center justify-center rounded-md"
         onClick={(e) => {

@@ -492,6 +492,13 @@ export class PrepareChangeRequest extends Message<PrepareChangeRequest> {
    */
   visibility = ResourceVisibility.UNSPECIFIED;
 
+  /**
+   * Optional. Human-readable message describing the change, like a commit message.
+   *
+   * @generated from field: string message = 7;
+   */
+  message = "";
+
   constructor(data?: PartialMessage<PrepareChangeRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -506,6 +513,7 @@ export class PrepareChangeRequest extends Message<PrepareChangeRequest> {
     { no: 4, name: "changes", kind: "message", T: DocumentChange, repeated: true },
     { no: 5, name: "capability", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "visibility", kind: "enum", T: proto3.getEnumType(ResourceVisibility) },
+    { no: 7, name: "message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PrepareChangeRequest {
@@ -990,6 +998,7 @@ export class UpdateProfileRequest extends Message<UpdateProfileRequest> {
 
   /**
    * Required. Name of the key to use for signing the profile.
+   * It must be the account's own key: readers ignore profiles signed by other keys.
    *
    * @generated from field: string signing_key_name = 3;
    */
@@ -1160,6 +1169,16 @@ export class Profile extends Message<Profile> {
    */
   updateTime?: Timestamp;
 
+  /**
+   * Output only. Version of the profile: the CID of the Profile blob it is read from,
+   * which is the newest one signed by the account's own key.
+   * Use it to copy the profile elsewhere without signing it again.
+   * This field is set by the server, and is ignored in update requests from the client.
+   *
+   * @generated from field: string version = 5;
+   */
+  version = "";
+
   constructor(data?: PartialMessage<Profile>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1172,6 +1191,7 @@ export class Profile extends Message<Profile> {
     { no: 2, name: "icon", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "description", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 4, name: "update_time", kind: "message", T: Timestamp },
+    { no: 5, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Profile {
@@ -1963,120 +1983,6 @@ export class ListDocumentsResponse extends Message<ListDocumentsResponse> {
 
   static equals(a: ListDocumentsResponse | PlainMessage<ListDocumentsResponse> | undefined, b: ListDocumentsResponse | PlainMessage<ListDocumentsResponse> | undefined): boolean {
     return proto3.util.equals(ListDocumentsResponse, a, b);
-  }
-}
-
-/**
- * Request for listing unreferenced documents in a site.
- *
- * @generated from message com.seed.documents.v3alpha.ListUnreferencedDocumentsRequest
- */
-export class ListUnreferencedDocumentsRequest extends Message<ListUnreferencedDocumentsRequest> {
-  /**
-   * Required. ID of the site account.
-   *
-   * @generated from field: string account = 1;
-   */
-  account = "";
-
-  /**
-   * Optional. Number of results per page. Default is defined by the server.
-   *
-   * @generated from field: int32 page_size = 2;
-   */
-  pageSize = 0;
-
-  /**
-   * Optional. Value from next_page_token obtained from a previous response.
-   *
-   * @generated from field: string page_token = 3;
-   */
-  pageToken = "";
-
-  constructor(data?: PartialMessage<ListUnreferencedDocumentsRequest>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.documents.v3alpha.ListUnreferencedDocumentsRequest";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "account", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "page_size", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 3, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListUnreferencedDocumentsRequest {
-    return new ListUnreferencedDocumentsRequest().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListUnreferencedDocumentsRequest {
-    return new ListUnreferencedDocumentsRequest().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListUnreferencedDocumentsRequest {
-    return new ListUnreferencedDocumentsRequest().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: ListUnreferencedDocumentsRequest | PlainMessage<ListUnreferencedDocumentsRequest> | undefined, b: ListUnreferencedDocumentsRequest | PlainMessage<ListUnreferencedDocumentsRequest> | undefined): boolean {
-    return proto3.util.equals(ListUnreferencedDocumentsRequest, a, b);
-  }
-}
-
-/**
- * Response with unreferenced documents.
- *
- * @generated from message com.seed.documents.v3alpha.ListUnreferencedDocumentsResponse
- */
-export class ListUnreferencedDocumentsResponse extends Message<ListUnreferencedDocumentsResponse> {
-  /**
-   * Published documents not covered by their immediate parent.
-   *
-   * @generated from field: repeated com.seed.documents.v3alpha.DocumentInfo documents = 1;
-   */
-  documents: DocumentInfo[] = [];
-
-  /**
-   * Token for the next page if there are more results.
-   *
-   * @generated from field: string next_page_token = 2;
-   */
-  nextPageToken = "";
-
-  /**
-   * True while one or more current parents have not been indexed successfully.
-   *
-   * @generated from field: bool index_incomplete = 3;
-   */
-  indexIncomplete = false;
-
-  constructor(data?: PartialMessage<ListUnreferencedDocumentsResponse>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.documents.v3alpha.ListUnreferencedDocumentsResponse";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "documents", kind: "message", T: DocumentInfo, repeated: true },
-    { no: 2, name: "next_page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 3, name: "index_incomplete", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListUnreferencedDocumentsResponse {
-    return new ListUnreferencedDocumentsResponse().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ListUnreferencedDocumentsResponse {
-    return new ListUnreferencedDocumentsResponse().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ListUnreferencedDocumentsResponse {
-    return new ListUnreferencedDocumentsResponse().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: ListUnreferencedDocumentsResponse | PlainMessage<ListUnreferencedDocumentsResponse> | undefined, b: ListUnreferencedDocumentsResponse | PlainMessage<ListUnreferencedDocumentsResponse> | undefined): boolean {
-    return proto3.util.equals(ListUnreferencedDocumentsResponse, a, b);
   }
 }
 
@@ -4021,6 +3927,13 @@ export class DocumentChangeInfo extends Message<DocumentChangeInfo> {
    */
   createTime?: Timestamp;
 
+  /**
+   * Optional message describing the change, as written by its author.
+   *
+   * @generated from field: string message = 5;
+   */
+  message = "";
+
   constructor(data?: PartialMessage<DocumentChangeInfo>) {
     super();
     proto3.util.initPartial(data, this);
@@ -4033,6 +3946,7 @@ export class DocumentChangeInfo extends Message<DocumentChangeInfo> {
     { no: 2, name: "author", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 3, name: "deps", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
     { no: 4, name: "create_time", kind: "message", T: Timestamp },
+    { no: 5, name: "message", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DocumentChangeInfo {
@@ -4147,7 +4061,9 @@ export class DocumentInfo extends Message<DocumentInfo> {
   generationInfo?: GenerationInfo;
 
   /**
-   * Output only. Redirect information if the document is a republish or a redirect.
+   * Output only. Redirect information if the document is a republish or a move redirect.
+   * The republish flag is true for a republish and false for a move; both are returned here
+   * as data instead of failing, so clients can resolve a Card whose target was moved.
    *
    * @generated from field: com.seed.documents.v3alpha.RefTarget.Redirect redirect_info = 13;
    */
@@ -4175,12 +4091,21 @@ export class DocumentInfo extends Message<DocumentInfo> {
 
   /**
    * Output only. Whether the published document has the Collection shape. Derived
-   * by the indexer and backfilled incrementally for existing documents.
-   * Unset means the indexer has not derived the value yet.
+   * by the indexer for every document.
    *
    * @generated from field: optional bool is_collection = 16;
    */
   isCollection?: boolean;
+
+  /**
+   * Output only. Documents the published version links as Card embeds that
+   * follow the latest version, in reading order, once each. The sidebar is
+   * built from them without loading documents. Derived by the indexer for
+   * every document.
+   *
+   * @generated from field: com.seed.documents.v3alpha.NavigationCards navigation_cards = 17;
+   */
+  navigationCards?: NavigationCards;
 
   constructor(data?: PartialMessage<DocumentInfo>) {
     super();
@@ -4205,6 +4130,7 @@ export class DocumentInfo extends Message<DocumentInfo> {
     { no: 14, name: "visibility", kind: "enum", T: proto3.getEnumType(ResourceVisibility) },
     { no: 15, name: "first_image_in_content", kind: "scalar", T: 9 /* ScalarType.STRING */, opt: true },
     { no: 16, name: "is_collection", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
+    { no: 17, name: "navigation_cards", kind: "message", T: NavigationCards },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): DocumentInfo {
@@ -4221,6 +4147,47 @@ export class DocumentInfo extends Message<DocumentInfo> {
 
   static equals(a: DocumentInfo | PlainMessage<DocumentInfo> | undefined, b: DocumentInfo | PlainMessage<DocumentInfo> | undefined): boolean {
     return proto3.util.equals(DocumentInfo, a, b);
+  }
+}
+
+/**
+ * Card embeds a document uses for navigation.
+ *
+ * @generated from message com.seed.documents.v3alpha.NavigationCards
+ */
+export class NavigationCards extends Message<NavigationCards> {
+  /**
+   * hm:// IDs of the whole target documents, without version or fragment.
+   *
+   * @generated from field: repeated string targets = 1;
+   */
+  targets: string[] = [];
+
+  constructor(data?: PartialMessage<NavigationCards>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.NavigationCards";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "targets", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): NavigationCards {
+    return new NavigationCards().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): NavigationCards {
+    return new NavigationCards().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): NavigationCards {
+    return new NavigationCards().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: NavigationCards | PlainMessage<NavigationCards> | undefined, b: NavigationCards | PlainMessage<NavigationCards> | undefined): boolean {
+    return proto3.util.equals(NavigationCards, a, b);
   }
 }
 
@@ -4507,6 +4474,15 @@ export class Document extends Message<Document> {
    */
   visibility = ResourceVisibility.UNSPECIFIED;
 
+  /**
+   * Output only. Documents this version links as Card embeds that follow the
+   * latest version, in reading order, once each. Same derivation as
+   * DocumentInfo.navigation_cards, but for the exact version returned.
+   *
+   * @generated from field: com.seed.documents.v3alpha.NavigationCards navigation_cards = 16;
+   */
+  navigationCards?: NavigationCards;
+
   constructor(data?: PartialMessage<Document>) {
     super();
     proto3.util.initPartial(data, this);
@@ -4527,6 +4503,7 @@ export class Document extends Message<Document> {
     { no: 10, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 13, name: "generation_info", kind: "message", T: GenerationInfo },
     { no: 15, name: "visibility", kind: "enum", T: proto3.getEnumType(ResourceVisibility) },
+    { no: 16, name: "navigation_cards", kind: "message", T: NavigationCards },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Document {

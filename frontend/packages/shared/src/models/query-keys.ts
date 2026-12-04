@@ -3,6 +3,19 @@
 import type {QueryKey} from '@tanstack/react-query'
 import {abbreviateCid} from '../utils'
 
+/**
+ * Key of a document's indexed info. It sits under the entity's key, so invalidating the entity refreshes it too, but
+ * it holds an HMDocumentInfo, not an HMResource: writes of resource data under the entity's key must skip it.
+ */
+export function documentInfoQueryKey(id: string | undefined) {
+  return [queryKeys.ENTITY, id, 'info'] as const
+}
+
+/** Whether a query key belongs to a document's indexed info. See {@link documentInfoQueryKey}. */
+export function isDocumentInfoQueryKey(key: QueryKey): boolean {
+  return key[0] === queryKeys.ENTITY && key[2] === 'info'
+}
+
 export const queryKeys = {
   // Organized by the model file that is responsible for querying + mutating the keys
 
@@ -37,7 +50,6 @@ export const queryKeys = {
 
   // documents
   DOC_LIST_DIRECTORY: 'DOC_LIST_DIRECTORY', // accountUid: string
-  DOC_LIST_UNREFERENCED: 'DOC_LIST_UNREFERENCED', // site account UID
   QUERY_BLOCK: 'QUERY_BLOCK',
   DRAFT: 'DRAFT', // , id: string
   LIST_ROOT_DOCUMENTS: 'LIST_ROOT_DOCUMENTS', //
@@ -60,6 +72,7 @@ export const queryKeys = {
 
   // changes
   CHANGE: 'CHANGE', //, changeId: string
+  EMBED_BLOCK_VERSION: 'EMBED_BLOCK_VERSION', //, docId.id: string, blockRef: string, pinnedVersion: string
 
   // cid
   BLOB_DATA: 'BLOB_DATA', //, cid: string
@@ -120,6 +133,7 @@ export const queryKeys = {
   // tRPC-migrated query keys
   EXPERIMENTS: 'EXPERIMENTS',
   BOOKMARKS: 'BOOKMARKS',
+  PINS: 'PINS',
   HOST_STATE: 'HOST_STATE',
   RECENT_SIGNERS: 'RECENT_SIGNERS',
   COMMENT_DRAFT: 'COMMENT_DRAFT', // targetDocId, replyCommentId, quotingBlockId, context
@@ -264,6 +278,12 @@ export function labelOfQueryKey(key: QueryKey) {
       return discriminator
   }
 }
+
+/**
+ * Every space the node knows, most recently active first: the order the sidebar lists spaces in.
+ * It sits under `LIST_ACCOUNTS`, so whatever invalidates the account list refreshes it too.
+ */
+export const ACCOUNT_ACTIVITY_ORDER_QUERY_KEY = [queryKeys.LIST_ACCOUNTS, 'sidebar-activity-order']
 
 export function fullInvalidate(invalidate: (key: QueryKey) => void) {
   Object.keys(queryKeys).forEach((key) => {

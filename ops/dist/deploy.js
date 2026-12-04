@@ -880,6 +880,7 @@ var DEFAULT_COMPOSE_URL = `${OPS_BASE_URL}/docker-compose.yml`;
 var NOTIFY_SERVICE_HOST = "https://hyper.media/hm/api/notify";
 var DEFAULT_UPSTREAM_API_URL = "https://hyper.media";
 var AGENTS_API_PATH = "/hm/api/agents";
+var APPS_API_PATH = "/hm/api/apps";
 var NOTIFY_API_PATH = "/hm/api/notify";
 var LIGHTNING_URL_MAINNET = "https://ln.seed.hyper.media";
 var LIGHTNING_URL_TESTNET = "https://ln.testnet.seed.hyper.media";
@@ -1017,7 +1018,12 @@ function notifyHost(config) {
 function agentsHost(config) {
   if (!config.agents)
     return "";
-  return `https://${extractDns(config.domain)}${AGENTS_API_PATH}`;
+  return `https://${extractDns(config.domain)}${APPS_API_PATH}`;
+}
+function appsPublicUrl(config) {
+  if (!config.agents)
+    return "";
+  return `https://${extractDns(config.domain)}${APPS_API_PATH}`;
 }
 function enterpriseTestnetName(domain) {
   return `ent-${extractDns(domain).replace(/[^A-Za-z0-9-]+/g, "-")}`;
@@ -1613,7 +1619,7 @@ async function runFreshWizard(paths, existing, advanced = false) {
       initialValue: existing?.gateway ?? false
     }),
     agents: () => me({
-      message: "Run the agents service? (served at <your domain>/hm/api/agents; calls model providers)",
+      message: "Run the agents service? (served at <your domain>/hm/api/apps; calls model providers)",
       initialValue: existing?.agents ?? false
     }),
     email: () => ue({
@@ -1874,7 +1880,7 @@ async function runEnterpriseWizard(paths, existing, advanced = false, bootstrap)
       ]
     }),
     agents: () => me({
-      message: "Run the agents service? (served at <your domain>/hm/api/agents, members only; calls model providers)",
+      message: "Run the agents service? (served at <your domain>/hm/api/apps, members only; calls model providers)",
       initialValue: existing?.agents ?? false
     }),
     email_relay_url: () => advanced ? ue({
@@ -2020,7 +2026,7 @@ function agentsWebhookBlock(config) {
     return "";
   return `	@agents_webhook {
 		method POST
-		path ${AGENTS_API_PATH}/webhooks/*
+		path ${AGENTS_API_PATH}/webhooks/* ${APPS_API_PATH}/webhooks/*
 	}
 	handle @agents_webhook {
 		reverse_proxy seed-agents:3050
@@ -2031,7 +2037,7 @@ function agentsGatedBlock(config) {
   if (!config.agents)
     return "";
   return `
-	@agents path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/*
+	@agents path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/* ${APPS_API_PATH} ${APPS_API_PATH}/*
 	handle @agents {
 		import gate
 		reverse_proxy seed-agents:3050
@@ -2130,7 +2136,7 @@ function generateCaddyfile(config) {
     return generateEnterpriseCaddyfile(config);
   const agents = config.agents ? `
 @agentsroute {
-	path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/*
+	path ${AGENTS_API_PATH} ${AGENTS_API_PATH}/* ${APPS_API_PATH} ${APPS_API_PATH}/*
 }
 
 reverse_proxy @agentsroute seed-agents:3050
@@ -2386,6 +2392,7 @@ function buildComposeEnv(config, paths) {
     vars.SEED_NOTIFY_HOST = notifyHost(config);
     vars.SEED_AGENTS_HOST = agentsHost(config);
     vars.SEED_AGENTS_EXEC_BACKEND = config.agents_kvm ? "microsandbox" : "";
+    vars.SEED_AGENTS_PUBLIC_URL = appsPublicUrl(config);
     vars.SEED_SMTP_HOST = config.smtp?.host ?? "";
     vars.SEED_SMTP_PORT = config.smtp?.port ? String(config.smtp.port) : "587";
     vars.SEED_SMTP_USER = config.smtp?.user ?? "";
@@ -2396,6 +2403,7 @@ function buildComposeEnv(config, paths) {
   } else if (config.agents) {
     vars.SEED_AGENTS_HOST = agentsHost(config);
     vars.SEED_AGENTS_EXEC_BACKEND = config.agents_kvm ? "microsandbox" : "";
+    vars.SEED_AGENTS_PUBLIC_URL = appsPublicUrl(config);
   }
   const profiles = composeProfiles(config);
   if (profiles.length > 0) {
@@ -3240,6 +3248,7 @@ Containers:`);
       { container: "seed-daemon", envVar: "SEED_LOG_LEVEL", expected: config.compose_envs.LOG_LEVEL },
       { container: "seed-web", envVar: "SEED_BASE_URL", expected: config.domain },
       { container: "seed-web", envVar: "SEED_IS_GATEWAY", expected: String(config.gateway) },
+      { container: "seed-web", envVar: "SEED_ASSET_HOST", expected: config.domain },
       { container: "seed-web", envVar: "SEED_ENABLE_STATISTICS", expected: String(config.analytics) }
     ];
     const daemonEnvs = getContainerEnvs(shell, "seed-daemon");
@@ -4277,6 +4286,7 @@ export {
   backupMembers,
   autoUpdates,
   assertNoForeignStack,
+  appsPublicUrl,
   agentsHost,
   VERSION,
   VAULT_ADMIN_SECRET_LENGTH,
@@ -4311,5 +4321,6 @@ export {
   CLI_INSTALLED,
   BOOTSTRAP_RETRY_MS,
   BOOTSTRAP_ATTEMPTS,
+  APPS_API_PATH,
   AGENTS_API_PATH
 };

@@ -68,6 +68,8 @@ func TestFeedQueriesUseIndexedOrdering(t *testing.T) {
 		{name: "main/observed", query: buildMainEventsQuery("", true), drivenBy: "structural_blobs"},
 		{name: "mentions/claimed", query: claimedOrder(listMentionsCoreNoTargets), drivenBy: "structural_blobs"},
 		{name: "mentions/observed", query: listMentionsCoreNoTargets + limitMentionsByObserved, drivenBy: "structural_blobs"},
+		{name: "mentions/claimed/broad", query: claimedOrder(listMentionsCoreBroad), drivenBy: "structural_blobs"},
+		{name: "mentions/observed/broad", query: listMentionsCoreBroad + limitMentionsByObserved, drivenBy: "structural_blobs"},
 
 		// The filtered variant is the exception. Its target IN(...) predicate is
 		// selective, so seeking resource_links_by_target and sorting what comes
@@ -76,6 +78,16 @@ func TestFeedQueriesUseIndexedOrdering(t *testing.T) {
 		// links: at most 832 on a 6.2 GB production database, 9.6 on average,
 		// which measured 4.5ms for the busiest target. What must not happen is
 		// this shape falling back to driving from structural_blobs.
+		// An author filter is selective too: it must seek the account index
+		// rather than walk the whole feed in ts order looking for that author's
+		// rows, which took the full table for a rarely posting account.
+		//
+		// It is one author per statement. The account index then returns the
+		// blobs in claimed-time order, so neither query may sort: a list of
+		// authors had to sort everything they ever wrote to return a page.
+		{name: "main/claimed/author", query: buildMainEventsQuery(authorFilterMain, false), drivenBy: "structural_blobs_by_account"},
+		{name: "main/observed/author", query: buildMainEventsQuery(authorFilterMain, true), drivenBy: "structural_blobs", maySort: true},
+		{name: "mentions/claimed/author", query: listMentionsCoreByAuthor + linkTypesFilterMentions + limitMentionsByClaimed, drivenBy: "structural_blobs_by_account"},
 		{name: "mentions/claimed/filtered", query: claimedOrder(listMentionsCore), drivenBy: "resource_links", maySort: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

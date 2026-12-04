@@ -1,0 +1,27 @@
+{
+  "name": "mobile-exact",
+  "private": true,
+  "scripts": {
+    "build": "bun exact.mjs web-build --out dist",
+    "start": "bun exact.mjs serve dist",
+    "test": "bun test src tools/test-server"
+  },
+  "dependencies": {
+    "@ipld/dag-cbor": "9.2.7",
+    "@noble/ciphers": "^2.1.1",
+    "@noble/curves": "^2.0.1",
+    "@noble/hashes": "^2.0.1",
+    "@scure/base": "^2.4.0",
+    "@scure/bip39": "^2.4.0",
+    "cborg": "4.5.8",
+    "fflate": "^0.8.3",
+    "multiformats": "^13.4.1",
+    "superjson": "2.2.1",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  },
+  "packageManager": "bun@1.4.2",
+  "version": "0.1.0"
+}

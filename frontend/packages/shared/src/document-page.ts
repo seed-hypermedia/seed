@@ -27,7 +27,7 @@ export const DOCUMENT_PAGE_CLIENT_PATH = '/.seed/client.js'
 export const DOCUMENT_PAGE_PROTOCOL = 1
 
 /** Version of the SDK contract, independent of the transport envelope version. */
-export const DOCUMENT_PAGE_SDK_VERSION = '2.0.0'
+export const DOCUMENT_PAGE_SDK_VERSION = '2.1.0'
 
 /** Largest request a page may send, including binary data. */
 export const DOCUMENT_PAGE_MAX_REQUEST_BYTES = 8 * 1024 * 1024
@@ -60,12 +60,16 @@ export const DOCUMENT_PAGE_METHODS = [
   'profile',
   'resource',
   'directory',
+  'watch.start',
+  'watch.stop',
   'storage.get',
   'storage.set',
   'hm.parseMarkdown',
   'hm.validateContent',
   'hm.unpackHmId',
   'comments.create',
+  'app.call',
+  'app.context',
   'permissions.request',
   'permissions.revoke',
   'request',
@@ -91,7 +95,37 @@ export function documentPageMessageSize(value: unknown): number {
 }
 
 /** The same portable SDK surface is injected into desktop and opaque web runtimes. */
-export const DOCUMENT_PAGE_API_SCRIPT = `(call, subscribeInput = () => () => {}) => Object.freeze({
+export const DOCUMENT_PAGE_API_SCRIPT = `(call, subscribeInput = () => () => {}, subscribeData = () => () => {}) => {
+const isHmId = (value) => !!value && typeof value === 'object' && typeof value.id === 'string' && value.id.startsWith('hm://') && (typeof value.uid === 'string' || Object.keys(value).length === 1)
+const asLink = (value) => typeof value === 'string' ? value : isHmId(value) ? value.id : value && isHmId(value.id) ? value.id.id : value
+// A record's id prints as its URL (String(record.id), \`\${record.id}\`), as pages tend to expect.
+const printable = (id) => isHmId(id) ? Object.defineProperty({...id}, 'toString', {value: () => id.id}) : id
+const links = (value) => Array.isArray(value) ? value.map(links) : isHmId(value) || (value && isHmId(value.id)) ? asLink(value) : value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, links(item)])) : value
+const shapeResource = (resource) => resource && resource.type === 'document' && resource.document ? {...resource.document, ...resource, ...(isHmId(resource.id) ? {id: printable(resource.id), url: resource.id.id} : {})} : resource
+const shapeDirectory = (found) => { const records = found.map((record) => record && isHmId(record.id) && record.url === undefined ? {...record, id: printable(record.id), url: record.id.id} : record); return Object.defineProperties(records, {documents: {value: records}, items: {value: records}, records: {value: records}}) }
+let watchCount = 0
+// A live read: the listener gets the current value, then each later one. Returns how to stop.
+const watch = (method, params, shape, listener, onError) => {
+  if (typeof listener !== 'function') throw new TypeError('seed.watch needs a listener function')
+  const id = String(++watchCount) + '.' + Math.random().toString(36).slice(2)
+  let stopped = false
+  const deliver = (message) => {
+    if (stopped) return
+    try {
+      if ('error' in message) { if (typeof onError === 'function') onError(new Error(String(message.error))); else console.error('seed.watch', message.error) }
+      else listener(shape(message.result))
+    } catch (error) { console.error(error) }
+  }
+  const unsubscribe = subscribeData(id, deliver)
+  call('watch.start', {watch: id, method, params}).then((result) => deliver({result}), (error) => deliver({error: error && error.message || String(error)}))
+  return () => {
+    if (stopped) return
+    stopped = true
+    unsubscribe()
+    call('watch.stop', {watch: id}).catch(() => {})
+  }
+}
+return Object.freeze({
   runtime: () => call('runtime'),
   input: Object.freeze({get: () => call('input.get'), push: (values) => call('input.push', {values}), replace: (values) => call('input.replace', {values}), onChange: (listener) => subscribeInput(listener)}),
   open: (url, options) => call('open', {url, newWindow: !!options?.newWindow}),
@@ -99,12 +133,16 @@ export const DOCUMENT_PAGE_API_SCRIPT = `(call, subscribeInput = () => () => {})
   context: () => call('context'),
   profile: () => call('profile'),
   storage: Object.freeze({get: (key) => call('storage.get', {key}), set: (key, value) => call('storage.set', {key, value})}),
-  resource: (url) => call('resource', {url}),
-  directory: (url, options) => call('directory', {url, all: !!options?.all}),
+  resource: (url) => call('resource', {url: asLink(url)}).then(shapeResource),
+  directory: (url, options) => call('directory', {url: asLink(url), all: !!options?.all}).then(shapeDirectory),
+  watch: Object.freeze({
+    resource: (url, listener, onError) => watch('resource', {url: asLink(url)}, shapeResource, listener, onError),
+    directory: (url, options, listener, onError) => typeof options === 'function' ? watch('directory', {url: asLink(url), all: false}, shapeDirectory, options, listener) : watch('directory', {url: asLink(url), all: !!options?.all}, shapeDirectory, listener, onError),
+  }),
   permissions: Object.freeze({request: () => call('permissions.request'), revoke: () => call('permissions.revoke')}),
   request: (key, input) => call('request', {key, input}),
   publish: (input) => call('publish', {input}),
-  publishDocument: (input) => call('publishDocument', {input}),
+  publishDocument: (input, fields) => typeof input === 'string' || isHmId(input) || (input && isHmId(input.id)) ? call('publishDocument', {url: asLink(input), fields: links(fields || {})}) : call('publishDocument', {input}),
   signer: Object.freeze({getPublicKey: () => call('signer.getPublicKey'), sign: (data) => call('signer.sign', {data})}),
   hm: Object.freeze({
     parseMarkdown: (markdown) => call('hm.parseMarkdown', {markdown}),
@@ -115,7 +153,9 @@ export const DOCUMENT_PAGE_API_SCRIPT = `(call, subscribeInput = () => () => {})
     )}.map((name) => [name, (input) => call('hm.' + name, {input})])),
   }),
   comments: Object.freeze({create: (input) => call('comments.create', input)}),
-})`
+  app: Object.freeze({call: (tool, input = {}) => call('app.call', {tool: asLink(tool), input: links(input)}), context: () => call('app.context')}),
+})
+}`
 
 export type DocumentPageMethod = (typeof DOCUMENT_PAGE_METHODS)[number]
 
@@ -164,6 +204,30 @@ export type DocumentPageSDK = {
   resource(url: string): Promise<HMResource | {id: string; name: string | null}>
   /** Direct children by default; each row has id and metadata, without a document wrapper. */
   directory(url: string, options?: {all?: boolean}): Promise<HMQueryResult['results']>
+  /**
+   * Live reads. The listener is called with the current value and again whenever it changes: the
+   * host watches the data and pushes each new value, so a page never polls or reloads to stay
+   * current. Each call returns a function that stops the watch. `onError` hears a failed first read
+   * and a refresh the host could not make (the page keeps the last value it was given).
+   */
+  watch: {
+    resource(
+      url: string,
+      listener: (resource: HMResource | {id: string; name: string | null}) => void,
+      onError?: (error: Error) => void,
+    ): () => void
+    directory(
+      url: string,
+      listener: (records: HMQueryResult['results']) => void,
+      onError?: (error: Error) => void,
+    ): () => void
+    directory(
+      url: string,
+      options: {all?: boolean},
+      listener: (records: HMQueryResult['results']) => void,
+      onError?: (error: Error) => void,
+    ): () => void
+  }
   /** Inspect remembered rules or revoke them; operations themselves trigger consent. */
   permissions: {
     request(): Promise<{grants: import('./document-page-permissions').PagePermissionGrant[]}>
@@ -177,6 +241,15 @@ export type DocumentPageSDK = {
   publish(input: HMPublishBlobsInput): Promise<HMPublishBlobsOutput>
   /** Resolve existing viewer write access, publish, and confirm the new version before resolving. */
   publishDocument(input: Omit<PublishDocumentInput, 'signerAccountUid'>): Promise<{document: string}>
+  /**
+   * Creates or edits the record at `url` (an hm:// address): sets `name` and each `metadata` field
+   * (strings; other values are written as text), and gives a new record `content` as its body text.
+   * An existing record keeps its history: the change builds on its current version.
+   */
+  publishDocument(
+    url: string,
+    fields: {name?: string; metadata?: Record<string, unknown>; content?: string; visibility?: 'public' | 'private'},
+  ): Promise<{document: string}>
   hm: {
     parseMarkdown(markdown: string): Promise<HMBlockNode[]>
     validateContent(content: HMBlockNode[]): Promise<HMBlockNode[]>
@@ -192,6 +265,22 @@ export type DocumentPageSDK = {
       target?: string
       version?: string
     }): Promise<{commentId: string; version: string}>
+  }
+  /**
+   * The app this page belongs to. `call` runs one of the app's tools on the app's server, signed as
+   * the viewer (who is recorded as having run it), after the viewer allows it: once, for this tool,
+   * or for every tool of the app. `tool` is the tool's name in the app (its path segment, such as
+   * `get-weather`) or its hm:// URL. Resolves to the tool's output; rejects with its error, or when
+   * the page is not in an app, the app is not running, or the viewer declines.
+   */
+  app: {
+    call(tool: string, input?: Record<string, unknown>): Promise<unknown>
+    /**
+     * What the page's app gives its pages: the same context a tool gets, without private config
+     * (secrets stay on the app server). `app` is the app's hm:// id; `publicConfig` its public
+     * config values. Rejects when the page is not in an app.
+     */
+    context(): Promise<{app: string; publicConfig: Record<string, unknown>}>
   }
 }
 
@@ -324,6 +413,7 @@ export const DOCUMENT_PAGE_CLIENT_SCRIPT = `(() => {
   const host = window.parent !== window ? window.parent : null;
   const pending = new Map();
   const inputListeners = new Set();
+  const dataListeners = new Map();
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
   let counter = 0;
@@ -332,6 +422,7 @@ export const DOCUMENT_PAGE_CLIENT_SCRIPT = `(() => {
     if (!host || event.source !== host || !data || data.seedPage !== ${DOCUMENT_PAGE_PROTOCOL}) return;
     if (data.type === 'seed-ready') { markReady(); return; }
     if (data.type === 'seed-input') { for (const listener of inputListeners) { try { listener(data.state); } catch (error) { console.error(error); } } return; }
+    if (data.type === 'seed-data') { const listener = dataListeners.get(data.message && data.message.watch); if (listener) listener(data.message); return; }
     if (typeof data.id !== 'string') return;
     const entry = pending.get(data.id);
     if (!entry) return;
@@ -349,7 +440,7 @@ export const DOCUMENT_PAGE_CLIENT_SCRIPT = `(() => {
       pending.set(id, {resolve, reject});
       ready.then(() => host.postMessage({seedPage: ${DOCUMENT_PAGE_PROTOCOL}, id, method, params}, '*'));
     });
-  window.seed = (${DOCUMENT_PAGE_API_SCRIPT})(call, (listener) => { inputListeners.add(listener); return () => inputListeners.delete(listener); });
+  window.seed = (${DOCUMENT_PAGE_API_SCRIPT})(call, (listener) => { inputListeners.add(listener); return () => inputListeners.delete(listener); }, (id, listener) => { dataListeners.set(id, listener); return () => dataListeners.delete(id); });
   ${DOCUMENT_PAGE_LINK_SCRIPT}
 })();
 `

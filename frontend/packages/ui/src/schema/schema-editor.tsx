@@ -8,7 +8,7 @@
 // instantiations): it is the default there, and the form is unavailable so it
 // cannot mangle them. Kept visually minimal and consistent with the value
 // editor that renders the forms this schema defines.
-import {ArrowRight, Braces, Lock, LockOpen, Plus, Rows3, Variable, X} from 'lucide-react'
+import {ArrowRight, Braces, Lock, LockOpen, PenLine, Plus, Rows3, Variable, X} from 'lucide-react'
 import {forwardRef, useEffect, useMemo, useRef, useState} from 'react'
 import {Textarea} from '../components/textarea'
 import {HMEntityField} from '../hm-entity-field'
@@ -33,9 +33,22 @@ import {
   refToName,
   structFields,
   validate,
+  seedValue,
 } from './engine'
+import {SchemaDataEditor} from './data-editor'
 import {kindColor, refChipColor} from './schema-colors'
 import {HM_SCHEMA_PAGES} from './schema-registry.generated'
+import {useHydratedRegistry} from './schema-resolve'
+import {customFieldsTitle, IntersectionPartFields, PartSection} from './explorer'
+import {
+  emptyOwnArm,
+  fromIntersection,
+  intersectionOf,
+  isBlankPart,
+  isInlineStructArm,
+  toIntersection,
+  withOwnFields,
+} from './intersection'
 import {SchemaTypeInput, type TypeOption} from './schema-type-input'
 
 /** The field kinds a struct property can take (friendly labels). */
@@ -73,7 +86,7 @@ function propKind(ps: any): string {
   if (ps?.format === 'date' || refName === 'date') return 'date'
   if (ps?.format === 'date-time' || refName === 'date-time') return 'date-time'
   if (refName === 'any') return 'any'
-  if (isLiteralSchema(ps) || ps?.anyOf || ps?.args) return CUSTOM_KIND
+  if (isLiteralSchema(ps) || ps?.anyOf || ps?.allOf || ps?.args) return CUSTOM_KIND
   if (ps?.type && !named) return kindOf(ps.type)
   if (refName && KINDS.includes(refName.replace(/^hypermedia-/, ''))) return refName.replace(/^hypermedia-/, '')
   if (refName) return CUSTOM_KIND
@@ -86,11 +99,14 @@ function customLabel(ps: any): string {
   const named = namedSchemaUrl(ps)
   if (named) return refToName(named)
   if (ps?.anyOf) return `one of ${ps.anyOf.length}`
+  if (ps?.allOf) return `all of ${ps.allOf.length}`
   return 'custom'
 }
 
 /** Whether the struct form can show (and safely rewrite) this schema. */
 export function structFormFits(schema: HypermediaSchema): boolean {
+  // An intersection has its own form when every part is a named type or an inline struct.
+  if (Array.isArray(schema.allOf)) return schema.allOf.every((a: any) => isInlineStructArm(a) || isNamedPart(a))
   if (isLiteralSchema(schema) || schema.args) return false
   if (Array.isArray(schema.anyOf)) return true
   // A base not chosen yet (the Extend flow starts blank) is still a struct to fill in.
@@ -99,6 +115,20 @@ export function structFormFits(schema: HypermediaSchema): boolean {
   if (schema.type) return ['struct', 'map', 'list'].includes(kindOf(schema.type))
   return false
 }
+
+/** A part of an intersection that just names a type (no refinements, no type arguments). */
+const isNamedPart = (node: any): boolean =>
+  !!node &&
+  typeof node === 'object' &&
+  Object.keys(node).every((k) => k === 'type') &&
+  (!!namedSchemaUrl(node) || isBlankPart(node))
+
+/** An intersection, offered at the root: the schema's fields stay, as the part added here. */
+const intersectionOption = (): TypeOption => ({
+  label: 'Intersection',
+  hint: 'all fields of several types',
+  schema: {allOf: []},
+})
 
 /** A union, offered to fields and to the root alike; the picked entry starts with one open option. */
 const unionOption = (): TypeOption => ({
@@ -115,6 +145,7 @@ const nodeUrl = (ps: any): string =>
 /** A label for the shapes a URL does not name: a union, a parameter, a string format… */
 function nodeLabel(ps: any): string | undefined {
   if (Array.isArray(ps?.anyOf)) return 'Union'
+  if (Array.isArray(ps?.allOf)) return 'Intersection'
   const k = propKind(ps)
   if (k.startsWith('var:')) return `⟨${k.slice(4)}⟩`
   if (k === 'hm-url') return 'HM link'
@@ -315,7 +346,7 @@ export function SchemaEditor({
               m === 'form'
                 ? fits
                   ? 'Edit as fields'
-                  : 'This shape (union, list, open map, instantiation) is edited as JSON'
+                  : 'This shape (instantiation, literal, or an intersection of other shapes) is edited as JSON'
                 : 'Edit the raw schema JSON'
             }
           >
@@ -341,7 +372,9 @@ export function SchemaEditor({
   )
   return (
     <div className="flex flex-col gap-2" onKeyDown={onKeyDown} data-testid="schema-editor-root">
-      {showForm ? (
+      {showForm && Array.isArray(schema.allOf) ? (
+        <IntersectionSchemaForm schema={schema} onSchema={onSchema} toolbar={hideModeToggle ? null : modeToggle} />
+      ) : showForm ? (
         <StructSchemaForm schema={schema} onSchema={onSchema} toolbar={hideModeToggle ? null : modeToggle} />
       ) : (
         <>
@@ -360,7 +393,7 @@ export function SchemaEditor({
 
 /** The chip colors for a type node: its kind's color, or the reference chip for a named schema. */
 function chipColor(ps: any): string {
-  if (Array.isArray(ps?.anyOf)) return kindColor.union!
+  if (Array.isArray(ps?.anyOf) || Array.isArray(ps?.allOf)) return kindColor.union!
   const k = propKind(ps)
   if (k.startsWith('var:')) return kindColor.var!
   if (k === 'hm-url' || k === 'account' || k === 'ipfs' || k === 'date' || k === 'date-time') return kindColor.string!
@@ -403,7 +436,9 @@ function IconAction({
   className?: string
 }) {
   return (
-    <Tooltip content={tooltip}>
+    // `asChild`: the button itself is the trigger. A wrapping inline span would sit the button on the
+    // text baseline, a few pixels off its neighbours in a row of actions.
+    <Tooltip content={tooltip} asChild>
       <button
         type="button"
         aria-label={label}
@@ -691,17 +726,7 @@ function StructSchemaForm({
   // with a picker), and the core types. Anything else is found by searching.
   const fieldTypeOptions: TypeOption[] = [
     ...paramEntries.map(([name]) => ({label: `⟨${name}⟩`, hint: 'type parameter', schema: {var: name}})),
-    unionOption(),
-    {label: 'HM link', hint: 'string · hm-url', schema: kindSchema('hm-url')},
-    {label: 'Account', hint: 'string · hm-profile', schema: kindSchema('account')},
-    {label: 'IPFS file / object', hint: 'string · ipfs', schema: kindSchema('ipfs')},
-    // A core kind applies its canonical property schema (a list gets `items`, a
-    // struct `properties`, a date its library ref) — not a bare type URL.
-    ...FIELD_KINDS.filter(({kind}) => !isReferenceKind(kind) && kind !== 'account').map(({kind, label}) => ({
-      label: HM_SCHEMA_PAGES[kind]?.name ?? label,
-      hint: 'core type',
-      schema: kindSchema(kind),
-    })),
+    ...coreFieldTypeOptions(),
   ]
 
   // The root type is a type reference like any other: a primitive kind URL (map,
@@ -712,6 +737,7 @@ function StructSchemaForm({
   const rootUrl: string = rootIsUnion ? '' : nodeUrl(schema)
   const rootTypeOptions: TypeOption[] = [
     unionOption(),
+    intersectionOption(),
     ...FIELD_KINDS.filter(({kind}) => !isReferenceKind(kind)).map(({kind, label}) => ({
       label: HM_SCHEMA_PAGES[kind]?.name ?? label,
       hint: 'core type',
@@ -735,6 +761,8 @@ function StructSchemaForm({
   }
   /** A picked option carrying a schema (Union): the root becomes that shape, keeping generics and description. */
   const setRootSchema = (next: HypermediaSchema) => {
+    // An intersection keeps the struct's fields as its own part, and the type it extended as a part.
+    if (Array.isArray(next.allOf)) return onSchema(toIntersection(schema))
     const keep: HypermediaSchema = {}
     if (schema.params) keep.params = schema.params
     if (schema.description) keep.description = schema.description
@@ -870,6 +898,128 @@ function StructSchemaForm({
   )
 }
 
+/**
+ * An intersection (`allOf`) as a form: the types it combines as chips ("all fields of [Employee] &
+ * [+]"), their fields read-only beneath, and the fields added here as an ordinary field list. The
+ * first field added creates the inline struct part that holds them; removing the last one drops it.
+ */
+function IntersectionSchemaForm({
+  schema,
+  onSchema,
+  toolbar,
+}: {
+  schema: HypermediaSchema
+  onSchema: (s: HypermediaSchema) => void
+  toolbar?: React.ReactNode
+}) {
+  const {registry, isLoading} = useHydratedRegistry(schema)
+  const parts = intersectionOf(schema, registry)
+  const nodes: HypermediaSchema[] = schema.allOf
+  const ownArm = parts.own?.node ?? emptyOwnArm()
+  const fieldTypeOptions = useMemo(coreFieldTypeOptions, [])
+  const setPart = (index: number, url: string) =>
+    onSchema({...schema, allOf: nodes.map((n, i) => (i === index ? {type: url} : n))})
+  const removePart = (index: number) => onSchema({...schema, allOf: nodes.filter((_, i) => i !== index)})
+  // A new part starts blank, before the inline part, for the user to search a type into.
+  const addPart = () => {
+    const at = nodes.findIndex(isInlineStructArm)
+    const next = [...nodes]
+    next.splice(at === -1 ? next.length : at, 0, {type: ''})
+    onSchema({...schema, allOf: next})
+  }
+  const rootTypeOptions: TypeOption[] = [
+    intersectionOption(),
+    ...FIELD_KINDS.filter(({kind}) => kind === 'struct' || kind === 'map').map(({kind, label}) => ({
+      label: HM_SCHEMA_PAGES[kind]?.name ?? label,
+      hint: 'core type',
+      url: kindUrl(kind),
+    })),
+  ]
+  const clash = parts.merged.__invalid
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="schema-intersection-form">
+      <div className="flex flex-wrap items-start justify-between gap-2" data-testid="schema-root-type">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <p className="flex flex-wrap items-center gap-1.5 text-sm">
+            <SchemaTypeInput
+              chip
+              value=""
+              label="Intersection"
+              options={rootTypeOptions}
+              // Leaving the intersection: one struct with the custom fields, extending the picked
+              // type when it is a type rather than a kind; the other parts are dropped.
+              onChange={(url) => onSchema(fromIntersection(schema, url))}
+              onPick={() => {}}
+              ariaLabel="Root type"
+              className={kindColor.union}
+            />
+          </p>
+          <Textarea
+            value={schema.description ?? ''}
+            aria-label="Schema description"
+            placeholder="Describe what this schema is for"
+            rows={1}
+            className="min-h-8 resize-none text-sm"
+            data-testid="schema-description"
+            onChange={(e) => {
+              const {description: _d, ...rest} = schema
+              onSchema(e.target.value.trim() ? {...rest, description: e.target.value} : rest)
+            }}
+          />
+        </div>
+        <div className="flex items-center gap-1">{toolbar}</div>
+      </div>
+
+      {clash && <p className="text-destructive text-sm">{clash}</p>}
+
+      {parts.arms.map((arm) =>
+        isInlineStructArm(arm.node) ? null : (
+          <PartSection
+            key={arm.index}
+            title={
+              <span className="group/row inline-flex flex-wrap items-center gap-1.5">
+                Fields of
+                <SchemaTypeInput
+                  chip
+                  value={nodeUrl(arm.node)}
+                  onChange={(url) => setPart(arm.index, url)}
+                  ariaLabel={`Intersection part ${arm.index + 1}`}
+                  placeholder="search a type"
+                  className={chipColor(arm.node)}
+                />
+                <IconAction
+                  label={`Remove intersection part ${arm.index + 1}`}
+                  tooltip="Remove this type"
+                  onClick={() => removePart(arm.index)}
+                  reveal
+                >
+                  <X className="size-3" />
+                </IconAction>
+              </span>
+            }
+          >
+            {arm.url ? <IntersectionPartFields arm={arm} isLoading={isLoading} /> : null}
+          </PartSection>
+        ),
+      )}
+      <AddAction label="Add a type to combine" onClick={addPart}>
+        Add type
+      </AddAction>
+
+      <PartSection title={customFieldsTitle(ownArm)}>
+        <StructFieldsEditor
+          schema={ownArm}
+          onSchema={(next) => onSchema(withOwnFields(schema, next))}
+          options={fieldTypeOptions}
+          emptyLabel="No custom fields yet."
+          closed
+        />
+      </PartSection>
+    </div>
+  )
+}
+
 /** A schema with its fields replaced, keeping its root: a ref-rooted schema (the signed-blob envelope
  * or any base) keeps extending it; a map that gains named fields becomes a struct. */
 function withFields(schema: HypermediaSchema, next: StructField[]): HypermediaSchema {
@@ -928,21 +1078,138 @@ function TargetTypeInput({
 }
 
 /**
+ * A property's default: the value a new struct starts with for the field, edited with the form the
+ * field's own type gives it. A default that does not match the type is flagged, never blocked.
+ */
+function PropertyDefaultEditor({
+  schema,
+  value,
+  onValue,
+  onClear,
+  label,
+}: {
+  schema: HypermediaSchema
+  value: unknown
+  onValue: (next: unknown) => void
+  onClear: () => void
+  /** The field's (qualified) name, for control labels. */
+  label: string
+}) {
+  // The field may be typed by a schema published elsewhere: fetch it so the form and the check follow it.
+  const {registry, isLoading} = useHydratedRegistry(schema)
+  const errors = useMemo(
+    () => (isLoading ? [] : validate(schema, value, '$', {}, registry)),
+    [schema, value, registry, isLoading],
+  )
+  return (
+    <div className="group/row mt-1 mb-1 ml-1 flex flex-col gap-1" data-testid={`schema-default-${label}`}>
+      <div className="flex items-start gap-2">
+        <Tooltip content="Default: the value a new document or object starts with for this field. It is written into the new value and can be edited there. Existing values are not changed.">
+          <span className="text-muted-foreground pt-2 text-xs">default</span>
+        </Tooltip>
+        <fieldset aria-label={`Default value of ${label}`} className="min-w-0 flex-1">
+          <SchemaDataEditor schema={schema} value={value} onValue={onValue} registry={registry} />
+        </fieldset>
+        <IconAction
+          label={`Remove default value of ${label}`}
+          tooltip="Remove the default"
+          onClick={onClear}
+          className="mt-1.5"
+        >
+          <X className="size-3.5" />
+        </IconAction>
+      </div>
+      {errors.length > 0 && (
+        <ul className="text-destructive text-xs" role="alert">
+          {errors.map((error, i) => (
+            <li key={i}>The default does not match this field's type: {error.replace(/^\$[^:]*: /, '')}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+/**
  * The field rows of a struct — name, description, type, target, optional/required, and whatever the
  * type spells out beneath (see {@link NestedSchemaEditor}) — plus Add field and the open/closed
  * toggle. Used for the root and, recursively, for every inline struct a field declares. `path`
  * names a nested struct (e.g. `sourceBlob`) so its controls stay distinguishable; absent at the root.
  */
+/**
+ * The types a field can take besides type parameters: a union, the string formats, the core kinds.
+ * A core kind applies its canonical property schema (a list gets `items`, a struct `properties`, a
+ * date its library ref) — not a bare type URL. Anything else is found by searching.
+ */
+function coreFieldTypeOptions(): TypeOption[] {
+  return [
+    unionOption(),
+    {label: 'HM link', hint: 'string · hm-url', schema: kindSchema('hm-url')},
+    {label: 'Account', hint: 'string · hm-profile', schema: kindSchema('account')},
+    {label: 'IPFS file / object', hint: 'string · ipfs', schema: kindSchema('ipfs')},
+    ...FIELD_KINDS.filter(({kind}) => !isReferenceKind(kind) && kind !== 'account').map(({kind, label}) => ({
+      label: HM_SCHEMA_PAGES[kind]?.name ?? label,
+      hint: 'core type',
+      schema: kindSchema(kind),
+    })),
+  ]
+}
+
+/**
+ * Just the field rows of the struct editor, for a host that owns the rest (an app's config): a
+ * closed struct whose fields may each be any schema. No root sentence, no type parameters.
+ */
+export function StructFieldsSchemaEditor({
+  schema,
+  onSchema,
+  addLabel,
+  emptyLabel,
+  noDefaults,
+}: {
+  schema: HypermediaSchema
+  onSchema: (s: HypermediaSchema) => void
+  addLabel?: string
+  emptyLabel?: string
+  /**
+   * The fields take no default value. For fields that hold secrets: a default is part of the
+   * schema, and a schema is published for anyone to read.
+   */
+  noDefaults?: boolean
+}) {
+  const options = useMemo(coreFieldTypeOptions, [])
+  return (
+    <StructFieldsEditor
+      schema={schema}
+      onSchema={onSchema}
+      options={options}
+      addLabel={addLabel}
+      emptyLabel={emptyLabel}
+      closed
+      noDefaults={noDefaults}
+    />
+  )
+}
+
 function StructFieldsEditor({
   schema,
   onSchema,
   options,
   path,
+  addLabel,
+  emptyLabel,
+  closed,
+  noDefaults,
 }: {
   schema: HypermediaSchema
   onSchema: (s: HypermediaSchema) => void
   options: TypeOption[]
   path?: string
+  addLabel?: string
+  emptyLabel?: string
+  /** Always closed: no open/closed switch. */
+  closed?: boolean
+  /** No default values: neither set here nor shown (see {@link StructFieldsSchemaEditor}). */
+  noDefaults?: boolean
 }) {
   const fields = structFields(schema)
   const signed = !path && isSignedBlobType(schema)
@@ -986,8 +1253,8 @@ function StructFieldsEditor({
 
   return (
     <div className="flex flex-col">
-      {visible.length === 0 && <p className="text-muted-foreground py-2 text-sm">No fields yet.</p>}
-      {visible.map(({name, schema: ps, required, description}, index) => (
+      {visible.length === 0 && <p className="text-muted-foreground py-2 text-sm">{emptyLabel ?? 'No fields yet.'}</p>}
+      {visible.map(({name, schema: ps, required, description, default: defaultValue}, index) => (
         // Stable index key: renaming changes the property name but not the
         // row's identity, so the (controlled) name input never remounts and
         // keeps focus while typing.
@@ -1035,12 +1302,23 @@ function StructFieldsEditor({
               />
             </div>
             <div className="flex items-center gap-0.5">
+              {defaultValue === undefined && !noDefaults && (
+                <IconAction
+                  label={`Set default value of ${q(name)}`}
+                  tooltip="Set a default: the value a new document or object starts with for this field"
+                  onClick={() => update(name, {default: seedValue(ps) ?? null})}
+                  reveal
+                >
+                  <PenLine className="size-3.5" />
+                </IconAction>
+              )}
               <Tooltip
                 content={
                   required
                     ? 'Required — every value includes this field. Click to make it optional.'
                     : 'Optional — a value may leave this field out. Click to require it.'
                 }
+                asChild
               >
                 <button
                   type="button"
@@ -1049,7 +1327,7 @@ function StructFieldsEditor({
                   aria-label={`Required ${q(name)}`}
                   onClick={() => update(name, {required: !required})}
                   className={cn(
-                    'hover:bg-muted focus-visible:ring-ring/40 cursor-pointer rounded px-1 py-0.5 text-xs outline-none focus-visible:ring-2',
+                    'hover:bg-muted focus-visible:ring-ring/40 inline-flex h-6 shrink-0 cursor-pointer items-center rounded px-1 text-xs leading-none outline-none focus-visible:ring-2',
                     required
                       ? 'text-muted-foreground/70 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100'
                       : 'text-muted-foreground',
@@ -1074,44 +1352,57 @@ function StructFieldsEditor({
             options={options}
             ariaPrefix={q(name)}
           />
+          {defaultValue !== undefined && !noDefaults && (
+            <PropertyDefaultEditor
+              schema={ps}
+              value={defaultValue}
+              onValue={(next) => update(name, {default: next === undefined ? null : next})}
+              onClear={() => update(name, {default: undefined})}
+              label={q(name)}
+            />
+          )}
         </div>
       ))}
       <div
         className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5"
         data-testid={path ? `schema-values-${path}` : 'schema-values'}
       >
-        <AddAction label={path ? `Add field to ${path}` : undefined} onClick={addField}>
-          Add field
+        <AddAction label={path ? `Add field to ${path}` : addLabel} onClick={addField}>
+          {addLabel ?? 'Add field'}
         </AddAction>
-        <span className="text-muted-foreground/50 text-xs">·</span>
-        <Tooltip
-          content={
-            values !== undefined
-              ? 'Open — fields other than these are allowed, with the type given. Click to close.'
-              : 'Closed — only these fields are allowed. Click to allow other fields.'
-          }
-        >
-          <button
-            type="button"
-            aria-pressed={values !== undefined}
-            aria-label={path ? `Other fields allowed in ${path}` : 'Other fields allowed'}
-            onClick={() => setValues(values !== undefined ? null : {type: ANY_URL})}
-            className="text-muted-foreground hover:text-foreground hover:bg-muted/70 inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs"
-          >
-            {values !== undefined ? <LockOpen className="size-3" /> : <Lock className="size-3" />}
-            {values !== undefined ? 'open' : 'closed'}
-          </button>
-        </Tooltip>
-        {values !== undefined && (
-          <span className="inline-flex items-center gap-1">
-            <span className="text-muted-foreground text-xs">other fields are</span>
-            <TypeChip
-              node={values}
-              options={options}
-              onNode={setValues}
-              ariaLabel={path ? `Type of other fields in ${path}` : 'Type of other fields'}
-            />
-          </span>
+        {!closed && <span className="text-muted-foreground/50 text-xs">·</span>}
+        {!closed && (
+          <>
+            <Tooltip
+              content={
+                values !== undefined
+                  ? 'Open — fields other than these are allowed, with the type given. Click to close.'
+                  : 'Closed — only these fields are allowed. Click to allow other fields.'
+              }
+            >
+              <button
+                type="button"
+                aria-pressed={values !== undefined}
+                aria-label={path ? `Other fields allowed in ${path}` : 'Other fields allowed'}
+                onClick={() => setValues(values !== undefined ? null : {type: ANY_URL})}
+                className="text-muted-foreground hover:text-foreground hover:bg-muted/70 inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-xs"
+              >
+                {values !== undefined ? <LockOpen className="size-3" /> : <Lock className="size-3" />}
+                {values !== undefined ? 'open' : 'closed'}
+              </button>
+            </Tooltip>
+            {values !== undefined && (
+              <span className="inline-flex items-center gap-1">
+                <span className="text-muted-foreground text-xs">other fields are</span>
+                <TypeChip
+                  node={values}
+                  options={options}
+                  onNode={setValues}
+                  ariaLabel={path ? `Type of other fields in ${path}` : 'Type of other fields'}
+                />
+              </span>
+            )}
+          </>
         )}
       </div>
     </div>

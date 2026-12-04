@@ -1,0 +1,6565 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "2sdHpRSG",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Link",
+        "starts": [
+         183
+        ],
+        "ends": [
+         198
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/system-overview"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         203
+        ],
+        "ends": [
+         221
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/desktop-ui"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         252
+        ],
+        "ends": [
+         259
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/roadmap"
+       }
+      ],
+      "text": "Status: historical record, July 2026. The unification it describes shipped: the desktop app embeds the agents server and there is one agent runtime, one protocol and one UI. Read the system overview and desktop and web UI for how things are today; the roadmap is the only live forward-looking page.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "l7yPy1uK",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {},
+      "annotations": [],
+      "text": "Replace the desktop's bespoke assistant stack with the Agents service, running locally as a subprocess of the desktop app. One agent runtime, one protocol, one UI — everywhere.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "c0WQn503",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Code",
+        "starts": [
+         8
+        ],
+        "ends": [
+         30
+        ],
+        "attributes": {},
+        "link": ""
+       }
+      ],
+      "text": "Branch: feat/agent-unification",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "lDqruwIQ",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {},
+      "annotations": [],
+      "text": "---",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "_zHP0qRI",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "Two complete, independent AI stacks:",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "lW4gIBlf",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "8pYR1wQ6",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "0ui9YUxn",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "WOykgfSQ",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Concern",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "NhH9MtSY",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               19
+              ],
+              "ends": [
+               30
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Desktop assistant (app-chat.ts)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "PPmVnvVw",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               16
+              ],
+              "ends": [
+               23
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Agents service (agents/)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "WpjZbMfK",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "I-YmblGd",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Runtime",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "YECSL9SE",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               37
+              ],
+              "ends": [
+               47
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Electron main process, Vercel AI SDK streamText",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "OzV4AQAD",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               21
+              ],
+              "ends": [
+               50
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Bun service, Pi SDK (@mariozechner/pi-coding-agent)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "jqS7afe0",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kZwW-1Ai",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Persistence",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "be32lkAz",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               20
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "chat-sessions/*.json files, whole-session rewrite",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "B9i8_zTp",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               35
+              ],
+              "ends": [
+               38
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "SQLite, append-only event log with seq replay",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "9HZ152Kx",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "CXXV7Zo2",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Transport",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "F7u2rnuI",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               7
+              ],
+              "ends": [
+               14
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               26
+              ],
+              "ends": [
+               41
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "tRPC + ipcMain broadcast (chatStreamEvent)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ZOwnnL8y",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               16
+              ],
+              "ends": [
+               28
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Signed DAG-CBOR /api/message + signed WebSocket",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "N9fqCoCE",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "doL6eb9E",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Providers",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Al6S5ejb",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               16
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "app-ai-config.ts (openai/anthropic/gemini/ollama)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "0u1QPEkE",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               16
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               17
+              ],
+              "ends": [
+               26
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "SetModelProvider/SetSecret, 9 provider types, AES-GCM",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "lCe7PTLh",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "fAKKFPLJ",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Secrets",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "iGh3uNCy",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               9
+              ],
+              "ends": [
+               20
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Electron safeStorage",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "PTfOkVku",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               23
+              ],
+              "ends": [
+               36
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "AES-GCM, key in SQLite server_config",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "xnqKqf3s",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "-ZGMuBEL",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Tools",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "jWeN4jlP",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               6
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               8
+              ],
+              "ends": [
+               12
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               14
+              ],
+              "ends": [
+               32
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               34
+              ],
+              "ends": [
+               42
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "search, read, list_activity_feed, navigate",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Xwa4SPMC",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               2
+              ],
+              "ends": [
+               12
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               14
+              ],
+              "ends": [
+               22
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               24
+              ],
+              "ends": [
+               29
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               31
+              ],
+              "ends": [
+               48
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "+ web_search, web_read, write, set_session_title",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "YmDaKOOn",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "OwBsHXaq",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "HM access",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "A3oKHZPs",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               10
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               13
+              ],
+              "ends": [
+               27
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "grpcClient + desktopRequest (in-process)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "zEFqN6SK",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               29
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "createSeedClient(hmServerUrl) over HTTP",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Z0Vjq7Ov",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "D9ikNa-1",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Triggers",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "uZcVJ884",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [],
+            "text": "none",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "EZIyX6NI",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [],
+            "text": "activity + schedule triggers, poll loop, watermarks",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "fTgLlPFI",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Ub6VLJFy",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Multi-agent",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "g2KAyzvG",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [],
+            "text": "no — one implicit assistant",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "nbH70F_F",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [],
+            "text": "yes — named agents, system prompts, per-agent tool policy",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "h3diEo_m",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "PVkOt_B2",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Stop/cancel",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "b5Njt0wg",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               5
+              ],
+              "ends": [
+               20
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "yes (AbortController)",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "nt-WfJHU",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               5
+              ],
+              "ends": [
+               16
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "yes (StopSession)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "_1bEqn57",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "UlgnLS-h",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Usage/activity",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "rUSX1uOo",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [],
+            "text": "no",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "0vyESYcV",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               5
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               20
+              ],
+              "ends": [
+               36
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "yes (AgentRunUsage, AgentRunActivity over WS)",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "hYsNlR3q",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "QnXgYHk8",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Rendering",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "UNSNm8wx",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               31
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Bold",
+              "starts": [
+               34
+              ],
+              "ends": [
+               48
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "assistant-message-rendering.tsx — already shared",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "E9FkflMd",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [],
+            "text": "same",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "GAFw8yY0",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "nbS3HWzw",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "lW4gIBlf"
+            },
+            "annotations": [],
+            "text": "Tool schemas",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "7iXQJXYV",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "8pYR1wQ6"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               16
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Bold",
+              "starts": [
+               19
+              ],
+              "ends": [
+               33
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "seedToolRegistry — already shared",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Ff2srGUO",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "0ui9YUxn"
+            },
+            "annotations": [],
+            "text": "same",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "FHCy8BqO",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "2jKTHxXx",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "nu6g3sae",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "The Agents service is a strict superset of the assistant except for four things (§6).",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "e782gl9p",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "1. What exists today",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "Keu-4Vic",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "These are the findings that make this tractable — each was verified against the code, not assumed.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "kNm0UQdg",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           79
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           80
+          ],
+          "ends": [
+           124
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           132
+          ],
+          "ends": [
+           154
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           157
+          ],
+          "ends": [
+           173
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           174
+          ],
+          "ends": [
+           189
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           193
+          ],
+          "ends": [
+           208
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           210
+          ],
+          "ends": [
+           223
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           257
+          ],
+          "ends": [
+           267
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           286
+          ],
+          "ends": [
+           296
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           306
+          ],
+          "ends": [
+           331
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           340
+          ],
+          "ends": [
+           378
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           391
+          ],
+          "ends": [
+           397
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           399
+          ],
+          "ends": [
+           409
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           411
+          ],
+          "ends": [
+           419
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           421
+          ],
+          "ends": [
+           433
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           439
+          ],
+          "ends": [
+           460
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           462
+          ],
+          "ends": [
+           611
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           494
+          ],
+          "ends": [
+           532
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Italic",
+          "starts": [
+           548
+          ],
+          "ends": [
+           551
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "F1 — The desktop already exposes the exact HTTP API the agent service consumes. frontend/apps/desktop/src/app-http-server.ts serves @shm/shared/api-server's handleApiRequest/handleApiAction on localhost:56004 (API_HTTP_PORT), backed by the local daemon via grpcClient. That is the same /api/<Key> protocol createSeedClient(baseUrl) speaks (frontend/packages/client/src/client.ts), including Search, ListEvents, Resource, PublishBlobs, and PrepareDocumentChange. A local agent server pointed at --hm-server-url=http://localhost:56004 gets full read and write access to the user's own node with zero new plumbing. This is the single biggest unlock.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "2R7N_q4a",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           60
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           88
+          ],
+          "ends": [
+           107
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           157
+          ],
+          "ends": [
+           175
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           177
+          ],
+          "ends": [
+           195
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           314
+          ],
+          "ends": [
+           325
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           331
+          ],
+          "ends": [
+           340
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           341
+          ],
+          "ends": [
+           355
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           421
+          ],
+          "ends": [
+           442
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "F2 — The agent server compiles to a standalone binary today. Verified end-to-end (§10): bun build --compile produces an 80 MB single-file binary that serves /agents/api/health, /agents/api/status, and the embedded inspector UI. All four cross-targets build correctly too. For scale, the app already ships a 201 MB seed-daemon, and daemon.ts/daemon-path.ts are a ready-made pattern for spawning a per-platform binary from process.resourcesPath.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "AtVj2_ri",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           33
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           55
+          ],
+          "ends": [
+           65
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           90
+          ],
+          "ends": [
+           100
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           107
+          ],
+          "ends": [
+           113
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           115
+          ],
+          "ends": [
+           123
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           125
+          ],
+          "ends": [
+           139
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           141
+          ],
+          "ends": [
+           149
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           152
+          ],
+          "ends": [
+           161
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           172
+          ],
+          "ends": [
+           179
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           181
+          ],
+          "ends": [
+           189
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           195
+          ],
+          "ends": [
+           211
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "F3 — The Bun coupling is shallow. Across ~11k lines of agents/src, Bun-specific usage is: bun:sqlite (only db.run, db.query, db.transaction, db.close), Bun.serve routes in main.ts, Bun.file, and import.meta.main. So a Node port stays a live option if we ever want in-process execution, but it is not needed to unify.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "hDKri6_H",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           48
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           49
+          ],
+          "ends": [
+           85
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           107
+          ],
+          "ends": [
+           150
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           157
+          ],
+          "ends": [
+           165
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "F4 — The tool registry already models the split. agents/protocol/src/tool-registry.ts tags every tool with runtimes: ('assistant' | 'agent-service')[]. Only navigate is assistant-only. So \"which tools does a local agent get\" is already a first-class, declarative concept.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "b-xU2waw",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           47
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           5
+          ],
+          "ends": [
+           13
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           124
+          ],
+          "ends": [
+           133
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           138
+          ],
+          "ends": [
+           146
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "F5 — navigate does not need a callback channel. The desktop is already a live WebSocket subscriber to every session. When a tool_call for navigate arrives, the desktop can execute the navigation itself from the event stream; the server returns \"navigation requested\" to the model immediately. No reverse RPC, no port negotiation.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "07ey5AkI",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "2. Key findings",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Code",
+        "id": "r6arbHsc",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "language": "text"
+        },
+        "annotations": [],
+        "text": "Electron main process\n  ├─ Go daemon subprocess            (unchanged)\n  ├─ Local HM API server :56004      (unchanged — becomes the agent's HM backend)\n  └─ seed-agents subprocess :3050    (NEW: same binary as the Docker image)\n        --hm-server-url=http://localhost:56004\n        --db-path=<userData>/agents/agents.sqlite\n\nRenderer\n  ├─ Agents pages (list/detail/session)   ← existing, unchanged\n  └─ Assistant sidebar panel              ← rewritten as a thin wrapper over the\n                                            same session UI, bound to a built-in\n                                            local \"Assistant\" agent",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "mK3TX5jy",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           74
+          ],
+          "ends": [
+           92
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           138
+          ],
+          "ends": [
+           162
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "The local server is just another entry in the existing multi-server list (useAgentServerUrls), flagged as built-in. Users keep the hosted agentic.seed.hyper.media alongside it. Same protocol, same client, same UI, same signing.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "hFuutSoT",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Italic",
+          "starts": [
+           31
+          ],
+          "ends": [
+           101
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           85
+          ],
+          "ends": [
+           94
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "The sidebar assistant becomes: a session view on the local server's auto-provisioned Assistant agent.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "dCRFnCcv",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "3. Target architecture",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "izUvr4Hx",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "VxoCagZG",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "7bLSF2dA",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "cLb4eij9",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "izUvr4Hx"
+              },
+              "annotations": [],
+              "text": "Option",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "YuoMFZ-B",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "VxoCagZG"
+              },
+              "annotations": [],
+              "text": "Cost",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "QR_3CL6v",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "7bLSF2dA"
+              },
+              "annotations": [],
+              "text": "Verdict",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "JVRbzmc0",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "isHeader": true
+            },
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "ir07aFEj",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "izUvr4Hx"
+              },
+              "annotations": [
+               {
+                "type": "Bold",
+                "starts": [
+                 0
+                ],
+                "ends": [
+                 50
+                ],
+                "attributes": {},
+                "link": ""
+               },
+               {
+                "type": "Code",
+                "starts": [
+                 3
+                ],
+                "ends": [
+                 22
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "A. bun build --compile binary, spawned like daemon",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "02SDCRsu",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "VxoCagZG"
+              },
+              "annotations": [],
+              "text": "+80 MB/platform in installer; CI cross-compile step",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "JKPKkd1G",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "7bLSF2dA"
+              },
+              "annotations": [
+               {
+                "type": "Bold",
+                "starts": [
+                 0
+                ],
+                "ends": [
+                 12
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "Recommended. Zero divergence, proven (F2).",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "79xKawA-",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "aWvbSECq",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "izUvr4Hx"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 42
+                ],
+                "ends": [
+                 56
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "B. Port to Node, run in Electron main via utilityProcess",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "zGxDCOmU",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "VxoCagZG"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 17
+                ],
+                "ends": [
+                 26
+                ],
+                "attributes": {},
+                "link": ""
+               },
+               {
+                "type": "Code",
+                "starts": [
+                 27
+                ],
+                "ends": [
+                 36
+                ],
+                "attributes": {},
+                "link": ""
+               },
+               {
+                "type": "Code",
+                "starts": [
+                 37
+                ],
+                "ends": [
+                 39
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "sqlite adapter + Bun.serve→node:http+ws port; must keep Docker working",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "lHJCPRa6",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "7bLSF2dA"
+              },
+              "annotations": [],
+              "text": "Possible later (F3); not worth blocking on.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "ymt98aFt",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "nwbb14-s",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "izUvr4Hx"
+              },
+              "annotations": [],
+              "text": "C. Bundle Bun runtime + JS",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "K6dVJQlZ",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "VxoCagZG"
+              },
+              "annotations": [],
+              "text": "same size, more moving parts than A",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "56NQroIJ",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "7bLSF2dA"
+              },
+              "annotations": [],
+              "text": "No.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "G5K6wN0c",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Table",
+          "id": "CsPceEpe",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "2t05Q3X1",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Italic",
+            "starts": [
+             25
+            ],
+            "ends": [
+             52
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "A means the desktop runs literally the same artifact as production. Any behavior difference between local and hosted agents becomes a config difference, not a code difference — which is the whole point of the unification.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "JepNkxb0",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "D1 — Ship the compiled Bun binary as a subprocess (recommended)",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "7-iF4tJ4",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             61
+            ],
+            "ends": [
+             70
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             76
+            ],
+            "ends": [
+             140
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "On first run against the local server, create an agent named Assistant with seedAssistantSystemPrompt({ includeTitleToolInstruction: true }) and the desktop tool set. The sidebar always targets it. Users can still edit it from the Agents page — it is a normal agent, not a special case in the data model.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "i7s7U2eM",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           33
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "D2 — Auto-provision one built-in Assistant agent per account",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "sVw_eTMo",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             86
+            ],
+            "ends": [
+             97
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             100
+            ],
+            "ends": [
+             125
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             139
+            ],
+            "ends": [
+             168
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             174
+            ],
+            "ends": [
+             208
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "The current assistant injects \"## Current window\" into the system prompt per message (app-chat.ts). MessageSessionContentPart is currently {type: 'text', text, blocks?}. Add {type: 'context', lines: string[]}: the service appends it to that turn's system prompt, and the UI hides it from the transcript. Small, additive protocol change; keeps context out of the visible conversation.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "5lFtq5is",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "D3 — Carry window context as a typed message part",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "deeQvoYG",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             8
+            ],
+            "ends": [
+             31
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             113
+            ],
+            "ends": [
+             121
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             125
+            ],
+            "ends": [
+             133
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Per F5. assistant-navigation.ts stays; its caller changes from a tool executor to a WebSocket event handler. Add navigate to runtimes with a server-side stub that records intent.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "u3JLfOl2",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           5
+          ],
+          "ends": [
+           13
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "D4 — navigate runs client-side off the event stream",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "rNN61Cju",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Italic",
+            "starts": [
+             97
+            ],
+            "ends": [
+             100
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             129
+            ],
+            "ends": [
+             155
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Hosted agents write via server-held signing identities. A local agent should be able to write as you. The local daemon can sign (grpcClient.daemon.signData), so the local server can be given a signing bridge. Deferred — phase 1 uses the existing signing-identity flow so nothing blocks on it. See Q3.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "YyYKU2_l",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "D5 — Local writes sign as the user (deferred to phase 4)",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "8iW-fL_L",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "4. Decisions",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "-K9DBal-",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           40
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           45
+          ],
+          "ends": [
+           56
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           60
+          ],
+          "ends": [
+           67
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           73
+          ],
+          "ends": [
+           111
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           147
+          ],
+          "ends": [
+           151
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           153
+          ],
+          "ends": [
+           159
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           161
+          ],
+          "ends": [
+           179
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           185
+          ],
+          "ends": [
+           190
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Italic",
+          "starts": [
+           281
+          ],
+          "ends": [
+           317
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Phase 0 — Prove the loop (no packaging). Run bun run dev in agents/ with --hm-server-url=http://localhost:56004 against a running desktop. Confirm read, search, list_activity_feed, and write all work against the local node. This validates F1 end-to-end before any code is written. Deliverable: findings note, no code.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "FQL9d6rj",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           20
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           21
+          ],
+          "ends": [
+           40
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           83
+          ],
+          "ends": [
+           96
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           107
+          ],
+          "ends": [
+           118
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           126
+          ],
+          "ends": [
+           138
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           153
+          ],
+          "ends": [
+           170
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           182
+          ],
+          "ends": [
+           191
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           267
+          ],
+          "ends": [
+           290
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Phase 1 — Packaging. bun build --compile in CI for all 5 platform triples; ship to resourcesPath alongside seed-daemon (+ the package.json from F2). New agents-process.ts modeled on daemon.ts: spawn, health-poll, log-pipe, graceful shutdown, port selection. Register http://localhost:<port> as a built-in server URL.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9E0fnXlY",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           23
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           43
+          ],
+          "ends": [
+           52
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           73
+          ],
+          "ends": [
+           92
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           144
+          ],
+          "ends": [
+           168
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           299
+          ],
+          "ends": [
+           324
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           329
+          ],
+          "ends": [
+           351
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Phase 2 — Sidebar swap. Auto-provision the Assistant agent (D2). Rewrite assistant-panel.tsx as a wrapper over the session view already used by pages/agents/session.tsx — extracting the shared chat surface from that 977-line page into a reusable component. Wire context (D3) and navigate (D4). Keep chat-message-composer.tsx and chat-message-queue.tsx.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "G79Sq556",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           17
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           86
+          ],
+          "ends": [
+           95
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           98
+          ],
+          "ends": [
+           100
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Phase 3 — Delete. Remove the old stack (§7) once the sidebar is on the new path. Drop @ai-sdk/* + ai deps.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "nwsCIFBF",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           34
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Italic",
+          "starts": [
+           119
+          ],
+          "ends": [
+           127
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           183
+          ],
+          "ends": [
+           193
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           194
+          ],
+          "ends": [
+           202
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Phase 4 — Reach parity and beyond. ChatGPT OAuth provider (§6), local signing (D5), then the features the sidebar gets for free on day one: triggers, usage/cost display, multi-agent, web_search/web_read, stop, durable replay.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "-lvUbaxR",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "5. Phases",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "FqxexUVe",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           20
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Strike",
+          "starts": [
+           21
+          ],
+          "ends": [
+           49
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           50
+          ],
+          "ends": [
+           143
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           82
+          ],
+          "ends": [
+           101
+          ],
+          "attributes": {},
+          "link": "https://github.com/seed-hypermedia/seed/blob/4af3478e9599cdd7f8f32536b2f701d2effbdf5b/docs/plans/pi-chatgpt-oauth.md"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           161
+          ],
+          "ends": [
+           185
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           203
+          ],
+          "ends": [
+           221
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           230
+          ],
+          "ends": [
+           242
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           243
+          ],
+          "ends": [
+           254
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           288
+          ],
+          "ends": [
+           312
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           472
+          ],
+          "ends": [
+           486
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           511
+          ],
+          "ends": [
+           516
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           589
+          ],
+          "ends": [
+           605
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           663
+          ],
+          "ends": [
+           669
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "ChatGPT OAuth login. The one genuine feature gap. Downgraded after research — see pi-chatgpt-oauth.md (removed from the tree, kept in history). Pi already ships openaiCodexOAuthProvider (login, refresh, chatgpt-account-id header, instructions/store:false Responses semantics — everything chat-provider-options.ts hand-rolls). The agents service simply never wires pi's OAuth layer to its provider model: ~1 provider type + 3 protocol actions. Pi's login is loopback-only (localhost:1455), which is fine for the local server, so this no longer blocks phase 3. Device-auth login — which our app-ai-config.ts already implements and pi lacks — is needed only for the hosted server, and is a clean upstream contribution.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "c4Vdgii_",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           24
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           48
+          ],
+          "ends": [
+           59
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           273
+          ],
+          "ends": [
+           284
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Secret storage strength. Old path uses Electron safeStorage (OS keychain); the agent server uses AES-GCM with the key in SQLite next to the ciphertext. For a local server on the user's own disk this is a real downgrade. Fix: have the desktop supply the encryption key from safeStorage at spawn time.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "WOsU7pVk",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           18
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           28
+          ],
+          "ends": [
+           48
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Session migration. Existing chat-sessions/*.json need importing into the local SQLite or an explicit \"old chats are archived\" decision.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "NqU_P1k0",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           12
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           13
+          ],
+          "ends": [
+           31
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           41
+          ],
+          "ends": [
+           71
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Icon upload. uploadIconToHmNode POSTs to <hmServerUrl>/ipfs/file-upload, which the local API server on :56004 does not serve (the daemon does, on its own port). Needs a proxy route or a separate flag.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "9S9W584T",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Ordered"
+      },
+      "annotations": [],
+      "text": "6. Parity gaps to close",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "c6DywnCU",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "Removed outright:",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "GyckZyba",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "C0iBwhRg",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "AureLTpJ",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [],
+            "text": "File",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "GA1qMRVA",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "LOC",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "5Amh-tcx",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "VCEo7868",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               15
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/app-chat.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "qOoNcPT-",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "1004",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "2C98awsw",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ZyKJMdf6",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               20
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/app-ai-config.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "emrQ7B64",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "1138",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "QJ46JkXL",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kHfr2rXb",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               23
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/models/ai-config.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "83odWlZc",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "215",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "ZkG2qIMv",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "XZDhggu4",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/models/chat.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "cZponLhO",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "163",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "N6C4MIZo",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "RsMxXGT2",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               24
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/models/chat-parts.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Dbu0EoBv",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "110",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "XcKFg8ec",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Pd_2kxv8",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               18
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/chat-search.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "8TkZ-NEc",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "155",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "zNCEcGWW",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "zhCu3WgQ",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               20
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/openai-models.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "YSxrfYcx",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "64",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "oGgUG442",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "eKM8MtL6",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               28
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/chat-provider-options.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "6Z4POX44",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "39",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "wFiZ84Ef",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "icODvm3j",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               24
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "src/chat-stream-error.ts",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "wgNCL5b2",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [],
+            "text": "33",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "4hHBW8fV",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Zx0qlYGK",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "GyckZyba"
+            },
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "subtotal",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "2JYG7cVh",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "columnId": "C0iBwhRg"
+            },
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               4
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "2921",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Arefb0zU",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "MyzSJZEZ",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "FeoauTEs",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           25
+          ],
+          "ends": [
+           46
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           54
+          ],
+          "ends": [
+           91
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           99
+          ],
+          "ends": [
+           118
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           126
+          ],
+          "ends": [
+           144
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           151
+          ],
+          "ends": [
+           180
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           187
+          ],
+          "ends": [
+           208
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           215
+          ],
+          "ends": [
+           240
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Bold",
+          "starts": [
+           248
+          ],
+          "ends": [
+           252
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Tests deleted with them: app-ai-config.test.ts (162), assistant-providers-settings.test.tsx (666), chat-search.test.ts (119), chat-parts.test.ts (66), chat-provider-options.test.ts (48), openai-models.test.ts (38), chat-stream-error.test.ts (30) — 1129.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "x9e0gelH",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           22
+          ],
+          "ends": [
+           52
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           110
+          ],
+          "ends": [
+           128
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           188
+          ],
+          "ends": [
+           198
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           236
+          ],
+          "ends": [
+           260
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           271
+          ],
+          "ends": [
+           305
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Shrunk substantially: components/assistant-panel.tsx (521 → ~120), the \"Agent Assistant Providers\" section of pages/settings.tsx (~300 → 0, subsumed by the Agents server provider dialog), app-api.ts chat router wiring, plus rewrites of assistant-panel.test.tsx (534) and main-assistant-visibility.test.tsx (447).",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "I6RaG1q8",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           26
+          ],
+          "ends": [
+           38
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           40
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           44
+          ],
+          "ends": [
+           58
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           60
+          ],
+          "ends": [
+           77
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           79
+          ],
+          "ends": [
+           93
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Dependencies dropped from @shm/desktop: ai, @ai-sdk/openai, @ai-sdk/anthropic, @ai-sdk/google — the entire Vercel AI SDK, used nowhere else in the app.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "76YjCGw1",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           58
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Net: ~4,800–5,300 lines deleted against roughly 600 added.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "h5r379H-",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "7. Deletion inventory",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "1bg57uoo",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           27
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Q1 — Local server lifetime. Only while the app is open, or a background service that keeps triggers firing? Triggers are much of the value, and they need the daemon anyway. Recommend app-lifetime for phase 1.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "LyYN2ssA",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           31
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Q2 — Multiple windows/accounts. One local server, many accounts (the protocol is already account-scoped) — but confirm the singleton spawn survives multi-window and account switching.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "WJmhbE23",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           43
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           118
+          ],
+          "ends": [
+           154
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Q3 — Should local agents write as the user? (D5) It is the natural expectation for a sidebar assistant and the reason docs/desktop-assistant-write-plan.md exists — including its approve/deny confirmation UX, which would now need to live in the shared session UI rather than the old chat path.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "igNUuoAV",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           20
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Q4 — Installer size. +80 MB/platform on top of the existing 201 MB daemon. Acceptable?",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "9_dkMyN4",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           33
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           5
+          ],
+          "ends": [
+           15
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           16
+          ],
+          "ends": [
+           24
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Q5 — web_search/web_read locally. They need SearXNG/Crawl4AI backends. Point local agents at the hosted backends, or leave those tools off locally?",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "D-KCS72a",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "8. Open questions",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "Tu-Mljyu",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Code",
+          "starts": [
+           95
+          ],
+          "ends": [
+           102
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Everything in this section was tested, not assumed. Commands and outputs are reproducible from agents/.",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "DSan-GtU",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             10
+            ],
+            "ends": [
+             43
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             20
+            ],
+            "ends": [
+             32
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             64
+            ],
+            "ends": [
+             79
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             82
+            ],
+            "ends": [
+             91
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             97
+            ],
+            "ends": [
+             131
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             165
+            ],
+            "ends": [
+             168
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             198
+            ],
+            "ends": [
+             201
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Yes — but only with package.json next to it. First run crashed: pi-coding-agent's config.js does readFileSync(getPackageJsonPath()) at import time, resolved against cwd. With the file alongside and cwd set to that directory, verified working:",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Code",
+          "id": "BxvEN7I_",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "$ ./seed-agents --server-port=3099 --db-path=... --data-dir=...\n{\"status\":\"ok\",\"uptime\":3.2,\"version\":\"dev\",\"hmServerUrl\":\"https://hyper.media\",\"webTools\":{...}}",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "xtSAsVzV",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             18
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             30
+            ],
+            "ends": [
+             37
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             107
+            ],
+            "ends": [
+             148
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             167
+            ],
+            "ends": [
+             176
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             204
+            ],
+            "ends": [
+             207
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             273
+            ],
+            "ends": [
+             281
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             325
+            ],
+            "ends": [
+             337
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "/agents/api/status → 200, and /agents serves the embedded inspector HTML (449 B, correct doctype) — so the import index from '@/frontend/index.html' bundling survives --compile. No stray files written to cwd beyond the SQLite paths given by flags (use absolute paths under userData). The Dockerfile already does exactly this package.json-alongside trick, so we are matching a proven layout.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "Hc2pWNG7",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "9.1 Does the compiled binary actually work?",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "JxnPQ_ey",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             34
+            ],
+            "ends": [
+             38
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Cross-compiled from darwin/arm64; file confirms all four are genuine native binaries:",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "9bp40bsP",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "vh4LrC-j",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "HW58uQoK",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "JSX41JDg",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "Target",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "9UTOkZXv",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "Size",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "mSl72Mu1",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 0
+                ],
+                "ends": [
+                 4
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "file output",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "Qh8nxSFH",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "isHeader": true
+            },
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "uxPx6qKf",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "bun-darwin-arm64",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "r2GbXCTi",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "80 MB",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "S647ZN37",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [],
+              "text": "Mach-O 64-bit arm64 (host build)",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "ZSV9_FRg",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "Mppu5B_z",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "bun-darwin-x64",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "R5fJRRjl",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "74 MB",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "tVzwqFbK",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [
+               {
+                "type": "Italic",
+                "starts": [
+                 17
+                ],
+                "ends": [
+                 19
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "Mach-O 64-bit x8664",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "7pzIgTvK",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "fEk3EfbL",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "bun-linux-x64",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "PuU3bal2",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "112 MB",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "pZDmAwN3",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [],
+              "text": "ELF 64-bit x86-64, glibc",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "Xifa1ZUV",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "YbDDRdZ7",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "bun-linux-arm64",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "mP3EboFJ",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "109 MB",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "BYh0bJsS",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [],
+              "text": "ELF 64-bit ARM aarch64, glibc",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "QWFTD8Ej",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "y1S13iKb",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "9bp40bsP"
+              },
+              "annotations": [],
+              "text": "bun-windows-x64",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "tcjRY8Ac",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "vh4LrC-j"
+              },
+              "annotations": [],
+              "text": "123 MB",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "EBTUjnkh",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "HW58uQoK"
+              },
+              "annotations": [],
+              "text": "PE32+ console x86-64",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "UNsF2Gxd",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Table",
+          "id": "q1Y2uKT_",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "KNKII5Ae",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Italic",
+            "starts": [
+             39
+            ],
+            "ends": [
+             47
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             85
+            ],
+            "ends": [
+             103
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Bold",
+            "starts": [
+             153
+            ],
+            "ends": [
+             199
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "The darwin-x64 binary was additionally executed under Rosetta and returned a healthy /agents/api/health — so these are functional, not just well-formed. We likely do not need cross-compilation at all: the release matrix already builds the Go daemon natively on ubuntu/macos/windows runners, so each runner can build its own agents binary. Cross-compile is the fallback.",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "CcThuVH3",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               29
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               129
+              ],
+              "ends": [
+               147
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Bold",
+              "starts": [
+               148
+              ],
+              "ends": [
+               155
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               163
+              ],
+              "ends": [
+               194
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               196
+              ],
+              "ends": [
+               228
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               234
+              ],
+              "ends": [
+               260
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "macOS hardened runtime + JIT. Bun uses JavaScriptCore; the Go daemon does not JIT, so this was the risk I most expected to bite. entitlements.plist already grants com.apple.security.cs.allow-jit, allow-unsigned-executable-memory, and disable-library-validation. Nothing to change.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "icC_2eO_",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               32
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               33
+              ],
+              "ends": [
+               52
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               59
+              ],
+              "ends": [
+               95
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Bold",
+              "starts": [
+               115
+              ],
+              "ends": [
+               119
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "macOS signing — action required. forge.config.ts:375 lists osxSign.binaries: [daemonBinaryPath]. The agents binary must be added, or notarization ships an unsigned nested executable that won't launch on other Macs.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "oLb1foSJ",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               19
+              ],
+              "ends": [
+               23
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               44
+              ],
+              "ends": [
+               55
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               92
+              ],
+              "ends": [
+               119
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Windows. Needs the .exe suffix handled like DAEMON_NAME already is (release workflow passes DAEMON_NAME: '<triple>.exe'). Squirrel packaging itself is agnostic.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "Uc23LuNw",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               6
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               142
+              ],
+              "ends": [
+               163
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Linux. The ELF is dynamically linked against glibc — fine for deb/rpm/AppImage, would fail on musl/Alpine. Worth a note in the flatpak build (test-flatpak-build.sh).",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "5zWLy6kE",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Bold",
+              "starts": [
+               0
+              ],
+              "ends": [
+               21
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Code",
+              "starts": [
+               22
+              ],
+              "ends": [
+               40
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Missing-binary guard. forge.config.ts:49 throws in CI when the Windows DLL is absent. Mirror that for the agents binary so a missing build fails loudly instead of shipping a broken app.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "GaFn8SS_",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [],
+          "text": "Specific concerns, checked:",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "tccKfcmm",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "9.2 Cross-platform",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "VMAk48WU",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             75
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             76
+            ],
+            "ends": [
+             87
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             89
+            ],
+            "ends": [
+             97
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Yes, editing agent server code hot-reloads, and no new mechanism is needed. mprocs.yaml (./dev up) already runs the agents server as its own pane:",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Code",
+          "id": "NcluVlR7",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {
+           "language": "yaml"
+          },
+          "annotations": [],
+          "text": "agents:\n  shell: 'cd agents && bun run dev'   # watch-file-deps.ts + bun --hot src/main.ts",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "9n9viiR8",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             0
+            ],
+            "ends": [
+             9
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             35
+            ],
+            "ends": [
+             53
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             67
+            ],
+            "ends": [
+             72
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             79
+            ],
+            "ends": [
+             98
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             252
+            ],
+            "ends": [
+             268
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "bun --hot re-evaluates on save and watch-file-deps.ts re-syncs the file: deps (frontend/packages/*) so they never go stale. Sessions live in SQLite so they survive a reload, and the desktop's WebSocket client already has exponential-backoff reconnect (models/agents.ts).",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_YpBND4x",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": ""
+             },
+             {
+              "type": "Italic",
+              "starts": [
+               24
+              ],
+              "ends": [
+               27
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "./dev up — desktop does not spawn the binary; it attaches to the mprocs-run server on :3050. Hot reload intact.",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "fxSk00br",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [
+             {
+              "type": "Code",
+              "starts": [
+               51
+              ],
+              "ends": [
+               64
+              ],
+              "attributes": {},
+              "link": ""
+             }
+            ],
+            "text": "Packaged — desktop spawns the compiled binary from resourcesPath.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Paragraph",
+          "id": "3gKcmsY4",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {
+           "childrenType": "Unordered"
+          },
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             16
+            ],
+            "ends": [
+             46
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "So the rule is: dev attaches, packaged spawns.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "oKyFhAbT",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             54
+            ],
+            "ends": [
+             74
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             76
+            ],
+            "ends": [
+             85
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             172
+            ],
+            "ends": [
+             192
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             234
+            ],
+            "ends": [
+             241
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             287
+            ],
+            "ends": [
+             305
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "There is already a precedent for exactly this toggle: SEED_NO_DAEMON_SPAWN (daemon.ts) makes the desktop skip spawning the Go daemon and use externally-provided ports. Add SEED_NO_AGENTS_SPAWN the same way, defaulted on in the mprocs desktop pane. Better still, make it automatic: probe /agents/api/health on the configured port first and attach if something healthy answers, spawn otherwise — that removes a whole class of \"two servers fighting over :3050\" confusion.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "q7K_wqmj",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "9.3 Dev loop — hot reload already exists",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "KMgPo41p",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Bold",
+            "starts": [
+             0
+            ],
+            "ends": [
+             45
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             46
+            ],
+            "ends": [
+             81
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             143
+            ],
+            "ends": [
+             162
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             171
+            ],
+            "ends": [
+             174
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Italic",
+            "starts": [
+             198
+            ],
+            "ends": [
+             201
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             213
+            ],
+            "ends": [
+             233
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             243
+            ],
+            "ends": [
+             251
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             391
+            ],
+            "ends": [
+             404
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "Bun is not installed in the desktop pipeline. .github/actions/ci-setup/action.yml installs Go, pnpm, Node 22, Vulkan, and llama.cpp — no Bun. (release-desktop.yml matches bun only inside the word \"ubuntu\".) Needs oven-sh/setup-bun@v2 added to ci-setup, plus a build step per runner mirroring the existing daemon build steps, and the artifact added to the Sentry symbol upload list alongside seed-daemon-*.",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "Paragraph",
+          "id": "8WUd9WOu",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [
+           {
+            "type": "Code",
+            "starts": [
+             17
+            ],
+            "ends": [
+             42
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             44
+            ],
+            "ends": [
+             67
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             99
+            ],
+            "ends": [
+             116
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             121
+            ],
+            "ends": [
+             134
+            ],
+            "attributes": {},
+            "link": ""
+           },
+           {
+            "type": "Code",
+            "starts": [
+             140
+            ],
+            "ends": [
+             149
+            ],
+            "attributes": {},
+            "link": ""
+           }
+          ],
+          "text": "The Docker path (release-docker-images.yml, hotfix-agents-image.yml) is untouched — it keeps using agents/Dockerfile and bun run build, not --compile.",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "uV0qvdyf",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "9.4 CI — action required",
+        "link": ""
+       }
+      },
+      {
+       "children": [
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "J9Heu2D5",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "TableColumn",
+            "id": "Qk9Dj6P5",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "HbCcWB6k",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Question",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "rqvrM1Bo",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [],
+              "text": "Answer",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "IzG87fRs",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {
+             "isHeader": true
+            },
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "JaIpXHnj",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Works in dev?",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "uUIynG8a",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 29
+                ],
+                "ends": [
+                 38
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "Yes — attach to the existing bun --hot mprocs pane, unchanged.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "6-zUQ7y0",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "KBmPmjtw",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Hot reload on agent-code edits?",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "KRTPIsGU",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 17
+                ],
+                "ends": [
+                 25
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "Yes, already how ./dev up works today.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "kFexCGFB",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "BZl9NegS",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Production binary actually working?",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "d3cnRKOe",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 46
+                ],
+                "ends": [
+                 58
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "Verified: health, status, inspector UI — with package.json alongside.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "k7ZZVWr9",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "zlH3IZHF",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Cross-platform?",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "69KQAIfs",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [],
+              "text": "All 4 targets build; x64 darwin executed OK. CI builds natively per-runner.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "i7Xp2ISa",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          },
+          {
+           "children": [
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "T_8FB59y",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "J9Heu2D5"
+              },
+              "annotations": [],
+              "text": "Blocking work?",
+              "link": ""
+             }
+            },
+            {
+             "children": [],
+             "block": {
+              "type": "Paragraph",
+              "id": "QN7JJhX1",
+              "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+              "attributes": {
+               "columnId": "Qk9Dj6P5"
+              },
+              "annotations": [
+               {
+                "type": "Code",
+                "starts": [
+                 9
+                ],
+                "ends": [
+                 25
+                ],
+                "attributes": {},
+                "link": ""
+               },
+               {
+                "type": "Code",
+                "starts": [
+                 34
+                ],
+                "ends": [
+                 42
+                ],
+                "attributes": {},
+                "link": ""
+               },
+               {
+                "type": "Code",
+                "starts": [
+                 44
+                ],
+                "ends": [
+                 48
+                ],
+                "attributes": {},
+                "link": ""
+               }
+              ],
+              "text": "3 items: osxSign.binaries, Bun in ci-setup, .exe naming.",
+              "link": ""
+             }
+            }
+           ],
+           "block": {
+            "type": "TableRow",
+            "id": "wzlCKoCR",
+            "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+            "attributes": {},
+            "annotations": [],
+            "text": "",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "Table",
+          "id": "wDWf9rfH",
+          "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Heading",
+        "id": "cpYLf5sQ",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {
+         "childrenType": "Group"
+        },
+        "annotations": [],
+        "text": "9.5 Net answer",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "tLpcgTNX",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "9. Environments, dev loop, and packaging — verified",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "qlki1-wT",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           17
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Startup ordering. The agent server needs the local API server, which needs the daemon. A three-stage boot with health gates; the agent process must tolerate its HM backend being briefly absent.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "q0fBdtS8",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           16
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           132
+          ],
+          "ends": [
+           147
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Port collisions. :3050 may be taken (including by a dev instance). Needs dynamic port selection reported back to the renderer, like local-server.ts already does.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "B2s3YuQl",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           42
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Italic",
+          "starts": [
+           161
+          ],
+          "ends": [
+           164
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           212
+          ],
+          "ends": [
+           241
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Runtime verification on Linux and Windows. All targets compile and darwin x64/arm64 were executed successfully, but the linux and windows binaries have not been run — only format-verified. Needs a CI smoke test (agents/scripts/smoke-build.ts already exists for this).",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "wNYoCdDE",
+        "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           23
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           9
+          ],
+          "ends": [
+           16
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           94
+          ],
+          "ends": [
+           110
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "Bundling agents/ in CI. It is a Bun workspace deliberately isolated from the pnpm workspaces (agents/AGENTS.md); the desktop build must invoke it without violating that boundary.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "UQm3n_3X",
+      "revision": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "10. Risks",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreic6dhroy2q4lmb5icvr42uyjgspmyt6ev4tgnv4arguearfwxlx2i",
+   "account": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "authors": [
+    "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB"
+   ],
+   "path": "/agent/plans/agent-unification",
+   "createTime": "2026-10-13T13:57:45.143Z",
+   "updateTime": "2026-10-27T12:05:09.244Z",
+   "metadata": {
+    "name": "Agent Unification Plan",
+    "summary": "The July 2026 plan that replaced the desktop app's separate assistant with the Agents service running as a local subprocess, kept as a historical record of the decisions and their reasons."
+   },
+   "detachedBlocks": {},
+   "genesis": "bafyreid7yfnulrdqkkj4as6zrtciaxaj44rhhyiihqvhfksj6wtfociwfi",
+   "generationInfo": {
+    "genesis": "bafyreid7yfnulrdqkkj4as6zrtciaxaj44rhhyiihqvhfksj6wtfociwfi",
+    "generation": "1793102709244"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/plans/agent-unification",
+   "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "path": [
+    "agent",
+    "plans",
+    "agent-unification"
+   ],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

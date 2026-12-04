@@ -1,6 +1,8 @@
+import {createWindowNavigation} from './window-navigation-machine'
+import {windowNavigationActionSchema} from './window-navigation-protocol'
 import appError from '@/errors'
 import {getPageWebContents, setupWebBrowser} from './app-web-browser'
-import {createBrowserArchiveDraft} from './app-drafts'
+import {createBrowserArchiveDraft, getListedDraft} from './app-drafts'
 import {isWebBrowserEnabled} from './app-experiments'
 import type {AppWindowEvent} from '@/utils/window-events'
 import {getRouteWindowType} from '@/utils/window-types'
@@ -19,7 +21,12 @@ import {installWindowGuards} from './app-window-security'
 import {getDaemonState, subscribeDaemonState} from './daemon'
 import {childLogger, debug, info, isQuietNodeLogsEnabled, warn} from './logger'
 import {logWindowClose, logWindowOpen} from './memory-profiler-window'
-import {mergeWindowNavState, resolveSelectedIdentityForWindow, type WindowNavState} from './utils/account-selection'
+import {
+  getNewWindowRoute,
+  mergeWindowNavState,
+  resolveSelectedIdentityForWindow,
+  type WindowNavState,
+} from './utils/account-selection'
 
 /** Resolve the app's exact origin after its local server has started. */
 export function getAppWindowPolicy(): AppWindowPolicy {
@@ -93,59 +100,37 @@ export function getFocusedWindow(): BrowserWindow | null | undefined {
   return BrowserWindow.getFocusedWindow()
 }
 
-// Routes that should prevent duplicate windows
-const SINGLE_INSTANCE_ROUTES = new Set(['contacts', 'settings', 'agents', 'api-inspector'])
-
-// Check if a route key should prevent duplicate windows
-function shouldPreventDuplicateWindow(routeKey: string): boolean {
-  return SINGLE_INSTANCE_ROUTES.has(routeKey)
-}
-
-// Find an existing window that has the specified route as its currently active route
-function findWindowWithActiveRoute(routeKey: string): BrowserWindow | null {
-  const windowEntries = Array.from(allWindows.entries())
-  for (const [windowId, browserWindow] of windowEntries) {
-    const navState = windowNavState[windowId]
-
-    if (navState && navState.routes.length > 0) {
-      const activeRoute = navState.routes[navState.routeIndex]
-      if (activeRoute && activeRoute.key === routeKey) {
-        return browserWindow
-      }
-    }
-  }
-  return null
-}
-
-// Focus an existing window and restore it if minimized.
+// Focus changes never release resource ownership.
 function focusExistingWindow(browserWindow: BrowserWindow): void {
-  if (browserWindow.isMinimized()) {
-    browserWindow.restore()
-  }
-  browserWindow.focus()
+  if (browserWindow.isMinimized()) browserWindow.restore()
   browserWindow.show()
+  browserWindow.focus()
 }
 
-// Focus an existing single-instance window and route it to the requested location.
-function openRouteInExistingWindow(browserWindow: BrowserWindow, route: NavRoute): void {
-  focusExistingWindow(browserWindow)
-  browserWindow.webContents.send('open_route', route)
+/** Route to the existing owner, or the specified source, through the navigation coordinator. */
+export function openRouteInWindow(route: NavRoute, source?: BrowserWindow): boolean {
+  const ownerId = windowNavigation.owner(route)
+  const sourceId = ownerId ?? Array.from(allWindows).find(([, window]) => window === source)?.[0]
+  if (!sourceId) return false
+  windowNavigation.request(sourceId, {type: 'push', route})
+  return true
+}
+
+/** Focus an existing resource owner through the navigation coordinator. */
+export function focusWindowForRoute(route: NavRoute, excludeWindowId?: string): boolean {
+  const ownerId = windowNavigation.owner(route)
+  if (!ownerId || ownerId === excludeWindowId) return false
+  windowNavigation.request(ownerId, {type: 'push', route})
+  return true
 }
 
 export function closeAppWindow(windowId: string) {
   const window = allWindows.get(windowId)
   if (!window) return null
+  window.once('closed', () => {
+    if (!isExpectingQuit && allWindows.size === 0) createAppWindow({routes: [defaultRoute]})
+  })
   window.close()
-  allWindows.delete(windowId)
-  if (allWindows.size === 0) {
-    createAppWindow({
-      routes: [defaultRoute],
-      routeIndex: 0,
-      sidebarLocked: true,
-      sidebarWidth: 15,
-      accessoryWidth: 20,
-    })
-  }
 }
 
 function windowFocused(windowId: string) {
@@ -201,6 +186,7 @@ const appWindowSchema = z.object({
   selectedIdentity: z.string().nullable().optional(),
   assistantOpen: z.boolean().optional(),
   assistantSessionId: z.string().nullable().optional(),
+  lastFocusedAt: z.number().optional(),
 })
 
 /** Window creation input leaves layout values unset so the focused window can supply them. */
@@ -213,6 +199,11 @@ export const createAppWindowInputSchema = appWindowSchema.partial().extend({
 export type AppWindow = z.infer<typeof appWindowSchema>
 
 const WINDOW_STATE_STORAGE_KEY = 'WindowState-v004'
+const WINDOW_RESTORE_CHECKPOINT_KEY = 'WindowRestoreCheckpoint-v001'
+let restoringSession = false
+let restoreWindowIds = new Set<string>()
+let restorePrepared = false
+
 const LAST_SELECTED_IDENTITY_STORAGE_KEY = 'LastSelectedIdentity-v001'
 
 const initalizedWindows = new Set<string>()
@@ -316,6 +307,32 @@ let lastFocusedWindowId: string | null = null
 
 const windowNavState: Record<string, WindowNavState> = {}
 
+const windowNavigation = createWindowNavigation({
+  getDraft: getListedDraft,
+  apply: (windowId, requestId, state) => {
+    const window = allWindows.get(windowId)
+    if (!window || window.isDestroyed()) throw new Error('Navigation target is unavailable')
+    window.webContents.send('navigation_commit', {requestId, state})
+  },
+  focus: (windowId) => {
+    const window = allWindows.get(windowId)
+    if (window && !window.isDestroyed()) focusExistingWindow(window)
+  },
+  commit: (windowId, state) => {
+    windowNavState[windowId] = mergeWindowNavState(windowNavState[windowId], {
+      routes: state.routes,
+      routeIndex: state.routeIndex,
+    })
+    updateWindowState(windowId, (window) => ({...window, routes: state.routes, routeIndex: state.routeIndex}))
+    updateRecentRoute(state.routes[state.routeIndex])
+  },
+  close: closeAppWindow,
+  error: (windowId, error) => {
+    warn('Window navigation could not complete', {windowId, error: String(error)})
+    allWindows.get(windowId)?.webContents.send('navigation_error', String(error))
+  },
+})
+
 export function getWindowNavState() {
   return windowNavState
 }
@@ -348,6 +365,20 @@ export function getLastFocusedWindow(): BrowserWindow | null {
   return anyWindow || null
 }
 
+/**
+ * Route for a user-requested new window: the focused window's sidebar space
+ * home, or the welcome page. Falls back to the welcome page when a window is
+ * already showing that space home, since one document is kept in one window.
+ */
+export function getFocusedWindowNewWindowRoute(): NavRoute {
+  const focusedWindow = getLastFocusedWindow()
+  const focusedWindowId = Array.from(allWindows.entries()).find(([, window]) => window === focusedWindow)?.[0]
+  const route = getNewWindowRoute(focusedWindowId ? windowNavState[focusedWindowId]?.sidebarSpaceUid : undefined)
+  // A window already showing the space home would absorb the request (one
+  // document per window), so open the welcome page instead.
+  return windowNavigation.owner(route) ? defaultRoute : route
+}
+
 let isExpectingQuit = false
 app.addListener('before-quit', () => {
   isExpectingQuit = true
@@ -355,7 +386,36 @@ app.addListener('before-quit', () => {
 
 function setWindowsState(newWindows: Record<string, AppWindow>) {
   windowsState = newWindows
-  appStore.set(WINDOW_STATE_STORAGE_KEY, newWindows)
+  if (!restoringSession) appStore.set(WINDOW_STATE_STORAGE_KEY, newWindows)
+}
+
+/** Preserve the original session on disk while restored renderers start. */
+export function beginWindowSessionRestore() {
+  if (restoringSession) return
+  appStore.set(WINDOW_RESTORE_CHECKPOINT_KEY, windowsState)
+  restoringSession = true
+  restorePrepared = false
+  windowsState = {}
+}
+
+/** Finish only after every survivor has installed its navigation listener. */
+export function finishWindowSessionRestore(windowIds: string[]) {
+  restoreWindowIds = new Set(windowIds)
+  restorePrepared = true
+  completeWindowSessionRestore()
+}
+
+function completeWindowSessionRestore() {
+  if (!restoringSession || !restorePrepared || isExpectingQuit) return
+  if (
+    Array.from(restoreWindowIds).some(
+      (id) => !windowNavigation.actor.getSnapshot().context.windows[id]?.ready || !initalizedWindows.has(id),
+    )
+  )
+    return
+  restoringSession = false
+  setWindowsState(windowsState)
+  appStore.delete(WINDOW_RESTORE_CHECKPOINT_KEY)
 }
 
 export function deleteWindowsState() {
@@ -414,11 +474,12 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
   const initRouteIndex = input?.routeIndex || 0
   const targetRoute = initRoutes[initRouteIndex]
 
-  if (targetRoute && shouldPreventDuplicateWindow(targetRoute.key)) {
-    const existingWindow = findWindowWithActiveRoute(targetRoute.key)
-    if (existingWindow) {
-      openRouteInExistingWindow(existingWindow, targetRoute)
-      return existingWindow
+  if (targetRoute) {
+    const ownerId = windowNavigation.owner(targetRoute)
+    const existing = ownerId && allWindows.get(ownerId)
+    if (existing) {
+      windowNavigation.request(ownerId, {type: 'push', route: targetRoute})
+      return existing
     }
   }
 
@@ -559,7 +620,7 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     routes: initRoutes,
     routeIndex: initRouteIndex,
     sidebarLocked: input.sidebarLocked ?? sourceState?.sidebarLocked ?? true,
-    sidebarWidth: input.sidebarWidth ?? sourceState?.sidebarWidth ?? 15,
+    sidebarWidth: input.sidebarWidth ?? sourceState?.sidebarWidth ?? 22,
     accessoryWidth: input.accessoryWidth ?? sourceState?.accessoryWidth ?? 20,
     selectedIdentity,
     assistantOpen: input.assistantOpen || false,
@@ -567,6 +628,7 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
   }
 
   windowNavState[windowId] = initNavState
+  windowNavigation.register(windowId, {...initNavState, lastAction: 'push'})
 
   browserWindow.webContents.ipc.on('initWindow', (e) => {
     e.returnValue = {
@@ -585,6 +647,25 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     if (initalizedWindows.has(windowId)) return
     browserWindow.show()
     initalizedWindows.add(windowId)
+    completeWindowSessionRestore()
+  })
+
+  browserWindow.webContents.ipc.on('navigation_ready', () => {
+    windowNavigation.ready(windowId)
+    completeWindowSessionRestore()
+  })
+  browserWindow.webContents.ipc.on('navigation_request', (_event, input: unknown) => {
+    const action = windowNavigationActionSchema.safeParse(input)
+    if (action.success) windowNavigation.request(windowId, action.data, action.data.type !== 'browserLocation')
+    else browserWindow.webContents.send('navigation_error', 'Invalid navigation request')
+  })
+  browserWindow.webContents.ipc.on('navigation_ack', (_event, requestId: unknown) => {
+    if (typeof requestId === 'number' && Number.isSafeInteger(requestId))
+      windowNavigation.acknowledge(windowId, requestId)
+  })
+  browserWindow.webContents.on('render-process-gone', () => windowNavigation.disconnected(windowId))
+  browserWindow.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) windowNavigation.disconnected(windowId)
   })
 
   function saveWindowPosition() {
@@ -619,33 +700,29 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
   // Set the persistent window state - this should match the windValue above
   setWindowState(windowId, {
     ...initNavState,
-    bounds: null,
+    bounds: input.bounds ?? null,
+    lastFocusedAt: input.lastFocusedAt,
   })
 
   // IPC handler for window nav state - defined as const for cleanup reference
   const windowNavStateHandler = (
     info: any,
-    {routes, routeIndex, sidebarLocked, sidebarWidth, accessoryWidth, selectedIdentity}: NavState,
+    {sidebarLocked, sidebarWidth, accessoryWidth, selectedIdentity}: NavState,
   ) => {
     windowNavState[windowId] = mergeWindowNavState(windowNavState[windowId], {
-      routes,
-      routeIndex,
       sidebarLocked: typeof sidebarLocked === 'boolean' ? sidebarLocked : true,
-      sidebarWidth: sidebarWidth || 15,
+      sidebarWidth: sidebarWidth || 22,
       accessoryWidth: accessoryWidth || 20,
       selectedIdentity: selectedIdentity || null,
     })
     if (selectedIdentity) setLastSelectedIdentity(selectedIdentity)
     updateWindowState(windowId, (window) => ({
       ...window,
-      routes,
-      routeIndex,
       sidebarLocked: typeof sidebarLocked === 'boolean' ? sidebarLocked : true,
-      sidebarWidth: sidebarWidth || 15,
+      sidebarWidth: sidebarWidth || 22,
       accessoryWidth: accessoryWidth || 20,
       selectedIdentity: selectedIdentity || null,
     }))
-    updateRecentRoute(routes[routeIndex])
   }
 
   // IPC handler for assistant panel state
@@ -664,9 +741,18 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     }))
   }
 
+  // IPC handler for the sidebar's resolved space, used to route new windows. In-memory
+  // only: it is not persisted to windowsState because the renderer re-reports on mount.
+  const windowSidebarSpaceHandler = (info: any, {spaceUid}: {spaceUid: string | null}) => {
+    windowNavState[windowId] = mergeWindowNavState(windowNavState[windowId], {
+      sidebarSpaceUid: spaceUid ?? null,
+    })
+  }
+
   // Note: The initWindow data is sent via the synchronous IPC handler above
   browserWindow.webContents.ipc.addListener('windowNavState', windowNavStateHandler)
   browserWindow.webContents.ipc.addListener('windowAssistantState', windowAssistantStateHandler)
+  browserWindow.webContents.ipc.addListener('windowSidebarSpace', windowSidebarSpaceHandler)
 
   // First render trick: https://getlotus.app/21-making-electron-apps-feel-native-on-mac
   browserWindow.on('ready-to-show', () => {
@@ -682,7 +768,7 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     browserWindow.webContents.send('window-state-change', {isMaximized: false})
   })
 
-  browserWindow.on('close', () => {
+  browserWindow.on('closed', () => {
     destroyFindView(browserWindow)
 
     // Clean up daemon listener
@@ -694,12 +780,11 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
       windowPositionSaveTimeout = null
     }
 
-    // Remove IPC listeners to prevent memory leak
-    browserWindow.webContents.ipc.removeListener('windowNavState', windowNavStateHandler)
-    browserWindow.webContents.ipc.removeListener('windowAssistantState', windowAssistantStateHandler)
+    // Per-webContents IPC listeners are disposed with the destroyed webContents.
 
     // Clean up window state
     allWindows.delete(windowId)
+    windowNavigation.closed(windowId)
     delete windowNavState[windowId]
     initalizedWindows.delete(windowId)
     logWindowClose(windowId)
@@ -710,12 +795,15 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     if (!isExpectingQuit) {
       deleteWindowState(windowId)
     }
+    restoreWindowIds.delete(windowId)
+    completeWindowSessionRestore()
   })
   browserWindow.on('show', () => {
     lastFocusedWindowId = windowId
     windowFocused(windowId)
   })
   browserWindow.on('focus', () => {
+    updateWindowState(windowId, (window) => ({...window, lastFocusedAt: Date.now()}))
     lastFocusedWindowId = windowId
     windowFocused(windowId)
     const navState = windowNavState[windowId]
@@ -931,8 +1019,8 @@ export function createLoadingWindow(): BrowserWindow {
   const primaryDisplay = screen.getPrimaryDisplay()
   const {width: screenWidth, height: screenHeight} = primaryDisplay.workAreaSize
 
-  // Keep the loading window compact, but give it standard window controls so
-  // a long-running migration does not block the rest of the desktop.
+  // Keep the loading window compact and frameless; its content provides the
+  // drag region so users can move it during a long-running migration.
   const windowWidth = 400
   const windowHeight = 480
 
@@ -943,7 +1031,7 @@ export function createLoadingWindow(): BrowserWindow {
     y: Math.floor((screenHeight - windowHeight) / 2),
     title: 'Seed — Loading',
     show: true, // Show immediately for testing
-    frame: true,
+    frame: false,
     transparent: false,
     resizable: false,
     movable: true,

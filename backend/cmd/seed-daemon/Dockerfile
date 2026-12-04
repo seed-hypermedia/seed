@@ -4,18 +4,7 @@
 # Alpine's musl libc is incompatible with GCC 14's libstdc++ which uses
 # glibc-specific symbols (__libc_single_threaded, __isoc23_* functions).
 # Bookworm's Vulkan SDK (1.3.239) is too old for llama.cpp's ggml-vulkan.
-FROM golang:1.27.1-trixie AS builder
-WORKDIR /code
-ARG COMMIT_HASH
-ARG BRANCH
-ARG DATE
-COPY go.mod go.sum ./
-COPY backend/util/llama-go/go.mod backend/util/llama-go/go.sum ./backend/util/llama-go/
-# The module proxy occasionally drops a download mid-stream (proxy.golang.org INTERNAL_ERROR);
-# retry so one flaky connection does not fail the whole image build.
-RUN for attempt in 1 2 3; do go mod download && exit 0; echo "go mod download failed (attempt $attempt), retrying"; sleep 10; done; exit 1
-COPY backend ./backend
-COPY monitoring ./monitoring
+FROM golang:1.27.3-trixie AS build-base
 
 # Install build dependencies for llama.cpp with Vulkan GPU support.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -24,15 +13,29 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Build llama.cpp with Vulkan GPU support (falls back to CPU at runtime if no GPU available).
 # Clean any pre-existing build artifacts copied from host to ensure fresh build.
+FROM build-base AS llama-build
 WORKDIR /code/backend/util/llama-go
+COPY backend/util/llama-go ./
 RUN rm -rf build llama.cpp/*.o *.o *.a *.so && \
     BUILD_TYPE=vulkan CMAKE_ARGS="-DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_AVX=ON -DGGML_AVX512=OFF" make libbinding.a
 
 # Build seed-daemon with llama.cpp support.
+FROM build-base AS builder
 WORKDIR /code
+COPY go.mod go.sum ./
+COPY backend/util/llama-go/go.mod backend/util/llama-go/go.sum ./backend/util/llama-go/
+# The module proxy occasionally drops a download mid-stream (proxy.golang.org INTERNAL_ERROR);
+# retry so one flaky connection does not fail the whole image build.
+RUN for attempt in 1 2 3; do go mod download && exit 0; echo "go mod download failed (attempt $attempt), retrying"; sleep 10; done; exit 1
+COPY backend ./backend
+COPY monitoring ./monitoring
 ENV LIBRARY_PATH=/code/backend/util/llama-go
 ENV C_INCLUDE_PATH=/code/backend/util/llama-go
-RUN go install -ldflags="-X 'seed/backend/daemon.commit=$COMMIT_HASH' -X 'seed/backend/daemon.branch=$BRANCH' -X 'seed/backend/daemon.date=$DATE'" ./backend/cmd/seed-daemon/
+ARG COMMIT_HASH
+ARG BRANCH
+ARG DATE
+RUN --mount=type=bind,from=llama-build,source=/code/backend/util/llama-go,target=/code/backend/util/llama-go \
+    go install -ldflags="-X 'seed/backend/daemon.commit=$COMMIT_HASH' -X 'seed/backend/daemon.branch=$BRANCH' -X 'seed/backend/daemon.date=$DATE'" ./backend/cmd/seed-daemon/
 
 FROM debian:trixie-slim
 RUN groupadd -r render && \

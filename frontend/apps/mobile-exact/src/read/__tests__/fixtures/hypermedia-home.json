@@ -1,0 +1,1810 @@
+{
+ "json": {
+  "type": "document",
+  "document": {
+   "content": [
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "-gK0HbNj",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Link",
+        "starts": [
+         40
+        ],
+        "ends": [
+         49
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/documents"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         54
+        ],
+        "ends": [
+         65
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/comments"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         150
+        ],
+        "ends": [
+         156
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blobs"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         202
+        ],
+        "ends": [
+         209
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/identity"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         240
+        ],
+        "ends": [
+         244
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/urls"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         285
+        ],
+        "ends": [
+         290
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blocks"
+       }
+      ],
+      "text": "Hypermedia is a protocol for publishing documents and discussions that belong to their authors, with no server in charge of them. Every document is a signed, content-addressed history of changes. Every account is a cryptographic key. Every link can point at an exact version, an exact block, or an exact range of text. Content stays readable and verifiable as long as anyone still holds a copy.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "_G1k0qF-",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Link",
+        "starts": [
+         72
+        ],
+        "ends": [
+         78
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/daemon"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         120
+        ],
+        "ends": [
+         140
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/network"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         144
+        ],
+        "ends": [
+         155
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/desktop"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         162
+        ],
+        "ends": [
+         169
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps/web"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         209
+        ],
+        "ends": [
+         226
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/cli"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         230
+        ],
+        "ends": [
+         250
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         269
+        ],
+        "ends": [
+         272
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sdk"
+       },
+       {
+        "type": "Link",
+        "starts": [
+         377
+        ],
+        "ends": [
+         388
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/permissions"
+       }
+      ],
+      "text": "Seed is the open-source software that implements the protocol. It has a daemon that stores the data and syncs it over a peer-to-peer network, a desktop app and a web app for reading, writing and discussing, a command-line tool, a hosted agent runtime, and a TypeScript SDK. Think of the split as HTTP and a browser. The protocol defines identity, documents, changes, links and permissions. Seed is one implementation, and the team hopes it will not be the last.",
+      "link": ""
+     }
+    },
+    {
+     "children": [],
+     "block": {
+      "type": "Paragraph",
+      "id": "toSHUdAE",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {},
+      "annotations": [
+       {
+        "type": "Code",
+        "starts": [
+         60
+        ],
+        "ends": [
+         71
+        ],
+        "attributes": {},
+        "link": ""
+       },
+       {
+        "type": "Link",
+        "starts": [
+         281
+        ],
+        "ends": [
+         289
+        ],
+        "attributes": {},
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
+       }
+      ],
+      "text": "These pages are markdown files in the Seed repository under hypermedia/. A commit to the main branch publishes them to this site, and the Seed app can edit them in place, so what you read matches what the code ships with. Every page opens in plain language, links its terms to the glossary, and then gets precise.",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "m2GuhDRm",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           24
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           36
+          ],
+          "ends": [
+           59
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol"
+         }
+        ],
+        "text": "Understand the protocol. Start with The Hypermedia protocol. It is a layered tour from keys to blobs to documents, links, permissions, comments, privacy, the network and sites. Each stop links the page with the exact model and a worked example.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "4Fo9jG63",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           12
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           24
+          ],
+          "ends": [
+           46
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           52
+          ],
+          "ends": [
+           60
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/web-api"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           92
+          ],
+          "ends": [
+           95
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sdk"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           127
+          ],
+          "ends": [
+           130
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/cli"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           135
+          ],
+          "ends": [
+           147
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           178
+          ],
+          "ends": [
+           186
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/grpc"
+         }
+        ],
+        "text": "Build on it. Start with Building on Hypermedia. The Seed API that every site serves and the SDK are the main entry points. The CLI and agent skills are for scripting. The daemon gRPC API and libp2p are for deep integration.",
+        "link": ""
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "FqXY_ljX",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Bold",
+          "starts": [
+           0
+          ],
+          "ends": [
+           17
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           29
+          ],
+          "ends": [
+           46
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           147
+          ],
+          "ends": [
+           159
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/self-hosting"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           182
+          ],
+          "ends": [
+           186
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/sites"
+         }
+        ],
+        "text": "Run the software. Start with The Seed software, which has one page per app: desktop, web, daemon, CLI, notify, vault, mobile, explorer and agents. Self-hosting explains how to run a site of your own.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "qquyu_Qe",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Unordered"
+      },
+      "annotations": [],
+      "text": "Where to start",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "lsYfVMeq",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           0
+          ],
+          "ends": [
+           14
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           55
+          ],
+          "ends": [
+           78
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why/broken-links"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           80
+          ],
+          "ends": [
+           118
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why/signed-content"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           120
+          ],
+          "ends": [
+           132
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why/open-editing"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           134
+          ],
+          "ends": [
+           155
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why/network-for-thought"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           161
+          ],
+          "ends": [
+           172
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why/inspirations"
+         }
+        ],
+        "text": "Why Hypermedia explains the motivation for any reader: the end of broken links, signed content instead of server trust, open editing, a network for thought, and the lineage from Engelbart and Xanadu to IPFS and Automerge.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "G9c9jn03",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Why Hypermedia",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "PuQ6FrT-",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [],
+         "block": {
+          "type": "TableColumn",
+          "id": "T2rXXR4T",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "J3Mz7_yr",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [],
+            "text": "Section",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "KVLnHgr1",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "What lives there",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "_qrkQ37L",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {
+           "isHeader": true
+          },
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "7y7t1AjS",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               3
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/why"
+             }
+            ],
+            "text": "Why",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "RNtFNNoo",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "The motivation and the inspirations, for any reader.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "AKFK6Vu-",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kPVAMfZJ",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol"
+             }
+            ],
+            "text": "Protocol",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "-ueanqB9",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               46
+              ],
+              "ends": [
+               54
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/identity"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               56
+              ],
+              "ends": [
+               61
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blobs"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               63
+              ],
+              "ends": [
+               72
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/documents"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               74
+              ],
+              "ends": [
+               80
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/blocks"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               82
+              ],
+              "ends": [
+               86
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/urls"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               88
+              ],
+              "ends": [
+               99
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/permissions"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               101
+              ],
+              "ends": [
+               108
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/privacy"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               110
+              ],
+              "ends": [
+               119
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/integrity"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               121
+              ],
+              "ends": [
+               128
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/network"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               130
+              ],
+              "ends": [
+               135
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/sites"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               137
+              ],
+              "ends": [
+               145
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/comments"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               147
+              ],
+              "ends": [
+               152
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/files"
+             }
+            ],
+            "text": "The Hypermedia protocol explained by concept: identity, blobs, documents, blocks, URLs, permissions, privacy, integrity, network, sites, comments, files.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Ag9KVF13",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ynpMMORN",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [],
+            "text": "Term pages",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "kn1ySvYs",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               75
+              ],
+              "ends": [
+               79
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/blob"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               81
+              ],
+              "ends": [
+               87
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/change"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               89
+              ],
+              "ends": [
+               92
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/ref"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               94
+              ],
+              "ends": [
+               102
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/document"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               104
+              ],
+              "ends": [
+               109
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/block"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               111
+              ],
+              "ends": [
+               118
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/comment"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               120
+              ],
+              "ends": [
+               130
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/capability"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               132
+              ],
+              "ends": [
+               139
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/contact"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               141
+              ],
+              "ends": [
+               148
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/profile"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               150
+              ],
+              "ends": [
+               158
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/metadata"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               160
+              ],
+              "ends": [
+               165
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/query"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               167
+              ],
+              "ends": [
+               170
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/cid"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               172
+              ],
+              "ends": [
+               181
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/principal"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               183
+              ],
+              "ends": [
+               193
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/visibility"
+             }
+            ],
+            "text": "Each blob and value type has its own page with the formal schema attached: blob, change, ref, document, block, comment, capability, contact, profile, metadata, query, cid, principal, visibility and more.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "tCyoXf1D",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "PSPfN-Ns",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               7
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/schema"
+             }
+            ],
+            "text": "Schemas",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ebdqGC9Y",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "Hypermedia Schemas, the self-describing type system for content-addressed data, and how documents bind to a schema.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Nvjpu90L",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "_Wvk0e12",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               5
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build"
+             }
+            ],
+            "text": "Build",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "tHdZ46AX",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               13
+              ],
+              "ends": [
+               28
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/getting-started"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               30
+              ],
+              "ends": [
+               41
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/web-api"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               43
+              ],
+              "ends": [
+               47
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/grpc"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               49
+              ],
+              "ends": [
+               56
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sdk"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               58
+              ],
+              "ends": [
+               65
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/cli"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               67
+              ],
+              "ends": [
+               73
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               75
+              ],
+              "ends": [
+               79
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/keys"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               81
+              ],
+              "ends": [
+               98
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/sign-in"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               100
+              ],
+              "ends": [
+               116
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/publish-a-folder"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               118
+              ],
+              "ends": [
+               130
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/self-hosting"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               132
+              ],
+              "ends": [
+               149
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/query-grammar"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               151
+              ],
+              "ends": [
+               163
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/contributing"
+             }
+            ],
+            "text": "Task guides: getting started, the web API, gRPC, the SDK, the CLI, agents, keys, sign in with Seed, publish a folder, self-hosting, the query grammar, contributing.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "YvFfuP_o",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "yCaieaFD",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               6
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent"
+             }
+            ],
+            "text": "Agents",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "hykcRyrN",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               54
+              ],
+              "ends": [
+               59
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/space"
+             },
+             {
+              "type": "Link",
+              "starts": [
+               71
+              ],
+              "ends": [
+               79
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/triggers"
+             }
+            ],
+            "text": "Seed Agents, the hosted agent runtime. An agent has a space, tools and triggers, and reads and writes Hypermedia through the Seed API with delegated keys.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "Jyf-DAx2",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "tklPPPTu",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               4
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/apps"
+             }
+            ],
+            "text": "Apps",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "2dWGu7RE",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "The Seed software, one page per program.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "IUS1Ivva",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "ntgfwRc3",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/example"
+             }
+            ],
+            "text": "Examples",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "RtisUI_2",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "Example schemas and typed instances.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "xVNduUPu",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        },
+        {
+         "children": [
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "MC2zmBMy",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "PuQ6FrT-"
+            },
+            "annotations": [
+             {
+              "type": "Link",
+              "starts": [
+               0
+              ],
+              "ends": [
+               8
+              ],
+              "attributes": {},
+              "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
+             }
+            ],
+            "text": "Glossary",
+            "link": ""
+           }
+          },
+          {
+           "children": [],
+           "block": {
+            "type": "Paragraph",
+            "id": "gnzdh1YK",
+            "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+            "attributes": {
+             "columnId": "T2rXXR4T"
+            },
+            "annotations": [],
+            "text": "Every term in one line, with a table of retired names.",
+            "link": ""
+           }
+          }
+         ],
+         "block": {
+          "type": "TableRow",
+          "id": "dvqdYbSA",
+          "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+          "attributes": {},
+          "annotations": [],
+          "text": "",
+          "link": ""
+         }
+        }
+       ],
+       "block": {
+        "type": "Table",
+        "id": "B3k8aLrM",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [],
+        "text": "",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "v3ihjVoi",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "The map",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "yJc-YqvE",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           150
+          ],
+          "ends": [
+           169
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/roadmap"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           239
+          ],
+          "ends": [
+           246
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/roadmap"
+         }
+        ],
+        "text": "The protocol is in active design. Concept pages describe what the daemon does today. Direction that is decided but not built lives on one dated page, Where this is going, and the pages it affects link to it. Seed Agents keeps its own live roadmap.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "dP4wg_p_",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Where this is going",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "myu_MyLi",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           273
+          ],
+          "ends": [
+           293
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/agents"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           295
+          ],
+          "ends": [
+           312
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/cli"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           318
+          ],
+          "ends": [
+           330
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/web-api"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           336
+          ],
+          "ends": [
+           349
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Code",
+          "starts": [
+           421
+          ],
+          "ends": [
+           424
+          ],
+          "attributes": {},
+          "link": ""
+         }
+        ],
+        "text": "These pages are written for agents as well as people. Every concept page ends with a \"Working with it\" section that covers the Seed app, the CLI, the SDK, the web API, and agents. If you are an agent reading this site through the seed-cli skill or the Seed API, start with Building with agents, the CLI reference, and the Seed API. The /api/Resource request key on any Seed site returns a document as JSON, and appending .md to a page URL returns its markdown.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "GB3nY3rU",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "For agents",
+      "link": ""
+     }
+    },
+    {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Paragraph",
+        "id": "-H2vfuhJ",
+        "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+        "attributes": {},
+        "annotations": [
+         {
+          "type": "Link",
+          "starts": [
+           33
+          ],
+          "ends": [
+           64
+          ],
+          "attributes": {},
+          "link": "https://github.com/seed-hypermedia/seed"
+         },
+         {
+          "type": "Code",
+          "starts": [
+           81
+          ],
+          "ends": [
+           92
+          ],
+          "attributes": {},
+          "link": ""
+         },
+         {
+          "type": "Link",
+          "starts": [
+           113
+          ],
+          "ends": [
+           129
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/publish-a-folder"
+         },
+         {
+          "type": "Link",
+          "starts": [
+           377
+          ],
+          "ends": [
+           389
+          ],
+          "attributes": {},
+          "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/build/contributing"
+         }
+        ],
+        "text": "The Seed repository is public at github.com/seed-hypermedia/seed. This folder is hypermedia/ in that repository. Publish a folder explains the round trip between a git folder and a Hypermedia space that keeps these pages in sync. To contribute a correction, edit the markdown and open a pull request, or edit the page in the Seed app and let the sync bring it back to git. See Contributing.",
+        "link": ""
+       }
+      }
+     ],
+     "block": {
+      "type": "Heading",
+      "id": "-YxSfaki",
+      "revision": "bafyreignzot4ewcv2mn32y54u4def7d7cfejgwd7l67csfnmq7fuy3khpq",
+      "attributes": {
+       "childrenType": "Group"
+      },
+      "annotations": [],
+      "text": "Where the source lives",
+      "link": ""
+     }
+    }
+   ],
+   "version": "bafyreigfdxzymejvwr5abrurboqk6urnc427sst2awbq4hir4jczt5dagm",
+   "account": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "authors": [
+    "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+    "z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4",
+    "z6MkhDLZmbzy5wyWeCa4hY2GqGXDckZdXs3C2wTGnz3KC7ic",
+    "z6MkrbYsRzKb1VABdvhsDSAk6JK8fAszKsyHhcaZigYeWCou"
+   ],
+   "path": "",
+   "createTime": "1970-01-01T00:00:00Z",
+   "updateTime": "2026-10-30T17:02:35.626Z",
+   "metadata": {
+    "name": "Hypermedia",
+    "summary": "The developer knowledge base for the Hypermedia protocol and the Seed software that implements it, published from the Seed repository itself.",
+    "icon": "ipfs://bafkreicavdhyxlnlw5o67sbsq5lu5jiwsuvikmnh6r4m3kh3vckg6uzjpi"
+   },
+   "detachedBlocks": {
+    "navigation": {
+     "children": [
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "z_wSxxN66eGaX6xozvAmd",
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/features?v=bafy2bzacebhs63oxl5loxdnrxzl5l7htuygdhnk6jkcltzlizbu6uorzfnkri&l",
+        "text": "Features"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "aMGacKjjganrtLZaG_RFh",
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/interfaces?v=bafy2bzacedcihpqlnrhlkvrb4u37qnjdhkshr5sz7gtn7oxfk2bnfw5udvcyc&l",
+        "text": "Interfaces"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "G7FSxcc2nvBFfzv5qXirW",
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/projects?v=bafy2bzacec3pnz3ti5d7h4mk66tr6x5gwefd56bi7synbmzzznb2xzanl6y6q&l",
+        "text": "Projects"
+       }
+      },
+      {
+       "children": [],
+       "block": {
+        "type": "Link",
+        "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/concepts",
+        "link": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/concepts?l",
+        "text": "Concepts"
+       }
+      }
+     ],
+     "block": {
+      "type": "Group",
+      "id": "navigation"
+     }
+    }
+   },
+   "genesis": "bafy2bzacecziucm2gmplr7uu3rgzypo47dy32xjti34ajuubivq2fo7buqscq",
+   "generationInfo": {
+    "genesis": "bafy2bzacecziucm2gmplr7uu3rgzypo47dy32xjti34ajuubivq2fo7buqscq",
+    "generation": "1793379755626"
+   },
+   "visibility": "PUBLIC"
+  },
+  "id": {
+   "id": "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "uid": "z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB",
+   "path": [],
+   "version": null,
+   "blockRef": null,
+   "blockRange": null,
+   "hostname": null,
+   "scheme": "hm",
+   "latest": true
+  }
+ },
+ "meta": {
+  "values": {
+   "document.generationInfo.generation": [
+    "bigint"
+   ]
+  }
+ }
+}

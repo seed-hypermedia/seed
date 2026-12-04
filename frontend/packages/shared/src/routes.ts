@@ -134,9 +134,29 @@ export const directoryRouteSchema = z.object({
 })
 export type DocumentDirectorySelection = z.infer<typeof directoryRouteSchema>
 
+/** Sortable column of the All documents view. */
+export const ALL_DOCUMENTS_SORTS = ['title', 'type', 'updated'] as const
+/** One sortable All documents column. `location` is the default and not URL-encoded. */
+export type AllDocumentsSort = (typeof ALL_DOCUMENTS_SORTS)[number]
+
+/** Filter tab of the All documents view. `all` is the default and not URL-encoded. */
+export const ALL_DOCUMENTS_TYPES = ['documents', 'collections'] as const
+/** One filter tab of the All documents view. */
+export type AllDocumentsType = (typeof ALL_DOCUMENTS_TYPES)[number]
+
+/** Tree/list view of the All documents view. `list` is the default and not URL-encoded. */
+export const ALL_DOCUMENTS_VIEWS = ['tree', 'list'] as const
+/** One view mode of the All documents view. */
+export type AllDocumentsView = (typeof ALL_DOCUMENTS_VIEWS)[number]
+
 export const allDocumentsRouteSchema = z.object({
   key: z.literal('all-documents'),
   id: unpackedHmIdSchema,
+  view: z.enum(ALL_DOCUMENTS_VIEWS).optional(),
+  type: z.enum(ALL_DOCUMENTS_TYPES).optional(),
+  sort: z.enum(ALL_DOCUMENTS_SORTS).optional(),
+  order: z.enum(['asc', 'desc']).optional(),
+  q: z.string().optional(),
 })
 export type AllDocumentsRoute = z.infer<typeof allDocumentsRouteSchema>
 
@@ -207,11 +227,6 @@ const activityPagePanelSchema = z.discriminatedUnion('key', [
   feedPanelSchema,
 ])
 
-export const documentOptionsRouteSchema = z.object({
-  key: z.literal('options'),
-})
-export type DocumentOptionsRoute = z.infer<typeof documentOptionsRouteSchema>
-
 export const activityRouteSchema = z.object({
   key: z.literal('activity'),
   id: unpackedHmIdSchema,
@@ -277,16 +292,68 @@ const documentPanelRoute = z.discriminatedUnion('key', [
   commentsRouteSchema,
   directoryRouteSchema,
   collaboratorsRouteSchema,
-  documentOptionsRouteSchema,
   metadataRouteSchema,
   feedPanelSchema,
 ])
 export type DocumentPanelRoute = z.infer<typeof documentPanelRoute>
 export type PanelSelectionOptions = DocumentPanelRoute['key']
 
+/** Resolves an expanded document panel's title and the panel to reopen when it collapses. */
+export function getExpandedDocumentPanel(route: NavRoute): {title: string; panel: DocumentPanelRoute} | null {
+  switch (route.key) {
+    case 'comments': {
+      const {panel: _panel, ...panel} = route
+      return {title: 'Comments', panel}
+    }
+    case 'metadata':
+      return {title: 'Attributes', panel: {key: 'metadata', id: route.id}}
+    case 'collaborators':
+      return {title: 'People', panel: {key: 'collaborators', id: route.id}}
+    case 'activity':
+      if (activityFilterToSlug(route.filterEventType) === 'citations') {
+        return {
+          title: 'Connections',
+          panel: {
+            key: 'activity',
+            id: route.id,
+            filterEventType: route.filterEventType,
+            targetBlockId: route.targetBlockId || route.id.blockRef || undefined,
+          },
+        }
+      }
+  }
+  return null
+}
+
 export const documentRouteSchema = z.object({
   key: z.literal('document'),
   id: unpackedHmIdSchema,
+  /** Agent features share the document's shell and identity. */
+  agentView: z
+    .enum([
+      'sessions',
+      'session',
+      'run', // one durable run of the agent that has no transcript (a script, a session-less firing)
+      'tools', // older links and saved routes; opens the permissions page
+      'settings',
+      'triggers',
+      'memory',
+      'prompt',
+      'permissions',
+      'identities',
+      'mcp',
+      'access',
+    ])
+    .optional(),
+  /** The tab of an app (`hm://hyper.media/app`) or the Settings tab of a tool; Home / Tool when absent. */
+  appView: z.enum(['tools', 'pages', 'triggers', 'settings']).optional(),
+  /** One recorded run (call) of a tool, shown as its own page: `<tool>/:call/<id>`. */
+  toolCallId: z.string().optional(),
+  agentSessionId: z.string().optional(),
+  /** The run shown by the `run` agent view: `<agent>/:run/<id>`. */
+  agentRunId: z.string().optional(),
+  agentTriggerId: z.string().optional(),
+  agentMemoryPath: z.string().optional(),
   isBlockFocused: z.boolean().optional(),
   immediatelyPromptPush: z.boolean().optional(),
   immediatelyPromptNotifs: z.boolean().optional(),
@@ -328,12 +395,13 @@ export const draftsSchema = z.object({
 })
 export type DraftsRoute = z.infer<typeof draftsSchema>
 
-export const settingsTabSchema = z.enum(['general', 'sync', 'app-info', 'agent-servers', 'advanced'])
+export const settingsTabSchema = z.enum(['general', 'sync', 'app-info', 'advanced'])
 export type SettingsTab = z.infer<typeof settingsTabSchema>
 
 export const settingsRouteSchema = z.object({
   key: z.literal('settings'),
-  tab: settingsTabSchema.optional(),
+  // A tab that no longer exists (a window restored from an older version) opens the default one.
+  tab: settingsTabSchema.optional().catch(undefined),
 })
 export type SettingsRoute = z.infer<typeof settingsRouteSchema>
 
@@ -352,13 +420,13 @@ export const accountSettingsRouteSchema = z.object({
 export type AccountSettingsRoute = z.infer<typeof accountSettingsRouteSchema>
 
 export const siteSettingsTabSchema = z.enum([
+  'general',
   'identity',
   'navigation',
   'web-domain',
   'members',
   'writers',
   'email-subscribers',
-  'agents',
 ])
 export type SiteSettingsTab = z.infer<typeof siteSettingsTabSchema>
 
@@ -381,27 +449,25 @@ export const siteSettingsEmailsRouteSchema = z.object({
 })
 export type SiteSettingsEmailsRoute = z.infer<typeof siteSettingsEmailsRouteSchema>
 
-/** Route schema for the desktop Agents page. */
-export const agentsRouteSchema = z.object({
-  key: z.literal('agents'),
-})
-/** Navigation route for the desktop Agents page. */
-export type AgentsRoute = z.infer<typeof agentsRouteSchema>
-
-/** Route schema for one configured agents server. */
-export const agentServerRouteSchema = z.object({
-  key: z.literal('agent-server'),
-  serverUrl: z.string(),
-})
-/** Navigation route for one configured agents server. */
-export type AgentServerRoute = z.infer<typeof agentServerRouteSchema>
-
 /** Route schema for one server-hosted agent. */
 export const agentRouteSchema = z.object({
   key: z.literal('agent'),
   agentId: z.string(),
   serverUrl: z.string().optional(),
-  tab: z.enum(['sessions', 'triggers', 'memory', 'tools', 'prompt', 'collaborators', 'settings']).optional(),
+  tab: z
+    .enum([
+      'sessions',
+      'triggers',
+      'memory',
+      'tools',
+      'prompt',
+      'permissions',
+      'identities',
+      'mcp',
+      'collaborators',
+      'settings',
+    ])
+    .optional(),
   triggerId: z.string().optional(),
   /** Memory tab: the file to open, so a `~/memory/…` link in a tool row lands on that file. */
   memoryPath: z.string().optional(),
@@ -500,8 +566,6 @@ export const navRouteSchema = z.discriminatedUnion('key', [
   draftRebaseRouteSchema,
   bookmarksSchema,
   draftsSchema,
-  agentsRouteSchema,
-  agentServerRouteSchema,
   agentRouteSchema,
   agentSessionRouteSchema,
   agentRunRouteSchema,
@@ -569,7 +633,7 @@ export function getRoutePanel(route: NavRoute): NavRoute | null {
   }
   if (!panel) return null
   // Ensure panel has id from parent route if not set
-  if (routeId && panel.key !== 'options' && !panel.id) {
+  if (routeId && !panel.id) {
     return {...panel, id: routeId} as NavRoute
   }
   return panel as NavRoute
@@ -649,22 +713,11 @@ function replacePanelDocumentId(
 
   const nextPanel = 'panel' in panel ? replacePanelDocumentId(panel.panel as DocumentPanelRoute | null, targetId) : null
 
-  if ('id' in panel) {
-    return {
-      ...panel,
-      id: targetId,
-      ...('panel' in panel ? {panel: nextPanel} : {}),
-    } as DocumentPanelRoute
-  }
-
-  if ('panel' in panel) {
-    return {
-      ...panel,
-      panel: nextPanel,
-    } as DocumentPanelRoute
-  }
-
-  return panel
+  return {
+    ...panel,
+    id: targetId,
+    ...('panel' in panel ? {panel: nextPanel} : {}),
+  } as DocumentPanelRoute
 }
 
 /**
@@ -752,8 +805,6 @@ function createPanelRoute(panelParam: string, docId: UnpackedHypermediaId): Docu
       return {key: 'collaborators', id: docId}
     case 'metadata':
       return {key: 'metadata', id: docId}
-    case 'options':
-      return {key: 'options'}
     default:
       // Fallback for unknown panel types
       return {key: 'comments', id: docId}

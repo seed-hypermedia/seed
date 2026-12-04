@@ -117,7 +117,7 @@ export async function generateWebCryptoKeyPair(): Promise<WebCryptoKeyPair> {
 // ---- Verification ----
 //
 // The pure-JS @noble verify is ~20-25x slower than OpenSSL under some JS engines (measured ~3ms/op
-// vs ~130µs on the bun build the agents server runs), and every signed request verifies at least
+// vs ~130µs on the bun build the app environment runs), and every signed request verifies at least
 // one signature — so on a busy server this dominates CPU. When a Node-style `crypto` module is
 // available (Node, Bun, Electron main) we verify natively; browsers keep the @noble path. Both
 // accept exactly the RFC 8032-valid signatures legit signers produce, so the result is identical
@@ -252,11 +252,14 @@ export interface Profile extends Blob {
   readonly avatar?: string
   /** Short text description. */
   readonly description?: string
-  /** Account principal when signed by an agent key on behalf of the account. */
+  /**
+   * Account principal when signed by an agent key on behalf of the account.
+   * Readers ignore such profiles: only the account's own key can set its profile.
+   */
   readonly account?: Principal
 }
 
-/** Create a signed and encoded Profile blob. */
+/** Create a signed and encoded Profile blob for the signer's own account. */
 export async function createProfile(
   anySigner: AnySigner,
   opts: {
@@ -266,17 +269,11 @@ export async function createProfile(
     avatar?: string
     /** Short text description. */
     description?: string
-    /** Account principal. Omitted from encoding if it equals the signer. */
-    account?: Principal
   },
   ts: Timestamp,
 ): Promise<Encoded<Profile>> {
   const signer = await toPrincipalSigner(anySigner)
   opts = {...opts} // Copying opts to avoid mutating the original object.
-
-  if (opts.account && principalEqual(opts.account, signer.principal)) {
-    delete opts.account
-  }
 
   if (opts.avatar === undefined) {
     delete opts.avatar

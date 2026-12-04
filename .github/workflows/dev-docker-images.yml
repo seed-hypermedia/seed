@@ -10,7 +10,7 @@ on:
       - 'frontend/apps/notify/**'
       - 'frontend/packages/**'
       - 'backend/**'
-      - 'agents/**'
+      - 'apps/**'
       - 'ops/**'
       - '.github/workflows/dev-docker-images.yml'
 
@@ -46,14 +46,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.bun/install/cache
-          key: agents-bun-${{ runner.os }}-${{ hashFiles('agents/bun.lock') }}
+          key: agents-bun-${{ runner.os }}-${{ hashFiles('apps/bun.lock') }}
           restore-keys: |
             agents-bun-${{ runner.os }}-
       - name: Install dependencies
-        working-directory: agents
+        working-directory: apps
         run: bun install --frozen-lockfile
       - name: Run ${{ matrix.task }}
-        working-directory: agents
+        working-directory: apps
         run: |
           if [ "${{ matrix.task }}" = "test" ]; then
             bun test
@@ -88,7 +88,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.3'
 
       - name: Install build dependencies
         run: |
@@ -160,7 +160,15 @@ jobs:
         run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Build Web App
-        run: pnpm web:prod
+        run: |
+          pnpm web:prod
+          node frontend/apps/web/scripts/verify-sentry-client-build.mjs
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SITE_SENTRY_DSN: ${{ secrets.SITE_SENTRY_DSN }}
+          SITE_SENTRY_ENVIRONMENT: development
+          SITE_SENTRY_RELEASE: ${{ github.sha }}
+          SENTRY_RELEASE: ${{ github.sha }}
 
       # Notify runs on Bun: its database tests use bun:sqlite and its build is a `bun build` bundle.
       - name: Install Bun
@@ -237,6 +245,7 @@ jobs:
             PREBUILT=true
             SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
             SITE_SENTRY_DSN=${{ secrets.SITE_SENTRY_DSN }}
+            SITE_SENTRY_ENVIRONMENT=development
             COMMIT_HASH=${{ github.sha }}
             BRANCH=${{ github.ref }}
             DATE=${{ env.COMMIT_DATE }}
@@ -413,13 +422,13 @@ jobs:
       - name: Get commit date
         run: echo "COMMIT_DATE=$(git show -s --format="%cd" ${{ github.sha }})" >> "$GITHUB_ENV"
 
-      - name: DockerHub Release seedhypermedia/agents:dev
+      - name: DockerHub Release seedhypermedia/apps:dev
         uses: docker/build-push-action@v4
         with:
           context: .
           push: true
-          file: agents/Dockerfile
-          tags: seedhypermedia/agents:dev
+          file: apps/Dockerfile
+          tags: seedhypermedia/apps:dev,seedhypermedia/agents:dev
           build-args: |
             VERSION=dev
             COMMIT_HASH=${{ github.sha }}

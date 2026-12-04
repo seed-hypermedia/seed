@@ -71,6 +71,53 @@ describe('EmbedWrapper', () => {
     expect(wrapper?.dataset.isRange).toBe('true')
   })
 
+  it('opens an embed on a stationary click despite selection of its non-editable contents', () => {
+    const id = hmId('uid-2', {path: ['target'], blockRef: 'block-1'})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} parentBlockId={null} route={{key: 'document', id}}>
+          <span>Target text</span>
+        </EmbedWrapper>,
+      ),
+    )
+    const text = container.querySelector('span')!
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(container)
+    selection.addRange(range)
+    try {
+      text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      expect(routeOnClickMock).toHaveBeenCalledTimes(1)
+    } finally {
+      selection.removeAllRanges()
+    }
+  })
+
+  it('does not navigate when embed text is actually drag-selected', () => {
+    const id = hmId('uid-2', {path: ['target'], blockRef: 'block-1'})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} parentBlockId={null} route={{key: 'document', id}}>
+          <span>Target text</span>
+        </EmbedWrapper>,
+      ),
+    )
+    const text = container.querySelector('span')!
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    selection.addRange(range)
+    try {
+      text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, clientX: 40, clientY: 50}))
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0, clientX: 80, clientY: 50}))
+      expect(routeOnClickMock).not.toHaveBeenCalled()
+      expect(selection.toString()).toBe('Target text')
+    } finally {
+      selection.removeAllRanges()
+    }
+  })
+
   it('lets links inside embed content handle the click instead of opening the outer embed', () => {
     act(() => {
       root.render(
@@ -92,6 +139,36 @@ describe('EmbedWrapper', () => {
     innerLink?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))
 
     expect(routeOnClickMock).not.toHaveBeenCalled()
+  })
+
+  it('leaves editor selection clicks active when embed navigation is disabled', () => {
+    const id = hmId('uid-1', {path: ['doc']})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} route={{key: 'document', id}} parentBlockId={null} openOnClick={false}>
+          <span>Editable embed</span>
+        </EmbedWrapper>,
+      ),
+    )
+    const event = new MouseEvent('click', {bubbles: true, cancelable: true})
+    container.querySelector('span')!.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('does not cancel navigation clicks within a nested embed', () => {
+    const id = hmId('uid-1', {path: ['doc']})
+    act(() =>
+      root.render(
+        <EmbedWrapper id={id} route={{key: 'document', id}} parentBlockId={null}>
+          <div data-content-type="embed">
+            <span>Nested source</span>
+          </div>
+        </EmbedWrapper>,
+      ),
+    )
+    const event = new MouseEvent('click', {bubbles: true, cancelable: true})
+    container.querySelector('span')!.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('preserves an active comments panel while passing a block-ref document embed id unchanged', () => {
@@ -156,5 +233,54 @@ describe('embed reference routes', () => {
       id: {...id, blockRef: 'block', blockRange: {start: 2, end: 8}},
     })
     expect(route.id.blockRef).toBeNull()
+  })
+
+  it('keeps the embed version on the same document when keepVersion is set', () => {
+    const id = hmId('alice', {path: ['notes'], latest: true})
+    const panel = {key: 'comments' as const, id, openComment: 'thread'}
+    const route = {key: 'document' as const, id, panel}
+    const reference = hmId('alice', {
+      path: ['notes'],
+      version: 'quoted-version',
+      blockRef: 'block',
+      blockRange: {start: 2, end: 8},
+    })
+    expect(getEmbedDocumentRoute(reference, route, {keepVersion: true})).toEqual({
+      ...route,
+      id: {
+        ...id,
+        version: 'quoted-version',
+        latest: false,
+        blockRef: 'block',
+        blockRange: {start: 2, end: 8},
+      },
+    })
+  })
+
+  it('keeps the embed version and panel on the comments route when keepVersion is set', () => {
+    const id = hmId('alice', {path: ['notes'], latest: true})
+    const reference = hmId('alice', {
+      path: ['notes'],
+      version: 'quoted-version',
+      blockRef: 'block',
+      blockRange: {start: 2, end: 8},
+    })
+    expect(
+      getEmbedDocumentRoute(
+        reference,
+        {key: 'comments', id, openComment: 'root', replyCommentId: 'reply'},
+        {keepVersion: true},
+      ),
+    ).toEqual({
+      key: 'document',
+      id: {
+        ...id,
+        version: 'quoted-version',
+        latest: false,
+        blockRef: 'block',
+        blockRange: {start: 2, end: 8},
+      },
+      panel: {key: 'comments', id, openComment: 'root', replyCommentId: 'reply'},
+    })
   })
 })

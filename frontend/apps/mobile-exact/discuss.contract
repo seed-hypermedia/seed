@@ -1,0 +1,280 @@
+use Avatar, StatusLine from "./ui.contract"
+
+// pkg:discuss — the discussion under a document, a thread, all threads of a document, and the compose sheet.
+// Data: app.contract's `discussions`, `discussThreads` resources and `discussPosted` mutation (src/discuss/sources.ts).
+// As in read, plain testIds sit only on the visible screen (`active`).
+
+shape DiscussComment
+  id: string
+  href: string
+  author: string
+  name: string
+  avatar: string
+  authorHref: string
+  at: number
+  md: string
+  depth: number
+  replies: number
+  parentName: string
+
+shape Discussion
+  key: string
+  uid: string
+  path: string
+  ref: string
+  count: number
+  error: string
+  threads: DiscussComment[]
+
+shape DiscussThread
+  id: string
+  ref: string
+  docTitle: string
+  docHref: string
+  error: string
+  comments: DiscussComment[]
+
+shape DiscussReply
+  ok: bool
+  error: string
+  value: string
+
+fn dtid(active: bool, name: string): string = active ? name : ""
+fn repliesText(n: number): string = n == 1 ? "1 reply" : `${n} replies`
+fn commentsText(n: number): string = n == 1 ? "1 comment" : `${n} comments`
+// pkg:gaps — relative within a week ("now", "5 min. ago", "3 hr. ago", "2 days ago", as read's readAgo), then the date.
+// `now` is the root's minute clock; 0 or a future instant reads absolute.
+fn whenText(at: number, now: number, utc: number): string = at == 0 ? "" : ((now == 0 or at > now or now - at >= 604800000) ? formatDate(at, utc, "medium") : (now - at < 60000 ? "now" : (now - at < 3600000 ? `${floor((now - at) / 60000)} min. ago` : (now - at < 86400000 ? `${floor((now - at) / 3600000)} hr. ago` : (floor((now - at) / 86400000) == 1 ? "1 day ago" : `${floor((now - at) / 86400000)} days ago`)))))
+
+// One comment: avatar, name, time, Markdown body. `big` is a thread's root.
+component DiscussBubble
+  props
+    c: DiscussComment
+    now: number
+    utc: number
+    big: bool
+    testId: string
+  view
+    row gap=10 align-items="flex-start" padding-left=(c.depth > 0 ? (c.depth - 1) * 16 : 0)
+      Avatar(name=c.name, url=c.avatar, size=28)
+      column flex=1 min-width=0 gap=4
+        row gap=6 align-items="baseline" flex-wrap="wrap"
+          text c.name font="-exact-subheadline" font-weight=600 color="-exact-label"
+          text whenText(c.at, now, utc) font="-exact-footnote" color="-exact-secondary-label" testId=(testId == "" ? "" : `${testId}-when`)
+        if c.parentName != ""
+          text `Replying to ${c.parentName}` font="-exact-caption1" color="-exact-secondary-label"
+        column align-self="flex-start" max-width="100%" padding="8px 12px" border-radius=18 background-color="-exact-secondary-background"
+          text (c.md == "" ? "(empty comment)" : c.md) markup="markdown" font=(big ? "-exact-body" : "-exact-callout") color="-exact-label" overflow-wrap="break-word" user-select="text" testId=testId
+
+// A thread's root as a row that opens the thread.
+component DiscussThreadRow
+  props
+    c: DiscussComment
+    now: number
+    utc: number
+    testId: string
+  view
+    link href=c.href display="flex" flex-direction="column" gap=4 padding-top=10 padding-bottom=10 color="-exact-label" text-decoration-line="none" testId=testId
+      DiscussBubble(c=c, now=now, utc=utc, big=false, testId="")
+      if c.replies > 0
+        text repliesText(c.replies) font="-exact-footnote" color="brand" padding-left=38
+
+// The discussion under a document (rendered by read's DocDiscussionSlot): count, the first three threads,
+// "See all", and "Add a comment".
+component DiscussSection
+  props
+    uid: string
+    path: string
+    active: bool
+    discussions: Discussion[]
+    now: number
+    utc: number
+  derive found = discussions.filter(d => d.uid == uid and d.path == path)
+  derive d = match first(found) { case some(x) => x, case none => Discussion(key="", uid="", path="", ref="", count=0, error="", threads=[]) }
+  derive ref = (path == "" ? uid : `${uid}/${path}`)
+  view
+    column gap=8 testId=dtid(active, "discussion")
+      row align-items="baseline" gap=8
+        text "Discussion" font="-exact-title3" font-weight=700 color="-exact-label" flex=1
+        if d.count > 0
+          text commentsText(d.count) font="-exact-footnote" color="-exact-secondary-label" testId=dtid(active, "discussion-count")
+      if uid == ""
+        column
+      else
+        if found.length == 0
+          progress aria-label="Loading comments" testId=dtid(active, "discussion-loading")
+        else
+          if d.error != ""
+            text d.error font="-exact-footnote" color="-exact-secondary-label" testId=dtid(active, "discussion-error")
+          else
+            if d.threads.length == 0
+              text "No comments yet. Start the conversation." font="-exact-callout" color="-exact-secondary-label" testId=dtid(active, "discussion-empty")
+            column
+              for t, i in d.threads.slice(0, 3) key=t.id
+                column border-top-style=(i == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
+                  DiscussThreadRow(c=t, now=now, utc=utc, testId=dtid(active, `thread-${i}`))
+            if d.threads.length > 3
+              link href=`/comments/${encodeURIComponent(ref)}` color="brand" text-decoration-line="none" testId=dtid(active, "discussion-all")
+                text `See all ${d.threads.length} ${d.threads.length == 1 ? "thread" : "threads"}` font="-exact-callout" color="brand"
+        link href=`/compose/${encodeURIComponent(ref)}` align-self="flex-start" padding="12px 18px" min-height=44 box-sizing="border-box" border-radius=999 background-color="brand" text-decoration-line="none" margin-top=4 testId=dtid(active, "discussion-add")
+          text "Add a comment" font="-exact-headline" color="ink.on-brand"
+
+// Every thread on a document (from "See all").
+component DiscussAllScreen
+  props
+    eid: string
+    target: string
+    active: bool
+    discussions: Discussion[]
+    now: number
+    utc: number
+    loading: bool
+    refresh: action
+  derive found = discussions.filter(d => d.key == target)
+  derive d = match first(found) { case some(x) => x, case none => Discussion(key="", uid="", path="", ref="", count=0, error="", threads=[]) }
+  view
+    column navigationKey=eid navigationScroll=`all-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        text (d.count > 0 ? commentsText(d.count) : "Discussion") role="heading" aria-level=2 flex=1 testId=dtid(active, "all-title")
+      list id=`all-${eid}` appearance="none" refresh=refresh refreshing=(loading and found.length > 0) flex=1 min-height=0
+        column padding="8px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+          if found.length == 0
+            progress aria-label="Loading comments" testId=dtid(active, "all-loading")
+          else
+            if d.error != ""
+              text d.error color="-exact-secondary-label" testId=dtid(active, "all-error")
+            if d.threads.length == 0 and d.error == ""
+              text "No comments yet." color="-exact-secondary-label"
+            for t, i in d.threads key=t.id
+              column border-top-style=(i == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
+                DiscussThreadRow(c=t, now=now, utc=utc, testId=dtid(active, `all-thread-${i}`))
+
+// The composer used by the thread screen: a prompt to create an identity when there is none.
+component DiscussComposer
+  props
+    active: bool
+    signedIn: bool
+    draft: string
+    placeholder: string
+    replyName: string
+    posting: bool
+    error: string
+    edit: action
+    send: action
+    cancelReply: action
+    openCreate: action
+  view
+    column gap=4 padding="6px 12px 10px 12px" border-top-style="solid" border-top-width=1 border-color="-exact-separator"
+      if not signedIn
+        row gap=8 align-items="center" padding="6px 4px" flex-wrap="wrap"
+          text "Create an identity to reply." font="-exact-callout" color="-exact-secondary-label" flex=1 flex-basis="12rem" min-width=0 testId=dtid(active, "compose-need-identity")
+          button press=openCreate buttonStyle="bordered" testId=dtid(active, "compose-create-identity")
+            text "Create"
+      else
+        if replyName != ""
+          row gap=6 align-items="center" padding="0 4px"
+            text `Replying to ${replyName}` font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 testId=dtid(active, "reply-to")
+            button press=cancelReply aria-label="Reply to the thread instead" testId=dtid(active, "reply-cancel")
+              image "symbol:close"
+        if error != ""
+          text error font="-exact-footnote" color="-exact-system-red" padding="0 4px" testId=dtid(active, "compose-error")
+        row align-items="flex-end" padding="0 4px 0 12px" border-radius=20 border="1px solid -exact-separator"
+          textarea id="reply-composer" value=draft input=edit rows=1 field-sizing="content" max-height=140 placeholder=placeholder aria-label=placeholder testId=dtid(active, "reply-composer") flex=1 min-width=0 padding="12px 0" border="none" background-color="transparent"
+          button press=send disabled=(draft.trim() == "" or posting) buttonStyle="filled" margin="4px 0" retainFocus=true aria-label="Send" testId=dtid(active, "reply-send")
+            image "symbol:send"
+
+// A thread: the root large, then every reply under the comment it answers; Reply on any comment targets it.
+component DiscussThreadScreen
+  props
+    eid: string
+    id: string
+    active: bool
+    threads: DiscussThread[]
+    loading: bool
+    now: number
+    utc: number
+    signedIn: bool
+    draft: string
+    replyTo: string
+    posting: bool
+    error: string
+    edit: action
+    post: action
+    setReply: action
+    openCreate: action
+    retry: action
+    refresh: action
+  derive found = threads.filter(t => t.id == id)
+  derive page = match first(found) { case some(x) => x, case none => DiscussThread(id="", ref="", docTitle="", docHref="", error="", comments=[]) }
+  derive rootId = match first(page.comments) { case some(c) => c.id, case none => "" }
+  derive target = match first(page.comments.filter(c => c.id == replyTo and replyTo != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
+  action send
+    post(page.ref, (target.id == "" ? rootId : target.id))
+  action clearReply
+    setReply("")
+  view
+    column navigationKey=eid navigationScroll=`thread-${eid}` interactive-widget="resizes-content" position="absolute" inset=0 display="flex" flex-direction="column" testId=dtid(active, "comment-thread")
+      header display="flex" align-items="center"
+        text "Thread" role="heading" aria-level=2 flex=1 testId=dtid(active, "thread-title")
+      list id=`thread-${eid}` appearance="none" refresh=refresh refreshing=(loading and page.id != "") flex=1 min-height=0
+        column padding="8px 20px 24px 20px" gap=14 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+          if page.id == ""
+            progress aria-label="Loading" testId=dtid(active, "thread-loading")
+          else
+            if page.error != ""
+              StatusLine(message=page.error, retry=retry)
+            else
+              if page.docTitle != ""
+                link href=page.docHref display="flex" flex-direction="row" gap=6 align-items="center" min-height=44 text-decoration-line="none" testId=dtid(active, "thread-doc")
+                  image "symbol:document" color="-exact-secondary-label" aria-label=""
+                  text page.docTitle font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0
+              for c, i in page.comments key=c.id
+                column gap=4 testId=dtid(active, `thread-comment-${i}`)
+                  DiscussBubble(c=c, now=now, utc=utc, big=(i == 0), testId=dtid(active, (i == 0 ? "thread-root" : `thread-reply-${i}`)))
+                  if signedIn and i > 0
+                    button press=setReply(c.id) align-self="flex-start" min-height=44 min-width=44 margin-left=(38 + (c.depth > 0 ? (c.depth - 1) * 16 : 0)) testId=dtid(active, `reply-${i}`)
+                      text "Reply" font="-exact-footnote" color="brand"
+                  if i == 0
+                    text (page.comments.length == 1 ? "No replies yet." : repliesText(page.comments.length - 1)) font="-exact-footnote" color="-exact-secondary-label" padding-top=6 testId=dtid(active, "thread-count")
+      if page.id != "" and page.error == ""
+        DiscussComposer(active=active, signedIn=signedIn, draft=draft, placeholder="Write a reply…", replyName=target.name, posting=posting, error=error, edit=edit, send=send, cancelReply=clearReply, openCreate=openCreate)
+
+// The compose sheet: a new top-level comment on a document.
+component DiscussComposeScreen
+  props
+    eid: string
+    target: string
+    active: bool
+    signedIn: bool
+    accountName: string
+    draft: string
+    posting: bool
+    error: string
+    edit: action
+    post: action
+    cancel: action
+    openCreate: action
+  action send
+    post(target, "")
+  view
+    column navigationKey=eid navigationPresentation="modal" position="absolute" inset=0 display="flex" flex-direction="column"
+      header display="flex" align-items="center"
+        button id="back" press=cancel aria-label="Cancel" testId=dtid(active, "compose-cancel")
+          text "Cancel"
+        text "New comment" role="heading" aria-level=2 flex=1 testId=dtid(active, "compose-title")
+        if signedIn
+          button press=send disabled=(draft.trim() == "" or posting) testId=dtid(active, "compose-post")
+            text (posting ? "Posting…" : "Post")
+      column padding=20 gap=10 flex=1 min-height=0 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+        if not signedIn
+          column gap=12 align-items="center" padding-top=40
+            image "symbol:person" color="-exact-secondary-label" aria-label=""
+            text "Create an identity to reply." font="-exact-headline" color="-exact-label" testId=dtid(active, "compose-need-identity")
+            text "Comments are signed with an identity kept on this device." font="-exact-callout" color="-exact-secondary-label" text-align="center"
+            button press=openCreate buttonStyle="filled" testId=dtid(active, "compose-create-identity")
+              text "Create an identity"
+        else
+          text `Commenting as ${accountName}` font="-exact-footnote" color="-exact-secondary-label" testId=dtid(active, "compose-as")
+          if error != ""
+            text error font="-exact-footnote" color="-exact-system-red" testId=dtid(active, "compose-error")
+          textarea id="compose-text" value=draft input=edit placeholder="Write a comment…" aria-label="Comment" border="none" flex=1 min-height=160 font="-exact-body" testId=dtid(active, "compose-text")

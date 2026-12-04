@@ -57,7 +57,10 @@ import {queryDirectory} from '@shm/shared/models/queries'
 import type {UniversalClient} from '@shm/shared/universal-client'
 import {
   compareBlocksWithMap,
+  removeDraftCardsFromEditorBlocks,
+  getDraftOverridesAfterPublish,
   createBlocksMap,
+  documentChangesToPlain,
   expandObjectRemovals,
   extractDeletes,
   getDocAttributeChanges,
@@ -214,6 +217,7 @@ export async function writeWebDraft(
     mineTouchedIds: input.mineTouchedIds,
     maintenanceRevision: input.maintenanceRevision ?? 0,
     removedChildDocumentIds: input.removedChildDocumentIds,
+    removedChildDraftIds: input.removedChildDraftIds,
     navigation: input.navigation ?? null,
     locationUid: isReservedRouteDraft ? deps.docId.uid : input.locationUid || null,
     locationPath: locationPath?.length ? locationPath : null,
@@ -295,7 +299,10 @@ function makeDiscardDraftActor(deps: CreateWebDocumentMachineDeps) {
  *  5. Submit via `client.publishDocument` (universal client; signs client-side).
  *  6. Refetch the doc and return it. Delete the IDB draft.
  */
-export async function publishWebDocument(input: PublishInput, deps: CreateWebDocumentMachineDeps): Promise<HMDocument> {
+export async function publishWebDocument(
+  input: PublishInput,
+  deps: CreateWebDocumentMachineDeps,
+): Promise<HMDocument & {keptDraftContent?: HMBlockNode[]}> {
   const draft = await getWebDocDraft(input.draftId)
   if (!draft) throw new Error(`web publish: draft ${input.draftId} not found`)
 
@@ -359,7 +366,7 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   const path = hmIdPathToEntityQueryPath(publishPath)
 
   const baselineMap = createBlocksMap(editDocument?.content ?? [], '')
-  const blockDiff = compareBlocksWithMap(baselineMap, publishBlocks, '')
+  const blockDiff = compareBlocksWithMap(baselineMap, removeDraftCardsFromEditorBlocks(publishBlocks), '')
   const deleteChanges = extractDeletes(baselineMap, blockDiff.touchedBlocks)
 
   const navChanges = getNavigationChanges(
@@ -433,7 +440,11 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
       account: deps.docId.uid,
       path,
       baseVersion: effectiveBaseVersion,
-      changes: allChanges as any,
+      // The block diff carries protobuf Block instances. The client CBOR-encodes
+      // its input by walking own properties, so a Struct instance would travel in
+      // its in-memory shape ({fields: {x: {kind: {case, value}}}}) and the daemon
+      // would store that verbatim as the block's attributes.
+      changes: documentChangesToPlain(allChanges),
       capability: capabilityCid,
       visibility,
     } as any,
@@ -534,10 +545,43 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   // orphan record (e.g. an empty draft from an earlier autosave race) would
   // otherwise survive the publish and reload as a blank draft on the next visit
   // — "after publishing, the Content tab is blank with an active Publish button".
-  await deleteAllDocumentDrafts(deps.docId.id, input.draftId, input.deletedChildDraftIds).catch((error) => {
-    console.error('Document published, but local draft cleanup failed', error)
-    toast.error('Document published. Its local draft could not be cleared; please review before publishing again.')
+  // Exception: when the draft still holds unpublished child cards, the parent
+  // draft is kept (rebased onto the version just published) so the cards stay
+  // put until their children ship.
+  let keptDraftContent: HMBlockNode[] | undefined
+  const draftNodes = draft.content ?? []
+  const overrides = getDraftOverridesAfterPublish(draftNodes, {
+    version: publishedDocument.version,
+    content: publishedDocument.content,
   })
+  if (overrides) {
+    for (const id of (input.deletedChildDraftIds ?? []).filter((id) => id && id !== input.draftId))
+      await deleteWebDocDraft(id).catch(console.error)
+    const orphans = await listWebDocDraftsForDoc(deps.docId.id).catch(() => [])
+    for (const orphan of orphans) {
+      if (orphan.draftId !== input.draftId) await deleteWebDocDraft(orphan.draftId).catch(console.error)
+    }
+    // Spread the stored draft so maintenanceRevision, location/edit fields and
+    // every overlay not explicitly reset survive the write. The override's
+    // `undefined` overlays become `null` in the IDB record's nullable fields.
+    await putWebDocDraft({
+      ...draft,
+      ...overrides,
+      navigation: null,
+      publishPath: null,
+      schemaDraft: null,
+      bindingSchemaDrafts: null,
+    }).catch((error) => {
+      console.error('Document published, but the kept local draft could not be saved', error)
+      toast.error('Document published. Its local draft could not be updated; please review before publishing again.')
+    })
+    keptDraftContent = draftNodes
+  } else {
+    await deleteAllDocumentDrafts(deps.docId.id, input.draftId, input.deletedChildDraftIds).catch((error) => {
+      console.error('Document published, but local draft cleanup failed', error)
+      toast.error('Document published. Its local draft could not be cleared; please review before publishing again.')
+    })
+  }
 
   // Shared cache invalidation: writes new doc to cache + marks stale.
   // Do NOT refetch ENTITY — daemon's "latest" pointer may still be stale.
@@ -567,7 +611,7 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   }
   deps.onPublishSuccess?.(publishedDocument)
 
-  return publishedDocument
+  return keptDraftContent ? {...publishedDocument, keptDraftContent} : publishedDocument
 }
 
 /**

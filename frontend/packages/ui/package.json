@@ -5,6 +5,7 @@
     "*.css"
   ],
   "private": true,
+  "type": "module",
   "types": "./types/index",
   "module:jsx": "src",
   "files": [
@@ -41,10 +42,13 @@
     "pack:public": "pnpm build && npm pack ./dist --pack-destination .",
     "publish:public": "pnpm build && npm publish ./dist --access public",
     "test:package": "pnpm build && node scripts/test-package.mjs",
-    "test:package:install": "pnpm build && node scripts/test-package.mjs --install"
+    "test:package:install": "pnpm build && node scripts/test-package.mjs --install",
+    "storybook": "storybook dev -p 6006",
+    "storybook:build": "storybook build -o storybook-static"
   },
   "dependencies": {
     "@ariakit/react": "0.3.5",
+    "@atlaskit/pragmatic-drag-and-drop": "^1.7.2",
     "@hookform/resolvers": "5.7.0",
     "@radix-ui/react-alert-dialog": "^1.1.14",
     "@radix-ui/react-avatar": "^1.1.10",
@@ -63,7 +67,7 @@
     "@radix-ui/react-slot": "^1.2.3",
     "@radix-ui/react-switch": "^1.2.5",
     "@radix-ui/react-tabs": "^1.1.12",
-    "@seed-hypermedia/agents-protocol": "workspace:*",
+    "@seed-hypermedia/apps-protocol": "workspace:*",
     "@seed-hypermedia/client": "workspace:*",
     "multiformats": "^13.4.1",
     "@shm/shared": "workspace:*",
@@ -71,14 +75,19 @@
     "@tailwindcss/vite": "^4.1.8",
     "@tanstack/react-query": "^4.36.1",
     "@tanstack/react-table": "^8.21.3",
+    "@xstate/react": "4.1.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "emojibase-data": "^17.0.0",
     "heic-to": "^1.5.2",
     "jdenticon": "^3.3.0",
+    "lowlight": "3.1.0",
     "lucide-react": "^0.511.0",
+    "nanoid": "^5.1.16",
     "pele": "1.6.0",
     "next-themes": "^0.4.6",
     "nostr-tools": "1.16.0",
+    "prettier": "3.1.1",
     "react-day-picker": "^9.8.1",
     "react-easy-crop": "^6.2.3",
     "react-hook-form": "7.71.1",
@@ -91,18 +100,25 @@
     "tailwind-merge": "^3.3.0",
     "tailwindcss": "^4.1.8",
     "tw-animate-css": "^1.3.0",
-    "vaul": "^1.1.2"
+    "vaul": "^1.1.2",
+    "xstate": "5.19.2"
   },
   "devDependencies": {
     "@ipld/dag-cbor": "^9.2.5",
     "@playwright/test": "1.57.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "@storybook/addon-docs": "10.6.5",
+    "@storybook/addon-themes": "10.6.5",
+    "@storybook/react": "10.6.5",
+    "@storybook/react-vite": "10.6.5",
     "shadcn": "^2.6.3",
+    "storybook": "10.6.5",
     "typescript": "5.8.3",
     "vite": "6.4.2",
     "vitest": "4.1.8",
     "@tailwindcss/node": "4.1.18",
-    "@tailwindcss/oxide": "4.1.18"
+    "@tailwindcss/oxide": "4.1.18",
+    "vite-tsconfig-paths": "5.1.4"
   },
   "peerDependencies": {
     "react": ">=18.2.0 <20",

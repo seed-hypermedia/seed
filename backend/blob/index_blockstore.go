@@ -1,8 +1,10 @@
 package blob
 
 import (
+	"bytes"
 	"context"
 	"seed/backend/ipfs"
+	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/syncperf"
 	"slices"
@@ -10,6 +12,7 @@ import (
 
 	"seed/backend/util/sqlite/sqlitex"
 
+	"github.com/fxamacker/cbor/v2"
 	"github.com/ipfs/boxo/blockservice"
 	"github.com/ipfs/boxo/exchange/offline"
 	"github.com/ipfs/boxo/ipld/merkledag"
@@ -19,66 +22,39 @@ import (
 	"github.com/multiformats/go-multicodec"
 )
 
-// Put adds a block to the blockstore.
+// Put adds a block to the blockstore. It's PutMany with a single block, so a
+// blob indexes the same way whether it arrives alone or in a batch.
 func (idx *Index) Put(ctx context.Context, blk blocks.Block) error {
-	conn, release, err := idx.db.WriteConn(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
+	return idx.PutMany(ctx, []blocks.Block{blk})
+}
 
-	fromNetwork := networkOrigin(ctx)
-	opts := indexOpts{
-		TrackUnreads:    unreadsTrackingEnabled(ctx),
-		FromNetwork:     fromNetwork,
-		DeriveDocFields: idx.docFieldsDeriver(),
-	}
-	if fromNetwork {
-		opts.ObservedAt = time.Now()
-	}
+// capabilityTypeMatch is the CBOR encoding of the `type: "Capability"` pair.
+var capabilityTypeMatch = func() []byte {
+	var b bytes.Buffer
 
-	// hookIDs collects this blob plus any older blobs the unstash cascade
-	// re-indexes, so the maintained RBSR index sees them all. Enqueued for the
-	// asynchronous hook only after the transaction commits.
-	hookIDs := make([]int64, 0, 1)
-	var wrote bool
-	var kinds []syncperf.KindSample
-	if fromNetwork {
-		opts.Kinds = &kinds
-	}
-	if err := sqlitex.WithTx(conn, func() error {
-		codec, hash := ipfs.DecodeCID(blk.Cid())
-		id, exists, err := idx.bs.putBlock(conn, 0, uint64(codec), hash, blk.RawData())
-		if err != nil {
-			return err
-		}
-		wrote = !exists
+	must.Do(cbor.MarshalToBuffer("type", &b))
+	must.Do(cbor.MarshalToBuffer(TypeCapability, &b))
+	return b.Bytes()
+}()
 
-		if exists || !isIndexable(multicodec.Code(codec)) {
-			if wrote && fromNetwork {
-				kinds = append(kinds, syncperf.KindSample{
-					Site:  syncSite(ctx),
-					Kind:  syncperf.KindMedia,
-					Bytes: int64(len(blk.RawData())),
-				})
-			}
-			return nil
-		}
-
-		// Single-blob path: a fresh per-call cache (no cross-blob reuse to exploit).
-		return indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, newWriterValidityCache(), &hookIDs)
-	}); err != nil {
-		return err
-	}
-
-	// Only after the commit: a rolled-back transaction wrote nothing.
-	if fromNetwork && wrote {
-		syncperf.Default.RecordWrite(1, int64(len(blk.RawData())))
-		syncperf.Default.RecordKinds(kinds)
-	}
-
-	idx.enqueueIndexedHook(hookIDs)
-	return nil
+// mayBeCapability reports whether a blob could be a Capability. PutMany and
+// Reindex index in two passes, capabilities first, so that the blobs after
+// them are authorized against complete grants; this picks the pass.
+//
+// It only orders the work. routeBlob still decides each blob's type, so it is
+// deliberately a byte search for the `type: "Capability"` pair rather than a
+// call to routeBlob:
+//
+//   - It runs on every blob in both passes, and Reindex streams the blobs
+//     table once per pass, so a route can't be carried from one to the other.
+//     On a large Change the search takes about 3µs with no allocations, and
+//     reading the header with routeBlob about 18µs.
+//   - A false positive, such as plain data that mentions a Capability, only
+//     gets indexed in the first pass, as whatever routeBlob makes of it.
+//   - A false negative can't happen: a Capability carries the pair at its top
+//     level.
+func mayBeCapability(codec multicodec.Code, data []byte) bool {
+	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
 }
 
 // PutMany adds multiple blocks to the blockstore.
@@ -103,11 +79,10 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 	// passes it down here — see blob.ContextWithSyncSite.
 	mediaSite := syncSite(ctx)
 	opts := indexOpts{
-		TrackUnreads:     unreadsTrackingEnabled(ctx),
-		DeferPropagation: true,
-		FromNetwork:      fromNetwork,
-		DeriveDocFields:  idx.docFieldsDeriver(),
+		TrackUnreads: unreadsTrackingEnabled(ctx),
+		FromNetwork:  fromNetwork,
 	}
+	derive := idx.docFieldsDeriver()
 
 	for batch := range slices.Chunk(blks, batchSize) {
 		conn, release, err := idx.db.WriteConn(ctx)
@@ -122,16 +97,12 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 			opts.ObservedAt = time.Now()
 		}
 
-		// One writer-validity cache per batch transaction: shared across this
-		// batch's blobs and the reindex cascade they trigger, so a late capability
-		// that unstashes many same-writer Refs runs the costly transitive query
-		// once instead of per blob. Safe because the batch tx is single-threaded
-		// over a consistent snapshot. See writerValidityCache.
-		wc := newWriterValidityCache()
-		// hookIDs captures every blob indexed in this batch — including ones
-		// re-indexed by the unstash cascade (which self-propagate visibility,
-		// so they're not in `indexed`) — for the asynchronous RBSR index hook.
-		// Enqueued only after this batch's transaction commits.
+		// One indexing state per batch transaction, shared with the unstash
+		// cascades it triggers. See indexBatch.
+		wc := newIndexBatch(derive)
+		// hookIDs captures every blob indexed in this batch, including ones
+		// re-indexed by the unstash cascade, for the asynchronous RBSR index
+		// hook. Enqueued only after this batch's transaction commits.
 		hookIDs := make([]int64, 0, len(batch))
 		// putBlock already tells us which blobs actually reached the disk, so
 		// throughput accounting is a pair of adds in a loop we already run —
@@ -146,11 +117,10 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 			opts.Kinds = &kinds
 		}
 		err = sqlitex.WithTx(conn, func() error {
-			// Track every blob we actually indexed in this batch so we can run
-			// one coalesced visibility propagation pass at the end instead of
-			// N separate recursive CTE walks (one per blob).
-			indexed := make([]int64, 0, len(batch))
-			for _, blk := range batch {
+			// Capabilities go first, so the batch's authority is in place
+			// before other blobs are authorized against it.
+			// Capabilities depend on no other blob, and the rest keep their order.
+			index := func(blk blocks.Block) error {
 				codec, hash := ipfs.DecodeCID(blk.Cid())
 				id, exists, err := idx.bs.putBlock(conn, 0, uint64(codec), hash, blk.RawData())
 				if err != nil {
@@ -171,19 +141,40 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 							Bytes: int64(len(blk.RawData())),
 						})
 					}
+
+					// Nothing assigns visibility to a blob we don't have, so raw
+					// media takes it from the blobs linking to it once it's
+					// stored, as indexed blobs do once they're indexed.
+					if !indexable {
+						wc.indexed = append(wc.indexed, id)
+					}
 				}
 
 				if exists || !indexable {
-					continue
+					return nil
 				}
 
-				if err := indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, wc, &hookIDs); err != nil {
-					return err
-				}
-				indexed = append(indexed, id)
+				return indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, wc, &hookIDs)
 			}
 
-			return propagateVisibilityBatch(conn, indexed)
+			for _, capabilities := range []bool{true, false} {
+				for _, blk := range batch {
+					codec, _ := ipfs.DecodeCID(blk.Cid())
+					if mayBeCapability(multicodec.Code(codec), blk.RawData()) != capabilities {
+						continue
+					}
+
+					if err := index(blk); err != nil {
+						return err
+					}
+				}
+
+				if err := wc.flush(opts, conn, idx.bs, idx.log, &hookIDs); err != nil {
+					return err
+				}
+			}
+
+			return nil
 		})
 		release()
 		if err != nil {
@@ -202,7 +193,8 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 	return nil
 }
 
-// DeleteBlock removes a block from the blockstore.
+// DeleteBlock removes a block. It fails while derived data cites the block,
+// such as Keyline facts from a Capability, or links from other blobs.
 func (idx *Index) DeleteBlock(ctx context.Context, c cid.Cid) error {
 	return idx.bs.DeleteBlock(ctx, c)
 }

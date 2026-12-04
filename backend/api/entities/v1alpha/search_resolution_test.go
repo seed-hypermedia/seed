@@ -1,7 +1,9 @@
 package entities
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,8 @@ import (
 	"seed/backend/core/coretest"
 	documents "seed/backend/genproto/documents/v3alpha"
 	entpb "seed/backend/genproto/entities/v1alpha"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -146,6 +150,56 @@ func isLatest(id string) bool {
 		id = id[:i]
 	}
 	return strings.HasSuffix(id, "&l")
+}
+
+func TestCommentDeletionTieBreak(t *testing.T) {
+	t.Parallel()
+	svc := newTestServices(t, "alice")
+	ctx := t.Context()
+	account := svc.me.Account
+	ts := time.Now().UTC().Add(-time.Minute).Round(blob.ClockPrecision)
+	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: "comment"}}}
+	target, err := blob.NewChange(account, cid.Undef, nil, 0, blob.ChangeBody{}, ts.Add(-2*time.Second))
+	require.NoError(t, err)
+	require.NoError(t, svc.idx.Put(ctx, target))
+	version := []cid.Cid{target.CID}
+	seed, err := blob.NewComment(account, "", account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts.Add(-time.Second))
+	require.NoError(t, err)
+	live, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts)
+	require.NoError(t, err)
+	deleted, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, ts)
+	require.NoError(t, err)
+	winner, loser := blocks.Block(live), blocks.Block(deleted)
+	wantDeleted := false
+
+	if bytes.Compare(deleted.CID.Hash(), live.CID.Hash()) > 0 {
+		winner, loser = deleted, live
+		wantDeleted = true
+	}
+
+	// Insert the CID winner first so an insertion-order tie-break selects the loser.
+	require.NoError(t, svc.idx.PutMany(ctx, []blocks.Block{winner, loser}))
+
+	authorID, err := sqlitex.QueryOnePool[int64](ctx, svc.entities.db, `SELECT id FROM public_keys WHERE principal = ?`, account.Principal())
+	require.NoError(t, err)
+	got, err := sqlitex.QueryOnePool[int](ctx, svc.entities.db, qIsDeletedComment(), authorID, string(seed.TSID()))
+	require.NoError(t, err)
+	require.Equal(t, wantDeleted, got != 0)
+
+	batch, err := json.Marshal([]map[string]any{{"author_id": authorID, "tsid": string(seed.TSID())}})
+	require.NoError(t, err)
+	conn, release, err := svc.entities.db.ReadConn(ctx)
+	require.NoError(t, err)
+	defer release()
+	rows := 0
+	require.NoError(t, sqlitex.Exec(conn, qBatchDeletedComments(), func(stmt *sqlite.Stmt) error {
+		rows++
+		require.Equal(t, authorID, stmt.ColumnInt64(0))
+		require.Equal(t, string(seed.TSID()), stmt.ColumnText(1))
+		require.Equal(t, wantDeleted, stmt.ColumnInt64(2) != 0)
+		return nil
+	}, string(batch)))
+	require.Equal(t, 1, rows)
 }
 
 func TestSearchEntitiesSharedGenesisAttribution(t *testing.T) {
@@ -299,6 +353,135 @@ func TestSearchEntitiesFoodVersions(t *testing.T) {
 	require.True(t, isLatest(byContent["I hate food"].Id), "unrelated later edits carry the current text forward to the latest version")
 }
 
+// The version a hit links to is decided per hit from the history of its
+// genesis, and a search reads that history once per genesis. These two tests
+// pin the outcomes for hits without a block ID (titles) and for several hits
+// that share one genesis.
+func TestSearchEntitiesTitleVersions(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	// The title is never written again; only the body changes.
+	kept := createDoc(t, svc, kp, "/lantern", 1, clock, append([]blob.OpMap{titleOp(t, "Amber lantern")}, blockOps("b1", "first body")...)...)
+	kept.edit(t, clock, replaceOp("b1", "second body"))
+
+	// The title is rewritten after it was first indexed.
+	renamed := createDoc(t, svc, kp, "/harbor", 1, clock, titleOp(t, "Cobalt harbor"))
+	renamed.edit(t, clock, titleOp(t, "Cobalt harbor at dusk"))
+
+	got := searchAll(t, svc, "Amber lantern")
+	require.Len(t, got, 1)
+	require.Equal(t, kept.iri(), entityDoc(got[0].Id))
+	require.True(t, isLatest(got[0].Id), "a title untouched by later body edits must link to the latest version")
+
+	got = searchAll(t, svc, "Cobalt harbor")
+	byContent := map[string]*entpb.Entity{}
+	for _, e := range got {
+		t.Logf("hit %q -> %s", e.Content, e.Id)
+		require.Equal(t, renamed.iri(), entityDoc(e.Id))
+		byContent[e.Content] = e
+	}
+
+	require.Contains(t, byContent, "Cobalt harbor")
+	require.Contains(t, byContent, "Cobalt harbor at dusk")
+	require.False(t, isLatest(byContent["Cobalt harbor"].Id), "the superseded title must link to its old version")
+	require.True(t, isLatest(byContent["Cobalt harbor at dusk"].Id), "the current title must link to the latest version")
+}
+
+func TestSearchEntitiesSharedGenesisVersions(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	// Three documents on one genesis, so every hit below reads the same history.
+	a := createDoc(t, svc, kp, "/a", 1, clock, append(blockOps("a1", "walrus stays here"), blockOps("a2", "filler one")...)...)
+	b := createDocOnGenesis(t, svc, kp, "/b", 1, a.genesis, clock, append(blockOps("b1", "walrus was here"), blockOps("b2", "filler two")...)...)
+	c := createDocOnGenesis(t, svc, kp, "/c", 1, a.genesis, clock, blockOps("c1", "walrus is newest")...)
+
+	a.edit(t, clock, replaceOp("a2", "filler one edited"))
+	b.edit(t, clock, replaceOp("b1", "walrus moved on"))
+	c.edit(t, clock, blockOps("c2", "filler three")...)
+
+	got := searchAll(t, svc, "walrus")
+	byContent := map[string]*entpb.Entity{}
+	for _, e := range got {
+		t.Logf("hit %q -> %s", e.Content, e.Id)
+		byContent[e.Content] = e
+	}
+
+	require.Len(t, byContent, 4)
+
+	require.Equal(t, a.iri(), entityDoc(byContent["walrus stays here"].Id))
+	require.True(t, isLatest(byContent["walrus stays here"].Id), "an untouched block must link to its document's latest version")
+
+	require.Equal(t, b.iri(), entityDoc(byContent["walrus was here"].Id))
+	require.False(t, isLatest(byContent["walrus was here"].Id), "a rewritten block must keep linking to the version that had the text")
+	require.Equal(t, b.iri(), entityDoc(byContent["walrus moved on"].Id))
+	require.True(t, isLatest(byContent["walrus moved on"].Id))
+
+	require.Equal(t, c.iri(), entityDoc(byContent["walrus is newest"].Id))
+	require.True(t, isLatest(byContent["walrus is newest"].Id), "an untouched block must link to its document's latest version")
+}
+
+// A block whose text around the match changes gives one result per distinct
+// text: the older one keeps linking to the version that had it, the newer one
+// to the latest version. A block moved without a text change stays one result
+// on the latest version. Later edits to other blocks, in this document or in
+// one sharing its genesis, add no results.
+func TestSearchEntitiesEditedAndMovedBlocks(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	ops := []blob.OpMap{titleOp(t, "Pelican notes")}
+	ops = append(ops, blockOps("edited", "the pelican eats fish")...)
+	ops = append(ops, blockOps("moved", "a pelican that moves")...)
+	ops = append(ops, blockOps("still", "one pelican stays put")...)
+	ops = append(ops, blockOps("other", "unrelated filler")...)
+	doc := createDoc(t, svc, kp, "/pelican", 1, clock, ops...)
+	sibling := createDocOnGenesis(t, svc, kp, "/sibling", 1, doc.genesis, clock, blockOps("s1", "sibling filler")...)
+
+	doc.edit(t, clock, replaceOp("edited", "the pelican eats only fresh fish"))
+	doc.edit(t, clock, blob.NewOpMoveBlocks("", []string{"moved"}, nil))
+	doc.edit(t, clock, replaceOp("other", "unrelated filler edited"))
+	sibling.edit(t, clock, replaceOp("s1", "sibling filler edited"))
+
+	type result struct {
+		content string
+		block   string
+		latest  bool
+	}
+
+	var got []result
+
+	for _, e := range searchAll(t, svc, "pelican") {
+		t.Logf("hit %s %q -> %s", e.Type, e.Content, e.Id)
+		require.Equal(t, doc.iri(), entityDoc(e.Id))
+
+		block := ""
+		if i := strings.Index(e.Id, "#"); i >= 0 {
+			block = e.Id[i+1:]
+		}
+
+		got = append(got, result{content: e.Content, block: block, latest: isLatest(e.Id)})
+	}
+
+	require.ElementsMatch(t, []result{
+		{content: "Pelican notes", latest: true},
+		{content: "the pelican eats fish", block: "edited", latest: false},
+		{content: "the pelican eats only fresh fish", block: "edited", latest: true},
+		{content: "a pelican that moves", block: "moved", latest: true},
+		{content: "one pelican stays put", block: "still", latest: true},
+	}, got)
+}
+
 func TestSearchEntitiesAccountNameListedOnce(t *testing.T) {
 	t.Parallel()
 
@@ -336,4 +519,66 @@ func TestSearchEntitiesAccountNameListedOnce(t *testing.T) {
 	require.Equal(t, "profile", res.Entities[0].Type)
 	require.Equal(t, "hm://"+account, res.Entities[0].Id)
 	require.Equal(t, "Lunaticoin", res.Entities[0].Content)
+}
+
+func TestSearchDelegatedCommentAuthority(t *testing.T) {
+	t.Parallel()
+	svc := newTestServices(t, "alice")
+	bob := coretest.NewTester("bob")
+	clock := newTestClock()
+	doc := createDoc(t, svc, svc.me.Account, "/comments", 1, clock, titleOp(t, "Comments"))
+	capability, err := blob.NewCapability(bob.Account, bob.Device.Principal(), bob.Account.Principal(), "", blob.RoleAgent, "", clock.next())
+	require.NoError(t, err)
+	require.NoError(t, svc.idx.Put(t.Context(), capability))
+	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegatedsearchneedle"}}}, blob.VisibilityPublic, clock.next())
+	require.NoError(t, err)
+	require.NoError(t, svc.idx.Put(t.Context(), comment))
+	expected := blob.RecordID{Authority: bob.Account.Principal(), TSID: comment.TSID()}.IRI().String()
+	results := searchAll(t, svc, "Delegatedsearchneedle")
+	require.Len(t, results, 1)
+	require.Equal(t, expected, results[0].Id)
+}
+
+func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
+	for _, delegated := range []bool{false, true} {
+		name := "direct"
+		if delegated {
+			name = "delegated"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			svc := newTestServices(t, "alice")
+			clock := newTestClock()
+			doc := createDoc(t, svc, svc.me.Account, "/citations", 1, clock, titleOp(t, "Citations"))
+			iris, err := json.Marshal([]string{doc.iri()})
+			require.NoError(t, err)
+			// Self-citation must leave the score at zero; a subsequent citation
+			// from a different account must increase it to one.
+			for i, author := range []coretest.Tester{svc.me, coretest.NewTester("bob")} {
+				signer := author.Account
+				if delegated {
+					signer = author.Device
+					capability, err := blob.NewCapability(author.Account, signer.Principal(), author.Account.Principal(), "", blob.RoleAgent, "", clock.next())
+					require.NoError(t, err)
+					require.NoError(t, svc.idx.Put(t.Context(), capability))
+				}
+
+				comment, err := blob.NewComment(signer, "", author.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
+					[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Citation"}}}, blob.VisibilityPublic, clock.next())
+				require.NoError(t, err)
+				require.NoError(t, svc.idx.Put(t.Context(), comment))
+				var score int
+
+				require.NoError(t, svc.entities.db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+					return sqlitex.Exec(conn, qAuthorAuthority(), func(stmt *sqlite.Stmt) error {
+						require.Equal(t, doc.iri(), stmt.ColumnText(0))
+						score = stmt.ColumnInt(1)
+						return nil
+					}, string(iris), string(iris))
+				}))
+				require.Equal(t, i, score)
+			}
+		})
+	}
 }

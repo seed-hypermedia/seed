@@ -12,6 +12,7 @@ export type DaemonConfig = {
   grpcPort: number
   p2pPort: number
   dataDir: string
+  allowedOrigins?: string[]
   /**
    * Use the vault key store (the one the desktop app runs with), with its
    * secrets in memory instead of the OS keychain. Needed to connect to a
@@ -24,7 +25,8 @@ export type DaemonInstance = {
   process: ChildProcess
   config: DaemonConfig
   kill: () => Promise<void>
-  waitForReady: () => Promise<void>
+  /** Wait for HTTP readiness and return the bound port, including when the requested port was zero. */
+  waitForReady: () => Promise<number>
 }
 
 function getDaemonBinaryPath(): string {
@@ -74,6 +76,7 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
     '-syncing.smart=true',
     '-syncing.no-sync-back=true',
     '-lndhub.mainnet=false',
+    ...(config.allowedOrigins?.length ? [`-api.allowed-origins=${config.allowedOrigins.join(',')}`] : []),
   ]
 
   console.log(`[Daemon] Spawning: ${binaryPath}`)
@@ -86,6 +89,7 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
     },
   })
 
+  let httpPort = config.httpPort
   let isReady = false
   let readyResolve: (() => void) | null = null
   let readyReject: ((err: Error) => void) | null = null
@@ -94,6 +98,10 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
   stderr.on('line', (line: string) => {
     console.log(`[Daemon stderr] ${line}`)
     if (line.includes('DaemonStarted')) {
+      if (config.httpPort === 0) {
+        const {httpListener} = JSON.parse(line) as {httpListener: string}
+        httpPort = Number(httpListener.slice(httpListener.lastIndexOf(':') + 1))
+      }
       isReady = true
       readyResolve?.()
     }
@@ -116,21 +124,20 @@ export async function spawnDaemon(config: DaemonConfig): Promise<DaemonInstance>
     }
   })
 
-  const waitForReady = async (): Promise<void> => {
-    if (isReady) return
+  const waitForReady = async (): Promise<number> => {
+    if (!isReady) {
+      await new Promise<void>((resolve, reject) => {
+        readyResolve = resolve
+        readyReject = reject
 
-    await new Promise<void>((resolve, reject) => {
-      readyResolve = resolve
-      readyReject = reject
-
-      // Timeout after 60 seconds
-      setTimeout(() => {
-        reject(new Error('Daemon startup timeout (60s)'))
-      }, 60_000)
-    })
-
-    // Also wait for HTTP endpoint to be ready
-    await waitForHttpReady(config.httpPort)
+        // Timeout after 60 seconds
+        setTimeout(() => {
+          reject(new Error('Daemon startup timeout (60s)'))
+        }, 60_000)
+      })
+    }
+    await waitForHttpReady(httpPort)
+    return httpPort
   }
 
   const kill = (): Promise<void> => {

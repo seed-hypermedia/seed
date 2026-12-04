@@ -8,33 +8,40 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {
   abbreviateUid,
-  getRoutePanel,
+  findContentBlock,
+  findLatestVersionWithBlock,
   getCommentTargetId,
   getDocumentTitle,
+  getRoutePanel,
+  queryChanges,
+  queryKeys,
+  queryResource,
   RenderResourceProvider,
   shouldBlockEmbeddedResource,
-  unpackHmId,
   useRenderResourceStack,
   useRouteLink,
   useUniversalClient,
 } from '@shm/shared'
-import {useAccount, useResource, useResources} from '@shm/shared/models/entity'
+import {commentThreadSelection} from '@shm/shared/comments'
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
+import {useAccount, useResolvedHmId, useResource, useResources} from '@shm/shared/models/entity'
+import type {DocumentPanelRoute} from '@shm/shared/routes'
 import {isHmDescendantOf} from '@shm/shared/utils/breadcrumbs'
 import {hmId} from '@shm/shared/utils/entity-id-url'
-import type {DocumentPanelRoute} from '@shm/shared/routes'
 import {useNavRoute} from '@shm/shared/utils/navigation'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {AlertCircle, FileSymlink as FileSymlinkIcon, FileText as FileTextIcon, Globe} from 'lucide-react'
-import React, {ReactNode, useMemo, useState} from 'react'
+import React, {ReactNode, useContext, useMemo, useState} from 'react'
 import {Button} from './button'
 import {Discussions} from './comments'
+import {ContentEmbed} from './content-embed'
 import {copyUrlToClipboardWithFeedback} from './copy-to-clipboard'
 import {EmbedWrapper, getEmbedDocumentRoute} from './embed-wrapper'
-import {ContentEmbed} from './content-embed'
 import {DocumentCard} from './newspaper'
+import {useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
-import {cn} from './utils'
 
 /** Props shared by embed block renderers. */
 type BlockContentProps<BlockType extends HMBlock = HMBlock> = {
@@ -72,12 +79,27 @@ export function ErrorBlock({
           {children}
         </div>
         {open ? (
-          <pre className="border-border rounded-md border bg-gray-100 p-2 dark:bg-gray-800">
+          <pre className="border-border bg-muted rounded-md border p-2">
             <code className="font-mono text-xs wrap-break-word">{JSON.stringify(debugData, null, 4)}</code>
           </pre>
         ) : null}
       </div>
     </Tooltip>
+  )
+}
+
+/**
+ * Loading placeholder for an embed inside a comment, where embeds collapse to a one-line quote.
+ * Mirrors the loaded quote's box (FragmentEmbedControls' 32px row around a 20px bordered line) so
+ * the comment or composer does not grow when the quoted content arrives.
+ */
+function CollapsedQuoteLoadingPlaceholder() {
+  return (
+    <div className="bg-primary/5 relative min-h-8 rounded-sm py-1" role="status" aria-label="Loading quote">
+      <div className="border-l-primary flex h-5 items-center border-l-3 px-2">
+        <div className="bg-muted h-3 w-40 animate-pulse rounded motion-reduce:animate-none" />
+      </div>
+    </div>
   )
 }
 
@@ -122,7 +144,8 @@ export function BlockEmbedCard({
   titleLinkOnly?: boolean
   hideInlineActions?: boolean
 }) {
-  const id = unpackHmId(block.link) ?? undefined
+  const resolved = useResolvedHmId(block.link)
+  const id = resolved.id ?? undefined
   const currentRoute = useNavRoute()
   const documentRoute = useMemo(() => (id ? getEmbedDocumentRoute(id, currentRoute) : undefined), [id, currentRoute])
   const renderResourceStack = useRenderResourceStack()
@@ -139,7 +162,8 @@ export function BlockEmbedCard({
     doc.data?.type === 'tombstone' ||
     latestCheck.data?.type === 'tombstone' ||
     latestCheck.isTombstone
-  if (doc.isInitialLoading)
+  if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
+  if (resolved.isLoading || doc.isInitialLoading)
     return (
       <div className="flex items-center justify-center">
         <Spinner />
@@ -225,7 +249,10 @@ export function BlockEmbedLink({
   openOnClick?: boolean
 }) {
   const url = block.link
-  const id = useMemo(() => unpackHmId(url) ?? undefined, [url])
+  const resolved = useResolvedHmId(url)
+  const id = resolved.id
+  if (resolved.isLoading) return <Spinner />
+  if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
   const isHm = !!id
 
   if (isHm && id) {
@@ -234,9 +261,8 @@ export function BlockEmbedLink({
   return <ExternalLinkEmbed url={url} parentBlockId={parentBlockId} openOnClick={openOnClick} />
 }
 
-/** HM-link variant: loads the target doc, picks the subdoc vs cross-doc icon,
- *  and renders a compact horizontal "card" with the same visual treatment as
- *  Card view. */
+/** HM-link variant: a small document tile (subdoc vs cross-doc icon) and the target
+ *  document's live title as link text. */
 function HmLinkEmbed({
   id,
   parentBlockId,
@@ -253,8 +279,7 @@ function HmLinkEmbed({
   const renderStack = useRenderResourceStack()
   const parentDocId =
     [...renderStack].reverse().find((entry) => entry.kind === 'document' && entry.id.id !== id.id)?.id ?? null
-  const isSubdoc = isHmDescendantOf(id, parentDocId)
-  const Icon = isSubdoc ? FileTextIcon : FileSymlinkIcon
+  const Icon = isHmDescendantOf(id, parentDocId) ? FileTextIcon : FileSymlinkIcon
   const documentRoute = useMemo(() => getEmbedDocumentRoute(id, currentRoute), [id, currentRoute])
   const titleLink = useRouteLink(openOnClick ? null : documentRoute)
   const titleIsLink = !openOnClick && !!titleLink.href
@@ -268,42 +293,31 @@ function HmLinkEmbed({
       openOnClick={openOnClick}
       viewType="Link"
     >
-      <div
-        className={cn(
-          'hover:bg-accent dark:hover:bg-accent flex w-full items-center gap-3 overflow-hidden rounded-lg',
-          'bg-white shadow-md transition-colors duration-300 dark:bg-black',
-          'px-3 py-2',
+      <div className="flex w-full items-center gap-2 overflow-hidden">
+        <div className="bg-muted flex size-7 shrink-0 items-center justify-center rounded-md">
+          <Icon className="text-muted-foreground size-4" strokeWidth={1.75} />
+        </div>
+        {titleIsLink ? (
+          <a
+            href={titleLink.href}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              titleLink.onClick?.(e)
+            }}
+            className={linkViewTextClass}
+          >
+            {title}
+          </a>
+        ) : (
+          <span className={linkViewTextClass}>{title}</span>
         )}
-      >
-        {/* Green icon placeholder, mirrors DocumentCard's no-cover variant. */}
-        <div className="flex aspect-square size-10 shrink-0 items-center justify-center rounded-md bg-emerald-100 dark:bg-emerald-900/30">
-          <Icon className="size-5 text-emerald-700 dark:text-emerald-400" strokeWidth={1.5} />
-        </div>
-        <div className="min-w-0 flex-1 overflow-hidden">
-          {titleIsLink ? (
-            <a
-              href={titleLink.href}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation()
-                titleLink.onClick?.(e)
-              }}
-              className="line-clamp-2 max-w-full font-sans text-base font-bold text-blue-600 no-underline hover:underline dark:text-blue-400"
-            >
-              {title}
-            </a>
-          ) : (
-            <span className="line-clamp-2 max-w-full font-sans text-base font-bold text-blue-600 dark:text-blue-400">
-              {title}
-            </span>
-          )}
-        </div>
       </div>
     </EmbedWrapper>
   )
 }
 
-/** Non-HM-link variant: shows site favicon or blue-globe fallback and link text. */
+/** Non-HM-link variant: the site's favicon (or a globe) and the link's domain as link text. */
 function ExternalLinkEmbed({
   url,
   parentBlockId,
@@ -315,76 +329,42 @@ function ExternalLinkEmbed({
 }) {
   const domain = useMemo(() => safeUrlHostname(url), [url])
   const [faviconFailed, setFaviconFailed] = useState(false)
-  // Try the site's own favicon directly via <img> tag
   const faviconSrc = domain ? `https://${domain}/favicon.ico` : null
   const linkText = domain || url
   const link = useRouteLink(url)
-  const sharedAttrs = {
-    'data-content-type': 'embed',
-    'data-url': url,
-    'data-view': 'Link',
-    'data-parent-block-id': parentBlockId ?? undefined,
-  }
-  const icon =
-    faviconSrc && !faviconFailed ? (
-      <img src={faviconSrc} alt="" className="size-5 shrink-0" onError={() => setFaviconFailed(true)} />
-    ) : (
-      <Globe className="size-5 shrink-0 text-blue-600 dark:text-blue-400" />
-    )
-
-  if (openOnClick) {
-    // Published view - whole row navigates.
-    return (
-      <a
-        {...sharedAttrs}
-        href={link.href}
-        onClick={link.onClick}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={cn(
-          'hover:bg-accent dark:hover:bg-accent flex w-full items-center gap-3 overflow-hidden rounded-lg',
-          'bg-white shadow-md transition-colors duration-300 dark:bg-black',
-          'px-3 py-2 no-underline',
-        )}
-      >
-        {icon}
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <span className="line-clamp-2 max-w-full font-sans text-base font-bold text-blue-600 dark:text-blue-400">
-            {linkText}
-          </span>
-        </div>
-      </a>
-    )
-  }
-  // Edit mode - only the title text navigates, the rest stays selectable.
   return (
     <div
-      {...sharedAttrs}
-      className={cn(
-        'hover:bg-accent dark:hover:bg-accent flex w-full items-center gap-3 overflow-hidden rounded-lg',
-        'bg-white shadow-md transition-colors duration-300 dark:bg-black',
-        'px-3 py-2',
-      )}
+      data-content-type="embed"
+      data-url={url}
+      data-view="Link"
+      data-parent-block-id={parentBlockId ?? undefined}
+      className="flex w-full items-center gap-2 overflow-hidden"
     >
-      {icon}
-      <div className="min-w-0 flex-1 overflow-hidden">
-        <a
-          href={link.href}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            link.onClick?.(e)
-          }}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="line-clamp-2 max-w-full font-sans text-base font-bold text-blue-600 no-underline hover:underline dark:text-blue-400"
-        >
-          {linkText}
-        </a>
-      </div>
+      {faviconSrc && !faviconFailed ? (
+        <img src={faviconSrc} alt="" className="size-4 shrink-0" onError={() => setFaviconFailed(true)} />
+      ) : (
+        <Globe className="text-link size-4 shrink-0" />
+      )}
+      <a
+        href={link.href}
+        // In the editor only the text navigates, so the rest of the block stays selectable.
+        onMouseDown={openOnClick ? undefined : (e) => e.stopPropagation()}
+        onClick={(e) => {
+          if (!openOnClick) e.stopPropagation()
+          link.onClick?.(e)
+        }}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={linkViewTextClass}
+      >
+        {linkText}
+      </a>
     </div>
   )
 }
+
+/** Link view text styled like an inline hyperlink in the document body. */
+const linkViewTextClass = 'link text-link hover:text-link-hover line-clamp-2 max-w-full'
 
 function safeUrlHostname(url: string): string | null {
   try {
@@ -416,16 +396,21 @@ export function BlockEmbedContent({
   openOnClick?: boolean
 }) {
   const renderResourceStack = useRenderResourceStack()
+  const inComment = useContext(CommentContentContext)
   // Memoize on `block.link` so `id` (and `id.blockRange`) keep a stable reference
   // across re-renders so the shared content presentation has a stable source.
+  const resolved = useResolvedHmId(block.link)
   const id = useMemo(() => {
-    const rawId = unpackHmId(block.link)
+    const rawId = resolved.id
     // When the link targets a specific codepoint range we MUST resolve against
     // the pinned version, otherwise later edits to the source doc shift the
     // range and the highlight lands on different text. Force `latest:false`
     // whenever blockRange is present, even on legacy links that still carry `&l`.
     return rawId && rawId.blockRange && rawId.version ? {...rawId, latest: false} : rawId
-  }, [block.link])
+  }, [resolved.id])
+  // Embeds inside a comment collapse to a one-line quote, so while one loads reserve that box
+  // instead of a spinner; otherwise the comment (or the composer) grows when the quote arrives.
+  const showCollapsedQuotePlaceholder = inComment
 
   const resource = useResource(id, {subscribed: true})
   // Check tombstone on latest version for version-pinned embeds.
@@ -448,6 +433,39 @@ export function BlockEmbedContent({
     latestCheck.data?.type === 'tombstone' ||
     latestCheck.isTombstone
 
+  const client = useUniversalClient()
+  const queryClient = useQueryClient()
+  const latestDoc = latestCheck.data?.type === 'document' ? latestCheck.data.document : undefined
+  const blockMissingInLatest = !!(
+    id?.blockRef &&
+    id.version &&
+    !id.latest &&
+    latestDoc &&
+    !findContentBlock(latestDoc.content, id.blockRef)
+  )
+  // Versions are immutable, so a resolved lookup never goes stale.
+  const resolvedBlockVersion = useQuery({
+    queryKey: [queryKeys.EMBED_BLOCK_VERSION, id?.id, id?.blockRef, id?.version],
+    enabled: blockMissingInLatest,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const targetId = hmId(id!.uid, {path: id!.path})
+      const changesOutput = await queryClient.fetchQuery(queryChanges(client, targetId))
+      return findLatestVersionWithBlock({
+        changes: changesOutput.changes,
+        latestVersion: changesOutput.latestVersion || latestDoc?.version || '',
+        knownVersion: id!.version!,
+        blockId: id!.blockRef!,
+        loadContent: async (version) => {
+          const res = await queryClient.fetchQuery(queryResource(client, hmId(id!.uid, {path: id!.path, version})))
+          return res?.type === 'document' ? res.document.content : null
+        },
+      })
+    },
+  })
+
+  if (resolved.isLoading) return showCollapsedQuotePlaceholder ? <CollapsedQuoteLoadingPlaceholder /> : <Spinner />
+  if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
   if (!id) return <ErrorBlock message="Invalid embed link" />
   if (isCyclicEmbed) return <CyclicEmbedBlock entityLabel={candidateKind || 'document'} />
   // No content available at all — banner without toggle
@@ -508,14 +526,22 @@ export function BlockEmbedContent({
     return commentContent
   }
 
+  // While the lookup runs (and as its fallback) the route uses the pinned version,
+  // which is known to contain the block.
+  const navId = blockMissingInLatest ? {...id, version: resolvedBlockVersion.data ?? id.version, latest: false} : id
   const embedContent = resource.isLoading ? (
-    <Spinner />
+    showCollapsedQuotePlaceholder ? (
+      <CollapsedQuoteLoadingPlaceholder />
+    ) : (
+      <Spinner />
+    )
   ) : document ? (
     <ContentEmbed
       key={block.link}
       id={id}
       blocks={document.content}
-      route={{key: 'document', id}}
+      route={{key: 'document', id: navId}}
+      keepVersion={blockMissingInLatest}
       viewType={block.attributes?.view}
       parentBlockId={parentBlockId}
       openOnClick={openOnClick}
@@ -540,7 +566,8 @@ export function BlockEmbedComments({
   openOnClick = true,
 }: BlockContentProps<HMBlockEmbed> & {openOnClick?: boolean}) {
   const client = useUniversalClient()
-  const id = unpackHmId(block.link)
+  const resolved = useResolvedHmId(block.link)
+  const id = resolved.id
   const renderResourceStack = useRenderResourceStack()
 
   const resource = useResource(id, {
@@ -550,7 +577,12 @@ export function BlockEmbedComments({
   // Check tombstone on latest version for version-pinned embeds.
   const latestCheckId = id?.version && !id?.latest ? hmId(id.uid, {path: id.path}) : null
   const latestCheck = useResource(latestCheckId)
+  // The comments belong to the embedded document, so its own space decides
+  // whether new conversations can start here.
+  const {showConversations} = useSpaceSettings(id?.uid)
 
+  if (resolved.isLoading) return <Spinner />
+  if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
   if (!id) {
     return <ErrorBlock message="Invalid embed link" />
   }
@@ -563,7 +595,7 @@ export function BlockEmbedComments({
   }
 
   const isDeleted = resource.isTombstone || latestCheck.data?.type === 'tombstone' || latestCheck.isTombstone
-  const CommentEditor = client.CommentEditor
+  const CommentEditor = showConversations ? client.CommentEditor : undefined
 
   const content = (
     <EmbedWrapper id={id} parentBlockId={parentBlockId} hideBorder openOnClick={openOnClick}>
@@ -618,7 +650,7 @@ export function BlockEmbedContentComment({
   const route = useMemo(() => {
     if (!targetDocId) return undefined
 
-    if (id.blockRef && typeof id.blockRange?.start === 'number' && typeof id.blockRange?.end === 'number') {
+    if (id.blockRef) {
       return {
         key: 'comments' as const,
         id: {...targetDocId, blockRef: id.blockRef, blockRange: id.blockRange},
@@ -632,19 +664,16 @@ export function BlockEmbedContentComment({
             : undefined,
       }
     }
-    if (activePanel) {
-      return {
-        key: 'document' as const,
-        id: targetDocId,
-        panel: activePanel,
-      }
-    }
+    const documentId =
+      currentRoute.key === 'document' && currentRoute.id.id === targetDocId.id
+        ? {...currentRoute.id, blockRef: null, blockRange: null}
+        : targetDocId
     return {
-      key: 'comments' as const,
-      id: targetDocId,
-      openComment: comment.id,
+      key: 'document' as const,
+      id: documentId,
+      panel: {key: 'comments' as const, id: documentId, ...commentThreadSelection(comment)},
     }
-  }, [targetDocId, activePanel, comment.id, comment.version, id])
+  }, [targetDocId, activePanel, comment, id, currentRoute])
 
   return (
     <ContentEmbed

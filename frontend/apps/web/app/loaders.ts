@@ -1,5 +1,7 @@
-import {getQueryBlockInput} from '@shm/editor/query-block-input'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {renderDocumentToHTML} from '@shm/editor/ssr-render'
+import {getDocumentContentWidth} from '@shm/shared/utils/document-layout'
+import {resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {hmBlockToEditorBlock} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {Code, ConnectError} from '@connectrpc/connect'
 import {redirect} from '@remix-run/react'
@@ -365,13 +367,6 @@ function stringifyWithBigInt(value: unknown): string {
   return JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
 }
 
-/** Mirrors getContentWidth in @shm/ui/layout (S/M/L → px). */
-function getContentWidthValue(contentWidth: unknown): number {
-  if (contentWidth === 'S') return 600
-  if (contentWidth === 'L') return 900
-  return 700
-}
-
 /** Cheap stable fingerprint (djb2) for SSR cache keys. */
 function hashString(s: string): string {
   let h = 5381
@@ -538,7 +533,13 @@ async function loadResourcePayload(
         queryClient: prefetchCtx.queryClient,
         // The mounted editor's content width: contentWidth setting minus the
         // px-4 content padding. Media with absolute px widths size against it.
-        editorWidth: getContentWidthValue(document.metadata?.contentWidth) - 32,
+        // Resolved against the space's setting the same way the page does, so
+        // the server render matches the width the client settles on.
+        editorWidth:
+          getDocumentContentWidth(
+            resolveDocumentDisplay(document.metadata, homeDocument?.metadata).contentWidth,
+            !docId.path?.length,
+          ) - 32,
         // The same context values WebSiteProvider passes on the client, so
         // block components produce identical URLs server-side.
         appContext: {
@@ -1007,6 +1008,24 @@ async function loadSiteResourcePayload<T extends Record<string, unknown> = Recor
       }
     }
 
+    // Prefetch the same home keys wave 1 of the resource prefetch uses so the
+    // not-found page server-renders the site name and header instead of a
+    // spinner with no site name (no dehydratedState) that then jumps to the
+    // "Document Not Found" card after hydration.
+    let notFoundDehydratedState: DehydratedState | undefined
+    try {
+      const notFoundPrefetchCtx = createPrefetchContext()
+      const client = serverUniversalClient
+      await Promise.allSettled([
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryResource(client, id)),
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryResource(client, hmId(id.uid, {latest: true}))),
+        notFoundPrefetchCtx.queryClient.prefetchQuery(queryDirectory(client, hmId(id.uid, {latest: true}), 'Children')),
+      ])
+      notFoundDehydratedState = dehydratePrefetchContext(notFoundPrefetchCtx)
+    } catch (prefetchError) {
+      console.error('Error prefetching not-found page home data', prefetchError)
+    }
+
     return wrapJSON(
       {
         id,
@@ -1015,6 +1034,7 @@ async function loadSiteResourcePayload<T extends Record<string, unknown> = Recor
         originHomeId,
         daemonError,
         metadataId,
+        dehydratedState: notFoundDehydratedState,
         ...(extraData || {}),
       },
       {status: id ? 200 : 404},

@@ -152,3 +152,97 @@ func TestErrClose(t *testing.T) {
 	require.ErrorIs(t, both, orig, "close failed -> original must NOT be dropped")
 	require.ErrorIs(t, both, closeErr, "close failed -> close error also reported")
 }
+
+// TestWALCheckpointerStats holds a read transaction open, which is what stops
+// a PASSIVE checkpoint from copying the whole WAL, and checks the stats say so and then
+// say it is over once the reader is gone.
+func TestWALCheckpointerStats(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "test.sqlite")
+
+	w, err := sqlite.OpenConn(path, testWALFlags)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, w.Close()) }()
+	require.NoError(t, sqlitex.ExecTransient(w, "PRAGMA wal_autocheckpoint=0;", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "CREATE TABLE t (x INTEGER);", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO t (x) VALUES (1);", nil))
+
+	c, err := newWALCheckpointer(path, time.Second, zap.NewNop())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, c.Close()) }()
+
+	require.Zero(t, c.Stats().Passes)
+
+	r, err := sqlite.OpenConn(path, testWALFlags)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, r.Close()) }()
+	require.NoError(t, sqlitex.ExecTransient(r, "BEGIN;", nil))
+	require.NoError(t, sqlitex.ExecTransient(r, "SELECT count(*) FROM t;", nil))
+
+	// Frames written after the reader took its snapshot cannot be copied
+	// past it.
+	for i := range 100 {
+		require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO t (x) VALUES (?);", nil, i))
+	}
+
+	c.tick()
+	c.tick()
+
+	st := c.Stats()
+	require.Equal(t, int64(2), st.Passes)
+	require.Less(t, st.Checkpointed, st.WALFrames, "the open read transaction keeps the newer frames in the WAL")
+	require.Equal(t, int64(2), st.BehindStreak)
+	require.Equal(t, st.WALFrames, st.LargestWALFrames)
+	require.True(t, st.LastDrainedAt.IsZero(), "the WAL has never been fully copied")
+	require.False(t, st.LastAt.IsZero())
+
+	require.NoError(t, sqlitex.ExecTransient(r, "COMMIT;", nil))
+	c.tick()
+
+	st = c.Stats()
+	require.Zero(t, st.BehindStreak)
+	require.Equal(t, int64(2), st.LongestBehindStreak)
+	require.Equal(t, st.WALFrames, st.Checkpointed)
+	require.False(t, st.LastDrainedAt.IsZero())
+}
+
+// TestDatabaseSection checks the section reports the files and the tables
+// it can size, and skips the ones the schema does not have.
+func TestDatabaseSection(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "test.sqlite")
+
+	w, err := sqlite.OpenConn(path, testWALFlags)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, w.Close()) }()
+	require.NoError(t, sqlitex.ExecTransient(w, "PRAGMA wal_autocheckpoint=0;", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "CREATE TABLE peers (pid TEXT);", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "CREATE TABLE rbsr_scope (id INTEGER PRIMARY KEY, materialized INTEGER NOT NULL DEFAULT 0);", nil))
+	require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO rbsr_scope (materialized) VALUES (1), (0), (0);", nil))
+	for i := range 7 {
+		require.NoError(t, sqlitex.ExecTransient(w, "INSERT INTO peers (pid) VALUES (?);", nil, i))
+	}
+
+	c, err := newWALCheckpointer(path, time.Second, zap.NewNop())
+	require.NoError(t, err)
+	defer func() { require.NoError(t, c.Close()) }()
+	c.tick()
+
+	st := c.state(path, 4096)
+	require.Empty(t, st.Err)
+	require.Positive(t, st.WALBytes)
+	require.Positive(t, st.PageCount)
+	require.Equal(t, int64(4096), st.StartupWALBytes)
+	require.Equal(t, []tableSize{{Name: "peers", MaxRowID: 7}, {Name: "rbsr_scope", MaxRowID: 3}}, st.Tables)
+	require.True(t, st.HasScopes)
+	require.Equal(t, int64(3), st.Scopes)
+	require.Equal(t, int64(2), st.StaleScopes)
+	require.Contains(t, st.status(), "sync scopes 3 of which stale 2")
+	require.Equal(t, int64(1), st.Checkpoint.Passes)
+
+	body := string(renderDatabaseSection(st))
+	require.Contains(t, body, "WAL file")
+	require.Contains(t, body, "<td>peers</td><td class=\"num\">7</td>")
+}

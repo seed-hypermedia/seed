@@ -94,24 +94,28 @@ const (
 	C_BlobsSize       = "blobs.size"
 )
 
-// Table comment_live.
+// Table comments_live.
 const (
-	CommentLive         sqlitegen.Table  = "comment_live"
-	CommentLiveBlobID   sqlitegen.Column = "comment_live.blob_id"
-	CommentLiveGenesis  sqlitegen.Column = "comment_live.genesis"
-	CommentLiveResource sqlitegen.Column = "comment_live.resource"
-	CommentLiveTs       sqlitegen.Column = "comment_live.ts"
-	CommentLiveTsid     sqlitegen.Column = "comment_live.tsid"
+	CommentsLive          sqlitegen.Table  = "comments_live"
+	CommentsLiveAuthority sqlitegen.Column = "comments_live.authority"
+	CommentsLiveBlobID    sqlitegen.Column = "comments_live.blob_id"
+	CommentsLiveGenesis   sqlitegen.Column = "comments_live.genesis"
+	CommentsLiveHash      sqlitegen.Column = "comments_live.hash"
+	CommentsLiveResource  sqlitegen.Column = "comments_live.resource"
+	CommentsLiveTs        sqlitegen.Column = "comments_live.ts"
+	CommentsLiveTsid      sqlitegen.Column = "comments_live.tsid"
 )
 
-// Table comment_live. Plain strings.
+// Table comments_live. Plain strings.
 const (
-	T_CommentLive         = "comment_live"
-	C_CommentLiveBlobID   = "comment_live.blob_id"
-	C_CommentLiveGenesis  = "comment_live.genesis"
-	C_CommentLiveResource = "comment_live.resource"
-	C_CommentLiveTs       = "comment_live.ts"
-	C_CommentLiveTsid     = "comment_live.tsid"
+	T_CommentsLive          = "comments_live"
+	C_CommentsLiveAuthority = "comments_live.authority"
+	C_CommentsLiveBlobID    = "comments_live.blob_id"
+	C_CommentsLiveGenesis   = "comments_live.genesis"
+	C_CommentsLiveHash      = "comments_live.hash"
+	C_CommentsLiveResource  = "comments_live.resource"
+	C_CommentsLiveTs        = "comments_live.ts"
+	C_CommentsLiveTsid      = "comments_live.tsid"
 )
 
 // Table document_attribute_keys.
@@ -178,17 +182,13 @@ const (
 	DocumentGenerationsAuthors              sqlitegen.Column = "document_generations.authors"
 	DocumentGenerationsChangeCount          sqlitegen.Column = "document_generations.change_count"
 	DocumentGenerationsChanges              sqlitegen.Column = "document_generations.changes"
-	DocumentGenerationsCommentCount         sqlitegen.Column = "document_generations.comment_count"
 	DocumentGenerationsGeneration           sqlitegen.Column = "document_generations.generation"
 	DocumentGenerationsGenesis              sqlitegen.Column = "document_generations.genesis"
 	DocumentGenerationsGenesisChangeTime    sqlitegen.Column = "document_generations.genesis_change_time"
 	DocumentGenerationsHeads                sqlitegen.Column = "document_generations.heads"
 	DocumentGenerationsIsDeleted            sqlitegen.Column = "document_generations.is_deleted"
-	DocumentGenerationsLastActivityTime     sqlitegen.Column = "document_generations.last_activity_time"
 	DocumentGenerationsLastAliveRefTime     sqlitegen.Column = "document_generations.last_alive_ref_time"
 	DocumentGenerationsLastChangeTime       sqlitegen.Column = "document_generations.last_change_time"
-	DocumentGenerationsLastComment          sqlitegen.Column = "document_generations.last_comment"
-	DocumentGenerationsLastCommentTime      sqlitegen.Column = "document_generations.last_comment_time"
 	DocumentGenerationsLastTombstoneRefTime sqlitegen.Column = "document_generations.last_tombstone_ref_time"
 	DocumentGenerationsResource             sqlitegen.Column = "document_generations.resource"
 	DocumentGenerationsVisibility           sqlitegen.Column = "document_generations.visibility"
@@ -201,57 +201,17 @@ const (
 	C_DocumentGenerationsAuthors              = "document_generations.authors"
 	C_DocumentGenerationsChangeCount          = "document_generations.change_count"
 	C_DocumentGenerationsChanges              = "document_generations.changes"
-	C_DocumentGenerationsCommentCount         = "document_generations.comment_count"
 	C_DocumentGenerationsGeneration           = "document_generations.generation"
 	C_DocumentGenerationsGenesis              = "document_generations.genesis"
 	C_DocumentGenerationsGenesisChangeTime    = "document_generations.genesis_change_time"
 	C_DocumentGenerationsHeads                = "document_generations.heads"
 	C_DocumentGenerationsIsDeleted            = "document_generations.is_deleted"
-	C_DocumentGenerationsLastActivityTime     = "document_generations.last_activity_time"
 	C_DocumentGenerationsLastAliveRefTime     = "document_generations.last_alive_ref_time"
 	C_DocumentGenerationsLastChangeTime       = "document_generations.last_change_time"
-	C_DocumentGenerationsLastComment          = "document_generations.last_comment"
-	C_DocumentGenerationsLastCommentTime      = "document_generations.last_comment_time"
 	C_DocumentGenerationsLastTombstoneRefTime = "document_generations.last_tombstone_ref_time"
 	C_DocumentGenerationsResource             = "document_generations.resource"
 	C_DocumentGenerationsVisibility           = "document_generations.visibility"
 	C_DocumentGenerationsVisibilityTimestamp  = "document_generations.visibility_timestamp"
-)
-
-// Table document_reference_summaries.
-const (
-	DocumentReferenceSummaries             sqlitegen.Table  = "document_reference_summaries"
-	DocumentReferenceSummariesGeneration   sqlitegen.Column = "document_reference_summaries.generation"
-	DocumentReferenceSummariesGenesis      sqlitegen.Column = "document_reference_summaries.genesis"
-	DocumentReferenceSummariesHasSelfQuery sqlitegen.Column = "document_reference_summaries.has_self_query"
-	DocumentReferenceSummariesHeads        sqlitegen.Column = "document_reference_summaries.heads"
-	DocumentReferenceSummariesResource     sqlitegen.Column = "document_reference_summaries.resource"
-	DocumentReferenceSummariesStatus       sqlitegen.Column = "document_reference_summaries.status"
-)
-
-// Table document_reference_summaries. Plain strings.
-const (
-	T_DocumentReferenceSummaries             = "document_reference_summaries"
-	C_DocumentReferenceSummariesGeneration   = "document_reference_summaries.generation"
-	C_DocumentReferenceSummariesGenesis      = "document_reference_summaries.genesis"
-	C_DocumentReferenceSummariesHasSelfQuery = "document_reference_summaries.has_self_query"
-	C_DocumentReferenceSummariesHeads        = "document_reference_summaries.heads"
-	C_DocumentReferenceSummariesResource     = "document_reference_summaries.resource"
-	C_DocumentReferenceSummariesStatus       = "document_reference_summaries.status"
-)
-
-// Table document_reference_targets.
-const (
-	DocumentReferenceTargets          sqlitegen.Table  = "document_reference_targets"
-	DocumentReferenceTargetsParent    sqlitegen.Column = "document_reference_targets.parent"
-	DocumentReferenceTargetsTargetIRI sqlitegen.Column = "document_reference_targets.target_iri"
-)
-
-// Table document_reference_targets. Plain strings.
-const (
-	T_DocumentReferenceTargets          = "document_reference_targets"
-	C_DocumentReferenceTargetsParent    = "document_reference_targets.parent"
-	C_DocumentReferenceTargetsTargetIRI = "document_reference_targets.target_iri"
 )
 
 // Table domains.
@@ -389,25 +349,17 @@ const (
 // Table fts.
 const (
 	Fts           sqlitegen.Table  = "fts"
-	FtsBlobID     sqlitegen.Column = "fts.blob_id"
-	FtsBlockID    sqlitegen.Column = "fts.block_id"
 	FtsFts        sqlitegen.Column = "fts.fts"
 	FtsRank       sqlitegen.Column = "fts.rank"
 	FtsRawContent sqlitegen.Column = "fts.raw_content"
-	FtsType       sqlitegen.Column = "fts.type"
-	FtsVersion    sqlitegen.Column = "fts.version"
 )
 
 // Table fts. Plain strings.
 const (
 	T_Fts           = "fts"
-	C_FtsBlobID     = "fts.blob_id"
-	C_FtsBlockID    = "fts.block_id"
 	C_FtsFts        = "fts.fts"
 	C_FtsRank       = "fts.rank"
 	C_FtsRawContent = "fts.raw_content"
-	C_FtsType       = "fts.type"
-	C_FtsVersion    = "fts.version"
 )
 
 // Table fts_config.
@@ -428,10 +380,6 @@ const (
 const (
 	FtsContent   sqlitegen.Table  = "fts_content"
 	FtsContentC0 sqlitegen.Column = "fts_content.c0"
-	FtsContentC1 sqlitegen.Column = "fts_content.c1"
-	FtsContentC2 sqlitegen.Column = "fts_content.c2"
-	FtsContentC3 sqlitegen.Column = "fts_content.c3"
-	FtsContentC4 sqlitegen.Column = "fts_content.c4"
 	FtsContentID sqlitegen.Column = "fts_content.id"
 )
 
@@ -439,10 +387,6 @@ const (
 const (
 	T_FtsContent   = "fts_content"
 	C_FtsContentC0 = "fts_content.c0"
-	C_FtsContentC1 = "fts_content.c1"
-	C_FtsContentC2 = "fts_content.c2"
-	C_FtsContentC3 = "fts_content.c3"
-	C_FtsContentC4 = "fts_content.c4"
 	C_FtsContentID = "fts_content.id"
 )
 
@@ -496,7 +440,8 @@ const (
 	FtsIndexBlobID      sqlitegen.Column = "fts_index.blob_id"
 	FtsIndexBlockID     sqlitegen.Column = "fts_index.block_id"
 	FtsIndexGenesisBlob sqlitegen.Column = "fts_index.genesis_blob"
-	FtsIndexRowid       sqlitegen.Column = "fts_index.rowid"
+	FtsIndexID          sqlitegen.Column = "fts_index.id"
+	FtsIndexText        sqlitegen.Column = "fts_index.text"
 	FtsIndexTs          sqlitegen.Column = "fts_index.ts"
 	FtsIndexType        sqlitegen.Column = "fts_index.type"
 	FtsIndexVersion     sqlitegen.Column = "fts_index.version"
@@ -508,10 +453,101 @@ const (
 	C_FtsIndexBlobID      = "fts_index.blob_id"
 	C_FtsIndexBlockID     = "fts_index.block_id"
 	C_FtsIndexGenesisBlob = "fts_index.genesis_blob"
-	C_FtsIndexRowid       = "fts_index.rowid"
+	C_FtsIndexID          = "fts_index.id"
+	C_FtsIndexText        = "fts_index.text"
 	C_FtsIndexTs          = "fts_index.ts"
 	C_FtsIndexType        = "fts_index.type"
 	C_FtsIndexVersion     = "fts_index.version"
+)
+
+// Table fts_texts.
+const (
+	FtsTexts     sqlitegen.Table  = "fts_texts"
+	FtsTextsHash sqlitegen.Column = "fts_texts.hash"
+	FtsTextsID   sqlitegen.Column = "fts_texts.id"
+)
+
+// Table fts_texts. Plain strings.
+const (
+	T_FtsTexts     = "fts_texts"
+	C_FtsTextsHash = "fts_texts.hash"
+	C_FtsTextsID   = "fts_texts.id"
+)
+
+// Table keyline_delegations.
+const (
+	KeylineDelegations         sqlitegen.Table  = "keyline_delegations"
+	KeylineDelegationsAudience sqlitegen.Column = "keyline_delegations.audience"
+	KeylineDelegationsBlobID   sqlitegen.Column = "keyline_delegations.blob_id"
+	KeylineDelegationsID       sqlitegen.Column = "keyline_delegations.id"
+	KeylineDelegationsIssuer   sqlitegen.Column = "keyline_delegations.issuer"
+	KeylineDelegationsPower    sqlitegen.Column = "keyline_delegations.power"
+	KeylineDelegationsSubject  sqlitegen.Column = "keyline_delegations.subject"
+)
+
+// Table keyline_delegations. Plain strings.
+const (
+	T_KeylineDelegations         = "keyline_delegations"
+	C_KeylineDelegationsAudience = "keyline_delegations.audience"
+	C_KeylineDelegationsBlobID   = "keyline_delegations.blob_id"
+	C_KeylineDelegationsID       = "keyline_delegations.id"
+	C_KeylineDelegationsIssuer   = "keyline_delegations.issuer"
+	C_KeylineDelegationsPower    = "keyline_delegations.power"
+	C_KeylineDelegationsSubject  = "keyline_delegations.subject"
+)
+
+// Table keyline_edges.
+const (
+	KeylineEdges         sqlitegen.Table  = "keyline_edges"
+	KeylineEdgesAudience sqlitegen.Column = "keyline_edges.audience"
+	KeylineEdgesPower    sqlitegen.Column = "keyline_edges.power"
+	KeylineEdgesSubject  sqlitegen.Column = "keyline_edges.subject"
+)
+
+// Table keyline_edges. Plain strings.
+const (
+	T_KeylineEdges         = "keyline_edges"
+	C_KeylineEdgesAudience = "keyline_edges.audience"
+	C_KeylineEdgesPower    = "keyline_edges.power"
+	C_KeylineEdgesSubject  = "keyline_edges.subject"
+)
+
+// Table keyline_nodes.
+const (
+	KeylineNodes        sqlitegen.Table  = "keyline_nodes"
+	KeylineNodesBlobID  sqlitegen.Column = "keyline_nodes.blob_id"
+	KeylineNodesBlobKey sqlitegen.Column = "keyline_nodes.blob_key"
+	KeylineNodesID      sqlitegen.Column = "keyline_nodes.id"
+	KeylineNodesName    sqlitegen.Column = "keyline_nodes.name"
+	KeylineNodesTs      sqlitegen.Column = "keyline_nodes.ts"
+)
+
+// Table keyline_nodes. Plain strings.
+const (
+	T_KeylineNodes        = "keyline_nodes"
+	C_KeylineNodesBlobID  = "keyline_nodes.blob_id"
+	C_KeylineNodesBlobKey = "keyline_nodes.blob_key"
+	C_KeylineNodesID      = "keyline_nodes.id"
+	C_KeylineNodesName    = "keyline_nodes.name"
+	C_KeylineNodesTs      = "keyline_nodes.ts"
+)
+
+// Table keyline_revocations.
+const (
+	KeylineRevocations       sqlitegen.Table  = "keyline_revocations"
+	KeylineRevocationsBlobID sqlitegen.Column = "keyline_revocations.blob_id"
+	KeylineRevocationsID     sqlitegen.Column = "keyline_revocations.id"
+	KeylineRevocationsIssuer sqlitegen.Column = "keyline_revocations.issuer"
+	KeylineRevocationsTarget sqlitegen.Column = "keyline_revocations.target"
+)
+
+// Table keyline_revocations. Plain strings.
+const (
+	T_KeylineRevocations       = "keyline_revocations"
+	C_KeylineRevocationsBlobID = "keyline_revocations.blob_id"
+	C_KeylineRevocationsID     = "keyline_revocations.id"
+	C_KeylineRevocationsIssuer = "keyline_revocations.issuer"
+	C_KeylineRevocationsTarget = "keyline_revocations.target"
 )
 
 // Table kv.
@@ -804,11 +840,13 @@ var Schema = sqlitegen.Schema{
 		BlobsInsertTime:                         {Table: Blobs, SQLType: "INTEGER"},
 		BlobsMultihash:                          {Table: Blobs, SQLType: "BLOB"},
 		BlobsSize:                               {Table: Blobs, SQLType: "INTEGER"},
-		CommentLiveBlobID:                       {Table: CommentLive, SQLType: "INTEGER"},
-		CommentLiveGenesis:                      {Table: CommentLive, SQLType: "TEXT"},
-		CommentLiveResource:                     {Table: CommentLive, SQLType: "INTEGER"},
-		CommentLiveTs:                           {Table: CommentLive, SQLType: "INTEGER"},
-		CommentLiveTsid:                         {Table: CommentLive, SQLType: "TEXT"},
+		CommentsLiveAuthority:                   {Table: CommentsLive, SQLType: "INTEGER"},
+		CommentsLiveBlobID:                      {Table: CommentsLive, SQLType: "INTEGER"},
+		CommentsLiveGenesis:                     {Table: CommentsLive, SQLType: "TEXT"},
+		CommentsLiveHash:                        {Table: CommentsLive, SQLType: "TEXT"},
+		CommentsLiveResource:                    {Table: CommentsLive, SQLType: "INTEGER"},
+		CommentsLiveTs:                          {Table: CommentsLive, SQLType: "INTEGER"},
+		CommentsLiveTsid:                        {Table: CommentsLive, SQLType: "TEXT"},
 		DocumentAttributeKeysID:                 {Table: DocumentAttributeKeys, SQLType: "INTEGER"},
 		DocumentAttributeKeysKey:                {Table: DocumentAttributeKeys, SQLType: "TEXT"},
 		DocumentAttributeKeysSearchKey:          {Table: DocumentAttributeKeys, SQLType: "TEXT"},
@@ -826,29 +864,17 @@ var Schema = sqlitegen.Schema{
 		DocumentGenerationsAuthors:              {Table: DocumentGenerations, SQLType: "JSON"},
 		DocumentGenerationsChangeCount:          {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsChanges:              {Table: DocumentGenerations, SQLType: "BLOB"},
-		DocumentGenerationsCommentCount:         {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsGeneration:           {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsGenesis:              {Table: DocumentGenerations, SQLType: "TEXT"},
 		DocumentGenerationsGenesisChangeTime:    {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsHeads:                {Table: DocumentGenerations, SQLType: "JSON"},
 		DocumentGenerationsIsDeleted:            {Table: DocumentGenerations, SQLType: ""},
-		DocumentGenerationsLastActivityTime:     {Table: DocumentGenerations, SQLType: ""},
 		DocumentGenerationsLastAliveRefTime:     {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsLastChangeTime:       {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DocumentGenerationsLastComment:          {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DocumentGenerationsLastCommentTime:      {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsLastTombstoneRefTime: {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsResource:             {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsVisibility:           {Table: DocumentGenerations, SQLType: "TEXT"},
 		DocumentGenerationsVisibilityTimestamp:  {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DocumentReferenceSummariesGeneration:    {Table: DocumentReferenceSummaries, SQLType: "INTEGER"},
-		DocumentReferenceSummariesGenesis:       {Table: DocumentReferenceSummaries, SQLType: "TEXT"},
-		DocumentReferenceSummariesHasSelfQuery:  {Table: DocumentReferenceSummaries, SQLType: "INTEGER"},
-		DocumentReferenceSummariesHeads:         {Table: DocumentReferenceSummaries, SQLType: "JSON"},
-		DocumentReferenceSummariesResource:      {Table: DocumentReferenceSummaries, SQLType: "INTEGER"},
-		DocumentReferenceSummariesStatus:        {Table: DocumentReferenceSummaries, SQLType: "INTEGER"},
-		DocumentReferenceTargetsParent:          {Table: DocumentReferenceTargets, SQLType: "INTEGER"},
-		DocumentReferenceTargetsTargetIRI:       {Table: DocumentReferenceTargets, SQLType: "TEXT"},
 		DomainsDomain:                           {Table: Domains, SQLType: "TEXT"},
 		DomainsLastCheck:                        {Table: Domains, SQLType: "INTEGER"},
 		DomainsLastConfig:                       {Table: Domains, SQLType: "JSON"},
@@ -875,20 +901,12 @@ var Schema = sqlitegen.Schema{
 		EmbeddingsRowidsRowid:                   {Table: EmbeddingsRowids, SQLType: "INTEGER"},
 		EmbeddingsVectorChunks00Rowid:           {Table: EmbeddingsVectorChunks00, SQLType: ""},
 		EmbeddingsVectorChunks00Vectors:         {Table: EmbeddingsVectorChunks00, SQLType: "BLOB"},
-		FtsBlobID:                               {Table: Fts, SQLType: ""},
-		FtsBlockID:                              {Table: Fts, SQLType: ""},
 		FtsFts:                                  {Table: Fts, SQLType: ""},
 		FtsRank:                                 {Table: Fts, SQLType: ""},
 		FtsRawContent:                           {Table: Fts, SQLType: ""},
-		FtsType:                                 {Table: Fts, SQLType: ""},
-		FtsVersion:                              {Table: Fts, SQLType: ""},
 		FtsConfigK:                              {Table: FtsConfig, SQLType: ""},
 		FtsConfigV:                              {Table: FtsConfig, SQLType: ""},
 		FtsContentC0:                            {Table: FtsContent, SQLType: ""},
-		FtsContentC1:                            {Table: FtsContent, SQLType: ""},
-		FtsContentC2:                            {Table: FtsContent, SQLType: ""},
-		FtsContentC3:                            {Table: FtsContent, SQLType: ""},
-		FtsContentC4:                            {Table: FtsContent, SQLType: ""},
 		FtsContentID:                            {Table: FtsContent, SQLType: "INTEGER"},
 		FtsDataBlock:                            {Table: FtsData, SQLType: "BLOB"},
 		FtsDataID:                               {Table: FtsData, SQLType: "INTEGER"},
@@ -900,10 +918,31 @@ var Schema = sqlitegen.Schema{
 		FtsIndexBlobID:                          {Table: FtsIndex, SQLType: "INTEGER"},
 		FtsIndexBlockID:                         {Table: FtsIndex, SQLType: "TEXT"},
 		FtsIndexGenesisBlob:                     {Table: FtsIndex, SQLType: "INTEGER"},
-		FtsIndexRowid:                           {Table: FtsIndex, SQLType: "INTEGER"},
+		FtsIndexID:                              {Table: FtsIndex, SQLType: "INTEGER"},
+		FtsIndexText:                            {Table: FtsIndex, SQLType: "INTEGER"},
 		FtsIndexTs:                              {Table: FtsIndex, SQLType: "INTEGER"},
 		FtsIndexType:                            {Table: FtsIndex, SQLType: "TEXT"},
 		FtsIndexVersion:                         {Table: FtsIndex, SQLType: "TEXT"},
+		FtsTextsHash:                            {Table: FtsTexts, SQLType: "BLOB"},
+		FtsTextsID:                              {Table: FtsTexts, SQLType: "INTEGER"},
+		KeylineDelegationsAudience:              {Table: KeylineDelegations, SQLType: "INTEGER"},
+		KeylineDelegationsBlobID:                {Table: KeylineDelegations, SQLType: "INTEGER"},
+		KeylineDelegationsID:                    {Table: KeylineDelegations, SQLType: "TEXT"},
+		KeylineDelegationsIssuer:                {Table: KeylineDelegations, SQLType: "INTEGER"},
+		KeylineDelegationsPower:                 {Table: KeylineDelegations, SQLType: "INTEGER"},
+		KeylineDelegationsSubject:               {Table: KeylineDelegations, SQLType: "INTEGER"},
+		KeylineEdgesAudience:                    {Table: KeylineEdges, SQLType: "INTEGER"},
+		KeylineEdgesPower:                       {Table: KeylineEdges, SQLType: "INTEGER"},
+		KeylineEdgesSubject:                     {Table: KeylineEdges, SQLType: "INTEGER"},
+		KeylineNodesBlobID:                      {Table: KeylineNodes, SQLType: "INTEGER"},
+		KeylineNodesBlobKey:                     {Table: KeylineNodes, SQLType: "TEXT"},
+		KeylineNodesID:                          {Table: KeylineNodes, SQLType: "INTEGER"},
+		KeylineNodesName:                        {Table: KeylineNodes, SQLType: "TEXT"},
+		KeylineNodesTs:                          {Table: KeylineNodes, SQLType: "INTEGER"},
+		KeylineRevocationsBlobID:                {Table: KeylineRevocations, SQLType: "INTEGER"},
+		KeylineRevocationsID:                    {Table: KeylineRevocations, SQLType: "TEXT"},
+		KeylineRevocationsIssuer:                {Table: KeylineRevocations, SQLType: "INTEGER"},
+		KeylineRevocationsTarget:                {Table: KeylineRevocations, SQLType: "TEXT"},
 		KVKey:                                   {Table: KV, SQLType: "TEXT"},
 		KVValue:                                 {Table: KV, SQLType: "TEXT"},
 		PeersAddresses:                          {Table: Peers, SQLType: "TEXT"},

@@ -49,6 +49,7 @@ import {createHypermediaDocLinkPlugin} from './hypermedia-link-plugin'
 import {InlineAddBlockButton} from './inline-add-block-button'
 import {MentionMenuPositioner} from './mention-menu-positioner'
 import {PublishRequiredDialog} from './publish-required-dialog'
+import {replaceEditorContent} from './replace-editor-content'
 import {hmBlockSchema, HMBlockSchema} from './schema'
 import {getSlashMenuItems} from './slash-menu-items'
 import {useBlockBorderDebug} from './use-block-border-debug'
@@ -213,7 +214,14 @@ export function DocumentEditor({
   const editor = useBlockNote<HMBlockSchema>(
     {
       editable: false,
-      willBeEditable: canEdit,
+      // This editor toggles editability at runtime while `canEdit` may
+      // arrive asynchronously (capability.changed) after creation.
+      // BlockNoteEditor only registers enableInputRules/enablePasteRules
+      // when `editable || willBeEditable`, and later toggling `isEditable`
+      // does not re-register them — so markdown shortcuts would silently
+      // no-op until the editor is recreated. Pass `willBeEditable: true`
+      // so rules are always registered (they stay inert while read-only).
+      willBeEditable: true,
       renderType: 'document',
       blockSchema: hmBlockSchema,
       importWebFile: importWebFile as any,
@@ -527,7 +535,7 @@ export function DocumentEditor({
       replaceCurrentContent: (blocks) => {
         suppressChangeRef.current = true
         try {
-          editor.replaceBlocks(editor.topLevelBlocks, blocks as any)
+          replaceEditorContent(editor, blocks as any)
         } finally {
           suppressChangeRef.current = false
         }
@@ -541,7 +549,7 @@ export function DocumentEditor({
 
         suppressChangeRef.current = true
         try {
-          editor.replaceBlocks(editor.topLevelBlocks, content)
+          replaceEditorContent(editor, content)
         } finally {
           suppressChangeRef.current = false
         }
@@ -709,7 +717,12 @@ export function DocumentEditor({
   return (
     <RenderResourceProvider resource={{kind: 'document', id: resourceId}}>
       <FragmentActionsContext.Provider value={fragmentActionsValue}>
-        <BlockNoteView editor={editor} className="hm-prose draft-editor" data-highlight-resource={resourceId.id}>
+        <BlockNoteView
+          editor={editor}
+          className="hm-prose draft-editor"
+          data-highlight-resource={resourceId.id}
+          data-publish-shortcut="allow"
+        >
           {/* Editing-only positioners — gated behind isEditing */}
           {editable && (
             <>
@@ -774,18 +787,21 @@ export function DocumentEditor({
 
         {/* Click-to-edit affordance below the content. Only for users who can
             edit — for readers it would add 500px of dead space that the SSR
-            HTML doesn't have, shifting everything below it on hydration. */}
+            HTML doesn't have, shifting everything below it on hydration.
+            A page that shows the document as one part among others (a tool's
+            documentation) shortens it through `data-editor-end-area`. */}
         {canEdit && (
           <button
             type="button"
             aria-label="Focus editor at end"
+            data-editor-end-area
             tabIndex={-1}
             className="block h-[500px] w-full cursor-text appearance-none border-0 bg-transparent p-0 text-left"
             onPointerDown={(event) => {
               event.preventDefault()
               event.stopPropagation()
-              focusEditorEnd()
             }}
+            onClick={focusEditorEnd}
           />
         )}
         {canEdit && editor.isEditable && <InlineAddBlockButton editor={editor} />}

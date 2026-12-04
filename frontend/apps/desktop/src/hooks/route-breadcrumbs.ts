@@ -1,5 +1,5 @@
-import {HMContactRecord, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {findContentBlock, getBlockText, getContactMetadata, getDocumentTitle, hmId} from '@shm/shared'
+import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {findContentBlock, getBlockText, getDocumentTitle, getSpaceName, hmId} from '@shm/shared'
 import type {NavRoute} from '@shm/shared/routes'
 import {activityFilterToSlug} from '@shm/shared/utils/entity-id-url'
 
@@ -86,8 +86,6 @@ const STATIC_WINDOW_TITLES: Partial<Record<NavRoute['key'], string>> = {
   'api-inspector': 'API Inspector',
   'query-documents': 'Query Documents',
   explore: 'Explore',
-  agents: 'Agents',
-  'agent-server': 'Agents',
   agent: 'Agent',
   'agent-session': 'Agent Session',
   'agent-run': 'Agent Run',
@@ -108,8 +106,9 @@ export function getWindowTitle(route: NavRoute, activeName?: string): string {
     case 'comments':
       return `${activeName} – Discussions`
     case 'directory':
-    case 'all-documents':
       return `${activeName} – Sub-documents`
+    case 'all-documents':
+      return 'All documents'
     case 'collaborators':
       return `${activeName} – Collaborators`
     case 'metadata':
@@ -177,7 +176,6 @@ export function computeProfileBreadcrumbs(name?: string): BreadcrumbItem[] {
 export function computeEntityBreadcrumbs(params: {
   entityIds: UnpackedHypermediaId[]
   entityContents: EntityContent[]
-  contacts: HMContactRecord[] | null | undefined
   draftName?: string
   replaceLastItem?: boolean
   blockRef?: string | null
@@ -190,7 +188,6 @@ export function computeEntityBreadcrumbs(params: {
   const {
     entityIds,
     entityContents,
-    contacts,
     draftName,
     replaceLastItem,
     blockRef,
@@ -209,7 +206,7 @@ export function computeEntityBreadcrumbs(params: {
     if (id.path?.length) {
       name = getDocumentTitle(contents?.entity?.document) || ''
     } else {
-      name = getContactMetadata(id.uid, contents?.entity?.document?.metadata, contacts ?? undefined).name
+      name = getSpaceName(contents?.entity?.document?.metadata)
     }
     const isNotFound = contents?.entity?.isNotFound || false
     const isTombstone = contents?.entity?.isTombstone || false

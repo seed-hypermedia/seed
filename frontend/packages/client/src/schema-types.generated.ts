@@ -18,6 +18,18 @@ export type HMBytes = Uint8Array | {'/': {bytes: string}}
 export type HMAccount = string
 
 /**
+ * Seed Agents
+ * An agent is a language model with memory, tools and its own Seed identity, which runs on an app environment and reads and writes Hypermedia like any other participant.
+ * Resource attributes for an agent mounted at a Hypermedia document. The server must also register the agent at this exact document ID.
+ * Schema: hm://hyper.media/agent
+ */
+export type HMAgent = {
+  type: 'hm://hyper.media/agent'
+  /** HTTP(S) app environment registering this resource's exact versionless HMID as the agent ID. */
+  agentServerUrl: HMUrl
+} & {[key: string]: HMValue}
+
+/**
  * Blob
  * The signed envelope every Hypermedia blob extends, with a type tag, the signer's public key, an Ed25519 signature over the canonical CBOR with the signature zeroed, and a millisecond timestamp.
  * The signed envelope every Hypermedia blob extends: a type tag, the signer's key, a signature and a millisecond timestamp.
@@ -553,6 +565,8 @@ export type HMChange<Block = HMBlock> = HMBlob & {
   depth?: number
   /** The operations this Change applies to the document's content and metadata. */
   body?: HMChangeBody<Block>
+  /** Optional human-readable description of the Change, like a commit message; omitted when empty. */
+  message?: string
 }
 
 /**
@@ -660,7 +674,7 @@ export type HMCid = HMLink
 /**
  * Comment
  * A signed comment on a document version, threaded through threadRoot and replyParent, with a body that is a tree of comment blocks.
- * A signed comment on a document version, threaded through `threadRoot` and `replyParent`, with a body of comment blocks.
+ * A signed comment on a document version, optionally written by an authorized agent for a stable account authority.
  * Schema: hm://hyper.media/comment
  */
 export type HMComment = HMBlob & {
@@ -669,12 +683,14 @@ export type HMComment = HMBlob & {
   id?: string
   /** Deprecated and ignored; some old comment blobs still carry it. */
   capability?: HMCid
+  /** Stable account authority represented by a delegated signer; omitted when it equals the signer. */
+  account?: HMPrincipal
   /** Space of the commented document; omitted when it equals the signer. */
   space?: HMPrincipal
   /** Path of the commented document within `space`. */
   path?: string
-  /** CIDs of the document heads the author was looking at; empty means the document at this path. */
-  version?: HMCid[]
+  /** CIDs of the document heads the author was looking at; a comment without them is invalid. */
+  version: HMCid[]
   /** CID of the first comment of the thread; present on every reply. */
   threadRoot?: HMCid
   /** CID of the comment this one replies to; omitted when it equals `threadRoot`. */
@@ -880,6 +896,19 @@ export type HMExampleConstrained = {
   score: number
   /** One to three string tags. */
   tags?: string[]
+}
+
+/**
+ * Example: Contact
+ * Ways to reach someone, a required email and an optional phone number.
+ * Ways to reach someone: a required email and an optional phone number.
+ * Schema: hm://hyper.media/example/contact
+ */
+export type HMExampleContact = {
+  /** The address to write to. */
+  email: string
+  /** A telephone number, in any format. */
+  phone?: string
 }
 
 /**
@@ -1128,6 +1157,14 @@ export type HMExamplePollBlock = HMBlockBase & {
 export type HMExampleRegistry = {[key: string]: HMLink}
 
 /**
+ * Example: Staff Member
+ * An employee who is also a contact, the intersection of the two.
+ * An employee who is also a contact: every field of both, with name, employeeId and email required.
+ * Schema: hm://hyper.media/example/staff-member
+ */
+export type HMExampleStaffMember = HMExampleEmployee & HMExampleContact
+
+/**
  * Character Stats
  * A character’s stats object, stored as its own DAG-CBOR blob linked by `ipfs://` so it can hold the integers and enums document metadata cannot.
  * A character's stats object, stored as its own DAG-CBOR blob so it can hold the integers and enums document metadata cannot.
@@ -1161,6 +1198,38 @@ export type HMExampleStatus = 'draft' | 'published' | 'archived'
  * Schema: hm://hyper.media/example/tags
  */
 export type HMExampleTags = string[]
+
+/**
+ * Example: Task Document
+ * A document type for a task that shows property defaults: a new task starts as todo with priority 2, no tags and an unfinished checklist.
+ * A document type for a task, showing property defaults: the values a new task starts with.
+ * Schema: hm://hyper.media/example/task-doc
+ */
+export type HMExampleTaskDoc = {
+  /** Where the task stands. A new task starts as `todo`. · default: "todo" */
+  status: HMExampleTaskStatus
+  /** 1 is most urgent and 3 is least. A new task starts in the middle. · minimum: 1 · maximum: 3 · default: 2 */
+  priority?: number
+  /** Labels for the task. A new task starts with an empty list. · default: [] */
+  tags?: string[]
+  /** The steps of the task. It has no default of its own, so a new task builds it from the defaults of its fields. */
+  checklist: {
+    /** Whether every step is finished. · default: false */
+    done: boolean
+    /** The steps, in order. */
+    steps: string[]
+  }
+  /** The day the task is due. It has no default, so a new task leaves it out. */
+  due?: HMDate
+}
+
+/**
+ * Example: Task Status
+ * The state of a task: todo, doing, or done.
+ * The state of a task: `todo`, `doing` or `done`.
+ * Schema: hm://hyper.media/example/task-status
+ */
+export type HMExampleTaskStatus = 'todo' | 'doing' | 'done'
 
 /**
  * Example: Tree
@@ -1199,7 +1268,7 @@ export type HMExampleWorldDoc = {
 }
 
 /**
- * Resource URL
+ * Hypermedia URL
  * A reference to a Hypermedia document held as an `hm://` URL string, which editors render as a searchable pill showing the target’s title.
  * A reference to a Hypermedia document as an `hm://` URL string — rendered as a searchable pill showing the target's title.
  * Schema: hm://hyper.media/hm-url
@@ -1246,10 +1315,10 @@ export type HMMetadata = {
   cover?: HMIpfsUrl
   /** The web address a space is published at; set on the home document when a site is registered. */
   siteUrl?: HMUrl
-  /** The agents server this space advertises to its readers (an http(s) origin); clients connect to it beside their own servers. */
+  /** The app environment a space is bound to, set on the home document: the server its agents run on. Read before `agentServerUrl`, the older name of the same binding. */
+  appEnvironmentUrl?: HMUrl
+  /** The app environment that hosts the agent this document mounts (an http(s) origin); set with `type: hm://hyper.media/agent`. */
   agentServerUrl?: HMUrl
-  /** Agents this space publishes to its readers: `{[agentId]: order}`, each id an agent on `agentServerUrl`; a removed agent leaves a null behind. */
-  spaceAgents?: {[key: string]: HMValue}
   /** The attributes schema THIS document conforms to: the hm:// URL of a schema document (or ipfs://<cid> of a schema blob) whose struct describes the document's attributes. */
   attributesSchema?: HMHmUrl
   /** The attributes schema this document's direct CHILDREN conform to (hm:// URL or ipfs://<cid>). A child may declare its own `attributesSchema` instead. */
@@ -1270,6 +1339,12 @@ export type HMMetadata = {
   showOutline?: boolean
   /** Whether to show the document's activity and tools. */
   showActivity?: boolean
+  /** Whether readers may start and join conversations on the space's documents. Set on a space home document; absent means they may. */
+  showConversations?: boolean
+  /** Whether the sidebar with the space's document browser starts open when readers arrive; when false it starts collapsed and readers can still open it. Set on a space home document; absent means it starts open. */
+  showDocumentBrowser?: boolean
+  /** Whether collections offer readers search, filter, sort and view controls. Set on a space home document; absent means they do. */
+  showCollectionControls?: boolean
   /** Width of the content column: `S`, `M` or `L`. */
   contentWidth?: 'S' | 'M' | 'L'
   /** Layout of the document's root-level blocks, a block children type. */
@@ -1311,8 +1386,8 @@ export type HMMetadataNavigationItem = {
 export type HMNone = never
 
 /**
- * Custom HTML Page
- * A resource type for a sandboxed HTML page with schema-defined URL input.
+ * Page
+ * A page is a document typed hm://hyper.media/page that carries an HTML bundle and an input schema, runs sandboxed in the viewer's client, and acts as the viewer under approvals the viewer gives step by step.
  * Resource attributes for a custom HTML page, with a sandboxed HTML bundle and a published input contract.
  * Schema: hm://hyper.media/page
  */
@@ -1325,8 +1400,8 @@ export type HMPage = {
 } & {[key: string]: HMValue}
 
 /**
- * Empty Page Input
- * The default published input schema for a custom HTML page that accepts no URL state.
+ * Page Input
+ * A page takes typed input from its URL, declared by the struct schema its inputSchema names, and this closed, empty struct is the default for a page that takes none.
  * The empty input contract for a custom HTML page that accepts no URL parameters.
  * Schema: hm://hyper.media/page-input
  */
@@ -1342,7 +1417,7 @@ export type HMPrincipal = HMBytes
 
 /**
  * Profile
- * A snapshot blob giving an account its display name, avatar and description, or an alias that redirects one key to another; readers merge every profile for an account field by field.
+ * A snapshot blob giving an account its display name, avatar and description, or an alias that redirects one key to another; readers use the newest one signed by the account's own key.
  * A snapshot blob giving an account its display name, avatar and description, or an alias redirecting one key to another.
  * Schema: hm://hyper.media/profile
  */
@@ -1356,7 +1431,7 @@ export type HMProfile = HMBlob & {
   avatar?: string
   /** A short description of the account. */
   description?: string
-  /** Account the profile is for, set only when a delegated key signs on its behalf. */
+  /** Account the profile is for, set only when a delegated key signs on its behalf. Readers ignore such profiles: only the account's own key sets its profile. */
   account?: HMPrincipal
 }
 
@@ -1480,7 +1555,7 @@ export type HMRole = 'WRITER' | 'AGENT'
 
 /**
  * Schema
- * The meta-schema, which is the union of every shape a schema can take and a valid instance of itself, with a guide to schemas in the Seed app and an index of the reference pages.
+ * The meta-schema, which is the union of every shape a schema can take and a valid instance of itself, and the starting point for every page about Hypermedia Schemas.
  * The meta-schema: the union of every shape a schema can take, itself a valid instance of this type.
  * Schema: hm://hyper.media/schema
  */
@@ -1492,12 +1567,30 @@ export type HMSchema =
   | HMSchemaLinkSchema
   | HMSchemaIncludeSchema
   | HMSchemaAnyof
+  | HMSchemaAllof
   | HMSchemaVarSchema
   | HMSchemaLiteralSchema
   | string
   | number
   | boolean
   | null
+
+/**
+ * Intersection schema
+ * The variant for an intersection, which accepts a value that satisfies every schema listed under allOf, by merging its struct arms into one.
+ * An intersection schema: a value is valid if it satisfies every schema listed under `allOf`. The arms are structs, and they merge into one.
+ * Schema: hm://hyper.media/schema/allof
+ */
+export type HMSchemaAllof = {
+  /** The schemas to combine; a value must satisfy every one. Each arm must be a struct or map (or name one); their fields merge into one struct. */
+  allOf: HMSchema[]
+  /** What the intersection is for, when it is written inline; a published schema is described by its page. */
+  description?: string
+  /** Type parameters that make this schema generic, each with its default schema. */
+  params?: {[key: string]: HMSchema}
+  /** Legacy: a name some published schemas still carry. New schemas are named by their page. */
+  name?: string
+}
 
 /**
  * Union schema
@@ -1517,7 +1610,7 @@ export type HMSchemaAnyof = {
 }
 
 /**
- * Reference Schema
+ * Include schema
  * The variant for a reference, which is a bare include or, when it carries refinements, an extension.
  * A schema that names another schema by URL: a bare include becomes that schema, and added refinements make it an extension.
  * Schema: hm://hyper.media/schema/include-schema
@@ -1616,8 +1709,8 @@ export type HMSchemaMapSchema = {
 
 /**
  * Property
- * One field of a struct, holding its value schema, whether a value must include it, and a description of what it is for.
- * One field of a struct: the schema its value must match, whether it is required, and what it is for.
+ * One field of a struct, holding its value schema, whether a value must include it, a description of what it is for, and the default a new value starts with.
+ * One field of a struct: the schema its value must match, whether it is required, what it is for, and the value a new struct starts with.
  * Schema: hm://hyper.media/schema/property
  */
 export type HMSchemaProperty = {
@@ -1627,6 +1720,8 @@ export type HMSchemaProperty = {
   required?: boolean
   /** What the field is for, for people and for the editors that show it. */
   description?: string
+  /** The value an editor writes into a new struct for this field. It must match `value`. It only initializes: a struct that lacks the field is not read as if it had this value. */
+  default?: unknown
 }
 
 /**

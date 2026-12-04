@@ -52,6 +52,34 @@ function makeEntry(
 }
 
 describe('createQueryResolver', () => {
+  it.each([false, true])('keeps the latest generation across pages (older first: %s)', async (olderFirst) => {
+    const older = {
+      ...makeEntry({path: ['projects', 'republished'], name: 'Research', authors: ['former-author']}),
+      generationInfo: {genesis: 'same-genesis', generation: 1n},
+    }
+    const latest = {
+      ...older,
+      authors: ['current-author'],
+      generationInfo: {genesis: 'same-genesis', generation: 2n},
+    }
+    // A separate document with the same title must remain in the results.
+    const sameTitle = makeEntry({path: ['projects', 'another'], name: 'Research', authors: ['current-author']})
+    const listDirectory = vi
+      .fn()
+      .mockResolvedValueOnce({documents: [olderFirst ? older : latest, sameTitle], nextPageToken: 'next'})
+      .mockResolvedValueOnce({documents: [olderFirst ? latest : older], nextPageToken: ''})
+    const resolver = createQueryResolver({documents: {listDirectory}} as any)
+
+    const result = await resolver({
+      includes: [{space: 'alice', path: '/projects', mode: 'AllDescendants'}],
+    })
+
+    expect(listDirectory).toHaveBeenCalledTimes(2)
+    expect(listDirectory.mock.calls[1]?.[0].pageToken).toBe('next')
+    expect(result?.results).toHaveLength(2)
+    expect(result?.results).toEqual(expect.arrayContaining([latest, sameTitle]))
+  })
+
   it('uses listDirectory for children queries, maps supported sort options, and filters the parent document', async () => {
     const parent = makeEntry({id: hmId('alice', {path: ['projects']}), path: ['projects'], name: 'Projects'})
     const childOlder = makeEntry({

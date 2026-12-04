@@ -124,7 +124,7 @@ export default function AuthCallbackRoute() {
         await writeLocalKeys(sessionSigner.keyPair, {
           delegatedAccountUid: result.accountPrincipal,
           capabilityCid: result.capability.cid.toString(),
-          // Kept locally so delegated signing (e.g. agent servers) can prove the delegation
+          // Kept locally so delegated signing (e.g. app environments) can prove the delegation
           // without refetching the published blob.
           capabilityBlob: result.capability.data,
           vaultUrl,
@@ -238,11 +238,11 @@ export default function AuthCallbackRoute() {
             </SizableText>
             <SizableText color="muted" size="sm">
               Your sign-in may have expired or been started in a different browser or tab. Please try signing in again
-              from the site.
+              from the space.
             </SizableText>
           </div>
           <div className="flex w-full flex-col gap-2">
-            <Button onClick={() => navigate('/', {replace: true})} className="w-full">
+            <Button variant="ghost" onClick={() => navigate('/', {replace: true})} className="w-full">
               Return Home
             </Button>
             <Button variant="outline" onClick={() => window.location.reload()} className="w-full">

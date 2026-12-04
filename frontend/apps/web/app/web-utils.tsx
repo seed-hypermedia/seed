@@ -1,20 +1,28 @@
-import {useAssistantAutoOpen} from '@/assistant-panel-state'
+import {registerWebAgentsPlatform} from '@/web-agents-platform'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client'
 import type {HMDocument, HMResourceVisibility, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {
   createInspectNavRouteFromRoute,
+  getSpaceName,
   hmId,
   routeToUrl,
   useJoinSite,
   useUniversalAppContext,
   useUniversalClient,
 } from '@shm/shared'
-import {documentCreationMachine, inferDocumentSchema, resolveDocumentCreationDestination} from '@shm/shared'
+import {
+  documentCreationMachine,
+  inferDocumentSchema,
+  resolveDocumentCreationDestination,
+  resolveInlineCreationPlacement,
+} from '@shm/shared'
 import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
-import {useIsSiteOwner} from '@shm/shared/models/capabilities'
+import {useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {createDefaultCollectionQueryBlock, deriveDocumentType} from '@shm/shared/models/document-machine'
-import {useAccount, useResource} from '@shm/shared/models/entity'
+import {useDraftActions} from '@shm/editor/draft-actions-context'
+import {appendDraftCardToEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
+import {useAccount, useResource, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
@@ -22,9 +30,12 @@ import {hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {getActivityBellTarget, getRouteSpaceUid, isActivityOpen} from '@shm/shared/routes'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
-import {useSiteAgents} from '@shm/ui/assistant-panel-toggle'
+import {CreateAgentDialog} from '@shm/ui/agents/dialogs'
+import {useAgentServerOptions} from '@shm/ui/agents/models'
+import {useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
 import {useCollapseActivity} from '@shm/ui/activity-panel'
 import {Button} from '@shm/ui/button'
+import {accountMenuContentClassName, AccountMenuIdentity, AccountMenuSection} from '@shm/ui/account-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +64,7 @@ import {cn} from '@shm/ui/utils'
 import {
   Bell,
   Bot,
+  ContactRound,
   ExternalLink,
   FilePlus2,
   Globe,
@@ -61,12 +73,13 @@ import {
   Import as ImportIcon,
   Layers,
   LayoutList,
+  KeyRound,
   ListChecks,
   LogOut,
   Plus,
   Search,
   User,
-  UserCog,
+  SquarePen,
 } from 'lucide-react'
 import {nanoid} from 'nanoid'
 import {ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
@@ -74,7 +87,7 @@ import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {LogoutDialog, useCreateAccount, useLocalKeyPair} from './auth'
 import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './document-edit/web-create-draft'
-import {listWebDocChildDrafts} from './document-edit/web-draft-db'
+import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-edit/web-draft-db'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
@@ -190,6 +203,7 @@ export function useWebCreateDocumentMenuItem({
   const navigate = useNavigate()
   const importInputRef = useRef<HTMLInputElement>(null)
   const client = useUniversalClient()
+  const createAgent = useWebCreateAgentAtLocation(locationId, signingAccountId, !locationId.path?.length)
 
   const createDraft = useCallback(
     (visibility?: HMResourceVisibility, collection = false) => {
@@ -237,6 +251,16 @@ export function useWebCreateDocumentMenuItem({
           icon: <Grid3X3 className="size-4" />,
           onClick: () => createDraft('PUBLIC', true),
         },
+        ...(createAgent.open
+          ? [
+              {
+                key: 'new-agent',
+                label: 'Agent',
+                icon: <Bot className="size-4" />,
+                onClick: createAgent.open,
+              },
+            ]
+          : []),
         {
           key: 'import',
           label: 'Import Markdown File',
@@ -245,40 +269,106 @@ export function useWebCreateDocumentMenuItem({
         },
       ],
     }
-  }, [canCreate, canCreateChildren, createDraft, signingAccountId])
+  }, [canCreate, canCreateChildren, createAgent.open, createDraft, signingAccountId])
 
   return {
     menuItem,
     content:
       canCreate && canCreateChildren && signingAccountId ? (
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".md,.markdown,text/markdown,text/plain"
-          className="hidden"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0]
-            event.currentTarget.value = ''
-            if (!file) return
-            toast.promise(
-              createWebDocumentDraftFromMarkdownFile({
-                client,
-                file,
-                locationId,
-                signingAccountId,
-                capabilityCid,
-                navigate: (route) => navigate(route),
-              }),
-              {
-                loading: 'Importing Markdown…',
-                success: 'Markdown imported.',
-                error: 'Failed to import Markdown.',
-              },
-            )
-          }}
-        />
+        <>
+          {createAgent.content}
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".md,.markdown,text/markdown,text/plain"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              if (!file) return
+              toast.promise(
+                createWebDocumentDraftFromMarkdownFile({
+                  client,
+                  file,
+                  locationId,
+                  signingAccountId,
+                  capabilityCid,
+                  navigate: (route) => navigate(route),
+                }),
+                {
+                  loading: 'Importing Markdown…',
+                  success: 'Markdown imported.',
+                  error: 'Failed to import Markdown.',
+                },
+              )
+            }}
+          />
+        </>
       ) : null,
   }
+}
+
+/**
+ * Agent creation under `locationId` for the web New menus: `open` is undefined while no app environment
+ * is known (the deployment names none and the visitor has used none) or nobody is signed in, hiding the entry.
+ * Agents are only ever children of a home document, so the entry is also hidden under any other
+ * document.
+ */
+function useWebCreateAgentAtLocation(
+  locationId: UnpackedHypermediaId,
+  signingAccountId: string | undefined,
+  /** Whether the document on screen is the home document; the entry is only offered there. */
+  atHome: boolean,
+): {open?: () => void; content: ReactNode} {
+  registerWebAgentsPlatform()
+  const dialog = useAppDialog(CreateAgentDialog)
+  const serverUrls = useAgentServerOptions()
+  const open = useMemo(() => {
+    if (!serverUrls?.length || !signingAccountId || !atHome || locationId.path?.length) return undefined
+    return () => dialog.open({serverUrls, selectedAccountId: signingAccountId, location: locationId})
+  }, [atHome, dialog.open, locationId, serverUrls, signingAccountId])
+  return {open, content: dialog.content}
+}
+
+/**
+ * Append a draft Card embed for `draftId` to the current doc's editor content.
+ * Inserts through the live editor when mounted so autosave persists it; falls
+ * back to writing the parent draft content directly (via
+ * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
+ * published-preview / metadata state on an editable published doc).
+ */
+function appendWebDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+  const editor = getEditor()
+  if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
+    const blocks = editor.topLevelBlocks
+    const lastBlock = blocks[blocks.length - 1]
+    const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}} as any
+    if (lastBlock) {
+      editor.insertBlocks([embedBlock], lastBlock, 'after')
+    } else {
+      editor.insertBlocks([embedBlock], blocks[0] ?? {id: ''}, 'before')
+    }
+    return
+  }
+  if (!parentDraftId) return
+  void (async () => {
+    try {
+      const draft = await getWebDocDraft(parentDraftId)
+      if (!draft) return
+      const {content, addedBlockIds} = appendDraftCardToEditorBlocks(
+        (draft.content || []) as any[],
+        draftId,
+        nanoid(10),
+      )
+      if (!addedBlockIds.length) return
+      await putWebDocDraft({
+        ...draft,
+        content: content as any,
+      })
+    } catch (error) {
+      console.error('Failed to append inline draft card to parent draft', error)
+    }
+  })()
 }
 
 function WebActorCreateButton({
@@ -291,6 +381,12 @@ function WebActorCreateButton({
   capabilityCid,
   schema,
   onFinished,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   signingAccountId: string
@@ -301,9 +397,17 @@ function WebActorCreateButton({
   capabilityCid?: string
   schema?: ReturnType<typeof inferDocumentSchema>
   onFinished: () => void
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const navigate = useNavigate()
   const client = useUniversalClient()
+  const draftActions = useDraftActions()
   const inputRef = useRef<HTMLInputElement>(null)
   const destination = resolveDocumentCreationDestination(locationId, {
     canEditCurrent: true,
@@ -312,6 +416,7 @@ function WebActorCreateButton({
     parentIsCollection,
     canEditParent,
   })
+  const createAgent = useWebCreateAgentAtLocation(destination, signingAccountId, !locationId.path?.length)
   const actor = useActorRef(documentCreationMachine, {
     input: {
       currentId: locationId,
@@ -325,6 +430,30 @@ function WebActorCreateButton({
         schema,
       }),
       create: async (request) => {
+        const placement = resolveInlineCreationPlacement({
+          request,
+          currentId: locationId,
+          currentIsCollection,
+          hasSelfQuery,
+          canCreateInline,
+        })
+        // Inline creation reuses the DraftActions provider so the on-disk draft
+        // shape stays identical to the slash-menu / "Turn into doc" path.
+        if (placement !== 'navigate' && draftActions?.onCreateInlineDraft) {
+          const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
+          const {draftId} = await draftActions.onCreateInlineDraft(locationId, {
+            metadata: {...(seed?.metadata ?? {}), ...request.metadata},
+            initialContent: seed
+              ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))])
+              : undefined,
+          })
+          if (placement === 'query-block') {
+            setLastCreatedDraftId(draftId)
+          } else if (placement === 'append-card') {
+            appendWebDraftCardEmbed(getEditor, draftId, parentDraftId)
+          }
+          return request.destination
+        }
         const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
         const result = await createWebDocumentDraft({
           client,
@@ -359,15 +488,17 @@ function WebActorCreateButton({
   return (
     <>
       <DocumentCreateButton
-        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'})}
+        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'}) || unpublished}
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
+        onCreateAgent={createAgent.open}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type === 'import') inputRef.current?.click()
         }}
       />
+      {createAgent.content}
       <input
         ref={inputRef}
         type="file"
@@ -403,12 +534,25 @@ export function WebDocumentCreateButton({
   canEdit,
   signingAccountId,
   capabilityCid,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   currentDocument?: HMDocument
   canEdit: boolean
   signingAccountId?: string
   capabilityCid?: string
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const client = useUniversalClient()
   const parentId = locationId.path?.length ? hmId(locationId.uid, {path: locationId.path.slice(0, -1)}) : undefined
@@ -456,6 +600,8 @@ export function WebDocumentCreateButton({
 
   if (loading) return <DocumentCreateButton disabled onCreate={() => {}} onImport={() => {}} />
   if (!canEdit || !signingAccountId) return null
+  // Only documents and collections take children; an agent's page is the agent.
+  if (currentDocument.metadata?.type === 'hm://hyper.media/agent') return null
 
   return (
     <WebActorCreateButton
@@ -475,6 +621,12 @@ export function WebDocumentCreateButton({
       }
       schema={schema}
       onFinished={() => setGeneration((value) => value + 1)}
+      canCreateInline={canCreateInline}
+      hasSelfQuery={hasSelfQuery}
+      getEditor={getEditor}
+      setLastCreatedDraftId={setLastCreatedDraftId}
+      parentDraftId={parentDraftId}
+      unpublished={unpublished}
     />
   )
 }
@@ -483,9 +635,9 @@ function PlaceholderAvatar({onClick}: {onClick: () => void}) {
   return (
     <button
       onClick={onClick}
-      className="flex size-8 cursor-pointer items-center justify-center rounded-full border border-dashed border-gray-400"
+      className="border-muted-foreground/50 flex size-8 cursor-pointer items-center justify-center rounded-full border border-dashed"
     >
-      <User className="size-4 text-gray-400" />
+      <User className="text-muted-foreground size-4" />
     </button>
   )
 }
@@ -501,6 +653,12 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
   const accountId = keyPair?.delegatedAccountUid ?? keyPair?.id
   const {content: createAccountContent, createAccount} = useCreateAccount({})
   const {isJoined, isLoaded: contactsLoaded, joinSite} = useJoinSite({siteUid})
+  const capability = useSelectedAccountCapability(hmId(siteUid))
+  const accountRole = capability?.role
+    ? {owner: 'Owner', writer: 'Writer', agent: 'Agent', none: undefined}[capability.role]
+    : isJoined
+      ? 'Member'
+      : undefined
   const logoutDialog = useAppDialog(LogoutDialog, {showCloseButton: false})
   const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
   const universalClient = useUniversalClient()
@@ -521,6 +679,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
     }
   }, [myAccount.data])
 
+  const myHomeMetadata = useSpacesHomeMetadata(accountId ? [accountId] : []).data[0]
+
   const navigate = useNavigate()
   const vaultAccountSettingsUrl = getVaultAccountSettingsUrl({
     vaultUrl: keyPair?.vaultUrl,
@@ -529,13 +689,9 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
   const media = useMedia()
   const isMobile = media.xs
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  // The panel's entry points live in the site header (see @shm/ui/assistant-panel-toggle); the
-  // space's own agents only matter here for the first-arrival auto-open.
-  const siteAgents = useSiteAgents(siteUid)
-  const hasSiteAgents = !!siteAgents.serverUrl
-  // First arrival: a signed-in reader of a space that publishes agents finds the panel already
-  // open, once, on a viewport wide enough to show it beside the page. Closing it is remembered.
-  useAssistantAutoOpen(!!keyPair && hasSiteAgents && siteAgents.publishesAgents && !isMobile)
+  // The panel's entry points live in the site header (see @shm/ui/assistant-panel-toggle). The
+  // host offers the toggle only to a signed-in reader with an agent they can see in this space.
+  const assistantToggle = useAssistantPanelToggle()
   // Hide join button if inside a pending space draft.
   const isPendingSpace = isPendingSpaceUid(siteUid)
 
@@ -595,16 +751,35 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
   const mySiteUrl = account?.metadata?.siteUrl || null
   const mySiteLabel = mySiteUrl
     ? mySiteUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
-    : account?.metadata?.name || 'My space'
+    : getSpaceName(myHomeMetadata)
   const goToMySite = () => {
     if (mySiteUrl) window.open(mySiteUrl, '_blank', 'noopener,noreferrer')
     else if (accountId) navigate({key: 'document', id: hmId(accountId, {latest: true})})
   }
 
+  const accountHeader = (
+    <div className="flex items-center gap-3 px-4 py-4">
+      <AccountMenuIdentity
+        avatar={
+          <HMIcon
+            id={account?.id ?? hmId(accountId!, {latest: true})}
+            name={account?.metadata?.name}
+            icon={account?.metadata?.icon}
+            size={40}
+          />
+        }
+        name={account?.metadata?.name}
+        role={accountRole}
+        email={keyPair.emailPrevalidation?.email}
+      />
+    </div>
+  )
+
   const menuItems = (
     <>
+      <AccountMenuSection>Settings</AccountMenuSection>
       <button
-        className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left"
+        className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
         onClick={() => {
           if (accountId) {
             navigate({key: 'profile', id: hmId(accountId, {latest: true})})
@@ -612,22 +787,12 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           setMobileMenuOpen(false)
         }}
       >
-        <User className="size-5" />
-        <span className="text-sm">My Profile</span>
-      </button>
-      <button
-        className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left"
-        onClick={() => {
-          navigate({key: 'agents'})
-          setMobileMenuOpen(false)
-        }}
-      >
-        <Bot className="size-5" />
-        <span className="text-sm">Agents</span>
+        <ContactRound className="size-4" />
+        <span className="text-sm">My profile</span>
       </button>
       <div className="bg-border mx-4 h-px" />
       <button
-        className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left disabled:opacity-50"
+        className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left disabled:opacity-50"
         onClick={() => {
           if (vaultAccountSettingsUrl) {
             window.open(vaultAccountSettingsUrl, '_blank')
@@ -636,8 +801,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
         }}
         disabled={!vaultAccountSettingsUrl}
       >
-        <UserCog className="size-5" />
-        <span className="text-sm">Manage account</span>
+        <KeyRound className="size-4" />
+        <span className="text-sm">Manage accounts</span>
       </button>
       <WebSpaceSettingsMenuItem
         siteUid={siteUid}
@@ -647,56 +812,66 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           navigate({key: 'site-settings', id: hmId(siteUid)})
         }}
       />
+      <button
+        className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
+        onClick={() => {
+          navigate({key: 'drafts'})
+          setMobileMenuOpen(false)
+        }}
+      >
+        <SquarePen className="size-4" />
+        <span className="text-sm">Drafts</span>
+      </button>
       {maintenance ? (
         <button
-          className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left"
+          className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
           aria-haspopup="dialog"
           onClick={() => {
             setMobileMenuOpen(false)
             if (accountMenuTriggerRef.current) maintenance.openDialog(accountMenuTriggerRef.current)
           }}
         >
-          <ListChecks className="size-5" />
+          <ListChecks className="size-4" />
           <span className="text-sm">Document maintenance</span>
         </button>
       ) : null}
-      <div className="bg-border mx-4 h-px" />
+      <div className="bg-border h-px" />
+      <AccountMenuSection>My spaces</AccountMenuSection>
       {canCreateSpace ? (
         <button
-          className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left text-green-600 dark:text-green-500"
+          className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left font-normal text-green-600 dark:text-green-500"
           onClick={() => {
             setMobileMenuOpen(false)
             openCreateSpaceDialog()
           }}
         >
-          <Plus className="size-5" />
-          <span className="text-sm">Create my space</span>
+          <Plus className="size-4" />
+          <span className="text-sm">Create new space</span>
         </button>
       ) : (
         <>
-          <div className="text-muted-foreground px-4 pt-2 pb-1 text-xs">My space</div>
           <button
-            className="hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left"
+            className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left"
             onClick={() => {
               setMobileMenuOpen(false)
               goToMySite()
             }}
           >
-            <Globe className="size-5" />
+            <Globe className="size-4" />
             <span className="flex-1 truncate text-sm">{mySiteLabel}</span>
             {mySiteUrl ? <ExternalLink className="text-muted-foreground size-4" /> : null}
           </button>
         </>
       )}
-      <div className="bg-border mx-4 h-px" />
+      <div className="bg-border h-px" />
       <button
-        className="text-destructive hover:bg-accent flex w-full items-center gap-3 px-4 py-3 text-left"
+        className="text-destructive hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left font-normal"
         onClick={() => {
           setMobileMenuOpen(false)
           logoutDialog.open({})
         }}
       >
-        <LogOut className="size-5" />
+        <LogOut className="size-4" />
         <span className="text-sm">Log out</span>
       </button>
     </>
@@ -709,6 +884,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           <NotifsButton signedIn />
           <button
             ref={accountMenuTriggerRef}
+            aria-label="Account menu"
+            aria-expanded={mobileMenuOpen}
             className="flex cursor-pointer rounded-full shadow-lg"
             onClick={() => setMobileMenuOpen(true)}
           >
@@ -716,14 +893,10 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           </button>
           {joinButton}
           <MobilePanelSheet isOpen={mobileMenuOpen} title="" onClose={() => setMobileMenuOpen(false)}>
-            <div className="flex items-center gap-3 px-4 py-4">
-              {avatarIcon}
-              <div className="min-w-0">
-                <p className="truncate text-sm font-medium">{account?.metadata?.name || 'Account'}</p>
-              </div>
+            <div className="font-normal [&_svg]:stroke-[1.5]">
+              {accountHeader}
+              {menuItems}
             </div>
-            <div className="bg-border h-px" />
-            {menuItems}
           </MobilePanelSheet>
         </div>
       ) : (
@@ -731,14 +904,18 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           <NotifsButton signedIn />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button ref={accountMenuTriggerRef} className="flex cursor-pointer rounded-full shadow-lg">
+              <button
+                ref={accountMenuTriggerRef}
+                aria-label="Account menu"
+                className="flex cursor-pointer rounded-full shadow-lg"
+              >
                 {avatarIcon}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
               side="bottom"
               align="end"
-              className="min-w-[200px]"
+              className={accountMenuContentClassName}
               onCloseAutoFocus={(event) => {
                 if (!openMaintenanceOnMenuClose.current) return
                 openMaintenanceOnMenuClose.current = false
@@ -748,13 +925,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                 }
               }}
             >
-              <div className="flex items-center gap-3 px-2 py-2">
-                {avatarIcon}
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{account?.metadata?.name || 'Account'}</p>
-                </div>
-              </div>
-              <DropdownMenuSeparator className="bg-black/10 dark:bg-white/10" />
+              {accountHeader}
+              <AccountMenuSection>Settings</AccountMenuSection>
               <DropdownMenuItem
                 onClick={() => {
                   if (accountId) {
@@ -762,12 +934,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                   }
                 }}
               >
-                <User className="size-4" />
-                My Profile
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate({key: 'agents'})}>
-                <Bot className="size-4" />
-                Agents
+                <ContactRound className="size-4" />
+                My profile
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -777,8 +945,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                 }}
                 disabled={!vaultAccountSettingsUrl}
               >
-                <UserCog className="size-4" />
-                Manage account
+                <KeyRound className="size-4" />
+                Manage accounts
               </DropdownMenuItem>
               <WebSpaceSettingsMenuItem
                 siteUid={siteUid}
@@ -786,6 +954,10 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                   navigate({key: 'site-settings', id: hmId(siteUid)})
                 }}
               />
+              <DropdownMenuItem onSelect={() => navigate({key: 'drafts'})}>
+                <SquarePen className="size-4" />
+                Drafts
+              </DropdownMenuItem>
               {maintenance ? (
                 <DropdownMenuItem
                   aria-haspopup="dialog"
@@ -798,17 +970,17 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator className="bg-black/10 dark:bg-white/10" />
+              <AccountMenuSection>My spaces</AccountMenuSection>
               {canCreateSpace ? (
                 <DropdownMenuItem
                   onClick={openCreateSpaceDialog}
-                  className="text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
+                  className="font-normal text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
                 >
                   <Plus className="size-4 text-green-600 dark:text-green-500" />
-                  Create my space
+                  Create new space
                 </DropdownMenuItem>
               ) : (
                 <>
-                  <div className="text-muted-foreground px-2 pt-1 pb-0.5 text-xs">My space</div>
                   <DropdownMenuItem onClick={goToMySite}>
                     <Globe className="size-4" />
                     <span className="flex-1 truncate">{mySiteLabel}</span>
@@ -817,7 +989,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                 </>
               )}
               <DropdownMenuSeparator className="bg-black/10 dark:bg-white/10" />
-              <DropdownMenuItem variant="destructive" onClick={() => logoutDialog.open({})}>
+              <DropdownMenuItem className="font-normal" variant="destructive" onClick={() => logoutDialog.open({})}>
                 <LogOut className="size-4" />
                 Log out
               </DropdownMenuItem>

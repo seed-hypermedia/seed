@@ -28,6 +28,8 @@ export interface WebDocDraft {
   mineTouchedIds?: string[]
   /** Explicit authored child-reference removals; cleared with the draft. */
   removedChildDocumentIds?: string[]
+  /** Child draft ids whose cards were removed; deleted on publish/discard unless re-referenced. */
+  removedChildDraftIds?: string[]
   /** Baselines invalidated by maintenance; stale autosaves are retained as recovery snapshots instead. */
   maintenancePreviousDeps?: string[][]
   /** Local maintenance epoch, independent of the published version. */
@@ -399,4 +401,12 @@ export function _resetWebDocDraftDBForTesting(): void {
     dbPromise.then((db) => db.close()).catch(() => {})
   }
   dbPromise = null
+}
+
+/** Return all active local document drafts across accounts and spaces, newest first. */
+export async function listWebDocDrafts(): Promise<WebDocDraft[]> {
+  if (!isBrowser()) return []
+  const store = await tx('readonly')
+  const drafts = await reqToPromise<WebDocDraft[]>(store.getAll())
+  return drafts.sort((a, b) => b.updatedAt - a.updatedAt)
 }

@@ -1,31 +1,39 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {
-  INSPECT_TABS,
-  type InspectTab,
-  type NavRoute,
   createDocumentNavRoute,
   createInspectIpfsNavRoute,
   createInspectNavRoute,
+  INSPECT_TABS,
+  type InspectTab,
+  type NavRoute,
   type SiteSettingsTab,
 } from '../routes'
+import {agentsRouteFromAbsoluteUrl} from './agents-routing'
+import {parseAllDocumentsSearchParams} from './all-documents-view'
 import {
   activitySlugToFilter,
   extractViewTermFromUrl,
   parseCustomURL,
   routeToUrl,
+  unpackHmId,
   viewTermToRouteKey,
 } from './entity-id-url'
 import {appRouteOfId} from './navigation'
-import {agentsRouteFromAbsoluteUrl} from './agents-routing'
-import {unpackHmId} from './entity-id-url'
 
 const EXPLORE_SORTS = ['relevance', 'recently_updated', 'newest', 'oldest', 'title'] as const
 type ExploreSort = (typeof EXPLORE_SORTS)[number]
+
+// True for a `/hm/create-site` link on any host.
+export function isCreateSpaceUrl(url: string): boolean {
+  return /^(?:https?:\/\/[^/]+)?\/hm\/create-site\/?(?:[?#].*)?$/.test(url)
+}
 
 /**
  * Converts a directly parseable Hypermedia app URL into an application route.
  */
 export function hypermediaUrlToRoute(url: string): NavRoute | null {
+  if (/^(?:https?:\/\/[^/]+)?\/hm\/drafts\/?(?:[?#].*)?$/.test(url)) return {key: 'drafts'}
+  if (isCreateSpaceUrl(url)) return null
   // A link to the web agents UI (what "Copy trigger link" and friends produce) is an app route.
   const agentsRoute = agentsRouteFromAbsoluteUrl(url)
   if (agentsRoute) return agentsRoute
@@ -50,10 +58,32 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     accountUid,
     settingsTab,
     settingsDomain,
+    agentView,
+    appView,
+    toolCallId,
+    agentSessionId,
+    agentRunId,
+    agentTriggerId,
   } = extractViewTermFromUrl(url)
   const routeKey = viewTermToRouteKey(viewTerm)
   let id = unpackHmId(cleanUrl)
   if (!id) return null
+  if (appView)
+    return {key: 'document', id: {...id, version: null, latest: true, blockRef: null, blockRange: null}, appView}
+  if (toolCallId)
+    return {key: 'document', id: {...id, version: null, latest: true, blockRef: null, blockRange: null}, toolCallId}
+  if (agentView || (viewTerm === ':settings' && id.path?.length && !settingsTab)) {
+    const params = new URLSearchParams(url.split('?')[1]?.split('#')[0])
+    return {
+      key: 'document',
+      id: {...id, version: null, latest: true, blockRef: null, blockRange: null},
+      agentView: agentView || 'settings',
+      ...(agentSessionId ? {agentSessionId} : {}),
+      ...(agentRunId ? {agentRunId} : {}),
+      ...(agentTriggerId || params.get('trigger') ? {agentTriggerId: agentTriggerId || params.get('trigger')!} : {}),
+      ...(params.get('file') ? {agentMemoryPath: params.get('file')!} : {}),
+    }
+  }
 
   // On comment permalink URLs (/:comments/UID/TSID?v=CID), ?v is the comment
   // version, not the target document version — keep it off the document id.
@@ -72,6 +102,14 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       context: {type: 'site', id},
       q: query?.q || undefined,
       sort,
+    }
+  }
+  if (routeKey === 'all-documents') {
+    const params = parseAllDocumentsSearchParams(query ?? {})
+    return {
+      key: 'all-documents',
+      id,
+      ...params,
     }
   }
   const panelParam = query?.panel || null
@@ -101,6 +139,25 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       commentVersion,
       query?.reply,
     )
+    if (route.key === 'comments' && query?.quote) {
+      const range = query.quoteRange?.match(/^(\d+):(\d+)$/)
+      const start = range ? Number(range[1]) : undefined
+      const end = range ? Number(range[2]) : undefined
+      return {
+        ...route,
+        targetBlockId: query.quote,
+        blockId: query.quote,
+        ...(start !== undefined &&
+        end !== undefined &&
+        Number.isSafeInteger(start) &&
+        Number.isSafeInteger(end) &&
+        end >= start
+          ? {blockRange: {start, end}}
+          : {}),
+        isReplying: true,
+        autoFocus: true,
+      }
+    }
     if (route.key === 'activity' && activityFilter) {
       return {
         ...route,

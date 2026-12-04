@@ -3,11 +3,14 @@ package documents
 import (
 	"context"
 	"seed/backend/api/apitest"
+	"seed/backend/api/documents/v3alpha/docmodel"
 	"seed/backend/blob"
 	"seed/backend/config"
 	"seed/backend/core/coretest"
 	documents "seed/backend/genproto/documents/v3alpha"
+	"seed/backend/util/cclock"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -85,6 +88,71 @@ func TestPrivateDocSecurity_ServerModeRequiresRootCapabilityForPrivateRead(t *te
 	})
 	require.NoError(t, err)
 	require.Equal(t, privateDoc.Version, got.Version)
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		code codes.Code
+	}{
+		{name: "anonymous", ctx: ctx, code: codes.PermissionDenied},
+		{name: "path-scoped writer", ctx: pathScopedCtx, code: codes.PermissionDenied},
+		{name: "root writer", ctx: rootScopedCtx, code: codes.OK},
+		{name: "owner", ctx: blob.WithAuthenticatedCaller(ctx, alice.me.Account.Principal()), code: codes.OK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := alice.GetDocument(tc.ctx, &documents.GetDocumentRequest{
+				Account: account,
+				Path:    "/secret",
+				Version: privateDoc.Version,
+			})
+			require.Equal(t, tc.code, status.Code(err))
+
+			prepared, err := alice.PrepareChange(tc.ctx, &documents.PrepareChangeRequest{
+				Account:     account,
+				Path:        "/secret",
+				BaseVersion: privateDoc.Version,
+				Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+					SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Updated Secret"},
+				}}},
+			})
+			require.Equal(t, tc.code, status.Code(err))
+
+			if tc.code == codes.OK {
+				require.NotEmpty(t, prepared.UnsignedChange)
+			} else {
+				require.Nil(t, prepared)
+			}
+		})
+	}
+
+	// A public replacement must not make the older private base readable or preparable.
+	publicDoc, err := docmodel.New(blob.IRI("hm://"+account+"/secret"), cclock.New())
+	require.NoError(t, err)
+	require.NoError(t, publicDoc.SetMetadata("title", "Public replacement"))
+	publicChange, err := publicDoc.SignChange(alice.me.Account)
+	require.NoError(t, err)
+	publicRef, err := publicDoc.Ref(alice.me.Account, blob.VisibilityPublic)
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.Put(ctx, publicChange))
+	require.NoError(t, alice.idx.Put(ctx, publicRef))
+	got, err = alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/secret"})
+	require.NoError(t, err)
+	require.Equal(t, publicChange.CID.String(), got.Version)
+
+	for _, version := range []string{privateDoc.Version, publicChange.CID.String()} {
+		expected := codes.OK
+		if version == privateDoc.Version {
+			expected = codes.PermissionDenied
+		}
+
+		_, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/secret", Version: version})
+		require.Equal(t, expected, status.Code(err))
+		_, err = alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
+			Account: account, Path: "/secret", BaseVersion: version,
+			Changes: appendBlockChange("update", "Update", ""),
+		})
+		require.Equal(t, expected, status.Code(err), "%v", err)
+	}
 }
 
 func TestPrivateDocumentCreationIsDisabled(t *testing.T) {
@@ -173,6 +241,10 @@ func TestPrivateDocSecurity_GetResourceSnapshotBypassesServerMode(t *testing.T) 
 	st, ok := status.FromError(err)
 	require.True(t, ok)
 	require.Equal(t, codes.PermissionDenied, st.Code(), "error must be PermissionDenied, got %s: %s", st.Code(), st.Message())
+
+	_, err = alice.ListCommentVersions(ctx, &documents.ListCommentVersionsRequest{Id: comment.Id})
+	require.Error(t, err, "comment history must not expose private comment bodies on a PublicOnly server")
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 }
 
 // VULN-2: ListDocumentChanges does not check ServerMode.
@@ -555,4 +627,92 @@ func TestPrivateDocSecurity_ServerModeListingsExcludePrivateDocs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{"/public-a", "/public-b"}, collectPaths(query.Documents))
+}
+
+// TestPrivateChecksReuseTheHeldConnection checks that private-access checks made
+// while a request holds a pooled connection run on that connection. Taking a
+// second one from the pool lets concurrent requests exhaust the pool and wait on
+// each other forever. With one free reader left, every request must still answer.
+func TestPrivateChecksReuseTheHeldConnection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	account := alice.me.Account.PublicKey.String()
+	doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           "/secret",
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE,
+		Changes: []*documents.DocumentChange{
+			{Op: &documents.DocumentChange_SetMetadata_{
+				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Secret"},
+			}},
+		},
+	})
+	require.NoError(t, err)
+	comment, err := alice.CreateComment(ctx, &documents.CreateCommentRequest{
+		SigningKeyName: "main",
+		TargetAccount:  account,
+		TargetPath:     "/secret",
+		TargetVersion:  doc.Version,
+		Content: []*documents.BlockNode{
+			{Block: &documents.Block{Id: "c1", Type: "paragraph", Text: "Secret comment"}},
+		},
+	})
+	require.NoError(t, err)
+
+	// Hold every reader but one.
+	var held []func()
+
+	t.Cleanup(func() {
+		for _, release := range held {
+			release()
+		}
+	})
+	for {
+		probe, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		_, release, err := alice.db.ReadConn(probe)
+		cancel()
+
+		if err != nil {
+			break
+		}
+
+		held = append(held, release)
+	}
+
+	require.NotEmpty(t, held)
+	held[len(held)-1]()
+	held = held[:len(held)-1]
+
+	// A caller that isn't the owner, so the check has to look up its capabilities.
+	caller := blob.WithAuthenticatedCaller(ctx, coretest.NewTester("bob").Account.Principal())
+	calls := map[string]func(context.Context) error{
+		"ListCommentVersions": func(ctx context.Context) error {
+			_, err := alice.ListCommentVersions(ctx, &documents.ListCommentVersionsRequest{Id: comment.Id})
+			return err
+		},
+		"BatchGetComments": func(ctx context.Context) error {
+			_, err := alice.BatchGetComments(ctx, &documents.BatchGetCommentsRequest{Ids: []string{comment.Id}})
+			return err
+		},
+		"BatchGetDocumentInfo": func(ctx context.Context) error {
+			_, err := alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{
+				Requests: []*documents.GetDocumentInfoRequest{{Account: account, Path: "/secret"}},
+			})
+			return err
+		},
+		"ListComments": func(ctx context.Context) error {
+			_, err := alice.ListComments(ctx, &documents.ListCommentsRequest{TargetAccount: account, TargetPath: "/secret"})
+			return err
+		},
+	}
+	for name, call := range calls {
+		ctx, cancel := context.WithTimeout(caller, 5*time.Second)
+		err := call(ctx)
+		cancel()
+		require.NotEqual(t, codes.DeadlineExceeded, status.Code(err), "%s waited for a second pooled connection: %v", name, err)
+		require.NotErrorIs(t, err, context.DeadlineExceeded, "%s waited for a second pooled connection", name)
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,8 @@ import (
 	daemon "seed/backend/genproto/daemon/v1alpha"
 	"seed/backend/storage"
 	"seed/backend/storage/vault"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
 	"strings"
 	"sync"
 	"testing"
@@ -82,6 +85,61 @@ func TestGetInfo(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, testProtocolID, resp.ProtocolId)
+}
+
+func TestAuthenticationDoesNotWaitForWriter(t *testing.T) {
+	srv := newTestServer(t, "alice")
+	u := coretest.NewTester("bob")
+	peerID, err := peer.IDFromPrivateKey(u.Device.Libp2pKey())
+	require.NoError(t, err)
+	srv.p2p = &mockedP2PNode{addrInfo: peer.AddrInfo{ID: peerID}}
+
+	require.NoError(t, srv.store.DB().WithTx(t.Context(), func(conn *sqlite.Conn) error {
+		_, err := blob.DbPublicKeysInsert(conn, u.Account.Principal())
+		return err
+	}))
+	assertion := &blob.Capability{
+		BaseBlob: blob.BaseBlob{
+			Type:   blob.TypeCapability,
+			Signer: u.Account.Principal(),
+			Ts:     time.Now().Truncate(time.Millisecond),
+		},
+		Delegate: u.Account.Principal(),
+		Audience: u.Device.Principal(),
+	}
+	require.NoError(t, blob.Sign(u.Account, assertion, &assertion.Sig))
+	req := &daemon.AuthenticateRequest{
+		Account:   assertion.Signer,
+		Timestamp: assertion.Ts.UnixMilli(),
+		Signature: assertion.Sig,
+	}
+	initial, err := srv.Authenticate(t.Context(), req)
+	require.NoError(t, err)
+
+	conn, release, err := srv.store.DB().WriteConn(t.Context())
+	require.NoError(t, err)
+	defer release()
+	require.NoError(t, sqlitex.WithTx(conn, func() error {
+		for _, operation := range []string{"authenticate", "verify bearer"} {
+			t.Run(operation, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				token := initial.BearerToken
+
+				if operation == "authenticate" {
+					response, err := srv.Authenticate(ctx, req)
+					require.NoError(t, err)
+					token = response.BearerToken
+				}
+
+				caller, err := srv.AuthenticateBearerToken(ctx, token)
+				require.NoError(t, err)
+				require.Equal(t, u.Account.Principal(), caller)
+			})
+		}
+
+		return nil
+	}))
 }
 
 func TestGetStatusDefaultsToLocal(t *testing.T) {
@@ -172,8 +230,8 @@ func TestDisconnect(t *testing.T) {
 }
 
 func TestHandleVaultConnect(t *testing.T) {
-	srv := newTestServer(t, "alice")
 	remoteServer := newRemoteVaultServer(t)
+	srv := newTestServer(t, "alice", vault.WithHTTPClient(remoteServer.Client()))
 
 	startResp, err := srv.StartVaultConnection(t.Context(), &daemon.StartVaultConnectionRequest{
 		VaultUrl: remoteServer.URL,
@@ -189,8 +247,8 @@ func TestHandleVaultConnect(t *testing.T) {
 }
 
 func TestHandleVaultConnectProbeConnectsStoredCredential(t *testing.T) {
-	srv := newTestServer(t, "alice")
 	remoteServer := newRemoteVaultServer(t)
+	srv := newTestServer(t, "alice", vault.WithHTTPClient(remoteServer.Client()))
 
 	firstStart, err := srv.StartVaultConnection(t.Context(), &daemon.StartVaultConnectionRequest{
 		VaultUrl: remoteServer.URL,
@@ -214,8 +272,8 @@ func TestHandleVaultConnectProbeConnectsStoredCredential(t *testing.T) {
 }
 
 func TestHandleVaultConnectSecretlessFinishRequiresStoredCredential(t *testing.T) {
-	srv := newTestServer(t, "alice")
 	remoteServer := newRemoteVaultServer(t)
+	srv := newTestServer(t, "alice", vault.WithHTTPClient(remoteServer.Client()))
 
 	startResp, err := srv.StartVaultConnection(t.Context(), &daemon.StartVaultConnectionRequest{
 		VaultUrl: remoteServer.URL,
@@ -227,56 +285,17 @@ func TestHandleVaultConnectSecretlessFinishRequiresStoredCredential(t *testing.T
 	require.Contains(t, rec.Body.String(), "remote credential not found")
 }
 
-func TestForceReindexTracksTaskWhileRemainingActive(t *testing.T) {
+func TestForceReindexDisabled(t *testing.T) {
 	srv := newTestServer(t, "alice")
-	srv.taskMgr.UpdateGlobalState(daemon.State_ACTIVE)
-
-	fake := &fakeBlobIndex{
-		reindexStarted: make(chan struct{}),
-		releaseReindex: make(chan struct{}),
-	}
-	fake.reindexFn = func(ctx context.Context) error {
-		fake.setReindexInfo(blob.ReindexInfo{State: blob.ReindexStateInProgress, BlobsTotal: 10, BlobsIndexed: 4})
-		close(fake.reindexStarted)
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-fake.releaseReindex:
-		}
-
-		fake.setReindexInfo(blob.ReindexInfo{State: blob.ReindexStateCompleted, BlobsTotal: 10, BlobsIndexed: 10})
+	fake := &fakeBlobIndex{}
+	fake.reindexFn = func(context.Context) error {
+		t.Fatal("ForceReindex must not reindex")
 		return nil
 	}
 	srv.blocks = fake
 
-	errc := make(chan error, 1)
-	go func() {
-		_, err := srv.ForceReindex(t.Context(), &daemon.ForceReindexRequest{})
-		errc <- err
-	}()
-
-	<-fake.reindexStarted
-
-	require.Eventually(t, func() bool {
-		info, err := srv.GetInfo(t.Context(), &daemon.GetInfoRequest{})
-		if err != nil {
-			return false
-		}
-
-		return info.State == daemon.State_ACTIVE && len(info.Tasks) == 1 && info.Tasks[0].TaskName == daemon.TaskName_REINDEXING
-	}, time.Second, 10*time.Millisecond)
-
-	close(fake.releaseReindex)
-	require.NoError(t, <-errc)
-
-	require.Eventually(t, func() bool {
-		info, err := srv.GetInfo(t.Context(), &daemon.GetInfoRequest{})
-		if err != nil {
-			return false
-		}
-		return len(info.Tasks) == 0
-	}, time.Second, 10*time.Millisecond)
+	_, err := srv.ForceReindex(t.Context(), &daemon.ForceReindexRequest{})
+	require.Equal(t, codes.Unimplemented, status.Code(err))
 }
 
 func TestStoreBlobsUnavailableDuringReindex(t *testing.T) {
@@ -650,6 +669,17 @@ func TestSignData(t *testing.T) {
 	})
 }
 
+// withoutNetwork keeps a test vault from dialing any remote host.
+func withoutNetwork() vault.RemoteOption {
+	return vault.WithHTTPClient(&http.Client{Transport: noNetworkTransport{}})
+}
+
+type noNetworkTransport struct{}
+
+func (noNetworkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("tests make no network requests: %s", req.URL)
+}
+
 func newTestServer(t *testing.T, name string, opts ...vault.RemoteOption) *Server {
 	u := coretest.NewTester(name)
 	keyMaterial := []byte("0123456789abcdef0123456789abcdef")
@@ -658,7 +688,9 @@ func newTestServer(t *testing.T, name string, opts ...vault.RemoteOption) *Serve
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store("local", "", keyMaterial))
 
-	ks, err := vault.New(dataDir, secretStore, opts...)
+	// Tests that connect to a fake remote must not sync with a real host;
+	// a test that runs its own remote passes that server's client instead.
+	ks, err := vault.New(dataDir, secretStore, append([]vault.RemoteOption{withoutNetwork()}, opts...)...)
 	require.NoError(t, err)
 
 	store, err := storage.Open(dataDir, u.Device.Libp2pKey(), ks, "debug")
@@ -802,13 +834,11 @@ func performVaultConnectRequest(t *testing.T, srv *Server, method string, body s
 }
 
 type fakeBlobIndex struct {
-	mu             sync.Mutex
-	reindexInfo    blob.ReindexInfo
-	reindexFn      func(context.Context) error
-	putManyErr     error
-	putManyCalls   int
-	reindexStarted chan struct{}
-	releaseReindex chan struct{}
+	mu           sync.Mutex
+	reindexInfo  blob.ReindexInfo
+	reindexFn    func(context.Context) error
+	putManyErr   error
+	putManyCalls int
 }
 
 func (f *fakeBlobIndex) PutMany(context.Context, []blocks.Block) error {
@@ -883,7 +913,9 @@ func writeEncryptedImportKeyFile(
 	}, filename)
 }
 
-type mockedP2PNode struct{}
+type mockedP2PNode struct {
+	addrInfo peer.AddrInfo
+}
 
 const testProtocolID = "/seed/testing/1.0.0"
 
@@ -896,5 +928,5 @@ func (m *mockedP2PNode) ProtocolVersion() string {
 }
 
 func (m *mockedP2PNode) AddrInfo() peer.AddrInfo {
-	return peer.AddrInfo{}
+	return m.addrInfo
 }

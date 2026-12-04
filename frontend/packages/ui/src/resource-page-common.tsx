@@ -1,10 +1,21 @@
+import {ErrorBoundary} from 'react-error-boundary'
+import {ActivityPanelPortal} from './activity-panel-layout'
+import {AppDocumentView} from './apps/app-view'
+import {appResourceKind, agentResourceTabs, appResourceTabs} from './apps/tabs'
+import {parentDocumentId} from '@seed-hypermedia/client/apps'
+import {AgentHomeComposer} from './agents/home-composer'
+import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
+import {ToolCallView} from './apps/tool-call-view'
+import {ToolDocumentView} from './apps/tool-view'
+import {TriggerDocumentView} from './apps/trigger-view'
 import {ConnectionsPanel} from './connections-panel'
 import {PanelHeader} from './panel-header'
 import {groupDocumentConnections} from '@shm/shared/connections'
 import {useQueryClient} from '@tanstack/react-query'
-import {getCommentThread} from '@shm/shared/comments'
+import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
 import {queryDocumentComments} from '@shm/shared/models/queries'
 import type {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
+import {AgentDocumentView} from './agent-document-view'
 import {
   BlockRange,
   countCustomMetadataFields,
@@ -13,11 +24,12 @@ import {
   HMComment,
   HMDocument,
   HMExistingDraft,
-  HMQueryTableConfig,
+  HMListedDraft,
+  HMMetadata,
   HMQueryBlockInput,
+  HMQueryTableConfig,
   HMRawCitation,
   HMResource,
-  normalizeQuerySort,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {
@@ -28,16 +40,19 @@ import {
   getBlockText,
   getDraftMentionRefs,
   getDraftNodesOutline,
-  getMetadataName,
   getNodesOutline,
+  getSpaceName,
   hmId,
   NavRoute,
   ProfileTab,
   packHmId,
   replaceRouteDocumentId,
+  UNKNOWN_PROFILE_NAME,
   routeToHref,
   unpackHmId,
   useUniversalAppContext,
+  deriveDocumentType,
+  getCollectionQueryBlockFromContent,
 } from '@shm/shared'
 import {
   CommentsProvider,
@@ -48,6 +63,7 @@ import {
   useHackyAuthorsSubscriptions,
 } from '@shm/shared/comments-service-provider'
 import {IS_DESKTOP, NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
+import {blockToPlainText} from '@shm/shared/content-to-text'
 import type {
   BlockRangeSelectOptions,
   CitationFragmentClick,
@@ -55,10 +71,10 @@ import type {
   DocumentContentProps,
   LinkExtensionOptions,
 } from '@shm/shared/document-content-props'
-import {CONTENT_IMAGE_POLICY, COVER_IMAGE_POLICY, processImage, processImageIfSupported} from './image-processing'
 import {findDraftForPath, isDraftPlaceholderPath, useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {parseExploreQuery, type HMExploreResultType} from '@shm/shared/explore'
 import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
+import {useIsSiteOwner} from '@shm/shared/models/capabilities'
 import type {DocumentMachineEvent, TransientResourceError} from '@shm/shared/models/document-machine'
 import {
   useAccount,
@@ -69,16 +85,14 @@ import {
   useIsLatest,
   useResource,
   useResources,
-  useSiteMembers,
 } from '@shm/shared/models/entity'
-import {useMentionNames} from '@shm/shared/models/inline-mentions'
-import {blockToPlainText} from '@shm/shared/content-to-text'
 import {useExploreResults} from '@shm/shared/models/explore'
+import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
-import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-block-drafts-context'
-import {useDebounce} from '@shm/shared/utils/use-debounce'
+import {getQueryBlockInput} from '@shm/shared/query-block-input'
+import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
 import {
   documentMachine,
   DocumentMachineProvider,
@@ -87,6 +101,8 @@ import {
   selectCollectionQueryBlock,
   selectContext,
   selectDraftOverlayAllowed,
+  selectDraftRouteAllowed,
+  selectHasDocument,
   selectIsCollection,
   selectIsEditing,
   selectIsUnpublishedDraft,
@@ -97,6 +113,7 @@ import {
   useAccountSync,
   useAutoRebase,
   useCapabilitySync,
+  useDocumentMetadataOptional,
   useDocumentNavigationOptional,
   useDocumentSelector,
   useDocumentSend,
@@ -108,14 +125,17 @@ import {
   useVersionLatestSync,
 } from '@shm/shared/models/use-document-machine'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
-import {getRoutePanel} from '@shm/shared/routes'
-import {ActivityContent, ActivityHeader} from './activity-panel'
+import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-block-drafts-context'
+import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
+import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {DocumentPageView, documentPageCid} from './document-page'
+import {usePublishError} from './editing-toolbar'
 import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
+import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
 import {
-  activitySlugToFilter,
   activityFilterToSlug,
+  activitySlugToFilter,
   getCommentTargetId,
   getVersionHeads,
   hmIdToURL,
@@ -126,32 +146,35 @@ import {
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {getReservedLazyDraftBreadcrumbName} from '@shm/shared/utils/reserved-draft-ids'
+import {useDebounce} from '@shm/shared/utils/use-debounce'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 import {useQuery} from '@tanstack/react-query'
 import {
   ArrowUp,
+  ChevronDown,
   Braces,
-  FilePen,
   FileText,
   Grid3X3,
   Info,
   MessagesSquare,
+  Minimize2,
   ShieldCheck,
   SlidersHorizontal,
   Users,
   LayoutGrid,
   List as ListIcon,
-  MoreHorizontal,
   Pencil,
   Plus,
   Quote,
   Search,
+  Settings,
   Table as TableIcon,
   Trash,
 } from 'lucide-react'
-import {lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {AccountPage} from './account-page'
+import {ActivityContent, ActivityHeader} from './activity-panel'
 import {AllDocumentsPage} from './all-documents-page'
 import {Button} from './button'
 import {ChildDeletionPublishDialog} from './child-deletion-publish-dialog'
@@ -166,25 +189,53 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from './components/alert-dialog'
+import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
 import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
 import {ScrollArea} from './components/scroll-area'
-import {Tabs, TabsList, TabsTrigger} from './components/tabs'
+import {Input} from './components/input'
+import {Label} from './components/label'
+import {Switch} from './components/switch'
 import {DirectoryPageContent} from './directory-page'
 import {CommentsFooterContext, DiscussionsPageContent} from './discussions-page'
 import {DocumentCover} from './document-cover'
 import {AuthorPayload, BreadcrumbEntry, DocumentHeader} from './document-header'
-import {
-  DocumentMetadataAffordanceButtons,
-  EditableDocumentMetadataFields,
-  HomeDocumentMetadataAffordanceBar,
-} from './document-metadata-affordances'
+import {DocumentMetadataAffordanceButtons, EditableDocumentMetadataFields} from './document-metadata-affordances'
 import {DocumentMetadataView} from './document-metadata-view'
-import {RequiredAttributesEditor} from './required-attributes-editor'
-import {schemaDefinitionCid, SchemaDocumentHeaderActions, useSchemaMenuItems} from './schema/schema-document'
+import {DocumentTools} from './document-tools'
+import {DocumentTopBar} from './document-top-bar'
+import {DocumentVersionsPanel, isDocumentVersionsPanelRoute} from './document-versions-panel'
+import {ExplorePage} from './explore-page'
+import {Feed, type DraftVersionEntry} from './feed'
+import {FeedFilters} from './feed-filters'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {HMEntityField, HMEntityLink} from './hm-entity-field'
+import {HMIcon} from './hm-icon'
+import {
+  AVATAR_IMAGE_POLICY,
+  CONTENT_IMAGE_POLICY,
+  COVER_IMAGE_POLICY,
+  processImage,
+  processImageIfSupported,
+} from './image-processing'
+import {useDocumentLayout} from './layout'
+import {MergedBadge} from './merged-badge'
+import {MobilePanelSheet} from './mobile-panel-sheet'
+import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHeaderItem} from './navigation'
+import {MenuItemType, OptionsDropdown} from './options-dropdown'
+import {PageLayout} from './page-layout'
+import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
+import {PageNotFoundOrCreateSpace} from './create-space-context'
+import {PanelLayout} from './panel-layout'
+import {PrivateBadge} from './private-badge'
+import {QueryBlockContent} from './query-block-content'
+import {buildSlotItems} from './query-block-draft-items'
+import {RequiredAttributesEditor} from './required-attributes-editor'
+import {HM_SCHEMAS, missingPropertyDefaults, nameForCid, nameToUrl} from './schema/engine'
+import {DepLists, SchemaNavContext, SchemaView} from './schema/explorer'
+import {libraryPageUrl, SchemaBrowserPage} from './schema/schema-browser'
+import {schemaDefinitionCid, SchemaDocumentHeaderActions, useSchemaMenuItems} from './schema/schema-document'
 import {emptyStructSchema, SchemaEditor} from './schema/schema-editor'
-import {SizableText} from './text'
-import {SchemaBrowserPage} from './schema/schema-browser'
+import {useSchemaRegistry} from './schema/schema-registry-cid'
 import {
   classifyRef,
   useConformanceSchema,
@@ -192,43 +243,96 @@ import {
   useParentDraftChildAttributesSchema,
   useResolvedSchema,
 } from './schema/schema-resolve'
-import {BINDING_SCHEMA_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
-import {DocumentTools} from './document-tools'
-import {nameForCid, nameToUrl, HM_SCHEMAS} from './schema/engine'
-import {libraryPageUrl} from './schema/schema-browser'
-import {DepLists, SchemaNavContext, SchemaView} from './schema/explorer'
-import {useSchemaRegistry} from './schema/schema-registry-cid'
-import {DocumentTopBar} from './document-top-bar'
-import {DocumentVersionsPanel, isDocumentVersionsPanelRoute} from './document-versions-panel'
-import {ExplorePage} from './explore-page'
-import {Feed, type DraftVersionEntry} from './feed'
-import {FeedFilters} from './feed-filters'
-import {SelectField, SwitchField, TextField} from './form-fields'
-import {HMIcon} from './hm-icon'
-import {useDocumentLayout} from './layout'
-import {MembersFacepile} from './members-facepile'
-import {MergedBadge} from './merged-badge'
-import {MobilePanelSheet} from './mobile-panel-sheet'
-import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHeaderItem} from './navigation'
-import {MenuItemType, OptionsDropdown} from './options-dropdown'
-import {OptionsPanel} from './options-panel'
-import {PageLayout} from './page-layout'
-import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
-import {PanelLayout} from './panel-layout'
-import {PrivateBadge} from './private-badge'
-import {QueryBlockContent} from './query-block-content'
-import {buildSlotItems} from './query-block-draft-items'
 import {SiteFileBrowserLayout} from './site-file-browser-layout'
-import {SiteHeader} from './site-header'
+import {EditNavPanePlacementContext, SiteHeader} from './site-header'
+import {useSpaceHome, useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
-import {Tooltip} from './tooltip'
+import {SizableText, Text} from './text'
 import {toast} from './toast'
+import {Tooltip} from './tooltip'
 import {useBlockScroll} from './use-block-scroll'
 import {useCopyHmLink} from './use-copy-hm-link'
 import {useMedia} from './use-media'
 import {cn} from './utils'
 import {AttributeAutocomplete, AttributeAutocompleteProvider} from './value-editor'
+
+/** Checks a block reference against published content or an editor draft snapshot. */
+export function hasRenderableBlock(content: HMBlockNode[] | EditorBlock[], blockRef: string): boolean {
+  return content.some((node) => {
+    const id = 'block' in node ? node.block.id : node.id
+    return id === blockRef || hasRenderableBlock(node.children ?? [], blockRef)
+  })
+}
+
+/**
+ * Route that carries the URL hash's block selection into `route`, or null when nothing changes.
+ *
+ * A page can mount while the nav route still describes the previous document (web commits the
+ * route only after Remix lands the new location), so the hash is applied only to a route for
+ * `pageDocId` — never to the previous document, where the block would not exist.
+ */
+export function getHashBlockRoute(route: NavRoute, pageDocId: UnpackedHypermediaId, hash: string): NavRoute | null {
+  const fragment = hash ? parseFragment(hash.substring(1)) : null
+  if (!fragment?.blockId) return null
+  if ((route.key === 'document' || route.key === 'comments') && route.id.id !== pageDocId.id) return null
+  const blockRange =
+    'start' in fragment && 'end' in fragment
+      ? {start: fragment.start, end: fragment.end}
+      : 'expanded' in fragment && fragment.expanded
+        ? {expanded: true}
+        : null
+  // For comments routes, sync fragment into blockId/blockRange (comment block selection)
+  if (route.key === 'comments') {
+    if (route.blockId) return null // already have block selection
+    return {
+      ...route,
+      id: {...route.id, blockRef: fragment.blockId, blockRange},
+      blockId: fragment.blockId,
+      blockRange,
+    }
+  }
+  if (route.key !== 'document' && route.key !== 'feed') return null
+  if (route.key === 'document' && route.id.blockRef) return null // already have blockRef from route
+  return {...route, id: {...route.id, blockRef: fragment.blockId, blockRange}}
+}
+
+/** Build a draft breadcrumb while preserving published metadata omitted by partial draft edits. */
+export function getDraftBreadcrumbEntry({
+  id,
+  draft,
+  publishedMetadata,
+  currentMetadata,
+  isCollection = draft.isCollection,
+  isUnpublishedDraft,
+  isLoading,
+}: {
+  id: UnpackedHypermediaId
+  draft: HMListedDraft
+  publishedMetadata?: HMMetadata
+  currentMetadata?: HMMetadata
+  isCollection?: boolean
+  isUnpublishedDraft: boolean
+  isLoading: boolean
+}): BreadcrumbEntry {
+  const metadata = {...publishedMetadata, ...draft.metadata, ...currentMetadata}
+  return {
+    id,
+    metadata,
+    draftId: draft.id,
+    isCollection,
+    visibility: draft.visibility,
+    fallbackName: isUnpublishedDraft
+      ? draft.visibility === 'PRIVATE'
+        ? 'New Private Document'
+        : 'New Document'
+      : 'Untitled Document',
+    isLoading: !metadata.name && isLoading,
+    isTombstone: false,
+    isNotFound: false,
+    isError: false,
+    isUnpublishedDraft,
+  }
+}
 
 /** Creates a right-panel route showing citations to one block. */
 export function getBlockCitationsPanelRoute(
@@ -409,7 +513,7 @@ function CitationFragmentPopover({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="text-muted-foreground truncate text-xs">
-                        {author?.metadata?.name || authorUid || 'Comment'}
+                        {author?.metadata?.name || authorUid || UNKNOWN_PROFILE_NAME}
                       </div>
                       <div className="line-clamp-2 text-sm">{commentPreviewText(comment)}</div>
                     </div>
@@ -484,7 +588,7 @@ export function orderDocumentMenuItems(items: MenuItemType[]): MenuItemType[] {
     'app-revoke',
     'new',
     'add-raw-field',
-    'options',
+    'space-settings',
     'versions',
     'convert-to-collection',
     'convert-to-document',
@@ -884,8 +988,7 @@ export function getCommentReplyPanelRoute({
   return {
     key: 'comments',
     id: targetRoute || docId,
-    openComment: comment.threadRoot || comment.id,
-    replyCommentId: comment.threadRoot && comment.threadRoot !== comment.id ? comment.id : undefined,
+    ...commentThreadSelection(comment),
     ...replyVersionData,
   }
 }
@@ -969,6 +1072,8 @@ export interface ResourcePageProps {
   /** Revision of the saved draft after reference maintenance. */
   existingDraftMaintenanceRevision?: number
   existingDraftRemovedChildDocumentIds?: string[]
+  /** Child draft ids whose cards were removed, persisted across reloads; deleted on publish/discard. */
+  existingDraftRemovedChildDraftIds?: string[]
   existingDraftMineTouchedIds?: string[]
   /** Three-way merge base captured at draft start or last rebase, persisted across reloads. */
   existingDraftBaseBlocks?: HMBlockNode[]
@@ -1033,6 +1138,8 @@ export interface ResourcePageProps {
   editNavPane?: ReactNode
   /** Optional platform adapter for user-defined metadata autocomplete. */
   attributeAutocomplete?: AttributeAutocomplete
+  /** Optional content rendered above the document body, constrained to content width (e.g. Shape Home helper). */
+  contentTopInsert?: ReactNode
 }
 
 /** Get panel title for display */
@@ -1049,8 +1156,6 @@ function getPanelTitle(panelKey: string | null): string {
       return 'Collaborators'
     case 'all-documents':
       return 'All Documents'
-    case 'options':
-      return 'Document Options'
     default:
       return 'Panel'
   }
@@ -1084,6 +1189,7 @@ function ResourcePageContent({
   existingDraftCursorPosition,
   existingDraftMaintenanceRevision,
   existingDraftRemovedChildDocumentIds,
+  existingDraftRemovedChildDraftIds,
   existingDraftMineTouchedIds,
   existingDraftBaseBlocks,
   existingDraftPublishPath,
@@ -1117,6 +1223,7 @@ function ResourcePageContent({
   linkExtensionOptions,
   editNavPane,
   attributeAutocomplete,
+  contentTopInsert,
 }: ResourcePageProps) {
   const route = useNavRoute()
   const effectiveFileBrowserCreateMenuItem =
@@ -1127,7 +1234,10 @@ function ResourcePageContent({
   const isSiteProfile = route.key === 'site-profile'
   const media = useMedia()
   const [liveNavigationItems, setLiveNavigationItems] = useState<DocNavigationItem[] | undefined>()
+  const [liveHomeMetadata, setLiveHomeMetadata] = useState<HMMetadata | undefined>()
+  const publishError = usePublishError()
   const [editNavPanePortalElement, setEditNavPanePortalElement] = useState<HTMLDivElement | null>(null)
+  const [editNavMenuPortalElement, setEditNavMenuPortalElement] = useState<HTMLDivElement | null>(null)
 
   const handleResourceRedirect = useCallback(
     ({isDeleted, redirectTarget}: {isDeleted: boolean; redirectTarget: UnpackedHypermediaId | null}) => {
@@ -1289,8 +1399,16 @@ function ResourcePageContent({
     )
   }
 
-  // Handle discovery state
-  if (resource.isDiscovering && !hasUnpublishedDraft && !hasEverLoadedRef.current) {
+  // Handle discovery state — only when there is no not-found result yet.
+  // Once the server has returned not-found, keep showing the not-found card
+  // (with a searching flag if the client is re-running discovery) instead of
+  // flipping to "Looking for this document…" and back.
+  if (
+    resource.isDiscovering &&
+    resource.data?.type !== 'not-found' &&
+    !hasUnpublishedDraft &&
+    !hasEverLoadedRef.current
+  ) {
     return (
       <PageWrapper
         siteHomeId={siteHomeId}
@@ -1308,6 +1426,7 @@ function ResourcePageContent({
 
   // Handle not-found
   if ((!resource.data || resource.data.type === 'not-found') && !hasUnpublishedDraft && !hasEverLoadedRef.current) {
+    const searching = resource.isDiscovering
     return (
       <PageWrapper
         siteHomeId={siteHomeId}
@@ -1317,7 +1436,7 @@ function ResourcePageContent({
         onPrefetchDocument={onPrefetchDocument}
         fileBrowserCreateMenuItem={effectiveFileBrowserCreateMenuItem}
       >
-        <PageNotFound />
+        <PageNotFoundOrCreateSpace docId={docId} searching={searching} />
         {pageFooter}
       </PageWrapper>
     )
@@ -1495,7 +1614,7 @@ function ResourcePageContent({
         onPrefetchDocument={onPrefetchDocument}
         fileBrowserCreateMenuItem={effectiveFileBrowserCreateMenuItem}
       >
-        <PageNotFound />
+        <PageNotFoundOrCreateSpace docId={docId} />
         {pageFooter}
       </PageWrapper>
     )
@@ -1524,9 +1643,12 @@ function ResourcePageContent({
       fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
       fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
       editNavPanePortalRef={setEditNavPanePortalElement}
+      editNavMenuPortalRef={setEditNavMenuPortalElement}
       transientResourceError={transientResourceError}
       liveNavigationItems={liveNavigationItems}
+      liveHomeMetadata={liveHomeMetadata}
     >
+      {publishError.content}
       <DocumentMachineProvider
         // Recreate the machine only when the identity it's bound to changes: the
         // resolved doc id (path change on first publish) or the ROUTE's pinned
@@ -1548,9 +1670,20 @@ function ResourcePageContent({
         }}
         machine={machine}
         inspect={inspect}
+        onPublishError={publishError.showError}
       >
-        <DocumentNavigationItemsBridge docId={renderedDocId} onItemsChange={setLiveNavigationItems} />
+        <DocumentNavigationItemsBridge
+          docId={renderedDocId}
+          onItemsChange={setLiveNavigationItems}
+          onMetadataChange={setLiveHomeMetadata}
+        />
         {editNavPane && editNavPanePortalElement ? createPortal(editNavPane, editNavPanePortalElement) : null}
+        {editNavPane && editNavMenuPortalElement
+          ? createPortal(
+              <EditNavPanePlacementContext.Provider value="menu">{editNavPane}</EditNavPanePlacementContext.Provider>,
+              editNavMenuPortalElement,
+            )
+          : null}
         <AttributeAutocompleteProvider value={attributeAutocomplete}>
           <DocumentBody
             routeDocId={docId}
@@ -1579,6 +1712,7 @@ function ResourcePageContent({
             existingDraftCursorPosition={existingDraftCursorPosition}
             existingDraftMaintenanceRevision={existingDraftMaintenanceRevision}
             existingDraftRemovedChildDocumentIds={existingDraftRemovedChildDocumentIds}
+            existingDraftRemovedChildDraftIds={existingDraftRemovedChildDraftIds}
             existingDraftMineTouchedIds={existingDraftMineTouchedIds}
             existingDraftBaseBlocks={existingDraftBaseBlocks}
             existingDraftPublishPath={existingDraftPublishPath}
@@ -1602,6 +1736,7 @@ function ResourcePageContent({
             perspectiveAccountUid={perspectiveAccountUid}
             linkExtensionOptions={linkExtensionOptions}
             transientResourceError={transientResourceError}
+            contentTopInsert={contentTopInsert}
           />
         </AttributeAutocompleteProvider>
         <ChildDeletionPublishDialog />
@@ -1682,11 +1817,14 @@ function getLiveHeaderNavigationItems(
 function DocumentNavigationItemsBridge({
   docId,
   onItemsChange,
+  onMetadataChange,
 }: {
   docId: UnpackedHypermediaId
   onItemsChange: (items: DocNavigationItem[] | undefined) => void
+  onMetadataChange: (metadata: HMMetadata | undefined) => void
 }) {
   const machineNav = useDocumentNavigationOptional()
+  const machineMetadata = useDocumentMetadataOptional()
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
 
@@ -1694,6 +1832,11 @@ function DocumentNavigationItemsBridge({
     onItemsChange(isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
     return () => onItemsChange(undefined)
   }, [docId.id, isHomeDoc, machineNav, onItemsChange])
+
+  useEffect(() => {
+    onMetadataChange(isHomeDoc ? machineMetadata : undefined)
+    return () => onMetadataChange(undefined)
+  }, [docId.id, isHomeDoc, machineMetadata, onMetadataChange])
 
   return null
 }
@@ -1708,10 +1851,13 @@ export interface PageShellProps {
   rightActions?: React.ReactNode
   editNavPane?: React.ReactNode
   editNavPanePortalRef?: (node: HTMLDivElement | null) => void
+  editNavMenuPortalRef?: (node: HTMLDivElement | null) => void
   /** Non-fatal resource fetch state rendered as a banner below the header. */
   transientResourceError?: TransientResourceError
   /** In-flight header navigation from an active document machine. */
   liveNavigationItems?: DocNavigationItem[]
+  /** In-flight home-document metadata (icon/name/…) from an active document machine. */
+  liveHomeMetadata?: HMMetadata
   /** Starts loading a document route before navigation when the platform supports it. */
   onPrefetchDocument?: (id: UnpackedHypermediaId) => void
   fileBrowserCreateMenuItem?: MenuItemType | null
@@ -1729,8 +1875,10 @@ export function PageShell({
   rightActions,
   editNavPane,
   editNavPanePortalRef,
+  editNavMenuPortalRef,
   transientResourceError,
   liveNavigationItems,
+  liveHomeMetadata,
   onPrefetchDocument,
   fileBrowserCreateMenuItem,
   fileBrowserOnIncludeDocument,
@@ -1746,52 +1894,59 @@ export function PageShell({
   const itemsForHeader = liveNavigationItems ?? headerData.items
 
   return (
-    <div
-      // The SSR fallback for the measured --site-header-live-h. The values
-      // live in a stylesheet (web app styles.css) rather than an inline
-      // style because the header height is responsive; only the pre-hydration
-      // web paint ever reads them.
-      data-header-layout={headerData.isCenterLayout ? 'center' : 'bar'}
-      className={cn(
-        'dark:bg-background flex max-h-full flex-col bg-white',
-        // On desktop: fill viewport height for element scrolling (use dvh for mobile browsers)
-        // On mobile: natural height for document scrolling
-        isMobile ? 'min-h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
-      )}
+    <SiteFileBrowserLayout
+      siteId={hmId(siteHomeId.uid)}
+      activeDocumentId={docId}
+      siteName={getSpaceName(headerData.siteHomeDocument?.metadata)}
+      mobileOpen={isFileBrowserOpen}
+      onMobileOpenChange={setIsFileBrowserOpen}
+      onPrefetch={onPrefetchDocument}
+      createMenuItem={fileBrowserCreateMenuItem}
+      onIncludeDocument={fileBrowserOnIncludeDocument}
+      getIncludeDocumentState={fileBrowserGetIncludeDocumentState}
+      showDocumentBrowser={
+        headerData.siteHomeDocument
+          ? readSpaceSettings(headerData.siteHomeDocument.metadata).showDocumentBrowser
+          : undefined
+      }
+      onNavigate={(id) => {
+        setIsFileBrowserOpen(false)
+        navigate({key: 'document', id})
+      }}
     >
-      <SiteHeader
-        siteHomeId={siteHomeId}
-        docId={docId}
-        items={itemsForHeader}
-        homeNavigationItems={headerData.homeNavigationItems}
-        directoryItems={headerData.directoryItems}
-        isCenterLayout={headerData.isCenterLayout}
-        document={document}
-        siteHomeDocument={headerData.siteHomeDocument}
-        notifyServiceHost={NOTIFY_SERVICE_HOST}
-        rightActions={rightActions}
-        editNavPane={editNavPanePortalRef ? undefined : editNavPane}
-        editNavPanePortalRef={editNavPanePortalRef}
-      />
-      <TransientResourceBanner error={transientResourceError ?? null} />
-      <SiteFileBrowserLayout
-        siteId={hmId(siteHomeId.uid)}
-        activeDocumentId={docId}
-        siteName={getMetadataName(headerData.siteHomeDocument?.metadata) || 'Space documents'}
-        mobileOpen={isFileBrowserOpen}
-        onMobileOpenChange={setIsFileBrowserOpen}
-        onPrefetch={onPrefetchDocument}
-        createMenuItem={fileBrowserCreateMenuItem}
-        onIncludeDocument={fileBrowserOnIncludeDocument}
-        getIncludeDocumentState={fileBrowserGetIncludeDocumentState}
-        onNavigate={(id) => {
-          setIsFileBrowserOpen(false)
-          navigate({key: 'document', id})
-        }}
+      <div
+        // The SSR fallback for the measured --site-header-live-h. The values
+        // live in a stylesheet (web app styles.css) rather than an inline
+        // style because the header height is responsive; only the pre-hydration
+        // web paint ever reads them.
+        data-header-layout={headerData.isCenterLayout ? 'center' : 'bar'}
+        className={cn(
+          'dark:bg-background flex max-h-full flex-col bg-white',
+          // On desktop: fill viewport height for element scrolling (use dvh for mobile browsers)
+          // On mobile: natural height for document scrolling
+          isMobile ? 'min-h-dvh has-[[data-all-documents-page]]:h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
+        )}
       >
-        {children}
-      </SiteFileBrowserLayout>
-    </div>
+        <SiteHeader
+          siteHomeId={siteHomeId}
+          docId={docId}
+          items={itemsForHeader}
+          homeNavigationItems={headerData.homeNavigationItems}
+          directoryItems={headerData.directoryItems}
+          isCenterLayout={headerData.isCenterLayout}
+          document={document}
+          draftMetadata={liveHomeMetadata ? {...document?.metadata, ...liveHomeMetadata} : undefined}
+          siteHomeDocument={headerData.siteHomeDocument}
+          notifyServiceHost={NOTIFY_SERVICE_HOST}
+          rightActions={rightActions}
+          editNavPane={editNavPanePortalRef ? undefined : editNavPane}
+          editNavPanePortalRef={editNavPanePortalRef}
+          editNavMenuPortalRef={editNavMenuPortalRef}
+        />
+        <TransientResourceBanner error={transientResourceError ?? null} />
+        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+      </div>
+    </SiteFileBrowserLayout>
   )
 }
 
@@ -1805,8 +1960,10 @@ export function PageWrapper({
   rightActions,
   editNavPane,
   editNavPanePortalRef,
+  editNavMenuPortalRef,
   transientResourceError,
   liveNavigationItems,
+  liveHomeMetadata,
   onPrefetchDocument,
   fileBrowserCreateMenuItem,
   fileBrowserOnIncludeDocument,
@@ -1820,10 +1977,13 @@ export function PageWrapper({
   rightActions?: React.ReactNode
   editNavPane?: React.ReactNode
   editNavPanePortalRef?: (node: HTMLDivElement | null) => void
+  editNavMenuPortalRef?: (node: HTMLDivElement | null) => void
   /** Non-fatal resource fetch state rendered as a banner below the header. */
   transientResourceError?: TransientResourceError
   /** In-flight header navigation from a document machine mounted inside this wrapper. */
   liveNavigationItems?: DocNavigationItem[]
+  /** In-flight home-document metadata (icon/name/…) from a document machine mounted inside this wrapper. */
+  liveHomeMetadata?: HMMetadata
   /** Starts loading a document route before navigation when the platform supports it. */
   onPrefetchDocument?: (id: UnpackedHypermediaId) => void
   fileBrowserCreateMenuItem?: MenuItemType | null
@@ -1831,15 +1991,17 @@ export function PageWrapper({
   fileBrowserGetIncludeDocumentState?: import('./site-file-browser').SiteFileBrowserProps['getIncludeDocumentState']
 }) {
   // Live-preview the in-flight nav while the user edits the home doc, so
-  // additions/reorders/deletions in the EditNavPopover show immediately in
+  // navigation changes held in a home draft show immediately in
   // the visible site header. Mirrors the legacy draft route at
   // frontend/apps/desktop/src/pages/draft.tsx:880-893. Returns undefined
   // outside DocumentMachineProvider (loading/error/discovery branches), in
   // which case we fall back to the published headerData.items.
   const machineNav = useDocumentNavigationOptional()
+  const machineMetadata = useDocumentMetadataOptional()
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
   const liveItems = liveNavigationItems ?? (isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
+  const liveMetadata = liveHomeMetadata ?? (isHomeDoc ? machineMetadata : undefined)
 
   return (
     <PageShell
@@ -1850,8 +2012,10 @@ export function PageWrapper({
       rightActions={rightActions}
       editNavPane={editNavPane}
       editNavPanePortalRef={editNavPanePortalRef}
+      editNavMenuPortalRef={editNavMenuPortalRef}
       transientResourceError={transientResourceError}
       liveNavigationItems={liveItems}
+      liveHomeMetadata={liveMetadata}
       onPrefetchDocument={onPrefetchDocument}
       fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
       fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
@@ -1887,6 +2051,23 @@ function TransientResourceBanner({error}: {error: TransientResourceError}) {
   )
 }
 
+/**
+ * The metadata to render for the current route: draft overrides apply only
+ * while the draft overlay is allowed — a hidden draft previews the published
+ * metadata untouched.
+ */
+function useRenderedMetadata(document: HMDocument | null | undefined): HMMetadata {
+  const ctx = useDocumentSelector(selectContext)
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  return useMemo(
+    () =>
+      draftOverlayAllowed
+        ? {...(ctx.document?.metadata || document?.metadata || {}), ...ctx.metadata}
+        : ctx.document?.metadata || document?.metadata || {},
+    [draftOverlayAllowed, ctx.document?.metadata, ctx.metadata, document?.metadata],
+  )
+}
+
 /** Distance the document must scroll before its back-to-top control appears. */
 export const BACK_TO_TOP_SCROLL_OFFSET = 200
 
@@ -1904,7 +2085,7 @@ function DocumentBody({
   isLatest = true,
   latestVersion,
   siteUrl,
-  CommentEditor,
+  CommentEditor: CommentEditorProp,
   optionsMenuItems,
   extraMenuItems,
   existingDraft,
@@ -1914,6 +2095,7 @@ function DocumentBody({
   existingDraftCursorPosition,
   existingDraftMaintenanceRevision,
   existingDraftRemovedChildDocumentIds,
+  existingDraftRemovedChildDraftIds,
   existingDraftMineTouchedIds,
   existingDraftBaseBlocks,
   existingDraftPublishPath,
@@ -1938,6 +2120,7 @@ function DocumentBody({
   perspectiveAccountUid,
   linkExtensionOptions,
   transientResourceError,
+  contentTopInsert,
 }: {
   routeDocId: UnpackedHypermediaId
   docId: UnpackedHypermediaId
@@ -1968,6 +2151,8 @@ function DocumentBody({
   /** Revision of the saved draft after reference maintenance. */
   existingDraftMaintenanceRevision?: number
   existingDraftRemovedChildDocumentIds?: string[]
+  /** Child draft ids whose cards were removed, persisted across reloads; deleted on publish/discard. */
+  existingDraftRemovedChildDraftIds?: string[]
   existingDraftMineTouchedIds?: string[]
   existingDraftBaseBlocks?: HMBlockNode[]
   existingDraftPublishPath?: string[]
@@ -2005,6 +2190,8 @@ function DocumentBody({
   linkExtensionOptions?: LinkExtensionOptions
   /** Non-fatal resource fetch state synced into the machine context. */
   transientResourceError?: TransientResourceError
+  /** Optional content rendered above the document body (e.g. Shape Home helper). */
+  contentTopInsert?: ReactNode
 }) {
   // Sync document into state machine
   useDocumentSync(document, documentSyncRouteKey, documentIsPlaceholderData)
@@ -2030,6 +2217,7 @@ function DocumentBody({
           deps?: string[] | null
           maintenanceRevision?: number
           removedChildDocumentIds?: string[] | null
+          removedChildDraftIds?: string[] | null
           mineTouchedIds?: string[] | null
           baseBlocks?: HMBlockNode[] | null
           publishPath?: string[] | null
@@ -2050,6 +2238,7 @@ function DocumentBody({
         deps: existingDraftDeps ?? null,
         maintenanceRevision: existingDraftMaintenanceRevision ?? 0,
         removedChildDocumentIds: existingDraftRemovedChildDocumentIds ?? null,
+        removedChildDraftIds: existingDraftRemovedChildDraftIds ?? null,
         mineTouchedIds: existingDraftMineTouchedIds ?? null,
         baseBlocks: existingDraftBaseBlocks ?? null,
         publishPath: existingDraftPublishPath ?? null,
@@ -2067,6 +2256,7 @@ function DocumentBody({
     existingDraftDeps,
     existingDraftMaintenanceRevision,
     existingDraftRemovedChildDocumentIds,
+    existingDraftRemovedChildDraftIds,
     existingDraftMineTouchedIds,
     existingDraftBaseBlocks,
     existingDraftPublishPath,
@@ -2078,18 +2268,35 @@ function DocumentBody({
   const isEditing = useDocumentSelector(selectIsEditing)
   const isUnpublishedDraft = useDocumentSelector(selectIsUnpublishedDraft)
   const ctx = useDocumentSelector(selectContext)
+  useNewDocumentSchemaDefaults(docId, document)
   const documentPage = activeView === 'content' && !isEditing && !isUnpublishedDraft ? documentPageCid(document) : null
   const [editPageParameters, setEditPageParameters] = useState<(() => void) | null>(null)
   const onPageParametersChange = useCallback((edit: (() => void) | null) => setEditPageParameters(() => edit), [])
   const [managePagePermissions, setManagePagePermissions] = useState<(() => void) | null>(null)
   const onPageAccessChange = useCallback((revoke: (() => void) | null) => setManagePagePermissions(() => revoke), [])
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  const draftRouteAllowed = useDocumentSelector(selectDraftRouteAllowed)
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const shouldUseDraftOverlay = useDocumentSelector(selectShouldUseDraftOverlay)
-  const isCollection = useDocumentSelector(selectIsCollection)
+  const hasDocument = useDocumentSelector(selectHasDocument)
+  const machineIsCollection = useDocumentSelector(selectIsCollection)
   const [mainCommentsFooter, setMainCommentsFooter] = useState<HTMLDivElement | null>(null)
   const [pendingDocumentConversion, setPendingDocumentConversion] = useState<'collection' | 'document' | null>(null)
-  const collectionQueryBlock = useDocumentSelector(selectCollectionQueryBlock)
+  const machineCollectionQueryBlock = useDocumentSelector(selectCollectionQueryBlock)
+  // Until the document machine has loaded (`document.loaded`), derive the
+  // collection layout from the document prop so SSR/hydration render the
+  // collection view (Table/List/Cards switcher, full width) instead of a
+  // plain document with a subscribe box that then jumps to the collection.
+  const isCollection = hasDocument ? machineIsCollection : deriveDocumentType(document.content, docId) === 'collection'
+  const collectionQueryBlock = useMemo(
+    () =>
+      hasDocument
+        ? machineCollectionQueryBlock
+        : isCollection
+          ? getCollectionQueryBlockFromContent(document.content)
+          : null,
+    [hasDocument, machineCollectionQueryBlock, isCollection, document.content],
+  )
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   // Draft metadata (partial) overrides published metadata, same as the options panel.
@@ -2100,7 +2307,12 @@ function DocumentBody({
         : ctx.document?.metadata || document.metadata || {},
     [draftOverlayAllowed, ctx.document?.metadata, document.metadata, ctx.metadata],
   )
-  const effectiveContent = useDocumentSelector(selectRenderableBlocks)
+  // Until the document machine has loaded (`document.loaded`), the outline
+  // sidebar would be empty (selectRenderableBlocks returns []), so SSR/hydration
+  // render no outline and it pops in after hydration. Fall back to the document
+  // prop's content before the machine loads — same pattern as isCollection above.
+  const machineContent = useDocumentSelector(selectRenderableBlocks)
+  const effectiveContent = hasDocument ? machineContent : document.content ?? []
   // Set of block ids present in the currently published version of the document.
   const publishedBlockIds = useMemo(() => {
     const ids = new Set<string>()
@@ -2200,6 +2412,12 @@ function DocumentBody({
   const panelRoute = getRoutePanel(route) as DocumentPanelRoute | null
   const panelKey = panelRoute?.key ?? null
   const commentsPanelTarget = getCommentsPanelTarget(docId, panelRoute)
+  const expandedPanel = getExpandedDocumentPanel(route)
+  const fullWidthHeader = isCollection && !expandedPanel
+  const [inlineCollapseButton, setInlineCollapseButton] = useState<HTMLButtonElement | null>(null)
+  const collapseExpandedPanel = () => {
+    if (expandedPanel) navigate({key: 'document', id: docId, panel: expandedPanel.panel})
+  }
 
   // Extract discussions-specific params from route or from explicit props
   const discussionsParams =
@@ -2225,63 +2443,81 @@ function DocumentBody({
     panelRoute,
   })
 
-  // Respect the showActivity metadata toggle to hide the document tools bar.
-  const showActivity = metadata?.showActivity !== false
-
   // Explore searches the whole space rather than presenting a document,
-  // so it drops the document's chrome.
-  const showDocumentChrome = activeView !== 'explore'
+  // so it drops the document's chrome. All documents is a space-level view too.
+  const showDocumentChrome = activeView !== 'explore' && activeView !== 'all-documents'
+  // A mounted agent's document is the agent: no cover, icon, title, byline or timestamp above
+  // its tabs, which are the whole page.
+  const isAgentDocument = document.metadata.type === 'hm://hyper.media/agent'
+  // Apps and tools are typed resources with their own tabs in place of the document body, like agents.
+  const appKind = appResourceKind(document.metadata.type)
+  // A tool or trigger stays inside its host, with the host's tabs: an app's, or an agent's.
+  // An app's page opened on its own keeps the app's tabs too, with Pages selected.
+  const isPage = document.metadata.type === 'hm://hyper.media/page'
+  const hostId = appKind === 'tool' || appKind === 'trigger' || isPage ? parentDocumentId(docId) : null
+  const hostResource = useResource(hostId)
+  const hostType = hostResource.data?.type === 'document' ? hostResource.data.document.metadata.type : undefined
+  const hostIsAgent = hostType === 'hm://hyper.media/agent'
+  const appTabs = useMemo(
+    () =>
+      route.key !== 'document'
+        ? undefined
+        : isPage
+          ? hostId && hostType === 'hm://hyper.media/app'
+            ? appResourceTabs(hostId, 'pages')
+            : undefined
+          : !appKind
+            ? undefined
+            : appKind === 'app'
+              ? appResourceTabs(docId, route.appView, panelRoute)
+              : // A tool outside any app or agent stands on its own: there are no host tabs to show.
+                appKind === 'tool' && hostType !== 'hm://hyper.media/app' && !hostIsAgent
+                ? undefined
+                : hostIsAgent && hostId
+                  ? agentResourceTabs(hostId, appKind === 'trigger' ? 'triggers' : 'home')
+                  : appResourceTabs(hostId ?? docId, appKind === 'trigger' ? 'triggers' : 'tools'),
+    [appKind, route, docId, panelRoute, hostIsAgent, hostId, isPage, hostType],
+  )
+  // All documents and agent views scroll inside their own panes. An agent view has a pinned composer, so
+  // the page around it stops scrolling and hands it the remaining height, as a document page does.
+  // An agent document's base URL is its Home: its document (its instructions), laid out like any
+  // document; its sessions and settings are agent views.
+  const isAgentView = route.key === 'document' && (!!route.agentView || !!appKind)
+  const fixedHeightMain = !!documentPage || isAgentView || activeView === 'all-documents'
 
   // Extract blockRef from route for scroll-to-block and highlighting
-  const routeBlockRef = 'id' in route && typeof route.id === 'object' ? route.id.blockRef : null
-  const {scrollToBlock} = useBlockScroll(routeBlockRef, {navigationKey: 'id' in route ? route.id : null})
+  const routeBlockRef = route.key === 'document' ? route.id.blockRef : null
+  const sourceBlocks = shouldUseDraftOverlay ? effectiveContent : document.content
+  const blockExists = useMemo(
+    () =>
+      routeBlockRef && !documentIsPlaceholderData && (!shouldUseDraftOverlay || draftResolution !== undefined)
+        ? hasRenderableBlock(sourceBlocks ?? [], routeBlockRef)
+        : undefined,
+    [routeBlockRef, documentIsPlaceholderData, shouldUseDraftOverlay, draftResolution, sourceBlocks],
+  )
+  const {scrollToBlock} = useBlockScroll(routeBlockRef, {navigationKey: route, blockExists})
 
   // On mount, sync URL hash (#blockId) into route if not already present
   useEffect(() => {
     if (typeof window === 'undefined') return
-    const hash = window.location.hash
-    if (!hash) return
-    const fragment = parseFragment(hash.substring(1))
-    if (!fragment?.blockId) return
-    const blockRange =
-      'start' in fragment && 'end' in fragment
-        ? {start: fragment.start, end: fragment.end}
-        : 'expanded' in fragment && fragment.expanded
-          ? {expanded: true}
-          : null
-    // For comments routes, sync fragment into blockId/blockRange (comment block selection)
-    if (route.key === 'comments') {
-      if (route.blockId) return // already have block selection
-      replaceRoute({
-        ...route,
-        id: {...route.id, blockRef: fragment.blockId, blockRange},
-        blockId: fragment.blockId,
-        blockRange,
-      })
-      return
-    }
-    if (route.key !== 'document' && route.key !== 'feed') return
-    if (routeBlockRef) return // already have blockRef from route
-    replaceRoute({
-      ...route,
-      id: {
-        ...route.id,
-        blockRef: fragment.blockId,
-        blockRange,
-      },
-    })
+    const next = getHashBlockRoute(route, routeDocId, window.location.hash)
+    if (next) replaceRoute(next)
   }, []) // only on mount
 
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
+  // Space Settings is the owner's to change, so only the owner is offered it.
+  const {isSiteOwner} = useIsSiteOwner(isHomeDoc ? docId.uid : undefined)
+  const spaceHomeMetadata = useSpaceHome(docId.uid)?.metadata
+  const display = resolveDocumentDisplay(metadata, spaceHomeMetadata)
+  const showActivity = display.showActivity
+  const CommentEditor = readSpaceSettings(spaceHomeMetadata).showConversations ? CommentEditorProp : undefined
   const draftVisibility = shouldUseDraftOverlay && existingDraft ? existingDraftVisibility : undefined
   const headerVisibility =
     document.visibility === 'PRIVATE' || draftVisibility === 'PRIVATE' ? 'PRIVATE' : document.visibility
   const versionHeadCount = getVersionHeads(document.version).length
-  const siteId = useMemo(() => hmId(docId.uid), [docId.uid])
   // Skip the queries for anonymous pending drafts.
   const isLocalOnlyDoc = isPendingSpaceUid(docId.uid)
-  const siteMembers = useSiteMembers(isLocalOnlyDoc ? null : siteId)
   const directory = useDirectory(isLocalOnlyDoc ? null : docId)
   const interactionSummary = useInteractionSummary(isLocalOnlyDoc ? null : docId)
   const commentsPanelSummary = useInteractionSummary(
@@ -2292,12 +2528,6 @@ function DocumentBody({
     () => getRenderedCollaboratorsCount(collaborators.data, isHomeDoc),
     [collaborators.data, isHomeDoc],
   )
-  const showMembersFacepile =
-    isHomeDoc &&
-    showDocumentChrome &&
-    activeView !== 'all-documents' &&
-    !siteMembers.isInitialLoading &&
-    siteMembers.members.length > 0
   const citationsTargetId = useMemo(
     () => getCitationsTargetId({docId, documentVersion: document.version}),
     [docId, document.version],
@@ -2324,10 +2554,7 @@ function DocumentBody({
   // current web), so the daemon-fetch path stays unchanged there.
   const accountDrafts = useDraftsForAccountSafe(docId.uid)
 
-  // Resolve each breadcrumb segment to a local draft when possible. A draft
-  // match short-circuits the daemon fetch and the discovery subscription —
-  // we pass `null` at draft positions to `useResources` (see below) which
-  // honours `enabled: !!id` and skips both.
+  // Resolve draft overlays without losing the published metadata they inherit.
   const draftsForBreadcrumbs = useMemo(
     () => breadcrumbIds.map((id) => findDraftForPath(accountDrafts.data, id.uid, id.path ?? [])),
     [breadcrumbIds, accountDrafts.data],
@@ -2351,13 +2578,16 @@ function DocumentBody({
     [breadcrumbIds, accountDrafts.isLoading, reservedDraftBreadcrumbNames],
   )
 
-  // Mask draft positions so `useResources` skips the daemon `Resource`
-  // request and the discovery subscription for them. Array length is
-  // preserved so downstream index-based access stays aligned.
+  // Only unpublished placeholders lack a server resource. Existing documents
+  // still supply the title when their draft contains only body edits.
   const resourceFetchIds = useMemo(
     () =>
       breadcrumbIds.map((id, i) =>
-        draftsForBreadcrumbs[i] || pendingDraftLookup[i] || reservedDraftBreadcrumbNames[i] ? null : id,
+        isDraftPlaceholderPath(id.path, draftsForBreadcrumbs[i]?.id) ||
+        pendingDraftLookup[i] ||
+        reservedDraftBreadcrumbNames[i]
+          ? null
+          : id,
       ),
     [breadcrumbIds, draftsForBreadcrumbs, pendingDraftLookup, reservedDraftBreadcrumbNames],
   )
@@ -2383,29 +2613,35 @@ function DocumentBody({
           ? ctx.metadata?.name || (existingDraft ? existingDraft.metadata?.name : undefined)
           : undefined
       const reservedDraftBreadcrumbName = reservedDraftBreadcrumbNames[i]
-      const fallbackName = currentDraftName || reservedDraftBreadcrumbName || id.path?.at(-1) || id.uid.slice(0, 8)
+      const fallbackName = currentDraftName || reservedDraftBreadcrumbName || 'Untitled Document'
 
       if (draft) {
         const draftIsUnpublished = isDraftPlaceholderPath(id.path, draft.id) || (isCurrent && isUnpublishedDraft)
-        const draftMetadata = draft.metadata ?? {}
-        const draftName = currentDraftName || draftMetadata.name
-        return {
+        const result = breadcrumbResults[i]
+        return getDraftBreadcrumbEntry({
           id,
-          metadata: draftName ? {...draftMetadata, name: draftName} : draftMetadata,
-          draftId: draft.id,
-          fallbackName: draftName || fallbackName,
-          isLoading: false,
-          isTombstone: false,
-          isNotFound: false,
-          isError: false,
+          draft,
+          publishedMetadata: isCurrent
+            ? ctx.document?.metadata ?? document.metadata
+            : result?.data?.type === 'document'
+              ? result.data.document.metadata
+              : undefined,
+          currentMetadata: isCurrent && draftOverlayAllowed ? ctx.metadata : undefined,
+          isCollection: isCurrent
+            ? isCollection
+            : draft.isCollection ??
+              (result?.data?.type === 'document' &&
+                deriveDocumentType(result.data.document.content, id) === 'collection'),
           isUnpublishedDraft: draftIsUnpublished,
-        }
+          isLoading: !isCurrent && !draftIsUnpublished && (!result || result.isLoading || result.isDiscovering),
+        })
       }
 
       if (reservedDraftBreadcrumbName) {
         return {
           id,
-          metadata: currentDraftName ? {name: currentDraftName} : {},
+          metadata: isCurrent ? metadata : {},
+          isCollection: isCurrent ? isCollection : undefined,
           fallbackName,
           isLoading: false,
           isTombstone: false,
@@ -2444,6 +2680,10 @@ function DocumentBody({
       return {
         id,
         metadata: itemMetadata,
+        isCollection: isCurrent
+          ? isCollection
+          : data?.type === 'document' && deriveDocumentType(data.document.content, id) === 'collection',
+        visibility: isCurrent ? document.visibility : data?.type === 'document' ? data.document.visibility : undefined,
         draftId: showAsUnpublishedDraft && existingDraft ? existingDraft.id : undefined,
         fallbackName,
         isLoading: !result || result?.isDiscovering || result?.isLoading,
@@ -2460,10 +2700,10 @@ function DocumentBody({
       collaborators: 'People',
       directory: 'Sub documents',
       activity: 'Activity',
-      'all-documents': 'All Documents',
+      'all-documents': 'All documents',
       metadata: 'Attributes',
     }
-    if (activeView !== 'content' && panelLabels[activeView]) {
+    if (activeView !== 'content' && activeView !== 'all-documents' && panelLabels[activeView]) {
       items.push({
         label:
           route.key === 'activity' && activityFilterToSlug(route.filterEventType) === 'citations'
@@ -2488,6 +2728,8 @@ function DocumentBody({
     return items
   }, [
     isHomeDoc,
+    isCollection,
+    document.visibility,
     breadcrumbIds,
     breadcrumbResults,
     draftsForBreadcrumbs,
@@ -2496,7 +2738,10 @@ function DocumentBody({
     metadata,
     isUnpublishedDraft,
     existingDraft,
-    ctx.metadata?.name,
+    ctx.metadata,
+    ctx.document?.metadata,
+    document.metadata,
+    draftOverlayAllowed,
     activeView,
     focusedBlock,
     focusedBlockMentionNames,
@@ -2508,8 +2753,9 @@ function DocumentBody({
 
   const {showSidebars, showCollapsed, sidebarProps, mainContentProps, elementRef, wrapperProps, contentMaxWidth} =
     useDocumentLayout({
-      contentWidth: metadata?.contentWidth,
-      showSidebars: !isHomeDoc && metadata?.showOutline !== false && activeView === 'content',
+      contentWidth: display.contentWidth,
+      isHomeDocument: isHomeDoc,
+      showSidebars: !isHomeDoc && display.showOutline && activeView === 'content',
     })
 
   // Fetch author metadata for document header and subscribe for discovery
@@ -2787,18 +3033,17 @@ function DocumentBody({
       },
     }
   }, [docId, navigate, route.key, experiments?.developerTools])
-  const documentOptionsMenuItem = useMemo<MenuItemType | null>(() => {
-    if (!canEditCurrentRoute) return null
+  // Space Settings available on the home document to the owner of the space, and only on desktop.
+  // An agent has its own Settings tab, so it isn't offered there.
+  const spaceSettingsMenuItem = useMemo<MenuItemType | null>(() => {
+    if (!IS_DESKTOP || !isHomeDoc || !isSiteOwner || isAgentDocument) return null
     return {
-      key: 'options',
-      label: 'Document Settings',
-      icon: <FilePen className="size-4" />,
-      onClick: () => {
-        const newPanel = panelKey === 'options' ? null : {key: 'options' as const}
-        replaceRoute({...route, panel: newPanel} as any)
-      },
+      key: 'space-settings',
+      label: 'Space settings',
+      icon: <Settings className="size-4" />,
+      onClick: () => navigate({key: 'site-settings', id: hmId(docId.uid), tab: 'general'}),
     }
-  }, [canEditCurrentRoute, panelKey, route, replaceRoute])
+  }, [isHomeDoc, isSiteOwner, isAgentDocument, navigate, docId.uid])
   // On the Attributes page, a field outside the attributes schema is added from the options menu.
   const addRawFieldMenuItem = useMemo<MenuItemType | null>(() => {
     if (!canEditCurrentRoute || route.key !== 'metadata') return null
@@ -2833,14 +3078,15 @@ function DocumentBody({
   }, [canEditCurrentRoute, isCollection])
 
   const convertToCollectionMenuItem = useMemo<MenuItemType | null>(() => {
-    if (isCollection || !canEditCurrentRoute) return null
+    // An agent's document is the agent, never a collection.
+    if (isCollection || !canEditCurrentRoute || isAgentDocument || appKind) return null
     return {
       key: 'convert-to-collection',
       label: 'Convert to Collection',
       icon: <Grid3X3 className="size-4" />,
       onClick: () => setPendingDocumentConversion('collection'),
     }
-  }, [canEditCurrentRoute, isCollection])
+  }, [appKind, canEditCurrentRoute, isAgentDocument, isCollection])
 
   // The schema actions (New Document / New Collection / Extend / New Raw Value) ride in the
   // regular options menu; the list is empty unless the document defines a schema.
@@ -2856,23 +3102,36 @@ function DocumentBody({
       unorderedItems.push(
         ...getDocumentPagePanelMenuItems(docId, (panel) => replaceRoute({...route, panel} as NavRoute)),
       )
-      if (editPageParameters)
-        unorderedItems.push({
-          key: 'page-parameters',
-          label: 'Page parameters',
-          icon: <SlidersHorizontal className="size-4" />,
-          onClick: editPageParameters,
-        })
-      if (managePagePermissions)
-        unorderedItems.push({
-          key: 'page-permissions',
-          label: 'Page permissions',
-          icon: <ShieldCheck className="size-4" />,
-          onClick: managePagePermissions,
-        })
     } else unorderedItems.push(citationFragmentToggleMenuItem)
+    // A running page (this document's, or an app's home page) hands its controls to this menu.
+    if (editPageParameters)
+      unorderedItems.push({
+        key: 'page-parameters',
+        label: 'Page parameters',
+        icon: <SlidersHorizontal className="size-4" />,
+        onClick: editPageParameters,
+      })
+    if (managePagePermissions)
+      unorderedItems.push({
+        key: 'page-permissions',
+        label: 'Page permissions',
+        icon: <ShieldCheck className="size-4" />,
+        onClick: managePagePermissions,
+      })
     if (inspectMenuItem) unorderedItems.push(inspectMenuItem)
-    if (documentOptionsMenuItem) unorderedItems.push(documentOptionsMenuItem)
+    if (spaceSettingsMenuItem) unorderedItems.push(spaceSettingsMenuItem)
+    // An agent's tab bar has no Attributes tab; the options menu opens that panel instead.
+    if (isAgentDocument && !documentPage)
+      unorderedItems.push({
+        key: 'app-attributes',
+        label: 'Attributes',
+        icon: <Info className="size-4" />,
+        onClick: () =>
+          replaceRoute({
+            ...route,
+            panel: {key: 'metadata', id: {...docId, blockRef: null, blockRange: null}},
+          } as NavRoute),
+      })
     if (addRawFieldMenuItem) unorderedItems.push(addRawFieldMenuItem)
     unorderedItems.push(...schemaMenuItems)
     if (convertToCollectionMenuItem) unorderedItems.push(convertToCollectionMenuItem)
@@ -2895,7 +3154,8 @@ function DocumentBody({
     extraMenuItems,
     citationFragmentToggleMenuItem,
     inspectMenuItem,
-    documentOptionsMenuItem,
+    spaceSettingsMenuItem,
+    isAgentDocument,
     addRawFieldMenuItem,
     convertToCollectionMenuItem,
     convertToDocumentMenuItem,
@@ -2946,20 +3206,24 @@ function DocumentBody({
       </AlertDialogContent>
     </AlertDialog>
   )
+  // Draft chrome (Publish, the changes toggle, draft actions) is keyed on the route, not on the
+  // hidden preview: the Publish button anchors its popover and stays in place while hidden.
   const documentContentAction = getDocumentContentAction({
     activeView,
     isEditing,
-    hasDraft: draftOverlayAllowed && ctx.draftId !== null,
-    editingFloatingActions: draftOverlayAllowed ? editingFloatingActions : undefined,
-    draftActions: draftOverlayAllowed ? draftActions : undefined,
+    hasDraft: draftRouteAllowed && ctx.draftId !== null,
+    editingFloatingActions: draftRouteAllowed ? editingFloatingActions : undefined,
+    draftActions: draftRouteAllowed ? draftActions : undefined,
     actionButtons,
     allMenuItems,
   })
   // A document that DEFINES a type (carries a `schemaDefinition`) gets header
   // actions: New Document / New Collection typed by it (or Create, for a signed type).
   // Use draft-merged metadata so an unpublished schemaDefinition still surfaces
-  // (same source the Attributes tab reads).
-  const headerMetadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
+  // (same source the Attributes tab reads); a hidden draft previews published metadata.
+  const headerMetadata = draftOverlayAllowed
+    ? {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
+    : ctx.document?.metadata || document.metadata || {}
   const schemaDocActions = schemaDefinitionCid(headerMetadata) ? (
     <SchemaDocumentHeaderActions
       metadata={headerMetadata}
@@ -2981,7 +3245,11 @@ function DocumentBody({
   // The bar always states where you are, so a home document is its own single crumb.
   const spaceBreadcrumbs = breadcrumbs ?? [{id: hmId(docId.uid, {latest: true}), metadata}]
   const topBarBreadcrumbs: BreadcrumbEntry[] =
-    activeView === 'explore' ? [...spaceBreadcrumbs, {label: 'Explore'}] : spaceBreadcrumbs
+    activeView === 'explore'
+      ? [...spaceBreadcrumbs, {label: 'Explore'}]
+      : activeView === 'all-documents'
+        ? [{label: 'All documents'}]
+        : spaceBreadcrumbs
   const documentTopBar = (
     <DocumentTopBar
       breadcrumbs={topBarBreadcrumbs}
@@ -2995,47 +3263,124 @@ function DocumentBody({
       }
       actions={topBarActions}
       isMobile={isMobile}
+      collapseAction={
+        expandedPanel
+          ? {inlineButton: inlineCollapseButton, title: expandedPanel.title, onCollapse: collapseExpandedPanel}
+          : undefined
+      }
     />
   )
 
   // Main page content (used in both mobile and desktop layouts)
+  /**
+   * The document's body as the content view shows it: the editor for someone who can edit, the
+   * rendered content for everyone else. A document page shows it with its side columns; a tool's
+   * page puts it, without them, in its Documentation part.
+   */
+  const renderDocumentBody = (sidebars: boolean) => (
+    <DocumentViewContent
+      activeView={activeView}
+      collection={
+        isCollection ? (
+          <DocumentCollection docId={docId} queryBlock={collectionQueryBlock} canEdit={canEditCurrentRoute} />
+        ) : undefined
+      }
+    >
+      <CommentsFooterContext.Provider value={mainCommentsFooter}>
+        <MainContent
+          docId={docId}
+          resourceId={'id' in route && typeof route.id === 'object' ? route.id : docId}
+          document={document}
+          activeView={activeView}
+          contentMaxWidth={contentMaxWidth}
+          wrapperProps={wrapperProps}
+          sidebarProps={sidebarProps}
+          mainContentProps={mainContentProps}
+          showSidebars={sidebars}
+          showCollapsed={showCollapsed}
+          discussionsParams={discussionsParams}
+          suppressCommentEditor={suppressMainCommentEditor}
+          activityFilterEventType={route.key === 'activity' ? route.filterEventType : undefined}
+          onActivityFilterChange={handleMainActivityFilterChange}
+          blockCitations={blockCitations}
+          citationFragmentHighlights={citationFragmentHighlights}
+          onCitationFragmentClick={handleCitationFragmentClick}
+          onBlockCitationClick={handleBlockCitationClick}
+          onBlockCommentClick={handleBlockCommentClick}
+          onBlockSelect={handleBlockSelect}
+          onTextSelection={handleTextSelection}
+          isUnpublishedDraft={isUnpublishedDraft}
+          isBlockInPublishedVersion={isBlockInPublishedVersion}
+          CommentEditor={CommentEditor}
+          directory={directory.data}
+          siteUrl={siteUrl}
+          inlineCards={inlineCards}
+          inlineInsert={inlineInsert}
+          DocumentContentComponent={DocumentContentComponent}
+          onEditorReady={handleEditorReadyWrapped}
+          existingDraftContent={effectiveContent}
+          existingDraftCursorPosition={existingDraftCursorPosition}
+          ssrContentHTML={ssrContentHTML}
+          perspectiveAccountUid={perspectiveAccountUid}
+          linkExtensionOptions={linkExtensionOptions}
+          fileUpload={fileUpload}
+          draftVersionEntry={draftVersionEntry}
+        />
+      </CommentsFooterContext.Provider>
+    </DocumentViewContent>
+  )
+
   const mainPageContent = documentPage ? (
-    <div data-document-page-main className="min-h-0 flex-1">
+    <div data-document-page-main className="flex min-h-0 flex-1 flex-col">
       {documentConversionDialog}
-      <DocumentPageView
-        docId={docId}
-        document={document}
-        cid={documentPage}
-        inputParams={route.key === 'document' ? route.id.pageParams : undefined}
-        onInputNavigate={(pageParams, mode) => {
-          const next = {...route, id: {...docId, pageParams}} as NavRoute
-          if (mode === 'replace') replaceRoute(next)
-          else navigate(next)
-        }}
-        perspectiveAccountUid={perspectiveAccountUid}
-        onAccountAccessChange={onPageAccessChange}
-        onParametersChange={onPageParametersChange}
-        fill
-      />
+      {isPage && appTabs ? (
+        <div className="shrink-0 px-5 py-1">
+          <DocumentTools id={docId} resourceTabs={appTabs} currentRoute={route} />
+        </div>
+      ) : null}
+      <div className="min-h-0 flex-1">
+        <DocumentPageView
+          docId={docId}
+          document={document}
+          cid={documentPage}
+          inputParams={route.key === 'document' ? route.id.pageParams : undefined}
+          onInputNavigate={(pageParams, mode) => {
+            const next = {...route, id: {...docId, pageParams}} as NavRoute
+            if (mode === 'replace') replaceRoute(next)
+            else navigate(next)
+          }}
+          perspectiveAccountUid={perspectiveAccountUid}
+          onAccountAccessChange={onPageAccessChange}
+          onParametersChange={onPageParametersChange}
+          fill
+        />
+      </div>
+    </div>
+  ) : activeView === 'all-documents' ? (
+    // Space-wide lists own their scrolling; the home's cover and summary must not consume the viewport.
+    <div className="flex min-h-0 flex-1 flex-col">
+      {renderDocumentBody(false)}
+      {pageFooter ? <div className="shrink-0">{pageFooter}</div> : null}
     </div>
   ) : (
     <div
       className={cn(
         'flex flex-col',
-        pageFooter &&
-          'min-h-[calc(100dvh-var(--site-header-live-h,var(--site-header-default-h,60px))-var(--hm-host-banner-h,0px))]',
-        !pageFooter && 'min-h-full',
+        isAgentView
+          ? 'h-full min-h-0'
+          : pageFooter
+            ? 'min-h-[calc(100dvh-var(--site-header-live-h,var(--site-header-default-h,60px))-var(--hm-host-banner-h,0px))]'
+            : 'min-h-full',
       )}
     >
       {documentConversionDialog}
-      <DocumentCover
-        cover={metadata?.cover}
-        onRemove={canEditCurrentRoute && metadata?.cover ? removeCover : undefined}
-        onChangeCover={canEditCurrentRoute && metadata?.cover && fileUpload ? changeCover : undefined}
-      />
-      {isHomeDoc && canEditCurrentRoute && activeView === 'content' ? (
-        <HomeDocumentMetadataControls metadata={metadata as any} fileUpload={fileUpload} />
-      ) : null}
+      {!isAgentDocument && !appKind && (
+        <DocumentCover
+          cover={metadata?.cover}
+          onRemove={canEditCurrentRoute && metadata?.cover ? removeCover : undefined}
+          onChangeCover={canEditCurrentRoute && metadata?.cover && fileUpload ? changeCover : undefined}
+        />
+      )}
 
       {!isMobile ? (
         <div
@@ -3044,22 +3389,35 @@ function DocumentBody({
             wrapperProps.className,
             'flex-none',
             !showSidebars && 'justify-center',
-            isCollection && '!block w-full',
+            // Compensate for Home's extra side padding only at the same desktop breakpoint.
+            isHomeDoc && 'md:[--home-header-extra-width:32px]',
+            fullWidthHeader && '!block w-full',
           )}
-          style={isCollection ? {...wrapperProps.style, maxWidth: undefined} : wrapperProps.style}
+          style={
+            fullWidthHeader
+              ? {...wrapperProps.style, maxWidth: undefined}
+              : isHomeDoc
+                ? {...wrapperProps.style, maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`}
+                : wrapperProps.style
+          }
         >
           {showSidebars && !isCollection && <div {...sidebarProps} className={cn(sidebarProps.className, '!h-auto')} />}
           <div
             {...mainContentProps}
-            className={cn(mainContentProps.className, 'flex flex-col', isCollection && '!w-full !max-w-none')}
-            style={isCollection ? {...mainContentProps.style, maxWidth: undefined} : mainContentProps.style}
+            className={cn(mainContentProps.className, 'flex flex-col', fullWidthHeader && '!w-full !max-w-none')}
+            style={
+              fullWidthHeader
+                ? {...mainContentProps.style, maxWidth: undefined}
+                : isHomeDoc
+                  ? {
+                      ...mainContentProps.style,
+                      maxWidth: `calc(${contentMaxWidth}px + var(--home-header-extra-width, 0px))`,
+                    }
+                  : mainContentProps.style
+            }
           >
-            {showMembersFacepile && (
-              <div className="pt-4">
-                <MembersFacepile members={siteMembers.members} siteId={siteId} />
-              </div>
-            )}
-            {!isHomeDoc &&
+            {!isAgentDocument &&
+              !appKind &&
               (canEditCurrentRoute ? (
                 <EditableDocumentHeader
                   docId={docId}
@@ -3070,6 +3428,8 @@ function DocumentBody({
                   version={document.version}
                   fileUpload={fileUpload}
                   flushByline={isCollection}
+                  showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ) : (
                 <DocumentHeader
@@ -3080,6 +3440,8 @@ function DocumentBody({
                   visibility={headerVisibility}
                   version={document.version}
                   flushByline={isCollection}
+                  showByline={!isHomeDoc}
+                  isHomeDocument={isHomeDoc}
                 />
               ))}
           </div>
@@ -3087,15 +3449,11 @@ function DocumentBody({
         </div>
       ) : (
         <div
-          className={cn('mx-auto flex w-full flex-col px-4')}
-          style={{maxWidth: isCollection ? undefined : contentMaxWidth}}
+          className={cn('mx-auto flex w-full flex-col', !expandedPanel && 'px-4')}
+          style={{maxWidth: fullWidthHeader ? undefined : contentMaxWidth}}
         >
-          {showMembersFacepile && (
-            <div className="pt-4">
-              <MembersFacepile members={siteMembers.members} siteId={siteId} />
-            </div>
-          )}
-          {!isHomeDoc &&
+          {!isAgentDocument &&
+            !appKind &&
             (canEditCurrentRoute ? (
               <EditableDocumentHeader
                 docId={docId}
@@ -3106,6 +3464,8 @@ function DocumentBody({
                 version={document.version}
                 fileUpload={fileUpload}
                 flushByline={isCollection}
+                showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ) : (
               <DocumentHeader
@@ -3116,103 +3476,149 @@ function DocumentBody({
                 visibility={headerVisibility}
                 version={document.version}
                 flushByline={isCollection}
+                showByline={!isHomeDoc}
+                isHomeDocument={isHomeDoc}
               />
             ))}
         </div>
       )}
-
-      {/* Document tools scroll with the page and are hidden when showActivity is false. */}
-      {showActivity && showDocumentChrome && (
-        <div className="px-5 py-1">
-          <DocumentTools
-            id={docId}
-            activeTab={
-              activeView === 'activity' &&
-              activityFilterToSlug(route.key === 'activity' ? route.filterEventType : undefined) === 'citations'
-                ? 'citations'
-                : activeView === 'activity' ||
-                    activeView === 'directory' ||
-                    activeView === 'site-profile' ||
-                    activeView === 'all-documents'
-                  ? undefined
-                  : activeView
-            }
-            currentPanel={panelRoute}
-            currentRoute={route}
-            commentsCount={interactionSummary.data?.comments || 0}
-            citationsCount={connectionCount}
-            collabsCount={peopleCount}
-            collaborators={collaborators.data}
-            metadataCount={countCustomMetadataFields(metadata)}
-            schemaCid={schemaDefinitionCid(metadata)}
-            layoutProps={
-              isMobile || isCollection
-                ? undefined
-                : {
-                    wrapperProps,
-                    sidebarProps,
-                    mainContentProps,
-                    showSidebars,
-                  }
-            }
-          />
+      {/* Document tools scroll with the page and are hidden when showActivity is false,
+          except on a mounted agent document, whose views live behind these tabs. */}
+      {expandedPanel ? (
+        <div className="pt-4 pb-2">
+          <PageLayout contentMaxWidth={contentMaxWidth} contentClassName="px-4">
+            <div className="border-border flex items-center justify-between gap-2 border-b pb-4">
+              <Text weight="semibold" size="lg">
+                {expandedPanel.title}
+              </Text>
+              <Tooltip content="Collapse">
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  aria-label={`Collapse ${expandedPanel.title}`}
+                  ref={setInlineCollapseButton}
+                  onClick={collapseExpandedPanel}
+                >
+                  <Minimize2 className="size-4" />
+                </Button>
+              </Tooltip>
+            </div>
+          </PageLayout>
         </div>
+      ) : (
+        showDocumentChrome && (
+          <AgentDocumentView document={document} route={{key: 'document', id: docId}}>
+            {(hasAgent) =>
+              (showActivity || hasAgent || !!appTabs) && (
+                <div className="px-5 py-1">
+                  <DocumentTools
+                    id={docId}
+                    resourceTabs={appTabs}
+                    hasAgent={hasAgent}
+                    agentHome={isAgentDocument}
+                    activeAgentView={route.key === 'document' ? route.agentView : undefined}
+                    activeTab={
+                      activeView === 'activity' &&
+                      activityFilterToSlug(route.key === 'activity' ? route.filterEventType : undefined) === 'citations'
+                        ? 'citations'
+                        : activeView === 'activity' || activeView === 'directory' || activeView === 'site-profile'
+                          ? undefined
+                          : activeView
+                    }
+                    currentPanel={panelRoute}
+                    currentRoute={route}
+                    commentsCount={
+                      isLocalOnlyDoc
+                        ? 0
+                        : interactionSummary.data
+                          ? interactionSummary.data.comments
+                          : interactionSummary.isError
+                            ? 0
+                            : null
+                    }
+                    citationsCount={citations.data ? connectionCount : citations.isError ? 0 : null}
+                    collabsCount={peopleCount}
+                    collaborators={collaborators.data}
+                    metadataCount={countCustomMetadataFields(metadata)}
+                    schemaCid={schemaDefinitionCid(metadata)}
+                    layoutProps={
+                      isMobile || isCollection
+                        ? undefined
+                        : {
+                            wrapperProps,
+                            sidebarProps,
+                            mainContentProps,
+                            showSidebars,
+                          }
+                    }
+                  />
+                </div>
+              )
+            }
+          </AgentDocumentView>
+        )
       )}
 
       {/* Main content based on activeView */}
       <div
-        className={cn('flex-1', activeView !== 'content' && activeView !== 'comments' && 'pb-60', isMobile && 'px-4')}
+        className={cn(
+          'flex-1',
+          isAgentView && 'flex min-h-0 flex-col',
+          activeView !== 'content' && activeView !== 'comments' && 'pb-60',
+          isMobile && !expandedPanel && 'px-4',
+        )}
       >
-        <DocumentViewContent
-          activeView={activeView}
-          collection={
-            isCollection ? (
-              <DocumentCollection docId={docId} queryBlock={collectionQueryBlock} canEdit={canEditCurrentRoute} />
-            ) : undefined
-          }
-        >
-          <CommentsFooterContext.Provider value={mainCommentsFooter}>
-            <MainContent
+        {route.key === 'document' && appKind === 'app' ? (
+          <AppDocumentView
+            docId={docId}
+            document={document}
+            appView={route.appView}
+            canEdit={!!canEditCurrentRoute}
+            onPageAccessChange={onPageAccessChange}
+            onPageParametersChange={onPageParametersChange}
+            homePageInputParams={route.id.pageParams}
+            onHomePageInputNavigate={(pageParams, mode) => {
+              // The home page has no URL of its own here, so its input rides on the app's.
+              const next = {...route, id: {...docId, pageParams}} as NavRoute
+              if (mode === 'replace') replaceRoute(next)
+              else navigate(next)
+            }}
+          />
+        ) : route.key === 'document' && appKind === 'tool' && route.toolCallId ? (
+          <ResourceViewBoundary resetKey={docId.id}>
+            <ToolCallView toolId={docId} document={document} callId={route.toolCallId} />
+          </ResourceViewBoundary>
+        ) : route.key === 'document' && appKind === 'tool' ? (
+          <ResourceViewBoundary resetKey={docId.id}>
+            <ToolDocumentView
               docId={docId}
-              resourceId={'id' in route && typeof route.id === 'object' ? route.id : docId}
               document={document}
-              activeView={activeView}
-              contentMaxWidth={contentMaxWidth}
-              wrapperProps={wrapperProps}
-              sidebarProps={sidebarProps}
-              mainContentProps={mainContentProps}
-              showSidebars={showSidebars}
-              showCollapsed={showCollapsed}
-              discussionsParams={discussionsParams}
-              suppressCommentEditor={suppressMainCommentEditor}
-              activityFilterEventType={route.key === 'activity' ? route.filterEventType : undefined}
-              onActivityFilterChange={handleMainActivityFilterChange}
-              blockCitations={blockCitations}
-              citationFragmentHighlights={citationFragmentHighlights}
-              onCitationFragmentClick={handleCitationFragmentClick}
-              onBlockCitationClick={handleBlockCitationClick}
-              onBlockCommentClick={handleBlockCommentClick}
-              onBlockSelect={handleBlockSelect}
-              onTextSelection={handleTextSelection}
-              isUnpublishedDraft={isUnpublishedDraft}
-              isBlockInPublishedVersion={isBlockInPublishedVersion}
-              CommentEditor={CommentEditor}
-              directory={directory.data}
-              siteUrl={siteUrl}
-              inlineCards={inlineCards}
-              inlineInsert={inlineInsert}
-              DocumentContentComponent={DocumentContentComponent}
-              onEditorReady={handleEditorReadyWrapped}
-              existingDraftContent={effectiveContent}
-              existingDraftCursorPosition={existingDraftCursorPosition}
-              ssrContentHTML={ssrContentHTML}
-              perspectiveAccountUid={perspectiveAccountUid}
-              linkExtensionOptions={linkExtensionOptions}
-              fileUpload={fileUpload}
-              draftVersionEntry={draftVersionEntry}
+              canEdit={!!canEditCurrentRoute}
+              // A tool's documentation is its document's body, edited like any document's.
+              documentation={renderDocumentBody(false)}
             />
-          </CommentsFooterContext.Provider>
-        </DocumentViewContent>
+          </ResourceViewBoundary>
+        ) : route.key === 'document' && appKind === 'trigger' ? (
+          <ResourceViewBoundary resetKey={docId.id}>
+            <TriggerDocumentView docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
+          </ResourceViewBoundary>
+        ) : route.key === 'document' && route.agentView ? (
+          <AgentDocumentView document={document} route={route} contentMaxWidth={contentMaxWidth} />
+        ) : (
+          <>
+            {isAgentDocument && activeView === 'content' ? (
+              <>
+                <AgentHomeIntro document={document} canEdit={!!canEditCurrentRoute} />
+                <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
+              </>
+            ) : null}
+            {activeView === 'content' && contentTopInsert ? contentTopInsert : null}
+            {renderDocumentBody(showSidebars)}
+            {isAgentDocument && activeView === 'content' ? (
+              <AgentHomeComposer docId={docId} document={document} />
+            ) : null}
+          </>
+        )}
         {citationFragmentClick ? (
           <CitationFragmentPopover
             click={citationFragmentClick}
@@ -3262,7 +3668,7 @@ function DocumentBody({
       />
     ) : undefined
 
-  const connectionsPanelHeader = isConnectionsPanel ? (
+  const documentPanelHeader = isConnectionsPanel ? (
     <PanelHeader
       title="Connections"
       count={
@@ -3280,6 +3686,12 @@ function DocumentBody({
                 filterEventType: activitySlugToFilter('citations'),
               })
       }
+    />
+  ) : panelRoute?.key === 'metadata' || panelRoute?.key === 'collaborators' ? (
+    <PanelHeader
+      title={panelRoute.key === 'metadata' ? 'Attributes' : 'People'}
+      onClose={handlePanelClose}
+      onExpand={isMobile ? undefined : () => navigate({key: panelRoute.key, id: panelRoute.id ?? docId})}
     />
   ) : undefined
 
@@ -3303,7 +3715,7 @@ function DocumentBody({
     return (
       <>
         <div
-          className={cn('relative flex flex-1 flex-col', documentPage ? 'h-full min-h-0 overflow-hidden' : 'pb-20')}
+          className={cn('relative flex flex-1 flex-col', fixedHeightMain ? 'h-full min-h-0 overflow-hidden' : 'pb-20')}
           ref={elementRef}
         >
           {documentTopBar}
@@ -3317,9 +3729,9 @@ function DocumentBody({
             isOpen={mobilePanelOpen}
             title={isConnectionsPanel ? 'Connections' : getPanelTitle(panelKey)}
             onClose={handlePanelClose}
-            header={connectionsPanelHeader ?? activityPanelHeader}
+            header={documentPanelHeader ?? activityPanelHeader}
             resizable
-            scrollContent={panelKey !== 'comments' && panelKey !== 'feed'}
+            scrollContent={panelKey !== 'comments'}
             onBack={
               panelRoute?.key === 'comments' && panelRoute.openComment && 'panel' in route
                 ? () => replaceRoute({...route, panel: {key: 'comments', id: commentsPanelTarget.docId}})
@@ -3336,10 +3748,18 @@ function DocumentBody({
 
   return (
     <div className="relative flex flex-1 flex-col overflow-hidden" ref={elementRef}>
+      <ActivityPanelPortal active={panelKey === 'feed'}>
+        {activityPanelHeader}
+        <ScrollArea className="min-h-0 flex-1">{panelContent}</ScrollArea>
+      </ActivityPanelPortal>
       <PanelLayout
-        panelKey={panelKey}
+        panelKey={panelKey === 'feed' ? null : panelKey}
         panelContent={
-          panelKey === 'comments' ? panelContent : <ScrollArea className="flex-1">{panelContent}</ScrollArea>
+          panelKey === 'feed' ? null : panelKey === 'comments' ? (
+            panelContent
+          ) : (
+            <ScrollArea className="flex-1">{panelContent}</ScrollArea>
+          )
         }
         onPanelClose={handlePanelClose}
         commentsCount={commentsPanelSummary.data?.comments}
@@ -3356,11 +3776,13 @@ function DocumentBody({
         }
         filterEventType={panelRoute?.key === 'activity' ? panelRoute.filterEventType : undefined}
         onFilterChange={handleFilterChange}
-        header={connectionsPanelHeader ?? activityPanelHeader}
+        header={documentPanelHeader ?? activityPanelHeader}
       >
-        <div className="relative flex h-full min-h-0 flex-col">
+        {/* A fixed-height view scrolls inside itself. Nothing in it may stretch the pane around it,
+            which would then scroll the whole view away: so what leaves its box is clipped. */}
+        <div className={cn('relative flex h-full min-h-0 flex-col', fixedHeightMain && 'overflow-clip')}>
           {documentTopBar}
-          {documentPage ? (
+          {fixedHeightMain ? (
             mainPageContent
           ) : (
             <ScrollArea
@@ -3375,7 +3797,7 @@ function DocumentBody({
             </ScrollArea>
           )}
           {activeView === 'comments' && <div ref={setMainCommentsFooter} className="shrink-0" />}
-          {activeView === 'content' && !documentPage ? (
+          {activeView === 'content' && !fixedHeightMain ? (
             <Button
               ref={backToTopButtonRef}
               type="button"
@@ -3412,6 +3834,8 @@ function EditableDocumentHeader({
   version,
   fileUpload,
   flushByline,
+  showByline = true,
+  isHomeDocument,
   titleAccessory,
 }: {
   docId: UnpackedHypermediaId
@@ -3422,13 +3846,19 @@ function EditableDocumentHeader({
   version?: HMDocument['version'] | null
   fileUpload?: (file: File) => Promise<string>
   flushByline?: boolean
+  showByline?: boolean
+  isHomeDocument: boolean
   titleAccessory?: React.ReactNode
 }) {
   const ctx = useDocumentSelector(selectContext)
   const isEditing = useDocumentSelector(selectIsEditing)
+  const isUnpublishedDraft = useDocumentSelector(selectIsUnpublishedDraft)
   const focusTitleOnMount = useDocumentSelector(selectShouldFocusDraftTitle)
   const send = useDocumentSend()
   const [summaryRequested, setSummaryRequested] = useState(false)
+  // The automatically created home genesis is not a user's first publication.
+  const showEmptySummary =
+    isHomeDocument && (isUnpublishedDraft || (!!ctx.document?.genesis && ctx.document.version === ctx.document.genesis))
 
   // Use machine context metadata if it has been changed, otherwise fall back to document metadata
   const name = ctx.metadata?.name ?? docMetadata?.name ?? ''
@@ -3444,12 +3874,15 @@ function EditableDocumentHeader({
       visibility={visibility as any}
       version={version}
       flushByline={flushByline}
+      showByline={showByline}
+      isHomeDocument={isHomeDocument}
       titleAccessory={titleAccessory}
       mobileBylineAction={
         <DocumentMetadataAffordanceButtons
           metadata={metadata}
           visible
           mobileOnly
+          hideSummaryButton={showEmptySummary}
           fileUpload={fileUpload}
           onBeforeMetadataChange={() => {
             if (!isEditing) send({type: 'edit.start'})
@@ -3471,6 +3904,15 @@ function EditableDocumentHeader({
             }
           : undefined
       }
+      onChangeIcon={
+        fileUpload
+          ? async (file) => {
+              const cid = await fileUpload(await processImage(file, AVATAR_IMAGE_POLICY))
+              if (!isEditing) send({type: 'edit.start'})
+              send({type: 'change', metadata: {icon: cid.startsWith('ipfs://') ? cid : `ipfs://${cid}`}})
+            }
+          : undefined
+      }
     >
       <EditableDocumentMetadataFields
         name={name}
@@ -3478,6 +3920,8 @@ function EditableDocumentHeader({
         metadata={metadata}
         fileUpload={fileUpload}
         focusTitleOnMount={focusTitleOnMount}
+        isHomeDocument={isHomeDocument}
+        showEmptySummary={showEmptySummary}
         onBeginEdit={() => {
           if (!isEditing) send({type: 'edit.start'})
         }}
@@ -3522,8 +3966,6 @@ function PanelContentRenderer({
   autoFocusComments?: boolean
 }) {
   switch (panelRoute.key) {
-    case 'options':
-      return <DocumentOptionsPanel docId={docId} fileUpload={fileUpload} />
     case 'metadata':
       return (
         <div className="px-4">
@@ -3670,62 +4112,6 @@ function CommentsPanelContent({
   )
 }
 
-function DocumentOptionsPanel({
-  docId,
-  fileUpload,
-}: {
-  docId: UnpackedHypermediaId
-  fileUpload?: (file: File) => Promise<string>
-}) {
-  const ctx = useDocumentSelector(selectContext)
-  const send = useDocumentSend()
-  const {beginEditIfNeeded} = useEditorGate()
-  const homeDraftOverride = useIsHomeDraftOverride()
-  const isHomeDoc = homeDraftOverride ?? !docId.path?.length
-
-  const metadata = {...(ctx.document?.metadata || {}), ...ctx.metadata}
-  // draftId may not exist yet when the panel is opened in read mode. Fall back
-  // to docId.id so form field HTML ids remain stable and unique.
-  const formId = ctx.draftId ?? docId.id
-
-  return (
-    <OptionsPanel
-      draftId={formId}
-      metadata={metadata as any}
-      isHomeDoc={isHomeDoc}
-      fileUpload={fileUpload}
-      onMetadata={(newMetadata) => {
-        if (!newMetadata) return
-        beginEditIfNeeded()
-        send({type: 'change', metadata: newMetadata})
-      }}
-    />
-  )
-}
-
-function HomeDocumentMetadataControls({
-  metadata,
-  fileUpload,
-}: {
-  metadata: HMDocument['metadata']
-  fileUpload?: (file: File) => Promise<string>
-}) {
-  const send = useDocumentSend()
-  const {beginEditIfNeeded} = useEditorGate()
-
-  return (
-    <HomeDocumentMetadataAffordanceBar
-      metadata={metadata}
-      fileUpload={fileUpload}
-      onBeginEdit={beginEditIfNeeded}
-      onMetadata={(patch) => {
-        beginEditIfNeeded()
-        send({type: 'change', metadata: patch})
-      }}
-    />
-  )
-}
-
 /** Metadata view wired to the document machine: edits stage into the draft
  * and publish through the standard publish flow. */
 /**
@@ -3736,8 +4122,9 @@ function HomeDocumentMetadataControls({
  */
 function DocumentSchemaSection({document, canEdit}: {document: HMDocument; canEdit: boolean}) {
   const ctx = useDocumentSelector(selectContext)
-  const metadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
-  const hasDraft = !!ctx.schemaDraft && canEdit
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  const metadata = useRenderedMetadata(document)
+  const hasDraft = draftOverlayAllowed && !!ctx.schemaDraft && canEdit
   if (!hasDraft && !schemaDefinitionCid(metadata)) return null
   return (
     <section className="border-border/60 bg-muted/20 mb-6 rounded-lg border p-4" data-testid="document-schema-section">
@@ -3774,11 +4161,12 @@ function DocumentSchemaPage({document}: {document: HMDocument}) {
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const navigate = useNavigate()
   const openUrl = useOpenUrl()
   // Draft metadata (partial) overrides published metadata, same as the Attributes tab.
-  const metadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
-  const draftSchema = ctx.schemaDraft
+  const metadata = useRenderedMetadata(document)
+  const draftSchema = draftOverlayAllowed ? ctx.schemaDraft : null
   const cid = schemaDefinitionCid(metadata)
   const [schemaDialogOpen, setSchemaDialogOpen] = useState(false)
   // Write access to the document is write access to its schema: the published schema seeds the
@@ -3858,6 +4246,43 @@ function DocumentSchemaPage({document}: {document: HMDocument}) {
 }
 
 /**
+ * A NEW document starts from its schema's property defaults. While the document has never been
+ * published, every attribute its effective schema gives a default and the draft has never held is
+ * written into the draft once, as ordinary data the author can then edit or remove. A removed
+ * attribute stays a `null` tombstone in the draft, so it is not brought back. A published
+ * document is never touched: a schema that gains a default changes no existing value.
+ */
+function useNewDocumentSchemaDefaults(docId: UnpackedHypermediaId, document: HMDocument) {
+  const ctx = useDocumentSelector(selectContext)
+  const send = useDocumentSend()
+  const isNew = useDocumentSelector(selectIsUnpublishedDraft)
+  const isEditing = useDocumentSelector(selectIsEditing)
+  const canEdit = useDocumentSelector(selectCanEditCurrentRoute)
+  const active = isNew && isEditing && !!canEdit
+  const metadata = useMemo(
+    () => ({...(document.metadata || {}), ...ctx.metadata}) as Record<string, unknown>,
+    [document.metadata, ctx.metadata],
+  )
+  // An attributes schema being authored on this very draft is still changing under the author's
+  // hands; its defaults are for the documents that will follow it, not a moving target for this one.
+  const authoringOwnSchema = !!ctx.bindingSchemaDrafts?.attributesSchema
+  const {schema, registry, isLoading} = useConformanceSchema(
+    active && !authoringOwnSchema ? docId : null,
+    metadata,
+    null,
+  )
+  const defaults = useMemo(
+    () =>
+      active && !authoringOwnSchema && schema && !isLoading ? missingPropertyDefaults(schema, metadata, registry) : {},
+    [active, authoringOwnSchema, schema, isLoading, metadata, registry],
+  )
+  const pending = Object.keys(defaults).length ? JSON.stringify(defaults) : ''
+  useEffect(() => {
+    if (pending) send({type: 'change', metadata: JSON.parse(pending)})
+  }, [pending, send])
+}
+
+/**
  * One of the two attributes-schema bindings, below the attribute rows on the Attributes tab — this
  * document's own (`attributesSchema`: the fields it carries) or its children's
  * (`childAttributesSchema`: the fields every document created inside it carries). Nothing bound:
@@ -3881,12 +4306,13 @@ function BindingSchemaSection({
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const route = useNavRoute()
   const openUrl = useOpenUrl()
-  const metadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
+  const metadata = useRenderedMetadata(document)
   const raw = (metadata as Record<string, unknown>)[bindingKey]
   const ref = typeof raw === 'string' && raw ? raw : null
-  const draft = ctx.bindingSchemaDrafts?.[bindingKey] ?? null
+  const draft = draftOverlayAllowed ? ctx.bindingSchemaDrafts?.[bindingKey] ?? null : null
   const cls = classifyRef(ref)
   const owned = cls.kind === 'cid'
   const {schema: published, isLoading} = useResolvedSchema(draft ? null : ref)
@@ -4091,10 +4517,11 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const openUrl = useOpenUrl()
-  const metadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
+  const metadata = useRenderedMetadata(document)
   const cid = schemaDefinitionCid(metadata)
-  const draft = ctx.schemaDraft ?? null
+  const draft = draftOverlayAllowed ? ctx.schemaDraft ?? null : null
   const {schema: published, isLoading} = useResolvedSchema(draft || !cid ? null : `ipfs://${cid}`)
   const edit = useCallback(
     (next: Record<string, any>) => {
@@ -4190,10 +4617,11 @@ function DocumentMetadataPage({
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const openUrl = useOpenUrl()
 
   // Draft metadata (partial) overrides published metadata, same as the options panel.
-  const metadata = {...(ctx.document?.metadata || document.metadata || {}), ...ctx.metadata}
+  const metadata = useRenderedMetadata(document)
   // The schema this document conforms to (own `attributesSchema`, else parent's
   // `childAttributesSchema`) — drives required-field rows + advisory validation. While the
   // document's own attributes schema is being drafted below, the draft is the schema: every edit
@@ -4202,7 +4630,7 @@ function DocumentMetadataPage({
   const {schema: conformanceSchema, registry: conformanceRegistry} = useConformanceSchema(
     docId,
     metadata,
-    ctx.bindingSchemaDrafts?.attributesSchema,
+    draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
 
   // Open an uploaded IPFS file reference in its own dedicated viewer window/tab.
@@ -4217,7 +4645,7 @@ function DocumentMetadataPage({
   // for a field the draft has already changed — the draft would win on publish.
   const navigate = useNavigate()
   const isPublished = !!(ctx.document?.version || document.version)
-  const draftPatch = ctx.metadata || {}
+  const draftPatch = draftOverlayAllowed ? ctx.metadata || {} : {}
   const directEdit = useMemo(
     () =>
       isPublished && canEditCurrentRoute
@@ -4255,7 +4683,7 @@ function DocumentMetadataPage({
           }
         }}
       />
-      {BINDING_SCHEMA_KEYS.map((bindingKey) => (
+      {ATTRIBUTE_BINDING_KEYS.map((bindingKey) => (
         <BindingSchemaSection key={bindingKey} docId={docId} document={document} bindingKey={bindingKey} />
       ))}
       <SchemaDefinitionSection document={document} />
@@ -4296,27 +4724,27 @@ export function DocumentCollection({
 }) {
   const {DraftSlot} = useQueryBlockDrafts()
   const client = useUniversalClient()
+  const showCollectionControls = useSpaceSettings(docId.uid).showCollectionControls || canEdit
   const send = useDocumentSend()
   const {beginEditIfNeeded} = useEditorGate()
   const props = queryBlock?.type === 'query' ? queryBlock.props : undefined
-  const includes = useMemo<HMBlockQuery['attributes']['query']['includes']>(() => {
+  // Derive the base query input the same way the loader does
+  // (getQueryBlockInput(hmBlockToEditorBlock(block).props, docId)) so the
+  // client's React Query key matches the prefetched key and SSR renders the
+  // rows instead of "Searching for documents…". The saved sort is
+  // base.query.sort; a reader's temporary sort override replaces query.sort
+  // only when set; viewer search/filters stay in `viewer` as today.
+  const baseInput = useMemo(() => {
     try {
-      const parsed = JSON.parse(props?.queryIncludes || '[]')
-      if (!Array.isArray(parsed) || !parsed.length) return []
-      return parsed.map((include) =>
-        include.space ? include : {...include, space: docId.uid, path: (docId.path ?? []).join('/')},
-      )
+      return getQueryBlockInput(props ?? {}, docId)
     } catch {
-      return []
+      return null
     }
-  }, [docId.path, docId.uid, props?.queryIncludes])
-  const savedQuerySort = useMemo(() => {
-    try {
-      return normalizeQuerySort(JSON.parse(props?.querySort || '[]'))
-    } catch {
-      return []
-    }
-  }, [props?.querySort])
+  }, [props, docId])
+  const includes = (baseInput?.query.includes ?? []) as HMBlockQuery['attributes']['query']['includes']
+  const savedQuerySort = baseInput?.query.sort ?? []
+  const baseFilters = baseInput?.query.filters ?? []
+  const queryLimit = baseInput?.query.limit
   const [viewerSort, setViewerSort] = useState<{
     documentId: string
     sort: typeof savedQuerySort | null
@@ -4327,7 +4755,6 @@ export function DocumentCollection({
   const querySort = !canEdit && viewerSort.documentId === docId.id ? viewerSort.sort ?? savedQuerySort : savedQuerySort
   const serverQuerySort =
     !canEdit && querySort.some(({term, reverse}) => !sortTermToDocumentSort(term, reverse)) ? savedQuerySort : querySort
-  const queryLimit = Number.parseInt(props?.queryLimit || '', 10) || undefined
   const style = (props?.style as 'Card' | 'List' | 'Table') || 'Table'
   const columnCount = props?.columnCount || '3'
   const banner = props?.banner === 'true'
@@ -4340,7 +4767,7 @@ export function DocumentCollection({
     if (!includes.length) return null
     const filters = viewerFilters.filter((filter) => filter.value.trim())
     return {
-      query: {includes, sort: serverQuerySort, limit: queryLimit},
+      query: {includes, sort: serverQuerySort, limit: queryLimit, filters: baseFilters},
       ...((debouncedViewerSearch || filters.length) && {
         viewer: {
           ...(debouncedViewerSearch ? {search: debouncedViewerSearch} : {}),
@@ -4348,7 +4775,7 @@ export function DocumentCollection({
         },
       }),
     }
-  }, [debouncedViewerSearch, includes, queryLimit, serverQuerySort, viewerFilters])
+  }, [debouncedViewerSearch, includes, queryLimit, serverQuerySort, viewerFilters, baseFilters])
   const query = useQuery(queryQueryBlock(client, queryInput))
   const tableConfig = useMemo<HMQueryTableConfig | undefined>(() => {
     try {
@@ -4395,43 +4822,18 @@ export function DocumentCollection({
   )
 
   const renderContent = (slot: QueryBlockDraftSlotData | null) => {
-    const {prependItems, bannerContent, tableDrafts} = buildSlotItems(slot, style, banner, !!query.data?.results.length)
+    const {prependItems, bannerContent, tableDrafts} = buildSlotItems(slot, style, banner)
     return (
       <QueryBlockContent
+        showControls={showCollectionControls}
         toolbarActions={
-          <div className="flex items-center gap-2">
-            <Tabs
-              value={style}
-              onValueChange={(value) => updateQueryProps({style: value as 'Card' | 'List' | 'Table'})}
-            >
-              <TabsList>
-                <TabsTrigger value="Table">
-                  <TableIcon />
-                  Table
-                </TabsTrigger>
-                <TabsTrigger value="List">
-                  <ListIcon />
-                  List
-                </TabsTrigger>
-                <TabsTrigger value="Card">
-                  <LayoutGrid />
-                  Cards
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Popover>
-              <Tooltip content="Query settings">
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Query settings">
-                    <MoreHorizontal className="size-4" />
-                  </Button>
-                </PopoverTrigger>
-              </Tooltip>
-              <PopoverContent align="end" className="w-80">
-                <CollectionQuerySettings props={props} onChange={updateQueryProps} />
-              </PopoverContent>
-            </Popover>
-          </div>
+          <CollectionViewControls
+            key={docId.id}
+            style={style}
+            props={props}
+            canEdit={canEdit}
+            onChange={updateQueryProps}
+          />
         }
         items={query.data?.results ?? []}
         style={style}
@@ -4470,11 +4872,86 @@ export function DocumentCollection({
   )
 }
 
-function CollectionQuerySettings({
+function CollectionViewControls({
+  style,
   props,
+  canEdit,
   onChange,
 }: {
+  style: 'Card' | 'List' | 'Table'
   props?: Partial<EditorQueryBlock['props']>
+  canEdit: boolean
+  onChange: (changes: Partial<EditorQueryBlock['props']>) => void
+}) {
+  const [settingsView, setSettingsView] = useState<string | null>(null)
+  const id = useId()
+
+  return (
+    <div role="group" aria-label="Collection views" className="bg-muted flex items-center rounded-lg p-[3px]">
+      {(
+        [
+          {value: 'Table', label: 'Table', Icon: TableIcon},
+          {value: 'List', label: 'List', Icon: ListIcon},
+          {value: 'Card', label: 'Cards', Icon: LayoutGrid},
+        ] as const
+      ).map(({value, label, Icon}) => {
+        const active = style === value
+        return (
+          <Popover
+            key={value}
+            open={active && settingsView === value}
+            onOpenChange={(open) => {
+              if (open && !active) {
+                setSettingsView(null)
+                onChange({style: value})
+              } else {
+                setSettingsView(open ? value : null)
+              }
+            }}
+          >
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!active && !canEdit}
+                aria-pressed={active}
+                aria-label={active ? `${label} view settings` : `${label} view`}
+                className={cn(active && 'bg-background shadow-sm')}
+              >
+                <Icon />
+                {label}
+                {active ? (
+                  <ChevronDown className="size-3 transition-transform motion-reduce:transition-none [[data-state=open]>&]:rotate-180" />
+                ) : null}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)] p-0" aria-labelledby={`${id}-title`}>
+              <h3 id={`${id}-title`} className="px-4 pt-4 pb-3 text-sm font-medium">
+                {label} view
+              </h3>
+              <CollectionQuerySettings id={id} style={style} props={props} canEdit={canEdit} onChange={onChange} />
+              <p className="bg-muted/50 text-muted-foreground border-t px-4 py-3 text-xs">
+                {canEdit ? 'Applies to this collection.' : 'Only editors can change these settings.'}
+              </p>
+            </PopoverContent>
+          </Popover>
+        )
+      })}
+    </div>
+  )
+}
+
+function CollectionQuerySettings({
+  id,
+  style,
+  props,
+  canEdit,
+  onChange,
+}: {
+  id: string
+  style: 'Card' | 'List' | 'Table'
+  props?: Partial<EditorQueryBlock['props']>
+  canEdit: boolean
   onChange: (changes: Partial<EditorQueryBlock['props']>) => void
 }) {
   const limit = props?.queryLimit || ''
@@ -4482,34 +4959,54 @@ function CollectionQuerySettings({
   const banner = props?.banner === 'true'
 
   return (
-    <div className="flex flex-col gap-3 p-1">
-      <SelectField
-        id="query-column-count"
-        label="Columns"
-        options={[
-          {value: '1', label: '1 column'},
-          {value: '2', label: '2 columns'},
-          {value: '3', label: '3 columns'},
-        ]}
-        value={columnCount}
-        onValue={(value) => onChange({columnCount: value as '1' | '2' | '3'})}
-      />
-      <TextField
-        id="query-limit"
-        label="Limit"
-        type="number"
-        value={limit}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-          onChange({queryLimit: e.target.value ? String(Number.parseInt(e.target.value, 10)) : ''})
-        }
-      />
-      <SwitchField
-        id="query-banner"
-        label="Show banner"
-        checked={banner}
-        onCheckedChange={(checked: boolean) => onChange({banner: checked ? 'true' : 'false'})}
-      />
-    </div>
+    <>
+      {style === 'Card' ? (
+        <div className="space-y-3 px-4 pb-4">
+          <p className="text-muted-foreground text-xs">Layout</p>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor={`${id}-columns`}>Columns</Label>
+            <Select
+              value={columnCount}
+              disabled={!canEdit}
+              onValueChange={(value) => onChange({columnCount: value as '1' | '2' | '3'})}
+            >
+              <SelectTrigger id={`${id}-columns`} className="w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="1">1 column</SelectItem>
+                <SelectItem value="2">2 columns</SelectItem>
+                <SelectItem value="3">3 columns</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor={`${id}-banner`}>Show banner</Label>
+            <Switch
+              id={`${id}-banner`}
+              disabled={!canEdit}
+              checked={banner}
+              onCheckedChange={(checked) => onChange({banner: checked ? 'true' : 'false'})}
+            />
+          </div>
+        </div>
+      ) : null}
+      <div className={cn('space-y-3 px-4 pb-4', style === 'Card' && 'border-t pt-3')}>
+        <p className="text-muted-foreground text-xs">Results</p>
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor={`${id}-limit`}>Document limit</Label>
+          <Input
+            id={`${id}-limit`}
+            className="w-28"
+            type="number"
+            placeholder="No limit"
+            disabled={!canEdit}
+            value={limit}
+            onChange={(e) => onChange({queryLimit: e.target.value ? String(Number.parseInt(e.target.value, 10)) : ''})}
+          />
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -4625,26 +5122,35 @@ function MainContent({
   )
 
   switch (activeView) {
-    case 'all-documents':
+    case 'all-documents': {
+      const allDocumentsState =
+        route.key === 'all-documents'
+          ? allDocumentsStateFromRoute(route)
+          : allDocumentsStateFromRoute({key: 'all-documents', id: allDocumentsSiteId})
       return (
         <AllDocumentsPage
           siteId={allDocumentsSiteId}
           scopeId={allDocumentsSiteId}
+          state={allDocumentsState}
+          onStateChange={(next) => {
+            replaceRoute(allDocumentsRouteFromState(allDocumentsSiteId, next))
+          }}
           onNavigateToDocument={(id, opts) => {
-            const route = {key: 'document' as const, id}
+            const documentRoute = {key: 'document' as const, id}
             if (opts?.newWindow) {
               if (openRouteNewWindow) {
-                openRouteNewWindow(route)
+                openRouteNewWindow(documentRoute)
               } else {
-                const href = routeToHref(route, {originHomeId})
+                const href = routeToHref(documentRoute, {originHomeId})
                 if (href) window.open(href, '_blank')
               }
               return
             }
-            navigate(route)
+            navigate(documentRoute)
           }}
         />
       )
+    }
 
     case 'explore':
       return (
@@ -4686,18 +5192,15 @@ function MainContent({
 
     case 'collaborators':
       return (
-        <PageLayout contentMaxWidth={contentMaxWidth}>
+        <PageLayout contentMaxWidth={contentMaxWidth} contentClassName="px-4">
           <CollaboratorsPage docId={docId} />
         </PageLayout>
       )
 
     case 'metadata':
       return (
-        <PageLayout contentMaxWidth={contentMaxWidth}>
-          {/* Extra left padding in the main view; the panel render keeps its own. */}
-          <div className="pl-4">
-            <DocumentMetadataPage docId={docId} document={document} fileUpload={fileUpload} />
-          </div>
+        <PageLayout contentMaxWidth={contentMaxWidth} contentClassName="px-4">
+          <DocumentMetadataPage docId={docId} document={document} fileUpload={fileUpload} />
         </PageLayout>
       )
 
@@ -4875,23 +5378,22 @@ function ContentViewWithOutline({
   fileUpload?: (file: File) => Promise<string>
 }) {
   const ctx = useDocumentSelector(selectContext)
-  const rootChildrenType = (ctx.metadata?.childrenType ?? document.metadata?.childrenType) || 'Group'
+  const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
+  const rootChildrenType =
+    ((draftOverlayAllowed ? ctx.metadata?.childrenType : undefined) ?? document.metadata?.childrenType) || 'Group'
   // Required custom attributes (from the doc's schema) render above the body.
   const canEdit = useDocumentSelector(selectCanEdit)
   const isEditing = useDocumentSelector(selectIsEditing)
   const send = useDocumentSend()
   const openUrl = useOpenUrl()
-  const requiredAttrMetadata = useMemo(
-    () => ({...document.metadata, ...ctx.metadata}),
-    [document.metadata, ctx.metadata],
-  )
+  const requiredAttrMetadata = useRenderedMetadata(document)
   // The schema this document must conform to (own `attributesSchema`, else parent's
   // `childAttributesSchema`) — drives the always-visible required attributes. A drafted own
   // attributes schema (Attributes tab) takes precedence, so the rows follow it live.
   const {schema: conformanceSchema, registry: conformanceRegistry} = useConformanceSchema(
     resourceId,
     requiredAttrMetadata,
-    ctx.bindingSchemaDrafts?.attributesSchema,
+    draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
   // existingDraftContent may arrive in HMBlockNode[] or
   // EditorBlock[] shape. Pick the outline builder that matches.
@@ -5046,9 +5548,16 @@ function DocumentContentHandoff({
 
   if (!ssrContentHTML) return <>{children}</>
 
+  // While the editor is mounted but not yet settled, node views (e.g. the home
+  // page's card embed) mount a frame later and push the editor's own paragraphs
+  // under the SSR overlay. The shift is invisible but Chrome records it as CLS.
+  // Keep the live editor wrapper hidden until the same commit that removes the
+  // overlay so no layout shift is recorded.
+  const hideEditor = editorMounted && !settled
+
   return (
     <div ref={containerRef} className="relative">
-      {children}
+      <div style={hideEditor ? {visibility: 'hidden'} : undefined}>{children}</div>
       {!settled && (
         <div
           ref={placeholderRef}
@@ -5137,5 +5646,46 @@ function SiteProfileContent({
       <PageNotFound entityType="profile" />
       {pageFooter}
     </>
+  )
+}
+
+/**
+ * Keeps a tool's or trigger's page from stranding its reader: if it cannot render, they can try
+ * again, or drop their unpublished changes (the usual cause) and see the published version.
+ */
+function ResourceViewBoundary({resetKey, children}: {resetKey: string; children: ReactNode}) {
+  const send = useDocumentSend()
+  return (
+    <ErrorBoundary
+      resetKeys={[resetKey]}
+      fallbackRender={({error, resetErrorBoundary}) => (
+        <div className="border-border mx-auto my-10 flex w-full max-w-lg flex-col gap-3 rounded-lg border p-4">
+          <SizableText weight="bold">This page could not be shown</SizableText>
+          <SizableText size="sm" color="muted">
+            {error instanceof Error ? error.message : String(error)}
+          </SizableText>
+          <SizableText size="sm" color="muted">
+            If you were editing it, discarding your unpublished changes usually fixes this.
+          </SizableText>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={resetErrorBoundary}>
+              Try again
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                send({type: 'edit.discard'})
+                resetErrorBoundary()
+              }}
+            >
+              Discard changes
+            </Button>
+          </div>
+        </div>
+      )}
+    >
+      {children}
+    </ErrorBoundary>
   )
 }

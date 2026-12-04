@@ -1,5 +1,6 @@
+import {movedDocsPaths} from '../sync-hypermedia'
 import {afterEach, describe, expect, test} from 'bun:test'
-import {decode as decodeCbor} from '@ipld/dag-cbor'
+import {decode as decodeCbor, encode as encodeCbor} from '@ipld/dag-cbor'
 import {markdownBlockNodesToHMBlockNodes, parseMarkdown, type SeedClient} from '@seed-hypermedia/client'
 import type {HMDocument} from '@seed-hypermedia/client/hm-types'
 import {execFileSync, spawn} from 'node:child_process'
@@ -13,7 +14,7 @@ import {DevDirectorySync, DevSyncPaused} from './dev-sync'
 import {keyPairFromPrivateKey} from './key-derivation'
 import {createSignerFromKey} from './signer'
 import type {DevLoopOptions} from './dev-loop'
-import {loadSchemaBlobs} from '../sync-hypermedia'
+import {loadPublicationBlobs, loadSchemaBlobs, publicationMetadataFor} from '../sync-hypermedia'
 import {encodeSchemaBlob} from './space-sync'
 
 const dirs: string[] = []
@@ -85,8 +86,26 @@ function session(dir: string, overrides: Partial<DevLoopOptions> = {}) {
   }
   const client = {
     request: async (name: string, input: any) => {
-      const path = input?.path?.length ? '/' + input.path.join('/') : ''
+      const path =
+        typeof input?.path === 'string' ? input.path : input?.path?.length ? '/' + input.path.join('/') : ''
       await hooks.request?.(name, path)
+      if (name === 'PrepareDocumentChange') {
+        // The fixture keeps no document state to compare with, so every requested change is one:
+        // a Change with as many ops, on top of the version the request names.
+        const ops = input.changes.map((change: {op: {case: string}}) => ({type: change.op.case}))
+        return {
+          unsignedChange: encodeCbor({
+            type: 'Change',
+            body: {ops, opCount: ops.length},
+            genesis: CID.parse(genesis),
+            deps: input.baseVersion.split('.').map((cid: string) => CID.parse(cid)),
+            depth: 1,
+            signer: null,
+            ts: Date.now(),
+            sig: null,
+          }),
+        }
+      }
       if (name === 'Resource')
         return docs.has(path) ? {type: 'document', document: docs.get(path)} : {type: 'not-found'}
       if (name === 'Query')
@@ -375,6 +394,30 @@ describe('a running dev sync follows Git checkouts', () => {
     expect((await loadSchemaBlobs(dir)).map((blob) => blob.cid)).toEqual([cid])
   }, 30_000)
 
+  test('labels only the staging home at publication without changing the source or production metadata', () => {
+    const metadata = {name: 'Hypermedia', icon: 'ipfs://icon', summary: 'Protocol documentation.'}
+    const staging = publicationMetadataFor('https://staging.hyper.media/')!
+    expect(staging('index.md', metadata)).toEqual({...metadata, name: 'Hypermedia [STAGING]'})
+    expect(staging('protocol.md', metadata)).toBe(metadata)
+    expect(metadata.name).toBe('Hypermedia')
+    expect(staging('index.md', metadata).name).toBe('Hypermedia [STAGING]')
+    expect(publicationMetadataFor('https://hyper.media')).toBeUndefined()
+    expect(publicationMetadataFor('http://localhost:58004')).toBeUndefined()
+  })
+
+  test('bundles the home icon for publication and rejects stale icon metadata', async () => {
+    const {dir} = repository()
+    const data = new Uint8Array([137, 80, 78, 71])
+    const cid = CID.createV1(0x55, createDigest(0x12, createHash('sha256').update(data).digest())).toString()
+    mkdirSync(join(dir, 'assets'))
+    writeFileSync(join(dir, 'assets/HyperMedia_IconInverse.png'), data)
+    writeFileSync(join(dir, 'schemas.lock.json'), JSON.stringify({schemas: {}}))
+    writeFileSync(join(dir, 'index.md'), `---\nname: Hypermedia\nicon: ipfs://${cid}\n---\n`)
+    expect(await loadPublicationBlobs(dir)).toEqual([{cid, data}])
+    writeFileSync(join(dir, 'assets/HyperMedia_IconInverse.png'), new Uint8Array([1, 2, 3]))
+    await expect(loadPublicationBlobs(dir)).rejects.toThrow('Home icon CID mismatch')
+  })
+
   test('drains all workers from a failed push before reconciling a queued checkout', async () => {
     const {root, dir} = repository()
     const {sync, hooks, docs} = session(dir)
@@ -415,4 +458,15 @@ describe('a running dev sync follows Git checkouts', () => {
     expect(docs.get('')!.metadata.name).toBe('Second')
     expect(git(root, 'status', '--porcelain')).toBe('')
   }, 30_000)
+})
+
+describe('movedDocsPaths', () => {
+  test("names the page's earlier addresses, in the caller's path form", () => {
+    expect(movedDocsPaths('agent/guide')).toEqual(['app-environment/guide'])
+    expect(movedDocsPaths('/operate/operations')).toEqual(['/app-environment/operations', '/agent/operations'])
+    expect(movedDocsPaths('software/desktop')).toEqual(['apps/desktop'])
+    expect(movedDocsPaths('trigger')).toEqual(['apps/triggers'])
+    expect(movedDocsPaths('protocol/documents')).toEqual([])
+    expect(movedDocsPaths('')).toEqual([])
+  })
 })

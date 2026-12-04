@@ -1,9 +1,10 @@
 import {PlainMessage, Struct, Timestamp, toPlainMessage} from '@bufbuild/protobuf'
 import {Code, ConnectError} from '@connectrpc/connect'
-import {resolveHypermediaUrl} from '@seed-hypermedia/client'
+import {resolveHypermediaUrl, resolveId} from '@seed-hypermedia/client'
 import {
   HMAccountsMetadata,
   HMDocumentInfo,
+  HMDocumentInfoResult,
   HMDocumentInfoSchema,
   HMDocumentMetadataSchema,
   HMDomainInfo,
@@ -41,7 +42,7 @@ import {
   queryRawResource,
   queryResource,
 } from './queries'
-import {queryKeys} from './query-keys'
+import {documentInfoQueryKey, queryKeys} from './query-keys'
 
 export function documentMetadataParseAdjustments(metadata: any) {
   if (metadata?.theme === '[object Object]') {
@@ -74,10 +75,12 @@ export function prepareHMDocumentInfo(doc: DocumentInfo): HMDocumentInfo {
     sortTime = new Date(Number(createTime.seconds) * 1000 + createTime.nanos / 1000000)
   }
 
-  // Transform redirectInfo from proto format to frontend format
+  // Transform redirectInfo from proto format to frontend format, with the target as an hm:// ID.
   let redirectInfo
   if (docInfo.redirectInfo) {
-    const target = `${docInfo.redirectInfo.account}${docInfo.redirectInfo.path ? `/${docInfo.redirectInfo.path}` : ''}`
+    const target = hmId(docInfo.redirectInfo.account, {
+      path: entityQueryPathToHmIdPath(docInfo.redirectInfo.path),
+    }).id
     redirectInfo = {
       type: 'redirect' as const,
       target,
@@ -89,6 +92,7 @@ export function prepareHMDocumentInfo(doc: DocumentInfo): HMDocumentInfo {
     ...docInfo,
     metadata: prepareHMDocumentMetadata(doc.metadata),
     isCollection: docInfo.isCollection,
+    navigationCards: docInfo.navigationCards ? docInfo.navigationCards.targets : undefined,
     type: 'document',
     createTime,
     updateTime: prepareHMDate(docInfo.updateTime),
@@ -308,6 +312,34 @@ export function useDomain(
   })
 }
 
+/** Resolves domain-based HM references before they reach account-based resource and discovery APIs. */
+export function useResolvedHmId(url: string | undefined) {
+  const {domainResolver, universalClient: client} = useUniversalAppContext()
+  const directId = useMemo(() => unpackHmId(url), [url])
+  const needsResolution = !!url?.startsWith('hm://') && !!directId?.uid.includes('.')
+  const resolution = useQuery({
+    queryKey: ['resolved-hm-id', url],
+    enabled: needsResolution,
+    queryFn: () =>
+      resolveId(url!, {
+        domainResolver:
+          domainResolver ||
+          (async (domain) => {
+            const info = await client.request('GetDomain', {domain})
+            return info.registeredAccountUid
+              ? {registeredAccountUid: info.registeredAccountUid, isGateway: info.isGateway}
+              : null
+          }),
+      }),
+    retry: false,
+  })
+  return {
+    id: needsResolution ? resolution.data : directId,
+    isLoading: needsResolution && resolution.isInitialLoading,
+    error: needsResolution ? resolution.error : null,
+  }
+}
+
 export function useResolvedResource(
   id: UnpackedHypermediaId | null | undefined,
   options?: UseQueryOptions<HMResolvedResource | null>,
@@ -403,6 +435,24 @@ function useDiscoveryStates(entityIds: (string | undefined)[]): DiscoveryStateIn
   return states
 }
 
+/**
+ * Indexed information about the latest published version of a document, without its content, or a tombstone for a confirmed deletion. Its query key sits under the
+ * entity's key, so invalidating the entity refreshes it too. Resolves to null when it cannot be read.
+ */
+export function useDocumentInfo(
+  id: UnpackedHypermediaId | null | undefined,
+  options?: UseQueryOptions<HMDocumentInfoResult>,
+) {
+  const client = useUniversalClient()
+  const target = id ? hmId(id.uid, {path: id.path}) : null
+  return useQuery({
+    queryKey: documentInfoQueryKey(target?.id),
+    queryFn: ({signal}) => (target ? client.request('DocumentInfo', target, {signal}) : null),
+    enabled: !!target,
+    ...options,
+  })
+}
+
 export function useResources(
   ids: (UnpackedHypermediaId | null | undefined)[],
   options?: UseQueryOptions<HMResource | null> & {
@@ -474,6 +524,19 @@ export function useAccounts(ids: (string | null | undefined)[], options?: UseQue
       ...options,
     })),
   })
+}
+
+/**
+ * Home document metadata for each space uid: the source of a space's name and icon.
+ * Fetches each account's home document via `useResources` and returns its metadata,
+ * or `undefined` when the resource is not a document (or still loading).
+ */
+export function useSpacesHomeMetadata(uids: string[]): {data: (HMMetadata | undefined)[]; isLoading: boolean} {
+  const ids = useMemo(() => uids.map((uid) => hmId(uid)), [uids.join(',')])
+  const results = useResources(ids)
+  const data = results.map((result) => (result.data?.type === 'document' ? result.data.document.metadata : undefined))
+  const isLoading = results.some((result) => result.isLoading)
+  return {data, isLoading}
 }
 
 export type HMAccountsMetadataResult = {

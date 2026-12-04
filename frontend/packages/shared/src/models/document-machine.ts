@@ -1,3 +1,4 @@
+import {HM_APP_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
 import {
   draftBindingSchemaDrafts,
   draftSchemaDraft,
@@ -20,7 +21,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {nanoid} from 'nanoid'
-import {assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
+import {and, assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
 import {collectChildDraftIds} from '../utils/child-draft-refs'
 import {
   getDirectChildrenLosingReferences,
@@ -58,7 +59,16 @@ export function reconcileLiveDocumentMaintenance(
   }
   const result =
     previous && liveContent
-      ? rebaseDocumentReferenceDraft(event, previous, mine, event.content)
+      ? rebaseDocumentReferenceDraft(
+          {
+            ...event,
+            cardRemoved:
+              !!event.childDraftId && (context.pendingDeletedChildDraftIds ?? []).includes(event.childDraftId),
+          },
+          previous,
+          mine,
+          event.content,
+        )
       : {content: event.content, mineTouchedIds: event.mineTouchedIds ?? context.mineTouchedIds}
   const baseline = event.publishedDocument?.content ?? event.baseBlocks ?? context.baseBlocks
   return {
@@ -68,6 +78,10 @@ export function reconcileLiveDocumentMaintenance(
       event,
       Array.from(new Set([...context.removedChildDocumentIds, ...(event.removedChildDocumentIds ?? [])])),
     ),
+    pendingDeletedChildDraftIds:
+      event.type === 'draft.externallyModified'
+        ? Array.from(new Set([...(context.pendingDeletedChildDraftIds ?? []), ...(event.removedChildDraftIds ?? [])]))
+        : context.pendingDeletedChildDraftIds,
     metadata: context.metadata,
     deps: event.deps ?? context.deps,
     baseBlocks: baseline,
@@ -129,8 +143,12 @@ type QueryInclude = {
 }
 
 /** Whether draft data may overlay published content for the current route version. */
-export function shouldAllowDraftOverlay(isLatest: boolean, routeVersion: string | null | undefined) {
-  return isLatest || !routeVersion
+export function shouldAllowDraftOverlay(
+  isLatest: boolean,
+  routeVersion: string | null | undefined,
+  draftHidden = false,
+) {
+  return !draftHidden && (isLatest || !routeVersion)
 }
 
 function includeTargetsDocument(include: QueryInclude, documentId: UnpackedHypermediaId) {
@@ -366,6 +384,8 @@ export type DocumentMachineContext = {
   referencedChildDraftIds: string[]
   /** Child draft ids whose cards were removed and should be deleted on publish/discard unless restored by undo. */
   pendingDeletedChildDraftIds: string[]
+  /** Whether an in-flight discard should also delete the child drafts whose cards this draft references or removed. */
+  discardDeleteChildDrafts: boolean
   /**
    * True when `publish.start` is received while an autosave/create is in flight
    * or while the draft has unsaved changes. Causes the machine to flush the
@@ -383,6 +403,11 @@ export type DocumentMachineContext = {
   transientResourceError: TransientResourceError
   /** True after this old-version visit has already warned about blocked edit attempts. */
   oldVersionEditNoticeShown: boolean
+  /**
+   * True while the user previews the published version with their draft hidden.
+   * Suppresses the draft overlay (and editing) without touching the draft itself.
+   */
+  draftHidden: boolean
   /**
    * Durable path the user picked for a not-yet-published draft via the rename
    * affordance. Hydrated from the draft on load, persisted via `writeDraft`, and
@@ -417,12 +442,34 @@ function contentToEditorBlocks(content: HMBlockNode[] | EditorBlock[] | null | u
 
 /** Returns the machine's authoritative editor content for collection rendering and repair. */
 export function getCollectionEditorBlocks(context: DocumentMachineContext): EditorBlock[] {
-  const useDraft = shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) && context.draftContent
+  const useDraft =
+    shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) && context.draftContent
   return contentToEditorBlocks(useDraft || context.document?.content)
+}
+
+/**
+ * Pure variant of {@link selectCollectionQueryBlock} that derives the query
+ * block from raw document content (no machine context). Used before the
+ * document machine has loaded, so SSR/hydration render the collection layout
+ * from the document prop instead of a plain document with a subscribe box.
+ */
+export function getCollectionQueryBlockFromContent(
+  content: HMBlockNode[] | EditorBlock[] | null | undefined,
+): EditorBlock | null {
+  return contentToEditorBlocks(content).find((block) => block.type === 'query') ?? null
 }
 
 function getMachineOwnedContentOverride(context: DocumentMachineContext): EditorBlock[] | undefined {
   const publishedType = deriveDocumentType(context.document?.content, context.documentId)
+  // An app's body (the card embeds that list its tools and pages) is kept by the publisher, and its
+  // views edit metadata only, with no editor showing the body: writing the editor would publish an
+  // empty body and offer to delete every child. A tool's body is not kept this way: it is the
+  // tool's documentation, written in the editor on the tool's page, and is saved like any
+  // document's. Putting the published body in its place would drop what was written.
+  const type = getEffectiveDocumentMetadata(context).type
+  if (type === HM_APP_TYPE) return contentToEditorBlocks(context.document?.content)
+  // A trigger's body (a session trigger's message) is edited on its own page, through `change`.
+  if (type === HM_TRIGGER_TYPE) return contentToEditorBlocks(context.draftContent ?? context.document?.content)
   if (context.documentType !== 'collection' && publishedType !== 'collection') return undefined
   // A collection's body is its query block, owned by the machine. Before any query edit there is no
   // draft content yet, so fall back to the published query rather than letting the writer read an
@@ -456,6 +503,11 @@ export type DocumentMachineEvent =
   | {
       type: 'change'
       metadata?: HMDraft['metadata']
+      /**
+       * A new body for a document whose content the machine owns rather than an editor (a
+       * trigger's message, edited on its own page). Ignored for documents edited in the editor.
+       */
+      content?: HMBlockNode[]
       /** The working schema behind `schemaDefinition`; `null` drops it. */
       schemaDraft?: Record<string, any> | null
       /** Binding schemas to draft, by key; `null` drops a key's draft (cleared or repointed). */
@@ -476,14 +528,16 @@ export type DocumentMachineEvent =
       pathOverride?: string[]
     }
   | {type: 'publish.confirmChildDeletion'}
+  | {type: 'publish.skipChildDeletion'}
   | {type: 'publish.cancelChildDeletion'}
   | {type: 'document.remoteUpdate'; document: HMDocument}
-  | {type: 'edit.discard'}
+  | {type: 'edit.discard'; deleteChildDrafts?: boolean}
   | {type: 'childReferences.removed'; documentIds: string[]}
   | {type: 'childDraftRefs.changed'; draftIds: string[]}
   | {type: 'capability.changed'; canEdit: boolean}
   | {type: 'account.changed'; signingAccountId?: string; publishAccountUid?: string}
   | {type: 'version.changed'; isLatest: boolean; routeVersion?: string | null}
+  | {type: 'draftHidden.set'; hidden: boolean}
   | {type: 'draft.existing'; draftId: string}
   | {
       type: 'draft.resolved'
@@ -495,6 +549,8 @@ export type DocumentMachineEvent =
       maintenanceRevision?: number
       /** Block IDs the user previously touched in this draft (persisted across reloads). */
       removedChildDocumentIds?: string[] | null
+      /** Child draft ids whose cards were removed in this draft (persisted across reloads). */
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       /** Three-way merge base captured when the draft was first started or last rebased. */
       baseBlocks?: HMBlockNode[] | null
@@ -511,7 +567,7 @@ export type DocumentMachineEvent =
       childDraftId?: string
       targetBlockId?: string
       jobId?: string
-      operation?: 'add' | 'remove' | 'rewrite'
+      operation?: 'add' | 'remove' | 'rewrite' | 'add-cards'
       sourceDocumentId?: string
       targetDocumentId?: string
       previousContent?: HMBlockNode[]
@@ -520,12 +576,14 @@ export type DocumentMachineEvent =
       source?: 'document-card-cleanup'
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       content?: HMBlockNode[] | null
       cursorPosition?: number | null
       metadata?: HMMetadata | null
       deps?: string[] | null
       maintenanceRevision?: number
       removedChildDocumentIds?: string[] | null
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       baseBlocks?: HMBlockNode[] | null
       publishPath?: string[] | null
@@ -559,6 +617,8 @@ export type WriteDraftInput = {
   signingAccountId: string | null
   /** Explicit authored child-reference removals retained across reloads. */
   removedChildDocumentIds?: string[]
+  /** Child drafts whose cards were removed; persisted so a reload still deletes them on publish/discard. */
+  removedChildDraftIds?: string[]
   /** Block IDs the user has locally touched since edit-start (or last rebase). */
   mineTouchedIds: string[]
   /** Three-way merge base captured at edit-start (or updated by `rebase.apply`). */
@@ -705,6 +765,35 @@ function renameRegion(): any {
 
 // -- Machine --
 
+/**
+ * Overlay fields reset whenever draft state is cleared or concluded — shared by
+ * `clearDraftState` and `concludePublishDraftState` so the two cannot drift.
+ */
+const draftOverlayReset = {
+  hasChangedWhileSaving: false,
+  draftCursorPosition: null,
+  pendingEditCursorPosition: null,
+  metadata: {},
+  navigation: undefined,
+  removedChildDocumentIds: [],
+  mineTouchedIds: [],
+  maintenanceRevision: 0,
+  pendingRemoteDocument: null,
+  pendingRebase: null,
+  pendingPathOverride: null,
+  pendingPublish: false,
+  pendingExitEditingAfterSave: false,
+  referencedChildDraftIds: [],
+  pendingDeletedChildDraftIds: [],
+  discardDeleteChildDrafts: true,
+  publishPath: null,
+  schemaDraft: null,
+  bindingSchemaDrafts: null,
+  renameError: null,
+  renameTargetPath: null,
+  draftHidden: false,
+}
+
 export const documentMachine = setup({
   types: {
     input: {} as DocumentMachineInput,
@@ -739,7 +828,8 @@ export const documentMachine = setup({
       documentType: ({context, event}) => {
         if (event.type !== 'document.loaded' && event.type !== 'document.remoteUpdate') return context.documentType
         const content =
-          shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) && context.draftContent
+          shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) &&
+          context.draftContent
             ? context.draftContent
             : event.document.content
         return deriveDocumentType(content, context.documentId)
@@ -758,6 +848,8 @@ export const documentMachine = setup({
       oldVersionEditNoticeShown: true,
     }),
     setMetadata: assign({
+      draftContent: ({context, event}) =>
+        event.type === 'change' && event.content !== undefined ? event.content : context.draftContent,
       metadata: ({context, event}) => {
         if (event.type === 'change' && event.metadata) {
           return {...context.metadata, ...event.metadata}
@@ -878,35 +970,68 @@ export const documentMachine = setup({
       oldVersionEditNoticeShown: ({context, event}) => {
         if (event.type !== 'version.changed') return context.oldVersionEditNoticeShown
         const routeVersion = event.routeVersion !== undefined ? event.routeVersion : context.routeVersion
-        return shouldAllowDraftOverlay(event.isLatest, routeVersion) ? false : context.oldVersionEditNoticeShown
+        return shouldAllowDraftOverlay(event.isLatest, routeVersion, context.draftHidden)
+          ? false
+          : context.oldVersionEditNoticeShown
       },
     }),
+    setDraftHidden: assign({
+      draftHidden: ({context, event}) => {
+        if (event.type !== 'draftHidden.set') return context.draftHidden
+        // Without a published version there is nothing to preview.
+        return event.hidden && !!context.publishedVersion
+      },
+      shouldAutoEdit: ({context, event}) => {
+        if (event.type !== 'draftHidden.set') return context.shouldAutoEdit
+        // Un-hiding returns to the draft — the editable view, like a freshly
+        // resolved existing draft. Only a real un-hide transition counts.
+        if (!event.hidden && context.draftHidden && context.draftId) return true
+        return context.shouldAutoEdit
+      },
+      documentType: ({context, event}) => {
+        if (event.type !== 'draftHidden.set') return context.documentType
+        const hidden = event.hidden && !!context.publishedVersion
+        const content =
+          shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, hidden) && context.draftContent
+            ? context.draftContent
+            : context.document?.content
+        return deriveDocumentType(content, context.documentId)
+      },
+    }),
+    concludePublishDraftState: assign(({context, event}) => {
+      const output = (event as any).output as (HMDocument & {keptDraftContent?: HMBlockNode[]}) | undefined
+      if (output?.keptDraftContent) {
+        // The publish left draft cards (and their subtrees) behind: keep the
+        // draft, rebase it onto the version just published, and hold back the
+        // card overlays until their children ship. The maintenance epoch and
+        // the still-referenced child drafts survive — the cards stay in the
+        // draft, so autosaves and removals must keep tracking them.
+        return {
+          ...draftOverlayReset,
+          maintenanceRevision: context.maintenanceRevision,
+          referencedChildDraftIds: context.referencedChildDraftIds,
+          documentType: deriveDocumentType(output.keptDraftContent, context.documentId),
+          draftContent: output.keptDraftContent,
+          deps: output.version ? output.version.split('.') : context.deps,
+          baseBlocks: output.content ?? context.baseBlocks,
+        }
+      }
+      return {
+        ...draftOverlayReset,
+        documentType: deriveDocumentType(output?.content ?? context.document?.content ?? [], context.documentId),
+        draftId: null,
+        draftCreated: false,
+        draftContent: null,
+        baseBlocks: null,
+      }
+    }),
     clearDraftState: assign({
+      ...draftOverlayReset,
       documentType: ({context}) => deriveDocumentType(context.document?.content ?? [], context.documentId),
       draftId: null,
       draftCreated: false,
-      hasChangedWhileSaving: false,
       draftContent: null,
-      draftCursorPosition: null,
-      pendingEditCursorPosition: null,
-      metadata: {},
-      navigation: undefined,
       baseBlocks: null,
-      removedChildDocumentIds: [],
-      mineTouchedIds: [],
-      maintenanceRevision: 0,
-      pendingRemoteDocument: null,
-      pendingRebase: null,
-      pendingPathOverride: null,
-      pendingPublish: false,
-      pendingExitEditingAfterSave: false,
-      referencedChildDraftIds: [],
-      pendingDeletedChildDraftIds: [],
-      publishPath: null,
-      schemaDraft: null,
-      bindingSchemaDrafts: null,
-      renameError: null,
-      renameTargetPath: null,
     }),
     clearEditingState: assign({
       // Preserve draftId and metadata so re-entering editing reuses the same draft
@@ -993,6 +1118,26 @@ export const documentMachine = setup({
           return event.document
         }
         return null
+      },
+    }),
+    // A draft restored against a newer published version arrived as
+    // `document.loaded` (not `document.remoteUpdate`), so it never queued a
+    // rebase via setPendingRemoteDocument. Treat the loaded document as the
+    // pending remote so useAutoRebase runs the same DAG walk + classify/apply
+    // path a live remote update would. Only fires when the draft's deps are a
+    // different version set than the loaded published version.
+    queueStaleDraftRebase: assign({
+      pendingRemoteDocument: ({context}) => {
+        if (context.pendingRemoteDocument) return context.pendingRemoteDocument
+        if (!context.draftId || !context.deps.length) return context.pendingRemoteDocument
+        const doc = context.document
+        if (!doc?.version || !context.isLatestVersion) return context.pendingRemoteDocument
+        const publishedHeads = new Set(doc.version.split('.'))
+        const draftHeads = new Set(context.deps)
+        if (publishedHeads.size === draftHeads.size && Array.from(publishedHeads).every((h) => draftHeads.has(h))) {
+          return context.pendingRemoteDocument
+        }
+        return doc
       },
     }),
     applyRebaseMerge: assign({
@@ -1099,6 +1244,9 @@ export const documentMachine = setup({
     markPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: true,
     }),
+    setDiscardDeleteChildDrafts: assign({
+      discardDeleteChildDrafts: ({event}) => (event.type === 'edit.discard' ? event.deleteChildDrafts ?? true : true),
+    }),
     clearPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: false,
     }),
@@ -1145,7 +1293,7 @@ export const documentMachine = setup({
       documentType: ({context, event}) => {
         if (event.type !== 'draft.resolved') return context.documentType
         const content =
-          shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) && event.content
+          shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) && event.content
             ? event.content
             : context.document?.content
         return deriveDocumentType(content, context.documentId)
@@ -1175,6 +1323,10 @@ export const documentMachine = setup({
         event.type === 'draft.resolved'
           ? event.removedChildDocumentIds ?? context.removedChildDocumentIds
           : context.removedChildDocumentIds,
+      pendingDeletedChildDraftIds: ({event, context}) =>
+        event.type === 'draft.resolved'
+          ? event.removedChildDraftIds ?? context.pendingDeletedChildDraftIds
+          : context.pendingDeletedChildDraftIds,
       maintenanceRevision: ({event, context}) =>
         event.type === 'draft.resolved' ? event.maintenanceRevision ?? 0 : context.maintenanceRevision,
       mineTouchedIds: ({event, context}) => {
@@ -1234,6 +1386,9 @@ export const documentMachine = setup({
     applyInitialContentToEditor: () => {
       // Provided via .provide() in the React layer (editor handlers ref)
     },
+    notifyPublishError: (_, _params: {error: unknown}) => {
+      // Provided by the host so publication failures are visible in the UI.
+    },
     placeCursorFromPendingOrDraft: () => {
       // Provided via .provide() in the React layer (editor handlers ref)
     },
@@ -1241,6 +1396,9 @@ export const documentMachine = setup({
       // Provided via .provide() in the React layer (editor handlers ref)
     },
     pushPublishedContentToEditor: () => {
+      // Provided via .provide() in the React layer (editor handlers ref)
+    },
+    pushExitContentToEditor: () => {
       // Provided via .provide() in the React layer (editor handlers ref)
     },
     updatePublishedVersion: assign({
@@ -1259,9 +1417,11 @@ export const documentMachine = setup({
         return doc ?? null
       },
       editorBaseline: ({event}) => {
-        const doc = (event as any).output as HMDocument
+        const doc = (event as any).output as HMDocument & {keptDraftContent?: HMBlockNode[]}
         if (!doc) return null
-        return hmBlocksToEditorContent(doc.content ?? [], {childrenType: 'Group'})
+        // When the publish held back draft cards, the editor baseline is the
+        // kept draft (cards included), not the published content.
+        return hmBlocksToEditorContent(doc.keptDraftContent ?? doc.content ?? [], {childrenType: 'Group'})
       },
     }),
     setEditorBaselineFromSnapshot: assign({
@@ -1353,7 +1513,7 @@ export const documentMachine = setup({
     canTransitionToEditing: ({context}) => {
       const result =
         context.canEdit &&
-        shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) &&
+        shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) &&
         (context.isLatestVersion || !!context.draftId)
       // console.log('[DocMachine] guard canTransitionToEditing', {
       //   canEdit: context.canEdit,
@@ -1365,18 +1525,21 @@ export const documentMachine = setup({
     },
     shouldNotifyOldVersionEditBlocked: ({context}) =>
       context.canEdit &&
+      !context.draftHidden &&
       !context.oldVersionEditNoticeShown &&
-      !shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion),
+      !shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden),
     canOpenExistingDraft: ({context, event}) => {
       return (
         context.canEdit &&
-        shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) &&
+        shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) &&
         (context.isLatestVersion || (event.type === 'draft.existing' && !!event.draftId))
       )
     },
     didChangeWhileSaving: ({context}) => context.hasChangedWhileSaving,
     hasDraftId: ({context}) => context.draftId !== null,
     hasPersistedDraft: ({context}) => context.draftId !== null && context.draftCreated,
+    /** Publish is blocked while the draft is hidden for the published preview. */
+    draftNotHidden: ({context}) => !context.draftHidden,
     hasPersistedDraftAndNoRebaseConflict: ({context}) =>
       context.draftId !== null && context.draftCreated && context.pendingRebase?.kind !== 'conflict',
     hasExistingDraft: ({context}) => context.shouldAutoEdit,
@@ -1386,9 +1549,10 @@ export const documentMachine = setup({
     hasPendingPublish: ({context}) => context.pendingPublish,
     hasPendingExitEditingAfterSave: ({context}) => context.pendingExitEditingAfterSave,
     noRebaseConflict: ({context}) => context.pendingRebase?.kind !== 'conflict',
-    routeDisallowsDraftOverlay: ({context, event}) =>
-      event.type === 'version.changed' &&
-      !shouldAllowDraftOverlay(event.isLatest, event.routeVersion ?? context.routeVersion),
+    draftOverlayBecomesDisallowed: ({context, event}) =>
+      (event.type === 'version.changed' &&
+        !shouldAllowDraftOverlay(event.isLatest, event.routeVersion ?? context.routeVersion, context.draftHidden)) ||
+      (event.type === 'draftHidden.set' && event.hidden && !!context.publishedVersion),
     isPublished: ({context}) => !!context.publishedVersion,
   },
   actors: {
@@ -1489,9 +1653,11 @@ export const documentMachine = setup({
     pendingExitEditingAfterSave: false,
     referencedChildDraftIds: [],
     pendingDeletedChildDraftIds: [],
+    discardDeleteChildDrafts: true,
     error: null,
     transientResourceError: null,
     oldVersionEditNoticeShown: false,
+    draftHidden: false,
     publishPath: null,
     schemaDraft: null,
     bindingSchemaDrafts: null,
@@ -1531,6 +1697,9 @@ export const documentMachine = setup({
         'version.changed': {
           actions: ['setRouteVersionState'],
         },
+        'draftHidden.set': {
+          actions: ['setDraftHidden'],
+        },
       },
       always: [{target: 'loaded', guard: 'bothSourcesReady'}],
       after: {
@@ -1558,6 +1727,7 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
+            actions: ['setDiscardDeleteChildDrafts'],
           },
           {
             actions: ['clearDraftState', 'pushPublishedContentToEditor'],
@@ -1568,6 +1738,11 @@ export const documentMachine = setup({
           actions: ['setDocumentData', 'pushContentToEditor'],
           reenter: true,
         },
+        // A local draft can load the machine over a version-less placeholder before the
+        // published document arrives; the real document then replaces the placeholder.
+        'document.loaded': {
+          actions: ['setDocumentData', 'markDocumentReady'],
+        },
         'capability.changed': {
           actions: ['setCanEdit'],
         },
@@ -1576,6 +1751,9 @@ export const documentMachine = setup({
         },
         'version.changed': {
           actions: ['setRouteVersionState'],
+        },
+        'draftHidden.set': {
+          actions: ['setDraftHidden'],
         },
         'collection.query.change': {
           target: 'editing',
@@ -1609,7 +1787,7 @@ export const documentMachine = setup({
           guard: ({context}) =>
             context.shouldAutoEdit &&
             context.canEdit &&
-            shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion) &&
+            shouldAllowDraftOverlay(context.isLatestVersion, context.routeVersion, context.draftHidden) &&
             (context.isLatestVersion || !!context.draftId),
           actions: ['clearShouldAutoEdit', 'setDepsFromPublished', 'snapshotBaseBlocks'],
         },
@@ -1623,10 +1801,12 @@ export const documentMachine = setup({
       type: 'parallel',
       entry: [
         'logEnterEditing',
+        'queueStaleDraftRebase',
         {type: 'setEditorEditable'},
         enqueueActions(({event, enqueue}) => {
-          // Canceling review resumes the live editor, rather than initializing a new editing session.
-          if (event.type === 'publish.cancelChildDeletion') return
+          // Canceled or failed publication resumes the same live editing session.
+          const eventType: string = event.type
+          if (eventType === 'publish.cancelChildDeletion' || eventType === 'xstate.error.actor.publishDocument') return
           enqueue('applyInitialContentToEditor')
           enqueue('placeCursorFromPendingOrDraft')
         }),
@@ -1660,7 +1840,10 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
-            actions: [() => console.log('[DocMachine] edit.discard received in editing → discarding')],
+            actions: [
+              'setDiscardDeleteChildDrafts',
+              () => console.log('[DocMachine] edit.discard received in editing → discarding'),
+            ],
           },
           {
             target: 'loaded',
@@ -1688,6 +1871,9 @@ export const documentMachine = setup({
         },
         'version.changed': {
           actions: ['setRouteVersionState'],
+        },
+        'draftHidden.set': {
+          actions: ['setDraftHidden'],
         },
         'rebase.blockTouched': {
           actions: ['appendMineTouched'],
@@ -1730,13 +1916,13 @@ export const documentMachine = setup({
                 },
                 'publish.start': {
                   target: '#DocumentLifecycle.publishing',
-                  guard: 'hasPersistedDraftAndNoRebaseConflict',
+                  guard: and(['hasPersistedDraftAndNoRebaseConflict', 'draftNotHidden']),
                   actions: ['setPathOverrideFromEvent'],
                 },
                 'version.changed': [
                   {
                     target: '#DocumentLifecycle.loaded',
-                    guard: 'routeDisallowsDraftOverlay',
+                    guard: 'draftOverlayBecomesDisallowed',
                     actions: [
                       'setRouteVersionState',
                       'promotePendingRemoteDocument',
@@ -1746,6 +1932,16 @@ export const documentMachine = setup({
                   },
                   {
                     actions: ['setRouteVersionState'],
+                  },
+                ],
+                'draftHidden.set': [
+                  {
+                    target: '#DocumentLifecycle.loaded',
+                    guard: 'draftOverlayBecomesDisallowed',
+                    actions: ['setDraftHidden', 'clearEditingState', 'pushPublishedContentToEditor'],
+                  },
+                  {
+                    actions: ['setDraftHidden'],
                   },
                 ],
                 // A `publish.start` queued during a previous saving/creating
@@ -1784,12 +1980,12 @@ export const documentMachine = setup({
                 'publish.start': [
                   {
                     target: 'saving',
-                    guard: 'hasPersistedDraftAndNoRebaseConflict',
+                    guard: and(['hasPersistedDraftAndNoRebaseConflict', 'draftNotHidden']),
                     actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                   },
                   {
                     target: 'creating',
-                    guard: 'noRebaseConflict',
+                    guard: and(['noRebaseConflict', 'draftNotHidden']),
                     actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                   },
                 ],
@@ -1800,16 +1996,41 @@ export const documentMachine = setup({
                       context.draftId !== null &&
                       context.draftCreated &&
                       event.type === 'version.changed' &&
-                      !shouldAllowDraftOverlay(event.isLatest, event.routeVersion ?? context.routeVersion),
+                      !shouldAllowDraftOverlay(
+                        event.isLatest,
+                        event.routeVersion ?? context.routeVersion,
+                        context.draftHidden,
+                      ),
                     actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
                   },
                   {
                     target: 'creating',
-                    guard: 'routeDisallowsDraftOverlay',
+                    guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
                   },
                   {
                     actions: ['setRouteVersionState'],
+                  },
+                ],
+                'draftHidden.set': [
+                  {
+                    // Flush the pending autosave first, then exit via pendingExitEditingAfterSave.
+                    target: 'saving',
+                    guard: ({context, event}) =>
+                      context.draftId !== null &&
+                      context.draftCreated &&
+                      event.type === 'draftHidden.set' &&
+                      event.hidden &&
+                      !!context.publishedVersion,
+                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
+                  },
+                  {
+                    target: 'creating',
+                    guard: 'draftOverlayBecomesDisallowed',
+                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
+                  },
+                  {
+                    actions: ['setDraftHidden'],
                   },
                 ],
               },
@@ -1843,16 +2064,25 @@ export const documentMachine = setup({
                 // Queue the publish; flushed when the in-flight create resolves
                 // and onDone raises `_save.completed` in idle.
                 'publish.start': {
-                  guard: 'noRebaseConflict',
+                  guard: and(['noRebaseConflict', 'draftNotHidden']),
                   actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                 },
                 'version.changed': [
                   {
-                    guard: 'routeDisallowsDraftOverlay',
+                    guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
                   },
                   {
                     actions: ['setRouteVersionState'],
+                  },
+                ],
+                'draftHidden.set': [
+                  {
+                    guard: 'draftOverlayBecomesDisallowed',
+                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
+                  },
+                  {
+                    actions: ['setDraftHidden'],
                   },
                 ],
               },
@@ -1871,6 +2101,7 @@ export const documentMachine = setup({
                   editPath: context.editPath,
                   signingAccountId: context.signingAccountId,
                   removedChildDocumentIds: context.removedChildDocumentIds,
+                  removedChildDraftIds: context.pendingDeletedChildDraftIds,
                   mineTouchedIds: context.mineTouchedIds,
                   // Fall back to the published document body so an
                   // attributes-only edit (no content editor mounted) preserves
@@ -1916,7 +2147,7 @@ export const documentMachine = setup({
                       'logSaveCompleted',
                       'promotePendingRemoteDocument',
                       'clearEditingState',
-                      'pushContentToEditor',
+                      'pushExitContentToEditor',
                       raise({type: '_save.completed'}),
                     ],
                   },
@@ -1972,16 +2203,25 @@ export const documentMachine = setup({
                 // idempotent thanks to `markPendingPublish` being a constant
                 // assign.
                 'publish.start': {
-                  guard: 'noRebaseConflict',
+                  guard: and(['noRebaseConflict', 'draftNotHidden']),
                   actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                 },
                 'version.changed': [
                   {
-                    guard: 'routeDisallowsDraftOverlay',
+                    guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
                   },
                   {
                     actions: ['setRouteVersionState'],
+                  },
+                ],
+                'draftHidden.set': [
+                  {
+                    guard: 'draftOverlayBecomesDisallowed',
+                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
+                  },
+                  {
+                    actions: ['setDraftHidden'],
                   },
                 ],
               },
@@ -2000,6 +2240,7 @@ export const documentMachine = setup({
                   editPath: context.editPath,
                   signingAccountId: context.signingAccountId,
                   removedChildDocumentIds: context.removedChildDocumentIds,
+                  removedChildDraftIds: context.pendingDeletedChildDraftIds,
                   mineTouchedIds: context.mineTouchedIds,
                   // Fall back to the published document body so an
                   // attributes-only edit (no content editor mounted) preserves
@@ -2034,7 +2275,7 @@ export const documentMachine = setup({
                       'logSaveCompleted',
                       'promotePendingRemoteDocument',
                       'clearEditingState',
-                      'pushContentToEditor',
+                      'pushExitContentToEditor',
                       raise({type: '_save.completed'}),
                     ],
                   },
@@ -2153,7 +2394,9 @@ export const documentMachine = setup({
         src: 'discardDraft',
         input: ({context}) => ({
           draftId: context.draftId!,
-          deletedChildDraftIds: context.pendingDeletedChildDraftIds,
+          deletedChildDraftIds: context.discardDeleteChildDrafts
+            ? Array.from(new Set([...context.pendingDeletedChildDraftIds, ...context.referencedChildDraftIds]))
+            : [],
         }),
         onDone: {
           target: 'loaded',
@@ -2235,6 +2478,10 @@ export const documentMachine = setup({
         confirmingChildDeletion: {
           on: {
             'publish.confirmChildDeletion': {target: 'inProgress'},
+            'publish.skipChildDeletion': {
+              target: 'inProgress',
+              actions: assign({confirmedChildDeletions: [], childDeletionError: null}),
+            },
             'publish.cancelChildDeletion': {
               target: '#DocumentLifecycle.editing.draft.idle',
               actions: ['clearPathOverride'],
@@ -2243,6 +2490,10 @@ export const documentMachine = setup({
         },
         childDeletionFailed: {
           on: {
+            'publish.skipChildDeletion': {
+              target: 'inProgress',
+              actions: assign({confirmedChildDeletions: [], childDeletionError: null}),
+            },
             'publish.cancelChildDeletion': {
               target: '#DocumentLifecycle.editing.draft.idle',
               actions: ['clearPathOverride'],
@@ -2269,13 +2520,13 @@ export const documentMachine = setup({
             },
             onError: {
               target: '#DocumentLifecycle.editing.draft.idle',
-              actions: ['clearPathOverride'],
+              actions: ['clearPathOverride', {type: 'notifyPublishError', params: ({event}) => ({error: event.error})}],
             },
           },
         },
         cleaningUp: {
           entry: [
-            'clearDraftState',
+            'concludePublishDraftState',
             'updatePublishedVersion',
             // Fire-and-forget push to destination servers. The spawned child runs
             // independently of the machine's state transitions; its outcome is
@@ -2307,6 +2558,9 @@ export const documentMachine = setup({
         },
         'version.changed': {
           actions: ['setRouteVersionState'],
+        },
+        'draftHidden.set': {
+          actions: ['setDraftHidden'],
         },
       },
     },

@@ -662,6 +662,8 @@ func TestDaemonUpdateProfile(t *testing.T) {
 			},
 		},
 		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		// Derived for every document; empty because the profile links no Cards.
+		NavigationCards: &documents.NavigationCards{},
 	}
 
 	testutil.StructsEqual(want, doc).
@@ -703,7 +705,8 @@ func TestDaemonUpdateProfile(t *testing.T) {
 					},
 				},
 			},
-			Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+			Visibility:      documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+			NavigationCards: &documents.NavigationCards{},
 		}
 
 		testutil.StructsEqual(want, doc).
@@ -2913,7 +2916,15 @@ func TestDelegatedProfileUpdate(t *testing.T) {
 
 	time.Sleep(30 * time.Millisecond)
 
-	// Now Bob updates Alice's profile using his delegated key.
+	// Bob's delegated key can't update Alice's profile: only Alice's own key can.
+	_, err = dmn.RPC.DocumentsV3.UpdateProfile(ctx, &documents.UpdateProfileRequest{
+		Account:        alice.String(),
+		Profile:        &documents.Profile{Name: "Alice (updated)"},
+		SigningKeyName: "bob",
+	})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// Alice's own key replaces her whole profile, without merging in the old description.
 	updatedProfile := &documents.Profile{
 		Name: "Alice (updated)",
 	}
@@ -2921,18 +2932,17 @@ func TestDelegatedProfileUpdate(t *testing.T) {
 	_, err = dmn.RPC.DocumentsV3.UpdateProfile(ctx, &documents.UpdateProfileRequest{
 		Account:        alice.String(),
 		Profile:        updatedProfile,
-		SigningKeyName: "bob", // Using Bob's key to update Alice's profile
+		SigningKeyName: "main",
 	})
 	require.NoError(t, err)
 
-	// Verify Alice's profile was updated correctly
 	aliceAccountUpdated, err := dmn.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{
 		Id: alice.String(),
 	})
 	require.NoError(t, err)
 	require.Equal(t, updatedProfile.Name, aliceAccountUpdated.Profile.Name)
-	require.Equal(t, updatedProfile.Icon, aliceAccountUpdated.Profile.Icon)
-	require.Equal(t, initialProfile.Description, aliceAccountUpdated.Profile.Description)
+	require.Empty(t, aliceAccountUpdated.Profile.Icon)
+	require.Empty(t, aliceAccountUpdated.Profile.Description)
 
 	// Verify Bob's profile returns the alias.
 	bobAccountUpdated, err := dmn.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{
@@ -5653,7 +5663,11 @@ func TestMovedDocumentCommentsFollowRedirects(t *testing.T) {
 		require.Len(t, dstCitations.Citations, 1, "interaction summary must count comments after document moves")
 		require.Equal(t, "Comment", dstCitations.Citations[0].SourceType)
 		require.Equal(t, "hm://"+comment.Id, dstCitations.Citations[0].Source)
-		require.Equal(t, "hm://"+account+"/comments-move-dst", dstCitations.Citations[0].SourceDocument)
+		// SourceDocument is the comment's own target at write time (structural_blobs.resource),
+		// not the requested destination. The document moved from /comments-move-src to
+		// /comments-move-dst after the comment was written, so the reported home is the
+		// original path; it still resolves through the document's redirect chain.
+		require.Equal(t, "hm://"+account+"/comments-move-src", dstCitations.Citations[0].SourceDocument)
 	})
 }
 

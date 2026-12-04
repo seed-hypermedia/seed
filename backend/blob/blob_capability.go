@@ -1,16 +1,13 @@
 package blob
 
 import (
-	"bytes"
 	"fmt"
 	"seed/backend/core"
-	"seed/backend/ipfs"
 	"strings"
 	"time"
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/multiformats/go-multicodec"
 )
 
 // TypeCapability is the type of the Capability blob.
@@ -93,14 +90,8 @@ func ValidateCapabilityLabel(label string) error {
 func init() {
 	cbornode.RegisterCborType(Capability{})
 
-	matcher := makeCBORTypeMatch(TypeCapability)
 	registerIndexer(TypeCapability,
 		func(c cid.Cid, data []byte) (eb Encoded[*Capability], err error) {
-			codec, _ := ipfs.DecodeCID(c)
-			if codec != multicodec.DagCbor || !bytes.Contains(data, matcher) {
-				return eb, errSkipIndexing
-			}
-
 			v := &Capability{}
 			if err := cbornode.DecodeInto(data, v); err != nil {
 				return eb, err
@@ -119,7 +110,7 @@ func init() {
 	)
 }
 
-func indexCapability(ictx *indexingCtx, _ int64, eb Encoded[*Capability]) error {
+func indexCapability(ictx *indexingCtx, id int64, eb Encoded[*Capability]) error {
 	c, v := eb.CID, eb.Decoded
 
 	iri, err := NewIRI(v.Space(), v.Path)
@@ -160,11 +151,7 @@ func indexCapability(ictx *indexingCtx, _ int64, eb Encoded[*Capability]) error 
 		return err
 	}
 
-	// A new capability changes writer-validity outcomes, so drop the memoized
-	// isValidWriter results before re-validating the blobs it unstashes. Keyed on
-	// the Capability blob type, this invalidation also covers any future
-	// capability change (e.g. revocation) without further code changes.
-	ictx.writerCache.clear()
-
-	return reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonPermissionDenied, v.Delegate.String(), ictx.blockStore, ictx.log, ictx.writerCache, ictx.hookIDs)
+	// The members cache and blobs waiting for this grant are refreshed when
+	// the batch flushes. See indexBatch.
+	return projectAuthorityCapability(ictx.conn, ictx.batch, id, c, v)
 }

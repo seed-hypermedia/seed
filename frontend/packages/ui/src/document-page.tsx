@@ -1,6 +1,6 @@
 import type {SchemaFetchClient} from '@seed-hypermedia/client/schema-resolve'
 import {createDocumentPageInput, type DocumentPageInputState} from '@shm/shared/document-page-input'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {QueryObserver, useQuery, useQueryClient} from '@tanstack/react-query'
 import React from 'react'
 import {cn} from './utils'
 import {Button} from './button'
@@ -8,9 +8,23 @@ import {DocumentPageParameters} from './document-page-parameters'
 import {toast} from './toast'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {documentPageContent, createDocumentPageAccess} from '@shm/shared/document-page-content'
-import {DocumentPagePermissionPrompt, DocumentPagePermissionSettings} from './document-page-permissions'
 import {
+  DocumentPagePermissionPrompt,
+  DocumentPagePermissionSettings,
+  DocumentPageRunPrompt,
+  type DocumentPageRunStatus,
+} from './document-page-permissions'
+import {
+  documentPageAccessWithoutPrompts,
+  grantPageRun,
+  pagePermissionOwner,
   pagePermissionStorageKey,
+  pageToolCallRequest,
+  pageRunAllowed,
+  pageRunStorageKey,
+  readPageRunTrust,
+  revokePageRun,
+  type PageRunTrust,
   readPagePermissionGrants,
   type PagePermissionRequest,
   type PagePermissionDecision,
@@ -18,10 +32,17 @@ import {
 } from '@shm/shared/document-page-permissions'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {documentPageStorage, mountDocumentPage} from '@shm/shared/document-page-sandbox'
+import {
+  createDocumentPageWatches,
+  type DocumentPageWatchMessage,
+  type DocumentPageWatchMethod,
+} from '@shm/shared/document-page-watch'
 import {hmId} from '@shm/shared/utils/entity-id-url'
+import {isToolHostType, parentDocumentId} from '@seed-hypermedia/client/apps'
+import type {UniversalClient} from '@shm/shared/universal-client'
 import type {DocumentPagePlatform} from '@shm/shared/document-page'
 import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {queryAccount} from '@shm/shared/models/queries'
+import {queryAccount, queryDirectory, queryResource} from '@shm/shared/models/queries'
 import {useUniversalClient, useOpenUrl, useUniversalAppContext} from '@shm/shared/routing'
 import {useResource, useSelectedAccountId} from '@shm/shared/models/entity'
 import {unpackHmId} from '@shm/shared/utils/entity-id-url'
@@ -66,7 +87,21 @@ type PageContentHandler = (method: string, params: unknown, signal: AbortSignal)
 type PageRuntimeProps = DocumentPageViewProps & {
   content: PageContentHandler
   subscribeInput: (listener: (state: DocumentPageInputState) => void) => () => void
+  /** Receive watched-read pushes for the frame. Unsubscribing does not end the page's watches. */
+  subscribeData: (listener: (message: DocumentPageWatchMessage) => void) => () => void
+  /** End the page's watches: its frame navigated, reloaded or closed. */
+  closeWatches: () => void
 }
+
+/**
+ * How often a host with no change signal at all checks watched data. The desktop invalidates
+ * queries from its activity feed and the web from the server's change stream, so neither polls
+ * here.
+ */
+const PAGE_WATCH_FALLBACK_INTERVAL_MS = 5_000
+
+/** How often the web checks watched data while its change stream is down or still connecting. */
+const PAGE_WATCH_DISCONNECTED_INTERVAL_MS = 30_000
 
 /** Render only approved launches, then gate each data or signing capability independently. */
 export function DocumentPageView(props: DocumentPageViewProps) {
@@ -81,31 +116,95 @@ function DocumentPageLaunch(props: DocumentPageViewProps) {
   const contacts = useSelectedAccountContacts()
   const {originHomeId} = useUniversalAppContext()
   const platform = getDocumentPagePlatform()
-  const [accepted, setAccepted] = React.useState(false)
-  const known =
+  const documentId = hmId(props.docId.uid, {path: props.docId.path}).id
+  const authors = React.useMemo(() => Array.from(new Set(props.document.authors || [])), [props.document.authors])
+  const [trust, saveTrust] = usePageRunTrust(account)
+  // A page directly under an app belongs to it: it can call the app's tools, and its permissions
+  // are the app's, shared by every page of the app.
+  const parentId = parentDocumentId(props.docId)
+  const parent = useResource(parentId)
+  const appDocument =
+    parent?.data?.type === 'document' && isToolHostType(parent.data.document.metadata.type)
+      ? parent.data.document
+      : null
+  const app = React.useMemo(
+    () => (parentId && appDocument ? {id: parentId, document: appDocument} : null),
+    [parentId?.id, appDocument],
+  )
+  const implicit =
     props.docId.uid === account ||
-    contacts.data?.some((contact) => contact.subject === props.docId.uid && contact.subscribe?.site) ||
-    (platform && 'loadPageHtml' in platform && originHomeId?.uid === props.docId.uid)
-  if (known || accepted) return <DocumentPageSession {...props} />
+    !!contacts.data?.some((contact) => contact.subject === props.docId.uid && contact.subscribe?.site) ||
+    !!(platform && 'loadPageHtml' in platform && originHomeId?.uid === props.docId.uid)
+  const run: DocumentPageRunStatus = {
+    implicit,
+    page: trust.pages.includes(documentId),
+    trustedAuthors: authors.filter((author) => trust.authors.includes(author)),
+    onRevokePage: () => saveTrust(revokePageRun(trust, documentId)),
+    onRevokeAuthor: (author) => saveTrust(revokePageRun(trust, '', [author])),
+  }
+  if (parentId && parent?.isInitialLoading) return <p className="text-muted-foreground p-3 text-sm">Loading page…</p>
+  if (implicit || pageRunAllowed(trust, documentId, authors))
+    return <DocumentPageSession {...props} run={run} app={app} />
   return (
-    <div className="flex h-full items-center justify-center p-6">
-      <div className="border-border bg-background flex max-w-md flex-col gap-4 rounded-xl border p-6 shadow-sm">
-        <h2 className="text-lg font-semibold">Run {props.document.metadata?.name || 'this page'}?</h2>
-        <p className="text-muted-foreground text-sm">
-          This page is from a site you haven’t joined. Pages can show misleading screens, use device resources and open
-          links.
-        </p>
-        <p className="text-sm">
-          This page can read content in its own space that you can access. Seed will ask before reading other spaces,
-          sharing your account identity or saved page data, or signing anything. Joining is optional.
-        </p>
-        <Button onClick={() => setAccepted(true)}>Run page</Button>
-      </div>
-    </div>
+    <DocumentPageRunPrompt
+      pageName={props.document.metadata?.name || 'this page'}
+      authors={authors}
+      onRun={(trustAuthors) => saveTrust(grantPageRun(trust, documentId, authors, trustAuthors))}
+    />
   )
 }
 
-function DocumentPageSession(props: DocumentPageViewProps) {
+/** The viewer's launch approvals, kept in sync across every page view on this device. */
+function usePageRunTrust(account: string | null) {
+  const key = pageRunStorageKey(account)
+  const source = React.useRef(Symbol())
+  const read = React.useCallback(() => {
+    try {
+      return readPageRunTrust(window.localStorage, key)
+    } catch {
+      return {pages: [], authors: []}
+    }
+  }, [key])
+  const [trust, setTrust] = React.useState<PageRunTrust>(read)
+  React.useEffect(() => {
+    const refresh = (event: Event) => {
+      if (
+        event instanceof StorageEvent
+          ? event.key !== key && event.key !== null
+          : (event as CustomEvent).detail?.key !== key || (event as CustomEvent).detail?.source === source.current
+      )
+        return
+      setTrust(read())
+    }
+    window.addEventListener('storage', refresh)
+    window.addEventListener('seed-page-run-changed', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('seed-page-run-changed', refresh)
+    }
+  }, [key, read])
+  const save = React.useCallback(
+    (next: PageRunTrust) => {
+      setTrust(next)
+      try {
+        window.localStorage.setItem(key, JSON.stringify(next))
+        window.dispatchEvent(new CustomEvent('seed-page-run-changed', {detail: {key, source: source.current}}))
+      } catch {
+        toast.error('Could not save this choice. It will last only while this page is open.')
+      }
+    },
+    [key],
+  )
+  return [trust, save] as const
+}
+
+type PageApp = {id: UnpackedHypermediaId; document: HMDocument}
+
+function DocumentPageSession({
+  run,
+  app,
+  ...props
+}: DocumentPageViewProps & {run: DocumentPageRunStatus; app: PageApp | null}) {
   const account = useSelectedAccountId()
   const client = useUniversalClient()
   const openUrl = useOpenUrl()
@@ -118,7 +217,7 @@ function DocumentPageSession(props: DocumentPageViewProps) {
     typeof props.document.metadata.inputSchema === 'string'
       ? props.document.metadata.inputSchema
       : 'hm://hyper.media/page-input'
-  const key = pagePermissionStorageKey(account, documentId)
+  const key = pagePermissionStorageKey(account, pagePermissionOwner(documentId, app?.id.id))
   const source = React.useRef(Symbol())
   const initial = React.useMemo(() => {
     try {
@@ -236,9 +335,90 @@ function DocumentPageSession(props: DocumentPageViewProps) {
   React.useLayoutEffect(() => {
     input.update(props.inputParams)
   }, [input, props.inputParams])
+  // Live reads. The page's watches outlive re-renders of this component, so they read through a
+  // ref to the current client, permissions and document version.
+  const dataListeners = React.useRef(new Set<(message: DocumentPageWatchMessage) => void>())
+  const subscribeData = React.useCallback((listener: (message: DocumentPageWatchMessage) => void) => {
+    dataListeners.current.add(listener)
+    return () => {
+      dataListeners.current.delete(listener)
+    }
+  }, [])
+  const watchHost = React.useRef({
+    read: (
+      _method: DocumentPageWatchMethod,
+      _params: Record<string, unknown>,
+      _signal: AbortSignal,
+      _refresh: boolean,
+    ) => Promise.reject<unknown>(new Error('Page closed.')),
+    observe: (_method: DocumentPageWatchMethod, _params: Record<string, unknown>, _changed: () => void) => () => {},
+  })
+  watchHost.current = {
+    read: (method, params, signal, refresh) =>
+      documentPageContent({
+        method,
+        params,
+        signal,
+        client,
+        // A refresh never prompts: data changing must not interrupt the viewer.
+        access: refresh ? documentPageAccessWithoutPrompts(access) : access,
+        visibility,
+        context: {protocol: 1, document: documentId, version, account, page: props.cid},
+      }),
+    observe: (method, params, changed) => {
+      const id = typeof params.url === 'string' ? unpackHmId(params.url) : null
+      // A pinned version never changes, and a profile is not a document the host can observe here.
+      if (!id || id.version || id.path?.[0] === ':profile') return () => {}
+      if (method === 'resource' && id.id === documentId) return () => {}
+      const recursive = method === 'directory'
+      const query = recursive
+        ? queryDirectory(client, id, params.all ? 'AllDescendants' : 'Children')
+        : queryResource(client, id)
+      // Poll only while nothing tells the host about changes.
+      const observed = (live: boolean) =>
+        ({
+          ...query,
+          refetchInterval:
+            client.subscribeEntity || live
+              ? false
+              : client.watchChanges
+                ? PAGE_WATCH_DISCONNECTED_INTERVAL_MS
+                : PAGE_WATCH_FALLBACK_INTERVAL_MS,
+        }) as ConstructorParameters<typeof QueryObserver<unknown>>[1]
+      const observer = new QueryObserver<unknown>(queryClient, observed(false))
+      let seen = observer.getCurrentResult().dataUpdatedAt
+      const unobserve = observer.subscribe((result) => {
+        if (result.isFetching || !result.dataUpdatedAt || result.dataUpdatedAt === seen) return
+        seen = result.dataUpdatedAt
+        changed()
+      })
+      // Watching also asks the node to keep this data synced, as an open document does.
+      const unsubscribe = client.subscribeEntity?.({id, recursive})
+      const unwatch = client.watchChanges?.({id, recursive}, (live) => observer.setOptions(observed(live)))
+      return () => {
+        unobserve()
+        unsubscribe?.()
+        unwatch?.()
+      }
+    },
+  }
+  const watches = React.useMemo(
+    () =>
+      createDocumentPageWatches({
+        read: (...args) => watchHost.current.read(...args),
+        observe: (...args) => watchHost.current.observe(...args),
+        send: (message) => {
+          dataListeners.current.forEach((listener) => listener(message))
+        },
+      }),
+    [],
+  )
+  React.useEffect(() => () => watches.close(), [watches])
   const content = React.useCallback<PageContentHandler>(
     async (method, params, signal) => {
       signal.throwIfAborted()
+      if (method === 'watch.start') return watches.start(params, signal)
+      if (method === 'watch.stop') return watches.stop(params)
       if (method === 'input.get') return input.read(undefined, signal)
       if (method === 'input.push' || method === 'input.replace') {
         if (
@@ -274,6 +454,8 @@ function DocumentPageSession(props: DocumentPageViewProps) {
         authorized.throwIfAborted()
         return documentPageStorage(window.localStorage, context, method, params as Record<string, unknown>)
       }
+      if (method === 'app.call') return callPageAppTool({app, account, client, access, params, signal})
+      if (method === 'app.context') return pageAppContext(app)
       if (method === 'open') {
         try {
           const link = parseDocumentPageLink(params)
@@ -305,10 +487,13 @@ function DocumentPageSession(props: DocumentPageViewProps) {
         void queryClient.invalidateQueries({queryKey: [queryKeys.DOCUMENT_COMMENTS]})
         void queryClient.invalidateQueries({queryKey: [queryKeys.DOCUMENT_DISCUSSION]})
         void queryClient.invalidateQueries({queryKey: [queryKeys.ENTITY]})
+        void queryClient.invalidateQueries({queryKey: [queryKeys.DOC_LIST_DIRECTORY]})
+        // The page's own write shows in its watches at once, without waiting for the change feed.
+        watches.refreshAll()
       }
       return result
     },
-    [account, client, queryClient, access, documentId, version, visibility, props.cid, openUrl, input],
+    [account, client, queryClient, access, documentId, version, visibility, props.cid, openUrl, input, app, watches],
   )
   const platform = getDocumentPagePlatform()
   const name = props.document.metadata?.name || 'This page'
@@ -330,9 +515,22 @@ function DocumentPageSession(props: DocumentPageViewProps) {
       )}
       <div className={cn(props.fill && 'min-h-0 flex-1')}>
         {platform && 'loadPageHtml' in platform ? (
-          <SandboxDocumentPageView {...props} platform={platform} content={content} subscribeInput={input.subscribe} />
+          <SandboxDocumentPageView
+            {...props}
+            platform={platform}
+            content={content}
+            subscribeInput={input.subscribe}
+            subscribeData={subscribeData}
+            closeWatches={watches.close}
+          />
         ) : (
-          <LegacyDocumentPageView {...props} content={content} subscribeInput={input.subscribe} />
+          <LegacyDocumentPageView
+            {...props}
+            content={content}
+            subscribeInput={input.subscribe}
+            subscribeData={subscribeData}
+            closeWatches={watches.close}
+          />
         )}
       </div>
       {parameters && <DocumentPageParameters input={input} onClose={() => setParameters(false)} />}
@@ -352,6 +550,7 @@ function DocumentPageSession(props: DocumentPageViewProps) {
         grants={grants}
         onRemove={(index) => access.remove(index)}
         onReset={() => access.revoke()}
+        run={run}
       />
     </div>
   )
@@ -365,6 +564,8 @@ function SandboxDocumentPageView({
   platform,
   content,
   subscribeInput,
+  subscribeData,
+  closeWatches,
 }: PageRuntimeProps & {
   platform: Extract<DocumentPagePlatform, {loadPageHtml: unknown}>
 }) {
@@ -379,6 +580,7 @@ function SandboxDocumentPageView({
     const controller = new AbortController()
     let session: ReturnType<typeof mountDocumentPage> | undefined
     let unsubscribe: (() => void) | undefined
+    let unsubscribeData: (() => void) | undefined
     setError('')
     setLoading(true)
     platform
@@ -397,6 +599,7 @@ function SandboxDocumentPageView({
           },
         })
         unsubscribe = subscribeInput(session.inputChanged)
+        unsubscribeData = subscribeData(session.dataChanged)
         await session.ready
         if (!controller.signal.aborted) setLoading(false)
       })
@@ -409,9 +612,12 @@ function SandboxDocumentPageView({
     return () => {
       controller.abort()
       unsubscribe?.()
+      unsubscribeData?.()
       session?.destroy()
+      // The frame is gone, and with it every listener the page registered.
+      closeWatches()
     }
-  }, [platform, id, cid, version, account, content, subscribeInput])
+  }, [platform, id, cid, version, account, content, subscribeInput, subscribeData, closeWatches])
   return (
     <section
       aria-label={resourceDocument.metadata?.name || 'Page'}
@@ -429,7 +635,16 @@ function SandboxDocumentPageView({
   )
 }
 
-function LegacyDocumentPageView({docId, document, cid, fill = false, content, subscribeInput}: PageRuntimeProps) {
+function LegacyDocumentPageView({
+  docId,
+  document,
+  cid,
+  fill = false,
+  content,
+  subscribeInput,
+  subscribeData,
+  closeWatches,
+}: PageRuntimeProps) {
   const account = useSelectedAccountId()
   const client = useUniversalClient()
   const queryClient = useQueryClient()
@@ -464,6 +679,11 @@ function LegacyDocumentPageView({docId, document, cid, fill = false, content, su
     }
   }, [platform, docId.id, cid, account])
 
+  // A new launch or a reload inside the frame starts a fresh page: its old watches have no listeners.
+  // Kept apart from the effect below, which also re-runs when only the host handler changes, and
+  // declared first so the old watches end before the new page's queued calls are released.
+  React.useLayoutEffect(() => closeWatches, [url, navigation > 1 ? navigation : 0, closeWatches])
+
   React.useLayoutEffect(() => {
     if (!url) return
     const controller = new AbortController()
@@ -478,15 +698,19 @@ function LegacyDocumentPageView({docId, document, cid, fill = false, content, su
     const unsubscribe = subscribeInput(
       (state) => frame.current?.contentWindow?.postMessage({seedPage: 1, type: 'seed-input', state}, origin),
     )
+    const unsubscribeData = subscribeData(
+      (message) => frame.current?.contentWindow?.postMessage({seedPage: 1, type: 'seed-data', message}, origin),
+    )
     // Inline scripts run before iframe load. Release their queued SDK calls only after
     // installing this navigation's controller, so load cannot cancel initialization.
     if (navigation) frame.current?.contentWindow?.postMessage({seedPage: 1, type: 'seed-ready'}, origin)
     return () => {
       unsubscribe()
+      unsubscribeData()
       controller.abort()
       window.removeEventListener('message', listener)
     }
-  }, [url, client, queryClient, content, navigation, subscribeInput])
+  }, [url, client, queryClient, content, navigation, subscribeInput, subscribeData])
 
   if (!platform) {
     return (
@@ -559,4 +783,64 @@ export function DocumentPageEmbed({url, height = 420}: {url: string; height?: nu
       <DocumentPageView docId={id} document={document} cid={cid} perspectiveAccountUid={viewer} fill />
     </div>
   )
+}
+
+/**
+ * `seed.app.call(tool, input)`: runs a tool of the page's app on the app's server, signed as the
+ * viewer, once the viewer allows it (this time, this tool, or every tool of the app).
+ */
+export async function callPageAppTool({
+  app,
+  account,
+  client,
+  access,
+  params,
+  signal,
+}: {
+  app: PageApp | null
+  account: string | null
+  client: Pick<UniversalClient, 'request'>
+  access: ReturnType<typeof createDocumentPageAccess>
+  params: unknown
+  signal: AbortSignal
+}): Promise<unknown> {
+  if (!app) throw new Error('This page is not part of an app, so it has no tools to call.')
+  const {tool, input} = (params ?? {}) as {tool?: unknown; input?: unknown}
+  if (typeof tool !== 'string' || !tool.trim()) throw new Error('seed.app.call needs a tool name or hm:// URL.')
+  if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input)))
+    throw new Error('A tool input is an object.')
+  const toolId = tool.startsWith('hm://')
+    ? unpackHmId(tool)
+    : hmId(app.id.uid, {path: [...(app.id.path ?? []), ...tool.split('/').filter(Boolean)]})
+  const appBase = hmId(app.id.uid, {path: app.id.path}).id
+  if (!toolId || parentDocumentId(toolId)?.id !== appBase) throw new Error(`${tool} is not a tool of this app.`)
+  const toolBase = hmId(toolId.uid, {path: toolId.path}).id
+  const authorized = access.signal(signal)
+  await access.authorize(
+    pageToolCallRequest({app: appBase, tool: toolBase, toolName: toolId.path?.at(-1) ?? tool, input: input ?? {}}),
+    authorized,
+  )
+  if (!account) throw new Error('Sign in to run this app’s tools.')
+  // Loaded on first use: the app helpers pull in UI the page host does not otherwise need.
+  const {callAppToolAs, resolveAppServerUrl} = await import('./apps/running')
+  const serverUrl = await resolveAppServerUrl(client, app.id, app.document)
+  authorized.throwIfAborted()
+  if (!serverUrl) throw new Error('This app has no server, so its tools cannot run.')
+  const call = await callAppToolAs(serverUrl, account, {appId: appBase, toolId: toolBase, input: input ?? {}})
+  authorized.throwIfAborted()
+  if (call.error) throw new Error(call.error)
+  return call.output ?? null
+}
+
+/** `seed.app.context()`: the tool context without private config: the app's id and public config. */
+export function pageAppContext(app: PageApp | null): {app: string; publicConfig: Record<string, unknown>} {
+  if (!app) throw new Error('This page is not part of an app.')
+  const publicConfig = app.document.metadata.publicConfig
+  return {
+    app: hmId(app.id.uid, {path: app.id.path}).id,
+    publicConfig:
+      publicConfig && typeof publicConfig === 'object' && !Array.isArray(publicConfig)
+        ? (publicConfig as Record<string, unknown>)
+        : {},
+  }
 }

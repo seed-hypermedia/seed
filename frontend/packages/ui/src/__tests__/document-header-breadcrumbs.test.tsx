@@ -156,6 +156,15 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(container.textContent).not.toContain('Loading…')
   })
 
+  it('renders a lone label crumb as plain text with aria-current', () => {
+    renderBreadcrumbs([{label: 'All documents'}])
+
+    expect(container.textContent).toContain('All documents')
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('All documents')
+    expect(container.querySelectorAll('a').length).toBe(0)
+    expect(container.textContent).not.toContain('>')
+  })
+
   it('deduplicates repeated authors before rendering the author list', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const authorId = hmId('alice')
@@ -182,12 +191,12 @@ describe('DocumentHeader Breadcrumbs', () => {
     }
   })
 
-  it('renders an editor remove button on the actual document icon', () => {
+  it.each([{path: []}, {path: ['doc']}])('renders an editor remove button on the actual icon at $path', ({path}) => {
     const onRemoveIcon = vi.fn()
 
     renderWithProvider(
       <DocumentHeader
-        docId={hmId('site', {path: ['doc']})}
+        docId={hmId('site', {path})}
         docMetadata={{name: 'Doc', icon: 'ipfs://icon-cid'} as any}
         authors={[]}
         updateTime={null}
@@ -299,5 +308,73 @@ describe('DocumentHeader Breadcrumbs', () => {
 
     expect(container.querySelector('.border-b')).toBeNull()
     expect(container.querySelector('.pb-2')).toBeNull()
+  })
+
+  it('treats a temporary home draft path as a home header', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site', {path: ['temporary-draft']})}
+        docMetadata={{}}
+        authors={[]}
+        updateTime={null}
+        isHomeDocument
+        showByline={false}
+      />,
+    )
+    expect(container.textContent).toContain('Unknown Space')
+  })
+
+  it('renders the home document title and summary with no byline', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'My Space', summary: 'A place for things'} as any}
+        authors={[{id: hmId('alice'), metadata: {name: 'Alice'}} as any]}
+        updateTime={{seconds: 1, nanos: 0} as any}
+        showByline={false}
+      />,
+    )
+
+    expect(container.textContent).toContain('My Space')
+    expect(container.textContent).toContain('A place for things')
+    // No author byline and no date row.
+    expect(container.textContent).not.toContain('Alice')
+    expect(container.querySelector('.pb-2')).toBeNull()
+  })
+
+  it('keeps the mobile metadata action available without the home byline', () => {
+    const onAdd = vi.fn()
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'My Space'}}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+        mobileBylineAction={<button onClick={onAdd}>Add document metadata</button>}
+      />,
+    )
+
+    const actions = Array.from(container.querySelectorAll('button')).filter(
+      (button) => button.textContent === 'Add document metadata',
+    )
+    expect(actions).toHaveLength(1)
+    act(() => actions[0]!.click())
+    expect(onAdd).toHaveBeenCalledOnce()
+  })
+
+  it('renders "Unknown Space" for a home document with no name', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{summary: 'No name set'} as any}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+      />,
+    )
+
+    expect(container.textContent).toContain('Unknown Space')
+    expect(container.textContent).toContain('No name set')
   })
 })

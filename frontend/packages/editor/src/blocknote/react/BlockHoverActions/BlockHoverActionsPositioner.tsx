@@ -1,4 +1,4 @@
-import {Link, MessageSquare, Share2} from 'lucide-react'
+import {Link, MessageSquare, Route} from 'lucide-react'
 import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {BlockNoteEditor} from '../../core/BlockNoteEditor'
 import {
@@ -8,6 +8,7 @@ import {
 } from '../../core/extensions/BlockHoverActions/BlockHoverActionsPlugin'
 import {BlockSchema} from '../../core/extensions/Blocks/api/blockTypes'
 import {getReferenceableRevisionByBlockId} from '../../core/extensions/BlockRevision/BlockRevisionInvalidation'
+import {observeEditorLayout} from '../observeEditorLayout'
 
 const HOVER_BG_CLASS = 'bn-block-hover-highlight'
 const CARD_OVERLAP_PX = 0
@@ -137,7 +138,8 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   // Follow the block on scroll/resize instead of hiding: the card's
   // visibility derives from selection state alone; scrolling only moves it.
   // Capture-phase listener catches scrolls of any inner scroll container
-  // (e.g. the desktop ScrollArea viewport), rAF-throttled.
+  // (e.g. the desktop ScrollArea viewport), rAF-throttled. Content above that
+  // grows moves the block without firing either event, so watch layout too.
   useEffect(() => {
     if (!hoverState.show) return
 
@@ -151,7 +153,9 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
     }
     window.addEventListener('scroll', reposition, {capture: true, passive: true})
     window.addEventListener('resize', reposition)
+    const stopObservingLayout = observeEditorLayout(editor.prosemirrorView?.dom, reposition)
     return () => {
+      stopObservingLayout()
       if (raf) cancelAnimationFrame(raf)
       window.removeEventListener('scroll', reposition, {capture: true})
       window.removeEventListener('resize', reposition)
@@ -185,10 +189,8 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   const rect = hoverState.referenceRect
   const blockId = hoverState.blockId
   const scrollViewport = editor.prosemirrorView?.dom.closest('[data-slot="scroll-area-viewport"]')
-  if (scrollViewport) {
-    const viewportRect = scrollViewport.getBoundingClientRect()
-    if (rect.top < viewportRect.top || rect.top >= viewportRect.bottom) return null
-  }
+  const viewportRect = scrollViewport?.getBoundingClientRect()
+  if (viewportRect && (rect.top < viewportRect.top || rect.top >= viewportRect.bottom)) return null
   if (!canReferenceBlock) {
     return null
   }
@@ -202,13 +204,23 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   // in place; blocks without a badge get a small overlap on the content edge so
   // moving into the card does not cross an empty gap.
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : Infinity
+  // The overflow bound is the document scroll area's usable right edge, not
+  // the window: the Radix vertical scrollbar (z-index 50) sits inside the
+  // scroll area and would otherwise cover a card pinned to the window edge.
+  const verticalScrollbar = scrollViewport
+    ?.closest('[data-slot="scroll-area"]')
+    ?.querySelector(':scope > [data-slot="scroll-area-scrollbar"][data-orientation="vertical"]')
+  const rightBound = Math.min(
+    viewportWidth,
+    verticalScrollbar?.getBoundingClientRect().left ?? viewportRect?.right ?? viewportWidth,
+  )
   const anchorLeft = hasSupernumberBadge ? anchorRect.left : rect.right - CARD_OVERLAP_PX + HORIZONTAL_NUDGE_PX
-  const wouldOverflow = anchorLeft + VERTICAL_POPOVER_WIDTH_ESTIMATE_PX > viewportWidth - VIEWPORT_PADDING_PX
+  const wouldOverflow = anchorLeft + VERTICAL_POPOVER_WIDTH_ESTIMATE_PX > rightBound - VIEWPORT_PADDING_PX
   const style: React.CSSProperties = wouldOverflow
     ? {
         position: 'fixed',
         top: anchorRect.top,
-        right: VIEWPORT_PADDING_PX,
+        right: viewportWidth - rightBound + VIEWPORT_PADDING_PX,
         zIndex: 10,
       }
     : {
@@ -287,7 +299,7 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
               onOpenCitations(blockId)
             }}
           >
-            <Share2 size={14} />
+            <Route size={14} />
             <span className="text-xs leading-none">{citationCount}</span>
           </button>
         ) : null}

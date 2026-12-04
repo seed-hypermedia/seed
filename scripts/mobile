@@ -1,0 +1,35 @@
+#!/bin/sh
+# Run the active mobile app with its own Bun version, independent of the vault's runtime.
+set -eu
+cd "$(dirname "$0")/../frontend/apps/mobile-exact"
+# Exact selects the Rust toolchain with cargo +<version>, which needs rustup's proxy.
+if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" ]; then
+  export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+fi
+runtime=$(node -p 'require("./package.json").packageManager')
+
+if [ "${1:-}" = install ]; then
+  framework=${EXACT2:-../../../../exact}
+  revision=$(cat exact.rev)
+  if [ ! -e "$framework" ]; then
+    git clone --no-checkout --filter=blob:none https://github.com/expo/exact.git "$framework"
+    git -C "$framework" checkout --detach "$revision"
+  fi
+  if [ "$(git -C "$framework" rev-parse HEAD)" != "$revision" ]; then
+    echo "Seed expects Exact $revision. Set EXACT2 to a checkout at that revision." >&2
+    exit 1
+  fi
+  mise exec "$runtime" -- bun install --frozen-lockfile
+  if [ -z "${CHROME:-}" ]; then
+    mise exec "$runtime" -- bunx --no-install playwright-core install chromium
+    CHROME=$(mise exec "$runtime" -- bun -p 'require("playwright-core").chromium.executablePath()')
+    export CHROME
+  fi
+  (
+    cd "$framework"
+    mise exec "$runtime" -- bun install --frozen-lockfile
+    mise exec "$runtime" -- bun scripts/exact.mjs setup
+  )
+  exit 0
+fi
+exec mise exec "$runtime" -- bun "$@"

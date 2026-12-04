@@ -1,0 +1,307 @@
+epoch now
+at "/agents-test"
+
+test "agents list, configuration, providers and validated creation"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  expect tree has "agent-mock-agent-1"
+  tap "agents-providers"
+  clock settle
+  expect tree has "provider-mock-provider"
+  tap "agents-providers-close"
+  tap "agents-new"
+  clock settle
+  expect disabled "agents-create-save"
+  type "agents-create-name" "Research assistant"
+  clock settle
+  expect enabled "agents-create-save"
+  tap "agents-create-save"
+  clock settle
+  expect text "agent-title" == "Research assistant"
+  tap "agent-new-session"
+  clock settle
+  expect tree has "agents-composer"
+  expect disabled "agents-send"
+
+test "session opens newest and streams markdown, tool results and run status"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  expect tree has "message-mock-session-17"
+  type "agents-composer" "Read that document"
+  tap "agents-send"
+  clock settle
+  expect text "agents-composer" == ""
+  clock until state agentsThread.status == "idle" within 15000
+  clock settle
+  expect tree has "message-mock-session-18"
+  expect tree has "tool-mock-session-20"
+  expect tree has "run-run-mock-session-18"
+  expect state agentsRuns.0 .label == "Done"
+  tap "tool-mock-session-20"
+  expect tree has "tool-detail-mock-session-20"
+  expect text "tool-input-label-mock-session-20" == "Input"
+  expect text "tool-output-label-mock-session-20" == "Output"
+  expect text "tool-input-mock-session-20" == "{\n  \"address\": \"hm://hyper.media\"\n}"
+
+test "agent server validates the URL before saving"
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agents-server"
+  clock settle
+  type "agents-server-input" "not a URL"
+  tap "agents-server-save"
+  clock settle
+  expect tree has "agents-server-error"
+  expect state agentServer == "http://127.0.0.1:3068"
+
+test "a waiting run can be answered and a subsequent run can be stopped"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  type "agents-composer" "Ask me before continuing"
+  tap "agents-send"
+  clock until state agentsRuns.0 .label == "Waiting" within 15000
+  expect tree has "answer-run-mock-session-18"
+  tap "answer-run-mock-session-18"
+  clock until state agentsRuns.0 .label == "Done" within 15000
+  type "agents-composer" "Plan the summary"
+  tap "agents-send"
+  clock until state agentsThread.status == "streaming" within 15000
+  tap "agents-stop"
+  clock until state agentsThread.status == "idle" within 15000
+  clock settle
+  expect state agentsRuns.1 .label == "Canceled"
+
+test "failed sends keep the draft and recover without duplicate user bubbles"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  request POST "/dev/reject-next-message" { }
+  type "agents-composer" "Read the source"
+  tap "agents-send"
+  clock settle
+  expect text "agents-composer" == "Read the source"
+  expect tree has "agents-error"
+  tap "agents-send"
+  clock until state agentsThread.status == "streaming" within 15000
+  clock until state agentsThread.status == "idle" within 15000
+  clock settle
+  expect text "agents-composer" == ""
+  expect state agentsThread.rows.17 .text == "Read the source"
+  expect state agentsThread.rows.18 .text == "Let me look that up."
+
+test "a completed plan freezes before the closing reply"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  type "agents-composer" "Plan the summary"
+  tap "agents-send"
+  clock until state agentsRuns.0 .label == "Done" within 15000
+  expect state agentsRuns.0 .steps.2 .automatic == true
+  expect state agentsRuns.0 .pinned == false
+  expect tree has "run-run-mock-session-18"
+  expect tree has "message-mock-session-20"
+
+test "a provider can be configured with a fixture-only API key"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agents-providers"
+  clock settle
+  type "agents-provider-name" "Test provider"
+  type "agents-provider-key" "fixture-only-not-a-real-key"
+  tap "agents-provider-save"
+  clock settle
+  tap "agents-providers"
+  clock settle
+  expect tree has "provider-Test provider"
+
+test "older conversations load through the server cursor"
+  request POST "/dev/reset" { }
+  request POST "/dev/seed-sessions" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  clock settle
+  tap "agent-mock-agent-1"
+  clock settle
+  expect state agentsData.more == true
+  tap "agent-session-list" wheel 0 10000
+  clock settle
+  tap "agents-more-sessions"
+  clock settle
+  expect state agentsData.more == false
+  expect tree has "session-older-54"
+
+test "nested runs group by stable plan step and child conversations navigate both ways"
+  request POST "/dev/reset" { }
+  request POST "/dev/parity" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-parity-parent"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  expect state agentsRuns.0 .steps.0 .children.0 .id == "parity-child-run"
+  expect state agentsRuns.0 .steps.1 .children.0 .id == "parity-label-run"
+  expect state agentsRuns.0 .children.0 .id == "parity-unassigned"
+  request POST "/dev/complete-child" { }
+  clock until state agentsRuns.0 .steps.0 .children.0 .label == "Done" within 15000
+  tap "child-parity-child-run"
+  clock until state agentsThread.sessionId == "parity-child" within 15000
+  clock until state agentsThread.connection == "Live" within 15000
+  expect tree missing "agents-composer"
+  expect tree has "agents-parent"
+  tap "agents-parent"
+  clock until state agentsThread.sessionId == "parity-parent" within 15000
+  clock settle
+  tap "tool-child-parity-parent-1"
+  clock until state agentsThread.sessionId == "parity-child" within 15000
+  expect text "agents-chat-title" == "Read the sources"
+
+test "trigger context, structured parts and source chips retain the message story"
+  request POST "/dev/reset" { }
+  request POST "/dev/parity" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-parity-trigger"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  expect state agentsThread.rows.0 .kind == "trigger"
+  expect state agentsThread.rows.1 .text == "Review the update."
+  expect state agentsThread.rows.1 .mine == false
+  expect text "source-parity-trigger-2-part-1" == "hm doc"
+  expect tree has "message-parity-trigger-2-part-2"
+  tap "context-toggle-parity-trigger-2-part-3"
+  expect tree has "context-detail-parity-trigger-2-part-3"
+  tap "agents-transcript" wheel 0 -10000
+  clock settle
+  tap "context-toggle-trigger-fixture-firing"
+  expect tree has "context-detail-trigger-fixture-firing"
+  expect state agentsThread.rows.0 .title == "Document watcher"
+
+test "RetrySession recovers the failed assistant reply without duplicating the user message"
+  request POST "/dev/reset" { }
+  request POST "/dev/parity" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-parity-failed"
+  clock until state agentsThread.connection == "Live" within 15000
+  tap "agents-retry-turn"
+  clock until state agentsThread.status == "streaming" within 15000
+  clock until state agentsThread.status == "idle" within 15000
+  clock settle
+  expect state agentsThread.rows.0 .text == "Summarize the sources."
+  expect state agentsThread.rows.1 .kind == "error"
+  expect state agentsThread.rows.2 .mine == false
+  expect tree missing "agents-retry-turn"
+  expect state agentsRuns.0 .label == "Done"
+
+test "a dropped stream reconnects and recovers the offline message once"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  request POST "/dev/disconnect" { }
+  clock until state agentsThread.connection == "Disconnected" within 15000
+  clock + 1000
+  clock settle
+  clock until state agentsThread.rows.17 .text == "Recovered the message sent while disconnected." within 15000
+  clock until state agentsThread.connection == "Live" within 15000
+  expect state agentsThread.rows.length == 18
+
+test "read clocks advance on an idle session without reopening any stream"
+  request POST "/dev/reset" { }
+  request POST "/dev/parity" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-parity-parent"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  clock until state agentsLiveRuns.connected == true within 15000
+  request POST "/dev/clock-checkpoint" { }
+  clock + 240000
+  clock settle
+  request POST "/dev/assert-fresh-reads" { }
+  expect state agentsThread.connection == "Live"
+
+test "provider labels and default URLs follow metadata for hosted and local providers"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agents-providers"
+  clock settle
+  expect text "agents-provider-name" == "Anthropic"
+  expect text "agents-provider-endpoint" == "https://api.anthropic.com"
+  expect tree missing "agents-provider-url"
+  expect disabled "agents-provider-save"
+  type "agents-provider-type" "ollama"
+  expect text "agents-provider-name" == "Ollama"
+  expect text "agents-provider-url" == "http://localhost:11434/v1"
+  expect enabled "agents-provider-save"
+  tap "agents-provider-save"
+  clock settle
+  request POST "/dev/assert-provider" { "name": "Ollama", "type": "ollama", "baseUrl": "http://localhost:11434/v1" }
+  tap "agents-providers"
+  clock settle
+  type "agents-provider-type" "custom"
+  expect text "agents-provider-name" == "Custom (OpenAI-compatible)"
+  expect disabled "agents-provider-save"
+  type "agents-provider-url" "http://localhost:1234/v1"
+  expect enabled "agents-provider-save"
+
+test "timer waits show a countdown and budget pauses resume through SignalRun"
+  request POST "/dev/reset" { }
+  request POST "/dev/parity" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-parity-timer"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  expect state agentsRuns.0 .label == "Waiting"
+  expect state agentsRuns.0 .note == "Waiting on a timer."
+  expect tree has "run-run-timer"
+  back
+  clock settle
+  tap "session-parity-budget-pause"
+  clock until state agentsThread.connection == "Live" within 15000
+  clock settle
+  tap "answer-run-budget-pause"
+  clock until state agentsRuns.0 .label == "Done" within 15000

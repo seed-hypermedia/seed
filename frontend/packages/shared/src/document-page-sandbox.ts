@@ -10,9 +10,13 @@ import {
 /** Same-origin resource route containing only the sandbox bootstrap, never page code or credentials. */
 export const DOCUMENT_PAGE_RUNNER_PATH = '/hm/page-runner'
 
-/** HTTP policy also isolates direct visits; page code may execute only inline scripts/styles. */
+/**
+ * HTTP policy also isolates direct visits; page code may execute only inline scripts/styles.
+ * `allow-forms` lets a page's own submit handlers run (browsers drop the submit event without it);
+ * `form-action 'none'` still stops any form from navigating or posting anywhere.
+ */
 export const DOCUMENT_PAGE_SANDBOX_CSP = [
-  'sandbox allow-scripts',
+  'sandbox allow-scripts allow-forms',
   "default-src 'none'",
   "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
@@ -65,6 +69,7 @@ const runnerScript = String.raw`
     const port = event.ports[0]
     const pending = new Map()
     const inputListeners = new Set()
+    const dataListeners = new Map()
     let nextId = 0
     let loaded = false
     let closed = false
@@ -85,7 +90,7 @@ const runnerScript = String.raw`
         port.postMessage(message)
       })
     Object.defineProperty(window, 'seed', {
-      value: (SEED_API_FACTORY)(call, (listener) => { inputListeners.add(listener); return () => inputListeners.delete(listener) }),
+      value: (SEED_API_FACTORY)(call, (listener) => { inputListeners.add(listener); return () => inputListeners.delete(listener) }, (id, listener) => { dataListeners.set(id, listener); return () => dataListeners.delete(id) }),
       writable: false,
       configurable: false,
     })
@@ -123,6 +128,8 @@ const runnerScript = String.raw`
         port.postMessage({type: 'seed-loaded'})
       } else if (data?.type === 'seed-input') {
         for (const listener of inputListeners) { try { listener(data.state) } catch (error) { console.error(error) } }
+      } else if (data?.type === 'seed-data') {
+        dataListeners.get(data.message?.watch)?.(data.message)
       } else if (data?.type === 'seed-result') {
         const request = pending.get(data.id)
         if (!request) return
@@ -167,7 +174,7 @@ export function mountDocumentPage({
   const frame = document.createElement('iframe')
   frame.title = 'Document page'
   frame.style.cssText = 'display:block;width:100%;height:100%;border:0;background:white'
-  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms')
   frame.referrerPolicy = 'no-referrer'
   frame.src = `${DOCUMENT_PAGE_RUNNER_PATH}#launch=${launch}`
   const channel = new MessageChannel()
@@ -281,6 +288,10 @@ export function mountDocumentPage({
     destroy,
     inputChanged: (state: import('./document-page-input').DocumentPageInputState) => {
       if (active && loaded) channel.port1.postMessage({type: 'seed-input', state})
+    },
+    /** Push a watched read's new value (or refresh error) to the page. */
+    dataChanged: (message: import('./document-page-watch').DocumentPageWatchMessage) => {
+      if (active && loaded) channel.port1.postMessage({type: 'seed-data', message})
     },
   }
 }

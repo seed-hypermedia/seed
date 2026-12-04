@@ -23,7 +23,7 @@ export function SubDocumentItem({
   const isRead = markedAsRead || !item.activitySummary?.isUnread
   const linkProps = useRouteLink({key: 'document', id})
   return (
-    <Button className={cn('h-auto items-start justify-start')} {...linkProps}>
+    <Button variant="ghost" className={cn('h-auto items-start justify-start')} {...linkProps}>
       {!hideIcon && (
         <div
           className={`w-[${iconSize}px] h-[${iconSize}px] items-center justify-center rounded-full bg-gray-800 p-0.5`}
@@ -91,7 +91,13 @@ export function ActivityTime({activitySummary}: {activitySummary: HMActivitySumm
     latestCommentTime && latestChangeTime && latestCommentTime > latestChangeTime ? latestCommentTime : latestChangeTime
   if (displayTime) {
     return (
-      <SizableText size="xs" color="muted" className="line-clamp-1 shrink-0 font-sans opacity-80" weight="light">
+      <SizableText
+        size="xs"
+        color="muted"
+        className="line-clamp-1 shrink-0 font-sans opacity-80"
+        weight="light"
+        suppressHydrationWarning
+      >
         ({formattedDate(displayTime)})
       </SizableText>
     )

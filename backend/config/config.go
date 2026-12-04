@@ -497,6 +497,12 @@ type Storage struct {
 	// connection of the process, in bytes. Above it page caches recycle
 	// their oldest pages instead of growing. Zero means no limit.
 	SQLiteSoftHeapLimit int64
+
+	// SQLiteMemoryStats makes SQLite keep the total of the heap memory it
+	// holds, for /debug/sqlite. It costs a process-wide lock on every SQLite
+	// allocation, so it is off unless asked for. A soft heap limit needs the
+	// total and turns it on by itself.
+	SQLiteMemoryStats bool
 }
 
 // Default storage configuration.
@@ -506,20 +512,29 @@ func (s Storage) Default() Storage {
 
 // BindFlags binds the storage configuration flags.
 func (s *Storage) BindFlags(fs *flag.FlagSet) {
-	fs.Int64Var(&s.SQLiteSoftHeapLimit, "storage.sqlite-soft-heap-limit", s.SQLiteSoftHeapLimit, "Bytes of heap memory SQLite may hold across all connections before page caches recycle instead of growing (0 = no limit)")
+	fs.Int64Var(&s.SQLiteSoftHeapLimit, "storage.sqlite-soft-heap-limit", s.SQLiteSoftHeapLimit, "Bytes of heap memory SQLite may hold across all connections before page caches recycle instead of growing (0 = no limit; turns on storage.sqlite-memory-stats)")
+	fs.BoolVar(&s.SQLiteMemoryStats, "storage.sqlite-memory-stats", s.SQLiteMemoryStats, "Make SQLite keep the total of its heap memory for /debug/sqlite; every SQLite allocation then takes a process-wide lock, which slows concurrent queries")
 }
 
 // Debug configures debugging aids.
 type Debug struct {
 	DBReindexProfileDir string
+	// PerfDebugThreshold is how long a database scope has to last before
+	// the daemon starts performance debugging: it records statement
+	// counters for two minutes and writes a capture file into the data
+	// directory. Zero turns all of that off.
+	PerfDebugThreshold time.Duration
 }
 
 // Default debug configuration.
 func (d Debug) Default() Debug {
-	return Debug{}
+	return Debug{
+		PerfDebugThreshold: 5 * time.Second,
+	}
 }
 
 // BindFlags binds the debug configuration flags.
 func (d *Debug) BindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&d.DBReindexProfileDir, "debug.db-reindex-profile-dir", d.DBReindexProfileDir, "Directory to write profiling data for the initial database reindexing process (this flag will force reindexing)")
+	fs.DurationVar(&d.PerfDebugThreshold, "debug.perf-debug-threshold", d.PerfDebugThreshold, "Duration of a database scope that starts performance debugging: statement counters are recorded for two minutes and a capture is written into <data-dir>/debug/perf_debug (0 = off)")
 }

@@ -1,9 +1,11 @@
+import {registerWebAgentsPlatform} from '@/web-agents-platform'
+import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
 import {HMDocument, HMDocumentInfo, HMExistingDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {CommentsProvider, InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
-import {getDocumentTitle} from '@shm/shared/content'
+import {getDocumentTitle, hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import type {DocumentContentProps} from '@shm/shared/document-content-props'
 import {canCreateChildDocuments} from '@shm/shared/document-utils'
@@ -17,6 +19,7 @@ import {selectContext, useDocumentMachineRef, useOnDocumentRenamed} from '@shm/s
 import {QueryBlockDraftsProvider} from '@shm/shared/query-block-drafts-context'
 import {replaceRouteDocumentId} from '@shm/shared/routes'
 import {getDraftPlaceholderParentId} from '@shm/shared/utils/breadcrumbs'
+import {collectChildDraftIds} from '@shm/shared/utils/child-draft-refs'
 import {useCommentNavigation} from '@shm/shared/utils/comment-navigation'
 import type {DocumentCardActionOrigin} from '@shm/shared/utils/document-actions'
 import {createWebHMUrl, latestId, unpackHmId} from '@shm/shared/utils/entity-id-url'
@@ -24,6 +27,8 @@ import {useNavRoute, useNavigate} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {getDraftReturnParentId, isReservedLazyDraftId} from '@shm/shared/utils/reserved-draft-ids'
 import {Button} from '@shm/ui/button'
+import {AlertDialogFooter, AlertDialogTitle} from '@shm/ui/components/alert-dialog'
+import {Text} from '@shm/ui/text'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
 import {EditingDocToolsRight, type EditingToolbarCallbacks} from '@shm/ui/editing-toolbar'
 import {Trash} from '@shm/ui/icons'
@@ -31,12 +36,13 @@ import {InlineSubscribeBox} from '@shm/ui/inline-subscribe-box'
 import {InspectorPage} from '@shm/ui/inspector-page'
 import type {MenuItemType} from '@shm/ui/options-dropdown'
 import {CommentEditorProps, ResourcePage} from '@shm/ui/resource-page-common'
+import {AgentDocumentViewContext, type AgentDocumentViewProps} from '@shm/ui/agent-document-view'
+import {clientLazy} from './client-lazy'
 import {Spinner} from '@shm/ui/spinner'
 import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {useQuery} from '@tanstack/react-query'
-import {FileCode2, FileInput, Globe} from 'lucide-react'
-import {blobBuilderMenuItems} from '@shm/ui/schema/blob-menu-items'
+import {FileCode2, FileInput, Globe, Settings} from 'lucide-react'
 import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   EditProfileDialog,
@@ -64,11 +70,15 @@ import {cleanupOldWebDocDrafts, getLatestWebDocDraftForDoc, getWebDocDraft} from
 import {getWebDraftShellId, shouldUseLocalWebDraftShell} from './document-edit/web-draft-shell'
 import {makeWebFileUpload} from './document-edit/web-image-upload'
 import {WebQueryBlockDraftSlot} from './document-edit/web-query-block-draft-slot'
+import {WebShapeHomeHelper} from './shape-home/shape-home-helper'
 import {restoreWebDocumentVersion} from './document-edit/web-restore-document-version'
 import {setPendingIntent} from './local-db'
 import {PageFooter} from './page-footer'
 import {processPendingIntent} from './pending-intent'
 import {openWebDomainSettings} from './models/domain-publishing'
+import {useCanOpenSpaceSettings} from './components/web-space-settings-menu'
+import {CreateSpaceProvider} from '@shm/ui/create-space-context'
+import {WebHeaderAddLink} from './components/web-space-settings-menu'
 import {useCreateSpaceDialog, useHasExistingSpace, usePublishSpaceDraft} from './web-create-space-dialog'
 import {useWebDeleteDocumentDialog} from './web-delete-document-dialog'
 import {WebDocumentPrefetch} from './web-document-prefetch'
@@ -110,6 +120,17 @@ function WebDraftExternalModificationListener() {
     return subscribeWebDraftExternallyModified(async (event) => {
       const context = selectContext(actorRef.getSnapshot())
       if (event.source !== 'document-card-cleanup' || event.draftId !== context.draftId) return
+      const conflictCount = event.conflictedBlockIds?.length ?? 0
+      if (conflictCount > 0) {
+        toast.info(
+          `Another author also edited ${conflictCount} ${
+            conflictCount === 1 ? 'block' : 'blocks'
+          } — your version was kept.`,
+          {
+            duration: 6000,
+          },
+        )
+      }
       const draft = await loadWebCleanupDraft(event.draftId)
       if (
         event.publishedDocument &&
@@ -140,6 +161,7 @@ function WebDraftExternalModificationListener() {
         baseBlocks: draft?.baseBlocks ?? null,
         maintenanceRevision: draft?.maintenanceRevision ?? 0,
         removedChildDocumentIds: draft?.removedChildDocumentIds ?? null,
+        removedChildDraftIds: draft?.removedChildDraftIds ?? null,
         mineTouchedIds: draft?.mineTouchedIds ?? null,
       })
     })
@@ -152,6 +174,8 @@ function WebDocumentRenameNavigator({onRenamed}: {onRenamed: (payload: {oldId: s
   useOnDocumentRenamed(onRenamed)
   return null
 }
+
+const WebAgentDocument = clientLazy<AgentDocumentViewProps>(() => import('./web-agent-document'))
 
 export interface WebResourcePageProps {
   docId: UnpackedHypermediaId
@@ -176,15 +200,62 @@ function useClientDocumentEditor(): React.ComponentType<DocumentContentProps> | 
   return Component
 }
 
+function WebDiscardDraftDialog({
+  onClose,
+  input,
+}: {
+  onClose: () => void
+  input: {childDraftCount: number; onConfirm: (deleteChildDrafts: boolean) => void}
+}) {
+  return (
+    <>
+      <AlertDialogTitle>Discard draft changes?</AlertDialogTitle>
+      <Text className="text-muted-foreground text-sm">Your unpublished changes will be discarded.</Text>
+      {input.childDraftCount > 0 ? (
+        <Text className="text-muted-foreground text-sm">
+          {`This draft contains ${input.childDraftCount} unpublished child document(s). Discarding removes their cards.`}
+        </Text>
+      ) : null}
+      <AlertDialogFooter className="flex-col">
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        {input.childDraftCount > 0 ? (
+          <Button
+            variant="outline"
+            title="Not recommended"
+            onClick={() => {
+              input.onConfirm(false)
+              onClose()
+            }}
+          >
+            Discard and keep drafts (not recommended)
+          </Button>
+        ) : null}
+        <Button
+          variant="destructive"
+          onClick={() => {
+            input.onConfirm(true)
+            onClose()
+          }}
+        >
+          {input.childDraftCount > 0 ? 'Discard and delete drafts' : 'Yes, discard changes'}
+        </Button>
+      </AlertDialogFooter>
+    </>
+  )
+}
+
 export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResourcePageProps) {
   const DocumentContentComponent = useClientDocumentEditor()
-  const {origin, originHomeId, experiments} = useUniversalAppContext()
+  const {origin, originHomeId} = useUniversalAppContext()
   const route = useNavRoute()
   const navigate = useNavigate()
   const publishSpaceDraft = usePublishSpaceDraft()
   const replaceRoute = useNavigate('replace')
   const userKeyPair = useLocalKeyPair()
   const editProfileDialog = useAppDialog(EditProfileDialog)
+  const discardDraftDialog = useAppDialog(WebDiscardDraftDialog, {isAlert: true})
   const vaultSuccessContent = useVaultSuccessDialog()
   const universalClient = useUniversalClient()
   const gwUrl = useGatewayUrlStream()
@@ -193,14 +264,6 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   const {createAccount, content: createAccountContent} = useCreateAccount()
   const keyPairLoaded = useLocalKeyPairLoaded()
   const fileUpload = useMemo(() => makeWebFileUpload(universalClient), [universalClient])
-
-  // Building-block entry points (desktop shows these under Developer Mode; web
-  // enables developerMode by default). "New Schema" is a new instance of the
-  // built-in meta-schema. The editor's own menu offers these too once open.
-  const schemaBuilderMenuItems = useMemo<MenuItemType[]>(
-    () => (experiments?.developerMode ? blobBuilderMenuItems(navigate) : []),
-    [experiments?.developerMode, navigate],
-  )
 
   // Editor accessor — populated by the editor's onEditorReady callback.
   const editorRef = useRef<any>(null)
@@ -463,18 +526,25 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
           hostname: origin || null,
           originHomeId: originHomeId ?? undefined,
         }),
-      onDiscardConfirm: (discardDraftId: string, send) => {
-        if (window.confirm('Discard draft changes?')) {
-          send({type: 'edit.discard'})
-          const parentId = getDraftPlaceholderParentId(docId, discardDraftId) ?? getDraftReturnParentId(discardDraftId)
-          if (parentId) {
-            replaceRoute({
-              ...(route.key === 'document' ? route : {key: 'document'}),
-              id: parentId,
-            } as any)
-          }
-          toast.success('Draft changes discarded')
-        }
+      onDiscardConfirm: (discardDraftId: string, send, childDraftIds = []) => {
+        // Only count child drafts that still exist; published children were already deleted.
+        void Promise.all(childDraftIds.map((id) => getWebDocDraft(id).catch(() => null))).then((drafts) => {
+          discardDraftDialog.open({
+            childDraftCount: drafts.filter(Boolean).length,
+            onConfirm: (deleteChildDrafts) => {
+              send({type: 'edit.discard', deleteChildDrafts})
+              const parentId =
+                getDraftPlaceholderParentId(docId, discardDraftId) ?? getDraftReturnParentId(discardDraftId)
+              if (parentId) {
+                replaceRoute({
+                  ...(route.key === 'document' ? route : {key: 'document'}),
+                  id: parentId,
+                } as any)
+              }
+              toast.success('Draft changes discarded')
+            },
+          })
+        })
       },
       onGoToVersions: (id: UnpackedHypermediaId) => {
         navigate({
@@ -504,6 +574,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       navigate,
       publishSpaceDraft,
       replaceRoute,
+      discardDraftDialog,
       docId,
       route,
       isSpaceHomeDraft,
@@ -516,7 +587,21 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
 
   const showPublishToolbar = route.key === 'document' || route.key === 'metadata'
   const currentResource = useResource(useLocalDraftShell ? undefined : docId)
+  // Walk the editor's blocks for embed blocks with a draftId.
+  // Called at Publish click time so the popover always opens
+  // when there are unresolved draft embeds
+  const getUnpublishedChildCount = useCallback(() => {
+    return collectChildDraftIds(editorRef.current?.topLevelBlocks ?? []).length
+  }, [])
+
   const currentDocument = currentResource.data?.type === 'document' ? currentResource.data.document : undefined
+  // An agent page is the agent, so Publish only appears once attributes or content are dirty.
+  // The base URL (no agentView) opens the agent's sessions, so the document's type decides too.
+  const isAgentPage =
+    route.key === 'document' && (!!route.agentView || currentDocument?.metadata.type === 'hm://hyper.media/agent')
+  // A mounted agent's menu opens the profile the agent signs as.
+  registerWebAgentsPlatform()
+  const agentProfileMenuItem = useMountedAgentProfileMenuItem(docId, currentDocument?.metadata)
 
   const editingFloatingActions =
     effectiveCanEdit && showPublishToolbar
@@ -524,6 +609,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
           <EditingDocToolsRight
             docId={docId}
             existingMenuItems={menuItems}
+            getUnpublishedChildCount={getUnpublishedChildCount}
             beforePublish={
               <WebDocumentCreateButton
                 locationId={docId}
@@ -531,8 +617,15 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                 canEdit={effectiveCanEdit}
                 signingAccountId={signingAccountId ?? undefined}
                 capabilityCid={effectiveCapabilityCid}
+                canCreateInline={canCreateInlineDraft}
+                hasSelfQuery={hasSelfQuery}
+                getEditor={getEditor}
+                setLastCreatedDraftId={setLastCreatedDraftId}
+                parentDraftId={draftData && typeof draftData === 'object' ? draftData.draftId : undefined}
+                unpublished={!currentDocument?.version}
               />
             }
+            hidePublishWhenClean={isAgentPage}
             {...webToolbarCallbacks}
           />
         )
@@ -580,7 +673,25 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   )
   const canCreateChildDocs =
     !!currentDocument?.version && canCreateChildDocuments(currentDocument?.visibility, draftData?.visibility)
-  const {menuItem: fileBrowserCreateMenuItem} = useWebCreateDocumentMenuItem({
+  // Detect a self-referential query block on the current page so inline child
+  // drafts surface through the query-block slots instead of an appended card.
+  // Checks both the published doc content and the parent's draft editor
+  // content so a query block added in an unpublished draft also applies.
+  const hasSelfQuery = useMemo(() => {
+    const parentPath = docId.path || null
+    if (existingDraftContent && hasSelfQueryBlockInEditorContent(existingDraftContent, docId.uid, parentPath)) {
+      return true
+    }
+    if (currentDocument?.content && hasQueryBlockTargetingSelf(currentDocument.content, docId.uid, parentPath)) {
+      return true
+    }
+    return false
+  }, [currentDocument?.content, existingDraftContent, docId.uid, docId.path])
+  // Stable accessor for the live editor so the New toolbar can append a draft
+  // card embed through the mounted editor (autosave persists it).
+  const getEditor = useCallback(() => editorRef.current, [])
+  // The file browser's plus menu opens dialogs (Create Agent) whose content mounts here.
+  const {menuItem: fileBrowserCreateMenuItem, content: fileBrowserCreateContent} = useWebCreateDocumentMenuItem({
     locationId: hmId(docId.uid),
     signingAccountId: signingAccountId ?? undefined,
     canCreate: effectiveCanEdit && !!signingAccountId,
@@ -601,9 +712,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   })
   const onDeleteDocument = useCallback(
     (id: UnpackedHypermediaId, onSuccess?: () => void) => {
-      deleteDialog.open({id, onSuccess})
+      deleteDialog.open({
+        id,
+        onSuccess,
+        onMoveChildren: () => destinationDialog.open({id, mode: 'move-children'}),
+      })
     },
-    [deleteDialog],
+    [deleteDialog, destinationDialog],
   )
   const onMoveDocument = useMemo(() => {
     if (!signingAccountId) return undefined
@@ -656,7 +771,8 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
     if (!effectiveCanEdit || !signingAccountId || isHomeTarget) return null
     return {
       key: 'delete',
-      label: 'Delete Document',
+      // A mounted agent's document is deleted as the agent (server side included).
+      label: deleteLabel(currentDocument?.metadata.type),
       icon: <Trash className="size-4" />,
       variant: 'destructive',
       onClick: () => {
@@ -668,11 +784,29 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
         })
       },
     }
-  }, [docId, effectiveCanEdit, isHomeTarget, onDeleteDocument, replaceRoute, signingAccountId])
+  }, [
+    currentDocument?.metadata.type,
+    docId,
+    effectiveCanEdit,
+    isHomeTarget,
+    onDeleteDocument,
+    replaceRoute,
+    signingAccountId,
+  ])
+  const canOpenSpaceSettings = useCanOpenSpaceSettings(docId.uid)
   const optionsMenuItems = useMemo(
     () =>
       [
+        agentProfileMenuItem,
         ...webMenuItems,
+        isHomeTarget && canOpenSpaceSettings && !placeholderDraftId
+          ? {
+              key: 'space-settings',
+              label: 'Space settings',
+              icon: <Settings className="size-4" />,
+              onClick: () => navigate({key: 'site-settings', id: hmId(docId.uid)}),
+            }
+          : null,
         isHomeTarget && effectiveCanEdit && signingAccountId === docId.uid && !placeholderDraftId
           ? {
               key: 'web-domain',
@@ -683,14 +817,15 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
           : null,
         moveMenuItem,
         deleteMenuItem,
-        ...schemaBuilderMenuItems,
       ].filter(Boolean) as MenuItemType[],
     [
+      agentProfileMenuItem,
       deleteMenuItem,
       moveMenuItem,
       webMenuItems,
-      schemaBuilderMenuItems,
       isHomeTarget,
+      canOpenSpaceSettings,
+      navigate,
       effectiveCanEdit,
       signingAccountId,
       docId.uid,
@@ -763,6 +898,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
 
   return (
     <WebSitePageShell siteUid={docId.uid}>
+      {fileBrowserCreateContent}
       <CommentsProvider
         onReplyClick={onReplyClick}
         onReplyCountClick={onReplyCountClick}
@@ -790,59 +926,68 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
             >
               <QuerySearchInputProvider value={WebQuerySearchInput}>
                 <WebDraftBreadcrumbProvider>
-                  <HomeDraftProvider value={homeDraftOverride}>
-                    <WebDocumentPrefetch originHomeId={originHomeId}>
-                      {(onPrefetchDocument) => (
-                        <ResourcePage
-                          docId={docId}
-                          resourceId={useLocalDraftShell ? null : docId}
-                          CommentEditor={CommentEditor}
-                          pageFooter={<PageFooter id={docId} />}
-                          onEditProfile={onEditProfile}
-                          profileHeaderButtons={profileHeaderButtons}
-                          onFollowClick={onFollowClick}
-                          rightActions={<WebHeaderActions siteUid={docId.uid} />}
-                          optionsMenuItems={optionsMenuItems}
-                          fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
-                          fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
-                          fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
-                          inlineInsert={inlineInsert}
-                          DocumentContentComponent={DocumentContentComponent}
-                          ssrContentHTML={ssrContentHTML}
-                          perspectiveAccountUid={ownAccountUid}
-                          linkExtensionOptions={linkExtensionOptions}
-                          canEdit={effectiveCanEdit}
-                          machine={machine}
-                          machineExtras={
-                            <>
-                              <WebDraftExternalModificationListener />
-                              <WebDocumentRenameNavigator onRenamed={handleDocumentRenamed} />
-                            </>
-                          }
-                          signingAccountId={signingAccountId ?? undefined}
-                          publishAccountUid={signingAccountId ?? undefined}
-                          onEditorReady={onEditorReady}
-                          existingDraft={existingDraft}
-                          reservedDraftId={reservedDraftId}
-                          existingDraftVisibility={draftData?.visibility}
-                          existingDraftContent={existingDraftContent}
-                          existingDraftCursorPosition={existingDraftCursorPosition}
-                          existingDraftPublishPath={existingDraftPublishPath}
-                          existingDraftSchemaDraft={existingDraftSchemaDraft}
-                          existingDraftBindingSchemaDrafts={existingDraftBindingSchemaDrafts}
-                          existingDraftDeps={draftData?.deps}
-                          existingDraftBaseBlocks={draftData?.baseBlocks ?? undefined}
-                          existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
-                          existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
-                          existingDraftMineTouchedIds={draftData?.mineTouchedIds}
-                          draftVersionOnDiscardConfirm={webToolbarCallbacks.onDiscardConfirm}
-                          editingFloatingActions={editingFloatingActions}
-                          fileUpload={fileUpload}
-                          onPrefetchDocument={onPrefetchDocument}
-                        />
-                      )}
-                    </WebDocumentPrefetch>
-                  </HomeDraftProvider>
+                  <CreateSpaceProvider open={openCreateSpaceDialog}>
+                    <HomeDraftProvider value={homeDraftOverride}>
+                      <WebDocumentPrefetch originHomeId={originHomeId}>
+                        {(onPrefetchDocument) => (
+                          <AgentDocumentViewContext.Provider value={WebAgentDocument}>
+                            <ResourcePage
+                              docId={docId}
+                              resourceId={useLocalDraftShell ? null : docId}
+                              CommentEditor={CommentEditor}
+                              pageFooter={<PageFooter id={docId} />}
+                              onEditProfile={onEditProfile}
+                              profileHeaderButtons={profileHeaderButtons}
+                              onFollowClick={onFollowClick}
+                              rightActions={<WebHeaderActions siteUid={docId.uid} />}
+                              editNavPane={<WebHeaderAddLink siteUid={docId.uid} />}
+                              optionsMenuItems={optionsMenuItems}
+                              fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
+                              fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
+                              fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
+                              inlineInsert={inlineInsert}
+                              DocumentContentComponent={DocumentContentComponent}
+                              ssrContentHTML={ssrContentHTML}
+                              perspectiveAccountUid={ownAccountUid}
+                              linkExtensionOptions={linkExtensionOptions}
+                              canEdit={effectiveCanEdit}
+                              machine={machine}
+                              machineExtras={
+                                <>
+                                  <WebDraftExternalModificationListener />
+                                  <WebDocumentRenameNavigator onRenamed={handleDocumentRenamed} />
+                                </>
+                              }
+                              signingAccountId={signingAccountId ?? undefined}
+                              publishAccountUid={signingAccountId ?? undefined}
+                              onEditorReady={onEditorReady}
+                              existingDraft={existingDraft}
+                              reservedDraftId={reservedDraftId}
+                              existingDraftVisibility={draftData?.visibility}
+                              existingDraftContent={existingDraftContent}
+                              existingDraftCursorPosition={existingDraftCursorPosition}
+                              existingDraftPublishPath={existingDraftPublishPath}
+                              existingDraftSchemaDraft={existingDraftSchemaDraft}
+                              existingDraftBindingSchemaDrafts={existingDraftBindingSchemaDrafts}
+                              existingDraftDeps={draftData?.deps}
+                              existingDraftBaseBlocks={draftData?.baseBlocks ?? undefined}
+                              existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
+                              existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
+                              existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
+                              existingDraftMineTouchedIds={draftData?.mineTouchedIds}
+                              draftVersionOnDiscardConfirm={webToolbarCallbacks.onDiscardConfirm}
+                              editingFloatingActions={editingFloatingActions}
+                              fileUpload={fileUpload}
+                              onPrefetchDocument={onPrefetchDocument}
+                              contentTopInsert={
+                                !docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : undefined
+                              }
+                            />
+                          </AgentDocumentViewContext.Provider>
+                        )}
+                      </WebDocumentPrefetch>
+                    </HomeDraftProvider>
+                  </CreateSpaceProvider>
                 </WebDraftBreadcrumbProvider>
               </QuerySearchInputProvider>
             </QueryBlockDraftsProvider>
@@ -854,6 +999,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       {createSpaceDialogContent}
       {createAccountContent}
       {deleteDialog.content}
+      {discardDraftDialog.content}
       {destinationDialog.content}
       {vaultSuccessContent}
     </WebSitePageShell>
@@ -867,4 +1013,13 @@ export function WebInspectorPage({docId}: {docId: UnpackedHypermediaId}) {
       <InspectorPage docId={docId} pageFooter={<PageFooter id={docId} />} />
     </WebSitePageShell>
   )
+}
+
+/** The delete action's name for a document of `type`: typed resources say what they are. */
+function deleteLabel(type: unknown): string {
+  if (type === 'hm://hyper.media/agent') return 'Delete Agent'
+  if (type === 'hm://hyper.media/app') return 'Delete App'
+  if (type === 'hm://hyper.media/tool') return 'Delete Tool'
+  if (type === 'hm://hyper.media/trigger') return 'Delete Trigger'
+  return 'Delete Document'
 }

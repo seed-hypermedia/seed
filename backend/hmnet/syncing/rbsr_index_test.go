@@ -59,6 +59,87 @@ func TestRbsrIndex_BuildMatchesLoadRBSRStore(t *testing.T) {
 	require.Equal(t, fingerprintOf(t, want), fingerprintOf(t, got), "fingerprints must match")
 }
 
+// TestRbsrStoresSkipBlobsWithoutVisibility checks that a blob with no
+// visibility rows, which bitswap serves to nobody, is not advertised to anyone:
+// a peer that wanted it would wait for a block that never comes.
+func TestRbsrStoresSkipBlobsWithoutVisibility(t *testing.T) {
+	t.Parallel()
+	db, base := oracleFixture(t)
+	dkey := DiscoveryKey{IRI: blob.IRI(base), Recursive: true}
+	ctx := context.Background()
+
+	// A Change of another document, linked by version from a public Change,
+	// takes no visibility from that link.
+	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+		for _, q := range []string{
+			`INSERT INTO blobs (id, multihash, codec, size) VALUES (90, X'90', 113, 1)`,
+			`INSERT INTO structural_blobs (id, type) VALUES (90, 'Change')`,
+			`INSERT INTO blob_links (source, type, target) VALUES (11, 'doc/Embed', 90)`,
+		} {
+			if err := sqlitex.Exec(conn, q, nil); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}))
+	require.Contains(t, collectBlobIDs(t, db, dkey), int64(90), "the linked Change must be in the scope's set")
+
+	hidden := cid.NewCidV1(113, []byte{0x90}).KeyString()
+	visible := cid.NewCidV1(113, []byte{0x11}).KeyString()
+
+	values := func(st *authorizedStore) map[string]bool {
+		out := map[string]bool{}
+		require.NoError(t, st.ForEach(0, st.Size(), func(_ int, item rbsr.Item) bool {
+			out[string(item.Value)] = true
+			return true
+		}))
+		return out
+	}
+
+	legacy := newAuthorizedStore()
+	require.NoError(t, db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return loadRBSRStore(conn, map[DiscoveryKey]struct{}{dkey: {}}, legacy)
+	}))
+	require.NoError(t, legacy.Seal())
+
+	scopeID := materializeFixtureScope(t, db, dkey)
+	indexed := newAuthorizedTreeStore()
+	require.NoError(t, db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return buildStoreFromScopes(conn, []int64{scopeID}, indexed)
+	}))
+	require.NoError(t, indexed.Seal())
+
+	for name, store := range map[string]*authorizedStore{"loadRBSRStore": legacy, "buildStoreFromScopes": indexed} {
+		got := values(store)
+		require.True(t, got[visible], "%s must advertise public blobs", name)
+		require.False(t, got[hidden], "%s must not advertise a blob without visibility", name)
+	}
+}
+
+// servedItemSet serves scope through the maintained index, which
+// re-materializes it if a capability demoted it, and returns its persisted set.
+func servedItemSet(t *testing.T, db *sqlitex.Pool, scope DiscoveryKey) map[int64]struct{} {
+	t.Helper()
+	_, err := loadIndexedScopes(t.Context(), db, colx.HashSet[DiscoveryKey]{scope: {}}, newAuthorizedTreeStore())
+	require.NoError(t, err)
+	return itemSetForScope(t, db, scopeIDFor(t, db, scope))
+}
+
+// rematerializeDemoted does on conn what the next serve of each scope does
+// after a capability demoted it.
+func rematerializeDemoted(t *testing.T, conn *sqlite.Conn, scopes ...DiscoveryKey) {
+	t.Helper()
+	for _, scope := range scopes {
+		id, materialized, err := resolveScope(conn, scope)
+		require.NoError(t, err)
+
+		if !materialized {
+			require.NoError(t, materializeScope(conn, id, scope))
+		}
+	}
+}
+
 func itemSetForScope(t *testing.T, db *sqlitex.Pool, scopeID int64) map[int64]struct{} {
 	t.Helper()
 	out := map[int64]struct{}{}

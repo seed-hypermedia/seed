@@ -12,7 +12,6 @@ import {
   ListAccountsRequest,
   ListDocumentAttributeNamesRequest,
   ListDocumentAttributeValuesRequest,
-  ListUnreferencedDocumentsRequest,
   QueryDocumentsRequest,
 } from '@shm/shared/client/grpc-types'
 import type {JsonValue} from '@bufbuild/protobuf'
@@ -60,7 +59,10 @@ async function queryDaemon<T>(pathAndQuery: string, authorization?: string | nul
     headers: authorization ? {Authorization: authorization} : undefined,
   })
   if (!response.ok) {
-    throw new Error(`Failed to fetch ${pathAndQuery}: ${response.statusText}`)
+    // The daemon says why in the body ("blob … is not public"); the status text alone reads as a
+    // missing blob.
+    const reason = (await response.text().catch(() => '')).trim().slice(0, 300)
+    throw new Error(`Failed to fetch ${pathAndQuery}: ${reason || response.statusText}`)
   }
   return (await response.json()) as T
 }
@@ -125,7 +127,6 @@ export async function action({request, params}: ActionFunctionArgs) {
       ListAccounts: ListAccountsRequest,
       ListDocumentAttributeNames: ListDocumentAttributeNamesRequest,
       ListDocumentAttributeValues: ListDocumentAttributeValuesRequest,
-      ListUnreferencedDocuments: ListUnreferencedDocumentsRequest,
     } as const
     if (key in documentRpcRequests) {
       try {
@@ -141,9 +142,7 @@ export async function action({request, params}: ActionFunctionArgs) {
               ? await documents.listAccounts(query)
               : key === 'ListDocumentAttributeNames'
                 ? await documents.listDocumentAttributeNames(query)
-                : key === 'ListDocumentAttributeValues'
-                  ? await documents.listDocumentAttributeValues(query)
-                  : await documents.listUnreferencedDocuments(query)
+                : await documents.listDocumentAttributeValues(query)
         return withCors(
           new Response(JSON.stringify(result.toJson()), {
             status: 200,

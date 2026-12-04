@@ -1,4 +1,5 @@
 import {HMMetadata} from '@seed-hypermedia/client/hm-types'
+import {getDocumentContentWidth} from '@shm/shared/utils/document-layout'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 import {forwardRef, useMemo, useRef, useState} from 'react'
 import {ScrollArea} from './components/scroll-area'
@@ -26,10 +27,17 @@ export type BreakpointConfig = {
   tabletBreakpoint: number
 }
 
-export const widthValues = {
-  S: 600,
-  M: 700,
-  L: 900,
+export {documentWidthValues as widthValues} from '@shm/shared/utils/document-layout'
+
+/** Assumed layout width for the desktop viewport class (see {@link useDocumentLayout}). */
+export const DESKTOP_ASSUMED_WIDTH = 1440
+
+/** Pure rule shared by the initializer and the ResizeObserver update. */
+function computeLayoutBooleans(width: number, contentMaxWidth: number, showSidebarsConfig: boolean | undefined) {
+  return {
+    showSidebars: Boolean(showSidebarsConfig && width > contentMaxWidth + 100),
+    showCollapsed: width < contentMaxWidth + 700,
+  }
 }
 
 export const useDocumentLayout = (
@@ -37,6 +45,8 @@ export const useDocumentLayout = (
     BreakpointConfig & {
       contentWidth: HMMetadata['contentWidth']
       showSidebars: boolean
+      /** Home uses a wider column for the same Small/Medium/Large setting. */
+      isHomeDocument: boolean
     }
   > = {},
 ) => {
@@ -45,18 +55,22 @@ export const useDocumentLayout = (
   const media = useMedia()
 
   // Get content width configuration
-  const contentMaxWidth = useMemo(() => getContentWidth(config.contentWidth), [config.contentWidth])
+  const contentMaxWidth = useMemo(
+    () => getDocumentContentWidth(config.contentWidth, config.isHomeDocument),
+    [config.contentWidth, config.isHomeDocument],
+  )
 
   // State for layout booleans - only updates when crossing breakpoints
   const [layoutState, setLayoutState] = useState(() => {
-    // Initialize with reasonable defaults based on config
-    const initialShowSidebars = false // Will be corrected by ResizeObserver
-    const initialShowCollapsed = true // Will be corrected by ResizeObserver
-
-    return {
-      showSidebars: initialShowSidebars,
-      showCollapsed: initialShowCollapsed,
+    // Initialize from an assumed width derived from the (hinted) first-render
+    // media so SSR and the first client paint already use the right layout.
+    // When no hint is present (Electron, or the existing layout.test.tsx mock
+    // which only returns {gtSm: true}), keep today's {false, true}.
+    const assumedWidth = media.gtLg ? DESKTOP_ASSUMED_WIDTH : media.xs ? 390 : null
+    if (assumedWidth === null) {
+      return {showSidebars: false, showCollapsed: true}
     }
+    return computeLayoutBooleans(assumedWidth, contentMaxWidth, config.showSidebars)
   })
 
   // Keep current width in ref for performance (no re-renders on every pixel change)
@@ -75,8 +89,11 @@ export const useDocumentLayout = (
     const updateLayoutIfNeeded = (width: number) => {
       currentWidthRef.current = width
 
-      const newShowSidebars = Boolean(config.showSidebars && width > contentMaxWidth + 100)
-      const newShowCollapsed = width < contentMaxWidth + 700
+      const {showSidebars: newShowSidebars, showCollapsed: newShowCollapsed} = computeLayoutBooleans(
+        width,
+        contentMaxWidth,
+        config.showSidebars,
+      )
 
       // Only update state if layout actually changed (crossing breakpoints)
       setLayoutState((prevState) => {
@@ -184,11 +201,4 @@ export const useDocumentLayout = (
     }),
     [layoutState.showSidebars, layoutState.showCollapsed, contentMaxWidth, config.showSidebars, media.gtSm],
   )
-}
-
-function getContentWidth(contentWidth: HMMetadata['contentWidth']) {
-  if (contentWidth === 'S') return widthValues.S
-  if (contentWidth === 'M') return widthValues.M
-  if (contentWidth === 'L') return widthValues.L
-  return widthValues.M
 }

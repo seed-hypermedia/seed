@@ -2513,7 +2513,65 @@ func statesEqual(left State, right State) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	alignDifferingLabels(leftNormalized, rightNormalized)
+
 	return normalizedStatesEqual(leftNormalized, rightNormalized)
+}
+
+// alignDifferingLabels makes two different labels for one account compare equal.
+//
+// A key's name is a label each device keeps for itself: accounts are matched by principal, and a
+// device that already has a label never takes another device's. So two labels that differ are not
+// a difference worth uploading; counting them as one made two devices rewrite the remote vault on
+// every sync, each with its own label. A label against no label (the name is the principal) still
+// differs, so a label reaches the remote and the devices that have none.
+func alignDifferingLabels(left normalizedState, right normalizedState) {
+	for principal, leftAccount := range left.Accounts {
+		rightAccount, ok := right.Accounts[principal]
+		if !ok || !hasKeyLabel(leftAccount.Account.Name, principal) || !hasKeyLabel(rightAccount.Account.Name, principal) {
+			continue
+		}
+
+		rightAccount.Account.Name = leftAccount.Account.Name
+		right.Accounts[principal] = rightAccount
+	}
+}
+
+// labelFreeFor returns the label an account may take from the remote: the label itself, or the label
+// with the account suffix when another local account already holds it. Taking it as is would leave
+// two accounts under one name, and a name is how the CLI and the vault web app address a key.
+func labelFreeFor(principal string, label string, localAccounts map[string]mergeAccount) string {
+	if !hasKeyLabel(label, principal) {
+		return label
+	}
+
+	taken := func(name string) bool {
+		for other, account := range localAccounts {
+			if other != principal && account.Account.Name == name {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	suffix := principal
+	if len(suffix) > 8 {
+		suffix = suffix[len(suffix)-8:]
+	}
+
+	for _, candidate := range []string{label, label + "-" + suffix, label + "-" + principal} {
+		if !taken(candidate) {
+			return candidate
+		}
+	}
+
+	return ""
+}
+
+// hasKeyLabel reports whether a key name is a label someone chose, not the account's principal.
+func hasKeyLabel(name string, principal string) bool {
+	return name != "" && name != principal
 }
 
 func normalizedStatesEqual(left normalizedState, right normalizedState) (bool, error) {
@@ -2611,7 +2669,9 @@ func mergeRemoteDelegations(left []DelegationInfo, right []DelegationInfo) ([]De
 	return normalizeRemoteDelegations(combined)
 }
 
-func mergeMatchingAccounts(local AccountInfo, remote AccountInfo) (AccountInfo, error) {
+// mergeMatchingAccounts merges two records of one account (same principal, same key). The local
+// label stays; the remote's is taken only when this device has none. See alignDifferingLabels.
+func mergeMatchingAccounts(principal string, local AccountInfo, remote AccountInfo) (AccountInfo, error) {
 	mergedDelegations, err := mergeRemoteDelegations(local.Delegations, remote.Delegations)
 	if err != nil {
 		return AccountInfo{}, err
@@ -2619,7 +2679,7 @@ func mergeMatchingAccounts(local AccountInfo, remote AccountInfo) (AccountInfo, 
 
 	merged := remote
 	merged.Name = local.Name
-	if merged.Name == "" {
+	if !hasKeyLabel(merged.Name, principal) && remote.Name != "" {
 		merged.Name = remote.Name
 	}
 	if len(local.Seed) > 0 {
@@ -2776,7 +2836,10 @@ func mergeNormalizedStates(
 				return State{}, false, fmt.Errorf("failed to compare remote account %q key material: %w", accountID, err)
 			}
 			if keyMatch {
-				next, err = mergeMatchingAccounts(localAccount.Account, remoteAccount.Account)
+				remoteInfo := remoteAccount.Account
+				remoteInfo.Name = labelFreeFor(accountID, remoteInfo.Name, local.Accounts)
+
+				next, err = mergeMatchingAccounts(accountID, localAccount.Account, remoteInfo)
 				if err != nil {
 					return State{}, false, fmt.Errorf("failed to merge account %q: %w", accountID, err)
 				}

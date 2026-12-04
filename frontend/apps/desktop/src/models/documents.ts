@@ -1,4 +1,8 @@
-import {canUseDocumentDestination} from '@shm/shared/utils/document-actions'
+import {
+  canUseDocumentDestination,
+  getChildMoveDestinationPath,
+  getChildMoveRoots,
+} from '@shm/shared/utils/document-actions'
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {toast} from '@shm/ui/toast'
 import {desktopUniversalClient} from '@/desktop-universal-client'
@@ -41,6 +45,7 @@ import {queryKeys} from '@shm/shared/models/query-keys'
 import {rememberDraftReturnParentId, rememberReservedLazyDraftId} from '@shm/shared/utils/reserved-draft-ids'
 import {
   compareBlocksWithMap,
+  removeDraftCardsFromEditorBlocks,
   createBlocksMap,
   extractDeletes,
   expandObjectRemovals,
@@ -53,6 +58,8 @@ import {hmId, hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {entityQueryPathToHmIdPath, hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {DocNavigationItem} from '@shm/ui/navigation'
 import {freezeSchemaDraft} from '@shm/ui/schema/schema-document'
+import {getAgentServerHealth} from '@shm/ui/agents/client'
+import {resolveAppServerUrl} from '@shm/ui/apps/running'
 import {PushResourceStatus} from '@shm/ui/push-toast'
 import {useMutation, UseMutationOptions, useQuery, UseQueryOptions} from '@tanstack/react-query'
 import {findParentNode} from '@tiptap/core'
@@ -63,6 +70,7 @@ import {pathNameify} from '../utils/path'
 import {computeNewDraftParams, resolvePublishPath} from '../utils/publish-utils'
 import {useNavigate} from '../utils/useNavigate'
 import {useBroadcastWindowEvent} from '../utils/window-events'
+import {appEnvironmentSeedHost, hasHost} from './app-environment-push'
 import {moveDraftCardBetweenParentDrafts} from './auto-link-parent'
 import {useMyAccountIds} from './daemon'
 import {useGatewayUrl} from './gateway-settings'
@@ -283,7 +291,10 @@ export function usePublishResource(
         newContent = fillEmptyQueryBlocks(newContent, destinationId)
       }
 
-      const navigationChanges = getNavigationChanges(draft.navigation, editDocument?.detachedBlocks?.navigation)
+      const navigationChanges = getNavigationChanges(
+        draft.navigation,
+        editId ? editDocument?.detachedBlocks?.navigation : undefined,
+      )
 
       if (accts.data?.length == 0) {
         throw new Error('Create an account before publishing')
@@ -369,20 +380,22 @@ export function usePublishResource(
           if (!existingDocVersion) {
             newContent = retargetQueryBlockIncludesForPublish(newContent, destinationId, resolvedDestinationId)
           }
-          const changes = compareBlocksWithMap(blocksMap, newContent, '')
+          const changes = compareBlocksWithMap(blocksMap, removeDraftCardsFromEditorBlocks(newContent), '')
           const deleteChanges = extractDeletes(blocksMap, changes.touchedBlocks)
 
           // A draft's working schemas are frozen into blobs here: the document's own
           // (`schemaDefinition`) and its children's (`childAttributesSchema`).
           const publishMetadata = await freezeSchemaDraft(
             desktopUniversalClient,
-            {...editDocument?.metadata, ...draft.metadata},
+            editId ? {...editDocument?.metadata, ...draft.metadata} : draft.metadata,
             draft.schemaDraft,
             draft.bindingSchemaDrafts,
           )
           const allChanges = [
             ...navigationChanges,
-            ...getDocAttributeChanges(expandObjectRemovals(publishMetadata, editDocument?.metadata)),
+            ...getDocAttributeChanges(
+              expandObjectRemovals(publishMetadata, editId ? editDocument?.metadata : undefined),
+            ),
             ...changes.changes,
             ...deleteChanges,
           ]
@@ -443,8 +456,7 @@ export function usePublishResource(
             account: resolvedDestinationId.uid,
             baseVersion,
             path: docPath,
-            // allChanges is DocumentChange[] from shared helpers; structurally compatible with plain change objects
-            changes: allChanges as any,
+            changes: allChanges,
             capability: capabilityId,
             visibility,
             genesis: baseVersion ? editDocument?.genesis : undefined,
@@ -554,10 +566,7 @@ export function usePublishResource(
       } catch (error) {
         const connectErr = ConnectError.from(error)
         const msg = connectErr.rawMessage.toLowerCase()
-        const isDuplicatePath =
-          (connectErr.code === Code.FailedPrecondition && msg.includes('path already exists')) ||
-          msg.includes('preparedocumentchange')
-        if (isDuplicatePath) {
+        if (msg.includes('path already exists')) {
           throw new Error(
             'A document already exists at this path. Please choose a different path name before publishing.',
           )
@@ -803,6 +812,25 @@ export async function pushResource(
     gwUrl,
   ])
 
+  // An agent or an app, and what sits under it, is read by the app environment that runs it through
+  // that environment's own Seed server. When that is not the gateway (staging, self-hosted), the
+  // change has to be pushed there as well, or the agent keeps its old instructions and tools.
+  if (resource.type === 'document' && !onlyPushToHost) {
+    const seedHost = await appEnvironmentSeedHost(id, resource.document, {
+      readDocument: async (parentId) => {
+        const parent = await universalClient.request('Resource', parentId).catch(() => null)
+        return parent?.type === 'document' ? parent.document : null
+      },
+      serverOf: (hostId, host) => resolveAppServerUrl(universalClient, hostId, host),
+      seedHostOf: async (serverUrl) => (await getAgentServerHealth(serverUrl)).hmServerUrl,
+    }).catch((error) => {
+      // The push to the gateway and the sites must not wait on an app environment that is down.
+      console.error('Could not resolve the app environment to push to', id.id, error)
+      return null
+    })
+    if (seedHost && !hasHost(destinationHosts, seedHost)) destinationHosts.add(seedHost)
+  }
+
   // when copying the URL, we don't need to push to every host. just the one whose URL we're copying.
   // TODO: skip the previous steps if onlyPushToHost is provided
   if (onlyPushToHost) {
@@ -933,7 +961,7 @@ export async function pushResource(
       destinationHosts,
     })
     const hostStatuses = status.hosts.map(({host, status, message}) => ({host, status, message}))
-    reportError(new Error('Failed to connect to any sites.'), {
+    reportError(new Error('Failed to connect to any spaces.'), {
       feature: 'push-resource',
       operation: 'no-peers',
       resourceId: id.id,
@@ -941,7 +969,7 @@ export async function pushResource(
       destinationHosts: Array.from(destinationHosts),
       hostStatuses,
     })
-    throw new Error('Failed to connect to any sites.')
+    throw new Error('Failed to connect to any spaces.')
   }
 
   const pushResourceUrl = hmIdToURL({
@@ -1378,7 +1406,7 @@ async function createDocumentMoveRefs({
   }
 }
 
-async function resolveWriteCapabilityId(signingAccountId: string, id: UnpackedHypermediaId) {
+export async function resolveWriteCapabilityId(signingAccountId: string, id: UnpackedHypermediaId) {
   if (signingAccountId === id.uid) return ''
   const capabilities = await grpcClient.accessControl.listCapabilities({
     account: id.uid,
@@ -1685,11 +1713,6 @@ export function useMoveDocument() {
     onSuccess: (moves, {from, to}) => {
       const idsToInvalidate = moves || [{from, to}]
       invalidateQueries([queryKeys.DOC_LIST_DIRECTORY], {refetchType: 'all'})
-      new Set(idsToInvalidate.flatMap(({from: sourceId, to: targetId}) => [sourceId.uid, targetId.uid])).forEach(
-        (uid) => {
-          invalidateQueries([queryKeys.DOC_LIST_UNREFERENCED, uid], {refetchType: 'all'})
-        },
-      )
       idsToInvalidate.forEach(({from: sourceId, to: targetId}) => {
         invalidateQueries([queryKeys.ENTITY, sourceId.id])
         invalidateQueries([queryKeys.ENTITY, targetId.id])

@@ -7,13 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"seed/backend/core"
+	"slices"
 
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 
 	"github.com/libp2p/go-libp2p/core/crypto"
-
-	"golang.org/x/exp/slices"
 )
 
 /*
@@ -63,6 +62,254 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Let unsigned DAG-CBOR data, such as a schema, take the visibility of the
+	// blobs that link to it. The migration before this one stopped typing every
+	// blob we hadn't indexed as Raw, and a schema is neither a signed blob nor
+	// raw media, so it was left with no type and no visibility: a server refused
+	// to serve the schemas a public document names. Such a blob is now indexed
+	// as an Object, which this rule covers. The reindex types the ones we hold.
+	// Blobs are also routed to their indexer by their top-level type now, rather
+	// than by a type name found anywhere in their bytes, and the same reindex
+	// applies that to the blobs we hold.
+	{Version: "2026-12-01.123413", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := scheduleReindex(conn); err != nil {
+			return err
+		}
+
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			INSERT OR IGNORE INTO blob_visibility_rules VALUES ('*', '*', 'Object');
+		`))
+	}},
+	// Assign no visibility to a blob until we have it. The view typed every
+	// blob we hadn't indexed as Raw, so a link to a Change or DagPB blob that
+	// hadn't arrived matched the Raw visibility rule, and a private Change
+	// embedded by a public blob became public once it arrived. Now only a stored
+	// raw-codec blob, which is never indexed, is Raw, and a blob we don't have
+	// matches no rule. The reindex recomputes the visibility those links leaked.
+	{Version: "2026-11-26.083541", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := scheduleReindex(conn); err != nil {
+			return err
+		}
+
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			DROP VIEW blob_links_with_types;
+			CREATE VIEW blob_links_with_types (
+			    source,
+			    source_type,
+			    link_type,
+			    target,
+			    target_type
+			) AS
+			SELECT
+			    bl.source,
+			    COALESCE(sb1.type, 'Raw') AS source_type,
+			    bl.type AS link_type,
+			    bl.target,
+			    COALESCE(sb2.type, CASE WHEN b2.codec = 85 AND b2.size >= 0 THEN 'Raw' END) AS target_type
+			FROM blob_links bl
+			LEFT JOIN structural_blobs sb1 ON sb1.id = bl.source
+			LEFT JOIN structural_blobs sb2 ON sb2.id = bl.target
+			LEFT JOIN blobs b2 ON b2.id = bl.target;
+		`))
+	}},
+	// Drop the per-generation comment columns. document_comment_stats replaced
+	// them, and indexing kept writing them for every comment while nothing read
+	// them. last_comment is a foreign key, which SQLite can't drop as a column,
+	// so the table is rebuilt with its rows. No reindex is needed.
+	{Version: "2026-11-26.024551", Run: func(_ *Store, conn *sqlite.Conn) error {
+		hasComments, err := sqlitex.QueryOne[int](conn, `SELECT EXISTS (SELECT 1 FROM pragma_table_info('document_generations') WHERE name = 'comment_count')`)
+		if err != nil {
+			return err
+		}
+
+		if hasComments == 0 {
+			return nil
+		}
+
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			DROP TABLE IF EXISTS document_generations_old;
+			ALTER TABLE document_generations RENAME TO document_generations_old;
+			CREATE TABLE document_generations (
+			    resource INTEGER REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+			    generation INTEGER NOT NULL,
+			    genesis TEXT NOT NULL,
+			    heads JSON NOT NULL DEFAULT ('[]'),
+			    change_count INTEGER NOT NULL DEFAULT (0),
+			    genesis_change_time INTEGER NOT NULL,
+			    last_change_time INTEGER NOT NULL DEFAULT (0),
+			    last_tombstone_ref_time INTEGER NOT NULL DEFAULT (0),
+			    last_alive_ref_time INTEGER NOT NULL DEFAULT (0),
+			    is_deleted GENERATED ALWAYS AS (last_tombstone_ref_time > last_alive_ref_time) VIRTUAL,
+			    authors JSON NOT NULL DEFAULT ('[]'),
+			    changes BLOB,
+			    visibility TEXT NOT NULL DEFAULT '',
+			    visibility_timestamp INTEGER NOT NULL DEFAULT 0,
+			    PRIMARY KEY (resource, generation, genesis)
+			) WITHOUT ROWID;
+			INSERT INTO document_generations (
+			    resource, generation, genesis, heads, change_count, genesis_change_time, last_change_time,
+			    last_tombstone_ref_time, last_alive_ref_time, authors, changes, visibility, visibility_timestamp
+			)
+			SELECT
+			    resource, generation, genesis, heads, change_count, genesis_change_time, last_change_time,
+			    last_tombstone_ref_time, last_alive_ref_time, authors, changes, visibility, visibility_timestamp
+			FROM document_generations_old;
+			DROP TABLE document_generations_old;
+		`))
+	}},
+
+	// Index each distinct text once. The full-text table keeps only the text,
+	// fts_texts finds an already indexed text by its hash, and fts_index records
+	// every occurrence of a text, including blocks that only moved, which now
+	// point at their existing text instead of copying it. Embeddings, keyed by
+	// the full-text row, are then computed once per text. The rebuild needs a
+	// reindex, which also clears and recomputes the embeddings.
+	{Version: "2026-11-26.012715", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := sqlitex.ExecScript(conn, sqlfmt(`
+			DROP TABLE IF EXISTS fts;
+			CREATE VIRTUAL TABLE fts USING fts5(
+			    raw_content
+			);
+			DROP TABLE IF EXISTS fts_texts;
+			CREATE TABLE fts_texts (
+			    id INTEGER PRIMARY KEY,
+			    hash BLOB UNIQUE NOT NULL
+			);
+			DROP TABLE IF EXISTS fts_index;
+			CREATE TABLE fts_index (
+			    id INTEGER PRIMARY KEY,
+			    text INTEGER,
+			    blob_id INTEGER NOT NULL,
+			    version TEXT NOT NULL,
+			    block_id TEXT NOT NULL,
+			    type TEXT NOT NULL,
+			    ts INTEGER,
+			    genesis_blob INTEGER
+			);
+			CREATE INDEX fts_index_by_text ON fts_index (text, type) WHERE text IS NOT NULL;
+			CREATE INDEX fts_index_by_genesis_block ON fts_index (genesis_blob, block_id) WHERE text IS NOT NULL;
+			CREATE INDEX fts_index_by_blob ON fts_index (blob_id);
+			CREATE INDEX fts_index_by_version ON fts_index (version);
+			CREATE INDEX fts_index_by_block ON fts_index (block_id);
+			CREATE INDEX fts_index_by_type ON fts_index (type);
+			CREATE INDEX fts_index_by_ts ON fts_index (ts);
+			CREATE INDEX fts_index_by_genesis_blob ON fts_index (genesis_blob);
+		`)); err != nil {
+			return err
+		}
+
+		return scheduleReindex(conn)
+	}},
+
+	// Attribute comments and feed entries to the account they act for. Comment
+	// identity is account authority + TSID: comments signed by an agent key on
+	// behalf of an account belong to the account, so the live-comment table
+	// (renamed to comments_live) is rebuilt with that compound key. Rotating
+	// delegated keys keeps one comment, and unrelated authorities can never
+	// compete for the same TSID. Author-filtered feeds key on the same
+	// account-or-author expression for every blob type, so it gets an index over
+	// all structural blobs, and one over comments alone.
+	{Version: "2026-11-17.072139", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := sqlitex.ExecScript(conn, sqlfmt(`
+			DROP INDEX IF EXISTS structural_blobs_by_tsid;
+			CREATE INDEX structural_blobs_by_tsid ON structural_blobs (extra_attrs->>'tsid', COALESCE(extra_attrs->>'account', author), ts DESC, extra_attrs->>'hash' DESC) WHERE extra_attrs->>'tsid' IS NOT NULL;
+			CREATE INDEX IF NOT EXISTS structural_blobs_by_account ON structural_blobs (COALESCE(extra_attrs->>'account', author), ts);
+			CREATE INDEX IF NOT EXISTS comments_by_account ON structural_blobs (COALESCE(extra_attrs->>'account', author)) WHERE type = 'Comment';
+
+			DROP TABLE IF EXISTS comment_live;
+			CREATE TABLE comments_live (
+			    authority INTEGER REFERENCES public_keys (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+			    tsid TEXT NOT NULL,
+			    blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+			    genesis TEXT NOT NULL,
+			    resource INTEGER REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+			    ts INTEGER NOT NULL,
+			    hash TEXT NOT NULL,
+			    PRIMARY KEY (authority, tsid)
+			) WITHOUT ROWID;
+			CREATE INDEX comments_live_by_genesis ON comments_live (genesis, ts, hash, blob_id);
+			CREATE INDEX comments_live_by_resource ON comments_live (resource, ts, hash, blob_id);
+			CREATE INDEX comments_live_by_blob ON comments_live (blob_id);
+		`)); err != nil {
+			return err
+		}
+
+		return scheduleReindex(conn)
+	}},
+
+	// Rebuild document indexes. Drop the unreferenced-document index: its
+	// writes and its RPC were disabled on 2026-09-15, the tables have stayed
+	// empty since, and sidebar navigation now comes from Cards. A full
+	// reindex then resolves document attributes by op ID, so the order changes
+	// arrive in no longer matters, and derives navigation Cards and the other
+	// derived document fields for every document. They change what readers see,
+	// so they are derived during indexing, never by a lagging background job.
+	{Version: "2026-11-16.135116", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := sqlitex.ExecScript(conn, sqlfmt(`
+			DROP INDEX IF EXISTS document_reference_targets_by_target;
+			DROP TABLE IF EXISTS document_reference_targets;
+			DROP TABLE IF EXISTS document_reference_summaries;
+		`)); err != nil {
+			return err
+		}
+
+		return scheduleReindex(conn)
+	}},
+
+	// Create Keyline's authority graph. Its tables are derived from Capability
+	// blobs, so a full reindex fills them, and sync scopes are rebuilt under the
+	// authority they now enforce.
+	{Version: "2026-11-03.104504", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := sqlitex.ExecScript(conn, sqlfmt(`
+			DROP TABLE IF EXISTS keyline_edges;
+			DROP TABLE IF EXISTS keyline_revocations;
+			DROP TABLE IF EXISTS keyline_delegations;
+			DROP TABLE IF EXISTS keyline_nodes;
+			CREATE TABLE keyline_nodes (
+				id INTEGER PRIMARY KEY,
+				name TEXT UNIQUE NOT NULL CHECK (name != ''),
+				blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0),
+				ts INTEGER,
+				blob_key TEXT CHECK (blob_key != ''),
+				CHECK ((blob_id IS NULL AND ts IS NULL AND blob_key IS NULL) OR (blob_id IS NOT NULL AND ts IS NOT NULL AND blob_key IS NOT NULL))
+			) STRICT;
+			CREATE INDEX keyline_nodes_by_blob ON keyline_nodes (blob_id) WHERE blob_id IS NOT NULL;
+			CREATE TABLE keyline_delegations (
+				id TEXT UNIQUE NOT NULL CHECK (id != ''),
+				issuer INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				audience INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				subject INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				power INTEGER NOT NULL CHECK (power BETWEEN 1 AND 4),
+				blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0)
+			) STRICT;
+			CREATE TABLE keyline_revocations (
+				id TEXT UNIQUE NOT NULL CHECK (id != ''),
+				issuer INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				target TEXT NOT NULL CHECK (target != ''),
+				blob_id INTEGER NOT NULL REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0)
+			) STRICT;
+			CREATE INDEX keyline_outgoing ON keyline_delegations (subject, issuer, audience);
+			CREATE INDEX keyline_delegations_by_issuer ON keyline_delegations (issuer);
+			CREATE INDEX keyline_delegations_by_audience ON keyline_delegations (audience, subject);
+			CREATE INDEX keyline_delegations_by_blob ON keyline_delegations (blob_id) WHERE blob_id IS NOT NULL;
+			CREATE INDEX keyline_targeting ON keyline_revocations (target);
+			CREATE INDEX keyline_revocations_by_issuer ON keyline_revocations (issuer);
+			CREATE INDEX keyline_revocations_by_blob ON keyline_revocations (blob_id);
+			CREATE TABLE keyline_edges (
+				subject INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				audience INTEGER NOT NULL REFERENCES keyline_nodes (id),
+				power INTEGER NOT NULL CHECK (power BETWEEN 1 AND 4),
+				PRIMARY KEY (subject, audience)
+			) STRICT, WITHOUT ROWID;
+			CREATE INDEX keyline_edges_by_audience ON keyline_edges (audience, subject);
+			UPDATE rbsr_scope SET materialized = 0 WHERE materialized = 1;
+		`)); err != nil {
+			return err
+		}
+
+		return scheduleReindex(conn)
+	}},
+
 	// Give the feed an index holding only redirecting Refs, so resolving moved
 	// documents for a page no longer walks every blob sharing a genesis. Index
 	// only: one scan of structural_blobs at startup, no reindex.
@@ -755,30 +1002,77 @@ const (
 	versionFilename = "VERSION"
 )
 
-func (s *Store) migrate(currentVersion string) error {
-	desiredVersion := migrations[len(migrations)-1].Version
-	if currentVersion > desiredVersion {
-		return fmt.Errorf("OLD VERSION: you are running an old version of Seed: your data dir version is %q and it can't be downgraded to %q", currentVersion, desiredVersion)
+// MigrationStatus describes the schema version of a data directory relative to this build.
+type MigrationStatus struct {
+	// CurrentVersion is the version of the data directory. Empty if the directory is not initialized.
+	CurrentVersion string
+	// DesiredVersion is the latest version this build knows about.
+	DesiredVersion string
+	// Pending lists the versions of the migrations that [Open] would apply, in order.
+	Pending []string
+}
+
+// CheckMigrations reports which migrations [Open] would apply to the data directory, without modifying anything.
+// An uninitialized data directory reports no pending migrations.
+func CheckMigrations(dataDir string) (MigrationStatus, error) {
+	ver, err := readVersionFile(dataDir)
+	if err != nil {
+		return MigrationStatus{}, fmt.Errorf("failed to read version file: %w", err)
 	}
 
-	// Running migrations if necessary.
-	{
-		idx, ok := slices.BinarySearchFunc(migrations, currentVersion, func(m migration, target string) int {
-			if m.Version == target {
-				return 0
-			}
+	status := MigrationStatus{
+		CurrentVersion: ver,
+		DesiredVersion: desiredVersion(),
+	}
 
-			if m.Version < target {
-				return -1
-			}
+	if ver == "" {
+		return status, nil
+	}
 
-			return +1
-		})
-		if !ok {
-			return fmt.Errorf("BREAKING CHANGE: this version of Seed is incompatible with your existing data: remove your data directory located in %q", s.path)
+	pending, err := pendingMigrations(dataDir, ver)
+	if err != nil {
+		return status, err
+	}
+
+	for _, m := range pending {
+		status.Pending = append(status.Pending, m.Version)
+	}
+
+	return status, nil
+}
+
+// pendingMigrations returns the migrations needed to bring the data directory from currentVersion to the desired version.
+func pendingMigrations(dataDir, currentVersion string) ([]migration, error) {
+	desiredVersion := desiredVersion()
+	if currentVersion > desiredVersion {
+		return nil, fmt.Errorf("OLD VERSION: you are running an old version of Seed: your data dir version is %q and it can't be downgraded to %q", currentVersion, desiredVersion)
+	}
+
+	idx, ok := slices.BinarySearchFunc(migrations, currentVersion, func(m migration, target string) int {
+		if m.Version == target {
+			return 0
 		}
 
-		pending := migrations[idx+1:]
+		if m.Version < target {
+			return -1
+		}
+
+		return +1
+	})
+	if !ok {
+		return nil, fmt.Errorf("BREAKING CHANGE: this version of Seed is incompatible with your existing data: remove your data directory located in %q", dataDir)
+	}
+
+	return migrations[idx+1:], nil
+}
+
+func (s *Store) migrate(currentVersion string) error {
+	// Running migrations if necessary.
+	{
+		pending, err := pendingMigrations(s.path, currentVersion)
+		if err != nil {
+			return err
+		}
 
 		conn, release, err := s.db.WriteConn(context.Background())
 		if err != nil {

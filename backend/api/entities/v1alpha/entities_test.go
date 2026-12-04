@@ -16,7 +16,9 @@ import (
 	"seed/backend/util/must"
 	"slices"
 	"testing"
+	"time"
 
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -325,6 +327,42 @@ func TestOrderBySimilarityDemotesFormerAccountName(t *testing.T) {
 	results := []fullDataSearchResult{current, former, body}
 	slices.SortFunc(results, orderBySimilarity)
 	require.Equal(t, []string{"hm://doc/page", "hm://current", "hm://former"}, []string{results[0].iri, results[1].iri, results[2].iri})
+}
+
+// A Profile that an agent key signs for an account is ignored, like in GetAccount,
+// so search doesn't find the account by that name.
+func TestSearchEntitiesIgnoresAgentProfiles(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "bob")
+	ctx := context.Background()
+	owner := svc.me.Account.Principal()
+	agent := coretest.NewTester("alice").Account
+	now := time.Now().Truncate(time.Millisecond)
+
+	_, err := svc.documents.UpdateProfile(ctx, &documents.UpdateProfileRequest{
+		Account:        owner.String(),
+		SigningKeyName: "main",
+		Profile:        &documents.Profile{Name: "Douglas"},
+	})
+	require.NoError(t, err)
+
+	agentCap, err := blob.NewCapability(svc.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", now)
+	require.NoError(t, err)
+	byAgent, err := blob.NewProfile(agent, "Zebediah", "", "", owner, now.Add(time.Second))
+	require.NoError(t, err)
+	require.NoError(t, svc.idx.PutMany(ctx, []blocks.Block{agentCap, byAgent}))
+
+	search := func(query string) []*entpb.Entity {
+		res, err := svc.entities.SearchEntities(ctx, &entpb.SearchEntitiesRequest{
+			Query:            query,
+			EntityKindFilter: []entpb.EntityKindFilter{entpb.EntityKindFilter_ENTITY_KIND_SPACE},
+		})
+		require.NoError(t, err)
+		return res.Entities
+	}
+	require.Empty(t, search("zebediah"), "a profile signed by an agent key must not match")
+	require.Len(t, search("douglas"), 1)
 }
 
 func TestBuildRankMap(t *testing.T) {
