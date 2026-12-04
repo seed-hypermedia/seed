@@ -7,6 +7,7 @@ import (
 	"maps"
 	"seed/backend/blob"
 	"seed/backend/core"
+	"seed/backend/storage"
 	"seed/backend/util/colx"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
@@ -461,6 +462,18 @@ var qInsertItem = dqb.Str(`
 var qStaleMarkAllScopes = dqb.Str(`
 	UPDATE rbsr_scope SET materialized = 0 WHERE materialized = 1;`)
 
+// staleMarkAllScopes demotes every materialized scope and records why, so the
+// debug page can say what keeps the scopes stale.
+func staleMarkAllScopes(conn *sqlite.Conn, reason string) error {
+	if err := sqlitex.Exec(conn, qStaleMarkAllScopes(), nil); err != nil {
+		return err
+	}
+
+	storage.RecordScopesMarkedStale(reason, conn.Changes())
+
+	return nil
+}
+
 // MaintainRBSRIndex is the incremental maintenance hook: it patches the
 // materialized scopes a freshly indexed batch of blobs joins. Registered on
 // the index via SetIndexedHook, which applies it asynchronously in short
@@ -497,7 +510,7 @@ func MaintainRBSRIndex(conn *sqlite.Conn, blobIDs []int64) error {
 	// next serve, the same way a scope that was never materialized does.
 	for _, f := range facts {
 		if f.typ == "Capability" {
-			return sqlitex.Exec(conn, qStaleMarkAllScopes(), nil)
+			return staleMarkAllScopes(conn, storage.ScopesStaleCapability)
 		}
 	}
 
@@ -674,7 +687,8 @@ func MaintainRBSRIndex(conn *sqlite.Conn, blobIDs []int64) error {
 	// precision here.
 	if len(incomplete) > 0 {
 		MRBSRIndexStaleMarks.Add(float64(len(incomplete)))
-		if err := sqlitex.Exec(conn, qStaleMarkAllScopes(), nil); err != nil {
+
+		if err := staleMarkAllScopes(conn, storage.ScopesStaleUntracked); err != nil {
 			return err
 		}
 	}

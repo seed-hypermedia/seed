@@ -72,7 +72,7 @@ During the two minutes, `/debug/sqlite` shows these columns for each statement, 
 
 The "Database" section of the same page shows the size of the database file and of the write-ahead log (WAL), and how the background checkpoint is doing. A WAL that grows and a "behind in a row" count that keeps rising mean that readers stop the daemon from clearing the WAL, which makes every read slower.
 
-The same section counts the sync scopes and how many of them are stale. A sync scope is the stored set of [blobs](../protocol/blobs.md) behind one resource the daemon syncs. A stale scope is rebuilt from scratch the next time it is used, inside a write transaction. Indexing a [Capability](../protocol/permissions.md) blob, a failed index update and some migrations mark every scope stale at once, so a large stale count that falls slowly in `timeline.txt` means the daemon is busy rebuilding them.
+The same section counts the sync scopes and how many of them are stale. A sync scope is the stored set of [blobs](../protocol/blobs.md) behind one resource the daemon syncs. A stale scope is rebuilt from scratch the next time it is used, inside a write transaction; nothing rebuilds it before that. Indexing a [Capability](../protocol/permissions.md) blob, a failed index update and some migrations mark every scope stale at once. The section lists how many times each of the first two happened since the daemon started, how many scopes that marked and when it last happened, and `timeline.txt` carries the total. A count that keeps rising means the scopes in use are rebuilt over and over.
 
 # Memory <!-- id:JGMXoiu6 -->
 
