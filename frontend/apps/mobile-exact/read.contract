@@ -46,6 +46,7 @@ shape Person
   shortId: string
 
 shape DocPage
+  publicationKind: string
   ref: string
   server: string
   uid: string
@@ -285,7 +286,7 @@ component DocScreen
     openDir: action
     openSite: action
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(publicationKind="", ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
@@ -320,6 +321,11 @@ component DocScreen
               progress aria-label="Loading" testId=tid(active, "doc-loading")
         else
           column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            if page.publicationKind != ""
+              column gap=4
+                text `${page.publicationKind} publication` font="-exact-headline" color="-exact-label" testId=tid(active, "publication-kind")
+                text page.shareUrl font="-exact-footnote" color="-exact-secondary-label" user-select="text" testId=tid(active, "publication-address")
+                text "You can read and share this publication here. Interactive launch is unavailable in the mobile reader." font="-exact-subheadline" color="-exact-secondary-label"
             if page.summary != ""
               // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
               text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")

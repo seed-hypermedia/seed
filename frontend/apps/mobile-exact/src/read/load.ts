@@ -31,7 +31,9 @@ import {
 } from './markdown'
 
 export type {Person} from './markdown'
+type PublicationKind = 'App' | 'Agent'
 export type DocPage = {
+  publicationKind: PublicationKind | ''
   ref: string
   server: string
   uid: string
@@ -49,7 +51,7 @@ export type DocPage = {
   dirHref: string
   shareUrl: string
 }
-export type DirItem = {id: string; href: string; title: string; kind: 'Document' | 'Collection' | 'Agent' | 'App'; depth: number; path: string}
+export type DirItem = {id: string; href: string; title: string; kind: 'Document' | 'Collection' | PublicationKind; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
 export type AuthorPage = {
   uid: string
@@ -128,6 +130,12 @@ async function accountMeta(server: string, uid: string): Promise<{name: string; 
 async function person(server: string, uid: string): Promise<Person> {
   const m = await accountMeta(server, uid).catch(() => ({name: '', icon: ''}))
   return {uid, name: m.name || shortId(uid), avatar: m.icon, href: authorHref(uid), shortId: shortId(uid)}
+}
+
+function publicationKind(type: unknown): PublicationKind | '' {
+  if (type === 'hm://hyper.media/app') return 'App'
+  if (type === 'hm://hyper.media/agent') return 'Agent'
+  return ''
 }
 
 function titleOf(metadata: any, path: string[], uid: string): string {
@@ -364,6 +372,7 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     Promise.all(work),
   ])
   return {
+    publicationKind: publicationKind(doc.metadata?.type),
     ref: requested,
     server,
     uid,
@@ -387,6 +396,7 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
   server = linkServer(server, link)
   const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
   return {
+    publicationKind: '',
     ref,
     server,
     uid,
@@ -444,8 +454,7 @@ export function treeOrder(server: string, uid: string, results: any[]): DirItem[
     if (!path.length) continue
     const ref = refOf(uid, path)
     const title = titleOf(r?.metadata, path, uid)
-    const type = r?.metadata?.type
-    const kind = type === 'hm://hyper.media/agent' ? 'Agent' : type === 'hm://hyper.media/app' ? 'App' : r?.isCollection === true ? 'Collection' : 'Document'
+    const kind = publicationKind(r?.metadata?.type) || (r?.isCollection === true ? 'Collection' : 'Document')
     nodes.set(path.join('/'), {
       item: {id: ref, href: docHref(ref), title, kind, depth: path.length - 1, path: path.join('/')},
       kids: [],
