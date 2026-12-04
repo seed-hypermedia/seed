@@ -144,14 +144,11 @@ patchedDependencies:
   '@electron/notarize@2.5.0': 'patches/@electron__notarize@2.5.0.patch'
   'zod@4.6.6': 'patches/zod@4.6.6.patch'
   'deepmerge@4.3.1': 'patches/deepmerge@4.3.1.patch'
-  'minimatch@9.0.7': 'patches/minimatch@9.0.7.patch'
-  'minimatch@10.2.4': 'patches/minimatch@10.2.4.patch'
   'glob@9.3.5': 'patches/glob@9.3.5.patch'
   'glob@10.5.0': 'patches/glob@10.5.0.patch'
   'glob@11.1.0': 'patches/glob@11.1.0.patch'
-  'glob@13.0.6': 'patches/glob@13.0.6.patch'
-  'minimatch@7.4.8': 'patches/minimatch@7.4.8.patch'
   '@remix-run/router@1.23.3': patches/@remix-run__router@1.23.3.patch
+  '@remix-run/dev@2.17.5': 'patches/@remix-run__dev@2.17.5.patch'
 
 # Version pins and security overrides (was package.json#pnpm.overrides).
 overrides:
@@ -200,10 +197,11 @@ overrides:
   '@electron/packager>extract-zip': 'npm:@electron-internal/extract-zip@1.0.5'
   'minimatch@^3': '3.1.4'
   'minimatch@^5': '5.1.8'
-  'minimatch@^7': '7.4.8'
+  'minimatch@^7': '11.0.8'
   'minimatch@^8': '11.0.8'
-  'minimatch@^9': '9.0.7'
-  'minimatch@^10': '10.2.4'
+  'minimatch@^9': '11.0.8'
+  'minimatch@^10': '11.0.8'
+  'glob@^13': '14.0.6'
   'cross-spawn': '7.1.2'
   'shell-quote': '1.11.0'
   'basic-ftp': '5.3.1'
