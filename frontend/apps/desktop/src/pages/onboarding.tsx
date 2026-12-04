@@ -1,6 +1,7 @@
 import {useDesktopAuthDialog} from '@/components/desktop-auth-dialog'
 import {useDesktopAccountIntent} from '@/components/desktop-intents'
 import {MainWrapper} from '@/components/main-wrapper'
+import {readLastSidebarSpaceUid} from '@/components/sidebar'
 import {useSelectedAccountId} from '@/selected-account'
 import {findExistingSiteHome} from '@/utils/create-site'
 import {useNavigate} from '@/utils/useNavigate'
@@ -13,7 +14,7 @@ import {PanelContainer} from '@shm/ui/container'
 import {GeneralPageSurface} from '@shm/ui/general-page'
 import {toast} from '@shm/ui/toast'
 import {Plus, Search, User} from 'lucide-react'
-import {useState} from 'react'
+import {useEffect, useState} from 'react'
 
 export default function OnboardingPage() {
   const createAccountDialog = useDesktopAuthDialog()
@@ -25,6 +26,15 @@ export default function OnboardingPage() {
   const createSiteIntent = useDesktopAccountIntent()
   const openCreateSpace = useOpenCreateSpace()
   const [isCreatingSite, setIsCreatingSite] = useState(false)
+  const replace = useNavigate('replace')
+  // The sidebar's space selector falls back to the last space shown, then the selected account's own space.
+  // When it has one of those, open that space's home instead of the welcome screen beside it.
+  const [lastSpaceUid] = useState(readLastSidebarSpaceUid)
+  const selectedSpaceUid = lastSpaceUid || (hasSelectedSite ? selectedAccountId : null)
+  const isResolvingOwnSpace = !lastSpaceUid && !!selectedAccountId && selectedSite.isLoading
+  useEffect(() => {
+    if (selectedSpaceUid) replace({key: 'document', id: hmId(selectedSpaceUid)})
+  }, [selectedSpaceUid, replace])
 
   const createSite = async (accountUid: string) => {
     setIsCreatingSite(true)
@@ -42,6 +52,10 @@ export default function OnboardingPage() {
     } finally {
       setIsCreatingSite(false)
     }
+  }
+
+  if (selectedSpaceUid || isResolvingOwnSpace) {
+    return <PanelContainer className="dark:bg-background bg-white" />
   }
 
   return (

@@ -16,6 +16,17 @@ import {useCreateDocumentMenuItem} from './create-doc-button'
 import {GenericSidebarContainer} from './sidebar-base'
 import {ExploreButton} from './titlebar-common'
 
+const LAST_SIDEBAR_SPACE_KEY = 'seed.sidebar.last-site'
+
+/** Returns the space the sidebar last showed from a route, which it keeps showing on pages without one. */
+export function readLastSidebarSpaceUid(): string | null {
+  try {
+    return localStorage.getItem(LAST_SIDEBAR_SPACE_KEY)
+  } catch {
+    return null
+  }
+}
+
 /** The unified desktop sidebar, retaining the site's tree on non-site pages. */
 export function AppSidebar() {
   const route = useNavRoute()
@@ -29,18 +40,12 @@ export function AppSidebar() {
       .catch((error) => console.error('Failed to subscribe to default joined site', error))
   }, [selectedAccountId])
   const routeSite = getRouteSpaceUid(route)
-  const [lastSite, setLastSite] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('seed.sidebar.last-site')
-    } catch {
-      return null
-    }
-  })
+  const [lastSite, setLastSite] = useState<string | null>(readLastSidebarSpaceUid)
   useEffect(() => {
     if (!routeSite) return
     setLastSite(routeSite)
     try {
-      localStorage.setItem('seed.sidebar.last-site', routeSite)
+      localStorage.setItem(LAST_SIDEBAR_SPACE_KEY, routeSite)
     } catch {
       /* Session navigation still works. */
     }
