@@ -1,14 +1,59 @@
-test "the four tabs are there and each opens"
-  expect tree has "tab-read"
-  tap "tab-activity"
+test "browser controls replace inbox and identity tabs and native detours return unchanged"
+  clock data
+  expect tree missing "tab-me"
+  expect tree missing "tab-activity"
+  expect tree missing "tab-agents"
+  expect text "start-title" == "New tab"
+  tap "trail-address"
+  clock settle
+  expect text "browser-identity" == "Identity · No identity selected"
+  tap "browser-inbox"
   clock settle
   expect tree has "activity-placeholder"
-  tap "tab-agents"
-  clock settle
-  expect tree has "agents-placeholder"
-  tap "tab-me"
+  expect state activityActive == true
+  tap "activity-open-me"
   clock settle
   expect tree has "me-list"
+  expect state activityActive == false
+  tap "identity-close"
+  clock settle
+  expect tree has "activity-placeholder"
+  expect state activityActive == true
+  tap "inbox-close"
+  clock settle
+  expect text "start-title" == "New tab"
+  expect state activityActive == false
+  expect state trail.canBack == false
+
+test "identity exposes managed agents and vault while preserving the independent agent stack"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-agents"
+  clock settle
+  expect tree has "agents-placeholder"
+  expect state agentsActive == true
+  tap "agents-return"
+  clock settle
+  expect tree has "me-list"
+  expect state agentsActive == false
+  tap "me-agent-server"
+  clock settle
+  expect tree has "agents-server-input"
+  tap "agents-server-cancel"
+  clock settle
+  tap "me-vault"
+  clock data
+  clock settle
+  expect state nav.tabs.0.stack.2.name == "vault"
+  back
+  clock settle
+  expect tree has "me-list"
+  tap "identity-close"
+  clock settle
+  expect text "start-title" == "New tab"
 
 test "polish: the nav bar's discussion button opens every thread of the document"
   tap "start-use-home"
@@ -21,11 +66,39 @@ test "polish: the nav bar's discussion button opens every thread of the document
   expect tree has "all-title"
   expect tree has "all-thread-3"
 
-test "polish: Me lists the agent server and its row opens the agent server settings"
-  tap "tab-me"
+test "identity detour preserves a non-home reader target and its history"
   clock settle
-  expect tree has "me-agent-server"
-  expect text "me-agent-server-host" == "agentic.seed.hyper.media"
-  tap "me-agent-server"
+  clock data
+  tap "start-open"
   clock settle
-  expect tree has "agents-server-input"
+  type "site-url" "https://hyper.media/glossary"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-address"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "trail-address"
+  clock settle
+  expect text "browser-requested-address" == "https://hyper.media/protocol/documents"
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  tap "me-server-dev"
+  expect state server == "https://dev.hyper.media"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect state readContextServer == "https://hyper.media"
+  tap "trail-back"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"

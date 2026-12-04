@@ -1,4 +1,4 @@
-// Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
+// Seed on Exact: browser with native Inbox/Identity detours; Agents retains its independent stack.
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
 use TrailView, TrailTabsScreen from "./trail-browser.contract"
@@ -41,10 +41,25 @@ routes nav
     comments "/comments/:ref"
     compose "/compose/:ref"
     // <<< pkg:discuss routes
-  tab activity "/activity"
+    activity "/activity"
     // >>> pkg:activity routes
     activity-email "/activity/email"
     // <<< pkg:activity routes
+    me "/me"
+    // >>> pkg:me routes
+    identity "/me/id/:uid"
+    create "/me/create"
+    import "/me/import"
+    server "/me/server"
+    identity-agent-server "/me/agent-server"
+    // <<< pkg:me routes
+    // >>> pkg:profile routes
+    profile-edit "/me/id/:uid/edit"
+    // <<< pkg:profile routes
+    // >>> pkg:vault routes
+    vault "/me/vault"
+    vault-connect "/me/vault/connect"
+    // <<< pkg:vault routes
   tab agents "/agents"
     // >>> pkg:agents routes
     new-agent "/agents/new"
@@ -54,20 +69,6 @@ routes nav
     providers "/providers"
     agents-test "/agents-test"
     // <<< pkg:agents routes
-  tab me "/me"
-    // >>> pkg:me routes
-    identity "/me/id/:uid"
-    create "/me/create"
-    import "/me/import"
-    server "/me/server"
-    // <<< pkg:me routes
-    // >>> pkg:profile routes
-    profile-edit "/me/id/:uid/edit"
-    // <<< pkg:profile routes
-    // >>> pkg:vault routes
-    vault "/me/vault"
-    vault-connect "/me/vault/connect"
-    // <<< pkg:vault routes
 
 // >>> pkg:crypto shapes
 shape CryptoSelfTest
@@ -105,8 +106,11 @@ component App
   derive trailBusy = trailNativeOp != "" or trailLeaving or pending(trailReply) or failed(trailReply) or trail.selected == 0
   derive trailError = failed(trailReply) ? "Could not load or save browser tabs on this device." : trail.error
   derive trailVisible = nav.tab == "read" and top(nav).name == "read"
+  // A sheet covers the reader; it does not replace its WKWebView. Keep native
+  // commits attached to their owner even when a settings screen covers it.
+  derive trailRetained = trailVisible or (nav.tab == "read" and ["open-site", "activity", "activity-email", "me", "identity", "create", "import", "profile-edit", "server", "identity-agent-server", "vault", "vault-connect"].includes(top(nav).name))
   // Never accept an event from an invalidated lifetime, even after the same tab/URL is visible again.
-  task trailHidden when not trailVisible and trail.frameId != "" key = trail.frameId
+  task trailHidden when not trailRetained and trail.frameId != "" key = trail.frameId
     after(1, trailParkFrame)
   task trailReenter when trailVisible and trail.kind == "web" and trailParkedFrame == trail.frameId and not trailBusy key = trail.token
     after(1, trailReopenFrame)
@@ -120,7 +124,7 @@ component App
   state readStartEnabled = true persist
   resource readRecents = readRecentVisits() as shape ReadRecent[] else empty()
   mutation readRecentSaved as shape ReadRecent[] queue refreshes readRecents
-  state readPins: string[] = [] persist
+  state readPins: string [] = [] persist
   // A late home check must not apply to a new visit, including another visit to the same URL.
   state readPinEntry = ""
   state readPinError = ""
@@ -193,7 +197,7 @@ component App
   state activityAskServer = ""
   state activityAskAccount = ""
   state activityAskAt = 0
-  derive activityActive = nav.tab == "activity"
+  derive activityActive = top(nav).name == "activity" or top(nav).name == "activity-email"
   resource activityData = activityLoad(activityAskServer, activityAskAccount, activityAskAt > 0, time.utcOffset) with activityAskAt as shape ActivityPage else empty()
   mutation activityChanged as shape ActivityReply refreshes activityData then activityAfterChange
   derive activityReady = activityData.account == currentAccount and activityData.server == server
@@ -252,7 +256,7 @@ component App
   mutation agentsSetting as shape AgentSettingReply then agentsAfterSetting
   mutation agentsTestKey as shape AgentSettingReply then agentsAfterTestKey
   mutation agentsProviderSaved as shape AgentReply refreshes agentsData then agentsAfterProvider
-  task agentsServerForm when top(nav).name == "agent-server" key = top(nav).id
+  task agentsServerForm when (top(nav).name == "agent-server" or top(nav).name == "identity-agent-server") key = top(nav).id
     after(1, agentsInitServer)
   task agentsNewForm when top(nav).name == "new-agent" and agentsData.providers.length > 0 key = top(nav).id
     after(1, agentsInitCreate)
@@ -279,7 +283,7 @@ component App
   state meAimed = ""
   state meRenameDraft = "" persist
   // Custom servers connected to before (RN's known_servers); the two presets are never in it.
-  state meServers: string[] = [] persist
+  state meServers: string [] = [] persist
   resource meIds = meIdentities() as shape MeIdentity[] else empty()
   resource meProfiles = meProfileNames(server, meIds.map(i => i.accountId)) as shape MeProfile[] else empty()
   resource meImportCheck = meCheckImport(meImportText) as shape MeCheck
@@ -336,17 +340,21 @@ component App
     after(2000, back)
   // <<< pkg:vault decl
 
-  action pick(name: string)
-    if name != nav.tab and trailVisible
-      trailParkFrame()
-    nav = select(nav, name)
+  action browserAgents
+    // Leave the address sheet behind, but remember an Identity caller.
+    let caller = top(nav).name == "open-site" ? back(nav) : nav
+    nav = select(caller, "agents")
+  action browserReturn
+    nav = select(nav, "read")
   action follow(url: string)
     if trailVisible
       trailParkFrame()
     let href = readScopedHref(url, readContextServer)
     nav = url.startsWith("/d/") and nav.tab != "read" ? open(nav, href) : go(nav, href)
   action back
-    if trailVisible and trail.canBack
+    if nav.tab == "agents" and top(nav).name == "agents"
+      browserReturn()
+    else if trailVisible and trail.canBack
       trailStep("back", trail.selected)
     else
       nav = back(nav)
@@ -390,7 +398,7 @@ component App
     if trailVisible and trail.frameId != "" and trailParkedFrame == trail.frameId and not trailBusy
       trailStep("reload", trail.selected)
   action trailFrameHistory(owner: string, backward: bool, forward: bool)
-    if trailVisible and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame
+    if trailRetained and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame
       trailNativeBack = backward
       trailNativeForward = forward
   action trailScrolled(token: string, y: number)
@@ -429,7 +437,7 @@ component App
         trailOpen("web", top(nav).params.address, "")
         nav = go(nav, path("read"))
   action trailWebSettled(owner: string, op: string, url: string, flight: number)
-    if trailVisible and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame and webOrigin(url) != ""
+    if trailRetained and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame and webOrigin(url) != ""
       send trailReply = readTrailCommand(op, owner, "web", url, "", "", trail.selected, flight)
       readRememberVisit("web", url, "", "")
   action trailEndNative(owner: string)
@@ -487,20 +495,28 @@ component App
     if trailVisible and not trailBusy
       trailOpen("seed", `${url}/`, url)
   action readShowOpenSite
-    if trailVisible and not trailBusy
-      readSiteOwner = trail.token
-      readSiteTab = trail.selected
+    if trailVisible
       readSiteRevision = readSiteRevision + 1
       readSiteDraft = ""
       readSiteError = ""
-      trailParkFrame()
       nav = push(nav, path("open-site"))
+  action browserDetour(name: string)
+    if top(nav).name == "open-site" and not pending(readSiteOpened)
+      // Replace the controls sheet, not the underlying trail or a discussion draft.
+      // Route IDs retain nested Identity/Vault/Agents Back destinations.
+      if name == "agents"
+        browserAgents()
+      else
+        nav = replace(nav, name == "activity" ? path("activity") : path("me"))
   action readEditSite(v: string)
     readSiteRevision = readSiteRevision + 1
     readSiteDraft = v
     readSiteError = ""
   action readSubmitSite(asWeb: bool)
-    if not pending(readSiteOpened) and readSiteDraft.trim() != ""
+    if not trailBusy and not pending(readSiteOpened) and readSiteDraft.trim() != ""
+      // The controls may open before storage resumes; bind ownership at submission.
+      readSiteOwner = trail.token
+      readSiteTab = trail.selected
       readSiteRoute = `${top(nav).id}`
       readSiteAsWeb = asWeb
       readSiteSubmittedRevision = readSiteRevision
@@ -593,7 +609,7 @@ component App
   action activityRefresh
     activityAsk()
   action activityMe
-    nav = select(nav, "me")
+    nav = push(nav, path("me"))
   action activitySettings
     activityEmailOwner = currentAccount
     activityEmailServer = server
@@ -614,7 +630,9 @@ component App
     send activityChanged = activityApply(server, currentAccount, "mark-all-read", "", 0, time.epochAtZero + performanceNow(), time.utcOffset)
   action activityOpenRow(id: string, at: number, href: string)
     send activityChanged = activityApply(server, currentAccount, "mark-event-read", id, at, time.epochAtZero + performanceNow(), time.utcOffset)
-    let readNav = select(nav, "read")
+    // Dismiss only the inbox. Keep its originating reader entry and native return stack.
+    // Documents enter the selected trail via trailAcceptIncoming; threads stay native detours.
+    let readNav = back(nav)
     nav = go(readNav, href.startsWith("/c/") ? `${href}?from=activity` : readScopedHref(href, server))
   action activityAfterChange
     match activityChanged
@@ -960,6 +978,9 @@ component App
     trailStep
     trailShowTabs
     trailAddress = readShowOpenSite
+    browserDetour
+    browserReturn
+    browserIdentity = discussAccountName == "" ? "Identity · No identity selected" : `Identity · ${discussAccountName}`
     trailWebSettled
     trailFrameHistory
     trailNativeOp
@@ -968,211 +989,420 @@ component App
     trailScrolled
   // <<< pkg:discuss provide
   view
-    main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%" accent-color="brand"
-      display="flex" flex-direction="column"
-      column flex=1 min-height=0 position="relative"
-        for t in nav.tabs key=t.name
-          column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
-            for e in t.stack key=e.id
-              if e.name == "read"
-                for surface in [(trail.kind == "web" ? trail.frameId : trail.token)] key=surface
-                  if trail.kind == ""
-                    ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, recents=readRecents, recentsError=(failed(readRecents) or failed(readRecentSaved)), openRecent=readOpenRecent, clearRecents=readClearRecents, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
-                  if trail.kind == "seed"
-                    DocScreen(eid=`${e.id}`, token=surface, restoreY=trailRestoreY, ref=trailLaunch, home=readHome, active=(e.id == top(nav).id), docs=((pending(docs) and trailCommitted != surface) or failed(docs) ? [] : docs.filter(d => d.server == readLookupServer)), loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == trail.token ? readPinError : ""))
-                  if trail.kind == "web"
-                    WebPageScreen(eid=`${e.id}`, owner=surface, address=trail.frameSrc, active=(trailVisible and e.id == top(nav).id and not trailLeaving and surface != trailParkedFrame), close=back)
-              // >>> pkg:read view
-              if e.name == "doc" or e.name == "web-page"
-                column navigationKey=`${e.id}` position="absolute" inset=0
-                  text "Opening address…" role="status"
-              if e.name == "trail-tabs"
-                TrailTabsScreen(eid=`${e.id}`, active=(e.id == top(nav).id), close=back)
-              if e.name == "open-site"
-                OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
-              if e.name == "directory"
-                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
-              if e.name == "author"
-                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry)
-              // <<< pkg:read view
-              // >>> pkg:discuss view
-              if e.name == "thread"
-                DiscussThreadScreen(eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
-              if e.name == "comments"
-                DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
-              if e.name == "compose"
-                DiscussComposeScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), signedIn=discussSignedIn, accountName=discussAccountName, draft=discussComposeDraft, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEditCompose, post=discussPost, cancel=discussCancelCompose, openCreate=discussOpenCreate)
-              // <<< pkg:discuss view
-              // >>> pkg:activity view
-              if e.name == "activity"
-                ActivityScreen(eid=`${e.id}`, title="Activity", ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, loading=pending(activityData), error=activityError, saving=pending(activityChanged), saveError=(pending(activityChanged) ? "" : activitySaveError), now=(time.epochAtZero + activityTick), offset=time.utcOffset, retry=activityRefresh, openMe=activityMe, settings=activitySettings, markAll=activityMarkAll, openRow=activityOpenRow)
-              if e.name == "activity-email"
-                ActivityEmailScreen(eid=`${e.id}`, ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, draft=activityDraft, saving=pending(activityChanged), error=(pending(activityChanged) ? "" : activitySaveError), loadError=activityError, edit=activityEditEmail, save=activitySetEmail, resend=activityResend, remove=activityRemoveEmail, retry=activityRefresh, openMe=activityMe)
-              // <<< pkg:activity view
-              // >>> pkg:agents view
-              if e.name == "agents"
-                AgentsScreen(
-                  eid=`${e.id}`,
-                  data=agentsData,
-                  ready=agentsReady,
-                  loading=pending(agentsData),
-                  server=agentServer,
-                  account=agentsAccount,
-                  retry=agentsRefresh,
-                  follow=agentsNavigate
-                )
-              if e.name == "agent"
-                AgentDetailScreen(
-                  more=agentsMoreSessions,
-                  ready=agentsReady,
-                  eid=`${e.id}`,
-                  data=agentsData,
-                  loading=pending(agentsData),
-                  error=agentsError,
-                  retry=agentsRefresh,
-                  create=agentsNewSession,
-                  follow=agentsNavigate
-                )
-              if e.name == "session"
-                AgentSessionScreen(
-                  now=time.epochAtZero + agentsLiveTick,
-                  eid=`${e.id}`,
-                  thread=agentsThread,
-                  ready=agentsThreadReady,
-                  loading=pending(agentsThread),
-                  runs=agentsRuns,
-                  error=(agentsError != "" ? agentsError : agentsRunError),
-                  draft=agentsDraft,
-                  optimistic=agentsVisibleOptimistic,
-                  sending=pending(agentsChanged),
-                  edit=agentsEdit,
-                  send=agentsSend,
-                  stop=agentsStop,
-                  retry=agentsRefresh,
-                  retryTurn=agentsRetryTurn,
-                  cancel=agentsCancel,
-                  signal=agentsSignal,
-                  follow=agentsNavigate
-                )
-              if e.name == "new-agent"
-                AgentCreateScreen(
-                  eid=`${e.id}`,
-                  providers=(agentsReady ? agentsData.providers : []),
-                  models=(agentsModelsReady ? agentsModelData : AgentModels(owner="", defaultId="", models=[], error="")),
-                  name=agentsName,
-                  prompt=agentsPrompt,
-                  provider=agentsProvider,
-                  model=agentsModel,
-                  busy=pending(agentsChanged),
-                  error=agentsError,
-                  editName=agentsEditName,
-                  editPrompt=agentsEditPrompt,
-                  pickProvider=agentsPickProvider,
-                  pickModel=agentsPickModel,
-                  save=agentsCreate,
-                  close=back,
-                  follow=agentsNavigate
-                )
-              if e.name == "providers"
-                AgentProvidersScreen(
-                  eid=`${e.id}`,
-                  providers=(agentsReady ? agentsData.providers : []),
-                  options=agentsData.providerOptions,
-                  safeSecrets=agentsData.safeSecrets,
-                  error=agentsProviderError,
-                  busy=pending(agentsProviderSaved),
-                  save=agentsSaveProvider,
-                  close=back
-                )
-              if e.name == "agent-server"
-                AgentServerScreen(
-                  eid=`${e.id}`,
-                  value=agentsServerDraft,
-                  error=agentsSettingError,
-                  edit=agentsEditServer,
-                  save=agentsSaveServer,
-                  close=back
-                )
-              if e.name == "agents-test"
-                column navigationKey=`${e.id}` position="absolute" inset=0 padding=24
-                  header
-                    text "Agents test fixture" role="heading"
-                  text "A throwaway identity restricted to the local mock server."
-                  button press=agentsSetupTest testId="agents-test-key"
-                    text "Use mock agents"
-              // <<< pkg:agents view
-              if e.name == "me"
-                MeScreen(eid=`${e.id}`, title="Me", ids=meIds, profiles=meProfiles, current=currentAccount, server=server, agentServer=agentServer, loading=pending(meIds), failed=failed(meIds), aimed=meAimed, openCreate=meOpenCreate, openImport=meOpenImport, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, retry=meRetry)
-              // >>> pkg:me view
-              if e.name == "identity"
-                MeIdentityScreen(eid=`${e.id}`, uid=e.params.uid, ids=meIds, profiles=meProfiles, current=currentAccount, exported=(e.params.uid == meExportFor ? meExportText : ""), exporting=pending(meExported), renameDraft=meRenameDraft, renameError=(pending(meRenamed) ? "" : meRenameError), askRename=meAskRename, editRename=meEditRename, rename=meRename, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, askExport=meAskExport, reveal=meReveal, hideExport=meHideExport, copyExport=meCopyExport, shareExport=meShareExport)
-              if e.name == "create"
-                MeCreateScreen(eid=`${e.id}`, words=meWordList, name=meName, confirmed=meConfirmed, creating=pending(meCreated), error=(pending(meCreated) ? "" : meCreateError), editName=meEditName, confirm=meConfirm, copyWords=meCopyWords, create=meCreate, cancel=back)
-              if e.name == "import"
-                MeImportScreen(eid=`${e.id}`, text=meImportText, name=meImportName, check=meImportCheck, importing=pending(meImported), error=(pending(meImported) ? "" : meImportError), editText=meEditImport, editName=meEditImportName, submit=meImport, cancel=back)
-              if e.name == "server"
-                MeServerScreen(eid=`${e.id}`, server=server, saved=meServers, draft=meServerDraft, checking=pending(meServerChecked), error=(pending(meServerChecked) ? "" : meServerError), pick=mePickServer, forget=meForgetServer, editDraft=meEditServer, connect=meConnect)
-              // <<< pkg:me view
-              // >>> pkg:profile view
-              if e.name == "profile-edit"
-                ProfileScreen(
-                  eid=`${e.id}`,
-                  page=profileData,
-                  ready=profileReady,
-                  loading=pending(profileData),
-                  saving=pending(profileSaved),
-                  error=(pending(profileSaved) ? "" : profileError),
-                  saved=(match profileSaved { case some(r) => r.ok and r.account == profileUid and r.server == server and r.visit == top(nav).id, case none => false }),
-                  hasKey=(meIds.filter(i => i.accountId == profileUid).length > 0),
-                  openImport=meOpenImport,
-                  save=profileSave,
-                  cancel=profileClose,
-                  retry=profileRetry
-                )
-              // <<< pkg:profile view
-              // >>> pkg:vault view
-              if e.name == "vault"
-                VaultScreen(
+    main navigationKey=`${top(nav).id}`
+      navigationBack="back"
+      navigate=follow
+      testId="app"
+      width="100%"
+      height="100%"
+      accent-color="brand"
+      display="flex"
+      flex-direction="column"
+      // Project the browser stack and its optional Agents detour into one native stack.
+      // The router retains the independent Agents visits when the detour closes.
+      for t in nav.tabs.filter(t => t.name == "read" or t.name == nav.tab) key = t.name
+        for e in t.stack key = e.id
+          if e.name == "read"
+            for surface in [(trail.kind == "web" ? trail.frameId : trail.token)] key = surface
+              if trail.kind == ""
+                ReadStartScreen(
                   eid=`${e.id}`,
                   active=(e.id == top(nav).id),
-                  status=vaultStatus,
-                  loading=pending(vaultStatus),
-                  busy=vaultBusy,
-                  failed=failed(vaultStatus),
-                  url=vaultURL,
-                  ids=meIds,
-                  profiles=meProfiles,
-                  current=currentAccount,
-                  editURL=vaultEditURL,
-                  connect=vaultConnect,
-                  resume=vaultResume,
-                  command=vaultCommand,
-                  create=meOpenCreate,
-                  importKey=meOpenImport,
-                  switchTo=meSwitch,
-                  askLogout=vaultAskLogout
+                  pins=readPins,
+                  recents=readRecents,
+                  recentsError=(failed(readRecents) or failed(readRecentSaved)),
+                  openRecent=readOpenRecent,
+                  clearRecents=readClearRecents,
+                  openAddress=readShowOpenSite,
+                  openPin=readOpenPin,
+                  removePin=readRemovePin,
+                  useHome=readUseHome
                 )
-              if e.name == "vault-connect"
-                VaultConnectScreen(
+              if trail.kind == "seed"
+                DocScreen(
                   eid=`${e.id}`,
-                  status=vaultStatus,
-                  busy=vaultBusy,
-                  now=vaultNow,
-                  retry=vaultConnect,
-                  cancel=vaultCancel,
-                  openBrowser=vaultOpenBrowser
+                  token=surface,
+                  restoreY=trailRestoreY,
+                  ref=trailLaunch,
+                  home=readHome,
+                  active=(e.id == top(nav).id),
+                  docs=((pending(docs) and trailCommitted != surface) or failed(docs) ? [] : docs.filter(d => d.server == readLookupServer)),
+                  loading=pending(docs),
+                  retry=readRetry,
+                  refresh=readRefresh,
+                  openDir=readOpenDir,
+                  follow=follow,
+
+                  useStart=readUseStart,
+                  pinSite=readPinSite,
+                  startEnabled=readStartEnabled,
+                  pinnedUrls=readPins,
+                  pinBusy=pending(readPinChecked),
+                  pinError=(readPinEntry == trail.token ? readPinError : "")
                 )
-              // <<< pkg:vault view
-      row role="tablist" testId="tabs"
-        button role="tab" aria-controls="panel-read" aria-selected=(nav.tab == "read") press=pick("read") testId="tab-read" flex=1
-          image "symbol:book"
-          text "Read"
-        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1
-          image "symbol:notifications"
-          text "Activity"
-        button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents") testId="tab-agents" flex=1
-          image "symbol:sparkles"
-          text "Agents"
-        button role="tab" aria-controls="panel-me" aria-selected=(nav.tab == "me") press=pick("me") testId="tab-me" flex=1
-          image "symbol:person"
-          text "Me"
+              if trail.kind == "web"
+                WebPageScreen(
+                  eid=`${e.id}`,
+                  owner=surface,
+                  address=trail.frameSrc,
+                  observing=(trailRetained and not trailLeaving and surface != trailParkedFrame),
+                  active=(trailVisible and not trailLeaving and surface != trailParkedFrame),
+                  close=back
+                )
+          // >>> pkg:read view
+          if e.name == "doc" or e.name == "web-page"
+            column navigationKey=`${e.id}` position="absolute" inset=0
+              text "Opening address…" role="status"
+          if e.name == "trail-tabs"
+            TrailTabsScreen(eid=`${e.id}`, active=(e.id == top(nav).id), close=back)
+          if e.name == "open-site"
+            OpenSiteScreen(
+              eid=`${e.id}`,
+              active=(e.id == top(nav).id),
+              draft=readSiteDraft,
+              error=readSiteError,
+              busy=pending(readSiteOpened),
+              edit=readEditSite,
+              submit=readSubmitSite,
+              close=back
+            )
+          if e.name == "directory"
+            DirectoryScreen(
+              eid=`${e.id}`,
+              uid=e.params.uid,
+              current=readCurrent,
+              active=(e.id == top(nav).id),
+              dir=directory,
+              loading=pending(directory),
+              query=dirQuery,
+              search=readDirSearch,
+              open=readDirOpen,
+              close=readDirClose,
+              retry=readDirRetry
+            )
+          if e.name == "author"
+            AuthorScreen(
+              eid=`${e.id}`,
+              uid=e.params.uid,
+              active=(e.id == top(nav).id),
+              authors=authors,
+              loading=pending(authors),
+              retry=readAuthorRetry
+            )
+          // <<< pkg:read view
+          // >>> pkg:discuss view
+          if e.name == "thread"
+            DiscussThreadScreen(
+              eid=`${e.id}`,
+              id=`${e.params.uid}/${e.params.comment}`,
+              active=(e.id == top(nav).id),
+              threads=discussThreads,
+              loading=pending(discussThreads),
+              now=(time.epochAtZero + readTick),
+              utc=time.utcOffset,
+              signedIn=discussSignedIn,
+              draft=discussDraft,
+              replyTo=discussReplyTo,
+              posting=pending(discussPosted),
+              error=(pending(discussPosted) ? "" : discussPostError),
+              edit=discussEdit,
+              post=discussPost,
+              setReply=discussSetReply,
+              openCreate=discussOpenCreate,
+              retry=discussRetry,
+              refresh=discussRefresh
+            )
+          if e.name == "comments"
+            DiscussAllScreen(
+              eid=`${e.id}`,
+              target=e.params.ref,
+              active=(e.id == top(nav).id),
+              discussions=discussions,
+              now=(time.epochAtZero + readTick),
+              utc=time.utcOffset,
+              loading=pending(discussions),
+              refresh=discussRefresh
+            )
+          if e.name == "compose"
+            DiscussComposeScreen(
+              eid=`${e.id}`,
+              target=e.params.ref,
+              active=(e.id == top(nav).id),
+              signedIn=discussSignedIn,
+              accountName=discussAccountName,
+              draft=discussComposeDraft,
+              posting=pending(discussPosted),
+              error=(pending(discussPosted) ? "" : discussPostError),
+              edit=discussEditCompose,
+              post=discussPost,
+              cancel=discussCancelCompose,
+              openCreate=discussOpenCreate
+            )
+          // <<< pkg:discuss view
+          // >>> pkg:activity view
+          if e.name == "activity"
+            ActivityScreen(
+              eid=`${e.id}`,
+              title="Inbox",
+              close=back,
+              ready=activityReady,
+              hasIdentity=(currentAccount != ""),
+              page=activityData,
+              loading=pending(activityData),
+              error=activityError,
+              saving=pending(activityChanged),
+              saveError=(pending(activityChanged) ? "" : activitySaveError),
+              now=(time.epochAtZero + activityTick),
+              offset=time.utcOffset,
+              retry=activityRefresh,
+              openMe=activityMe,
+              settings=activitySettings,
+              markAll=activityMarkAll,
+              openRow=activityOpenRow
+            )
+          if e.name == "activity-email"
+            ActivityEmailScreen(
+              eid=`${e.id}`,
+              ready=activityReady,
+              hasIdentity=(currentAccount != ""),
+              page=activityData,
+              draft=activityDraft,
+              saving=pending(activityChanged),
+              error=(pending(activityChanged) ? "" : activitySaveError),
+              loadError=activityError,
+              edit=activityEditEmail,
+              save=activitySetEmail,
+              resend=activityResend,
+              remove=activityRemoveEmail,
+              retry=activityRefresh,
+              openMe=activityMe
+            )
+          // <<< pkg:activity view
+          // >>> pkg:agents view
+          if e.name == "agents"
+            AgentsScreen(
+              eid=`${e.id}`,
+              data=agentsData,
+              ready=agentsReady,
+              loading=pending(agentsData),
+              server=agentServer,
+              account=agentsAccount,
+              retry=agentsRefresh,
+              follow=agentsNavigate
+            )
+          if e.name == "agent"
+            AgentDetailScreen(
+              more=agentsMoreSessions,
+              ready=agentsReady,
+              eid=`${e.id}`,
+              data=agentsData,
+              loading=pending(agentsData),
+              error=agentsError,
+              retry=agentsRefresh,
+              create=agentsNewSession,
+              follow=agentsNavigate
+            )
+          if e.name == "session"
+            AgentSessionScreen(
+              now=time.epochAtZero + agentsLiveTick,
+              eid=`${e.id}`,
+              thread=agentsThread,
+              ready=agentsThreadReady,
+              loading=pending(agentsThread),
+              runs=agentsRuns,
+              error=(agentsError != "" ? agentsError : agentsRunError),
+              draft=agentsDraft,
+              optimistic=agentsVisibleOptimistic,
+              sending=pending(agentsChanged),
+              edit=agentsEdit,
+              send=agentsSend,
+              stop=agentsStop,
+              retry=agentsRefresh,
+              retryTurn=agentsRetryTurn,
+              cancel=agentsCancel,
+              signal=agentsSignal,
+              follow=agentsNavigate
+            )
+          if e.name == "new-agent"
+            AgentCreateScreen(
+              eid=`${e.id}`,
+              providers=(agentsReady ? agentsData.providers : []),
+              models=(agentsModelsReady ? agentsModelData : AgentModels(owner="", defaultId="", models=[], error="")),
+              name=agentsName,
+              prompt=agentsPrompt,
+              provider=agentsProvider,
+              model=agentsModel,
+              busy=pending(agentsChanged),
+              error=agentsError,
+              editName=agentsEditName,
+              editPrompt=agentsEditPrompt,
+              pickProvider=agentsPickProvider,
+              pickModel=agentsPickModel,
+              save=agentsCreate,
+              close=back,
+              follow=agentsNavigate
+            )
+          if e.name == "providers"
+            AgentProvidersScreen(
+              eid=`${e.id}`,
+              providers=(agentsReady ? agentsData.providers : []),
+              options=agentsData.providerOptions,
+              safeSecrets=agentsData.safeSecrets,
+              error=agentsProviderError,
+              busy=pending(agentsProviderSaved),
+              save=agentsSaveProvider,
+              close=back
+            )
+          if e.name == "agent-server" or e.name == "identity-agent-server"
+            AgentServerScreen(
+              eid=`${e.id}`,
+              value=agentsServerDraft,
+              error=agentsSettingError,
+              edit=agentsEditServer,
+              save=agentsSaveServer,
+              close=back
+            )
+          if e.name == "agents-test"
+            column navigationKey=`${e.id}` position="absolute" inset=0 padding=24
+              header
+                text "Agents test fixture" role="heading"
+              text "A throwaway identity restricted to the local mock server."
+              button press=agentsSetupTest testId="agents-test-key"
+                text "Use mock agents"
+          // <<< pkg:agents view
+          if e.name == "me"
+            MeScreen(
+              eid=`${e.id}`,
+              title="Identity and settings",
+              close=back,
+              openAgents=browserAgents,
+              ids=meIds,
+              profiles=meProfiles,
+              current=currentAccount,
+              server=server,
+              agentServer=agentServer,
+              loading=pending(meIds),
+              failed=failed(meIds),
+              aimed=meAimed,
+              openCreate=meOpenCreate,
+              openImport=meOpenImport,
+              switchTo=meSwitch,
+              askRemove=meAskRemove,
+              remove=meRemove,
+              retry=meRetry
+            )
+          // >>> pkg:me view
+          if e.name == "identity"
+            MeIdentityScreen(
+              eid=`${e.id}`,
+              uid=e.params.uid,
+              ids=meIds,
+              profiles=meProfiles,
+              current=currentAccount,
+              exported=(e.params.uid == meExportFor ? meExportText : ""),
+              exporting=pending(meExported),
+              renameDraft=meRenameDraft,
+              renameError=(pending(meRenamed) ? "" : meRenameError),
+              askRename=meAskRename,
+              editRename=meEditRename,
+              rename=meRename,
+              switchTo=meSwitch,
+              askRemove=meAskRemove,
+              remove=meRemove,
+              askExport=meAskExport,
+              reveal=meReveal,
+              hideExport=meHideExport,
+              copyExport=meCopyExport,
+              shareExport=meShareExport
+            )
+          if e.name == "create"
+            MeCreateScreen(
+              eid=`${e.id}`,
+              words=meWordList,
+              name=meName,
+              confirmed=meConfirmed,
+              creating=pending(meCreated),
+              error=(pending(meCreated) ? "" : meCreateError),
+              editName=meEditName,
+              confirm=meConfirm,
+              copyWords=meCopyWords,
+              create=meCreate,
+              cancel=back
+            )
+          if e.name == "import"
+            MeImportScreen(
+              eid=`${e.id}`,
+              text=meImportText,
+              name=meImportName,
+              check=meImportCheck,
+              importing=pending(meImported),
+              error=(pending(meImported) ? "" : meImportError),
+              editText=meEditImport,
+              editName=meEditImportName,
+              submit=meImport,
+              cancel=back
+            )
+          if e.name == "server"
+            MeServerScreen(
+              eid=`${e.id}`,
+              server=server,
+              saved=meServers,
+              draft=meServerDraft,
+              checking=pending(meServerChecked),
+              error=(pending(meServerChecked) ? "" : meServerError),
+              pick=mePickServer,
+              forget=meForgetServer,
+              editDraft=meEditServer,
+              connect=meConnect
+            )
+          // <<< pkg:me view
+          // >>> pkg:profile view
+          if e.name == "profile-edit"
+            ProfileScreen(
+              eid=`${e.id}`,
+              page=profileData,
+              ready=profileReady,
+              loading=pending(profileData),
+              saving=pending(profileSaved),
+              error=(pending(profileSaved) ? "" : profileError),
+              saved=(match profileSaved { case some(r) => r.ok and r.account == profileUid and r.server == server and r.visit == top(nav).id, case none => false }),
+              hasKey=(meIds.filter(i => i.accountId == profileUid).length > 0),
+              openImport=meOpenImport,
+              save=profileSave,
+              cancel=profileClose,
+              retry=profileRetry
+            )
+          // <<< pkg:profile view
+          // >>> pkg:vault view
+          if e.name == "vault"
+            VaultScreen(
+              eid=`${e.id}`,
+              active=(e.id == top(nav).id),
+              status=vaultStatus,
+              loading=pending(vaultStatus),
+              busy=vaultBusy,
+              failed=failed(vaultStatus),
+              url=vaultURL,
+              ids=meIds,
+              profiles=meProfiles,
+              current=currentAccount,
+              editURL=vaultEditURL,
+              connect=vaultConnect,
+              resume=vaultResume,
+              command=vaultCommand,
+              create=meOpenCreate,
+              importKey=meOpenImport,
+              switchTo=meSwitch,
+              askLogout=vaultAskLogout
+            )
+          if e.name == "vault-connect"
+            VaultConnectScreen(
+              eid=`${e.id}`,
+              status=vaultStatus,
+              busy=vaultBusy,
+              now=vaultNow,
+              retry=vaultConnect,
+              cancel=vaultCancel,
+              openBrowser=vaultOpenBrowser
+            )
+          // <<< pkg:vault view

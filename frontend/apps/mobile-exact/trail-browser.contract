@@ -34,16 +34,32 @@ component TrailBar
     trailShowTabs: action
     trailAddress: action
   view
-    column
+    column background-color="Canvas"
       if trailError != ""
         text trailError role="alert" padding=4 testId=(active ? "trail-error" : "")
       if trailStoreFailed
-        button "Retry browser storage" press=trailRetryStore min-height=44 testId=(active ? "trail-retry-store" : "")
-      row role="group" aria-label="Browser navigation" justify-content="space-around"
-        button "Back" press=trailStep("back", trail.selected) disabled=(trailBusy or not trail.canBack) min-height=44 testId=(active ? "trail-back" : "")
-        button "Forward" press=trailStep("forward", trail.selected) disabled=(trailBusy or not trail.canForward) min-height=44 testId=(active ? "trail-forward" : "")
-        button "Address" press=trailAddress disabled=trailBusy min-height=44 testId=(active ? "trail-address" : "")
-        button `Tabs (${trail.tabs.length})` press=trailShowTabs disabled=trailBusy min-height=44 testId=(active ? "trail-tabs" : "")
+        button "Retry browser storage" press=trailRetryStore
+          min-height=44
+          testId=(active ? "trail-retry-store" : "")
+      row role="group"
+        aria-label="Browser navigation"
+        flex-wrap="wrap"
+        justify-content="space-around"
+        button press=trailStep("back", trail.selected) aria-label="Back"
+          disabled=(trailBusy or not trail.canBack)
+          min-width=44 min-height=44 testId=(active ? "trail-back" : "")
+          image "symbol:back"
+        button press=trailStep("forward", trail.selected) aria-label="Forward"
+          disabled=(trailBusy or not trail.canForward)
+          min-width=44 min-height=44 testId=(active ? "trail-forward" : "")
+          image "symbol:forward-chevron"
+        button press=trailAddress aria-label="Address and controls"
+          min-width=44 min-height=44 testId=(active ? "trail-address" : "")
+          image "symbol:search"
+        button press=trailShowTabs aria-label=`Tabs, ${trail.tabs.length} open`
+          disabled=trailBusy
+          min-width=44 min-height=44 testId=(active ? "trail-tabs" : "")
+          image "symbol:copy"
 
 component TrailTabsScreen
   props
@@ -58,23 +74,45 @@ component TrailTabsScreen
     trailRetryStore: action
     trailStep: action
   view
-    column navigationKey=eid navigationPresentation="modal" navigationScroll=`tabs-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`tabs-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
       header
         button id="back" press=close
           text "Done"
         text "Browser tabs" role="heading" aria-level=2
       list id=`tabs-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
-          button "New tab" press=trailStep("new-tab", trail.selected) disabled=(trailBusy or trail.tabs.length >= 8) min-height=44 testId=(active ? "trail-new" : "")
+          button "New tab" press=trailStep("new-tab", trail.selected)
+            disabled=(trailBusy or trail.tabs.length >= 8)
+            min-height=44
+            testId=(active ? "trail-new" : "")
           if trail.canUndo
-            button "Reopen closed tab" press=trailStep("undo-close", trail.selected) disabled=trailBusy min-height=44 testId=(active ? "trail-undo" : "")
+            button "Reopen closed tab" press=trailStep("undo-close", trail.selected)
+              disabled=trailBusy
+              min-height=44
+              testId=(active ? "trail-undo" : "")
           if trailError != ""
             text trailError role="alert"
           if trailStoreFailed
-            button "Retry browser storage" press=trailRetryStore min-height=44 testId=(active ? "trail-retry-store" : "")
+            button "Retry browser storage" press=trailRetryStore
+              min-height=44
+              testId=(active ? "trail-retry-store" : "")
         section
-          for t in trail.tabs key=t.id
-            row align-items="center"
-              button press=trailStep("select", t.id) disabled=trailBusy min-height=44 flex=1 testId=(active ? `trail-select-${t.id}` : "")
-                text (t.id == trail.selected ? `Selected · ${t.label}` : t.label) line-clamp=2
-              button "Close" press=trailStep("close", t.id) aria-label=`Close tab: ${t.label}` disabled=trailBusy min-height=44 testId=(active ? `trail-close-${t.id}` : "")
+          for t in trail.tabs key = t.id
+            column
+              button press=trailStep("select", t.id)
+                disabled=trailBusy
+                min-height=44
+                flex=1
+                testId=(active ? `trail-select-${t.id}` : "")
+                text (t.id == trail.selected ? `Selected · ${t.label}` : t.label)
+              button "Close" press=trailStep("close", t.id)
+                aria-label=`Close tab: ${t.label}`
+                disabled=trailBusy
+                min-height=44
+                testId=(active ? `trail-close-${t.id}` : "")

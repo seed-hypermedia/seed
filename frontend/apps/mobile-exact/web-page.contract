@@ -19,6 +19,7 @@ component WebPageScreen
     eid: string
     owner: string
     address: string
+    observing: bool
     active: bool
     close: action
   inject
@@ -53,7 +54,7 @@ component WebPageScreen
   derive waitingLabel = loading ? "Opening web page…" : "Waiting for web page…"
   derive status = not mounted ? "Unsupported web address" : (failure != "" ? failure : (hasPage ? pageLabel : waitingLabel))
   action started(e: FrameNavigation)
-    if active and not stopped and e.partitioned and e.navigationId > flight
+    if observing and not stopped and e.partitioned and e.navigationId > flight
       // Retry preserves whether the failed attempt was a link or a reload.
       // Native push is not a user-gesture attestation: scripts can cause it too.
       nativeFlight = trailNativeOp
@@ -66,14 +67,14 @@ component WebPageScreen
       committed = ""
       failure = ""
       loading = true
-    else if active and not stopped and e.partitioned and e.navigationId == flight and loading and pendingCommand == "" and failure == ""
+    else if observing and not stopped and e.partitioned and e.navigationId == flight and loading and pendingCommand == "" and failure == ""
       // Redirects belong to this flight, not to a new trail entry.
       if e.destination != ""
         attempted = e.destination
   // KVO also emits this for titles/icons after failure. It is display-only:
   // neither a native commit nor a settled-looking state notification is success.
   action moved(e: FrameNavigation)
-    if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and failure == "" and e.error == "" and e.destination == ""
+    if observing and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and failure == "" and e.error == "" and e.destination == ""
       committed = e.url
       if e.navigationId == settledFlight and rememberedUrl != e.url
         // A display-only notification is not proof that the trail cursor advanced.
@@ -83,7 +84,7 @@ component WebPageScreen
       if e.url != "" and webOrigin(e.url) == ""
         unavailable = true
   action finished(e: FrameNavigation)
-    if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and e.navigationId != settledFlight and failure == "" and e.error == "" and e.destination == "" and not e.loading
+    if observing and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and e.navigationId != settledFlight and failure == "" and e.error == "" and e.destination == "" and not e.loading
       // Contract state writes land at the end of the action. Compute adjacency once so
       // the toolbar cannot observe the previous, still-trusted value on an unmatched flight.
       let matched = nativeFlight != "" and nativeFlight == trailNativeOp and e.navigationType == "traverse" and e.url == (nativeFlight == "back" ? trail.liveBack : trail.liveForward)
@@ -114,7 +115,7 @@ component WebPageScreen
         unavailable = true
       trailEndNative(owner)
   action failed(e: FrameNavigation)
-    if active and not stopped and pendingCommand == "" and e.partitioned and ((e.navigationId == flight and loading) or (e.navigationId > flight and e.error == "crashed"))
+    if observing and not stopped and pendingCommand == "" and e.partitioned and ((e.navigationId == flight and loading) or (e.navigationId > flight and e.error == "crashed"))
       historyKnown = false
       trailFrameHistory(owner, false, false)
       trailEndNative(owner)

@@ -1,4 +1,4 @@
-use TrailBar from "./trail-browser.contract"
+use TrailBar, TrailView from "./trail-browser.contract"
 use Avatar, StatusLine from "./ui.contract"
 use DiscussSection, Discussion from "./discuss.contract"
 
@@ -104,12 +104,22 @@ component FacePile
     more: number
     testId: string
   view
-    row align-items="center" testId=testId aria-label=`${authorNames(authors)}${more > 0 ? ` and ${more} more` : ""}`
-      for a, i in authors key=a.uid
-        row margin-left=(i == 0 ? 0 : -6) border-radius="50%" border-style="solid" border-width=2 border-color="-exact-secondary-background" testId=(testId == "" ? "" : `${testId}-face-${i}`)
+    row align-items="center"
+      testId=testId
+      aria-label=`${authorNames(authors)}${more > 0 ? ` and ${more} more` : ""}`
+      for a, i in authors key = a.uid
+        row margin-left=(i == 0 ? 0 : -6)
+          border-radius="50%"
+          border-style="solid"
+          border-width=2
+          border-color="-exact-secondary-background"
+          testId=(testId == "" ? "" : `${testId}-face-${i}`)
           Avatar(name=a.name, url=a.avatar, size=20)
       if more > 0
-        text `+${more}` font="-exact-caption1" color="-exact-secondary-label" padding-left=4 testId=(testId == "" ? "" : `${testId}-more`)
+        text `+${more}` font="-exact-caption1"
+          color="-exact-secondary-label"
+          padding-left=4
+          testId=(testId == "" ? "" : `${testId}-more`)
 
 // pkg:cards — "💬 n" as the Messages symbol and the count; nothing when there are none.
 component CommentCount
@@ -118,7 +128,10 @@ component CommentCount
     testId: string
   view
     if count > 0
-      row gap=3 align-items="center" testId=testId aria-label=(count == 1 ? "1 comment" : `${count} comments`)
+      row gap=3
+        align-items="center"
+        testId=testId
+        aria-label=(count == 1 ? "1 comment" : `${count} comments`)
         image "symbol:messages" color="-exact-secondary-label" width=13 height=13 aria-label=""
         text `${count}` font="-exact-caption1" color="-exact-secondary-label"
 
@@ -131,7 +144,16 @@ component DocItemRow
     item: DocItem
     testId: string
   view
-    link href=item.href testId=testId display="flex" flex-direction="row" align-items="center" gap=12 padding-top=10 padding-bottom=10 color="-exact-label" text-decoration-line="none"
+    link href=item.href
+      testId=testId
+      display="flex"
+      flex-direction="row"
+      align-items="center"
+      gap=12
+      padding-top=10
+      padding-bottom=10
+      color="-exact-label"
+      text-decoration-line="none"
       if item.image != ""
         image item.image width=48 height=48 border-radius=10 object-fit="cover" aria-label=""
       column flex=1 min-width=0 gap=2
@@ -141,11 +163,18 @@ component DocItemRow
         if item.date != "" or item.authors.length > 0 or item.comments > 0
           row gap=6 align-items="center" flex-wrap="wrap"
             if item.authors.length > 0
-              text `${authorNames(item.authors)}${item.moreAuthors > 0 ? ` +${item.moreAuthors}` : ""}` font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 flex-shrink=1 min-width=0 testId=(testId == "" ? "" : `${testId}-authors`)
+              text `${authorNames(item.authors)}${item.moreAuthors > 0 ? ` +${item.moreAuthors}` : ""}` font="-exact-footnote"
+                color="-exact-secondary-label"
+                line-clamp=1
+                flex-shrink=1
+                min-width=0
+                testId=(testId == "" ? "" : `${testId}-authors`)
             if item.authors.length > 0 and item.date != ""
               text "·" font="-exact-footnote" color="-exact-tertiary-label" aria-hidden=true
             if item.date != ""
-              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-footnote" color="-exact-secondary-label" testId=(testId == "" ? "" : `${testId}-date`)
+              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-footnote"
+                color="-exact-secondary-label"
+                testId=(testId == "" ? "" : `${testId}-date`)
             CommentCount(count=item.comments, testId=(testId == "" ? "" : `${testId}-comments`))
       image "symbol:forward-chevron" color="-exact-tertiary-label" aria-label=""
 
@@ -160,20 +189,44 @@ component DocCard
     banner: bool
     testId: string
   view
-    link href=item.href testId=testId display="flex" flex-direction="column" flex=1 min-width=0 border-radius=12 overflow="hidden" background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
+    link href=item.href
+      testId=testId
+      display="flex"
+      flex-direction="column"
+      flex=1
+      min-width=0
+      border-radius=12
+      overflow="hidden"
+      background-color="-exact-secondary-background"
+      color="-exact-label"
+      text-decoration-line="none"
       if item.image != ""
         image item.image width="100%" height=(banner ? 200 : 120) object-fit="cover" aria-label=""
       column flex=1 gap=4 padding=12
-        text item.title font=(banner ? "-exact-title3" : "-exact-headline") font-weight=(banner ? 700 : 600) color="-exact-label" line-clamp=2 testId=(testId == "" ? "" : `${testId}-title`)
+        text item.title font=(banner ? "-exact-title3" : "-exact-headline")
+          font-weight=(banner ? 700 : 600)
+          color="-exact-label"
+          line-clamp=2
+          testId=(testId == "" ? "" : `${testId}-title`)
         if item.summary != ""
-          text item.summary font="-exact-subheadline" color="-exact-secondary-label" line-clamp=(banner ? 3 : 2)
+          text item.summary font="-exact-subheadline"
+            color="-exact-secondary-label"
+            line-clamp=(banner ? 3 : 2)
         view flex=1
         if item.authors.length > 0 or item.date != "" or item.comments > 0
           row gap=8 align-items="center" padding-top=6
             if item.authors.length > 0
-              FacePile(authors=item.authors, more=item.moreAuthors, testId=(testId == "" ? "" : `${testId}-faces`))
+              FacePile(
+                authors=item.authors,
+                more=item.moreAuthors,
+                testId=(testId == "" ? "" : `${testId}-faces`)
+              )
             if item.date != ""
-              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-caption1" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+              text readWhen(item.at, item.date, readNow, readUtc) font="-exact-caption1"
+                color="-exact-secondary-label"
+                flex=1
+                min-width=0
+                line-clamp=1
             else
               view flex=1
             CommentCount(count=item.comments, testId=(testId == "" ? "" : `${testId}-comments`))
@@ -185,69 +238,144 @@ component DocBlockView
     active: bool
     index: number
   view
-    row padding-left=(b.depth * 16) gap=8 align-items="flex-start" testId=tid(active, `block-${index}`)
+    row padding-left=(b.depth * 16)
+      gap=8
+      align-items="flex-start"
+      testId=tid(active, `block-${index}`)
       if b.marker != ""
-        text b.marker font="-exact-body" color="-exact-secondary-label" min-width=18 text-align="end"
-      column flex=1 min-width=0 gap=6 padding-left=(b.quote ? 12 : 0) border-left-style=(b.quote ? "solid" : "none") border-left-width=(b.quote ? 3 : 0) border-color="-exact-separator"
+        text b.marker font="-exact-body"
+          color="-exact-secondary-label"
+          min-width=18
+          text-align="end"
+      column flex=1
+        min-width=0
+        gap=6
+        padding-left=(b.quote ? 12 : 0)
+        border-left-style=(b.quote ? "solid" : "none")
+        border-left-width=(b.quote ? 3 : 0)
+        border-color="-exact-separator"
         if b.kind == "text"
           text b.md markup="markdown" font="type.reading" color="-exact-label" user-select="text"
         if b.kind == "heading"
-          text b.md markup="markdown" font=(b.level == 0 ? "-exact-title2" : "-exact-title3") font-weight=700 color="-exact-label" padding-top=(b.level == 0 ? 16 : 8)
+          text b.md markup="markdown"
+            font=(b.level == 0 ? "-exact-title2" : "-exact-title3")
+            font-weight=700
+            color="-exact-label"
+            padding-top=(b.level == 0 ? 16 : 8)
         if b.kind == "table"
           text b.md markup="markdown" font="-exact-callout" color="-exact-label"
         if b.kind == "code" or b.kind == "math"
-          column background-color="-exact-secondary-background" border-radius=10 padding="12px 14px" gap=6
+          column background-color="-exact-secondary-background"
+            border-radius=10
+            padding="12px 14px"
+            gap=6
             if b.caption != ""
               text b.caption font="-exact-caption1" color="-exact-secondary-label"
-            text b.md font="type.code" white-space="pre-wrap" color="-exact-label" user-select="text" testId=tid(active, "code-block")
+            text b.md font="type.code"
+              white-space="pre-wrap"
+              color="-exact-label"
+              user-select="text"
+              testId=tid(active, "code-block")
         if b.kind == "image"
           column gap=6
             if b.src != ""
-              image b.src width="100%" max-height=480 border-radius=10 object-fit="contain" aria-label=(b.title == "" ? "Image" : b.title) testId=tid(active, "doc-image")
+              image b.src width="100%"
+                max-height=480
+                border-radius=10
+                object-fit="contain"
+                aria-label=(b.title == "" ? "Image" : b.title)
+                testId=tid(active, "doc-image")
             if b.caption != ""
               text b.caption markup="markdown" font="-exact-footnote" color="-exact-secondary-label"
         if b.kind == "embed"
-          link href=b.href display="flex" flex-direction="column" gap=6 padding=14 border-radius=12 background-color="-exact-secondary-background" border-left-style="solid" border-left-width=3 border-color="brand" color="-exact-label" text-decoration-line="none" testId=tid(active, "embed-card")
+          link href=b.href
+            display="flex"
+            flex-direction="column"
+            gap=6
+            padding=14
+            border-radius=12
+            background-color="-exact-secondary-background"
+            border-left-style="solid"
+            border-left-width=3
+            border-color="brand"
+            color="-exact-label"
+            text-decoration-line="none"
+            testId=tid(active, "embed-card")
             if b.src != ""
               image b.src width="100%" height=140 border-radius=8 object-fit="cover" aria-label=""
             row gap=6 align-items="center"
               image (b.symbol == "" ? "symbol:document" : b.symbol) color="brand" aria-label=""
-              text b.title font="-exact-headline" color="-exact-label" flex=1 min-width=0 testId=tid(active, "embed-title")
+              text b.title font="-exact-headline"
+                color="-exact-label"
+                flex=1
+                min-width=0
+                testId=tid(active, "embed-title")
             if b.summary != ""
               text b.summary font="-exact-subheadline" color="-exact-secondary-label" line-clamp=3
             if b.authors.length > 0
               row gap=6 align-items="center"
                 FacePile(authors=b.authors, more=b.moreAuthors, testId=tid(active, "embed-faces"))
-                text authorNames(b.authors) font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0 line-clamp=1
+                text authorNames(b.authors) font="-exact-footnote"
+                  color="-exact-secondary-label"
+                  flex=1
+                  min-width=0
+                  line-clamp=1
         if b.kind == "query"
           column gap=0 testId=tid(active, "query-block")
             if b.items.length == 0
-              text (b.summary == "" ? "No documents yet." : b.summary) font="-exact-footnote" color="-exact-tertiary-label" padding-top=6 padding-bottom=6 testId=tid(active, "query-empty")
+              text (b.summary == "" ? "No documents yet." : b.summary) font="-exact-footnote"
+                color="-exact-tertiary-label"
+                padding-top=6
+                padding-bottom=6
+                testId=tid(active, "query-empty")
             if b.title == "Card" and b.items.length > 0
               // pkg:cards — a wrapping grid: as many 200-point cards as fit share a line (one on a phone, two in the
               // reading column), capped at the block's columnCount; a banner first card spans the width.
               column gap=12 padding-top=4 padding-bottom=4 testId=tid(active, "query-cards")
                 if b.banner
-                  for it in b.items.slice(0, 1) key=it.id
+                  for it in b.items.slice(0, 1) key = it.id
                     row testId=tid(active, "query-banner")
                       DocCard(item=it, banner=true, testId=tid(active, "query-card-0"))
                 row flex-wrap="wrap" gap=12 align-items="stretch" testId=tid(active, "query-grid")
-                  for it, j in b.items.slice(b.banner ? 1 : 0) key=it.id
-                    row flex=(b.columns == 1 ? "1 1 100%" : "1 1 200px") min-width=0 max-width=(b.columns == 1 ? "100%" : "none")
-                      DocCard(item=it, banner=false, testId=tid(active, `query-card-${b.banner ? j + 1 : j}`))
+                  for it, j in b.items.slice(b.banner ? 1 : 0) key = it.id
+                    row flex=(b.columns == 1 ? "1 1 100%" : "1 1 200px")
+                      min-width=0
+                      max-width=(b.columns == 1 ? "100%" : "none")
+                      DocCard(
+                        item=it,
+                        banner=false,
+                        testId=tid(active, `query-card-${b.banner ? j + 1 : j}`)
+                      )
                   // Zero-height spacers with the cards' basis keep an odd last card at one column's width.
                   if b.columns > 1
-                    for k in [0, 1] key=k
+                    for k in [0, 1] key = k
                       view flex="1 1 200px" height=0 aria-hidden=true
             if b.title != "Card"
-              for it, j in b.items key=it.id
-                column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
+              for it, j in b.items key = it.id
+                column border-top-style=(j == 0 ? "none" : "solid")
+                  border-top-width=1
+                  border-color="-exact-separator"
                   DocItemRow(item=it, testId=tid(active, `query-item-${j}`))
         if b.kind == "button"
-          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none"
+          link href=b.href
+            align-self="flex-start"
+            padding="8px 16px"
+            border-radius=999
+            background-color="brand"
+            color="ink.on-brand"
+            text-decoration-line="none"
             text b.title font="-exact-headline" color="ink.on-brand"
         if b.kind == "media"
-          link href=b.href display="flex" flex-direction="row" gap=10 align-items="center" padding=12 border-radius=10 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
+          link href=b.href
+            display="flex"
+            flex-direction="row"
+            gap=10
+            align-items="center"
+            padding=12
+            border-radius=10
+            background-color="-exact-secondary-background"
+            color="-exact-label"
+            text-decoration-line="none"
             image b.symbol color="brand" aria-label=""
             column flex=1 min-width=0
               text b.title font="-exact-callout" color="-exact-label"
@@ -266,7 +394,14 @@ component DocDiscussionSlot
     active: bool
   view
     column testId=tid(active, "doc-discussion-slot")
-      DiscussSection(uid=uid, path=path, active=active, discussions=discussions, now=discussNow, utc=discussUtc)
+      DiscussSection(
+        uid=uid,
+        path=path,
+        active=active,
+        discussions=discussions,
+        now=discussNow,
+        utc=discussUtc
+      )
 
 component DocScreen
   inject
@@ -284,7 +419,6 @@ component DocScreen
     retry: action
     refresh: action
     openDir: action
-    openSite: action
     useStart: action
     pinSite: action
     startEnabled: bool
@@ -304,75 +438,159 @@ component DocScreen
   action shareDoc
     share(title=page.title, url=page.shareUrl)
   view
-    column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
-      header display="flex" align-items="center"
-        // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
-        // instead of truncating at the inline title's width); the web draws the same heading in full.
-        text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
-        button press=openSite aria-label="Open site" testId=tid(active, "open-site")
-          text "Open site"
+    column navigationKey=eid
+      navigationScroll=`content-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      row align-items="center" justify-content="space-around" background-color="Canvas"
+        text title font="-exact-headline" flex=1 min-width=0 aria-label=title
+          padding-left=12
         if page.dirHref != ""
-          button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
+          button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory") min-height=44 min-width=44
             image "symbol:list"
         if page.uid != ""
-          button press=follow(`/comments/${encodeURIComponent(docRef(page))}`) display="flex" flex-direction="row" align-items="center" gap=4 aria-label=(commentCount == 0 ? "Discussion" : `Discussion, ${commentCount} ${commentCount == 1 ? "comment" : "comments"}`) testId=tid(active, "open-discussion")
+          button press=follow(`/comments/${encodeURIComponent(docRef(page))}`) min-height=44 min-width=44
+            display="flex"
+            flex-direction="row"
+            align-items="center"
+            gap=4
+            aria-label=(commentCount == 0 ? "Discussion" : `Discussion, ${commentCount} ${commentCount == 1 ? "comment" : "comments"}`)
+            testId=tid(active, "open-discussion")
             image "symbol:messages"
             if commentCount > 0
               text `${commentCount}` font-variant-numeric="tabular-nums"
         if page.shareUrl != ""
-          button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
+          button press=shareDoc aria-label="Share" testId=tid(active, "share-doc") min-height=44 min-width=44
             image "symbol:share"
-      list id=`content-${eid}` scroll=scrolled scrollTop=(loaded ? max(0, restoreY) : 0) appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
-        if home
-          button press=useStart min-height=44 testId=tid(active, "read-use-start")
-            text "Use browser start page"
-        if not home and startEnabled and loaded and page.server != ""
-          button press=pinSite(page.server) disabled=(pinBusy or pinnedUrls.includes(page.server) or pinnedUrls.length >= 32) min-height=44 testId=tid(active, "read-pin-site")
-            text (pinnedUrls.includes(page.server) ? `Pinned: ${page.server}` : (pinnedUrls.length >= 32 ? "Pinned sites full" : `Pin site: ${page.server}`))
-          if pinError != ""
-            text pinError role="alert" testId=tid(active, "read-pin-error")
-        if not loaded
-          column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-            if page.error != "" and page.ref == ref
-              StatusLine(message=page.error, retry=retry)
-              text "Check your connection, then try again." font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
-            else
-              progress aria-label="Loading" testId=tid(active, "doc-loading")
-        else
-          column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-            if page.summary != ""
-              // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
-              text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")
-            if page.authors.length > 0
-              row gap=8 align-items="center" flex-wrap="wrap"
-                row gap=0 align-items="center" flex-shrink=0
-                  for a, k in page.authors key=a.uid
-                    link href=a.href display="flex" align-items="center" justify-content="center" min-width=44 min-height=44 aria-label=a.name testId=tid(active, `doc-author-${k}`)
-                      Avatar(name=a.name, url=a.avatar, size=28)
-                column flex=1 flex-basis="8rem" min-width=0 gap=0
-                  text authorNames(page.authors) font="-exact-footnote" font-weight=600 color="-exact-label"
-                  if page.date != ""
-                    text readWhen(page.at, page.date, readNow, readUtc) testId=tid(active, "doc-date") font="-exact-footnote" color="-exact-secondary-label"
-            // L2: iOS draws the bar's discussion button as its symbol alone, so the count is also a line in the page.
-            if commentCount > 0
-              link href=`/comments/${encodeURIComponent(docRef(page))}` display="flex" flex-direction="row" align-items="center" gap=6 min-height=44 color="brand" text-decoration-line="none" testId=tid(active, "doc-comment-count")
-                image "symbol:messages" color="brand" aria-label=""
-                text (commentCount == 1 ? "1 comment" : `${commentCount} comments`) font="-exact-subheadline" color="brand"
-          if page.blocks.length == 0
-            column padding=20 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-              text "This page is empty." color="-exact-secondary-label" testId=tid(active, "doc-empty")
-          for b, i in page.blocks key=b.id
-            column padding="6px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-              DocBlockView(b=b, active=active, index=i)
-          if page.children.length > 0
-            column padding="24px 20px 0 20px" gap=4 max-width="40rem" width="100%" box-sizing="border-box" align-self="center" testId=tid(active, "doc-children")
-              text "In this space" font="-exact-footnote" color="-exact-secondary-label" text-transform="uppercase"
-              column background-color="-exact-secondary-background" border-radius=12 padding="0 14px"
-                for c, j in page.children key=c.id
-                  column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
-                    DocItemRow(item=c, testId=tid(active, `child-${j}`))
-          column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-            DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
+      // Clip the owned scroller at its layout bounds. It must not extend under
+      // the status bar or either row of controls on iOS.
+      column flex=1 min-height=0 overflow="hidden"
+        list id=`content-${eid}`
+          -exact-scroll-edge-effect="none"
+          scroll=scrolled
+          scrollTop=(loaded ? max(0, restoreY) : 0)
+          appearance="none"
+          refresh=refresh
+          refreshing=(loading and loaded)
+          flex=1
+          min-height=0
+          testId=tid(active, "doc-content")
+          text title role="heading" aria-level=1 padding="8px 20px" testId=tid(active, "doc-title")
+          if home
+            button press=useStart min-height=44 testId=tid(active, "read-use-start")
+              text "Use browser start page"
+          if not home and startEnabled and loaded and page.server != ""
+            button press=pinSite(page.server)
+              disabled=(pinBusy or pinnedUrls.includes(page.server) or pinnedUrls.length >= 32)
+              min-height=44
+              testId=tid(active, "read-pin-site")
+              text (pinnedUrls.includes(page.server) ? `Pinned: ${page.server}` : (pinnedUrls.length >= 32 ? "Pinned sites full" : `Pin site: ${page.server}`))
+            if pinError != ""
+              text pinError role="alert" testId=tid(active, "read-pin-error")
+          if not loaded
+            column padding=20
+              gap=12
+              align-items="center"
+              max-width="40rem"
+              width="100%"
+              box-sizing="border-box"
+              align-self="center"
+              if page.error != "" and page.ref == ref
+                StatusLine(message=page.error, retry=retry)
+                text "Check your connection, then try again." font="-exact-footnote"
+                  color="-exact-secondary-label"
+                  testId=tid(active, "doc-error")
+              else
+                progress aria-label="Loading" testId=tid(active, "doc-loading")
+          else
+            column padding="8px 20px 0 20px"
+              gap=8
+              max-width="40rem"
+              width="100%"
+              box-sizing="border-box"
+              align-self="center"
+              if page.summary != ""
+                // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
+                text page.summary font="-exact-callout"
+                  color="-exact-label"
+                  testId=tid(active, "doc-summary")
+              if page.authors.length > 0
+                row gap=8 align-items="center" flex-wrap="wrap"
+                  row gap=0 align-items="center" flex-shrink=0
+                    for a, k in page.authors key = a.uid
+                      link href=a.href
+                        display="flex"
+                        align-items="center"
+                        justify-content="center"
+                        min-width=44
+                        min-height=44
+                        aria-label=a.name
+                        testId=tid(active, `doc-author-${k}`)
+                        Avatar(name=a.name, url=a.avatar, size=28)
+                  column flex=1 flex-basis="8rem" min-width=0 gap=0
+                    text authorNames(page.authors) font="-exact-footnote"
+                      font-weight=600
+                      color="-exact-label"
+                    if page.date != ""
+                      text readWhen(page.at, page.date, readNow, readUtc) testId=tid(active, "doc-date")
+                        font="-exact-footnote"
+                        color="-exact-secondary-label"
+              // L2: iOS draws the bar's discussion button as its symbol alone, so the count is also a line in the page.
+              if commentCount > 0
+                link href=`/comments/${encodeURIComponent(docRef(page))}`
+                  display="flex"
+                  flex-direction="row"
+                  align-items="center"
+                  gap=6
+                  min-height=44
+                  color="brand"
+                  text-decoration-line="none"
+                  testId=tid(active, "doc-comment-count")
+                  image "symbol:messages" color="brand" aria-label=""
+                  text (commentCount == 1 ? "1 comment" : `${commentCount} comments`) font="-exact-subheadline"
+                    color="brand"
+            if page.blocks.length == 0
+              column padding=20
+                max-width="40rem"
+                width="100%"
+                box-sizing="border-box"
+                align-self="center"
+                text "This page is empty." color="-exact-secondary-label"
+                  testId=tid(active, "doc-empty")
+            for b, i in page.blocks key = b.id
+              column padding="6px 20px"
+                max-width="40rem"
+                width="100%"
+                box-sizing="border-box"
+                align-self="center"
+                DocBlockView(b=b, active=active, index=i)
+            if page.children.length > 0
+              column padding="24px 20px 0 20px"
+                gap=4
+                max-width="40rem"
+                width="100%"
+                box-sizing="border-box"
+                align-self="center"
+                testId=tid(active, "doc-children")
+                text "In this space" font="-exact-footnote"
+                  color="-exact-secondary-label"
+                  text-transform="uppercase"
+                column background-color="-exact-secondary-background"
+                  border-radius=12
+                  padding="0 14px"
+                  for c, j in page.children key = c.id
+                    column border-top-style=(j == 0 ? "none" : "solid")
+                      border-top-width=1
+                      border-color="-exact-separator"
+                      DocItemRow(item=c, testId=tid(active, `child-${j}`))
+            column padding="24px 20px 40px 20px"
+              max-width="40rem"
+              width="100%"
+              box-sizing="border-box"
+              align-self="center"
+              DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
 
       TrailBar(active=active)
 
@@ -394,14 +612,35 @@ component DirectoryScreen
   derive mine = dir.uid == uid
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
   view
-    column navigationKey=eid navigationPresentation="modal" navigationScroll=`dir-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`dir-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
       header display="flex" align-items="center"
         button id="back" press=close aria-label="Close" testId=tid(active, "directory-close")
           image "symbol:close"
-        text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
+        text (mine and dir.title != "" ? dir.title : "Directory") role="heading"
+          aria-level=2
+          flex=1
+          testId=tid(active, "directory-title")
       row padding="8px 16px"
-        input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
-      list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
+        input type="search"
+          value=query
+          input=search
+          placeholder="Search documents"
+          aria-label="Search documents"
+          flex=1
+          min-width=0
+          testId=tid(active, "directory-search")
+      list id=`dir-${eid}`
+        appearance="auto"
+        listStyle="inset-grouped"
+        flex=1
+        min-height=0
+        testId=tid(active, "directory-list")
         if not mine or (loading and dir.items.length == 0 and dir.error == "")
           section
             progress aria-label="Loading" testId=tid(active, "directory-loading")
@@ -411,9 +650,16 @@ component DirectoryScreen
               StatusLine(message=dir.error, retry=retry)
           section
             if rows.length == 0 and dir.error == ""
-              text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
-            for it, i in rows key=it.id
-              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+              text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label"
+                testId=tid(active, "directory-empty")
+            for it, i in rows key = it.id
+              button press=open(it.href)
+                display="flex"
+                flex-direction="row"
+                align-items="center"
+                gap=8
+                text-align="start"
+                testId=tid(active, `dir-row-${i}`)
                 if q == "" and it.depth > 0
                   column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
                 text it.title flex=1 min-width=0 color="-exact-label"
@@ -431,9 +677,17 @@ component AuthorScreen
     retry: action
   derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
   view
-    column navigationKey=eid navigationScroll=`author-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+    column navigationKey=eid
+      navigationScroll=`author-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
       header display="flex" align-items="center"
-        text (p.name == "" ? "Profile" : p.name) role="heading" aria-level=2 flex=1 testId=tid(active, "author-title")
+        text (p.name == "" ? "Profile" : p.name) role="heading"
+          aria-level=2
+          flex=1
+          testId=tid(active, "author-title")
       list id=`author-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         if p.uid == ""
           section
@@ -443,7 +697,10 @@ component AuthorScreen
             row gap=12 align-items="center" padding-top=8 padding-bottom=8
               Avatar(name=p.name, url=p.avatar, size=56)
               column flex=1 min-width=0 gap=2
-                text p.name font="-exact-title3" font-weight=700 color="-exact-label" testId=tid(active, "author-name")
+                text p.name font="-exact-title3"
+                  font-weight=700
+                  color="-exact-label"
+                  testId=tid(active, "author-name")
                 text p.shortId font="-exact-footnote" color="-exact-secondary-label"
             if p.summary != ""
               text p.summary font="-exact-callout" color="-exact-secondary-label"
@@ -457,7 +714,7 @@ component AuthorScreen
             section
               header
                 text "Documents"
-              for d, j in p.docs key=d.id
+              for d, j in p.docs key = d.id
                 DocItemRow(item=d, testId=tid(active, `author-doc-${j}`))
 
 // Opening a URL is navigation, not a change to the account or the configured server.
@@ -466,6 +723,11 @@ shape ReadOpenReply
   error: string
 
 component OpenSiteScreen
+  inject
+    trail: TrailView
+    trailBusy: bool
+    browserDetour: action
+    browserIdentity: string
   props
     eid: string
     active: bool
@@ -476,23 +738,68 @@ component OpenSiteScreen
     submit: action
     close: action
   view
-    column navigationKey=eid navigationPresentation="modal" navigationScroll=`open-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`open-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
       header
         button id="back" press=close aria-label="Cancel" testId=tid(active, "open-site-cancel")
           text "Cancel"
-        text "Open site" role="heading" aria-level=2
+        text "Browser controls" role="heading" aria-level=2
       list id=`open-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        if trail.url != ""
+          section
+            header
+              text (trail.kind == "web" ? "Web trail address" : "Seed requested address")
+            if trail.url.startsWith("http://")
+              text "Not secure"
+            text trail.url user-select="text"
+              font="-exact-body"
+              testId=tid(active, "browser-requested-address")
+            if trail.kind == "seed" and trail.server != ""
+              text "Seed lookup service" font="-exact-subheadline"
+              text trail.server user-select="text"
+                font="-exact-body"
+                testId=tid(active, "browser-lookup-service")
+            footer
+              text (trail.kind == "web" ? "This is the saved trail address. The web page shows its current committed origin and loading state." : "This is the requested address, not a claim about the publisher or a committed web origin.")
+        section
+          button "Inbox" press=browserDetour("activity")
+            disabled=busy
+            min-height=44
+            testId=tid(active, "browser-inbox")
+          button "Managed agents" press=browserDetour("agents")
+            disabled=busy
+            min-height=44
+            testId=tid(active, "browser-agents")
+          button browserIdentity press=browserDetour("me")
+            disabled=busy
+            min-height=44
+            testId=tid(active, "browser-identity")
         section
           header
-            text "Seed site URL"
-          input type="url" value=draft input=edit submit=submit(false) placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
+            text "Web address or Seed link"
+          input type="url"
+            value=draft
+            input=edit
+            submit=submit(false)
+            placeholder="https://hyper.media"
+            aria-label="Web address or Seed link"
+            testId=tid(active, "site-url")
           footer
             text "Open a Seed site or hm:// link in the reader, or browse an HTTP or HTTPS address as a web page."
         if error != ""
           section
             text error role="alert" color="-exact-system-red" testId=tid(active, "site-url-error")
         section
-          button press=submit(false) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
+          button press=submit(false)
+            disabled=(busy or trailBusy or draft.trim() == "")
+            testId=tid(active, "site-url-open")
             text (busy ? "Opening…" : "Open")
-          button press=submit(true) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-browse")
+          button press=submit(true)
+            disabled=(busy or trailBusy or draft.trim() == "")
+            testId=tid(active, "site-url-browse")
             text "Browse as web page"
