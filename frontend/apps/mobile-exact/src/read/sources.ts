@@ -14,7 +14,6 @@ function epochSeen(server: string, epoch: number) {
 }
 
 const readSources: Partial<Sources> = {
-  readCheckPin: async ([server, url]) => checkPin(server, url),
   readOpenSite: async ([input]) => openSite(input),
   // WORKAROUND (Exact): the web build's server render (host/web-js/build.mjs `main-server.js`)
   // installs no reserved `exactTime` answer, so once the app has any TS source the prerender asks the data module
@@ -24,6 +23,7 @@ const readSources: Partial<Sources> = {
     epochSeen(server, epoch)
     return loadDocs(server, refs)
   },
+  readCheckPin: async ([server, url]) => checkPin(server, url),
   readDirectory: async ([server, uid, epoch]) => {
     epochSeen(server, epoch)
     return loadDirectory(server, uid)
