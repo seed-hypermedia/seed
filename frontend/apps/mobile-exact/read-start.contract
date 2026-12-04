@@ -1,33 +1,73 @@
-// Device-local pinned site homes; never save drafts, query strings or fragments.
+// Small device-local successful-visit index. Pins remain canonical site homes;
+// recents retain exact addresses, renderer and (for hm links) the visited service.
+shape ReadRecent
+  kind: string
+  url: string
+  server: string
+  title: string
+
 component ReadStartScreen
   props
     eid: string
     active: bool
     pins: string[]
+    recents: ReadRecent[]
+    recentsError: bool
     openAddress: action
     openPin: action
     removePin: action
+    openRecent: action
+    clearRecents: action
     useHome: action
   view
     column navigationKey=eid navigationScroll=`start-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header
-        text "Start page" role="heading" aria-level=1
+        text "New tab" role="heading" aria-level=1 testId=(active ? "start-title" : "")
       list id=`start-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         section
-          button press=openAddress testId=(active ? "start-open" : "")
-            text "Enter a Seed address"
+          button press=openAddress min-height=44 testId=(active ? "start-open" : "")
+            text "Enter a Seed or web address"
+          footer
+            text "Browse without an identity. Open a Seed resource or browse the web."
+        section
+          header
+            text "Recently visited"
+          if recentsError
+            text "Couldn’t save or load recent visits on this device." role="status" testId=(active ? "start-recents-error" : "")
+          if recents.length == 0
+            text "Pages you successfully open appear here." testId=(active ? "start-recents-empty" : "")
+          for r, i in recents key=`${r.kind}|${r.server}|${r.url}`
+            button press=openRecent(r.kind, r.url, r.server) min-height=44 aria-label=`${r.title}. ${r.kind == "seed" ? "Seed" : "Web"}. ${r.url}` testId=(active ? `start-recent-${i}` : "")
+              column gap=4
+                text r.title font="-exact-headline" testId=(active ? `start-recent-title-${i}` : "")
+                text `${r.kind == "seed" ? "Seed" : "Web"} · ${r.url}` font="-exact-footnote" testId=(active ? `start-recent-address-${i}` : "")
+                if r.kind == "seed" and r.url.toLowerCase().startsWith("hm://")
+                  text `Via ${r.server}` font="-exact-footnote"
+          if recents.length > 0 or recentsError
+            button press=clearRecents min-height=44 testId=(active ? "start-clear-recents" : "")
+              text "Clear recent visits"
+          footer
+            text "Up to 32 recent addresses are kept on this device, including their query and fragment. This list is not open tabs."
         section
           header
             text "Pinned sites"
           if pins.length == 0
             text "Open a Seed site, then pin its address here." testId=(active ? "start-empty" : "")
           for p, i in pins key=p
-            button press=openPin(p) testId=(active ? `start-pin-${i}` : "")
+            button press=openPin(p) min-height=44 testId=(active ? `start-pin-${i}` : "")
               text p
-            button press=removePin(p) aria-label=`Remove ${p} from pinned sites` testId=(active ? `start-remove-${i}` : "")
+            button press=removePin(p) min-height=44 aria-label=`Remove ${p} from pinned sites` testId=(active ? `start-remove-${i}` : "")
               text "Remove pin"
+        if pins.length == 0 and recents.length == 0
+          section
+            header
+              text "Example site"
+            button press=openPin("https://hyper.media") min-height=44 testId=(active ? "start-example" : "")
+              text "Hypermedia · https://hyper.media"
+            footer
+              text "An example to explore, not a pinned site or a previous visit."
         section
-          button press=useHome testId=(active ? "start-use-home" : "")
+          button press=useHome min-height=44 testId=(active ? "start-use-home" : "")
             text "Use site home instead"
           footer
-            text "This device opens to your chosen start page. Changing it does not change your server."
+            text "This device keeps your start-page choice. Changing it does not change your identity or server."

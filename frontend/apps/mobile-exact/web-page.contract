@@ -19,11 +19,15 @@ component WebPageScreen
     address: string
     active: bool
     close: action
+  inject
+    readVisitedWeb: action
   // A failed provisional load has no committed URL. Keep its full destination
   // for an explicit new navigation; reloading would target the previous page.
   state attempted = ""
   state committed = ""
   state flight = 0
+  state rememberedFlight = -1
+  state rememberedUrl = ""
   state loading = false
   state failure = ""
   state unavailable = false
@@ -57,6 +61,17 @@ component WebPageScreen
       committed = e.url
       if e.url != "" and webOrigin(e.url) == ""
         unavailable = true
+      // Settled currententrychange also covers same-document/history updates.
+      // Title/icon-only notifications must not reorder the same successful visit.
+      if active and not e.loading and e.error == "" and webOrigin(e.url) != "" and (e.navigationId != rememberedFlight or e.url != rememberedUrl)
+        rememberedFlight = e.navigationId
+        rememberedUrl = e.url
+        readVisitedWeb(eid, e.url, "")
+  // Store only settled native URLs. A provisional load, error, or stale event
+  // cannot become a recent. Display the URL, never a guest-supplied origin label.
+  action finished(e: FrameNavigation)
+    if e.partitioned and e.navigationId >= flight and failure == "" and e.destination == "" and not e.loading and webOrigin(e.url) != ""
+      moved(e)
   action failed(e: FrameNavigation)
     if e.partitioned and e.navigationId >= flight
       // A crash without a provisional navigation has no new destination.
@@ -88,7 +103,7 @@ component WebPageScreen
           text "Reader"
         text "Web page" role="heading" aria-level=2
       if mounted
-        iframe id=frameId src=address partition="ordinary-web" apple.allowsBackForwardNavigationGestures=false navigate=started currententrychange=moved navigatesuccess=moved navigateerror=failed aria-label="Web content" testId=tid(active, "web-frame") width="100%" flex=1 min-height=0
+        iframe id=frameId src=address partition="ordinary-web" apple.allowsBackForwardNavigationGestures=false navigate=started currententrychange=moved navigatesuccess=finished navigateerror=failed aria-label="Web content" testId=tid(active, "web-frame") width="100%" flex=1 min-height=0
       else
         column flex=1 justify-content="center" padding=16
           text "This address can’t be shown in the web reader. Return to the reader to continue." font="-exact-body"

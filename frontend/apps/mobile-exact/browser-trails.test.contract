@@ -1,6 +1,6 @@
 test "Browse rejects a Seed document link but Open still accepts the same input"
   clock data
-  tap "open-site"
+  tap "start-open"
   clock settle
   type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
   tap "site-url-browse"
@@ -18,7 +18,7 @@ test "Browse rejects a Seed document link but Open still accepts the same input"
 // Start below home: popping to the default document is not a safe return.
 test "Browse opens ordinary web content; Back restores the originating reader entry"
   clock data
-  tap "open-site"
+  tap "start-open"
   clock settle
   type "site-url" "https://hyper.media/protocol/documents"
   type "site-url" key "Enter"
@@ -43,12 +43,12 @@ test "Browse opens ordinary web content; Back restores the originating reader en
   expect text "doc-title" == "Documents"
   back
   clock settle
-  expect text "doc-title" == "Hypermedia"
+  expect text "start-title" == "New tab"
 
 // WKWebView commits asynchronously. Its component-local URL is not a root state
 // for `clock until state`; tools/test-browser-frame.py waits on native UI instead.
 test "Browse accepts an ordinary .html path without requiring a Seed document"
-  tap "open-site"
+  tap "start-open"
   clock settle
   type "site-url" "https://example.org/index.html"
   tap "site-url-browse"

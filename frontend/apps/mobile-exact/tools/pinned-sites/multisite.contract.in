@@ -15,7 +15,6 @@ test "the selected identity and both pinned homes survive relaunch; removing one
   expect text "me-current-id" == "z6Mk…YJ2f · current"
   tap "tab-read"
   clock settle
-  tap "read-use-start"
   tap "start-open"
   clock settle
   type "site-url" "SITE_A/notes"
@@ -60,3 +59,354 @@ test "the selected identity and both pinned homes survive relaunch; removing one
   clock settle
   expect text "me-current-name" == "alice"
   expect text "me-current-id" == "z6Mk…YJ2f · current"
+
+test "successful recent visits are newest first, bounded to 32 and deduplicated by exact address"
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=0"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=1"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=2"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=3"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=4"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=5"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=6"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=7"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=8"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=9"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=10"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=11"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=12"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=13"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=14"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=15"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=16"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=17"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=18"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=19"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=20"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=21"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=22"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=23"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=24"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=25"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=26"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=27"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=28"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=29"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=30"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=31"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=32"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=32"
+  expect text "start-recent-address-31" == "Seed · SITE_A/notes?visit=1"
+  tap "start-recent-31"
+  clock data
+  clock settle
+  back
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=1"
+  expect text "start-recent-address-1" == "Seed · SITE_A/notes?visit=32"
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+  reload
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=1"
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+
+test "documents at the same path on different sites remain distinct recent destinations"
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_B/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes B"
+  back
+  clock settle
+  expect text "start-recent-title-0" == "Notes B"
+  expect text "start-recent-address-0" == "Seed · SITE_B/notes"
+  expect text "start-recent-title-1" == "Notes A"
+  expect text "start-recent-address-1" == "Seed · SITE_A/notes"
+  tap "start-recent-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  expect text "start-recent-title-0" == "Notes A"
+  expect text "start-recent-title-1" == "Notes B"
+  expect tree missing "start-recent-2"

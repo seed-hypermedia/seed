@@ -11,6 +11,7 @@ test "the four tabs are there and each opens"
   expect tree has "me-list"
 
 test "polish: the nav bar's discussion button opens every thread of the document"
+  tap "start-use-home"
   clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "open-discussion"

@@ -1,5 +1,21 @@
+test "fresh unsigned launch is New tab without fetching a home"
+  fail fetch "https:"
+  clock data
+  expect text "start-title" == "New tab"
+  expect tree has "start-open"
+  expect tree has "start-recents-empty"
+  expect tree has "start-example"
+  expect tree missing "doc-loading"
+  expect tree missing "doc-error"
+  expect state docs == []
+  expect state currentAccount == ""
+  expect state server == "https://hyper.media"
+  reload
+  clock data
+  expect text "start-title" == "New tab"
+  expect state readRecents == []
+
 test "start page keeps a pinned site home through reload without changing identity or server"
-  tap "read-use-start"
   clock settle
   expect tree has "start-empty"
   expect tree missing "doc-title"
@@ -43,7 +59,6 @@ test "start page keeps a pinned site home through reload without changing identi
   expect tree has "read-use-start"
 
 test "a failed visit is not pinnable and Back restores address entry on the start page"
-  tap "read-use-start"
   tap "start-open"
   clock settle
   type "site-url" "https://unreachable-typed.test"
@@ -61,3 +76,102 @@ test "a failed visit is not pinnable and Back restores address entry on the star
   tap "open-site-cancel"
   clock settle
   expect tree has "start-empty"
+
+test "successful Seed visits reopen exact query and fragment, deduplicate and clear durably"
+  tap "start-open"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents?from=recent#block"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  back
+  clock settle
+  expect text "start-recent-title-0" == "Documents"
+  expect text "start-recent-address-0" == "Seed · https://hyper.media/protocol/documents?from=recent#block"
+  reload
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · https://hyper.media/protocol/documents?from=recent#block"
+  tap "start-recent-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect state readRecentRef == "https://hyper.media/protocol/documents?from=recent#block"
+  back
+  clock settle
+  expect tree missing "start-recent-1"
+  tap "start-clear-recents"
+  clock data
+  reload
+  clock data
+  expect state readRecents == []
+  expect tree has "start-recents-empty"
+
+test "invalid and failed Seed submissions never become recent visits"
+  tap "start-open"
+  clock settle
+  type "site-url" "not a url"
+  tap "site-url-open"
+  clock data
+  expect tree has "site-url-error"
+  expect state readRecents == []
+  type "site-url" "https://unreachable-typed.test"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect tree has "doc-error"
+  expect state readRecents == []
+  back
+  clock settle
+  reload
+  clock data
+  expect tree has "start-recents-empty"
+
+test "saved home preference remains opt-in, and changing back to New tab persists"
+  tap "start-use-home"
+  clock data
+  expect state readStartEnabled == false
+  expect text "doc-title" == "Hypermedia"
+  reload
+  clock data
+  expect text "doc-title" == "Hypermedia"
+  expect tree has "read-use-start"
+  tap "read-use-start"
+  reload
+  clock data
+  expect state readStartEnabled == true
+  expect text "start-title" == "New tab"
+  expect state currentAccount == ""
+  expect state server == "https://hyper.media"
+
+test "an hm recent retains its service and suffix when reopened, without a duplicate"
+  tap "start-open"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary?from=recent#block"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  back
+  clock settle
+  expect state readRecents.0.server == "https://hyper.media"
+  tap "tab-me"
+  clock settle
+  tap "me-server"
+  clock settle
+  tap "me-server-dev"
+  expect state server == "https://dev.hyper.media"
+  tap "tab-read"
+  clock settle
+  tap "start-recent-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  expect state readContextServer == "https://hyper.media"
+  expect state readRecentRef == "https://hyper.media/hm/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary?from=recent#block"
+  back
+  clock settle
+  expect tree has "start-recent-0"
+  expect tree missing "start-recent-1"
+  expect state server == "https://dev.hyper.media"

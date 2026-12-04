@@ -1,5 +1,4 @@
 test "readable document from a gateway without a home never creates a pin"
-  tap "read-use-start"
   tap "start-open"
   clock settle
   type "site-url" "GATEWAY/hm/z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno"

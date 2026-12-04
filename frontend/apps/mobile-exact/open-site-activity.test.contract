@@ -21,7 +21,7 @@ test "Activity thread fetch and reply use the configured server, not the covered
   clock settle
   tap "tab-read"
   clock settle
-  tap "open-site"
+  tap "start-open"
   clock settle
   type "site-url" "https://hyper.media/protocol/documents"
   tap "site-url-open"

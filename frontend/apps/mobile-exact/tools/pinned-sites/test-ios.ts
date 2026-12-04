@@ -45,7 +45,7 @@ const dir = await mkdtemp(join(tmpdir(), 'seed-pins-'))
 const sites = [site('A'), site('B'), site('Gateway', false)]
 try {
   const cases = []
-  for (const name of ['gateway', 'multisite']) {
+  for (const name of ['gateway', 'multisite', 'recents']) {
     let text = await Bun.file(join(import.meta.dir, `${name}.contract.in`)).text()
     for (const [i, token] of ['SITE_A', 'SITE_B', 'GATEWAY'].entries())
       text = text.replaceAll(token, sites[i]!.url.origin)

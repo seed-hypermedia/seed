@@ -1,7 +1,7 @@
 // Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
-use ReadStartScreen from "./read-start.contract"
+use ReadStartScreen, ReadRecent from "./read-start.contract"
 use Avatar, StatusLine from "./ui.contract"
 use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
 use WebPageScreen from "./web-page.contract"
@@ -20,6 +20,10 @@ use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contra
 
 // Keep document links on the server of the visible reader, without changing account settings.
 fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
+
+// An hm link's saved service is part of its destination. The qualified reopen URL
+// and its hm spelling identify one recent visit, without losing query/fragment.
+fn readRecentTarget(url: string, server: string): string = url.toLowerCase().startsWith("hm://") ? `${server}/hm/${url.slice(5)}` : url
 
 shape Time
   epochAtZero: number
@@ -80,7 +84,11 @@ component App
   state currentAccount = "" persist
   resource time = exactTime() as shape Time
   // >>> pkg:read decl
-  state readStartEnabled = false persist
+  // Keep the existing persistence key: an explicit old home/start choice still wins.
+  // Only installations without a saved preference now start unsigned at New tab.
+  state readStartEnabled = true persist
+  resource readRecents = readRecentVisits() as shape ReadRecent[] else empty()
+  mutation readRecentSaved as shape ReadRecent[] queue refreshes readRecents
   state readPins: string[] = [] persist
   // A late home check must not apply to a new visit, including another visit to the same URL.
   state readPinEntry = ""
@@ -111,6 +119,11 @@ component App
   derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
   derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
+  // Record only the visible, completed Seed load, never validation or covered responses.
+  derive readRecentRef = top(nav).name == "doc" ? top(nav).params.ref : ""
+  derive readRecentPages = docs.filter(d => d.ref == readRecentRef and d.uid != "" and d.error == "" and (readRecentRef != "" or d.server == server))
+  task readRecentLoaded when nav.tab == "read" and (top(nav).name == "doc" or (top(nav).name == "read" and not readStartEnabled)) and not pending(docs) and not failed(docs) and readRecentPages.length > 0 key = `${top(nav).id}|${readRecentPages.map(d => `${d.server}|${d.ref}|${d.title}`).join("|")}`
+    after(1, readRememberDoc)
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
   resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
   // <<< pkg:read decl
@@ -289,6 +302,33 @@ component App
   action back
     nav = back(nav)
   // >>> pkg:read actions
+  // Recents are a small device-local index, not open-tab or scroll restoration.
+  // Exact URL + renderer + Seed server is the identity; revisits move to the front.
+  action readRememberVisit(kind: string, url: string, context: string, title: string)
+    if url != ""
+      send readRecentSaved = readSaveRecent(kind, url, context, title)
+  action readRememberDoc
+    match first(readRecentPages)
+      case some(d)
+        // shareUrl loses a typed query/fragment. Keep a whole requested URL verbatim;
+        // relative refs use the resolved server-qualified address instead.
+        let url = d.ref.toLowerCase().startsWith("hm://") or d.ref.toLowerCase().startsWith("https://") or d.ref.toLowerCase().startsWith("http://") ? d.ref : d.shareUrl
+        readRememberVisit("seed", url, d.server, d.title)
+      case none
+        readTick = readTick
+  // WebPageScreen injects readVisitedWeb and calls it only after a successful native
+  // navigation (including same-document visits), with committed URL (guest titles never become trusted labels).
+  // Its immutable entry id rejects callbacks after leaving/closing that page.
+  action readRememberWeb(eid: string, url: string, title: string)
+    if nav.tab == "read" and top(nav).name == "web-page" and `${top(nav).id}` == eid and (url.startsWith("https://") or url.startsWith("http://"))
+      readRememberVisit("web", url, "", title)
+  action readOpenRecent(kind: string, url: string, context: string)
+    // An hm URL has no service; keep the service of the successful visit even if
+    // the preferred server changed. Preserve its complete query and fragment.
+    let target = readRecentTarget(url, context)
+    nav = kind == "web" ? push(nav, path("web-page", url)) : push(nav, path("doc", target))
+  action readClearRecents
+    send readRecentSaved = readSaveRecent("clear", "", "", "")
   action readUseStart
     readStartEnabled = true
   action readUseHome
@@ -773,6 +813,7 @@ component App
     discussUtc = time.utcOffset
     readNow = time.epochAtZero + readTick
     readUtc = time.utcOffset
+    readVisitedWeb = readRememberWeb
   // <<< pkg:discuss provide
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%" accent-color="brand"
@@ -782,7 +823,7 @@ component App
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read" and readStartEnabled
-                ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
+                ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, recents=readRecents, recentsError=(failed(readRecents) or failed(readRecentSaved)), openRecent=readOpenRecent, clearRecents=readClearRecents, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
               if e.name == "read" and not readStartEnabled
                 DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
               if e.name == "doc"

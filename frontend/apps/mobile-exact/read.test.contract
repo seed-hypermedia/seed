@@ -3,6 +3,7 @@
 // The other scenarios exercise the live site.
 
 test "the site home loads with its title and blocks"
+  tap "start-use-home"
   clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "doc-content"
@@ -21,6 +22,8 @@ test "a child document pushes and Back returns home"
   clock data
   expect state server == "http://localhost:4790"
   tap "tab-read"
+  clock settle
+  tap "start-use-home"
   clock settle
   clock data
   expect tree has "child-0"
@@ -43,6 +46,8 @@ test "the directory opens, search filters, and a row opens its document"
   clock data
   expect state server == "http://localhost:4790"
   tap "tab-read"
+  clock settle
+  tap "start-use-home"
   clock settle
   clock data
   tap "open-directory"
@@ -69,6 +74,7 @@ test "the directory opens, search filters, and a row opens its document"
   expect text "doc-title" == "Hypermedia"
 
 test "an author chip opens the author's profile"
+  tap "start-use-home"
   clock data
   tap "doc-author-0"
   clock settle
@@ -119,6 +125,8 @@ test "document rows name their authors"
   expect state server == "http://localhost:4790"
   tap "tab-read"
   clock settle
+  tap "start-use-home"
+  clock settle
   clock data
   expect tree has "child-0"
   expect tree has "child-0-authors"
@@ -131,6 +139,8 @@ test "a failed load shows Retry and recovers"
   clock data
   expect state server == "http://localhost:4790"
   tap "tab-read"
+  clock settle
+  tap "start-use-home"
   clock settle
   clock data
   expect tree has "child-0"
@@ -148,7 +158,7 @@ test "a failed load shows Retry and recovers"
 
 // pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
 // custom scheme, so these deliver that location (what iOS's handler produces) on every host.
-test "an hm deep link opens its document in Read, over the home"
+test "an hm deep link opens its document in Read, over New tab"
   clock data
   type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary%3Fv%3Dx%23blk"
   clock settle
@@ -158,7 +168,7 @@ test "an hm deep link opens its document in Read, over the home"
   expect tree missing "doc-error"
   back
   clock settle
-  expect text "doc-title" == "Hypermedia"
+  expect text "start-title" == "New tab"
 
 test "a site URL deep link resolves through the site's home account"
   clock data
@@ -176,5 +186,6 @@ test "a deep link that is not a document says so"
   expect tree has "doc-error"
 
 test "a document's date shows (absolute when it is newer than the test clock)"
+  tap "start-use-home"
   clock data
   expect tree has "doc-date"
