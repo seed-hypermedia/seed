@@ -92,7 +92,7 @@ vi.mock('@shm/ui/text', () => ({
   SizableText: ({children}: {children: unknown}) => children,
 }))
 
-import {loader} from '../routes/$'
+import {loader} from '../routes/_document.$'
 
 describe('space settings page routing', () => {
   beforeEach(() => {

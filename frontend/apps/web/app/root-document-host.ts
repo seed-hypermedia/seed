@@ -9,9 +9,11 @@ export type RootDocumentPayload = SiteDocumentPayload & {
   accountUid?: string | null
 }
 
-/** Keep plain documents in the root host across custom-site index/splat switches. */
+/** Resolve plain document payloads for the shared index/splat layout. */
 export function getRootDocumentPayload(matches: {id: string; data: unknown}[]): RootDocumentPayload | null {
-  const match = matches.find((candidate) => candidate.id === 'routes/_index' || candidate.id === 'routes/$')
+  const match = matches.find(
+    (candidate) => candidate.id === 'routes/_document._index' || candidate.id === 'routes/_document.$',
+  )
   if (!match?.data) return null
   const payload = unwrap<RootDocumentPayload | string>(match.data)
   if (
