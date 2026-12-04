@@ -289,7 +289,11 @@ component DocScreen
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
   action shareDoc
-    share(title=page.title, url=page.shareUrl)
+    // Exact accepts only absolute HTTP(S) in url. Pass hm:// and bare-site addresses verbatim as a single text item.
+    if page.shareUrl.toLowerCase().startsWith("https://") or page.shareUrl.toLowerCase().startsWith("http://")
+      share(title=page.title, url=page.shareUrl)
+    else
+      share(title=page.title, text=page.shareUrl)
   view
     column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"

@@ -115,9 +115,9 @@ test "a failed load shows Retry and recovers"
 
 // pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
 // custom scheme, so these deliver that location (what iOS's handler produces) on every host.
-test "an hm deep link opens its document in Read, over the home"
+test "a plain hm deep link opens its document in Read, over the home"
   clock data
-  type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary%3Fv%3Dx%23blk"
+  type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary"
   clock settle
   clock data
   expect text "doc-title" == "Glossary"
@@ -126,6 +126,18 @@ test "an hm deep link opens its document in Read, over the home"
   back
   clock settle
   expect text "doc-title" == "Hypermedia"
+
+test "a pinned range deep link retains its exact address on Retry instead of opening latest"
+  clock data
+  type "app" "/d/hm%3A%2F%2Fz6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno%2Fi%2Fmobile-every-seed-address%3Fv%3Dbafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su%23Qrxw_QGI%5B0%3A6%5D"
+  clock settle
+  clock data
+  expect text "doc-error" == "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]"
+  tap "retry"
+  clock data
+  expect text "doc-error" == "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]"
+  expect tree missing "block-0"
+  expect tree has "share-doc"
 
 test "a site URL deep link resolves through the site's home account"
   clock data
