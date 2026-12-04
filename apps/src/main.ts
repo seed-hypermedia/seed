@@ -718,17 +718,21 @@ async function main(): Promise<void> {
     run: async (signal) => {
       const synced = await svc.syncMountedAgentNames({signal})
       if (synced > 0) console.log('[Agents Mount Names] Renamed mounted agents after their documents', {synced})
+      // A mounted agent's instructions are its document; any still stored here move there.
+      const moved = await svc.moveStoredInstructionsToDocuments({signal})
+      if (moved > 0) console.log('[Agents Mount Names] Retired stored instructions of mounted agents', {moved})
     },
   })
   // Trigger documents under mounted agents and running apps become triggers here; edits and
-  // removals follow within a tick, and triggers stored only here move into documents.
+  // removals follow within a tick, and triggers stored only here move into documents or are deleted.
   const triggerDocumentSync = new PollLoop({
     label: 'Agents Trigger Documents',
     intervalMs: MOUNT_NAME_SYNC_INTERVAL_MS,
     timeoutMs: MOUNT_NAME_SYNC_TIMEOUT_MS,
     run: async (signal) => {
-      const migrated = await svc.migrateStoredTriggersToDocuments({signal})
-      if (migrated > 0) console.log('[Agents Trigger Documents] Published stored triggers as documents', {migrated})
+      const retired = await svc.retireStoredTriggers({signal})
+      if (retired.published + retired.deleted > 0)
+        console.log('[Agents Trigger Documents] Retired stored triggers', retired)
       const synced = await svc.syncTriggerDocuments({signal})
       if (synced > 0) console.log('[Agents Trigger Documents] Synced trigger documents', {hosts: synced})
     },

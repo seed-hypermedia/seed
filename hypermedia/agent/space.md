@@ -2,9 +2,9 @@
 name: Space
 summary: An agent's Space is everything it has, as one tree of memory files, tools, triggers and its own definition.
 ---
-A **Space** is everything an [agent](../agent.md) has, as one tree. `~/memory/` holds its files. `~/tools/` holds its [tool documents](./tool-document.md). `~/triggers/` holds its [triggers](../trigger.md). `~/self` holds its own definition, which it can read and cannot change. The agent reaches all of it with two verbs, [read](./read.md) and [write](./write.md). <!-- id:EioLizGD -->
+A **Space** is everything an [agent](../agent.md) has, as one tree. `~/memory/` holds its files. `~/tools/` holds its [tool documents](./tool-document.md). `~/triggers/` lists its [triggers](../trigger.md). `~/self` holds its own definition, which it can read and cannot change. The agent reaches all of it with two verbs, [read](./read.md) and [write](./write.md). <!-- id:EioLizGD -->
 
-For example, `read ~/memory/notes.md` returns a note the agent saved in an earlier conversation, and `write ~/triggers/…` creates a rule that makes the agent act every morning.
+For example, `read ~/memory/notes.md` returns a note the agent saved in an earlier conversation, and `read ~/triggers/` lists the rules that make the agent act on its own, such as every morning.
 
 The Space is one of the three nouns of the runtime, beside the [Log](./log.md) and [Runs](./runs.md). The Space is what an agent *has*. The log is what happened. Runs are what executes. This page says what is in each branch, who can change it, and how the model learns what its Space holds.
 
@@ -20,8 +20,8 @@ The agent's owner reads the same tree. The Memory, Triggers and Settings tabs of
 | --- | --- | --- | --- |
 | `~/memory/` | the agent's own files | a file, or a directory listing | replaces a file whole; never gated by a grant |
 | `~/tools/` | one tool document per tool the agent holds | a tool's [contract](./contract.md); the bare path lists the verbs and everything [callable](./callables.md) | refused |
-| `~/triggers/` | the agent's triggers | one trigger with its recent firings; the bare path lists all | creates, edits, enables, disables or deletes a trigger |
-| `~/self` | the agent's own record | definition, stored prompt, owner's account id, [delegation budget](./delegation-budgets.md), grants, signing-key names, triggers, memory summary, [session](./session.md) count | refused: the definition is the owner's to edit |
+| `~/triggers/` | every trigger the agent runs | one trigger with its recent firings; the bare path lists all | refused with 410: a trigger is a document |
+| `~/self` | the agent's own record | definition, a note that its instructions are its document, owner's account id, [delegation budget](./delegation-budgets.md), grants, signing-key names, triggers, memory summary, [session](./session.md) count | refused: the definition is the owner's to edit |
 
 The exact behaviour of each address is in the [read](./read.md) and [write](./write.md) references.
 
@@ -43,7 +43,7 @@ A tool that an agent makes is a different thing. It is a [tool](../tool.md) docu
 
 # Triggers
 
-`~/triggers/` holds the agent's standing rules for acting when nobody asked. An agent manages its own triggers, and nobody has to approve them. See [triggers](./triggers.md), and the [security model](./security.md) for what that means.
+`~/triggers/` lists the agent's standing rules for acting when nobody asked, with their recent firings. Every trigger is a [trigger document](../trigger.md) under the agent's document or an app, and the agent creates or edits one by publishing that document. An agent manages its own triggers, and nobody has to approve them. See [triggers](./triggers.md), and the [security model](./security.md) for what that means.
 
 # Self
 
@@ -51,7 +51,7 @@ A tool that an agent makes is a different thing. It is a [tool](../tool.md) docu
 
 The agent cannot change `~/self`. The owner and writers change it in Settings, or with `UpdateAgent` in the [signed API](../build/signed-api.md).
 
-`~/self` shows only the prompt stored in the definition. For an agent that has a [document](../protocol/documents.md), the real instructions are that document. The agent can read it and, with write access, edit it like any other document. See [Agents are documents](./mounting.md).
+`~/self` does not hold the agent's instructions: it says they are the agent's [document](../protocol/documents.md) and names it. The agent can read it and, with write access, edit it like any other document. See [Agents are documents](./mounting.md).
 
 # How the model knows what it has
 

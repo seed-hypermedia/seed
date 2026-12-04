@@ -262,9 +262,10 @@ describe('api service', () => {
       const sessionId = await seedAgentSession(svc, owner, 'Legacy stored prompt')
       const before = db.query<{id: string}, []>('SELECT id FROM agents').get()!
       await send({_: 'MountAgent', agentId: before.id, documentId})
-      // Not migrated: the stored prompt still applies, and the document's tool card is listed.
+      // Once it is a document, the stored prompt no longer applies (the document has no
+      // instructions yet), and the document's tool card is listed.
       const legacy = await prompt(sessionId)
-      expect(legacy).toContain('Legacy stored prompt')
+      expect(legacy).not.toContain('Legacy stored prompt')
       expect(legacy).toContain(`- forecast — Weather for a city. (${toolId})`)
       // A writer published instructions into the document: they replace the stored prompt next turn.
       content = [
@@ -4192,16 +4193,16 @@ describe('api service', () => {
         await apisvc.createSignedEnvelope(account, {action: {_: 'CreateSession', agentId: createdAgent.agentId}}),
       )
       if (createdSession._ !== 'CreateSessionResponse') throw new Error('unexpected response')
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {name: 'Trigger', source: {type: 'site-update', resourcePrefix: 'hm://site'}, prompt: 'go'},
-          },
-        }),
+      const createdTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'Trigger',
+          source: {type: 'site-update', resourcePrefix: 'hm://site'},
+          prompt: 'go',
+        },
       )
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
       db.run(`INSERT INTO session_events (id, session_id, seq, event_cbor, created_at) VALUES (?, ?, ?, ?, ?)`, [
         'event-1',
         createdSession.sessionId,
@@ -4575,10 +4576,11 @@ describe('api service', () => {
     }
   })
 
-  test('creates, updates, lists, gets, and deletes agent triggers', async () => {
+  test('stores, lists, and gets agent triggers', async () => {
     const {db, dataDir, cleanup} = createTestState()
     try {
       const account = blobs.generateNobleKeyPair()
+      const accountId = blobs.principalToString(account.principal)
       const otherAccount = blobs.generateNobleKeyPair()
       const svc = new apisvc.Service(db, dataDir)
       await setDefaultProvider(svc, account)
@@ -4591,23 +4593,19 @@ describe('api service', () => {
         }),
       )
       if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            clientRequestId: 'trigger-create-1',
-            trigger: {
-              name: ' Comments on spec ',
-              prompt: ' Please triage this comment. ',
-              source: {type: 'document-comment', resource: ' hm://z6Mkdoc/spec ', author: ' z6Mkauthor '},
-            },
-          },
+      expect(() =>
+        apisvc.storeAgentTrigger(db, accountId, 'missing-agent', {
+          name: 'Nowhere',
+          prompt: 'p',
+          source: {type: 'webhook'},
         }),
-      )
-      expect(createdTrigger._).toBe('CreateAgentTriggerResponse')
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
+      ).toThrow('Agent not found')
+
+      const createdTrigger = apisvc.storeAgentTrigger(db, accountId, createdAgent.agentId, {
+        name: ' Comments on spec ',
+        prompt: ' Please triage this comment. ',
+        source: {type: 'document-comment', resource: ' hm://z6Mkdoc/spec ', author: ' z6Mkauthor '},
+      })
       expect(createdTrigger.trigger).toMatchObject({
         agentId: createdAgent.agentId,
         name: 'Comments on spec',
@@ -4616,48 +4614,22 @@ describe('api service', () => {
       })
       expect(agentPromptText(createdTrigger.trigger.prompt)).toBe('Please triage this comment.')
 
-      const repeatedCreate = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            clientRequestId: 'trigger-create-1',
-            trigger: {
-              name: ' Comments on spec ',
-              prompt: ' Please triage this comment. ',
-              source: {type: 'document-comment', resource: ' hm://z6Mkdoc/spec ', author: ' z6Mkauthor '},
-            },
+      const disabledTrigger = apisvc.storeAgentTrigger(db, accountId, createdAgent.agentId, {
+        name: 'Mentions',
+        enabled: false,
+        source: {
+          type: 'user-mention',
+          mentionedAccounts: [' z6Mkmentioned ', 'z6Mksecond', ' z6Mkmentioned '],
+          resourcePrefix: ' hm://z6Mksite ',
+        },
+        prompt: [
+          {
+            block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Block triage prompt.', attributes: {}},
+            children: [],
           },
-        }),
-      )
-      expect(repeatedCreate).toEqual(createdTrigger)
-
-      const listed = await svc.message(
-        await apisvc.createSignedEnvelope(account, {action: {_: 'ListAgentTriggers', agentId: createdAgent.agentId}}),
-      )
-      expect(listed._).toBe('ListAgentTriggersResponse')
-      if (listed._ !== 'ListAgentTriggersResponse') throw new Error('unexpected response')
-      expect(listed.triggers.map((trigger) => trigger.id)).toEqual([createdTrigger.trigger.id])
-
-      const updated = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'UpdateAgentTrigger',
-            triggerId: createdTrigger.trigger.id,
-            patch: {
-              enabled: false,
-              source: {
-                type: 'user-mention',
-                mentionedAccounts: [' z6Mkmentioned ', 'z6Mksecond', ' z6Mkmentioned '],
-                resourcePrefix: ' hm://z6Mksite ',
-              },
-            },
-          },
-        }),
-      )
-      expect(updated._).toBe('UpdateAgentTriggerResponse')
-      if (updated._ !== 'UpdateAgentTriggerResponse') throw new Error('unexpected response')
-      expect(updated.trigger).toMatchObject({
+        ],
+      })
+      expect(disabledTrigger.trigger).toMatchObject({
         enabled: false,
         source: {
           type: 'user-mention',
@@ -4666,45 +4638,30 @@ describe('api service', () => {
         },
       })
 
-      const updatedPrompt = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'UpdateAgentTrigger',
-            triggerId: createdTrigger.trigger.id,
-            patch: {
-              prompt: [
-                {
-                  block: {
-                    id: 'updated-trigger-prompt',
-                    type: 'Paragraph',
-                    text: 'Updated triage prompt.',
-                    attributes: {},
-                  },
-                  children: [],
-                },
-              ],
-            },
-          },
-        }),
+      const listed = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'ListAgentTriggers', agentId: createdAgent.agentId}}),
       )
-      expect(updatedPrompt._).toBe('UpdateAgentTriggerResponse')
-      if (updatedPrompt._ !== 'UpdateAgentTriggerResponse') throw new Error('unexpected response')
-      expect(agentPromptText(updatedPrompt.trigger.prompt)).toBe('Updated triage prompt.')
+      expect(listed._).toBe('ListAgentTriggersResponse')
+      if (listed._ !== 'ListAgentTriggersResponse') throw new Error('unexpected response')
+      expect(listed.triggers.map((trigger) => trigger.id).sort()).toEqual(
+        [createdTrigger.trigger.id, disabledTrigger.trigger.id].sort(),
+      )
 
       const loaded = await svc.message(
         await apisvc.createSignedEnvelope(account, {
-          action: {_: 'GetAgentTrigger', triggerId: createdTrigger.trigger.id},
+          action: {_: 'GetAgentTrigger', triggerId: disabledTrigger.trigger.id},
         }),
       )
       expect(loaded._).toBe('GetAgentTriggerResponse')
       if (loaded._ !== 'GetAgentTriggerResponse') throw new Error('unexpected response')
-      expect(agentPromptText(loaded.trigger.prompt)).toBe('Updated triage prompt.')
+      expect(agentPromptText(loaded.trigger.prompt)).toBe('Block triage prompt.')
       expect(loaded.sessions).toEqual([])
+      // The mention only matches the disabled trigger, which never fires.
       await expect(
-        svc.processActivityEvent(blobs.principalToString(account.principal), {
+        svc.processActivityEvent(accountId, {
           newMention: {sourceBlob: {cid: 'bafymention'}, target: 'hm://z6Mkmentioned'},
         }),
-      ).resolves.toMatchObject({checked: 0, matched: 0, fired: 0, skipped: 0, errors: 0})
+      ).resolves.toMatchObject({matched: 0, fired: 0, errors: 0})
       await expect(
         svc.message(
           await apisvc.createSignedEnvelope(otherAccount, {
@@ -4712,20 +4669,6 @@ describe('api service', () => {
           }),
         ),
       ).rejects.toThrow('Agent trigger not found')
-
-      const deleted = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'DeleteAgentTrigger', triggerId: createdTrigger.trigger.id},
-        }),
-      )
-      expect(deleted).toEqual({_: 'DeleteAgentTriggerResponse', triggerId: createdTrigger.trigger.id})
-
-      const empty = await svc.message(
-        await apisvc.createSignedEnvelope(account, {action: {_: 'ListAgentTriggers', agentId: createdAgent.agentId}}),
-      )
-      expect(empty._).toBe('ListAgentTriggersResponse')
-      if (empty._ !== 'ListAgentTriggersResponse') throw new Error('unexpected response')
-      expect(empty.triggers).toEqual([])
     } finally {
       sqlite.closeDatabase(db)
       cleanup()
@@ -4833,25 +4776,21 @@ describe('api service', () => {
         }),
       )
       if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'Every hour',
-              prompt: 'Run the scheduled task.',
-              source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
-              continuation: {
-                kind: 'newThread',
-                systemPrompt: 'You are the isolated scheduler worker.',
-                tools: ['search'],
-              },
-            },
+      const createdTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'Every hour',
+          prompt: 'Run the scheduled task.',
+          source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
+          continuation: {
+            kind: 'newThread',
+            systemPrompt: 'You are the isolated scheduler worker.',
+            tools: ['search'],
           },
-        }),
+        },
       )
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
       expect(createdTrigger.trigger.continuation).toEqual({
         kind: 'newThread',
         systemPrompt: 'You are the isolated scheduler worker.',
@@ -4901,32 +4840,24 @@ describe('api service', () => {
         `schedule:${createdTrigger.trigger.id}:${createdTrigger.trigger.createdAt + 60 * 60 * 1000}`,
       )
 
-      const deleted = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'DeleteAgentTrigger', triggerId: createdTrigger.trigger.id},
-        }),
-      )
-      expect(deleted).toEqual({_: 'DeleteAgentTriggerResponse', triggerId: createdTrigger.trigger.id})
+      // Only the next trigger may fire from here on.
+      db.run(`UPDATE agent_triggers SET enabled = 0 WHERE id = ?`, [createdTrigger.trigger.id])
 
-      const isolatedTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'Isolated worker',
-              prompt: 'Run without the agent persona.',
-              source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
-              continuation: {
-                kind: 'newThread',
-                systemPrompt: 'You are only the isolated worker.',
-                includeAgentSystemPrompt: false,
-              },
-            },
+      const isolatedTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'Isolated worker',
+          prompt: 'Run without the agent persona.',
+          source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}},
+          continuation: {
+            kind: 'newThread',
+            systemPrompt: 'You are only the isolated worker.',
+            includeAgentSystemPrompt: false,
           },
-        }),
+        },
       )
-      if (isolatedTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
       expect(isolatedTrigger.trigger.continuation).toMatchObject({includeAgentSystemPrompt: false})
       openAICallCount = 0
       globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
@@ -4993,25 +4924,21 @@ describe('api service', () => {
         }),
       )
       if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'Spec comments',
-              prompt: [
-                {
-                  block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Answer the comment.', attributes: {}},
-                  children: [],
-                },
-              ],
-              source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+      const createdTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'Spec comments',
+          prompt: [
+            {
+              block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Answer the comment.', attributes: {}},
+              children: [],
             },
-          },
-        }),
+          ],
+          source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+        },
       )
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
 
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const body = await fetchBodyText(url, init)
@@ -5133,25 +5060,21 @@ describe('api service', () => {
         }),
       )
       if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'Spec comments',
-              prompt: [
-                {
-                  block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Summarize the comment.', attributes: {}},
-                  children: [],
-                },
-              ],
-              source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+      const createdTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'Spec comments',
+          prompt: [
+            {
+              block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Summarize the comment.', attributes: {}},
+              children: [],
             },
-          },
-        }),
+          ],
+          source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+        },
       )
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
 
       globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
         openAICallCount += 1
@@ -10752,23 +10675,18 @@ describe('api service', () => {
         '  return {first: first.text, second: second.text}',
         '}',
       ].join('\n')
-      const createdTrigger = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'GitHub',
-              prompt: 'Handle the GitHub event.',
-              source: {type: 'webhook'},
-              continuation: {kind: 'script', script},
-            },
-          },
-        }),
+      const createdTrigger = apisvc.storeAgentTrigger(
+        db,
+        blobs.principalToString(account.principal),
+        createdAgent.agentId,
+        {
+          name: 'GitHub',
+          prompt: 'Handle the GitHub event.',
+          source: {type: 'webhook'},
+          continuation: {kind: 'script', script},
+        },
       )
-      if (createdTrigger._ !== 'CreateAgentTriggerResponse' || !createdTrigger.webhookSecret) {
-        throw new Error('unexpected response')
-      }
+      if (!createdTrigger.webhookSecret) throw new Error('expected a webhook secret')
       globalThis.fetch = mock(async () =>
         openAIStreamResponse([
           {id: 'child', choices: [{delta: {content: 'Done.'}}]},

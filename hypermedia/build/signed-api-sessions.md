@@ -316,7 +316,7 @@ You must send one of `rootRunId`, `sessionId` or `agentId`. When you send severa
 
 Response: `{_: 'SignalRunResponse', runId, delivered}`. <!-- id:qIWUpNgB -->
 
-Sends a named signal to a run that waits on `ctx.waitForEvent`, and wakes it with the payload. A person or another system uses it to answer a [script](../agent/script.md) that waits for something no document activity can express: an approval, a webhook, a decision. The **Answer** button on a run card sends the run's `RunWaitInfo.answerWith` signal. If the run is not waiting for this signal, that is not an error: `delivered` is `false`. A run that paused because it used up its budget is waiting for permission, not for data. Any signal resumes it. A trigger with a `wake` continuation uses the same delivery. See [wake source](../agent/wake-source.md). <!-- id:0pKr7fmV -->
+Sends a named signal to a run that waits on `ctx.waitForEvent`, and wakes it with the payload. A person or another system uses it to answer a [script](../agent/script.md) that waits for something no document activity can express: an approval, a webhook, a decision. The **Answer** button on a run card sends the run's `RunWaitInfo.answerWith` signal. If the run is not waiting for this signal, that is not an error: `delivered` is `false`. A run that paused because it used up its budget is waiting for permission, not for data. Any signal resumes it. See [wake source](../agent/wake-source.md). <!-- id:0pKr7fmV -->
 
 ## `GetRunJournal` <!-- id:Gpszao3B -->
 

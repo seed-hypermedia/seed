@@ -2,13 +2,13 @@
 name: Wake Source
 summary: A wake source is whatever ends a park, which is children finishing, a timer, a signal or an activity event.
 ---
-A **wake source** is whatever ends a [park](./park.md), so that the waiting [run](./runs.md) goes on. It is one of: [children](./child.md) finishing, a timer, a `SignalRun`, or an activity event. A `SignalRun` is sent by the **Answer** button on the run card, or by a [trigger](../trigger.md) whose firing wakes a run. See the [signed API](../build/signed-api.md) for `SignalRun`. <!-- id:_M5QUcYg -->
+A **wake source** is whatever ends a [park](./park.md), so that the waiting [run](./runs.md) goes on. It is one of: [children](./child.md) finishing, a timer, a `SignalRun`, or an activity event. A `SignalRun` is sent by the **Answer** button on the run card, or by a person or system through the signed API. See the [signed API](../build/signed-api.md) for `SignalRun`. <!-- id:_M5QUcYg -->
 
 | Park reason | What wakes the run |
 | --- | --- |
 | `children` | the last pending child finishes |
 | `timer` | the time comes; one sweep puts every waiting run whose time has passed back in the queue |
-| `event` | a matching activity event, a `SignalRun`, or a trigger whose firing wakes a run |
+| `event` | a matching activity event, or a `SignalRun` |
 
 The type also has a **Resume** action for a run paused on a budget. No run pauses on a budget, so nothing uses it.
 
