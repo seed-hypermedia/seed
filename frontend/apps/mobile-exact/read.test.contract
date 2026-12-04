@@ -1,5 +1,6 @@
-// pkg:read — the Read tab against live https://hyper.media (read-only). Assertions are structural (a title, blocks,
-// rows exist) so edits to the published docs don't break them; the few exact strings are long-lived names.
+// pkg:read — the four child/directory scenarios open the immutable loopback site.
+// Block HTTPS in those cases so even the covered default home cannot supply data.
+// The other scenarios exercise the live site.
 
 test "the site home loads with its title and blocks"
   clock data
@@ -13,6 +14,14 @@ test "the site home loads with its title and blocks"
   expect tree has "doc-discussion-slot"
 
 test "a child document pushes and Back returns home"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  tap "tab-read"
+  clock settle
   clock data
   expect tree has "child-0"
   tap "child-0"
@@ -27,6 +36,14 @@ test "a child document pushes and Back returns home"
   expect tree has "child-0"
 
 test "the directory opens, search filters, and a row opens its document"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  tap "tab-read"
+  clock settle
   clock data
   tap "open-directory"
   clock settle
@@ -94,20 +111,36 @@ test "a Card query renders a card grid with face piles"
   expect tree missing "doc-error"
 
 test "document rows name their authors"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  tap "tab-read"
+  clock settle
   clock data
   expect tree has "child-0"
   expect tree has "child-0-authors"
 
 test "a failed load shows Retry and recovers"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  tap "tab-read"
+  clock settle
   clock data
   expect tree has "child-0"
-  fail fetch "https://hyper.media"
+  fail fetch "http:"
   tap "child-0"
   clock settle
   clock data
   expect tree has "doc-error"
   expect tree has "retry"
-  pass fetch "https://hyper.media"
+  pass fetch "http:"
   tap "retry"
   clock data
   expect tree missing "doc-error"

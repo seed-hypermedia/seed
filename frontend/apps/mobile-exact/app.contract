@@ -4,6 +4,7 @@
 use BookmarkItem, BookmarksScreen from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
 use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
+use WebPageScreen from "./web-page.contract"
 use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
 use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, AgentProvidersScreen, AgentServerScreen, AgentLive, AgentsOverview, AgentModels, AgentThread, AgentRuns, AgentReply, AgentSettingReply from "./agents.contract"
 use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
@@ -57,6 +58,7 @@ routes nav
     // >>> pkg:read routes
     bookmarks "/bookmarks"
     open-site "/open-site"
+    web-page "/web/:address"
     directory "/dir/:uid"
     author "/a/:uid"
     // <<< pkg:read routes
@@ -111,6 +113,7 @@ component App
   // A single submission may be pending. Edits and new modal visits invalidate its reply.
   state readSiteRevision = 0
   state readSiteSubmittedRevision = 0
+  state readSiteAsWeb = false
   derive readSiteReplyCurrent = top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
   mutation readSiteOpened as shape ReadOpenReply then readSiteAfterOpen
   state readEpoch = 0
@@ -332,10 +335,11 @@ component App
     readSiteRevision = readSiteRevision + 1
     readSiteDraft = v
     readSiteError = ""
-  action readSubmitSite
+  action readSubmitSite(asWeb: bool)
     if not pending(readSiteOpened) and readSiteDraft.trim() != ""
+      readSiteAsWeb = asWeb
       readSiteSubmittedRevision = readSiteRevision
-      send readSiteOpened = readOpenSite(readSiteDraft)
+      send readSiteOpened = readOpenSite(readSiteDraft, asWeb)
   action readSiteAfterOpen
     if readSiteReplyCurrent
       match readSiteOpened
@@ -344,7 +348,7 @@ component App
             readSiteError = r.error
           else
             let n = back(nav)
-            nav = push(n, path("doc", r.url))
+            nav = readSiteAsWeb ? push(n, path("web-page", r.url)) : push(n, path("doc", r.url))
         case none
           readSiteError = "Could not open this link. Try again."
   action readClockStep
@@ -842,6 +846,8 @@ component App
                 BookmarksScreen(eid=`${e.id}`, active=(e.id == top(nav).id), items=readShelfItems, selectedFilter=readBookmarkFilter, setFilter=readSetBookmarkFilter, open=readOpenBookmark, remove=readRemoveBookmark, back=back, refresh=readRefresh)
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
+              if e.name == "web-page"
+                WebPageScreen(eid=`${e.id}`, address=e.params.address, active=(e.id == top(nav).id), close=back)
               if e.name == "directory"
                 DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls)
               if e.name == "author"

@@ -1,0 +1,58 @@
+test "Browse rejects a Seed document link but Open still accepts the same input"
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
+  tap "site-url-browse"
+  clock data
+  expect text "site-url-error" == "Use Open for an hm:// document link."
+  expect text "site-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
+  expect tree missing "web-frame"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  expect tree has "block-0"
+  expect tree missing "web-frame"
+
+// Start below home: popping to the default document is not a safe return.
+test "Browse opens ordinary web content; Back restores the originating reader entry"
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "open-site"
+  clock settle
+  type "site-url" "http://127.0.0.1:4790/activity/hm/api/config"
+  tap "site-url-browse"
+  clock data
+  clock settle
+  expect tree missing "site-url"
+  expect tree has "web-frame"
+  expect tree has "web-origin"
+  expect tree has "web-close"
+  expect disabled "web-forward"
+  tap "web-back"
+  clock settle
+  expect tree missing "web-frame"
+  expect tree missing "site-url"
+  expect text "doc-title" == "Documents"
+  back
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+
+// WKWebView commits asynchronously. Its component-local URL is not a root state
+// for `clock until state`; tools/test-browser-frame.py waits on native UI instead.
+test "Browse accepts an ordinary .html path without requiring a Seed document"
+  tap "open-site"
+  clock settle
+  type "site-url" "https://example.org/index.html"
+  tap "site-url-browse"
+  clock data
+  clock settle
+  expect tree missing "site-url-error"
+  expect tree has "web-frame"

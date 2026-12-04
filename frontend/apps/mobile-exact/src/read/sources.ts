@@ -29,7 +29,7 @@ export function readBookmarkChanges([server, refs, _epoch]: [string, Bookmark[],
 }
 
 const readSources: Partial<Sources> = {
-  readOpenSite: async ([input]) => openSite(input),
+  readOpenSite: async ([input, asWeb]) => openSite(input, asWeb),
   // WORKAROUND (Exact): the web build's server render (host/web-js/build.mjs `main-server.js`)
   // installs no reserved `exactTime` answer, so once the app has any TS source the prerender asks the data module
   // for it and the build fails. Browser and native hosts answer `exactTime` themselves before the data module is
