@@ -64,7 +64,12 @@ def require(tree, pattern):
         raise RuntimeError(f'Expected native node {pattern!r} in:\n{tree}')
 
 
-READER = r'\[navigation-bar\] "Hypermedia"$'
+def require_reader():
+    # XCTest may label the navigation bar after its leading button. Check the
+    # actual document title and reader control on both AX backends instead.
+    tree = device('snapshot', '-i')
+    require(tree, r'\[text\] "Hypermedia"$')
+    require(tree, r'\[button\] "Open site"$')
 
 
 @contextmanager
@@ -72,7 +77,7 @@ def reader_session():
     device('open', 'media.hyper.seed', '--foreground', '--relaunch')
     try:
         device('wait', 'text', 'Hypermedia', '90000')
-        require(device('snapshot', '-i'), READER)
+        require_reader()
         yield
     finally:
         device('close')
@@ -95,7 +100,7 @@ def committed(origin):
 def back_to_reader(label='Back to reader'):
     device('press', f'label="{label}"', '--settle')
     device('wait', 'text', 'Open site', '15000')
-    require(device('snapshot', '-i'), READER)
+    require_reader()
 
 
 def redirect_case():
