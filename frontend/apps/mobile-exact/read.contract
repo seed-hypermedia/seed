@@ -462,12 +462,14 @@ component OpenSiteScreen
         section
           header
             text "Seed site URL"
-          input type="url" value=draft input=edit submit=submit placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
+          input type="url" value=draft input=edit submit=submit(false) placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
           footer
-            text "Enter a Seed site address or an hm:// document link."
+            text "Open a Seed site or hm:// link in the reader, or browse an HTTP or HTTPS address as a web page."
         if error != ""
           section
             text error role="alert" color="-exact-system-red" testId=tid(active, "site-url-error")
         section
-          button press=submit disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
+          button press=submit(false) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
             text (busy ? "Opening…" : "Open")
+          button press=submit(true) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-browse")
+            text "Browse as web page"

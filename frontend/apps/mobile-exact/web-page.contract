@@ -1,0 +1,96 @@
+use tid from "./read.contract"
+
+// Launch URLs are serialized by the data source; committed URLs come from the native frame,
+// not the guest. Display their complete ASCII authority (including IPv6 brackets and port).
+// Refuse userinfo or ambiguous characters rather than showing only a friendly part of a host.
+fn webBefore(s: string, mark: string): string = s.includes(mark) ? s.slice(0, s.indexOf(mark)) : s
+fn webAuthority(s: string): string = webBefore(webBefore(webBefore(s, "/"), "?"), "#")
+fn webDisplayable(s: string): bool = s != "" and s.length <= 259 and not s.split("").map(c => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]".includes(c)).includes(false)
+// Read one character beyond the limit: a clipped authority can never pass webDisplayable.
+fn webOriginLabel(scheme: string, authority: string): string = webDisplayable(authority) ? scheme + authority.toLowerCase() : ""
+fn webOriginFor(url: string, scheme: string): string = webOriginLabel(scheme, webAuthority(url.slice(scheme.length, scheme.length + 260)))
+fn webOrigin(url: string): string = url.startsWith("https://") ? webOriginFor(url, "https://") : (url.startsWith("http://") ? webOriginFor(url, "http://") : "")
+
+// One instance per keyed reader entry. address is its immutable launch target, not a
+// binding to the guest's current URL; history commands must not reassign iframe.src.
+component WebPageScreen
+  props
+    eid: string
+    address: string
+    active: bool
+    close: action
+  state committed = ""
+  state flight = 0
+  state loading = false
+  state failure = ""
+  state unavailable = false
+  state canBack = false
+  state canForward = false
+  derive frameId = `web-guest-${eid}`
+  derive origin = webOrigin(committed)
+  derive mounted = webOrigin(address) != "" and not unavailable
+  derive hasPage = mounted and origin != "" and failure == ""
+  derive pageLabel = origin.startsWith("http://") ? `Not secure · ${origin}` : origin
+  derive waitingLabel = loading ? "Opening web page…" : "Waiting for web page…"
+  derive status = not mounted ? "Unsupported web address" : (failure != "" ? failure : (hasPage ? pageLabel : waitingLabel))
+  action updateHistory(e: FrameNavigation)
+    flight = e.navigationId
+    canBack = e.canGoBack
+    canForward = e.canGoForward
+  action started(e: FrameNavigation)
+    if e.partitioned and e.navigationId >= flight
+      updateHistory(e)
+      committed = ""
+      failure = ""
+      loading = true
+  // currententrychange can also be a title, icon or history notification *after* a
+  // provisional failure. It must not promote the previous page back to a success.
+  action moved(e: FrameNavigation)
+    if e.partitioned and e.navigationId >= flight and failure == "" and e.destination == ""
+      updateHistory(e)
+      loading = e.loading
+      committed = e.url
+      if e.url != "" and webOrigin(e.url) == ""
+        unavailable = true
+  action failed(e: FrameNavigation)
+    if e.navigationId >= flight
+      updateHistory(e)
+      loading = false
+      committed = ""
+      failure = e.error == "crashed" ? "This page stopped responding." : (e.error == "AbortError" ? "Navigation stopped." : "Couldn’t load the web page.")
+  action goBack
+    traverseHistory(frameId, -1)
+  action goForward
+    traverseHistory(frameId, 1)
+  action refreshPage
+    if hasPage
+      reload(frameId)
+  action halt
+    stopLoading(frameId)
+  action sharePage
+    if hasPage
+      share(url=committed)
+  view
+    column navigationKey=eid navigationPresentation="modal" position="absolute" inset=0 display="flex" flex-direction="column"
+      header
+        button id="back" press=close aria-label="Return to reader" testId=tid(active, "web-close")
+          text "Reader"
+        text "Web page" role="heading" aria-level=2
+      if mounted
+        iframe id=frameId src=address partition="ordinary-web" apple.allowsBackForwardNavigationGestures=false navigate=started currententrychange=moved navigatesuccess=moved navigateerror=failed aria-label="Web content" testId=tid(active, "web-frame") width="100%" flex=1 min-height=0
+      else
+        column flex=1 justify-content="center" padding=16
+          text "This address can’t be shown in the web reader. Return to the reader to continue." font="-exact-body"
+      column gap=4 padding=8
+        text status role="status" aria-label=`Web address: ${status}` font="-exact-body" testId=tid(active, "web-origin")
+        row role="group" aria-label="Web navigation" flex-wrap="wrap" justify-content="space-around"
+          if mounted and canBack
+            button "Back" press=goBack aria-label="Go back in web page" min-height=44 min-width=44 testId=tid(active, "web-back")
+          else
+            button "Back" press=close aria-label="Back to reader" min-height=44 min-width=44 testId=tid(active, "web-back")
+          button "Forward" press=goForward disabled=(not mounted or not canForward) min-height=44 min-width=44 testId=tid(active, "web-forward")
+          if loading and mounted
+            button "Stop" press=halt min-height=44 min-width=44 testId=tid(active, "web-stop")
+          else
+            button "Reload" press=refreshPage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-reload")
+          button "Share" press=sharePage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-share")
