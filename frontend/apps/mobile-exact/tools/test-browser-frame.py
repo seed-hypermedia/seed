@@ -84,7 +84,7 @@ def reader_session():
 
 
 def browse(url):
-    device('press', 'label="Open site"', '--settle')
+    device('press', 'role=button label="Open site"', '--settle')
     device('fill', 'role=text-field', url, '--settle')
     device('find', 'text', 'Browse as web page', 'click', '--first')
 
@@ -98,7 +98,7 @@ def committed(origin):
 
 
 def back_to_reader(label='Back to reader'):
-    device('press', f'label="{label}"', '--settle')
+    device('press', f'role=button label="{label}"', '--settle')
     device('wait', 'text', 'Open site', '15000')
     require_reader()
 
@@ -119,7 +119,7 @@ def retry(origin, go_online, response_ready):
     require(tree, r'\[button\] "Share" \[disabled\]$')
     require(tree, r'\[button\] "Retry"$')
     go_online()
-    device('press', 'label="Retry"', '--settle')
+    device('press', 'role=button label="Retry"', '--settle')
     try:
         pending = 'Web address: Opening web page…'
         device('wait', 'text', pending, '15000')
