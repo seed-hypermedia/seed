@@ -61,7 +61,7 @@ def body_pixels(name):
 
 
 def open_seed(url):
-    u.press('Address'); u.wait('Seed site URL')
+    u.press('Address and controls'); u.wait('Web address or Seed link')
     u.device('fill', 'role=text-field', url, '--settle')
     u.device('press', 'role=cell label="Open"', '--settle')
 
@@ -132,7 +132,7 @@ def reader_links(stack):
     open_seed(other); u.wait(TITLES['other']); u.wait('OTHER marker 00')
     u.snap('first-tab')
     untouched = selected(state('first-tab'))
-    u.press('Tabs (1)'); u.click('New tab'); u.wait('Tabs (2)')
+    u.press('Tabs, 1 open'); u.click('New tab'); u.wait('Tabs, 2 open')
     open_seed(alpha); u.wait(TITLES['alpha']); u.wait('ALPHA marker 00')
     u.snap('alpha-top')
     for _ in range(8):
@@ -181,10 +181,10 @@ def reader_links(stack):
     saved = state('back-from-directory')
     assert next(t for t in saved['tabs'] if t['id'] == untouched['id']) == untouched, saved
     assert selected(saved)['cursor'] == 0
-    u.press('Tabs (2)'); u.snap('tabs'); u.press(TITLES['other']); u.wait(TITLES['other']); u.wait('OTHER marker 00')
+    u.press('Tabs, 2 open'); u.snap('tabs'); u.press(TITLES['other']); u.wait(TITLES['other']); u.wait('OTHER marker 00')
     tree = u.snap('first-tab-unchanged')
     assert '[button] "Back" [disabled]' in tree and '[button] "Forward" [disabled]' in tree, tree
-    u.press('Tabs (2)'); u.press(TITLES['alpha']); u.wait(TITLES['alpha']); time.sleep(1)
+    u.press('Tabs, 2 open'); u.press(TITLES['alpha']); u.wait(TITLES['alpha']); time.sleep(1)
     restored('second-tab-restored')
     print('PASS Directory row and Back restore reader pixels and offset; other tab independent; switching restores second tab', flush=True)
     (u.out / 'requests.json').write_text(json.dumps({'seed': requests, 'web': guest.gets}, indent=2))

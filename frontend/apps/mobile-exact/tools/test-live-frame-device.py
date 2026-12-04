@@ -51,8 +51,8 @@ def click(text):
 
 
 def browse(url):
-    press('Address')
-    wait('Seed site URL')
+    press('Address and controls')
+    wait('Web address or Seed link')
     device('fill', 'role=text-field', url, '--settle')
     click('Browse as web page')
 
@@ -179,7 +179,7 @@ def run(case):
     try:
         device('open', APP, '--foreground'); wait('Enter a Seed or web address')
         tree = snap('baseline')
-        assert EMPTY in tree and NO_PINS in tree and 'Tabs (1)' in tree, tree
+        assert EMPTY in tree and NO_PINS in tree and 'Tabs, 1 open' in tree, tree
         owned = True
         with ExitStack() as stack:
             case(stack)

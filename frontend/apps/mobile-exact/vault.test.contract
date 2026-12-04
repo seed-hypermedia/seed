@@ -1,8 +1,15 @@
 // Throwaway fixtures only. Browser approval is completed by the mock, never production.
 seed 42
-at "/me/vault"
 
 test "vault: local empty state, lock and reopen"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-vault"
+  clock settle
   clock data
   clock settle
   expect text "vault-mode" == "Local"
@@ -13,8 +20,22 @@ test "vault: local empty state, lock and reopen"
   tap "vault-unlock"
   clock data
   expect text "vault-mode" == "Local"
+  back
+  clock settle
+  expect tree has "me-vault"
+  tap "identity-close"
+  clock settle
+  expect text "start-title" == "New tab"
 
 test "vault: invalid URL stays local"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-vault"
+  clock settle
   type "vault-url" "https://alice:password@example.org/vault"
   tap "vault-connect"
   clock data
@@ -22,6 +43,14 @@ test "vault: invalid URL stays local"
   expect text "vault-mode" == "Local"
 
 test "vault: pending connection expires and can be cancelled"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-vault"
+  clock settle
   type "vault-url" "http://127.0.0.1:4790/vault"
   tap "vault-connect"
   clock data

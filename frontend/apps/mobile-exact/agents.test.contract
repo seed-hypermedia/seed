@@ -305,3 +305,39 @@ test "timer waits show a countdown and budget pauses resume through SignalRun"
   clock settle
   tap "answer-run-budget-pause"
   clock until state agentsRuns.0 .label == "Done" within 15000
+
+// The fixture-key setup cases above still enter via /agents-test.
+test "Address controls open the independent Agents stack without a tab strip"
+  at "/"
+  clock data
+  expect tree missing "tabs"
+  expect text "start-title" == "New tab"
+  tap "trail-address"
+  clock settle
+  tap "browser-agents"
+  clock settle
+  expect state nav.tab == "agents"
+  expect tree has "agents-placeholder"
+  tap "agents-return"
+  clock settle
+  expect text "start-title" == "New tab"
+
+test "return to a managed session with the same conversation and unsent draft"
+  request POST "/dev/reset" { }
+  tap "agents-test-key"
+  clock until state agentsData.health == "Online" within 15000
+  tap "agent-mock-agent-1"
+  clock settle
+  tap "session-mock-session"
+  clock until state agentsThread.connection == "Live" within 15000
+  type "agents-composer" "Local unsent note"
+  tap "agents-return"
+  clock settle
+  expect text "start-title" == "New tab"
+  tap "trail-address"
+  clock settle
+  tap "browser-agents"
+  clock until state agentsThread.connection == "Live" within 15000
+  expect state agentsSessionId == "mock-session"
+  expect tree has "message-mock-session-17"
+  expect text "agents-composer" == "Local unsent note"

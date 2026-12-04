@@ -29,7 +29,10 @@ test "start page keeps a pinned site home through reload without changing identi
   tap "read-pin-site"
   clock data
   expect disabled "read-pin-site"
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect text "start-pin-0" == "https://hyper.media"
   reload
@@ -42,7 +45,10 @@ test "start page keeps a pinned site home through reload without changing identi
   expect text "doc-title" == "Hypermedia"
   expect tree missing "read-use-start"
   expect disabled "read-pin-site"
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   tap "start-remove-0"
   reload
@@ -55,19 +61,25 @@ test "start page keeps a pinned site home through reload without changing identi
   clock data
   expect text "doc-title" == "Hypermedia"
   reload
+  clock settle
   clock data
+  clock settle
   expect tree has "read-use-start"
 
-test "a failed visit is not pinnable and Back restores address entry on the start page"
+test "a failed visit is not pinnable and New tab restores address entry"
   tap "start-open"
   clock settle
+  fail fetch "https://unreachable-typed.test"
   type "site-url" "https://unreachable-typed.test"
   tap "site-url-open"
   clock data
   clock settle
   expect tree has "doc-error"
   expect tree missing "read-pin-site"
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect tree has "start-empty"
   tap "start-open"
@@ -85,7 +97,10 @@ test "successful Seed visits reopen exact query and fragment, deduplicate and cl
   clock data
   clock settle
   expect text "doc-title" == "Documents"
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect text "start-recent-title-0" == "Documents"
   expect text "start-recent-address-0" == "Seed · https://hyper.media/protocol/documents?from=recent#block"
@@ -97,8 +112,11 @@ test "successful Seed visits reopen exact query and fragment, deduplicate and cl
   clock data
   clock settle
   expect text "doc-title" == "Documents"
-  expect state readRecentRef == "https://hyper.media/protocol/documents?from=recent#block"
-  back
+  expect state trail.url == "https://hyper.media/protocol/documents?from=recent#block"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect tree missing "start-recent-1"
   tap "start-clear-recents"
@@ -116,13 +134,17 @@ test "invalid and failed Seed submissions never become recent visits"
   clock data
   expect tree has "site-url-error"
   expect state readRecents == []
+  fail fetch "https://unreachable-typed.test"
   type "site-url" "https://unreachable-typed.test"
   tap "site-url-open"
   clock data
   clock settle
   expect tree has "doc-error"
   expect state readRecents == []
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   reload
   clock data
@@ -134,10 +156,14 @@ test "saved home preference remains opt-in, and changing back to New tab persist
   expect state readStartEnabled == false
   expect text "doc-title" == "Hypermedia"
   reload
+  clock settle
   clock data
+  clock settle
   expect text "doc-title" == "Hypermedia"
   expect tree has "read-use-start"
   tap "read-use-start"
+  clock data
+  clock settle
   reload
   clock data
   expect state readStartEnabled == true
@@ -153,24 +179,34 @@ test "an hm recent retains its service and suffix when reopened, without a dupli
   clock data
   clock settle
   expect text "doc-title" == "Glossary"
-  back
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect state readRecents.0.server == "https://hyper.media"
-  tap "tab-me"
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
   tap "me-server-dev"
   expect state server == "https://dev.hyper.media"
-  tap "tab-read"
+  back
+  clock settle
+  tap "identity-close"
   clock settle
   tap "start-recent-0"
   clock data
   clock settle
   expect text "doc-title" == "Glossary"
   expect state readContextServer == "https://hyper.media"
-  expect state readRecentRef == "https://hyper.media/hm/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary?from=recent#block"
-  back
+  expect state trail.url == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary?from=recent#block"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect tree has "start-recent-0"
   expect tree missing "start-recent-1"

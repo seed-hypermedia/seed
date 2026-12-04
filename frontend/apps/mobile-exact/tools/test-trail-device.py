@@ -65,8 +65,8 @@ def wait(name):
 
 
 def address(url, web=False):
-    press("Address")
-    wait("Seed site URL")
+    press("Address and controls")
+    wait("Web address or Seed link")
     device("fill", "role=text-field", url, "--settle")
     if web:
         click("Browse as web page")
@@ -196,7 +196,7 @@ with ExitStack() as stack:
 
     try:
         device("open", APP, "--foreground")
-        wait("Tabs (1)")
+        wait("Tabs, 1 open")
         baseline = snap("startup")
         assert "Pages you successfully open appear here." in baseline, (
             "Require empty recents on dedicated simulator"
@@ -230,9 +230,9 @@ with ExitStack() as stack:
         check_doc("beta")
         press("Back")
         web("guest-before-switch")
-        press("Tabs (1)")
+        press("Tabs, 1 open")
         click("New tab")
-        wait("Tabs (2)")
+        wait("Tabs, 2 open")
         address(c)
         check_doc("other")
         t = snap("second-tab")
@@ -264,7 +264,7 @@ with ExitStack() as stack:
         expected["tabs"] = [{k: tab[k] for k in ("id", "entries", "cursor")} for tab in expected["tabs"]]
         expected_bytes = json.dumps(expected, separators=(",", ":"), ensure_ascii=False).encode()
         assert trail.read_bytes() == expected_bytes
-        press("Tabs (2)")
+        press("Tabs, 2 open")
         snap("tab-picker")
         click(final)
         web("resumed-web")

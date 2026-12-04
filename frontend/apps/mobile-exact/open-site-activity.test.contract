@@ -2,7 +2,10 @@
 test "Activity thread fetch and reply use the configured server, not the covered document origin"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000,"scenario":"thread"} as fixture
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -19,7 +22,7 @@ test "Activity thread fetch and reply use the configured server, not the covered
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-read"
+  tap "identity-close"
   clock settle
   tap "start-open"
   clock settle
@@ -29,7 +32,9 @@ test "Activity thread fetch and reply use the configured server, not the covered
   clock settle
   expect text "doc-title" == "Documents"
   expect state readContextServer == "https://hyper.media"
-  tap "tab-activity"
+  tap "trail-address"
+  clock settle
+  tap "browser-inbox"
   clock data
   clock settle
   tap "activity-refresh"
@@ -38,6 +43,7 @@ test "Activity thread fetch and reply use the configured server, not the covered
   expect state activityReady == true
   expect text "activity-unread-count" == "2 unread"
   tap "activity-row-today"
+  clock settle
   clock data
   clock settle
   expect text "thread-root" == "Configured server thread"
@@ -48,5 +54,6 @@ test "Activity thread fetch and reply use the configured server, not the covered
   expect text "compose-error" == "The server refused the comment (409): Reply received by local fixture"
   back
   clock settle
+  clock data
   expect text "doc-title" == "Documents"
   expect state readContextServer == "https://hyper.media"

@@ -12,14 +12,14 @@ EXACT_SIM=<allocated-UDID> TRAIL_EVIDENCE=/new/evidence/directory \
   python3 tools/test-reader-links-device.py
 ```
 
-Requires `agent-device`, `xcrun`, macOS `sips`, Python 3, and an empty New tab with no existing trails, recents or pins. The script
-refuses a nonempty baseline, creates two synthetic loopback HTTP servers, records a video, and saves PNG, accessibility,
-request and trail-state evidence. It opens independent notes in tab one, opens Alpha in tab two, taps a real inline HTTP
-link, goes Back, taps a Directory row, goes Back, then switches tabs in both directions. It checks exact service/URL,
-selected tab, history cursor, unchanged first-tab state, exact saved scroll offset, the link paragraph marker, and
-byte-identical central reader pixels (a centered full-width 60%-height crop decoded to BMP). Crop dimensions and hashes
-are saved beside the PNGs. Simulator AX and XCTest can disagree about partly occluded edge rows, so equality of their
-complete visible-node sets is deliberately not the return-position oracle.
+Requires `agent-device`, `xcrun`, macOS `sips`, Python 3, and an empty New tab with no existing trails, recents or pins.
+The script refuses a nonempty baseline, creates two synthetic loopback HTTP servers, records a video, and saves PNG,
+accessibility, request and trail-state evidence. It opens independent notes in tab one, opens Alpha in tab two, taps a
+real inline HTTP link, goes Back, taps a Directory row, goes Back, then switches tabs in both directions. It checks
+exact service/URL, selected tab, history cursor, unchanged first-tab state, exact saved scroll offset, the link
+paragraph marker, and byte-identical central reader pixels (a centered full-width 60%-height crop decoded to BMP). Crop
+dimensions and hashes are saved beside the PNGs. Simulator AX and XCTest can disagree about partly occluded edge rows,
+so equality of their complete visible-node sets is deliberately not the return-position oracle.
 
 AX visibility is not a pixel/layout oracle. Review the screenshots/video independently, especially status/navigation bar
 clipping. This script does not certify chrome, keyboard, VoiceOver, all link block variants, or physical-device
@@ -36,21 +36,28 @@ READ_REGRESSION_OUTPUT=/new/generated-contracts \
   bun tools/test-reading-regressions.ts --sim <allocated-UDID>
 ```
 
-Runs 30 cases: 13 identity, 7 signed-in/unsigned Activity, 1 Activity-thread context/reply, 4 native reader, 1 unsigned
-start, 2 pin/recent, and 2 independent/mixed-tab cases. Keys and addresses are throwaway fixture data; signed writes go
-to the combined loopback notify mock, which verifies signatures and timestamps. HTTPS requests from the app are faulted.
-`EXACT_LOCAL_READ=1` is passed to the combined test server so it serves synthetic Resource **and Query** data for the
-notify fixture's account and refuses any hosted fallback. The two origins in the Activity-thread case remain different,
-so returning to the original reader cannot accidentally reuse the notify server.
+Runs App/Address, Identity, Inbox, Inbox thread context, Discussion, Agents, Profile, Vault, local Reader, New tab,
+Pins/Recents and tab history. The runner blocks app HTTPS fetches and enables `EXACT_LOCAL_READ=1` for the combined test
+server, with no hosted fallback. Signed writes use throwaway keys and stay on loopback.
 
-The runner derives existing identity/Activity/reader cases with explicit local fixture substitutions. It drains the
-deferred Activity ingress load before checking it. New pin/recent cases use New tab to reach the start page: the first
-trail entry has no Back destination. Initial/reloaded trail commands are drained before pressing browser controls. The
-original live-site Contract files are not claimed to pass by this run.
-
-`READ_REGRESSION_ONLY=activity,pins-recents` selects named groups for diagnosis. Other groups are `identity`,
-`activity-context`, `reader`, `unsigned`, and `tabs`; unknown groups are refused. Set `READ_REGRESSION_OUTPUT` to keep
-the exact expanded test inputs. Without it they are temporary. Run
-`bun test src/read tools/test-server/local-reading.test.ts` for the focused reader and fixture boundary checks.
+`READ_REGRESSION_ONLY=activity,pins-recents` selects groups. The complete group list is `app`, `identity`, `activity`,
+`activity-context`, `discuss`, `agents`, `profile`, `vault`, `reader`, `unsigned`, `start`, `pins-recents`, and `tabs`.
+Set `READ_REGRESSION_OUTPUT` to retain the expanded inputs; with `--generate-only` it writes them without launching
+Exact. The temporary fixture origins in those files are only live during an actual runner invocation. The separate
+multisite pin case can be run with the same simulator allocation using
+`PINNED_SITES_ONLY=multisite bun tools/pinned-sites/test-ios.ts --sim <allocated-UDID>`. The legacy gateway and recents
+templates are not part of this migration.
 
 Contract testing installs a test host. Rebuild/install the standalone app before any later installed-app evidence.
+
+For native detours, use an empty, unsigned standalone installation and a fresh output directory:
+
+```sh
+TRAIL_EVIDENCE=/new/detours EXACT_SIM=<allocated-UDID> \
+  python3 tools/test-browser-detours-device.py --managed-agents --layout-matrix
+```
+
+The reader case compares the actual central screenshot pixels and the saved position after Inbox → Identity → Inbox →
+Close. The web case re-reads a typed HTML input and checks the request count. The optional layout matrix uses the
+largest accessibility text category in light and dark, then restores the previous simulator settings. AX rectangles are
+logical points, not a touch hit-region map or a VoiceOver activation test.

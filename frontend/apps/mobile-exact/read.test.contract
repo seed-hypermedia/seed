@@ -15,13 +15,21 @@ test "the site home loads with its title and blocks"
   expect tree has "doc-discussion-slot"
 
 test "a child document pushes and Back returns home"
-  at "/me/server"
   fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  clock settle
+  tap "identity-close"
   clock settle
   tap "start-use-home"
   clock settle
@@ -41,13 +49,21 @@ test "a child document pushes and Back returns home"
   expect tree has "child-0"
 
 test "the directory opens, search filters, and a row opens its document"
-  at "/me/server"
   fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  clock settle
+  tap "identity-close"
   clock settle
   tap "start-use-home"
   clock settle
@@ -121,13 +137,21 @@ test "a Card query renders a card grid with face piles"
   expect tree missing "doc-error"
 
 test "document rows name their authors"
-  at "/me/server"
   fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  clock settle
+  tap "identity-close"
   clock settle
   tap "start-use-home"
   clock settle
@@ -136,13 +160,21 @@ test "document rows name their authors"
   expect tree has "child-0-authors"
 
 test "a failed load shows Retry and recovers"
-  at "/me/server"
   fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  clock settle
+  tap "identity-close"
   clock settle
   tap "start-use-home"
   clock settle
@@ -162,7 +194,7 @@ test "a failed load shows Retry and recovers"
 
 // pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
 // custom scheme, so these deliver that location (what iOS's handler produces) on every host.
-test "an hm deep link opens its document in Read, over New tab"
+test "an hm deep link enters the selected browser trail"
   clock data
   type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary%3Fv%3Dx%23blk"
   clock settle
@@ -170,7 +202,11 @@ test "an hm deep link opens its document in Read, over New tab"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  expect disabled "trail-back"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
   clock settle
   expect text "start-title" == "New tab"
 

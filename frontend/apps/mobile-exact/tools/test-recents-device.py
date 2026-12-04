@@ -80,7 +80,7 @@ def clear():
 
 def open_url(url, web=False):
     click('Enter a Seed or web address')
-    wait('Seed site URL')
+    wait('Web address or Seed link')
     device('fill', 'role=text-field', url, '--settle')
     if web: click('Browse as web page')
     else: device('press', 'role=cell label="Open"', '--settle')

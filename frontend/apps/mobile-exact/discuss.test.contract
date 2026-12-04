@@ -1,7 +1,23 @@
-// pkg:discuss tests. Reads come from live https://hyper.media (read-only). The one write test switches the server to
-// https://dev.hyper.media and signs with a throwaway BIP39 test-vector key; it never posts to hyper.media.
+// All reads and signed writes use the opt-in local discussion fixture.
 
 test "discuss: a document with comments shows the summary"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
   tap "start-use-home"
   clock data
   expect text "doc-title" == "Hypermedia"
@@ -18,10 +34,28 @@ test "discuss: a document with comments shows the summary"
   expect tree has "all-thread-3"
 
 test "discuss: a thread shows its root and replies"
-  at "/c/zDnaeoRRKjNBZyRhCA7K4k9f3PLNHgDH1yRtLJuW1LHeXWeMZ/z6ABmJwg73c4Ty"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  type "app" "/c/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/fixture-thread"
+  clock settle
   clock data
   expect tree has "comment-thread"
-  expect text "thread-root" == "are keys extractable? can I link my desktop and mobile browser keys?"
+  expect text "thread-root" == "Fixture discussion root"
   expect tree has "thread-reply-1"
   expect tree has "thread-reply-2"
   expect text "thread-count" == "2 replies"
@@ -29,6 +63,23 @@ test "discuss: a thread shows its root and replies"
   expect tree has "compose-need-identity"
 
 test "discuss: a thread row from the summary opens the thread"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
   tap "start-use-home"
   clock data
   tap "thread-0"
@@ -38,6 +89,23 @@ test "discuss: a thread row from the summary opens the thread"
   expect tree missing "thread-loading"
 
 test "discuss: composing without an identity prompts to create one"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
   tap "start-use-home"
   clock data
   tap "discussion-add"
@@ -49,12 +117,20 @@ test "discuss: composing without an identity prompts to create one"
   clock settle
   expect tree has "me-word-1"
 
-test "discuss: post a comment and replies on dev.hyper.media with a throwaway key"
-  tap "tab-me"
+test "discuss: post a signed comment and replies on the local fixture"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
-  tap "me-server-dev"
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
   back
   clock settle
   tap "me-import"
@@ -64,7 +140,7 @@ test "discuss: post a comment and replies on dev.hyper.media with a throwaway ke
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-read"
+  tap "identity-close"
   clock settle
   tap "start-use-home"
   clock settle
@@ -98,7 +174,25 @@ test "discuss: post a comment and replies on dev.hyper.media with a throwaway ke
 // 2025-02-26T08:35:37.400Z (immutable), and the clock advancing re-labels it without asking the server again.
 test "discuss: comment times are relative and follow the clock"
   epoch "2025-02-26T09:00:00Z"
-  at "/c/zDnaeoRRKjNBZyRhCA7K4k9f3PLNHgDH1yRtLJuW1LHeXWeMZ/z6ABmJwg73c4Ty"
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"discuss"}
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  type "app" "/c/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/fixture-thread"
+  clock settle
   clock data
   expect text "thread-root-when" == "24 min. ago"
   clock +3600000
