@@ -51,7 +51,6 @@ import {DEFAULT_AGENT_TOOLS} from './agent-tools'
 import {ProviderModelSelect} from './provider-model-select'
 import {curateProviderModels, modelLabel, pickDefaultEnabledModels, pickDefaultProviderModel} from './model-utils'
 import {describeAgentError} from './errors'
-import {promptBlocksForRequest} from './prompt-editor'
 import {ProviderIcon} from './provider-icons'
 import {isSubscriptionSignInAvailable, SubscriptionSignIn} from './provider-oauth'
 import {PROVIDER_METADATA, PROVIDER_TYPE_ORDER, providerLabel} from './provider-registry'
@@ -740,10 +739,10 @@ export function CreateAgentDialog({
     // Retain the exact request and identity across retries, including a lost success response.
     // Deleting the key on a transport error could break an agent the server already created.
     // Reasoning and thoroughness stay at the server defaults; the agent's Settings tab adjusts them.
+    // No system prompt: the agent's instructions are its document, published above.
     pendingCreation.current ??= {
       definition: {
         name: agentName,
-        systemPrompt: promptBlocksForRequest(defaultAgentSystemPrompt(defaultPromptUrl)),
         modelProvider: providerName,
         model,
         ...(enabledModels.length ? {enabledModels} : {}),

@@ -48,9 +48,11 @@ The activity monitor reads the feed of new events. Trigger matching decides whic
 The server also keeps its triggers in step with trigger [documents](../protocol/documents.md), and the names of its [agents](../agent.md) in step with their mount documents. Those tasks write:
 
   - `[Agents Trigger Documents] Synced trigger documents`
-  - `[Agents Trigger Documents] Published stored triggers as documents`
+  - `[Agents Trigger Documents] Retired stored triggers`
   - `[Agents Triggers] Published a stored trigger as a document`
-  - `[Agents Triggers] Trigger stays stored on the server`
+  - `[Agents Triggers] Deleted a stored trigger`
+  - `[Agents Triggers] Could not reach Hypermedia to publish a stored trigger`
+  - `[Agents Triggers] Could not keep a retired trigger in memory`
   - `[Agents Triggers] Could not sync trigger documents`
   - `[Agents Mount Names] Renamed mounted agents after their documents`
   - `[agents/mount] could not read the mount document for a name check`

@@ -15,9 +15,6 @@ import {
   type AgentMessageBlock,
   type AgentRunActivity,
   type AgentRunUsage,
-  type AgentTriggerInfo,
-  type AgentTriggerInput,
-  type AgentTriggerPatch,
   type AgentWSEvent,
   type MessageSessionContentPart,
   type ModelProviderConfig,
@@ -2396,57 +2393,6 @@ export function useDeleteAgentMemoryFile(serverUrl: string | undefined, accountU
   })
 }
 
-/** Combines activity triggers and refreshes both active configuration and retained history. */
-export function useCombineAgentTriggers(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async (input: Omit<import('@seed-hypermedia/apps-protocol').CombineAgentTriggers, '_'>) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({serverUrl, accountUid, action: {_: 'CombineAgentTriggers', ...input}})
-    },
-    onSuccess() {
-      invalidateQueries(['agents', 'triggers', serverUrl, accountUid])
-      invalidateQueries(['agents', 'trigger', serverUrl, accountUid])
-    },
-  })
-}
-
-/** Creates an activity trigger for one agent. */
-export function useCreateAgentTrigger(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async ({
-      agentId,
-      trigger,
-      clientRequestId,
-    }: {
-      agentId: string
-      trigger: AgentTriggerInput
-      clientRequestId?: string
-    }) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      if (trigger.source.type === 'webhook' && !isSafeAgentServerSecretTarget(serverUrl)) {
-        throw new Error(
-          'Refusing to create a webhook over a non-local HTTP app environment. Use HTTPS for remote servers.',
-        )
-      }
-      return sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {_: 'CreateAgentTrigger', agentId, trigger, clientRequestId: clientRequestId ?? randomUUID()},
-      })
-    },
-    onSuccess(result, {agentId}) {
-      // The response carries the created trigger — place it so the list shows it immediately.
-      if (result._ === 'CreateAgentTriggerResponse') {
-        getQueryClient().setQueriesData(
-          {queryKey: ['agents', 'triggers', serverUrl, accountUid, agentId]},
-          (old: any) => (Array.isArray(old) ? [...old, result.trigger] : old),
-        )
-      }
-      invalidateQueries(['agents', 'triggers', serverUrl, accountUid, agentId])
-    },
-  })
-}
-
 /**
  * Runs one verb (read/write/call) AS THE USER on a session's shared log. No optimistic rows: the
  * durable actor-'user' events arrive over the session WS subscription — the log is the truth.
@@ -2468,95 +2414,6 @@ export function useInvokeSessionTool(serverUrl: string | undefined, accountUid: 
     onSuccess(_result, {sessionId}) {
       // The WS append is primary, but a stale socket must never hide a durable action.
       invalidateQueries(['agents', 'session', serverUrl, accountUid, sessionId])
-    },
-  })
-}
-
-/**
- * Updates an existing activity trigger, optimistically: the patch merges into the cached rows
- * before the round trip, so an enable/disable toggle settles instantly instead of bouncing.
- */
-export function useUpdateAgentTrigger(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async ({
-      triggerId,
-      patch,
-      expectedUpdatedAt,
-    }: {
-      triggerId: string
-      patch: AgentTriggerPatch
-      expectedUpdatedAt?: number
-    }) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {_: 'UpdateAgentTrigger', triggerId, patch, expectedUpdatedAt},
-      })
-    },
-    async onMutate({triggerId, patch}) {
-      if (!serverUrl || !accountUid) return undefined
-      return applyOptimisticUpdates([
-        {
-          queryKey: ['agents', 'triggers', serverUrl, accountUid],
-          update: (old: any) =>
-            Array.isArray(old)
-              ? old.map((trigger: AgentTriggerInfo) => (trigger.id === triggerId ? {...trigger, ...patch} : trigger))
-              : old,
-        },
-        {
-          queryKey: ['agents', 'trigger', serverUrl, accountUid, triggerId],
-          update: (old: any) => {
-            if (!old || old._ !== 'GetAgentTriggerResponse') return old
-            return {...old, trigger: {...old.trigger, ...patch}}
-          },
-        },
-      ])
-    },
-    onError(_error, _variables, rollback) {
-      rollback?.()
-    },
-    onSuccess(result, {triggerId}) {
-      if (result._ !== 'UpdateAgentTriggerResponse') return
-      getQueryClient().setQueriesData({queryKey: ['agents', 'triggers', serverUrl, accountUid]}, (old: any) =>
-        Array.isArray(old)
-          ? old.map((trigger: AgentTriggerInfo) => (trigger.id === triggerId ? result.trigger : trigger))
-          : old,
-      )
-      getQueryClient().setQueriesData(
-        {queryKey: ['agents', 'trigger', serverUrl, accountUid, triggerId]},
-        (old: any) => {
-          if (!old || old._ !== 'GetAgentTriggerResponse') return old
-          return {...old, trigger: result.trigger}
-        },
-      )
-    },
-  })
-}
-
-/** Deletes an existing activity trigger, dropping its cached rows immediately. */
-export function useDeleteAgentTrigger(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async (triggerId: string) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({serverUrl, accountUid, action: {_: 'DeleteAgentTrigger', triggerId}})
-    },
-    async onMutate(triggerId) {
-      if (!serverUrl || !accountUid) return undefined
-      return applyOptimisticUpdates([
-        {
-          queryKey: ['agents', 'triggers', serverUrl, accountUid],
-          update: (old: any) =>
-            Array.isArray(old) ? old.filter((trigger: AgentTriggerInfo) => trigger.id !== triggerId) : old,
-        },
-      ])
-    },
-    onError(_error, _triggerId, rollback) {
-      rollback?.()
-    },
-    onSettled(_result, _error, triggerId) {
-      invalidateQueries(['agents', 'triggers'])
-      getQueryClient().removeQueries(['agents', 'trigger', serverUrl, accountUid, triggerId])
     },
   })
 }

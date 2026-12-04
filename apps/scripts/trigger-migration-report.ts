@@ -2,9 +2,8 @@
 /**
  * Dry run of the stored-trigger migration (hm://z6MkiAKDcRSzQ4zPZfnJcS5HYx5MwgN6MU9foHihJGrhqNBj/notes/legacy-triggers-and-tool-memory):
  * lists every trigger that is still only a row on this server (no trigger document) and says what
- * it would become, now that tools have memory (ctx.memory), Seed access (ctx.seed), can wake their
- * agent (ctx.agent.start), and trigger documents can start a session on failure or run sessions
- * with their own prompt and tools. It changes nothing.
+ * the server will do with it when it retires stored triggers: publish it as a trigger document, or
+ * delete it. It changes nothing.
  *
  *   bun scripts/trigger-migration-report.ts <path/to/agents.sqlite> [--days 14] [--json]
  *
@@ -17,21 +16,19 @@
 
 import {Database} from 'bun:sqlite'
 
-/** What a stored trigger becomes, and what it waits on. */
+/** What the server does with a stored trigger when it retires them (`Service.retireStoredTriggers`). */
 export type MigrationPlan = {
   /** One-word bucket, stable for counting. */
   kind:
     | 'delete-disabled'
-    | 'mount-or-retire-agent'
-    | 'document-as-is'
-    | 'document-with-session-options'
-    | 'document-with-failure-session'
-    | 'port-script-to-tool'
-    | 'port-builtin-call-to-tool'
-    | 'keep-stored-wake'
-  /** What to do, in words. */
+    | 'delete-no-document'
+    | 'delete-no-document-form'
+    | 'publish'
+    | 'publish-with-session-options'
+    | 'publish-with-failure-session'
+  /** What happens, in words. */
   action: string
-  /** What else it needs: the agent's write access to its own document, an owner's decision. */
+  /** What publishing needs; without it the trigger is deleted too. */
   needs?: string
 }
 
@@ -45,66 +42,42 @@ export type StoredTrigger = {
   lastFiredAt: number | null
 }
 
-/** Classifies one stored trigger. Pure, so tests can check every bucket. */
+/** Classifies one stored trigger as the server will treat it. Pure, so tests can check every bucket. */
 export function planStoredTrigger(trigger: StoredTrigger): MigrationPlan {
-  if (!trigger.enabled) return {kind: 'delete-disabled', action: 'Delete: it is off (most are one-off retries).'}
   if (!trigger.agentId?.startsWith('hm://'))
-    return {
-      kind: 'mount-or-retire-agent',
-      action: 'The agent has no document: mount it as a document, or retire the trigger with the agent.',
-      needs: "the owner's decision",
-    }
-  const writeAccess = "the agent's write access under its own document (granted on its People tab)"
+    return {kind: 'delete-no-document', action: 'Deleted: its agent has no document.'}
+  if (!trigger.enabled)
+    return {kind: 'delete-disabled', action: 'Deleted, with a copy in the agent’s memory: it is off.'}
+  const needs =
+    "the agent's write access under its own document (granted on its People tab); without it the trigger is deleted, with a copy in the agent's memory"
   const continuation = trigger.continuation
   const kind = typeof continuation?.kind === 'string' ? continuation.kind : 'newThread'
-  if (kind === 'wake')
+  const tool = typeof continuation?.tool === 'string' ? continuation.tool : ''
+  if (kind === 'script' || kind === 'wake' || (kind === 'tool' && !tool.startsWith('hm://')))
     return {
-      kind: 'keep-stored-wake',
-      action: 'Keep stored: a wake answers a parked run, which a trigger document cannot express.',
+      kind: 'delete-no-document-form',
+      action: `Deleted, with a copy in the agent’s memory under retired-triggers/: a ${
+        kind === 'tool' ? `call of the built-in or MCP tool ${tool || '(unnamed)'}` : kind
+      } has no document form. The agent rebuilds it as a tool resource that a trigger document calls.`,
     }
-  if (kind === 'script') {
-    const script = typeof continuation?.script === 'string' ? continuation.script : ''
-    const uses = [
-      /memory|readFile|writeFile|~\/memory|\/workspace/u.test(script) ? 'ctx.memory' : null,
-      /ctx\.delegate|startSession|newThread/u.test(script) ? 'ctx.agent.start' : null,
-      /hm:\/\/|publish|ctx\.call\(['"`]write/u.test(script) ? 'ctx.seed' : null,
-    ].filter(Boolean)
-    return {
-      kind: 'port-script-to-tool',
-      action: `Port the script to a tool under the agent${
-        uses.length ? ` (it needs ${uses.join(', ')})` : ''
-      }, called by a trigger document${continuation?.onFailure === 'thread' ? ' with onFailure: "session"' : ''}.`,
-      needs: writeAccess,
-    }
-  }
-  if (kind === 'tool') {
-    const tool = typeof continuation?.tool === 'string' ? continuation.tool : ''
-    if (tool.startsWith('hm://'))
-      return continuation?.onFailure === 'thread'
-        ? {
-            kind: 'document-with-failure-session',
-            action: 'A trigger document calling the tool, with onFailure: "session".',
-            needs: writeAccess,
-          }
-        : {kind: 'document-as-is', action: 'A trigger document calling the tool.', needs: writeAccess}
-    return {
-      kind: 'port-builtin-call-to-tool',
-      action: `Port the call of ${
-        tool || 'its tool'
-      } to a tool under the agent (code for execute; the API call with a key in private config for an MCP tool), called by a trigger document.`,
-      needs: writeAccess,
-    }
-  }
+  if (kind === 'tool')
+    return continuation?.onFailure === 'thread'
+      ? {
+          kind: 'publish-with-failure-session',
+          action: 'Published as a trigger document calling the tool, with onFailure: "session".',
+          needs,
+        }
+      : {kind: 'publish', action: 'Published as a trigger document calling the tool.', needs}
   const options = ['systemPrompt', 'includeAgentSystemPrompt', 'tools'].filter(
     (field) => continuation?.[field] !== undefined,
   )
   if (options.length)
     return {
-      kind: 'document-with-session-options',
-      action: `A session trigger document with session options (${options.join(', ')}).`,
-      needs: writeAccess,
+      kind: 'publish-with-session-options',
+      action: `Published as a session trigger document with session options (${options.join(', ')}).`,
+      needs,
     }
-  return {kind: 'document-as-is', action: 'A session trigger document with the same message.', needs: writeAccess}
+  return {kind: 'publish', action: 'Published as a session trigger document with the same message.', needs}
 }
 
 // ---------------------------------------------------------------------------------------------

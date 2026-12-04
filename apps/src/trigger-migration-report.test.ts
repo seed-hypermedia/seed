@@ -12,31 +12,25 @@ const base: StoredTrigger = {
 }
 
 describe('stored-trigger migration plan', () => {
-  test('says what each stored trigger becomes', () => {
+  test('says what the server does with each stored trigger', () => {
     const kind = (trigger: Partial<StoredTrigger>) => planStoredTrigger({...base, ...trigger}).kind
     expect(kind({enabled: false})).toBe('delete-disabled')
-    expect(kind({agentId: 'legacy-uuid'})).toBe('mount-or-retire-agent')
-    expect(kind({})).toBe('document-as-is')
+    expect(kind({agentId: 'legacy-uuid'})).toBe('delete-no-document')
+    expect(kind({})).toBe('publish')
     expect(kind({continuation: {kind: 'newThread', systemPrompt: 'x', tools: ['read']}})).toBe(
-      'document-with-session-options',
+      'publish-with-session-options',
     )
-    expect(kind({continuation: {kind: 'tool', tool: 'hm://z6Mkowner/ion/post'}})).toBe('document-as-is')
+    expect(kind({continuation: {kind: 'tool', tool: 'hm://z6Mkowner/ion/post'}})).toBe('publish')
     expect(kind({continuation: {kind: 'tool', tool: 'hm://z6Mkowner/ion/post', onFailure: 'thread'}})).toBe(
-      'document-with-failure-session',
+      'publish-with-failure-session',
     )
-    expect(kind({continuation: {kind: 'tool', tool: 'execute'}})).toBe('port-builtin-call-to-tool')
-    expect(kind({continuation: {kind: 'wake', signal: 's'}})).toBe('keep-stored-wake')
-    // A script names what its tool needs.
-    const script = planStoredTrigger({
-      ...base,
-      continuation: {
-        kind: 'script',
-        script: "const seen = await ctx.call('read', {address: '~/memory/receipts'}); await ctx.delegate('triage')",
-        onFailure: 'thread',
-      },
-    })
-    expect(script.kind).toBe('port-script-to-tool')
-    expect(script.action).toContain('ctx.memory, ctx.agent.start')
-    expect(script.action).toContain('onFailure: "session"')
+    expect(kind({continuation: {kind: 'tool', tool: 'execute'}})).toBe('delete-no-document-form')
+    expect(kind({continuation: {kind: 'wake', signal: 's'}})).toBe('delete-no-document-form')
+    expect(kind({continuation: {kind: 'script', script: 'export default async () => {}'}})).toBe(
+      'delete-no-document-form',
+    )
+    expect(planStoredTrigger({...base, continuation: {kind: 'tool', tool: 'execute'}}).action).toContain(
+      'built-in or MCP tool execute',
+    )
   })
 })

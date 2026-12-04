@@ -158,7 +158,7 @@ const writeVerb = {
   description: [
     'Write anything you can address. The address shape picks the destination:',
     '- `~/memory/<path>` — files: replace content, delete, download a URL, or save an attachment. Details: `~/tools/write/memory`.',
-    '- triggers — automations. Prefer a trigger document under your agent document or an app (`hm://…` with `options.trigger`); `~/triggers/<name>` stores one on the server, for what a document cannot express yet. Details: `~/tools/write/triggers`.',
+    '- triggers — automations: a trigger document under your agent document or an app (`hm://…` with `options.trigger`). Details: `~/tools/write/triggers`.',
     '- `ipfs://` — publish a memory file or attachment, or a JSON object given as `content` (a schema, an object that follows one, a signed blob). Details: `~/tools/write/ipfs`.',
     '- `hm://<account>/<path>` — signed Seed resources. The web address of a document on a Seed site (`https://<site>/<path>`) works too: it is turned into its hm:// address, in the space of that site, and the result names it. Features are grouped below; read the exact guide before an unfamiliar operation:',
     '  - `~/tools/write/apps` — build an app: the only home for tools and pages. "Make a tool" means a tool resource in an app (or an agent); there are no private tools (`~/tools/write/tools`).',
@@ -179,7 +179,7 @@ const writeVerb = {
         type: 'string',
         minLength: 1,
         description:
-          'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.',
+          'Where to write: ~/memory/<path>, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.',
       },
       content: {
         type: 'string',

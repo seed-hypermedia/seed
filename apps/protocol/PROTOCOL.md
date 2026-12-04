@@ -124,3 +124,16 @@ with `MIN_CLIENT_PROTOCOL <= 1`.
   refused (409). Reading it, listing its sessions and `MountAgent` still work, so its owner's app can give it a
   document. Triggers of such an agent are not stopped by this change.
 - No response changed shape, so `MIN_CLIENT_PROTOCOL` stays at 1.
+
+## Protocol 5
+
+2026-12-03, triggers are documents and nothing else.
+
+- `CreateAgentTrigger`, `UpdateAgentTrigger`, `CombineAgentTriggers` and `DeleteAgentTrigger` are removed, with their
+  responses and `AgentTriggerPatch`. A trigger is created, edited and deleted as a trigger document. A client that still
+  sends one gets the ordinary unsupported-action error. There is no shim.
+- The server retires every trigger that was stored only on it: a mounted agent's trigger that a document can express is
+  published under the agent; every other one (an agent with no document, a script, a wake, a built-in or MCP tool call,
+  an agent that cannot write its document) is deleted, and a mounted agent keeps a copy in its memory under
+  `retired-triggers/`.
+- `ListAgentTriggers` and `GetAgentTrigger` are unchanged, so `MIN_CLIENT_PROTOCOL` stays at 1.
