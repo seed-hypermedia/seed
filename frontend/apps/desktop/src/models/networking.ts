@@ -106,9 +106,12 @@ export function usePeers(filterConnected: boolean, options: UseQueryOptions<HMPe
     queryKey: [queryKeys.PEERS, filterConnected],
     queryFn: async () => {
       try {
-        const listed = await grpcClient.networking.listPeers({
-          pageSize: BIG_INT,
-        })
+        // The connected list is polled by every window, so ask the daemon for
+        // just that: it answers from its live connections instead of reading
+        // every stored peer.
+        const listed = await grpcClient.networking.listPeers(
+          filterConnected ? {connectedOnly: true} : {pageSize: BIG_INT},
+        )
         if (filterConnected)
           return listed.peers.filter((info) => {
             return info.connectionStatus == ConnectionStatus.CONNECTED
