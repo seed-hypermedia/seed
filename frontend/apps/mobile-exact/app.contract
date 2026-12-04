@@ -348,7 +348,10 @@ component App
             readSiteError = r.error
           else
             let n = back(nav)
-            nav = readSiteAsWeb ? push(n, path("web-page", r.url)) : push(n, path("doc", r.url))
+            if readSiteAsWeb
+              nav = push(n, path("web-page", r.url))
+            else
+              nav = r.nativeHref == "" ? push(n, path("doc", r.url)) : push(n, r.nativeHref)
         case none
           readSiteError = "Could not open this link. Try again."
   action readClockStep
@@ -855,7 +858,7 @@ component App
               if e.name == "web-page"
                 WebPageScreen(eid=`${e.id}`, address=e.params.address, active=(e.id == top(nav).id), close=back, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls, shelfReady=readShelfReady)
               if e.name == "directory"
-                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls)
+                DirectoryScreen(savedAddress=searchParam(e, "bookmark"), eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls)
               if e.name == "author"
                 AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls, savedAddress=searchParam(e, "bookmark"))
               // <<< pkg:read view
@@ -863,7 +866,7 @@ component App
               if e.name == "thread"
                 DiscussThreadScreen(toggleComment=readToggleComment, savedUrls=readSavedUrls, savedAddress=searchParam(e, "bookmark"), eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
               if e.name == "comments"
-                DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
+                DiscussAllScreen(savedAddress=searchParam(e, "bookmark"), savedUrls=readSavedUrls, toggleBookmark=readToggleBookmark, eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
               if e.name == "compose"
                 DiscussComposeScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), signedIn=discussSignedIn, accountName=discussAccountName, draft=discussComposeDraft, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEditCompose, post=discussPost, cancel=discussCancelCompose, openCreate=discussOpenCreate)
               // <<< pkg:discuss view

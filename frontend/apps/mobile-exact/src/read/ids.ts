@@ -126,6 +126,21 @@ export function directoryHref(uid: string): string {
   return `/dir/${encodeURIComponent(uid)}`
 }
 
+/** Use a native destination only when it can represent every selector at the current origin. */
+export function nativeViewHref(url: string): string | null {
+  const parsed = parseSeedAddress(url)
+  if (parsed.kind !== 'seed' || parsed.source.kind !== 'account' || parsed.rawQuery !== null || parsed.fragment)
+    return null
+  const {target, source} = parsed
+  if (target.kind !== 'view' || target.view.args.length || target.version.kind !== 'latest') return null
+  let route: string
+  if (target.view.name === 'profile' && !target.path.length) route = authorHref(source.uid)
+  else if (target.view.name === 'directory' && !target.path.length) route = directoryHref(source.uid)
+  else if (target.view.name === 'comments') route = `/comments/${encodeURIComponent(refOf(source.uid, target.path))}`
+  else return null
+  return `${route}?bookmark=${encodeURIComponent(url)}`
+}
+
 /** Valid Seed qualifiers we can identify, but cannot display. Do not promote arbitrary service URLs. */
 export function isUnsupportedQualifier(address: SeedAddress) {
   return address.kind === 'unsupported' && ['view', 'panel'].includes(address.reason)
@@ -136,6 +151,8 @@ export function isUnsupportedQualifier(address: SeedAddress) {
  * (`server`, when given); anything else is left as is.
  */
 export function linkTarget(url: string, server = ''): string {
+  const native = nativeViewHref(url)
+  if (native) return native
   const address = parseSeedAddress(url)
   // An address is not a lookup ref: retain origin, version, view, query spelling and fragment.
   if (

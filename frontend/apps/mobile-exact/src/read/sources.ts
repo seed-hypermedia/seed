@@ -3,6 +3,7 @@
 import type {Bookmark, BookmarkCheck} from './bookmarks'
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
+import {nativeViewHref} from './ids'
 import {forgetAll, loadAuthors, loadBookmarkChanges, loadDirectory, loadDocs} from './load'
 
 const epochs = new Map<string, number>()
@@ -29,7 +30,10 @@ export function readBookmarkChanges([server, refs, _epoch]: [string, Bookmark[],
 }
 
 const readSources: Partial<Sources> = {
-  readOpenSite: async ([input, asWeb]) => openSite(input, asWeb),
+  readOpenSite: async ([input, asWeb]) => {
+    const reply = openSite(input, asWeb)
+    return {...reply, nativeHref: !asWeb && !reply.error ? nativeViewHref(reply.url) ?? '' : ''}
+  },
   // WORKAROUND (Exact): the web build's server render (host/web-js/build.mjs `main-server.js`)
   // installs no reserved `exactTime` answer, so once the app has any TS source the prerender asks the data module
   // for it and the build fails. Browser and native hosts answer `exactTime` themselves before the data module is

@@ -139,7 +139,7 @@ test('focus, records and views remain exact shareable addresses, never a substit
     expect(page).toMatchObject({ref, shareUrl: url, uid: '', title: '', blocks: [], children: []})
     expect(page!.error).toMatch(/cannot/)
   }
-  expect(reads).toEqual([d, d])
+  expect(reads).toEqual([d, `${d}?v=${v}`, d])
 })
 
 test('bare host submissions retain spelling; legacy plain refs still share gateway URLs', async () => {

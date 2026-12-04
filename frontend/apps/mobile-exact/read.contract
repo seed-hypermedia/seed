@@ -404,6 +404,7 @@ component DirectoryScreen
   props
     eid: string
     uid: string
+    savedAddress: string
     current: string
     active: bool
     dir: DirPage
@@ -429,6 +430,9 @@ component DirectoryScreen
         button id="back" press=close aria-label="Close" testId=tid(active, "directory-close")
           image "symbol:close"
         text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
+        if savedAddress != "" and mine and not loading and dir.error == ""
+          button press=toggleBookmark(savedAddress, dir.title, "", -1, 0) aria-label=(savedUrls.includes(savedAddress) ? "Remove bookmark" : "Bookmark") testId=tid(active, "directory-view-star")
+            image (savedUrls.includes(savedAddress) ? "symbol:star-fill" : "symbol:star")
       row padding="8px 16px"
         input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
       list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
@@ -466,7 +470,7 @@ component AuthorScreen
     toggleBookmark: action
     savedUrls: string[]
     savedAddress: string
-  derive profileUrl = `hm://${uid}/:profile`
+  derive profileUrl = savedAddress == "" ? `hm://${uid}/:profile` : savedAddress
   action toggleProfile
     toggleBookmark(profileUrl, p.name, "", 0, 0)
   derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
@@ -505,6 +509,7 @@ component AuthorScreen
 
 // Opening a URL is navigation, not a change to the account or the configured server.
 shape ReadOpenReply
+  nativeHref: string
   url: string
   error: string
 

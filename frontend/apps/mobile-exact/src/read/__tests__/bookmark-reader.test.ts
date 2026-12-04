@@ -101,7 +101,7 @@ test('unsupported exact targets fail locally; a moved supported doc is not follo
     Response.json({json: {type: 'redirect', redirectTarget: home}}),
   )
   try {
-    for (const address of [`${url}#b[1:4]`, `${url}/:activity`, `${url}/a%2Fb`]) {
+    for (const address of [`${url}/:activity`, `${url}/a%2Fb`]) {
       const result = await loadDoc(server, `bookmark:${address}`)
       expect(result).toMatchObject({ref: `bookmark:${address}`, uid: '', blocks: [], bookmarkUrl: ''})
       expect(result.error).not.toBe('')
@@ -179,6 +179,35 @@ test('acknowledging a fixed block checkpoints the latest summary without changin
     expect((await f.shelf('alice')).seen).toEqual([{url: address, version: 'head-2', comments: 4, changeTime: 3000}])
     expect((await f.shelf('')).seen).toEqual([])
     for (const [request] of fetch.mock.calls) expect(new URL(String(request)).searchParams.get('id')).toBe(url)
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+
+test('a saved range shows only the selected code points with clipped marks at its fixed revision', async () => {
+  const version = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
+  const input = `${url}?v=${version}#wanted%5B1%3A4%5D`
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({json: {type: 'document', document: {account: uid, path: '/page', version, content: [
+      {block: {type: 'Paragraph', id: 'other', text: 'Sibling'}, children: [
+        {block: {type: 'Paragraph', id: 'wanted', text: 'A😀BéZ', annotations: [
+          {type: 'Bold', starts: [0], ends: [3]},
+        ]}, children: [{block: {type: 'Paragraph', id: 'child', text: 'Child'}}]},
+      ]},
+    ]}}}),
+  )
+  try {
+    const page = await loadDoc(server, `bookmark:${input}`)
+    expect(page).toMatchObject({error: '', version, bookmarkUrl: input, shareUrl: input, children: []})
+    expect(page.blocks.map(({id, md}) => ({id, md}))).toEqual([{id: 'wanted', md: '**😀B**é'}])
+    expect(fetch.mock.calls.map(([r]) => new URL(String(r)).searchParams.get('id'))).toEqual([`${url}?v=${version}`])
+    for (const fragment of ['wanted[4:6]', 'wanted[2:2]', 'missing[0:1]']) {
+      const missing = `${url}?v=${version}#${fragment}`
+      const result = await loadDoc(server, `bookmark:${missing}`)
+      expect(result).toMatchObject({blocks: [], bookmarkUrl: '', shareUrl: missing})
+      expect(result.error).toContain(fragment.startsWith('missing') ? 'requested block' : 'requested text range')
+    }
   } finally {
     fetch.mockRestore()
   }

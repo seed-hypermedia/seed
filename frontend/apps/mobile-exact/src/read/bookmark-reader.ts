@@ -9,7 +9,7 @@ import {
   type BookmarkSnapshot,
 } from './bookmarks'
 import type {Sources, Storage, Result} from '../../app.contract.d.ts'
-import {authorHref} from './ids'
+import {nativeViewHref} from './ids'
 import {threadHref} from '../discuss/logic'
 import {loadBookmarkChanges} from './load'
 import {readBookmarkChanges} from './sources'
@@ -73,9 +73,8 @@ async function bookmarkCounts(
 // These are existing native screens, not conversions of other view terms to a nearby screen.
 function existingDetail(item: Bookmark): string | null {
   if (item.commentId && item.url === `hm://${item.commentId}` && /^[^/]+\/[A-Za-z0-9]+$/.test(item.commentId))
-    return threadHref(item.commentId)
-  const p = /^hm:\/\/([^/?#]+)\/:profile$/.exec(item.url)
-  return p ? authorHref(p[1]!) : null
+    return `${threadHref(item.commentId)}?bookmark=${encodeURIComponent(item.url)}`
+  return nativeViewHref(item.url)
 }
 
 type Seen = BookmarkSnapshot & {url: string}
@@ -103,7 +102,7 @@ export const bookmarkSources: Partial<Sources> = {
       ...visible,
       details: bucket.items.flatMap((item) => {
         const href = existingDetail(item)
-        return href ? [{url: item.url, href: `${href}?bookmark=${encodeURIComponent(item.url)}`}] : []
+        return href ? [{url: item.url, href}] : []
       }),
       eligible: bucket.items.filter((b) => bookmarkRef(b)).map((b) => ({url: b.url, title: b.title ?? ''})),
       seen: bucket.seen,

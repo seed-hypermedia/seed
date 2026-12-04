@@ -33,6 +33,7 @@ import {
   referencedRefs,
   type DocBlock,
   type DocItem,
+  type HMBlock,
   type HMBlockNode,
   type Pending,
   type Person,
@@ -394,6 +395,31 @@ async function resolveAddress(link: string): Promise<ReadPlan> {
   return planSeedRead(address, {origin: plan.origin, uid})
 }
 
+/** A passage is a focused text row, not a render of the original block's children or media. */
+function rangeBlock(block: HMBlock, start: number, end: number): HMBlock {
+  const text = Array.from(block.text ?? '')
+  if (start >= end || end > text.length)
+    throw new Error('This reader cannot find the requested text range in this document version.')
+  const annotations = block.annotations?.flatMap((annotation) => {
+    const starts: number[] = []
+    const ends: number[] = []
+    annotation.starts?.forEach((from, i) => {
+      const to = annotation.ends?.[i]
+      if (!Number.isInteger(from) || to === undefined || !Number.isInteger(to)) return
+      if (annotation.type === 'Embed' && (from < start || to > end)) return
+      const left = Math.max(start, from)
+      const right = Math.min(end, to)
+      if (left < right) {
+        starts.push(left - start)
+        ends.push(right - start)
+      }
+    })
+    return starts.length ? [{...annotation, starts, ends}] : []
+  })
+  const type = block.type === 'Code' ? 'Code' : 'Paragraph'
+  return {id: block.id, type, text: text.slice(start, end).join(''), annotations}
+}
+
 async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
   let requestedRef: string
   let version: string | undefined
@@ -405,8 +431,8 @@ async function buildPage(server: string, requested: string, link: string | undef
       throw new Error('This link is not a Hypermedia document.')
     }
     const {target, fragment} = plan.address
-    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment?.kind === 'range')
-      throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
+    if (target.kind !== 'publication' && target.kind !== 'resource')
+      throw new Error(`This reader cannot display the requested ${target.kind}.`)
     focus = fragment
     server = plan.origin ?? server
     requestedRef = refOf(plan.uid, target.path)
@@ -430,7 +456,8 @@ async function buildPage(server: string, requested: string, link: string | undef
       for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!)
     }
     if (!match) throw new Error('This reader cannot find the requested block in this document version.')
-    content = focus.kind === 'subtree' ? [match] : [{block: match.block}]
+    const block = focus.kind === 'range' ? rangeBlock(match.block, focus.start, focus.end) : match.block
+    content = focus.kind === 'subtree' ? [match] : [{block}]
   }
 
   const names: Record<string, string> = {}

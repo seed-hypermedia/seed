@@ -36,7 +36,6 @@ test('content routes preserve origin and every encoded path, query and fragment 
   const uid = d.slice(5).split('/')[0]!
   for (const url of [
     `https://DEV.hyper.media:443/hm/${uid}/caf%C3%A9/100%2520?v=${v}&l&tag=a%2fb#Qrxw_QGI%5B0%3A6%5D`,
-    `hm://${uid}/:profile`,
     `hm://dev.hyper.media/caf%C3%A9?v=${v}#Qrxw_QGI+`,
     `https://DEV.hyper.media:443/caf%C3%A9?v=${v}&l#Qrxw_QGI+`,
   ]) {
@@ -60,4 +59,22 @@ test('non-Seed external links keep the existing safe URL policy', () => {
     'https://user@dev.hyper.media/a',
   ])
     expect(linkTarget(url, 'https://dev.hyper.media')).toBe(url)
+})
+
+
+test('unqualified native views keep the entire requested address; other selectors are not dropped', () => {
+  const uid = d.slice(5).split('/')[0]!
+  for (const [url, route] of [
+    [`hm://${uid}/:profile`, `/a/${uid}`],
+    [`hm://${uid}/:directory`, `/dir/${uid}`],
+    [`${d}/:comments`, `/comments/${encodeURIComponent(d.slice(5))}`],
+    [`${d}/:discussions`, `/comments/${encodeURIComponent(d.slice(5))}`],
+  ]) {
+    expect(linkTarget(url!, 'https://dev.hyper.media')).toBe(`${route}?bookmark=${encodeURIComponent(url!)}`)
+  }
+  for (const url of [`${d}/:directory`, `${d}/:comments?v=${v}`, `${d}/:comments#block`, `https://dev.hyper.media/hm/${uid}/:profile`]) {
+    const href = linkTarget(url, 'https://dev.hyper.media')
+    expect(href).toStartWith('/d/')
+    expect(linkOfRef(decodeURIComponent(href.slice(3)))).toBe(url)
+  }
 })

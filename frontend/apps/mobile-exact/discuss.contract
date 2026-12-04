@@ -125,6 +125,9 @@ component DiscussAllScreen
   props
     eid: string
     target: string
+    savedAddress: string
+    savedUrls: string[]
+    toggleBookmark: action
     active: bool
     discussions: Discussion[]
     now: number
@@ -137,6 +140,9 @@ component DiscussAllScreen
     column navigationKey=eid navigationScroll=`all-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
         text (d.count > 0 ? commentsText(d.count) : "Discussion") role="heading" aria-level=2 flex=1 testId=dtid(active, "all-title")
+        if savedAddress != "" and found.length > 0 and not loading and d.error == ""
+          button press=toggleBookmark(savedAddress, "Discussion", "", -1, 0) aria-label=(savedUrls.includes(savedAddress) ? "Remove bookmark" : "Bookmark") testId=dtid(active, "discussion-view-star")
+            image (savedUrls.includes(savedAddress) ? "symbol:star-fill" : "symbol:star")
       list id=`all-${eid}` appearance="none" refresh=refresh refreshing=(loading and found.length > 0) flex=1 min-height=0
         column padding="8px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
           if found.length == 0
