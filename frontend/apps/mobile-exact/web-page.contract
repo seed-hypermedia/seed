@@ -19,6 +19,9 @@ component WebPageScreen
     address: string
     active: bool
     close: action
+  // A failed provisional load has no committed URL. Keep its full destination
+  // for an explicit new navigation; reloading would target the previous page.
+  state attempted = ""
   state committed = ""
   state flight = 0
   state loading = false
@@ -30,6 +33,7 @@ component WebPageScreen
   derive origin = webOrigin(committed)
   derive mounted = webOrigin(address) != "" and not unavailable
   derive hasPage = mounted and origin != "" and failure == ""
+  derive canRetry = mounted and failure != "" and webOrigin(attempted) != ""
   derive pageLabel = origin.startsWith("http://") ? `Not secure · ${origin}` : origin
   derive waitingLabel = loading ? "Opening web page…" : "Waiting for web page…"
   derive status = not mounted ? "Unsupported web address" : (failure != "" ? failure : (hasPage ? pageLabel : waitingLabel))
@@ -39,6 +43,7 @@ component WebPageScreen
     canForward = e.canGoForward
   action started(e: FrameNavigation)
     if e.partitioned and e.navigationId >= flight
+      attempted = e.destination == "" and flight == 0 ? address : e.destination
       updateHistory(e)
       committed = ""
       failure = ""
@@ -53,7 +58,10 @@ component WebPageScreen
       if e.url != "" and webOrigin(e.url) == ""
         unavailable = true
   action failed(e: FrameNavigation)
-    if e.navigationId >= flight
+    if e.partitioned and e.navigationId >= flight
+      // A crash without a provisional navigation has no new destination.
+      if e.navigationId > flight
+        attempted = e.error == "crashed" ? (flight == 0 ? address : committed) : ""
       updateHistory(e)
       loading = false
       committed = ""
@@ -65,6 +73,9 @@ component WebPageScreen
   action refreshPage
     if hasPage
       reload(frameId)
+  action retryPage
+    if canRetry
+      navigate(frameId, attempted)
   action halt
     stopLoading(frameId)
   action sharePage
@@ -91,6 +102,8 @@ component WebPageScreen
           button "Forward" press=goForward disabled=(not mounted or not canForward) min-height=44 min-width=44 testId=tid(active, "web-forward")
           if loading and mounted
             button "Stop" press=halt min-height=44 min-width=44 testId=tid(active, "web-stop")
+          else if failure != ""
+            button "Retry" press=retryPage disabled=(not canRetry) min-height=44 min-width=44 testId=tid(active, "web-retry")
           else
             button "Reload" press=refreshPage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-reload")
           button "Share" press=sharePage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-share")
