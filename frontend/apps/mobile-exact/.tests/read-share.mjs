@@ -19,7 +19,11 @@ async function shareButtonFor(session, address) {
     const error = await session.find('doc-error', false, false, nodes)
     const button = await session.find('share-doc', false, false, nodes)
     observed = error ? textOf(nodes, error) : '<address not rendered>'
-    if (observed === address && button) return button.id
+    if (observed === address && button) {
+      // A generic network failure can echo the same address. Require the local range fallback.
+      await session.find('This reader cannot display the requested range focus.', true, true, nodes)
+      return button.id
+    }
     await Bun.sleep(100)
   } while (performance.now() < deadline)
   assert.fail(`Timed out waiting for Share on ${address}; last address: ${observed}`)
@@ -30,7 +34,15 @@ for (const [field, prefix] of [
   ['url', 'https://hyper.media/hm/'],
 ]) {
   const address = prefix + path + suffix
-  const session = await open({host: 'ios', app, url: '/d/' + encodeURIComponent(address), storage: 'read-share'})
+  const session = await open({
+    host: 'ios',
+    app,
+    url: '/d/' + encodeURIComponent(address),
+    storage: 'read-share',
+    env: {EXACT_AGENT_STORAGE_FRESH: '1'},
+    // readDocs also waits for the covered Read home. Fail only its site-config bootstrap, not document reads.
+    failFetch: 'https://hyper.media/hm/api/config',
+  })
   try {
     await session.tap(await shareButtonFor(session, address))
     const shares = (await session.state()).pending.filter((p) => p.device?.capability === 'share')
@@ -38,6 +50,7 @@ for (const [field, prefix] of [
     const {text, url} = shares[0].device.args
     assert.deepEqual({text, url}, {text: null, url: null, [field]: address})
     await session.tap(`@${shares[0].ticket}`, {choice: 'shared'})
+    console.log(`PASS iOS: range fallback and Share ${field}=${address}`)
   } finally {
     await session.close()
   }
