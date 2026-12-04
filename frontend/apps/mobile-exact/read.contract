@@ -283,6 +283,10 @@ component DocScreen
     refresh: action
     openDir: action
     openSite: action
+    useStart: action
+    pinSite: action
+    startEnabled: bool
+    pinnedUrls: string[]
     follow: action
   derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
@@ -310,6 +314,12 @@ component DocScreen
           button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
             image "symbol:share"
       list id=`content-${eid}` appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+        if home
+          button press=useStart min-height=44 testId=tid(active, "read-use-start")
+            text "Use browser start page"
+        if not home and startEnabled and loaded and page.server != ""
+          button press=pinSite(page.server) disabled=(pinnedUrls.includes(page.server) or pinnedUrls.length >= 32) min-height=44 testId=tid(active, "read-pin-site")
+            text (pinnedUrls.includes(page.server) ? `Pinned: ${page.server}` : (pinnedUrls.length >= 32 ? "Pinned sites full" : `Pin site: ${page.server}`))
         if not loaded
           column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.error != "" and page.ref == ref
