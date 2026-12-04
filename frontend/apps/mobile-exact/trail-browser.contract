@@ -4,6 +4,10 @@ shape TrailTab
   label: string
 
 shape TrailView
+  frameId: string
+  frameSrc: string
+  liveBack: string
+  liveForward: string
   token: string
   kind: string
   url: string

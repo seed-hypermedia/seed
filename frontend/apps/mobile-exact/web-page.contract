@@ -1,4 +1,4 @@
-use TrailBar from "./trail-browser.contract"
+use TrailBar, TrailView from "./trail-browser.contract"
 use tid from "./read.contract"
 
 // Launch URLs are serialized by the data source; committed URLs come from the native frame,
@@ -12,20 +12,21 @@ fn webOriginLabel(scheme: string, authority: string): string = webDisplayable(au
 fn webOriginFor(url: string, scheme: string): string = webOriginLabel(scheme, webAuthority(url.slice(scheme.length, scheme.length + 260)))
 fn webOrigin(url: string): string = url.startsWith("https://") ? webOriginFor(url, "https://") : (url.startsWith("http://") ? webOriginFor(url, "http://") : "")
 
-// Root keys this component by token, not eid. eid is only the native route id;
-// token and address are immutable for this mount. Never bind src to a settled URL.
-// Root owns the mixed trail toolbar and must reject callbacks from an old token.
-// A callback is deduplicated per native flight; only root/source can accept it.
+// Owner, iframe ID and launch address belong to the physical mount, not the current trail entry.
+// Capture the native flight as well: the same owner may report many pushes before storage responds.
 component WebPageScreen
   props
     eid: string
-    token: string
+    owner: string
     address: string
     active: bool
     close: action
   inject
     trailWebSettled: action
-    trailFrameCovered: action
+    trail: TrailView
+    trailFrameHistory: action
+    trailNativeOp: string
+    trailEndNative: action
     trailReload: action
   state attempted = ""
   state committed = ""
@@ -34,6 +35,8 @@ component WebPageScreen
   state firstSettled = false
   state rememberedUrl = ""
   state linkFlight = false
+  state nativeFlight = ""
+  state historyKnown = true
   // Commands fence already queued records before native navigate reaches Contract.
   state pendingCommand = ""
   state outsideTrail = false
@@ -41,7 +44,7 @@ component WebPageScreen
   state loading = false
   state failure = ""
   state unavailable = false
-  derive frameId = `web-guest-${token}`
+  derive frameId = `web-guest-${owner}`
   derive origin = webOrigin(committed)
   derive mounted = webOrigin(address) != "" and not unavailable
   derive hasPage = mounted and origin != "" and failure == ""
@@ -50,11 +53,11 @@ component WebPageScreen
   derive waitingLabel = loading ? "Opening web page…" : "Waiting for web page…"
   derive status = not mounted ? "Unsupported web address" : (failure != "" ? failure : (hasPage ? pageLabel : waitingLabel))
   action started(e: FrameNavigation)
-    if not active and e.partitioned and e.navigationId >= flight
-      trailFrameCovered(token)
-    else if active and not stopped and e.partitioned and e.navigationId > flight
+    if active and not stopped and e.partitioned and e.navigationId > flight
       // Retry preserves whether the failed attempt was a link or a reload.
       // Native push is not a user-gesture attestation: scripts can cause it too.
+      nativeFlight = trailNativeOp
+      trailFrameHistory(owner, false, false)
       if pendingCommand != "retry"
         linkFlight = e.navigationType == "push"
       pendingCommand = ""
@@ -72,33 +75,49 @@ component WebPageScreen
   action moved(e: FrameNavigation)
     if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and failure == "" and e.error == "" and e.destination == ""
       committed = e.url
+      if e.navigationId == settledFlight and rememberedUrl != e.url
+        // A display-only notification is not proof that the trail cursor advanced.
+        historyKnown = false
+        outsideTrail = true
+        trailFrameHistory(owner, false, false)
       if e.url != "" and webOrigin(e.url) == ""
         unavailable = true
   action finished(e: FrameNavigation)
-    if not active and e.partitioned and e.navigationId >= flight
-      trailFrameCovered(token)
-    else if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and e.navigationId != settledFlight and failure == "" and e.error == "" and e.destination == "" and not e.loading
-      moved(e)
+    if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and e.navigationId != settledFlight and failure == "" and e.error == "" and e.destination == "" and not e.loading
+      // Contract state writes land at the end of the action. Compute adjacency once so
+      // the toolbar cannot observe the previous, still-trusted value on an unmatched flight.
+      let matched = nativeFlight != "" and nativeFlight == trailNativeOp and e.navigationType == "traverse" and e.url == (nativeFlight == "back" ? trail.liveBack : trail.liveForward)
+      let pushed = linkFlight and e.url != rememberedUrl
+      let unchanged = not linkFlight and e.navigationType != "traverse" and rememberedUrl == e.url
+      let known = historyKnown and (not firstSettled or (nativeFlight != "" ? matched : (pushed or unchanged)))
+      committed = e.url
       loading = false
       settledFlight = e.navigationId
       if webOrigin(e.url) != ""
         if not firstSettled
           firstSettled = true
-          rememberedUrl = e.url
-          // Includes the initial load after web-link's remount: never web-link
-          // again just because the new frame loaded its immutable launch target.
-          trailWebSettled(token, "commit", e.url)
-        else if linkFlight and e.url != rememberedUrl
-          rememberedUrl = e.url
-          trailWebSettled(token, "web-link", e.url)
-        else
-          // A native replace/traverse lacks a stable entry ID in this ABI. Do not invent a push.
-          outsideTrail = outsideTrail or rememberedUrl != e.url
-          rememberedUrl = e.url
+          trailWebSettled(owner, "frame-commit", e.url, flight)
+        else if nativeFlight != ""
+          // The API has no durable entry ID. Confirm only the requested one-step traversal.
+          if matched
+            trailWebSettled(owner, nativeFlight == "back" ? "frame-back" : "frame-forward", e.url, flight)
+          else
+            outsideTrail = true
+        else if pushed
+          trailWebSettled(owner, "frame-link", e.url, flight)
+        else if rememberedUrl != e.url
+          outsideTrail = true
+        rememberedUrl = e.url
+        historyKnown = known
+        trailFrameHistory(owner, known and e.canGoBack, known and e.canGoForward)
+      else if e.url != ""
+        unavailable = true
+      trailEndNative(owner)
   action failed(e: FrameNavigation)
-    if not active and e.partitioned and e.navigationId >= flight
-      trailFrameCovered(token)
-    else if active and not stopped and pendingCommand == "" and e.partitioned and ((e.navigationId == flight and loading) or (e.navigationId > flight and e.error == "crashed"))
+    if active and not stopped and pendingCommand == "" and e.partitioned and ((e.navigationId == flight and loading) or (e.navigationId > flight and e.error == "crashed"))
+      historyKnown = false
+      trailFrameHistory(owner, false, false)
+      trailEndNative(owner)
       // A crash without a provisional navigation has no new destination.
       if e.navigationId > flight
         attempted = flight == 0 ? address : committed
@@ -109,7 +128,7 @@ component WebPageScreen
       failure = e.error == "crashed" ? "This page stopped responding." : (e.error == "AbortError" ? "Navigation stopped." : "Couldn’t load the web page.")
   action refreshPage
     if active and hasPage and not loading
-      trailReload(token)
+      trailReload(owner)
   action retryPage
     if active and canRetry
       // navigate retries the attempted URL, never the previous committed page.
@@ -123,6 +142,9 @@ component WebPageScreen
       // Fence immediately: a queued success/error/start must not undo Stop.
       // Explicit Retry lifts this fence; crash auto-recovery does not.
       stopped = true
+      historyKnown = false
+      trailFrameHistory(owner, false, false)
+      trailEndNative(owner)
       pendingCommand = ""
       loading = false
       committed = ""

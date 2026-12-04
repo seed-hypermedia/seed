@@ -4,6 +4,12 @@ Source: US-READ-13, `/i/mobile-browser-trails`. Based on published #1543 `8c111e
 
 **Integration:** `trail-source.ts` owns the session; `app.contract` binds it to the selected reader, tab picker and browser controls. Seed restores the document list’s native pixel offset, not a semantic anchor. A restored ordinary-web entry reopens its committed address in a partitioned frame; it does not replay forms or restore a web scroll snapshot. See `tools/test-tab-history.ts` (Contract) and `tools/test-trail-device.py` (standalone iOS).
 
+**Live ordinary-web navigation:** A mounted frame owns its launch `src` independently of the persisted cursor. Redirects, settled pushes (including same-document pushes), successful Retry and confirmed native traversals do not reassign `src`. The partition stays `ordinary-web`; the app does not inject guest JavaScript. Frame events carry the mount owner and monotonically increasing native flight ID through the source queue. Navigation away, reload or tab reentry starts a new lifetime; a covered frame is fenced until reentry opens the saved address.
+
+Back/Forward uses Exact's `traverseHistory(frameId, ±1)` when the frame reports that direction available and the adjacent trail entry was observed in that same mount. The cursor moves only after a settled native traversal to the expected adjacent URL. Failures, unmatched events or untracked history changes make native adjacency uncertain. For mixed entries, uncertain adjacency or a new mount the toolbar instead reopens the saved target; there is **no** WK history-list, draft or scroll restoration after remount. The API exposes flight IDs and directional availability, not stable WK history-entry IDs. A refused or silent native command times out without moving the cursor or fetching a fallback automatically.
+
+**Native regression check:** With the standalone app installed on an exclusive simulator, set `EXACT_SIM` and run `TRAIL_EVIDENCE=/new/output/path python3 tools/test-live-frame-device.py`. It requires an empty trail, recents and pins. It counts real HTTP requests and checks the native authority, DOM-only draft and saved URLs across pushState, Back/Forward and a later-link Retry. It never injects a guest bridge or uninstalls the app.
+
 The sections below describe the **original model checkpoint at `d797ecc`**, before that root integration. Statements about the future root, its grants, and missing device tests are historical, not current implementation guidance.
 
 ## Model and persistence contract

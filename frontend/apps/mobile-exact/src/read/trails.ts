@@ -38,6 +38,7 @@ export type TrailCommand =
   | {type: 'navigate'; tabId: number; target: TrailTarget}
   | {type: 'traverse'; tabId: number; delta: -1 | 1}
   | {type: 'reload' | 'stop'; tabId: number}
+  | {type: 'web-traverse'; intent: TrailIntent; delta: -1 | 1; url: string}
   | {type: 'web-link'; intent: TrailIntent; target: TrailTarget; title: string}
   | {type: 'commit'; intent: TrailIntent; target: TrailTarget; title: string}
   | {type: 'fail'; intent: TrailIntent}
@@ -352,12 +353,19 @@ export class TrailSession {
         if (settled) this.phase = 'ready' // push + commit in one bounded snapshot and atomic write
         break
       }
+      case 'web-traverse':
       case 'traverse': {
         if (command.delta !== -1 && command.delta !== 1) return this.result(false, 'Invalid history direction.')
         const index = tab.cursor + command.delta
         if (index < 0 || index >= tab.entries.length) return this.result(false, 'No history in that direction.')
+        if (command.type === 'web-traverse') {
+          const neighbor = tab.entries[index]?.committed
+          if (!this.matches(command.intent) || this.phase !== 'ready' || neighbor?.kind !== 'web' || neighbor.url !== command.url)
+            return this.result(false, 'Unmatched web traversal.')
+        }
         tab.cursor = index
         this.begin(tab)
+        if (command.type === 'web-traverse') this.phase = 'ready'
         break
       }
       case 'reload':

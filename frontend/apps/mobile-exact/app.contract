@@ -86,7 +86,7 @@ component App
   // Only installations without a saved preference now start unsigned at New tab.
   // The read route is one native surface, not a second stack of browser entries.
   // Never derive the surface from an unmatched/late route or rewrite nav on a trail reply.
-  state trail = TrailView(token="", kind="", url="", server="", title="", y=-1, tabs=[], selected=0, canBack=false, canForward=false, canUndo=false, error="")
+  state trail = TrailView(frameId="", frameSrc="", liveBack="", liveForward="", token="", kind="", url="", server="", title="", y=-1, tabs=[], selected=0, canBack=false, canForward=false, canUndo=false, error="")
   mutation trailReply as shape TrailView queue then trailApplied
   state trailLaunch = ""
   state trailRestoreY = -1
@@ -94,15 +94,21 @@ component App
   state trailCommitted = ""
   // An input fence before storage responds; the source token is still authoritative.
   state trailLeaving = false
-  state trailFrameMissed = ""
+  state trailParkedFrame = ""
   state trailBootHome = true
-  state trailWebLinkFrom = ""
-  state trailWebLinkUrl = ""
-  derive trailBusy = trailLeaving or pending(trailReply) or failed(trailReply) or trail.selected == 0
+  state trailNativeBack = false
+  state trailNativeForward = false
+  state trailNativeOp = ""
+  // A refused native command must not strand the toolbar. A timeout never navigates or writes history.
+  task trailNativeTimeout when trailNativeOp != "" key = `${trail.frameId}|${trailNativeOp}`
+    after(8000, trailCancelNative)
+  derive trailBusy = trailNativeOp != "" or trailLeaving or pending(trailReply) or failed(trailReply) or trail.selected == 0
   derive trailError = failed(trailReply) ? "Could not load or save browser tabs on this device." : trail.error
   derive trailVisible = nav.tab == "read" and top(nav).name == "read"
-  // If WebKit navigated while covered, do not apply hidden events to history or leave stale origin chrome.
-  task trailReenter when trailVisible and trail.kind == "web" and trailFrameMissed == trail.token and not trailBusy key = trail.token
+  // Never accept an event from an invalidated lifetime, even after the same tab/URL is visible again.
+  task trailHidden when not trailVisible and trail.frameId != "" key = trail.frameId
+    after(1, trailParkFrame)
+  task trailReenter when trailVisible and trail.kind == "web" and trailParkedFrame == trail.frameId and not trailBusy key = trail.token
     after(1, trailReopenFrame)
   task trailStartup mount
     after(1, trailResume)
@@ -331,8 +337,12 @@ component App
   // <<< pkg:vault decl
 
   action pick(name: string)
+    if name != nav.tab and trailVisible
+      trailParkFrame()
     nav = select(nav, name)
   action follow(url: string)
+    if trailVisible
+      trailParkFrame()
     let href = readScopedHref(url, readContextServer)
     nav = url.startsWith("/d/") and nav.tab != "read" ? open(nav, href) : go(nav, href)
   action back
@@ -350,30 +360,39 @@ component App
     match trailReply
       case some(r)
         if r.token != trail.token or r.selected != trail.selected
-          // Freeze the launch URL and restoration value for this renderer. Redirects/checkpoints
-          // update the model but must not reassign iframe.src or yank a scroller under a finger.
+          // Seed lookup and scroll restoration are frozen for this entry intent.
+          // The web surface instead uses the independently owned frameId/frameSrc.
           trailLaunch = r.url
           trailRestoreY = r.y
           trailLiveY = -1
-          trailCommitted = trailWebLinkFrom == trail.token and trailWebLinkUrl == r.url and r.kind == "web" ? r.token : ""
-          trailWebLinkFrom = ""
-          trailWebLinkUrl = ""
+          trailCommitted = ""
+        if r.frameId != trail.frameId
+          trailParkedFrame = ""
+          trailCancelNative()
         trailLeaving = false
         if r.selected != 1 or r.kind != "" or r.canUndo
           trailBootHome = false
         trail = r
       case none
         trailLiveY = trailLiveY
-  action trailReload(token: string)
-    if trailVisible and token == trail.token
+  action trailCancelNative
+    trailNativeBack = false
+    trailNativeForward = false
+    trailNativeOp = ""
+  action trailParkFrame
+    if trail.frameId != ""
+      trailParkedFrame = trail.frameId
+      trailCancelNative()
+  action trailReload(owner: string)
+    if trailVisible and owner == trail.frameId and owner != trailParkedFrame
       trailStep("reload", trail.selected)
-  action trailFrameCovered(token: string)
-    if not trailVisible and token == trail.token
-      trailFrameMissed = token
   action trailReopenFrame
-    if trailVisible and trailFrameMissed == trail.token and not trailBusy
-      trailFrameMissed = ""
+    if trailVisible and trail.frameId != "" and trailParkedFrame == trail.frameId and not trailBusy
       trailStep("reload", trail.selected)
+  action trailFrameHistory(owner: string, backward: bool, forward: bool)
+    if trailVisible and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame
+      trailNativeBack = backward
+      trailNativeForward = forward
   action trailScrolled(token: string, y: number)
     if trailVisible and token == trail.token and trail.kind == "seed" and y >= 0
       trailLiveY = y
@@ -382,12 +401,17 @@ component App
       send trailReply = readTrailCommand("position", trail.token, "", "", "", "", trail.selected, trailLiveY)
   action trailStep(op: string, id: number)
     if not trailBusy and (trailVisible or top(nav).name == "trail-tabs")
-      trailLeaving = true
-      send trailReply = readTrailCommand(op, trail.token, "", "", "", "", id, trailLiveY)
-      if top(nav).name == "trail-tabs" and op != "close"
-        nav = back(nav)
+      if trailVisible and trail.frameId != "" and trail.frameId != trailParkedFrame and ((op == "back" and trailNativeBack and trail.liveBack != "") or (op == "forward" and trailNativeForward and trail.liveForward != ""))
+        trailNativeOp = op
+        traverseHistory(`web-guest-${trail.frameId}`, op == "back" ? -1 : 1)
+      else
+        trailLeaving = true
+        send trailReply = readTrailCommand(op, trail.token, "", "", "", "", id, trailLiveY)
+        if top(nav).name == "trail-tabs" and op != "close"
+          nav = back(nav)
   action trailShowTabs
     if trailVisible and not trailBusy
+      trailParkFrame()
       nav = push(nav, path("trail-tabs"))
   action trailOpen(kind: string, url: string, context: string)
     let origin = webOrigin(url)
@@ -404,17 +428,13 @@ component App
       else if top(nav).name == "web-page"
         trailOpen("web", top(nav).params.address, "")
         nav = go(nav, path("read"))
-  action trailWebSettled(token: string, op: string, url: string)
-    if trailVisible and not trailLeaving and token == trail.token and trail.kind == "web" and webOrigin(url) != ""
-      if op == "web-link" or trailCommitted != token
-        if op == "web-link"
-          trailLeaving = true
-          trailWebLinkFrom = token
-          trailWebLinkUrl = url
-        else
-          trailCommitted = token
-        send trailReply = readTrailCommand(op, token, "web", url, "", "", trail.selected, -1)
-        readRememberVisit("web", url, "", "")
+  action trailWebSettled(owner: string, op: string, url: string, flight: number)
+    if trailVisible and not trailLeaving and owner == trail.frameId and owner != trailParkedFrame and webOrigin(url) != ""
+      send trailReply = readTrailCommand(op, owner, "web", url, "", "", trail.selected, flight)
+      readRememberVisit("web", url, "", "")
+  action trailEndNative(owner: string)
+    if owner == trail.frameId and owner != trailParkedFrame
+      trailNativeOp = ""
   // Recents are a small device-local index, not open-tab or scroll restoration.
   // Exact URL + renderer + Seed server is the identity; revisits move to the front.
   action readRememberVisit(kind: string, url: string, context: string, title: string)
@@ -473,6 +493,7 @@ component App
       readSiteRevision = readSiteRevision + 1
       readSiteDraft = ""
       readSiteError = ""
+      trailParkFrame()
       nav = push(nav, path("open-site"))
   action readEditSite(v: string)
     readSiteRevision = readSiteRevision + 1
@@ -940,7 +961,9 @@ component App
     trailShowTabs
     trailAddress = readShowOpenSite
     trailWebSettled
-    trailFrameCovered
+    trailFrameHistory
+    trailNativeOp
+    trailEndNative
     trailReload
     trailScrolled
   // <<< pkg:discuss provide
@@ -952,13 +975,13 @@ component App
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read"
-                for surface in [trail.token] key=surface
+                for surface in [(trail.kind == "web" ? trail.frameId : trail.token)] key=surface
                   if trail.kind == ""
                     ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, recents=readRecents, recentsError=(failed(readRecents) or failed(readRecentSaved)), openRecent=readOpenRecent, clearRecents=readClearRecents, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
                   if trail.kind == "seed"
                     DocScreen(eid=`${e.id}`, token=surface, restoreY=trailRestoreY, ref=trailLaunch, home=readHome, active=(e.id == top(nav).id), docs=((pending(docs) and trailCommitted != surface) or failed(docs) ? [] : docs.filter(d => d.server == readLookupServer)), loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == trail.token ? readPinError : ""))
                   if trail.kind == "web"
-                    WebPageScreen(eid=`${e.id}`, token=surface, address=trailLaunch, active=(e.id == top(nav).id), close=back)
+                    WebPageScreen(eid=`${e.id}`, owner=surface, address=trail.frameSrc, active=(trailVisible and e.id == top(nav).id and not trailLeaving and surface != trailParkedFrame), close=back)
               // >>> pkg:read view
               if e.name == "doc" or e.name == "web-page"
                 column navigationKey=`${e.id}` position="absolute" inset=0

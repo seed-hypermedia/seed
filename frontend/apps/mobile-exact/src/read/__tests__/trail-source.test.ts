@@ -42,7 +42,7 @@ function fixture() {
 test('flat view restores exact committed context, independent cursors and outgoing Seed offset', async () => {
   const f = fixture()
   const first = await f.cmd('resume')
-  expect(first).toEqual({token: '', kind: '', url: '', server: '', title: '', y: -1, tabs: [{id: 1, label: 'New tab'}], selected: 1,
+  expect(first).toEqual({frameId: '', frameSrc: '', liveBack: '', liveForward: '', token: '', kind: '', url: '', server: '', title: '', y: -1, tabs: [{id: 1, label: 'New tab'}], selected: 1,
     canBack: false, canForward: false, canUndo: false, error: ''})
   expect(f.writes).toHaveLength(0)
   const a = await f.cmd('navigate', '', ...seed)
@@ -135,4 +135,63 @@ test('unsaved state is visible across fresh storage wrappers and later writes pe
   expect(cold.error).toContain('Stale')
   expect(cold.token).not.toBe('')
   expect((await f.cmd('resume')).url).toBe(web[1])
+})
+
+// Exercise the same source tuple sent by WebPageScreen. The owner is captured once at mount,
+// not rebound to each new cursor. Only settled native flights enter the serialized queue.
+function frameEvent(f: ReturnType<typeof fixture>, page: {frameId: string; selected: number}, op: string, flight: number, url: string) {
+  return f.cmd(`frame-${op}`, page.frameId, 'web', url, '', '', page.selected, flight)
+}
+
+test('redirect and rapid same-frame pushes rotate intents but never replace the mount or its src', async () => {
+  const f = fixture(), page = await f.cmd('navigate', '', ...web)
+  expect(page.frameId).not.toBe('')
+  const stepTwo = 'https://example.net/step-two?state=kept', later = 'https://example.net/later'
+  const [redirect, push, link] = await Promise.all([
+    frameEvent(f, page, 'commit', 1, landed), frameEvent(f, page, 'link', 2, stepTwo), frameEvent(f, page, 'link', 5, later),
+  ])
+  for (const r of [redirect, push, link]) expect(r).toMatchObject({frameId: page.frameId, frameSrc: web[1], error: ''})
+  expect(new Set([redirect.token, push.token, link.token]).size).toBe(3)
+  expect(f.writes.at(-1)!.tabs[0].entries.map(e => e.committed?.url)).toEqual([landed, stepTwo, later])
+  const writes = f.writes.length
+  for (const flight of [2, 4, 5]) expect((await frameEvent(f, page, 'link', flight, 'https://late.test')).error).toContain('Stale')
+  expect((await frameEvent(f, page, 'back', 6, landed)).error).toContain('Unmatched')
+  expect(f.writes).toHaveLength(writes)
+  for (const [op, flight, url] of [['back', 7, stepTwo], ['back', 8, landed], ['forward', 9, stepTwo]] as const) {
+    expect(await frameEvent(f, page, op, flight, url)).toMatchObject({url, frameId: page.frameId, frameSrc: web[1], error: ''})
+  }
+  const branch = await frameEvent(f, page, 'link', 10, landed)
+  expect(branch).toMatchObject({liveBack: stepTwo, liveForward: '', canForward: false})
+  expect(f.writes.at(-1)!.tabs[0].entries.map(e => e.committed?.url)).toEqual([landed, stepTwo, landed])
+})
+
+test('reload, tab switch and same-URL reentry revoke the lease even for a high late navigationId', async () => {
+  const f = fixture(), page = await f.cmd('navigate', '', ...web)
+  await frameEvent(f, page, 'commit', 3, web[1])
+  const link = await frameEvent(f, page, 'link', 4, landed)
+  const [reload, lateDuringReload] = await Promise.all([f.cmd('reload', link.token), frameEvent(f, page, 'link', 100, web[1])])
+  expect(reload.frameId).not.toBe(page.frameId)
+  expect(reload).toMatchObject({frameSrc: landed, liveBack: '', canBack: true})
+  expect(lateDuringReload.error).toContain('Stale')
+  await frameEvent(f, reload, 'commit', 1, landed)
+  expect((await frameEvent(f, reload, 'back', 2, web[1])).error).toContain('Unmatched') // saved neighbor, not live
+  const [other, lateWhileAway] = await Promise.all([f.cmd('new-tab', reload.token), frameEvent(f, reload, 'link', 101, web[1])])
+  expect(other.frameId).toBe('')
+  expect(lateWhileAway.error).toContain('Stale')
+  const reentry = await f.cmd('select', '', '', '', '', '', page.selected)
+  expect(reentry).toMatchObject({selected: page.selected, frameSrc: landed, liveBack: '', liveForward: ''})
+  expect(reentry.frameId).not.toBe(reload.frameId)
+  const writes = f.writes.length
+  for (const old of [page, reload]) for (const op of ['commit', 'link', 'back', 'forward']) {
+    expect(await frameEvent(f, old, op, 999, web[1])).toMatchObject({error: 'Stale frame event.', token: reentry.token, frameId: reentry.frameId, url: landed})
+  }
+  expect(f.writes).toHaveLength(writes)
+  expect((await frameEvent(f, reentry, 'commit', 1, landed)).error).toBe('')
+  f.reopen()
+  const coldLate = await frameEvent(f, reentry, 'link', 1000, web[1])
+  const cold = await f.cmd('resume')
+  expect(coldLate.error).toContain('Stale')
+  expect(cold.frameId).not.toBe(reentry.frameId)
+  expect(cold.frameSrc).toBe(landed)
+  expect((await frameEvent(f, cold, 'commit', 1, landed)).error).toBe('')
 })
