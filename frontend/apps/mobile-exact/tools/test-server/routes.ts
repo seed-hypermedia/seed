@@ -1,3 +1,4 @@
+import {readFixture} from './read-fixture'
 import {MOCK_AGENTS_URL} from '../mock-agents/settings'
 import {handle as activity} from '../mock-notify/routes'
 import {handle as vault} from '../mock-vault/routes'
@@ -25,6 +26,8 @@ async function forward(req: Request, target: string): Promise<Response> {
 
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url)
+  // Distinct loopback host: leave the existing 127.0.0.1 proxy and package mocks untouched.
+  if (url.hostname === 'localhost') return req.method === 'GET' ? readFixture(url) : new Response(null, {status: 405})
   for (const handler of [activity, vault]) {
     const res = await handler(req)
     if (res) return res
