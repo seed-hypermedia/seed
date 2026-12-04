@@ -27,9 +27,11 @@ import (
 //   - Drift heals immediately via materializeScope in its own write tx, which
 //     re-runs collectBlobs on the writer connection, so the heal is internally
 //     consistent even if the set changed since the read-conn verify.
-//   - A materialized=0 row (left by an interrupted materialization or an older
-//     build's mark-stale) is drifted by definition and heals the same way, so
-//     scopes can't rot outside both the oracle's and the sweep's view.
+//   - A materialized=0 row is left alone: the next serve rebuilds it (see
+//     loadIndexedScopes), and nobody is owed its set before that. Healing it
+//     here turned every mark-all-stale (one indexed Capability is enough)
+//     into thousands of collectBlobs rebuilds on the writer for scopes nobody
+//     was asking for, which is what kept desktops reading the whole database.
 //   - Cold scopes (not accessed within shadowVerifyColdAfter) are skipped:
 //     serve-time materialization already guarantees them a fresh set.
 //   - A per-scope failure never aborts the pass.
@@ -147,12 +149,14 @@ type shadowVerifyStats struct {
 	checked int
 	// drifted counts verified scopes whose maintained set diverged.
 	drifted int
-	// healed counts successful re-materializations (drifted + rotten scopes).
+	// healed counts successful re-materializations of drifted scopes.
 	healed int
 	// failed counts scopes whose verify or heal errored (pass continued).
 	failed int
 	// skipped counts cold scopes (plus evicted ones, counted separately).
 	skipped int
+	// stale counts scopes left for their next serve to rebuild.
+	stale int
 	// evicted counts scopes whose items were dropped for idleness.
 	evicted int
 }
@@ -212,29 +216,36 @@ func shadowVerifySweep(ctx context.Context, db *sqlitex.Pool, log *zap.Logger, c
 			continue
 		}
 
-		needsHeal := !s.materialized
-		if s.materialized {
-			var drifted bool
-			verr := db.WithSaveTempOnly(ctx, func(conn *sqlite.Conn) error {
-				var e error
-				drifted, e = shadowVerifyScope(conn, s.id, s.dkey)
-				return e
-			})
-			if verr != nil {
-				stats.failed++
-				log.Warn("ShadowVerifyScopeFailed", zap.Int64("scope", s.id), zap.String("iri", string(s.dkey.IRI)), zap.Error(verr))
-				continue
-			}
-			stats.checked++
-			if drifted {
-				stats.drifted++
-			}
-			needsHeal = drifted
-		}
-
-		if !needsHeal {
+		if !s.materialized {
+			// Stale: the next serve rebuilds it. Rebuilding it here would
+			// spend the writer on a scope that may never be asked for.
+			stats.stale++
 			continue
 		}
+
+		var drifted bool
+
+		verr := db.WithSaveTempOnly(ctx, func(conn *sqlite.Conn) error {
+			var e error
+
+			drifted, e = shadowVerifyScope(conn, s.id, s.dkey)
+
+			return e
+		})
+		if verr != nil {
+			stats.failed++
+			log.Warn("ShadowVerifyScopeFailed", zap.Int64("scope", s.id), zap.String("iri", string(s.dkey.IRI)), zap.Error(verr))
+
+			continue
+		}
+
+		stats.checked++
+
+		if !drifted {
+			continue
+		}
+
+		stats.drifted++
 
 		if herr := db.WithTx(ctx, func(conn *sqlite.Conn) error {
 			return materializeScope(conn, s.id, s.dkey)

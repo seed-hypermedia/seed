@@ -410,57 +410,46 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 	}
 	MDiscoverPeersSource.WithLabelValues("site").Add(float64(len(auth.addrInfos)))
 	MDiscoverPeersSource.WithLabelValues("gateway").Add(float64(len(alwaysPeers)))
-	// Step 1 — covering-index scan over peers.pid (no addresses, no other
-	// columns). This stays on the unique pid index — verified by EXPLAIN —
-	// so it doesn't touch the main rowid btree or the fat addresses overflow
-	// pages that drove the prior 187 ms hold on this statement.
-	var fallbackCandidates []string
-	if err = s.db.WithSave(ctxLocalPeers, func(conn *sqlite.Conn) error {
-		return sqlitex.Exec(conn, qListPeerIDs(), func(stmt *sqlite.Stmt) error {
-			pid := stmt.ColumnText(0)
-			peerID, decodeErr := peer.Decode(pid)
-			if decodeErr != nil {
-				s.log.Warn("Malformed peer ID in peers table", zap.String("PID", pid), zap.Error(decodeErr))
-				return nil
-			}
-			if s.host.Network().Connectedness(peerID) == network.Connected {
-				connectedCandidates = append(connectedCandidates, peerID)
-				return nil
-			}
-			// Every disconnected pid is a candidate; the sample below draws
-			// from the whole pool rather than scan order.
-			fallbackCandidates = append(fallbackCandidates, pid)
-			return nil
-		})
-	}); err != nil {
-		MDiscoverPhaseSeconds.WithLabelValues("peer_select").Observe(time.Since(peerSelectStart).Seconds())
-		return "", err
-	}
-
-	// Sample connected peers first — they need no dial and no address lookup —
-	// and only reach into the peers table for the shortfall. Both pools are
-	// filtered by backoff and drawn at random, so a peer that keeps failing
-	// rotates out instead of being re-picked every round.
+	// Sample connected peers first: they need no dial and no address lookup.
+	// Both pools are filtered by backoff and drawn at random, so a peer that
+	// keeps failing rotates out instead of being re-picked every round.
 	for _, pid := range samplePeers(alwaysPeers, connectedCandidates, maxSample, s.peerBackoff.Eligible) {
 		addPeer(pid)
 	}
-	MDiscoverPeersSource.WithLabelValues("connected").Add(float64(max(0, len(allPeers)-len(alwaysPeers))))
 
-	// Step 2 — only if the connected pool didn't fill the sample. Fetch
-	// addresses for a random eligible subset of stored peers (one batched
-	// query, PK-indexed filter). Connected peers don't need addresses from the
-	// DB — libp2p already has them in Peerstore.
-	beforeFallback := len(allPeers)
-	if need := maxSample - len(allPeers); need > 0 && len(fallbackCandidates) > 0 {
-		// Sample the pids before querying, so the IN list carries `need`
-		// placeholders instead of the whole peers table.
-		decoded := make([]peer.ID, 0, len(fallbackCandidates))
-		for _, p := range fallbackCandidates {
-			if pid, decodeErr := peer.Decode(p); decodeErr == nil {
-				decoded = append(decoded, pid)
-			}
+	// Only reach into the peers table for the shortfall. A wave that wants no
+	// sample (a liveness check on content we hold, the common case) or that
+	// the live connections fill must not read it: the scan covers every known
+	// peer, and running it on each wave was 18 full scans a second on a
+	// desktop with 4,100 peers.
+	beforeStored := len(allPeers)
+
+	if need := maxSample - len(allPeers); need > 0 {
+		var storedConnected, storedOther []peer.ID
+
+		storedConnected, storedOther, err = loadStoredPeers(ctxLocalPeers, s.db, s.log, func(pid peer.ID) bool {
+			return s.host.Network().Connectedness(pid) == network.Connected
+		})
+		if err != nil {
+			MDiscoverPhaseSeconds.WithLabelValues("peer_select").Observe(time.Since(peerSelectStart).Seconds())
+			return "", err
 		}
-		picked := samplePeers(nil, decoded, need, s.peerBackoff.Eligible)
+
+		// Stored peers we are connected to come first. The live pass above
+		// leaves out the ones whose protocols are not known yet.
+		for _, pid := range samplePeers(nil, storedConnected, need, s.peerBackoff.Eligible) {
+			addPeer(pid)
+		}
+
+		// Then fetch addresses for a random eligible subset of the rest (one
+		// batched query, PK-indexed filter). The pids are sampled before
+		// querying, so the IN list carries `need` placeholders instead of the
+		// whole peers table.
+		var picked []peer.ID
+
+		if need := maxSample - len(allPeers); need > 0 {
+			picked = samplePeers(nil, storedOther, need, s.peerBackoff.Eligible)
+		}
 
 		if len(picked) > 0 {
 			args := make([]any, 0, len(picked))
@@ -489,7 +478,8 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 			}
 		}
 	}
-	MDiscoverPeersSource.WithLabelValues("stored").Add(float64(len(allPeers) - beforeFallback))
+	MDiscoverPeersSource.WithLabelValues("connected").Add(float64(max(0, beforeStored-len(alwaysPeers))))
+	MDiscoverPeersSource.WithLabelValues("stored").Add(float64(len(allPeers) - beforeStored))
 	MDiscoverPeersSampled.Observe(float64(len(allPeers)))
 	MDiscoverPeersBenched.Set(float64(s.peerBackoff.Benched()))
 	MDiscoverPhaseSeconds.WithLabelValues("peer_select").Observe(time.Since(peerSelectStart).Seconds())
@@ -1434,10 +1424,38 @@ func ensureTempTable(conn *sqlite.Conn, name string) error {
 	return sqlitex.Exec(conn, "CREATE TEMP TABLE "+name+" (id INTEGER PRIMARY KEY);", nil)
 }
 
+// loadStoredPeers reads every peer in the peers table and splits them by
+// whether isConnected says we hold a connection to them. It walks the whole
+// table, so callers must only use it when they need peers the live
+// connections could not supply.
+func loadStoredPeers(ctx context.Context, db *sqlitex.Pool, log *zap.Logger, isConnected func(peer.ID) bool) (connected, other []peer.ID, err error) {
+	err = db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return sqlitex.Exec(conn, qListPeerIDs(), func(stmt *sqlite.Stmt) error {
+			pid := stmt.ColumnText(0)
+
+			peerID, decodeErr := peer.Decode(pid)
+			if decodeErr != nil {
+				log.Warn("Malformed peer ID in peers table", zap.String("PID", pid), zap.Error(decodeErr))
+				return nil
+			}
+
+			if isConnected(peerID) {
+				connected = append(connected, peerID)
+			} else {
+				other = append(other, peerID)
+			}
+
+			return nil
+		})
+	})
+
+	return connected, other, err
+}
+
 // qListPeerIDs returns every known peer's PID. Stays on the unique pid
 // auto-index (SCAN peers USING COVERING INDEX sqlite_autoindex_peers_1) —
 // confirmed via EXPLAIN — so it never touches the main rowid btree or the
-// addresses overflow pages. Hot-path query inside DiscoverObjectWithProgress.
+// addresses overflow pages.
 var qListPeerIDs = dqb.Str(`
 	SELECT pid FROM peers;
 `)

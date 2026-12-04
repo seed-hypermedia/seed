@@ -190,7 +190,7 @@ There is no `RevokeCapability`. [Permissions](../protocol/permissions.md) explai
 | RPC <!-- col:xT5yJXtH --> | What it does <!-- col:h9031qXY --> <!-- id:eQlFZ8vX --> |
 | --- | --- |
 | `GetPeerInfo` | a peer's addresses, connection status and account binding <!-- id:qIJg5Syw --> |
-| `ListPeers` | known peers without their addresses; call `GetPeerInfo` per peer <!-- id:YNx196XN --> |
+| `ListPeers` | known peers without their addresses; call `GetPeerInfo` per peer. With `connected_only` it lists only the peers connected right now, from memory, which is the one to poll <!-- id:YNx196XN --> |
 | `Connect` | dial a multiaddr or a bare peer id now <!-- id:DRO48bDF --> |
 
 ## P2P and Syncing, the peer protocol <!-- id:1o3_Sj0o -->

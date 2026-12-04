@@ -659,12 +659,14 @@ func (s *Service) runShadowVerify(ctx context.Context) {
 				zap.Int("healed", stats.healed),
 				zap.Int("failed", stats.failed),
 				zap.Int("skipped", stats.skipped),
+				zap.Int("stale", stats.stale),
 				zap.Int("evicted", stats.evicted))
 		default:
 			s.log.Debug("ShadowVerifyClean",
 				zap.Int("checked", stats.checked),
 				zap.Int("healed", stats.healed),
-				zap.Int("skipped", stats.skipped))
+				zap.Int("skipped", stats.skipped),
+				zap.Int("stale", stats.stale))
 		}
 
 		timer.Reset(shadowVerifyTick)
