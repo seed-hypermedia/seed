@@ -8,18 +8,18 @@ const child = {
   originHomeId: {uid: 'space'},
 }
 
-describe('root document host across site routes', () => {
+describe('shared document host across site routes', () => {
   it('selects home and child from different route IDs for one persistent host', () => {
     expect(
       getRootDocumentPayload([
         {id: 'root', data: {}},
-        {id: 'routes/_index', data: wrap(home)},
+        {id: 'routes/_document._index', data: wrap(home)},
       ])?.id,
     ).toEqual(home.id)
     expect(
       getRootDocumentPayload([
         {id: 'root', data: {}},
-        {id: 'routes/$', data: wrap(child)},
+        {id: 'routes/_document.$', data: wrap(child)},
       ])?.id,
     ).toEqual(child.id)
   })
@@ -33,7 +33,7 @@ describe('root document host across site routes', () => {
       {...child, daemonError: {message: 'Unavailable'}},
       'no-site',
     ]) {
-      expect(getRootDocumentPayload([{id: 'routes/$', data: wrap(payload)}])).toBeNull()
+      expect(getRootDocumentPayload([{id: 'routes/_document.$', data: wrap(payload)}])).toBeNull()
     }
     expect(getRootDocumentPayload([{id: 'routes/hm.sign-in', data: wrap(child)}])).toBeNull()
   })

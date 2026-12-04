@@ -8,7 +8,6 @@ import {
   useRouteLoaderData,
   useRouteError,
   useLocation,
-  useMatches,
 } from '@remix-run/react'
 import * as Sentry from '@sentry/remix'
 import {captureRemixErrorBoundaryError, withSentry} from '@sentry/remix'
@@ -32,11 +31,7 @@ import {FileDropGuard} from '@shm/ui/file-drop-guard'
 import '@shm/editor/editor-styles'
 import sonnerStyles from 'sonner/dist/styles.css?url'
 import {MediaHintProvider, type ViewportClass} from '@shm/ui/use-media'
-import {Providers, WebSiteProvider} from './providers'
-import {WebResourcePage} from './web-resource-page'
-import {WebCommenting} from './client-lazy'
-import {getRootDocumentPayload} from './root-document-host'
-import {createDocumentNavRoute} from '@shm/shared'
+import {Providers} from './providers'
 import {parseRequest} from './request'
 import {getServiceConfig} from './site-config.server'
 import {useLocalKeyPairLoaded} from './auth'
@@ -234,32 +229,8 @@ export default withSentry(function App() {
   const data = useRouteLoaderData<typeof loader>('root')
   const {pathname} = useLocation()
   const identityLoaded = useLocalKeyPairLoaded()
-  const matches = useMatches()
   // Private pages must not paint a signed-out header or start account queries
   // before the persisted identity is ready after the callback's full navigation.
   if (data?.requireSignIn && !isOpenPath(pathname) && !identityLoaded) return <SignInLoading />
-  // Keep document chrome above both index and splat routes on custom hosts.
-  const payload = getRootDocumentPayload(matches)
-  if (payload) {
-    return (
-      <WebSiteProvider
-        origin={payload.origin}
-        originHomeId={payload.originHomeId}
-        siteHost={payload.siteHost}
-        dehydratedState={payload.dehydratedState}
-        initialRoute={createDocumentNavRoute(
-          payload.id,
-          null,
-          payload.panelParam,
-          payload.openComment,
-          payload.accountUid,
-          payload.commentVersion,
-          payload.replyCommentId,
-        )}
-      >
-        <WebResourcePage docId={payload.id} CommentEditor={WebCommenting} ssrContentHTML={payload.ssrContentHTML} />
-      </WebSiteProvider>
-    )
-  }
   return <Outlet />
 })
