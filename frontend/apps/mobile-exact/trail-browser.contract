@@ -22,9 +22,30 @@ shape TrailView
   canUndo: bool
   error: string
 
+// The host of an address, without scheme or path: "hyper.media" for "https://hyper.media/x".
+fn trailBefore(s: string, sep: string): string = s.includes(sep) ? s.slice(0, s.indexOf(sep)) : s
+fn trailHost(url: string): string = trailBefore(trailBefore(trailBefore(url.startsWith("https://") ? url.slice(8) : (url.startsWith("http://") ? url.slice(7) : url), "/"), "?"), "#").toLowerCase()
+
+// The address pill's one line of provenance. Seed pages are green, web pages violet; they never look alike.
+// The signer and version join this line with Page details (Seed Browser, step 3).
+fn trailProof(t: TrailView): string = t.kind == "seed" ? `Seed · ${trailHost(t.server)}` : (t.kind == "web" ? "Web page · not signed" : "")
+
+// The pill's title: the page title, else its host, else the Start prompt.
+fn trailPillTitle(t: TrailView): string = t.kind == "" ? "Search or enter address" : (t.title != "" ? t.title : (trailHost(t.kind == "web" ? t.url : t.server) != "" ? trailHost(t.kind == "web" ? t.url : t.server) : "Untitled"))
+
+// Whether row 2 of the toolbar is folded after a scroll from `from` to `to` (both in points). Down folds
+// it, up unfolds it, and it is always open within 64 points of the top. `from` below 0 means the entry
+// has no position yet, so the first one only sets the baseline.
+fn trailFold(compact: bool, from: number, to: number): bool = to <= 64 ? false : (from < 0 ? compact : (to > from ? true : (to < from ? false : compact)))
+
+// The browser's one toolbar (Seed Browser direction, "The shell"). Row 1: identity, address, tabs.
+// Row 2: Back, Forward, Share, Ask; it folds away while a Seed page scrolls down and returns on any
+// scroll up (trailCompact). Pages never draw it; every screen of the read surface ends with it.
 component TrailBar
   props
     active: bool
+    canShare: bool
+    share: action
   inject
     trail: TrailView
     trailError: string
@@ -34,17 +55,82 @@ component TrailBar
     trailStep: action
     trailShowTabs: action
     trailAddress: action
+    browserOpen: action
+    browserAccountName: string
+    trailCompact: bool
+  derive proof = trailProof(trail)
   view
-    column
+    // Unfilled, so iOS runs the page under it with the system bar material and scroll edge effect.
+    column padding="6px 8px 2px 8px" gap=2
       if trailError != ""
         text trailError role="alert" padding=4 testId=(active ? "trail-error" : "")
       if trailStoreFailed
-        button "Retry browser storage" press=trailRetryStore min-height=44 testId=(active ? "trail-retry-store" : "")
-      row role="group" aria-label="Browser navigation" justify-content="space-around"
-        button "Back" press=trailStep("back", trail.selected) disabled=(trailBusy or not trail.canBack) min-height=44 testId=(active ? "trail-back" : "")
-        button "Forward" press=trailStep("forward", trail.selected) disabled=(trailBusy or not trail.canForward) min-height=44 testId=(active ? "trail-forward" : "")
-        button "Address" press=trailAddress disabled=trailBusy min-height=44 testId=(active ? "trail-address" : "")
-        button `Tabs (${trail.tabs.length})` press=trailShowTabs disabled=trailBusy min-height=44 testId=(active ? "trail-tabs" : "")
+        button "Retry browser storage" press=trailRetryStore
+          min-height=44
+          testId=(active ? "trail-retry-store" : "")
+      row align-items="center" gap=8
+        button press=browserOpen("me")
+          aria-label=(browserAccountName == "" ? "Identity: none, read only" : `Identity: ${browserAccountName}`)
+          min-width=44 min-height=44
+          display="flex" align-items="center" justify-content="center"
+          testId=(active ? "trail-identity" : "")
+          if browserAccountName == ""
+            row width=32 height=32 border-radius="50%" align-items="center" justify-content="center"
+              border-style="dashed" border-width=1.5 border-color="-exact-secondary-label"
+              image "symbol:person" color="-exact-secondary-label" aria-hidden=true
+          else
+            row width=32 height=32 border-radius="50%" background-color="brand.fill" align-items="center" justify-content="center"
+              text browserAccountName.slice(0, 1).toUpperCase() font="-exact-footnote" font-size="min(-exact-footnote, 14px)" font-weight=700 color="ink.on-brand" aria-hidden=true
+        button press=trailAddress disabled=trailBusy
+          aria-label=(proof == "" ? "Search or enter address" : `Address: ${trailPillTitle(trail)}, ${proof}`)
+          flex=1 min-width=0 min-height=44
+          display="flex" flex-direction="row" align-items="center" gap=8
+          padding="4px 10px"
+          border-radius=14
+          background-color="-exact-secondary-background"
+          testId=(active ? "trail-address" : "")
+          if trail.kind == ""
+            image "symbol:search" color="-exact-secondary-label" aria-hidden=true
+            text "Search or enter address" font="-exact-body" color="-exact-secondary-label" flex=1 min-width=0 text-align="left" aria-hidden=true
+          else
+            row width=26 height=26 border-radius=7 align-items="center" justify-content="center"
+              background-color=(trail.kind == "web" ? "web.subtle" : "brand.subtle")
+              aria-hidden=true
+              text trailPillTitle(trail).slice(0, 1).toUpperCase() font="-exact-footnote" font-size="min(-exact-footnote, 13px)" font-weight=700
+                color=(trail.kind == "web" ? "web" : "brand")
+            column flex=1 min-width=0 align-items="flex-start" text-align="left" aria-hidden=true
+              text trailPillTitle(trail) font="-exact-subheadline" font-weight=600 white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                testId=(active ? "trail-title" : "")
+              row align-items="center" gap=4
+                image (trail.kind == "web" ? "symbol:link" : "symbol:checkmark") width=11 height=11 color=(trail.kind == "web" ? "web" : "brand")
+                text proof font="-exact-caption1" color=(trail.kind == "web" ? "web" : "brand") white-space="nowrap" overflow="hidden" text-overflow="ellipsis"
+                  testId=(active ? "trail-proof" : "")
+        button press=trailShowTabs aria-label=`Tabs, ${trail.tabs.length} open`
+          disabled=trailBusy
+          min-width=44 min-height=44
+          display="flex" align-items="center" justify-content="center"
+          testId=(active ? "trail-tabs" : "")
+          row min-width=24 height=24 padding="0 4px" border-radius=6 border-style="solid" border-width=2 border-color="-exact-label" align-items="center" justify-content="center" box-sizing="border-box"
+            text `${trail.tabs.length}` font="-exact-caption1" font-size="min(-exact-caption1, 12px)" font-weight=700 font-variant-numeric="tabular-nums" aria-hidden=true
+      if not trailCompact
+        row role="group"
+          aria-label="Browser navigation"
+          justify-content="space-around"
+          button press=trailStep("back", trail.selected) aria-label="Back"
+            disabled=(trailBusy or not trail.canBack)
+            min-width=44 min-height=44 testId=(active ? "trail-back" : "")
+            image "symbol:back"
+          button press=trailStep("forward", trail.selected) aria-label="Forward"
+            disabled=(trailBusy or not trail.canForward)
+            min-width=44 min-height=44 testId=(active ? "trail-forward" : "")
+            image "symbol:forward-chevron"
+          button press=share aria-label="Share"
+            disabled=(not canShare)
+            min-width=44 min-height=44 testId=(active ? "trail-share" : "")
+            image "symbol:share"
+          button press=browserOpen("agents") aria-label="Ask an agent"
+            min-width=44 min-height=44 testId=(active ? "trail-ask" : "")
+            image "symbol:sparkles"
 
 component TrailTabsScreen
   props
@@ -75,7 +161,11 @@ component TrailTabsScreen
             button "Retry browser storage" press=trailRetryStore min-height=44 testId=(active ? "trail-retry-store" : "")
         section
           for t in trail.tabs key=t.id
-            row align-items="center"
-              button press=trailStep("select", t.id) disabled=trailBusy min-height=44 flex=1 testId=(active ? `trail-select-${t.id}` : "")
-                text (t.id == trail.selected ? `Selected · ${t.label}` : t.label) line-clamp=2
-              button "Close" press=trailStep("close", t.id) aria-label=`Close tab: ${t.label}` disabled=trailBusy min-height=44 testId=(active ? `trail-close-${t.id}` : "")
+            // The title takes the row and Close keeps its size. The title's basis is in rem, so it grows
+            // with Dynamic Type: at accessibility sizes Close wraps under the title instead of running
+            // off the screen.
+            row align-items="center" flex-wrap="wrap" column-gap=8
+              button press=trailStep("select", t.id) disabled=trailBusy min-height=44 flex-grow=1 flex-shrink=1 flex-basis="12rem" min-width=0
+                testId=(active ? `trail-select-${t.id}` : "")
+                text (t.id == trail.selected ? `Selected · ${t.label}` : t.label) line-clamp=2 text-align="left"
+              button "Close" press=trailStep("close", t.id) aria-label=`Close tab: ${t.label}` disabled=trailBusy min-width=44 min-height=44 flex-shrink=0 testId=(active ? `trail-close-${t.id}` : "")

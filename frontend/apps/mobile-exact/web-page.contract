@@ -182,5 +182,4 @@ component WebPageScreen
             button "Retry" press=retryPage disabled=(not canRetry) min-height=44 min-width=44 testId=tid(active, "web-retry")
           else
             button "Reload" press=refreshPage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-reload")
-          button "Share" press=sharePage disabled=(not hasPage or loading) min-height=44 min-width=44 testId=tid(active, "web-share")
-      TrailBar(active=active)
+      TrailBar(active=active, canShare=(hasPage and not loading), share=sharePage)

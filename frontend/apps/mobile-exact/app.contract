@@ -1,4 +1,4 @@
-use TrailView, TrailTabsScreen, TrailBar from "./trail-browser.contract"
+use TrailView, TrailTabsScreen, TrailBar, trailFold from "./trail-browser.contract"
 // Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
@@ -121,6 +121,8 @@ component App
   state trailLaunch = ""
   state trailRestoreY = -1
   state trailLiveY = -1
+  // Row 2 of the toolbar folds while a Seed page scrolls down and returns on any scroll up or near the top.
+  state trailCompact = false
   state trailCommitted = ""
   // An input fence before storage responds; the source token is still authoritative.
   state trailLeaving = false
@@ -375,6 +377,11 @@ component App
     if name != nav.tab and trailVisible
       trailParkFrame()
     nav = select(nav, name)
+  // The toolbar's Identity and Ask buttons and Start's Inbox bell. Each is a tab beside Read, so it
+  // parks the live web frame (pick) and Read keeps its tab and entry when the person comes back.
+  action browserOpen(name: string)
+    if trailVisible
+      pick(name)
   action follow(url: string)
     if trailVisible
       trailParkFrame()
@@ -402,6 +409,7 @@ component App
           readBookmarkOpenedOwner = currentAccount
           trailRestoreY = r.y
           trailLiveY = -1
+          trailCompact = false
           trailCommitted = ""
         if r.frameId != trail.frameId
           trailParkedFrame = ""
@@ -430,6 +438,8 @@ component App
       trailNativeForward = forward
   action trailScrolled(token: string, y: number)
     if trailVisible and token == trail.token and trail.kind == "seed" and y >= 0
+      // The first position of an entry only sets the baseline: restoring a scroll is not a scroll down.
+      trailCompact = trailFold(trailCompact, trailLiveY, y)
       trailLiveY = y
   action trailCheckpoint
     // Memory can be ahead of disk. Let the source decide whether this checkpoint needs a write.
@@ -1018,6 +1028,9 @@ component App
     trailStep
     trailShowTabs
     trailAddress = readShowOpenSite
+    browserOpen
+    browserAccountName = discussAccountName
+    trailCompact
     trailWebSettled
     trailFrameHistory
     trailNativeOp
@@ -1042,6 +1055,8 @@ component App
                     column navigationKey=`${e.id}` position="absolute" inset=0 display="flex" flex-direction="column"
                       header
                         text "New tab" role="heading" aria-level=1 testId=(e.id == top(nav).id ? "start-title" : "")
+                        button press=browserOpen("activity") aria-label="Inbox" min-width=44 min-height=44 testId=(e.id == top(nav).id ? "start-inbox" : "")
+                          image "symbol:notifications"
                         button press=readShowOpenSite disabled=trailBusy aria-label="Open site" testId=(e.id == top(nav).id ? "open-site" : "")
                           text "Open site"
                       list appearance="none" flex=1 min-height=0
@@ -1054,7 +1069,8 @@ component App
                             button press=readOpenRecent(visit.kind, visit.url, visit.server) min-height=44
                               text visit.title
                           button "Clear recent visits" press=readClearRecents min-height=44
-                      TrailBar(active=(e.id == top(nav).id))
+                      // Start has nothing to share: the toolbar shows Share disabled, so its action never runs.
+                      TrailBar(active=(e.id == top(nav).id), canShare=false, share=readShowOpenSite)
                   if trail.kind == "seed"
                     DocScreen(eid=`${e.id}`, token=surface, restoreY=trailRestoreY, ref=trailLaunch, home=false, active=(e.id == top(nav).id), docs=((pending(docs) and trailCommitted != surface) or failed(docs) ? [] : docs.filter(d => d.server == readLookupServer)), loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, toggleBookmark=readToggleBookmark, openBookmark=readOpenBookmark, allBookmarks=readAllBookmarks, removeBookmark=readRemoveBookmark, busyComments=pending(discussions))
                   if trail.kind == "web"

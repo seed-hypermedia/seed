@@ -341,9 +341,6 @@ component DocScreen
             image "symbol:messages"
             if commentCount > 0
               text `${commentCount}` font-variant-numeric="tabular-nums"
-        if page.shareUrl != ""
-          button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
-            image "symbol:share"
       list id=`content-${eid}` scroll=scrolled scrollTop=(loaded ? max(0, restoreY) : 0) appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
         if loaded
           button popovertarget=`page-details-${eid}` min-height=44 aria-label="Page details" testId=tid(active, "page-details")
@@ -421,7 +418,7 @@ component DocScreen
         button press=toggleCurrent disabled=(not readShelfReady or not loaded or loading or page.bookmarkUrl == "") popovertarget=`page-details-${eid}` popovertargetaction="hide" testId=tid(active, "page-details-bookmark")
           text (readSavedUrls.includes(page.bookmarkUrl) ? "Remove bookmark" : "Bookmark")
 
-      TrailBar(active=active)
+      TrailBar(active=active, canShare=(page.shareUrl != ""), share=shareDoc)
 
 // The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
 component DirectoryScreen

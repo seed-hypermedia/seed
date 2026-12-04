@@ -9,6 +9,9 @@ theme
   brand = light-dark(#007a70, #26a596)
   brand.fill = light-dark(#007a70, #147a71)  pair=ink.on-brand
   brand.subtle = light-dark(#e3f4f2, #0f2e2b)
+  // Violet marks ordinary web content: links, the "not signed" address. light ≥ 4.5:1 on white, dark ≥ 4.5:1 on #2c2c2e.
+  web = light-dark(#6d28d9, #b79cff)
+  web.subtle = light-dark(#efe9fd, #2a2040)
   danger.fill = light-dark(#b42318, #c4281c)  pair=ink.on-brand
   ink.on-brand = #ffffff  scheme=fixed
   type.reading = -exact-body/1.4

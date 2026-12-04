@@ -17,7 +17,7 @@ async function shareButtonFor(session, address) {
     await session.clock('settle')
     const {nodes} = await session.tree()
     const error = await session.find('doc-error', false, false, nodes)
-    const button = await session.find('share-doc', false, false, nodes)
+    const button = await session.find('trail-share', false, false, nodes)
     observed = error ? textOf(nodes, error) : '<address not rendered>'
     if (observed === address && button) {
       // A generic network failure can echo the same address. Require the local range fallback.

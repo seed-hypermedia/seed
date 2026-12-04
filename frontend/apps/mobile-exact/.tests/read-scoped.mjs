@@ -57,7 +57,7 @@ try {
     return textOf(nodes, await session.find(id, true, true, nodes))
   }
   const assertShare = async () => {
-    await session.tap('share-doc')
+    await session.tap('trail-share')
     const shares = (await session.state()).pending.filter((p) => p.device?.capability === 'share')
     assert.equal(shares.length, 1)
     const {text, url} = shares[0].device.args
