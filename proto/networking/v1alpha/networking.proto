@@ -31,6 +31,12 @@ message ListPeersRequest {
 
   // Optional. Value from next_page_token obtains from a previous response.
   string page_token = 2;
+
+  // Optional. Lists only the peers the node holds a connection to right now
+  // that speak the Hypermedia protocol. The answer comes from the live
+  // connections, without reading the stored peers, so it is cheap to poll.
+  // It is not paginated, and is_direct, created_at and updated_at are not set.
+  bool connected_only = 3;
 }
 
 // Various details about a list of peers.
