@@ -211,9 +211,12 @@ component DiscussThreadScreen
   derive found = threads.filter(t => t.id == id)
   derive page = match first(found) { case some(x) => x, case none => DiscussThread(id="", ref="", targetUrl="", docTitle="", docHref="", error="", comments=[]) }
   derive rootId = match first(page.comments) { case some(c) => c.id, case none => "" }
-  derive target = match first(page.comments.filter(c => c.id == replyTo and replyTo != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
+  derive defaultParent = savedAddress != "" ? id : rootId
+  derive selectedParent = replyTo == "" ? defaultParent : replyTo
+  derive exactPresent = page.comments.filter(c => c.id == id).length > 0
+  derive target = match first(page.comments.filter(c => c.id == selectedParent and selectedParent != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
   action send
-    post(page.ref, (target.id == "" ? rootId : target.id))
+    post(page.ref, (target.id == "" ? defaultParent : target.id))
   state aimed = ""
   action aim(id: string)
     aimed = id
@@ -229,7 +232,7 @@ component DiscussThreadScreen
           if page.id == ""
             progress aria-label="Loading" testId=dtid(active, "thread-loading")
           else
-            if page.error != "" or (savedAddress != "" and rootId != id)
+            if page.error != "" or (savedAddress != "" and not exactPresent)
               if savedAddress != ""
                 text savedAddress testId=dtid(active, "bookmark-failed-url")
               StatusLine(message=(page.error != "" ? page.error : "This reader cannot open this exact reply."), retry=retry)
@@ -240,7 +243,7 @@ component DiscussThreadScreen
                   text page.docTitle font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0
               for c, i in page.comments key=c.id
                 column gap=4 contextmenu=aim(c.id) contextPopover=`comment-bookmark-${eid}` testId=dtid(active, `thread-comment-${i}`)
-                  DiscussBubble(c=c, now=now, utc=utc, big=(i == 0), testId=dtid(active, (i == 0 ? "thread-root" : `thread-reply-${i}`)))
+                  DiscussBubble(c=c, now=now, utc=utc, big=(i == 0 or (savedAddress != "" and c.id == id)), testId=dtid(active, (i == 0 ? "thread-root" : `thread-reply-${i}`)))
                   if signedIn and i > 0
                     button press=setReply(c.id) align-self="flex-start" min-height=44 min-width=44 margin-left=(38 + (c.depth > 0 ? (c.depth - 1) * 16 : 0)) testId=dtid(active, `reply-${i}`)
                       text "Reply" font="-exact-footnote" color="brand"
@@ -250,7 +253,7 @@ component DiscussThreadScreen
         for c in aimedComment key=c.id
           button press=toggleComment(c.id, (c.md != "" ? c.md : "Comment"), page.targetUrl, c.author) popovertarget=`comment-bookmark-${eid}` popovertargetaction="hide" testId=dtid(active, "thread-bookmark")
             text (savedUrls.includes(`hm://${c.id}`) ? "Remove bookmark" : "Bookmark")
-      if page.id != "" and page.error == "" and (savedAddress == "" or rootId == id)
+      if page.id != "" and page.error == "" and (savedAddress == "" or exactPresent)
         DiscussComposer(active=active, signedIn=signedIn, draft=draft, placeholder="Write a reply…", replyName=target.name, posting=posting, error=error, edit=edit, send=send, cancelReply=clearReply, openCreate=openCreate)
 
 // The compose sheet: a new top-level comment on a document.

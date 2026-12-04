@@ -9,7 +9,7 @@ import {
   type BookmarkSnapshot,
 } from './bookmarks'
 import {CID} from 'multiformats/cid'
-import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
+import {parseSeedAddress, planSeedRead, type Fragment, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
   addressRouteOfRef,
@@ -397,6 +397,7 @@ async function resolveAddress(link: string): Promise<ReadPlan> {
 async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
   let requestedRef: string
   let version: string | undefined
+  let focus: Fragment | null = null
   if (link !== undefined) {
     const plan = await resolveAddress(link)
     if (plan.kind !== 'read') {
@@ -404,8 +405,9 @@ async function buildPage(server: string, requested: string, link: string | undef
       throw new Error('This link is not a Hypermedia document.')
     }
     const {target, fragment} = plan.address
-    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment)
+    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment?.kind === 'range')
       throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
+    focus = fragment
     server = plan.origin ?? server
     requestedRef = refOf(plan.uid, target.path)
     version = target.version.kind === 'pinned' ? target.version.value : undefined
@@ -416,7 +418,20 @@ async function buildPage(server: string, requested: string, link: string | undef
   }
   const {ref, doc} = await fetchDocument(server, requestedRef, version, new Set(), requested.startsWith('bookmark:'))
   const {uid, path} = parseRef(ref)
-  const content: HMBlockNode[] = doc.content ?? []
+  const allContent: HMBlockNode[] = doc.content ?? []
+  let content = allContent
+  if (focus) {
+    const pending = [...allContent].reverse()
+    let match: HMBlockNode | undefined
+    while (pending.length) {
+      const node = pending.pop()!
+      if (node.block.id === focus.block) { match = node; break }
+      const children = node.children ?? []
+      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]!)
+    }
+    if (!match) throw new Error('This reader cannot find the requested block in this document version.')
+    content = focus.kind === 'subtree' ? [match] : [{block: match.block}]
+  }
 
   const names: Record<string, string> = {}
   await Promise.all(
@@ -462,7 +477,7 @@ async function buildPage(server: string, requested: string, link: string | undef
   }
   const authorUids: string[] = Array.isArray(doc.authors) ? [...new Set<string>(doc.authors)] : []
   const [children, authors] = await Promise.all([
-    childItems(server, uid, path, content),
+    focus ? Promise.resolve([]) : childItems(server, uid, path, content),
     Promise.all(authorUids.slice(0, 5).map((a) => person(server, a))),
     Promise.all(work),
   ])
@@ -486,7 +501,7 @@ async function buildPage(server: string, requested: string, link: string | undef
     blocks,
     children,
     dirHref: directoryHref(uid),
-    bookmarkUrl: address === hmUrl(ref) ? address : '',
+    bookmarkUrl: ref === requestedRef ? address ?? '' : '',
     version: typeof doc.version === 'string' ? doc.version : '',
     shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
   }

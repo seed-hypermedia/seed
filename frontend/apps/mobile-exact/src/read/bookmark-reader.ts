@@ -1,5 +1,6 @@
 import {
   bookmarkRef,
+  bookmarkAcknowledgement,
   bookmarkCount,
   bookmarkExamples,
   bookmarkKind,
@@ -132,7 +133,9 @@ export const bookmarkSources: Partial<Sources> = {
         if (op === 'toggle') bucket.items.unshift(item)
         // A directory row has no loaded discussion. Take a single metadata baseline on add;
         // never fabricate zero comments, and never delay removal on a network request.
-        if (op === 'toggle' && bookmarkRef(item) && (!version || comments < 0 || !changeTime)) {
+        const query = new URL(url).searchParams
+        const fixed = query.has('v') && !query.has('l')
+        if (!fixed && op === 'toggle' && bookmarkRef(item) && (!version || comments < 0 || !changeTime)) {
           const [r] = await loadBookmarkChanges(server, [item])
           if (r?.ok) {
             version = r.version
@@ -140,8 +143,11 @@ export const bookmarkSources: Partial<Sources> = {
             changeTime = r.changeTime
           }
         }
-        if (bookmarkRef(item) && version && comments >= 0 && changeTime > 0) {
-          bucket.seen = bucket.seen.filter((b) => b.url !== url).concat({url, version, comments, changeTime})
+        if (bookmarkRef(item)) {
+          const loaded = version && comments >= 0 && changeTime > 0 ? {version, comments, changeTime} : null
+          const [latest] = fixed ? await loadBookmarkChanges(server, [item]) : []
+          const baseline = bookmarkAcknowledgement(item, fixed ? {version, comments, changeTime} : loaded, latest)
+          if (baseline) bucket.seen = bucket.seen.filter((b) => b.url !== url).concat({url, ...baseline})
         }
       }
       rest.push(bucket)

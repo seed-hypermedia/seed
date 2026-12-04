@@ -303,6 +303,12 @@ component DocScreen
   derive bookmarkComments = busyComments ? -1 : match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.count, case none => -1 }
   action toggleCurrent
     toggleBookmark(page.bookmarkUrl, title, page.version, bookmarkComments, page.at)
+  state aimedBlock = ""
+  action aimBlock(id: string)
+    aimedBlock = id
+  derive bookmarkBlockUrl = page.bookmarkUrl != "" and not page.bookmarkUrl.includes("#") ? `${page.bookmarkUrl}#${aimedBlock}` : ""
+  action toggleBlock
+    toggleBookmark(bookmarkBlockUrl, title, page.version, bookmarkComments, page.at)
   action shareDoc
     // Exact accepts only absolute HTTP(S) in url. Pass hm:// and bare-site addresses verbatim as a single text item.
     if page.shareUrl.toLowerCase().startsWith("https://") or page.shareUrl.toLowerCase().startsWith("http://")
@@ -372,7 +378,8 @@ component DocScreen
               text "This page is empty." color="-exact-secondary-label" testId=tid(active, "doc-empty")
           for b, i in page.blocks key=b.id
             column padding="6px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-              DocBlockView(b=b, active=active, index=i)
+              column contextmenu=aimBlock(b.id) contextPopover=`block-bookmark-${eid}` testId=tid(active, `bookmark-block-${i}`)
+                DocBlockView(b=b, active=active, index=i)
           if page.children.length > 0
             column padding="24px 20px 0 20px" gap=4 max-width="40rem" width="100%" box-sizing="border-box" align-self="center" testId=tid(active, "doc-children")
               text "In this space" font="-exact-footnote" color="-exact-secondary-label" text-transform="uppercase"
@@ -382,6 +389,10 @@ component DocScreen
                     DocItemRow(item=c, testId=tid(active, `child-${j}`))
           column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
+
+      column id=`block-bookmark-${eid}` popover="auto" role="menu"
+        button press=toggleBlock disabled=(not readShelfReady or bookmarkBlockUrl == "") popovertarget=`block-bookmark-${eid}` popovertargetaction="hide" testId=tid(active, "block-bookmark-toggle")
+          text (readSavedUrls.includes(bookmarkBlockUrl) ? "Remove bookmark" : "Bookmark block")
 
       column id=`page-details-${eid}` popover="auto" role="menu"
         text page.bookmarkUrl

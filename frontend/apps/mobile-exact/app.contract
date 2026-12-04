@@ -381,6 +381,12 @@ component App
     readBookmarkOpenedOwner = currentAccount
     readEpoch = readEpoch + 1
     readBookmarkAckEntry = ""
+    discussReplyTo = ""
+    if url.startsWith("https://")
+      nav = push(nav, path("web-page", url))
+    else
+      readOpenSeedBookmark(url)
+  action readOpenSeedBookmark(url: string)
     match first(readShelf.details.filter(d => d.url == url))
       case some(d)
         nav = push(nav, d.href)
@@ -847,7 +853,7 @@ component App
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
               if e.name == "web-page"
-                WebPageScreen(eid=`${e.id}`, address=e.params.address, active=(e.id == top(nav).id), close=back)
+                WebPageScreen(eid=`${e.id}`, address=e.params.address, active=(e.id == top(nav).id), close=back, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls, shelfReady=readShelfReady)
               if e.name == "directory"
                 DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls)
               if e.name == "author"

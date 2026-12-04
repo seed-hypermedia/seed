@@ -1,3 +1,4 @@
+use BookmarkStar from "./bookmarks.contract"
 use tid from "./read.contract"
 
 // Launch URLs are serialized by the data source; committed URLs come from the native frame,
@@ -19,6 +20,9 @@ component WebPageScreen
     address: string
     active: bool
     close: action
+    toggleBookmark: action
+    savedUrls: string[]
+    shelfReady: bool
   // A failed provisional load has no committed URL. Keep its full destination
   // for an explicit new navigation; reloading would target the previous page.
   state attempted = ""
@@ -78,6 +82,9 @@ component WebPageScreen
       navigate(frameId, attempted)
   action halt
     stopLoading(frameId)
+  action toggleCurrent
+    if hasPage and origin.startsWith("https://")
+      toggleBookmark(committed, origin, "", 0, 0)
   action sharePage
     if hasPage
       share(url=committed)
@@ -87,6 +94,7 @@ component WebPageScreen
         button id="back" press=close aria-label="Return to reader" testId=tid(active, "web-close")
           text "Reader"
         text "Web page" role="heading" aria-level=2
+        BookmarkStar(saved=savedUrls.includes(committed), enabled=(shelfReady and hasPage and origin.startsWith("https://")), reason="No HTTPS page is committed.", toggle=toggleCurrent, testId=tid(active, "web-bookmark-star"))
       if mounted
         iframe id=frameId src=address partition="ordinary-web" apple.allowsBackForwardNavigationGestures=false navigate=started currententrychange=moved navigatesuccess=moved navigateerror=failed aria-label="Web content" testId=tid(active, "web-frame") width="100%" flex=1 min-height=0
       else

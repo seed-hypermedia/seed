@@ -102,19 +102,37 @@ test('unsupported exact targets fail locally; a moved supported doc is not follo
   )
   try {
     for (const address of [
-      `${url}?v=v1`,
       `${url}#b[1:4]`,
       `${url}/:activity`,
       `${url}/a%2Fb`,
-      'https://example.org/',
     ]) {
       const result = await loadDoc(server, `bookmark:${address}`)
       expect(result).toMatchObject({ref: `bookmark:${address}`, uid: '', blocks: [], bookmarkUrl: ''})
-      expect(result.error).toContain('exact address')
+      expect(result.error).not.toBe('')
+      expect(result.shareUrl === address || result.shareUrl === '').toBe(true)
     }
     expect(fetch).not.toHaveBeenCalled()
     for (let i = 0; i < 2; i++) expect((await loadDoc(server, `bookmark:${url}`)).error).toContain('redirects')
     expect(fetch.mock.calls.map(([r]) => new URL(String(r)).searchParams.get('id'))).toEqual([url, url])
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test('a saved fixed block reads the exact revision and returns only the requested block', async () => {
+  const version = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
+  const input = `${url}?v=${version}#wanted`
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({json: {type: 'document', document: {account: uid, path: '/page', version, content: [
+      {block: {type: 'Paragraph', id: 'other', text: 'Not the bookmark'}},
+      {block: {type: 'Paragraph', id: 'wanted', text: 'The saved block'}},
+    ]}}}),
+  )
+  try {
+    const page = await loadDoc(server, `bookmark:${input}`)
+    expect(page).toMatchObject({error: '', version, bookmarkUrl: input, shareUrl: input})
+    expect(page.blocks.map((b) => b.id)).toEqual(['wanted'])
+    expect(fetch.mock.calls.map(([r]) => new URL(String(r)).searchParams.get('id'))).toEqual([`${url}?v=${version}`])
   } finally {
     fetch.mockRestore()
   }
