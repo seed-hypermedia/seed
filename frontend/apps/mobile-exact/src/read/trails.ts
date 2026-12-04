@@ -32,12 +32,13 @@ export type TrailSnapshot = {
 export type TrailIntent = {sessionId: number; tabId: number; entryId: number; intentId: number; target: TrailTarget}
 /** Commands are native/root intents. Web commits may not promote themselves to Seed. */
 export type TrailCommand =
-  | {type: 'new-tab'}
+  | {type: 'resume' | 'new-tab'}
   | {type: 'select' | 'close'; tabId: number}
   | {type: 'undo-close'}
   | {type: 'navigate'; tabId: number; target: TrailTarget}
   | {type: 'traverse'; tabId: number; delta: -1 | 1}
   | {type: 'reload' | 'stop'; tabId: number}
+  | {type: 'web-link'; intent: TrailIntent; target: TrailTarget; title: string}
   | {type: 'commit'; intent: TrailIntent; target: TrailTarget; title: string}
   | {type: 'fail'; intent: TrailIntent}
   | {type: 'position'; intent: TrailIntent; position: TrailPosition}
@@ -277,6 +278,11 @@ export class TrailSession {
     if (this.blocked) return this.result(false, this.notice)
     if (!id(this.snapshot.nextId)) return this.result(false, 'Trail identity range exhausted.')
     const tab = this.current()
+    if (command.type === 'resume') {
+      // Reading at startup must not rewrite a recovered file or renew an in-flight intent.
+      if (!this.intent && tab.cursor >= 0) this.begin(tab)
+      return this.result(true, '')
+    }
     const before = copy(this.snapshot)
     const priorIntent = this.intent
     const priorPhase = this.phase
@@ -296,7 +302,7 @@ export class TrailSession {
         const selected = this.snapshot.tabs.find((t) => t.id === command.tabId)
         if (!selected) return this.result(false, 'This tab is closed.')
         this.snapshot.selectedTabId = selected.id
-        this.begin(selected) // Also the explicit resume operation after opening the file.
+        this.begin(selected)
         break
       }
       case 'close': {
@@ -321,14 +327,29 @@ export class TrailSession {
         this.begin(restored)
         break
       }
-      case 'navigate': {
+      case 'navigate':
+      case 'web-link': {
         const requested = target(command.target)
         if (!requested) return this.result(false, 'Unsupported or unsafe address.')
+        const settled = command.type === 'web-link'
+        if (settled) {
+          const prior = tab.entries[tab.cursor]?.committed
+          if (!this.matches(command.intent) || this.phase !== 'ready' || prior?.kind !== 'web')
+            return this.result(false, 'Stale web navigation.')
+          if (requested.kind !== 'web' || typeof command.title !== 'string')
+            return this.result(false, 'Invalid web link.')
+          if (prior.url === requested.url) return this.result(true, '') // repeated settled-frame notification
+        }
         // Only explicit navigation truncates forward history. Failure/reload/traversal do not.
-        const entry: TrailEntry = {id: this.snapshot.nextId++, requested, committed: null, title: '', position: null}
+        const entry: TrailEntry = {
+          id: this.snapshot.nextId++, requested,
+          committed: settled ? copy(requested) : null,
+          title: settled ? command.title.slice(0, TRAIL_LIMITS.title) : '', position: null,
+        }
         tab.entries = [...tab.entries.slice(0, tab.cursor + 1), entry].slice(-TRAIL_LIMITS.entries)
         tab.cursor = tab.entries.length - 1
         this.begin(tab)
+        if (settled) this.phase = 'ready' // push + commit in one bounded snapshot and atomic write
         break
       }
       case 'traverse': {

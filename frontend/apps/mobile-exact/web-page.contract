@@ -1,3 +1,4 @@
+use TrailBar from "./trail-browser.contract"
 use tid from "./read.contract"
 
 // Launch URLs are serialized by the data source; committed URLs come from the native frame,
@@ -11,29 +12,36 @@ fn webOriginLabel(scheme: string, authority: string): string = webDisplayable(au
 fn webOriginFor(url: string, scheme: string): string = webOriginLabel(scheme, webAuthority(url.slice(scheme.length, scheme.length + 260)))
 fn webOrigin(url: string): string = url.startsWith("https://") ? webOriginFor(url, "https://") : (url.startsWith("http://") ? webOriginFor(url, "http://") : "")
 
-// One instance per keyed reader entry. address is its immutable launch target, not a
-// binding to the guest's current URL; history commands must not reassign iframe.src.
+// Root keys this component by token, not eid. eid is only the native route id;
+// token and address are immutable for this mount. Never bind src to a settled URL.
+// Root owns the mixed trail toolbar and must reject callbacks from an old token.
+// A callback is deduplicated per native flight; only root/source can accept it.
 component WebPageScreen
   props
     eid: string
+    token: string
     address: string
     active: bool
     close: action
   inject
-    readVisitedWeb: action
-  // A failed provisional load has no committed URL. Keep its full destination
-  // for an explicit new navigation; reloading would target the previous page.
+    trailWebSettled: action
+    trailFrameCovered: action
+    trailReload: action
   state attempted = ""
   state committed = ""
   state flight = 0
-  state rememberedFlight = -1
+  state settledFlight = -1
+  state firstSettled = false
   state rememberedUrl = ""
+  state linkFlight = false
+  // Commands fence already queued records before native navigate reaches Contract.
+  state pendingCommand = ""
+  state outsideTrail = false
+  state stopped = false
   state loading = false
   state failure = ""
   state unavailable = false
-  state canBack = false
-  state canForward = false
-  derive frameId = `web-guest-${eid}`
+  derive frameId = `web-guest-${token}`
   derive origin = webOrigin(committed)
   derive mounted = webOrigin(address) != "" and not unavailable
   derive hasPage = mounted and origin != "" and failure == ""
@@ -41,84 +49,106 @@ component WebPageScreen
   derive pageLabel = origin.startsWith("http://") ? `Not secure · ${origin}` : origin
   derive waitingLabel = loading ? "Opening web page…" : "Waiting for web page…"
   derive status = not mounted ? "Unsupported web address" : (failure != "" ? failure : (hasPage ? pageLabel : waitingLabel))
-  action updateHistory(e: FrameNavigation)
-    flight = e.navigationId
-    canBack = e.canGoBack
-    canForward = e.canGoForward
   action started(e: FrameNavigation)
-    if e.partitioned and e.navigationId >= flight
-      attempted = e.destination == "" and flight == 0 ? address : e.destination
-      updateHistory(e)
+    if not active and e.partitioned and e.navigationId >= flight
+      trailFrameCovered(token)
+    else if active and not stopped and e.partitioned and e.navigationId > flight
+      // Retry preserves whether the failed attempt was a link or a reload.
+      // Native push is not a user-gesture attestation: scripts can cause it too.
+      if pendingCommand != "retry"
+        linkFlight = e.navigationType == "push"
+      pendingCommand = ""
+      flight = e.navigationId
+      attempted = e.destination == "" and not firstSettled ? address : e.destination
       committed = ""
       failure = ""
       loading = true
-  // currententrychange can also be a title, icon or history notification *after* a
-  // provisional failure. It must not promote the previous page back to a success.
+    else if active and not stopped and e.partitioned and e.navigationId == flight and loading and pendingCommand == "" and failure == ""
+      // Redirects belong to this flight, not to a new trail entry.
+      if e.destination != ""
+        attempted = e.destination
+  // KVO also emits this for titles/icons after failure. It is display-only:
+  // neither a native commit nor a settled-looking state notification is success.
   action moved(e: FrameNavigation)
-    if e.partitioned and e.navigationId >= flight and failure == "" and e.destination == ""
-      updateHistory(e)
-      loading = e.loading
+    if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and failure == "" and e.error == "" and e.destination == ""
       committed = e.url
       if e.url != "" and webOrigin(e.url) == ""
         unavailable = true
-      // Settled currententrychange also covers same-document/history updates.
-      // Title/icon-only notifications must not reorder the same successful visit.
-      if active and not e.loading and e.error == "" and webOrigin(e.url) != "" and (e.navigationId != rememberedFlight or e.url != rememberedUrl)
-        rememberedFlight = e.navigationId
-        rememberedUrl = e.url
-        readVisitedWeb(eid, e.url, "")
-  // Store only settled native URLs. A provisional load, error, or stale event
-  // cannot become a recent. Display the URL, never a guest-supplied origin label.
   action finished(e: FrameNavigation)
-    if e.partitioned and e.navigationId >= flight and failure == "" and e.destination == "" and not e.loading and webOrigin(e.url) != ""
+    if not active and e.partitioned and e.navigationId >= flight
+      trailFrameCovered(token)
+    else if active and not stopped and pendingCommand == "" and e.partitioned and e.navigationId == flight and flight > 0 and e.navigationId != settledFlight and failure == "" and e.error == "" and e.destination == "" and not e.loading
       moved(e)
+      loading = false
+      settledFlight = e.navigationId
+      if webOrigin(e.url) != ""
+        if not firstSettled
+          firstSettled = true
+          rememberedUrl = e.url
+          // Includes the initial load after web-link's remount: never web-link
+          // again just because the new frame loaded its immutable launch target.
+          trailWebSettled(token, "commit", e.url)
+        else if linkFlight and e.url != rememberedUrl
+          rememberedUrl = e.url
+          trailWebSettled(token, "web-link", e.url)
+        else
+          // A native replace/traverse lacks a stable entry ID in this ABI. Do not invent a push.
+          outsideTrail = outsideTrail or rememberedUrl != e.url
+          rememberedUrl = e.url
   action failed(e: FrameNavigation)
-    if e.partitioned and e.navigationId >= flight
+    if not active and e.partitioned and e.navigationId >= flight
+      trailFrameCovered(token)
+    else if active and not stopped and pendingCommand == "" and e.partitioned and ((e.navigationId == flight and loading) or (e.navigationId > flight and e.error == "crashed"))
       // A crash without a provisional navigation has no new destination.
       if e.navigationId > flight
-        attempted = e.error == "crashed" ? (flight == 0 ? address : committed) : ""
-      updateHistory(e)
+        attempted = flight == 0 ? address : committed
+        linkFlight = false
+      flight = e.navigationId
       loading = false
       committed = ""
       failure = e.error == "crashed" ? "This page stopped responding." : (e.error == "AbortError" ? "Navigation stopped." : "Couldn’t load the web page.")
-  action goBack
-    traverseHistory(frameId, -1)
-  action goForward
-    traverseHistory(frameId, 1)
   action refreshPage
-    if hasPage
-      reload(frameId)
+    if active and hasPage and not loading
+      trailReload(token)
   action retryPage
-    if canRetry
+    if active and canRetry
+      // navigate retries the attempted URL, never the previous committed page.
+      pendingCommand = "retry"
+      stopped = false
+      failure = ""
+      loading = true
       navigate(frameId, attempted)
   action halt
-    stopLoading(frameId)
+    if active and mounted and loading
+      // Fence immediately: a queued success/error/start must not undo Stop.
+      // Explicit Retry lifts this fence; crash auto-recovery does not.
+      stopped = true
+      pendingCommand = ""
+      loading = false
+      committed = ""
+      failure = "Navigation stopped."
+      stopLoading(frameId)
   action sharePage
-    if hasPage
+    if active and hasPage and not loading
       share(url=committed)
   view
-    column navigationKey=eid navigationPresentation="modal" position="absolute" inset=0 display="flex" flex-direction="column"
-      header
-        button id="back" press=close aria-label="Return to reader" testId=tid(active, "web-close")
-          text "Reader"
-        text "Web page" role="heading" aria-level=2
+    column navigationKey=eid position="absolute" inset=0 display="flex" flex-direction="column"
       if mounted
         iframe id=frameId src=address partition="ordinary-web" apple.allowsBackForwardNavigationGestures=false navigate=started currententrychange=moved navigatesuccess=finished navigateerror=failed aria-label="Web content" testId=tid(active, "web-frame") width="100%" flex=1 min-height=0
       else
         column flex=1 justify-content="center" padding=16
-          text "This address can’t be shown in the web reader. Return to the reader to continue." font="-exact-body"
+          text "This address can’t be shown in this browser. Go back to continue." font="-exact-body"
+          button "Back" press=close min-height=44 testId=tid(active, "web-close")
       column gap=4 padding=8
         text status role="status" aria-label=`Web address: ${status}` font="-exact-body" testId=tid(active, "web-origin")
-        row role="group" aria-label="Web navigation" flex-wrap="wrap" justify-content="space-around"
-          if mounted and canBack
-            button "Back" press=goBack aria-label="Go back in web page" min-height=44 min-width=44 testId=tid(active, "web-back")
-          else
-            button "Back" press=close aria-label="Back to reader" min-height=44 min-width=44 testId=tid(active, "web-back")
-          button "Forward" press=goForward disabled=(not mounted or not canForward) min-height=44 min-width=44 testId=tid(active, "web-forward")
+        if outsideTrail
+          text `This page changed address outside its saved trail: ${committed}` role="status"
+        row role="group" aria-label="Web page actions" flex-wrap="wrap" justify-content="space-around"
           if loading and mounted
             button "Stop" press=halt min-height=44 min-width=44 testId=tid(active, "web-stop")
           else if failure != ""
             button "Retry" press=retryPage disabled=(not canRetry) min-height=44 min-width=44 testId=tid(active, "web-retry")
           else
             button "Reload" press=refreshPage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-reload")
-          button "Share" press=sharePage disabled=(not hasPage) min-height=44 min-width=44 testId=tid(active, "web-share")
+          button "Share" press=sharePage disabled=(not hasPage or loading) min-height=44 min-width=44 testId=tid(active, "web-share")
+      TrailBar(active=active)

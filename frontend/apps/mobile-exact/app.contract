@@ -1,10 +1,11 @@
 // Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
+use TrailView, TrailTabsScreen from "./trail-browser.contract"
 use ReadStartScreen, ReadRecent from "./read-start.contract"
 use Avatar, StatusLine from "./ui.contract"
 use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
-use WebPageScreen from "./web-page.contract"
+use WebPageScreen, webOrigin from "./web-page.contract"
 use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
 use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, AgentProvidersScreen, AgentServerScreen, AgentLive, AgentsOverview, AgentModels, AgentThread, AgentRuns, AgentReply, AgentSettingReply from "./agents.contract"
 use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
@@ -21,10 +22,6 @@ use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contra
 // Keep document links on the server of the visible reader, without changing account settings.
 fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
 
-// An hm link's saved service is part of its destination. The qualified reopen URL
-// and its hm spelling identify one recent visit, without losing query/fragment.
-fn readRecentTarget(url: string, server: string): string = url.toLowerCase().startsWith("hm://") ? `${server}/hm/${url.slice(5)}` : url
-
 shape Time
   epochAtZero: number
   utcOffset: number
@@ -33,6 +30,7 @@ routes nav
   tab read "/"
     doc "/d/:ref"
     // >>> pkg:read routes
+    trail-tabs "/read/tabs"
     open-site "/open-site"
     web-page "/web/:address"
     directory "/dir/:uid"
@@ -86,6 +84,33 @@ component App
   // >>> pkg:read decl
   // Keep the existing persistence key: an explicit old home/start choice still wins.
   // Only installations without a saved preference now start unsigned at New tab.
+  // The read route is one native surface, not a second stack of browser entries.
+  // Never derive the surface from an unmatched/late route or rewrite nav on a trail reply.
+  state trail = TrailView(token="", kind="", url="", server="", title="", y=-1, tabs=[], selected=0, canBack=false, canForward=false, canUndo=false, error="")
+  mutation trailReply as shape TrailView queue then trailApplied
+  state trailLaunch = ""
+  state trailRestoreY = -1
+  state trailLiveY = -1
+  state trailCommitted = ""
+  // An input fence before storage responds; the source token is still authoritative.
+  state trailLeaving = false
+  state trailFrameMissed = ""
+  state trailBootHome = true
+  state trailWebLinkFrom = ""
+  state trailWebLinkUrl = ""
+  derive trailBusy = trailLeaving or pending(trailReply) or failed(trailReply) or trail.selected == 0
+  derive trailError = failed(trailReply) ? "Could not load or save browser tabs on this device." : trail.error
+  derive trailVisible = nav.tab == "read" and top(nav).name == "read"
+  // If WebKit navigated while covered, do not apply hidden events to history or leave stale origin chrome.
+  task trailReenter when trailVisible and trail.kind == "web" and trailFrameMissed == trail.token and not trailBusy key = trail.token
+    after(1, trailReopenFrame)
+  task trailStartup mount
+    after(1, trailResume)
+  // A quiet-period checkpoint, plus a checkpoint on every browser transition. Never send on scroll frames.
+  task trailIdle when trailLiveY >= 0 and trailLiveY != trail.y and trailCommitted == trail.token and trail.token != "" key = `${trail.token}|${trailLiveY}`
+    after(750, trailCheckpoint)
+  task trailBackground when vaultPage.visibilityState == "hidden" and trailLiveY >= 0
+    after(1, trailCheckpoint)
   state readStartEnabled = true persist
   resource readRecents = readRecentVisits() as shape ReadRecent[] else empty()
   mutation readRecentSaved as shape ReadRecent[] queue refreshes readRecents
@@ -100,7 +125,10 @@ component App
   state readSiteRevision = 0
   state readSiteSubmittedRevision = 0
   state readSiteAsWeb = false
-  derive readSiteReplyCurrent = top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
+  state readSiteOwner = ""
+  state readSiteTab = 0
+  state readSiteRoute = ""
+  derive readSiteReplyCurrent = readSiteOwner == trail.token and readSiteTab == trail.selected and readSiteRoute == `${top(nav).id}` and top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
   mutation readSiteOpened as shape ReadOpenReply then readSiteAfterOpen
   state readEpoch = 0
   // A minute clock for relative dates ("2 days ago") in Read and Discuss: views read it, sources never do.
@@ -109,21 +137,28 @@ component App
     every(60000, readClockStep)
   state dirQuery = ""
   derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
-  derive readRefs = readStack.filter(e => (e.name == "read" and not readStartEnabled) or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
-  // An Activity thread starts a configured-server context. Back restores the covered reader context.
-  derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
-  derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
+  derive readHome = trail.kind == "seed" and trail.url == `${server}/` and not readStartEnabled
+  task trailPreferredHome when trailBootHome and trailVisible and trail.selected == 1 and trail.kind == "" and not readStartEnabled and not trailBusy
+    after(1, readUseHome)
+  derive readRefs = trail.kind == "seed" ? [trailLaunch] : []
+  derive readLookupServer = trail.kind == "seed" ? trail.server : server
+  // Activity-origin threads and their descendants retain the configured signed-in service.
+  derive readActivityContext = readStack.filter(e => e.name == "thread" and searchParam(e, "from") == "activity").length > 0
+  derive readContextRef = readActivityContext ? "" : (trail.kind == "seed" ? trailLaunch : "")
+  derive readContextServer = readActivityContext ? server : readLookupServer
   // Do not request covered detail routes on the visible entry's server.
   derive readVisible = readStack.slice(-1)
   derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
   derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
   derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
-  resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
+  resource docs = readDocs(readLookupServer, readRefs, readEpoch) with trail.token as shape DocPage[] else empty()
   // Record only the visible, completed Seed load, never validation or covered responses.
-  derive readRecentRef = top(nav).name == "doc" ? top(nav).params.ref : ""
-  derive readRecentPages = docs.filter(d => d.ref == readRecentRef and d.uid != "" and d.error == "" and (readRecentRef != "" or d.server == server))
-  task readRecentLoaded when nav.tab == "read" and (top(nav).name == "doc" or (top(nav).name == "read" and not readStartEnabled)) and not pending(docs) and not failed(docs) and readRecentPages.length > 0 key = `${top(nav).id}|${readRecentPages.map(d => `${d.server}|${d.ref}|${d.title}`).join("|")}`
+  derive readRecentPages = docs.filter(d => d.ref == readContextRef and d.server == readLookupServer and d.uid != "" and d.error == "")
+  task readRecentLoaded when trailVisible and trail.kind == "seed" and not pending(docs) and not failed(docs) and readRecentPages.length > 0 key = `${trail.token}|${readLookupServer}|${readContextRef}`
     after(1, readRememberDoc)
+  // Deep links, Activity/Agents document opens and scoped in-app links are ingress, not history entries in nav.
+  task trailIncoming when nav.tab == "read" and (top(nav).name == "doc" or top(nav).name == "web-page") and not trailBusy key = top(nav).id
+    after(1, trailAcceptIncoming)
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
   resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
   // <<< pkg:read decl
@@ -298,10 +333,88 @@ component App
   action pick(name: string)
     nav = select(nav, name)
   action follow(url: string)
-    nav = go(nav, readScopedHref(url, readContextServer))
+    let href = readScopedHref(url, readContextServer)
+    nav = url.startsWith("/d/") and nav.tab != "read" ? open(nav, href) : go(nav, href)
   action back
-    nav = back(nav)
+    if trailVisible and trail.canBack
+      trailStep("back", trail.selected)
+    else
+      nav = back(nav)
   // >>> pkg:read actions
+  action trailRetryStore
+    if failed(trailReply) and not pending(trailReply)
+      trailResume()
+  action trailResume
+    send trailReply = readTrailCommand("resume", "", "", "", "", "", 0, -1)
+  action trailApplied
+    match trailReply
+      case some(r)
+        if r.token != trail.token or r.selected != trail.selected
+          // Freeze the launch URL and restoration value for this renderer. Redirects/checkpoints
+          // update the model but must not reassign iframe.src or yank a scroller under a finger.
+          trailLaunch = r.url
+          trailRestoreY = r.y
+          trailLiveY = -1
+          trailCommitted = trailWebLinkFrom == trail.token and trailWebLinkUrl == r.url and r.kind == "web" ? r.token : ""
+          trailWebLinkFrom = ""
+          trailWebLinkUrl = ""
+        trailLeaving = false
+        if r.selected != 1 or r.kind != "" or r.canUndo
+          trailBootHome = false
+        trail = r
+      case none
+        trailLiveY = trailLiveY
+  action trailReload(token: string)
+    if trailVisible and token == trail.token
+      trailStep("reload", trail.selected)
+  action trailFrameCovered(token: string)
+    if not trailVisible and token == trail.token
+      trailFrameMissed = token
+  action trailReopenFrame
+    if trailVisible and trailFrameMissed == trail.token and not trailBusy
+      trailFrameMissed = ""
+      trailStep("reload", trail.selected)
+  action trailScrolled(token: string, y: number)
+    if trailVisible and token == trail.token and trail.kind == "seed" and y >= 0
+      trailLiveY = y
+  action trailCheckpoint
+    if trail.kind == "seed" and trailLiveY >= 0 and trailLiveY != trail.y and trailCommitted == trail.token
+      send trailReply = readTrailCommand("position", trail.token, "", "", "", "", trail.selected, trailLiveY)
+  action trailStep(op: string, id: number)
+    if not trailBusy and (trailVisible or top(nav).name == "trail-tabs")
+      trailLeaving = true
+      send trailReply = readTrailCommand(op, trail.token, "", "", "", "", id, trailLiveY)
+      if top(nav).name == "trail-tabs" and op != "close"
+        nav = back(nav)
+  action trailShowTabs
+    if trailVisible and not trailBusy
+      nav = push(nav, path("trail-tabs"))
+  action trailOpen(kind: string, url: string, context: string)
+    let origin = webOrigin(url)
+    let service = kind == "web" ? "" : (origin == "" ? context : origin)
+    trailLeaving = true
+    send trailReply = readTrailCommand("navigate", trail.token, kind, url, service, "", trail.selected, trailLiveY)
+  action trailAcceptIncoming
+    if nav.tab == "read" and not trailBusy
+      if top(nav).name == "doc"
+        let ref = top(nav).params.ref
+        let url = ref.startsWith("hm://") or webOrigin(ref) != "" ? ref : `hm://${ref}`
+        trailOpen("seed", url, readContextServer)
+        nav = go(nav, path("read"))
+      else if top(nav).name == "web-page"
+        trailOpen("web", top(nav).params.address, "")
+        nav = go(nav, path("read"))
+  action trailWebSettled(token: string, op: string, url: string)
+    if trailVisible and not trailLeaving and token == trail.token and trail.kind == "web" and webOrigin(url) != ""
+      if op == "web-link" or trailCommitted != token
+        if op == "web-link"
+          trailLeaving = true
+          trailWebLinkFrom = token
+          trailWebLinkUrl = url
+        else
+          trailCommitted = token
+        send trailReply = readTrailCommand(op, token, "web", url, "", "", trail.selected, -1)
+        readRememberVisit("web", url, "", "")
   // Recents are a small device-local index, not open-tab or scroll restoration.
   // Exact URL + renderer + Seed server is the identity; revisits move to the front.
   action readRememberVisit(kind: string, url: string, context: string, title: string)
@@ -313,33 +426,33 @@ component App
         // shareUrl loses a typed query/fragment. Keep a whole requested URL verbatim;
         // relative refs use the resolved server-qualified address instead.
         let url = d.ref.toLowerCase().startsWith("hm://") or d.ref.toLowerCase().startsWith("https://") or d.ref.toLowerCase().startsWith("http://") ? d.ref : d.shareUrl
+        if trailVisible and not trailLeaving and trail.kind == "seed" and d.ref == trailLaunch and d.server == trail.server and trailCommitted != trail.token
+          trailCommitted = trail.token
+          send trailReply = readTrailCommand("commit", trail.token, "seed", trailLaunch, d.server, d.title, trail.selected, -1)
         readRememberVisit("seed", url, d.server, d.title)
       case none
         readTick = readTick
-  // WebPageScreen injects readVisitedWeb and calls it only after a successful native
-  // navigation (including same-document visits), with committed URL (guest titles never become trusted labels).
-  // Its immutable entry id rejects callbacks after leaving/closing that page.
-  action readRememberWeb(eid: string, url: string, title: string)
-    if nav.tab == "read" and top(nav).name == "web-page" and `${top(nav).id}` == eid and (url.startsWith("https://") or url.startsWith("http://"))
-      readRememberVisit("web", url, "", title)
   action readOpenRecent(kind: string, url: string, context: string)
-    // An hm URL has no service; keep the service of the successful visit even if
-    // the preferred server changed. Preserve its complete query and fragment.
-    let target = readRecentTarget(url, context)
-    nav = kind == "web" ? push(nav, path("web-page", url)) : push(nav, path("doc", target))
+    if trailVisible and not trailBusy
+      trailOpen(kind, url, context)
   action readClearRecents
     send readRecentSaved = readSaveRecent("clear", "", "", "")
   action readUseStart
-    readStartEnabled = true
+    if trailVisible and not trailBusy
+      readStartEnabled = true
+      trailStep("new-tab", trail.selected)
   action readUseHome
-    readStartEnabled = false
+    if trailVisible and not trailBusy
+      trailBootHome = false
+      readStartEnabled = false
+      trailOpen("seed", `${server}/`, server)
   action readPinSite(url: string)
     if url != "" and not pending(readPinChecked) and readPins.length < 32 and not readPins.includes(url)
-      readPinEntry = `${top(nav).id}`
+      readPinEntry = trail.token
       readPinError = ""
       send readPinChecked = readCheckPin(server, url)
   action readAfterPinCheck
-    if readStartEnabled and top(nav).name == "doc" and readPinEntry == `${top(nav).id}`
+    if readStartEnabled and trailVisible and trail.kind == "seed" and readPinEntry == trail.token
       match readPinChecked
         case some(r)
           if r.error != ""
@@ -351,18 +464,23 @@ component App
   action readRemovePin(url: string)
     readPins = readPins.filter(p => p != url)
   action readOpenPin(url: string)
-    nav = push(nav, path("doc", `${url}/`))
+    if trailVisible and not trailBusy
+      trailOpen("seed", `${url}/`, url)
   action readShowOpenSite
-    readSiteRevision = readSiteRevision + 1
-    readSiteDraft = ""
-    readSiteError = ""
-    nav = push(nav, path("open-site"))
+    if trailVisible and not trailBusy
+      readSiteOwner = trail.token
+      readSiteTab = trail.selected
+      readSiteRevision = readSiteRevision + 1
+      readSiteDraft = ""
+      readSiteError = ""
+      nav = push(nav, path("open-site"))
   action readEditSite(v: string)
     readSiteRevision = readSiteRevision + 1
     readSiteDraft = v
     readSiteError = ""
   action readSubmitSite(asWeb: bool)
     if not pending(readSiteOpened) and readSiteDraft.trim() != ""
+      readSiteRoute = `${top(nav).id}`
       readSiteAsWeb = asWeb
       readSiteSubmittedRevision = readSiteRevision
       send readSiteOpened = readOpenSite(readSiteDraft, asWeb)
@@ -373,8 +491,8 @@ component App
           if r.error != ""
             readSiteError = r.error
           else
-            let n = back(nav)
-            nav = readSiteAsWeb ? push(n, path("web-page", r.url)) : push(n, path("doc", r.url))
+            trailOpen(readSiteAsWeb ? "web" : "seed", r.url, server)
+            nav = back(nav)
         case none
           readSiteError = "Could not open this link. Try again."
   action readClockStep
@@ -476,7 +594,7 @@ component App
   action activityOpenRow(id: string, at: number, href: string)
     send activityChanged = activityApply(server, currentAccount, "mark-event-read", id, at, time.epochAtZero + performanceNow(), time.utcOffset)
     let readNav = select(nav, "read")
-    nav = go(readNav, href.startsWith("/c/") ? `${href}?from=activity` : href)
+    nav = go(readNav, href.startsWith("/c/") ? `${href}?from=activity` : readScopedHref(href, server))
   action activityAfterChange
     match activityChanged
       case some(r)
@@ -496,7 +614,7 @@ component App
     agentsOptimistic = ""
     agentsChanged = none
     if url.startsWith("hm://")
-      nav = go(nav, path("doc", url))
+      nav = open(nav, path("doc", url))
     else if url.startsWith("https://") or url.startsWith("http://")
       openURL(url)
     else
@@ -813,7 +931,18 @@ component App
     discussUtc = time.utcOffset
     readNow = time.epochAtZero + readTick
     readUtc = time.utcOffset
-    readVisitedWeb = readRememberWeb
+    trail
+    trailError
+    trailRetryStore
+    trailStoreFailed = failed(trailReply)
+    trailBusy
+    trailStep
+    trailShowTabs
+    trailAddress = readShowOpenSite
+    trailWebSettled
+    trailFrameCovered
+    trailReload
+    trailScrolled
   // <<< pkg:discuss provide
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%" accent-color="brand"
@@ -822,17 +951,22 @@ component App
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
-              if e.name == "read" and readStartEnabled
-                ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, recents=readRecents, recentsError=(failed(readRecents) or failed(readRecentSaved)), openRecent=readOpenRecent, clearRecents=readClearRecents, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
-              if e.name == "read" and not readStartEnabled
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
-              if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
+              if e.name == "read"
+                for surface in [trail.token] key=surface
+                  if trail.kind == ""
+                    ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, recents=readRecents, recentsError=(failed(readRecents) or failed(readRecentSaved)), openRecent=readOpenRecent, clearRecents=readClearRecents, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
+                  if trail.kind == "seed"
+                    DocScreen(eid=`${e.id}`, token=surface, restoreY=trailRestoreY, ref=trailLaunch, home=readHome, active=(e.id == top(nav).id), docs=((pending(docs) and trailCommitted != surface) or failed(docs) ? [] : docs.filter(d => d.server == readLookupServer)), loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == trail.token ? readPinError : ""))
+                  if trail.kind == "web"
+                    WebPageScreen(eid=`${e.id}`, token=surface, address=trailLaunch, active=(e.id == top(nav).id), close=back)
               // >>> pkg:read view
+              if e.name == "doc" or e.name == "web-page"
+                column navigationKey=`${e.id}` position="absolute" inset=0
+                  text "Opening address…" role="status"
+              if e.name == "trail-tabs"
+                TrailTabsScreen(eid=`${e.id}`, active=(e.id == top(nav).id), close=back)
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
-              if e.name == "web-page"
-                WebPageScreen(eid=`${e.id}`, address=e.params.address, active=(e.id == top(nav).id), close=back)
               if e.name == "directory"
                 DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
               if e.name == "author"

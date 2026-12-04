@@ -2,10 +2,9 @@
 
 Source: US-READ-13, `/i/mobile-browser-trails`. Based on published #1543 `8c111e0`.
 
-**Not wired to the app root.** `trails.ts` and its Bun tests implement a device-local model and atomic-file adapter, not
-browser chrome, an Exact Contract journey, a WKWebView history controller, or phone restoration. No new grant or source
-is added to `app.ts`; opening the app still uses the existing route stack and successful-recents feature. Do not ship
-this checkpoint as completed persistent tabs.
+**Integration:** `trail-source.ts` owns the session; `app.contract` binds it to the selected reader, tab picker and browser controls. Seed restores the document list’s native pixel offset, not a semantic anchor. A restored ordinary-web entry reopens its committed address in a partitioned frame; it does not replay forms or restore a web scroll snapshot. See `tools/test-tab-history.ts` (Contract) and `tools/test-trail-device.py` (standalone iOS).
+
+The sections below describe the **original model checkpoint at `d797ecc`**, before that root integration. Statements about the future root, its grants, and missing device tests are historical, not current implementation guidance.
 
 ## Model and persistence contract
 

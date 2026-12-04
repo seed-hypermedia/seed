@@ -33,8 +33,10 @@ test "a child document pushes and Back returns home"
   expect tree has "doc-title"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  // The document is now a trail entry on one native route.
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "child-0"
 
@@ -69,8 +71,10 @@ test "the directory opens, search filters, and a row opens its document"
   expect tree missing "directory-list"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
-  back
+  // The document is now a trail entry on one native route.
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
 
 test "an author chip opens the author's profile"

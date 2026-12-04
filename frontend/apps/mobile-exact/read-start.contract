@@ -1,3 +1,4 @@
+use TrailBar from "./trail-browser.contract"
 // Small device-local successful-visit index. Pins remain canonical site homes;
 // recents retain exact addresses, renderer and (for hm links) the visited service.
 shape ReadRecent
@@ -71,3 +72,4 @@ component ReadStartScreen
             text "Use site home instead"
           footer
             text "This device keeps your start-page choice. Changing it does not change your identity or server."
+      TrailBar(active=active)

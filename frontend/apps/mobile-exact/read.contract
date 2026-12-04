@@ -1,3 +1,4 @@
+use TrailBar from "./trail-browser.contract"
 use Avatar, StatusLine from "./ui.contract"
 use DiscussSection, Discussion from "./discuss.contract"
 
@@ -269,6 +270,7 @@ component DocDiscussionSlot
 
 component DocScreen
   inject
+    trailScrolled: action
     discussions: Discussion[]
     readNow: number
     readUtc: number
@@ -290,10 +292,15 @@ component DocScreen
     pinBusy: bool
     pinError: string
     follow: action
+    token: string
+    restoreY: number
   derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  action scrolled(x: number, y: number)
+    if active and loaded and token != ""
+      trailScrolled(token, y)
   action shareDoc
     share(title=page.title, url=page.shareUrl)
   view
@@ -315,7 +322,7 @@ component DocScreen
         if page.shareUrl != ""
           button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
             image "symbol:share"
-      list id=`content-${eid}` appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+      list id=`content-${eid}` scroll=scrolled scrollTop=(loaded ? max(0, restoreY) : 0) appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
         if home
           button press=useStart min-height=44 testId=tid(active, "read-use-start")
             text "Use browser start page"
@@ -366,6 +373,8 @@ component DocScreen
                     DocItemRow(item=c, testId=tid(active, `child-${j}`))
           column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
+
+      TrailBar(active=active)
 
 // The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
 component DirectoryScreen
