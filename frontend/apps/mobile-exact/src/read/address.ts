@@ -51,12 +51,14 @@ export type View = {name: ViewName; args: string[]; placement: 'path' | 'panel'}
 export type Target =
   | {kind: 'publication'; path: string[]; version: Version}
   | {kind: 'view'; path: string[]; view: View; version: Version}
-  // For a contextual comment, path belongs to the surrounding publication; version belongs ONLY to the record.
+  // A TSID-shaped slug can name a publication, comment or contact. Resource lookup decides.
+  | {kind: 'resource'; path: string[]; version: Version}
+  // In a comment permalink the path belongs to the document, but the version names a comment edit.
   | {
       kind: 'record'
       path: string[]
-      record: {type: 'comment' | 'undetermined'; tsid: string; author: string | null}
-      view: View | null
+      record: {type: 'comment'; tsid: string; author: string}
+      view: View
       version: Version
     }
 
@@ -65,7 +67,7 @@ type Web = Parts & {kind: 'web'; origin: string}
 type Unsupported = Parts & {
   kind: 'unsupported'
   origin: string | null
-  reason: 'service' | 'blob' | 'connect' | 'inspect' | 'export' | 'wildcard' | 'view' | 'panel' | 'record-view'
+  reason: 'service' | 'blob' | 'connect' | 'inspect' | 'export' | 'wildcard' | 'view' | 'panel'
   detail: string
 }
 export type SeedAddress = SeedReference | Web | Unsupported | Invalid
@@ -114,13 +116,8 @@ function parseVersion(query: QueryField[]): Version | null {
   const flags = query.filter((f) => f.key === 'l')
   if (!versions.length && !flags.length) return {kind: 'latest'}
   const v = versions[0]?.value
-  if (
-    !v ||
-    versions.length !== 1 ||
-    flags.length > 1 ||
-    (flags[0] && (flags[0].value !== null || query.indexOf(flags[0]) < query.indexOf(versions[0]!)))
-  )
-    return null
+  // The protocol writes v before l; existing readers look up both by key.
+  if (!v || versions.length !== 1 || flags.length > 1 || (flags[0] && flags[0].value !== null)) return null
   const heads = v.split('.')
   try {
     heads.forEach((h) => CID.parse(h))
@@ -130,7 +127,7 @@ function parseVersion(query: QueryField[]): Version | null {
   return {kind: flags.length ? 'latest-with-citation' : 'pinned', value: v, heads}
 }
 function parseFragment(raw: string): Fragment | null {
-  const m = /^([\w-]+)(?:(\+)|\[(\d+):(\d+)\])?$/.exec(decodeURIComponent(raw))
+  const m = /^([\w.-]+)(?:(\+)|\[(\d+):(\d+)\])?$/.exec(decodeURIComponent(raw))
   if (!m) return null
   if (!m[3]) return {kind: m[2] ? 'subtree' : 'block', block: m[1]!}
   const start = Number(m[3]),
@@ -141,8 +138,12 @@ function parseFragment(raw: string): Fragment | null {
 }
 function pathSegments(raw: string) {
   if (!raw || raw === '/') return []
-  const path = raw.slice(1).split('/').map(decodeURIComponent)
-  // Reject rather than collapse separators, dot steps, controls or encoded slashes into a different lookup.
+  // Web requests accept one terminal slash; published Ref paths do not include it.
+  const path = raw
+    .slice(1, raw.endsWith('/') ? -1 : undefined)
+    .split('/')
+    .map(decodeURIComponent)
+  // Reject rather than collapse interior separators, dot steps, controls or encoded slashes.
   if (path.some((s) => !s || s === '.' || s === '..' || /[\/\\'"\x00-\x1f\x7f]/.test(s))) return null
   return path
 }
@@ -170,7 +171,9 @@ function classify(parts: Parts, source: SeedOrigin, segments: string[]): SeedRef
   const cut = segments.findIndex((s) => s.startsWith(':'))
   const path = cut < 0 ? segments : segments.slice(0, cut)
   const first = path[0] ?? ''
-  const reserved = reservedSegment(first)
+  // A domain alias resolves through the site namespace. Explicit UIDs already select a space.
+  // Registered HTTPS site paths have been checked at the site boundary in planSeedRead.
+  const reserved = source.kind === 'alias' ? reservedSegment(first) : null
   if (reserved) return fallback(reserved, first)
   if (path.some((s) => s === '*' || s === '**')) return fallback('wildcard', path.join('/'))
   if ((source.kind === 'gateway' || source.kind === 'site') && /\.(?:md|json)$/.test(path[path.length - 1] ?? ''))
@@ -184,35 +187,22 @@ function classify(parts: Parts, source: SeedOrigin, segments: string[]): SeedRef
   const panels = parts.query.filter((f) => f.key === 'panel')
   const panel = panels[0]?.value
   if (panels.length > 1 || (panels.length && (cut >= 0 || !panel))) return fallback('panel', panel ?? '')
-  const validEdit = version.kind === 'latest' || (version.kind === 'pinned' && version.heads.length === 1)
-  const directRecord = path.length === 1 && isTsid(first)
   if (cut < 0 && !panel) {
-    if (directRecord && !validEdit) return invalid(parts.requested, 'record-version')
-    if (directRecord)
-      return seed({
-        kind: 'record',
-        path: [],
-        version,
-        view: null,
-        record: {
-          type: 'undetermined',
-          author: 'uid' in source ? source.uid : null,
-          tsid: first,
-        },
-      })
-    return seed({kind: 'publication', path, version})
+    return seed({kind: path.length === 1 && isTsid(first) ? 'resource' : 'publication', path, version})
   }
   const [rawName, ...args] = panel ? panel.split('/') : [segments[cut]!.slice(1), ...segments.slice(cut + 1)]
-  if (directRecord) return fallback('record-view', rawName!)
   const name = canonicalView(rawName!)
   if (!name || (panel && name !== 'comments')) return fallback(panel ? 'panel' : 'view', rawName!)
   const view: View = {name, args, placement: panel ? 'panel' : 'path'}
-  if (panel && rawName === 'discussions' && args.length === 1 && /^[\w-]+$/.test(args[0]!)) {
+  if (panel && rawName === 'discussions' && args.length === 1 && /^[\w.-]+$/.test(args[0]!)) {
     return seed({kind: 'view', path, version, view})
   }
   if (panel && rawName === 'discussions') return fallback('panel', rawName)
   if (name === 'comments' && args.length === 2 && isUid(args[0]!) && isTsid(args[1]!)) {
-    if (!validEdit) return invalid(parts.requested, 'record-version')
+    // A focused panel still reads the document at v; only a path permalink pins a comment edit.
+    if (panel) return seed({kind: 'view', path, version, view})
+    if (version.kind !== 'latest' && (version.kind !== 'pinned' || version.heads.length !== 1))
+      return invalid(parts.requested, 'record-version')
     return seed({kind: 'record', path, version, view, record: {type: 'comment', author: args[0]!, tsid: args[1]!}})
   }
   if (!validArgs(name, args)) return fallback(panel ? 'panel' : 'view', rawName!)

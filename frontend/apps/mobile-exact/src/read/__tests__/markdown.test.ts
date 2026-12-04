@@ -19,6 +19,7 @@ const fx = (name: string) => require(`./fixtures/${name}`)
 const doc = (name: string) => fx(name).json.document as {content: HMBlockNode[]; metadata: any}
 const HM = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
 const ctx = {server: S}
+const scopedUidHref = `/d/${encodeURIComponent(`@read:${S}|hm://${HM}/`)}`
 
 describe('ids', () => {
   test('hm and gateway URLs become refs; others are not documents', () => {
@@ -57,7 +58,7 @@ describe('inline Markdown', () => {
       ],
       ctx,
     )
-    expect(md).toBe(`Hello **bold** _italic_ ~~struck~~ \`code\` [link](/d/hm%3A%2F%2F${HM}%2Fwhy) end`)
+    expect(md).toBe(`Hello **bold** _italic_ ~~struck~~ \`code\` [link](${scopedUidHref}why) end`)
   })
   test('offsets are code points: an emoji before a link does not shift it', () => {
     const md = inlineMarkdown('😀 hi there', [{type: 'Bold', starts: [2], ends: [4]}], ctx)
@@ -91,7 +92,7 @@ describe('inline Markdown', () => {
       server: S,
       names: {[link]: 'Why Hypermedia'},
     })
-    expect(md).toBe(`see [Why Hypermedia](/d/hm%3A%2F%2F${HM}%2Fwhy) now`)
+    expect(md).toBe(`see [Why Hypermedia](${scopedUidHref}why) now`)
   })
 })
 
@@ -105,7 +106,7 @@ describe('blocks → rows (real documents)', () => {
     expect(kinds.has('table')).toBe(true)
     // every hm link points into the app
     for (const r of rows) expect(r.md).not.toContain('hm://')
-    expect(rows.some((r) => r.md.includes(`](/d/hm%3A%2F%2F${HM}%2F`))).toBe(true)
+    expect(rows.some((r) => r.md.includes(`](${scopedUidHref}`))).toBe(true)
     // the "Where to start" heading's children are an Unordered list
     expect(rows.some((r) => r.marker === '•')).toBe(true)
     // the table is a GFM pipe table with a header separator
@@ -239,7 +240,7 @@ test('inline links, mentions, embeds and buttons route the original address, not
   for (const type of ['Link', 'Embed']) {
     const md = inlineMarkdown('link', [{type, starts: [0], ends: [4], link: url}], ctx)
     const href = /\]\(([^)]+)\)/.exec(md)![1]!
-    expect(decodeURIComponent(href.slice(3))).toBe(url)
+    expect(decodeURIComponent(href.slice(3))).toBe(`@read:${S}|${url}`)
   }
   const pending: Pending = {embeds: new Map(), queries: new Map()}
   const rows = blocksToRows(
@@ -247,6 +248,6 @@ test('inline links, mentions, embeds and buttons route the original address, not
     ctx,
     pending,
   )
-  for (const row of rows) expect(decodeURIComponent(row.href.slice(3))).toBe(url)
+  for (const row of rows) expect(decodeURIComponent(row.href.slice(3))).toBe(`@read:${S}|${url}`)
   expect(pending.embeds.get('Embed')).toBe(url)
 })

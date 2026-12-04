@@ -4,12 +4,12 @@
 import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
+  addressRouteOfRef,
   authorHref,
   blockRefFromUrl,
   directoryHref,
   docHref,
   hmUrl,
-  linkOfRef,
   mediaUrl,
   parseRef,
   refFromUrl,
@@ -208,14 +208,15 @@ async function fetchDocument(
   const res = await api(server, 'Resource', {id})
   if (res?.type === 'redirect') {
     // A move is not proof that another document is the requested revision.
-    if (version) throw new Error('The pinned document was redirected.')
+    const republish = res.republish === true
+    if (version && !republish) throw new Error('The pinned document was redirected.')
     const target = res.redirectTarget
     const url = typeof target === 'string' ? target : target?.id
     const next = typeof url === 'string' ? planSeedRead(parseSeedAddress(url)) : null
     if (
       next?.kind !== 'read' ||
       next.address.source.kind !== 'account' ||
-      next.address.target.kind !== 'publication' ||
+      (next.address.target.kind !== 'publication' && next.address.target.kind !== 'resource') ||
       next.address.fragment ||
       next.address.rawQuery !== null ||
       target?.version ||
@@ -223,7 +224,9 @@ async function fetchDocument(
       Object.keys(target?.pageParams ?? {}).length
     )
       throw new Error('This redirect target is not a plain document.')
-    return fetchDocument(server, refOf(next.uid, next.address.target.path), undefined, visited)
+    const resolved = await fetchDocument(server, refOf(next.uid, next.address.target.path), version, visited)
+    // Display a republished body at the mirror. The target identity and version were checked at its own hop.
+    return republish ? {ref, doc: resolved.doc} : resolved
   }
   if (res?.type !== 'document') {
     const what =
@@ -307,18 +310,17 @@ async function resolveAddress(link: string): Promise<ReadPlan> {
   return planSeedRead(address, {origin: plan.origin, uid})
 }
 
-async function buildPage(server: string, requested: string): Promise<DocPage> {
-  const link = linkOfRef(requested)
+async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
   let requestedRef: string
   let version: string | undefined
-  if (link) {
+  if (link !== undefined) {
     const plan = await resolveAddress(link)
     if (plan.kind !== 'read') {
       if (plan.kind === 'unsupported') throw new Error(`This reader cannot open the requested ${plan.reason}.`)
       throw new Error('This link is not a Hypermedia document.')
     }
     const {target, fragment} = plan.address
-    if (target.kind !== 'publication' || fragment)
+    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment)
       throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
     server = plan.origin ?? server
     requestedRef = refOf(plan.uid, target.path)
@@ -399,14 +401,13 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
   }
 }
 
-function failedPage(server: string, ref: string, e: unknown): DocPage {
-  const link = linkOfRef(ref)
-  const address = link ? parseSeedAddress(link) : null
+function failedPage(server: string, ref: string, link: string | undefined, e: unknown): DocPage {
+  const address = link === undefined ? null : parseSeedAddress(link)
   if (address && address.kind !== 'invalid') {
     const origin = address.kind === 'seed' ? address.source.origin : address.origin
     server = origin ?? server
   }
-  const {uid, path} = link ? {uid: '', path: [] as string[]} : parseRef(ref)
+  const {uid, path} = link === undefined ? parseRef(ref) : {uid: '', path: [] as string[]}
   return {
     ref,
     server,
@@ -422,7 +423,7 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
-    shareUrl: address && address.kind !== 'invalid' ? link : '',
+    shareUrl: address && address.kind !== 'invalid' ? (link ?? '') : '',
   }
 }
 
@@ -433,12 +434,15 @@ export async function loadDoc(server: string, ref: string): Promise<DocPage> {
   let p = inflight.get(key)
   if (!p) {
     const started = generation(server)
-    p = buildPage(server, ref).then(
+    // Keep the full scoped ref in the cache key, but use the original link for parsing and Share.
+    const route = addressRouteOfRef(ref)
+    const readServer = route?.contextOrigin ?? server
+    p = buildPage(readServer, ref, route?.link).then(
       (page) => {
         if (generation(server) === started) docCache.set(key, page)
         return page
       },
-      (e) => failedPage(server, ref, e),
+      (e) => failedPage(readServer, ref, route?.link, e),
     )
     const request = p
     p.finally(() => {

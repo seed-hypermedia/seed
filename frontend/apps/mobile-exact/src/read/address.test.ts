@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {parseSeedAddress, planSeedRead} from './address'
-import {docHref, linkOfRef, linkTarget} from './ids'
+import {addressRouteOfRef, docHref, linkOfRef, linkTarget} from './ids'
 import {openSite} from './open-site'
 
 const d = 'hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address'
@@ -12,9 +12,9 @@ for (const suffix of ['', '#Qrxw_QGI', `?v=${v}#Qrxw_QGI[0:6]`, `?v=${v}&l#Qrxw_
     const href = linkTarget(url, 'https://hyper.media')
     expect(href.startsWith('/d/')).toBe(true)
     const route = decodeURIComponent(href.slice(3))
-    expect(route).toBe(url)
-    expect(linkOfRef(route)).toBe(url)
-    expect(docHref(linkOfRef(route))).toBe(href)
+    expect(addressRouteOfRef(route)).toEqual({link: url, contextOrigin: 'https://hyper.media'})
+    expect(addressRouteOfRef(encodeURIComponent(route))).toEqual(addressRouteOfRef(route))
+    expect(docHref(route)).toBe(href)
     expect(openSite(url)).toEqual({url, error: ''})
     const parsed = parseSeedAddress(linkOfRef(route))
     expect(parsed.kind).toBe('seed')

@@ -34,7 +34,9 @@ test("links to the current server's site stay in the app; other hosts open outsi
   expect(linkTarget('https://hyper.media/docs', 'https://hyper.media')).toBe('/d/https%3A%2F%2Fhyper.media%2Fdocs')
   expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('https://example.com/docs')
   expect(linkTarget('https://hyper.media/docs')).toBe('https://hyper.media/docs')
-  expect(linkTarget(`hm://${uid}/a`, 'https://hyper.media')).toBe(`/d/${encodeURIComponent(`hm://${uid}/a`)}`)
+  expect(linkTarget(`hm://${uid}/a`, 'https://hyper.media')).toBe(
+    `/d/${encodeURIComponent(`@read:https://hyper.media|hm://${uid}/a`)}`,
+  )
   for (const scheme of ['http', 'https']) {
     const url = `${scheme}://other.example:8080/hm/${uid}/a`
     expect(linkTarget(url, 'https://hyper.media')).toBe(`/d/${encodeURIComponent(url)}`)

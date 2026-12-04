@@ -44,7 +44,7 @@ test('a pin loads the packed heads; latest-with-citation loads latest. Share tak
   expect(reads).toEqual([`${d}?v=${heads}`, d, d])
   expect(pages.map((p) => p.error)).toEqual(['', '', ''])
   expect(pages.map((p) => p.title)).toEqual([`${v}.${v2}`, v2, v2])
-  expect(pages.map((p) => p.ref)).toEqual(urls)
+  expect(pages.map((p) => p.ref)).toEqual(refs)
   // DocScreen.shareDoc supplies page.shareUrl to the host; never resurrect a URL from returned metadata.
   expect(pages.map((p) => p.shareUrl)).toEqual(urls)
 })
@@ -73,13 +73,43 @@ test('failed pins retry the same requested address, never a redirect, home or la
   expect(configs).toEqual([])
 })
 
+test('a TSID-shaped slug is resolved by resource type, not spelling', async () => {
+  const raw = `hm://${uid}/z6KmsxQDfzDCeW?v=${v}`
+  const responses = [{type: 'comment'}, {type: 'contact'}, doc(v)]
+  const {reads} = transport(() => responses.shift())
+  for (const type of ['comment', 'contact']) {
+    const [page] = await loadDocs(server, [raw])
+    expect(page).toMatchObject({shareUrl: raw, error: expect.stringContaining(type), title: '', blocks: []})
+  }
+  const [page] = await loadDocs(server, [raw])
+  expect(page).toMatchObject({shareUrl: raw, error: '', title: v})
+  expect(reads).toEqual([raw, raw, raw])
+})
+
+test('a pin follows a republish chain, verifies the final version and stays at the mirror', async () => {
+  const mirror = `hm://${uid}/mirror`
+  const hop = `hm://${uid}/hop`
+  const raw = `${mirror}?v=${v}`
+  let returnedVersion = v2
+  const {reads} = transport((id) => {
+    const dest = id === raw ? hop : id === `${hop}?v=${v}` ? d : null
+    return dest ? {type: 'redirect', republish: true, redirectTarget: {id: dest}} : doc(returnedVersion)
+  })
+  const [failed] = await loadDocs(server, [raw])
+  expect(failed).toMatchObject({title: '', shareUrl: raw, error: expect.stringContaining('version')})
+  returnedVersion = v
+  const [page] = await loadDocs(server, [raw])
+  expect(page).toMatchObject({error: '', title: v, path: 'mirror', shareUrl: raw})
+  const pins = [raw, `${hop}?v=${v}`, `${d}?v=${v}`]
+  expect(reads).toEqual([...pins, ...pins])
+})
+
 test('focus, records and views remain exact shareable addresses, never a substituted document', async () => {
   const {reads} = transport(() => doc(v))
   for (const url of [
     `${d}#Qrxw_QGI`,
     `${d}?v=${v}#Qrxw_QGI[0:6]`,
     `${d}?v=${v}&l#Qrxw_QGI+`,
-    `hm://${uid}/z6KmsxQDfzDCeW`,
     `${d}/:comments/${uid}/z6KmsxQDfzDCeW?v=${v}`,
     `${d}?panel=discussions/Qrxw_QGI`,
     `${d}/:profile`,
@@ -89,8 +119,9 @@ test('focus, records and views remain exact shareable addresses, never a substit
     expect(openSite(url)).toEqual({url, error: ''})
     const href = linkTarget(url, server)
     expect(href.startsWith('/d/')).toBe(true)
-    const [page] = await loadDocs(server, [decodeURIComponent(href.slice(3))])
-    expect(page).toMatchObject({ref: url, shareUrl: url, uid: '', title: '', blocks: [], children: []})
+    const ref = decodeURIComponent(href.slice(3))
+    const [page] = await loadDocs(server, [ref])
+    expect(page).toMatchObject({ref, shareUrl: url, uid: '', title: '', blocks: [], children: []})
     expect(page!.error).toMatch(/cannot/)
   }
   expect(reads).toEqual([])

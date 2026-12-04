@@ -243,7 +243,7 @@ component DocBlockView
                 column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
                   DocItemRow(item=it, testId=tid(active, `query-item-${j}`))
         if b.kind == "button"
-          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none"
+          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none" testId=tid(active, `block-button-${index}`)
             text b.title font="-exact-headline" color="ink.on-brand"
         if b.kind == "media"
           link href=b.href display="flex" flex-direction="row" gap=10 align-items="center" padding=12 border-radius=10 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"

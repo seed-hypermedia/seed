@@ -100,34 +100,65 @@ test('A2 only matching registered origins interpret site paths as Seed; aliases 
     address: {source: {kind: 'gateway'}},
   })
 })
-test('A3 a bare author/TSID needs resource type lookup; both comment and contact use it', () => {
-  const r = read(`hm://${C}?v=${V}`).address.target
-  expect(r).toEqual({
-    kind: 'record',
-    view: null,
-    path: [],
-    record: {type: 'undetermined', author, tsid},
+test('A3 a bare author/TSID can be a document, comment or contact; keep the lookup path', () => {
+  expect(read(`hm://${C}?v=${V}`).address.target).toEqual({
+    kind: 'resource',
+    path: [tsid],
     version: {kind: 'pinned', value: V, heads: [V]},
   })
-  // Synthetic second record: neither its name nor its space tells us it is a contact.
-  expect(read(`${home}/z6KmsxQDfzDCeX`).address.target).toMatchObject({kind: 'record', record: {type: 'undetermined'}})
+  expect(read(`${home}/z6KmsxQDfzDCeX`).address.target).toEqual({
+    kind: 'resource',
+    path: ['z6KmsxQDfzDCeX'],
+    version: {kind: 'latest'},
+  })
   expect(read(`${home}/user-story-maps`).address.target.kind).toBe('publication')
 })
-for (const [suffix, placement] of [
-  [`/:comments/${C}?v=${V}`, 'path'],
-  [`/:comment/${C}?v=${V}`, 'path'],
-  [`?panel=comments/${C}&v=${V}`, 'panel'],
-  [`?panel=comment%2F${author}%2F${tsid}&v=${V}`, 'panel'],
-] as const) {
-  test(`A3 focused ${placement} record, v pins edit not its surrounding publication: ${suffix}`, () => {
-    expect(read(D + suffix).address.target).toEqual({
+test('A3 a TSID-shaped publication path can carry a named view', () => {
+  expect(read(`hm://${C}/:schema`).address.target).toEqual({
+    kind: 'view',
+    path: [tsid],
+    version: {kind: 'latest'},
+    view: {name: 'schema', args: [], placement: 'path'},
+  })
+})
+test('A3 a TSID-shaped path retains document version selectors for resource resolution', () => {
+  expect(read(`hm://${C}?v=${V}&l`).address.target).toEqual({
+    kind: 'resource',
+    path: [tsid],
+    version: {kind: 'latest-with-citation', value: V, heads: [V]},
+  })
+  expect(read(`hm://${C}?v=${V2}.${V}`).address.target).toEqual({
+    kind: 'resource',
+    path: [tsid],
+    version: {kind: 'pinned', value: `${V2}.${V}`, heads: [V2, V]},
+  })
+})
+for (const name of ['comments', 'comment', 'discussions']) {
+  test(`A3 /:${name} permalink pins the comment edit, not the document`, () => {
+    expect(read(`${D}/:${name}/${C}?v=${V}`).address.target).toEqual({
       kind: 'record',
       record: {type: 'comment', author, tsid},
       version: {kind: 'pinned', value: V, heads: [V]},
       path: ['i', 'mobile-every-seed-address'],
-      view: {name: 'comments', args: [author, tsid], placement},
+      view: {name: 'comments', args: [author, tsid], placement: 'path'},
     })
   })
+}
+for (const panel of [`comments/${C}`, `comment%2F${author}%2F${tsid}`]) {
+  for (const heads of [[V], [V2, V]]) {
+    const version = heads.join('.')
+    test(`A3 ?panel=${panel} retains a ${heads.length}-head document pin, not a comment edit`, () => {
+      const q = `panel=${panel}&v=${version}`
+      const a = read(`${gateway}?${q}`).address
+      expect(a.rawQuery).toBe(q)
+      expect(a.target).toEqual({
+        kind: 'view',
+        path: ['i', 'mobile-every-seed-address'],
+        version: {kind: 'pinned', value: version, heads},
+        view: {name: 'comments', args: [author, tsid], placement: 'panel'},
+      })
+    })
+  }
 }
 test('A3 legacy discussion block panel retains its focus', () => {
   expect(read(`${D}?panel=discussions/${B}`).address.target).toMatchObject({
@@ -185,7 +216,6 @@ for (const [requested, reason] of [
   [`${D}/:capability`, 'view'],
   [`${D}?panel=future`, 'panel'],
   [`${D}/:profile?panel=comments`, 'panel'],
-  [`hm://${C}/:schema`, 'record-view'],
   [`${home}/**`, 'wildcard'],
   ['hm://connect/invite', 'connect'],
   [`hm://inspect/${uid}/ion`, 'inspect'],
@@ -205,6 +235,60 @@ for (const [requested, reason] of [
     expect(planSeedRead(parseSeedAddress(requested!), site)).toMatchObject({kind: 'unsupported', reason, requested})
   })
 }
+test('A2 normalize one trailing slash for lookup, not for Copy', () => {
+  for (const base of [D, gateway, `${origin}/i/mobile-every-seed-address`]) {
+    const {address} = read(`${base}/?v=${V}`, site)
+    expect(address.rawPath.endsWith('/')).toBe(true)
+    expect(address.target).toEqual({
+      kind: 'publication',
+      path: ['i', 'mobile-every-seed-address'],
+      version: {kind: 'pinned', value: V, heads: [V]},
+    })
+  }
+})
+test('A5 web service names do not reserve document paths beneath an explicit UID', () => {
+  for (const base of [home, `${origin}/hm/${uid}`]) {
+    for (const path of [
+      'api/example',
+      'hm/example',
+      'ipfs/example',
+      'assets/example',
+      'favicon.ico',
+      'robots.txt',
+      '_old',
+    ]) {
+      expect(read(`${base}/${path}`, site).address.target).toEqual({
+        kind: 'publication',
+        path: path.split('/'),
+        version: {kind: 'latest'},
+      })
+    }
+  }
+})
+test('A1 read a reordered bare citation flag without rewriting the raw query', () => {
+  const q = `l&q=%2b&v=${V2}.${V}&q=a+b`
+  const a = read(`${D}?${q}#${B}+`).address
+  expect(a.rawQuery).toBe(q)
+  expect(a.target.version).toEqual({kind: 'latest-with-citation', value: `${V2}.${V}`, heads: [V2, V]})
+  expect(a.fragment).toEqual({kind: 'subtree', block: B})
+})
+for (const [suffix, fragment] of [
+  ['Intro.part_1', {kind: 'block', block: 'Intro.part_1'}],
+  ['Intro.part_1+', {kind: 'subtree', block: 'Intro.part_1'}],
+  ['Intro%2Epart_1%5B0%3A5%5D', {kind: 'range', block: 'Intro.part_1', start: 0, end: 5, unit: 'code-point'}],
+] as const) {
+  test(`A1 dotted block ID keeps its focus and raw fragment: ${suffix}`, () => {
+    const a = read(`${gateway}#${suffix}`).address
+    expect(a.rawFragment).toBe(suffix)
+    expect(a.fragment).toEqual(fragment)
+  })
+}
+test('A3 legacy discussion block panel also accepts dotted block IDs', () => {
+  expect(read(`${D}?panel=discussions/Intro.part_1`).address.target).toMatchObject({
+    kind: 'view',
+    view: {name: 'comments', placement: 'panel', args: ['Intro.part_1']},
+  })
+})
 for (const requested of [
   '',
   '   ',
@@ -217,6 +301,7 @@ for (const requested of [
   'https://user@hyper.media/a',
   'hm://a.example@b.example/x',
   `${D}//child`,
+  `${D}//`,
   `${D}/%2e%2e`,
   `${D}/a%2Fb`,
   `${D}?q=%zz`,
@@ -225,9 +310,8 @@ for (const requested of [
   `${D}?v=${V}.`,
   `${D}?v=${V}&v=${V2}`,
   `${D}?l`,
-  `${D}?l&v=${V}`,
   `${D}?v=${V}&l=false`,
-  `hm://${C}?v=${V}&l`,
+  `${D}/:comments/${C}?v=${V}&l`,
   `${D}/:comments/${C}?v=${V2}.${V}`,
   `${D}#${B}[3:2]`,
   `${D}#${B}[0:9007199254740992]`,

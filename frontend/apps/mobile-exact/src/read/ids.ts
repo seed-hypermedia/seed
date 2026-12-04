@@ -1,5 +1,5 @@
 // pkg:read — Hypermedia ids ↔ in-app refs and routes. Pure; no clock, no randomness.
-// Lookup refs are `uid/path`; navigation carries the original address, URL-encoded once.
+// Lookup refs are `uid/path`; address routes carry the original link and, for content taps, optional reader context.
 import {parseSeedAddress, type SeedAddress} from './address'
 
 export type ParsedRef = {uid: string; path: string[]}
@@ -50,17 +50,34 @@ export function blockRefFromUrl(url: string): string {
   return url.slice(i + 1).replace(/[+[].*$/, '')
 }
 
+const CONTENT_REF = '@read:'
+
+type AddressRoute = {link: string; contextOrigin: string | null}
+
 /**
- * A deep link arrives as the `doc` route's whole parameter (app.json `protocol_handlers`: `/d/%s`), so a ref may be a
- * URL: `hm://uid/a`, `https://host/hm/uid/a` or a site URL `https://host/a`. Returns the URL (percent-decoded once
- * when it came encoded), or "" for an ordinary ref. `@site:` marks a bare-host form submission;
- * remove only the transport marker, never manufacture HTTPS or normalize the requested address.
+ * `/d/:ref` accepts a whole URL from the OS, `@site:` for bare-host form submissions,
+ * and `@read:<origin>|<original link>` for in-document account links. The context origin
+ * never becomes part of the requested link. Unwrap the route (at most once) without
+ * decoding or normalizing the requested link itself.
  */
+export function addressRouteOfRef(ref: string): AddressRoute | null {
+  const r = /^(?:[a-z][a-z0-9+.-]*%3A|%40(?:site|read)%3A)/i.test(ref) ? safeDecode(ref) : ref
+  if (r.startsWith(CONTENT_REF)) {
+    const split = r.indexOf('|', CONTENT_REF.length)
+    const origin = r.slice(CONTENT_REF.length, split)
+    const link = r.slice(split + 1)
+    if (split > CONTENT_REF.length && parseWebOrigin(origin) === origin && /^hm:\/\//i.test(link))
+      return {link, contextOrigin: origin}
+    // A malformed address route is not an ordinary account/path lookup ref.
+    return {link: '', contextOrigin: null}
+  }
+  if (r.startsWith('@site:')) return {link: r.slice('@site:'.length), contextOrigin: null}
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? {link: r, contextOrigin: null} : null
+}
+
+/** Original requested URL, or "" for an ordinary ref. */
 export function linkOfRef(ref: string): string {
-  let r = ref
-  if (/^(?:[a-z][a-z0-9+.-]*%3A|%40site%3A)/i.test(r)) r = safeDecode(r)
-  if (r.startsWith('@site:')) return r.slice('@site:'.length)
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? r : ''
+  return addressRouteOfRef(ref)?.link ?? ''
 }
 
 /** A site URL (`https://host/a/b`, not `/hm/…`) → its origin and path segments; null otherwise. */
@@ -111,7 +128,7 @@ export function directoryHref(uid: string): string {
 
 /** Valid Seed qualifiers we can identify, but cannot display. Do not promote arbitrary service URLs. */
 export function isUnsupportedQualifier(address: SeedAddress) {
-  return address.kind === 'unsupported' && ['view', 'panel', 'record-view'].includes(address.reason)
+  return address.kind === 'unsupported' && ['view', 'panel'].includes(address.reason)
 }
 
 /**
@@ -124,8 +141,13 @@ export function linkTarget(url: string, server = ''): string {
   if (
     ((address.kind === 'seed' || isUnsupportedQualifier(address)) && /^(hm|https?):\/\//i.test(url)) ||
     (address.kind === 'unsupported' && /^hm:\/\//i.test(url))
-  )
-    return docHref(url)
+  ) {
+    const originless =
+      (address.kind === 'seed' && address.source.kind === 'account') ||
+      (address.kind === 'unsupported' && address.origin === null && isUnsupportedQualifier(address))
+    const contextOrigin = originless ? parseWebOrigin(server) : ''
+    return docHref(contextOrigin ? `${CONTENT_REF}${contextOrigin}|${url}` : url)
+  }
   if (
     address.kind === 'web' &&
     /^https?:\/\//i.test(url) &&
