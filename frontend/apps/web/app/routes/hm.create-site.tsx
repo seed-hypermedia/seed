@@ -10,10 +10,12 @@ import {SPACE_EXISTS_BODY, SPACE_EXISTS_TITLE} from '@shm/ui/create-space-contex
 import {CreateSpaceForm, type CreateSpaceFormState} from '@shm/ui/create-space-form'
 import {createSpaceMetadata} from '@shm/ui/create-space-platform'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
+import {SpaceStartQuestion} from '@shm/ui/space-onboarding-block'
 import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
+import {Home as HomeIcon, Info, MessageSquare, PanelLeft, Users, Waypoints} from 'lucide-react'
 import {useEffect, useState} from 'react'
 
 const uploadSiteCover = makeWebFileUpload(webUniversalClient, COVER_IMAGE_POLICY)
@@ -55,27 +57,50 @@ function Panel({children}: {children: React.ReactNode}) {
 }
 
 /**
- * A blurred outline of a new space's home behind the panel.
- * TODO: Replace with a blurred onboarding page.
+ * A blurred preview of the new space's home doc behind the panel.
  */
 function EmptySpaceBackdrop() {
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 select-none">
-      <div className="flex flex-col gap-7 px-20 py-8">
-        <div className="text-muted-foreground flex gap-10 font-semibold">
-          <span className="text-foreground">Home</span>
-          <span>+ Add link</span>
-        </div>
-        <div className="max-w-3xl rounded-2xl border border-emerald-200 p-8 dark:border-emerald-900">
-          <div className="text-lg font-bold">Welcome to your new space</div>
-          <div className="mt-4 text-4xl font-bold">Introduce your space here</div>
-          <div className="text-muted-foreground mt-3 text-xl">Add a summary of what your space is about</div>
-        </div>
-        <div className="text-2xl font-bold">Add your first content</div>
-        <div className="grid max-w-4xl grid-cols-3 gap-5">
-          <div className="bg-muted h-36 rounded-xl" />
-          <div className="bg-muted h-36 rounded-xl" />
-          <div className="bg-muted h-36 rounded-xl" />
+    <div
+      aria-hidden
+      ref={(element) => element?.setAttribute('inert', '')}
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+    >
+      <div className="border-border flex h-14 items-center gap-4 border-b px-4">
+        <PanelLeft className="text-muted-foreground size-4" />
+        <span className="bg-brand/20 size-7 rounded-full" />
+        <span className="font-semibold">Your space</span>
+        <span className="text-muted-foreground ml-2 font-medium">Home</span>
+        <span className="text-muted-foreground text-sm">+ Add link</span>
+      </div>
+      <div className="border-border flex h-12 items-center border-b px-5">
+        <HomeIcon className="text-muted-foreground size-3.5" />
+      </div>
+      <div className="md:pr-[440px]">
+        <div className="mx-auto flex max-w-2xl flex-col px-8 pt-16">
+          <div className="text-4xl font-bold">Your space</div>
+          <div className="text-muted-foreground mt-2 text-xl">Add a summary of what your space is about</div>
+          <div className="mt-4 mb-8 flex flex-wrap gap-2">
+            {[
+              {icon: MessageSquare, label: 'Comments'},
+              {icon: Users, label: '1 person'},
+              {icon: Waypoints, label: 'Connections'},
+              {icon: Info, label: 'Attributes'},
+            ].map(({icon: Icon, label}) => (
+              <span
+                key={label}
+                className="bg-muted flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium"
+              >
+                <Icon className="size-4" />
+                {label}
+              </span>
+            ))}
+          </div>
+          <SpaceStartQuestion onImport={() => {}} onStartFromScratch={() => {}} />
+          <div className="text-muted-foreground flex items-center gap-3 italic">
+            <span className="bg-muted flex size-7 items-center justify-center rounded-full not-italic">+</span>
+            Write, or press + / type / to add images, videos, a document or an embed
+          </div>
         </div>
       </div>
       <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" />

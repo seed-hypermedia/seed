@@ -6,7 +6,7 @@ import {
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {toast} from '@shm/ui/toast'
 import {desktopUniversalClient} from '@/desktop-universal-client'
-import {inviteToPublishDomain} from '@/models/domain-publishing-invitation'
+import {inviteToPublishDomain, releaseDomainPublishingInvitation} from '@/models/domain-publishing-invitation'
 import {reportError} from '@/errors'
 import {grpcClient} from '@/grpc-client'
 import {useSelectedAccountId} from '@/selected-account'
@@ -412,6 +412,9 @@ export function usePublishResource(
               !draft.metadata?.siteUrl
             ) {
               inviteToPublishDomain(hmId(resolvedDestinationId.uid))
+            } else if (!resolvedPath.length) {
+              // A later publish of Home shows an invitation its automatic first publish held back.
+              releaseDomainPublishingInvitation(resolvedDestinationId.uid)
             }
           }
           let parentMaintenanceJobId: string | undefined

@@ -390,6 +390,22 @@ describe('SiteFileBrowser', () => {
     expect(refetchInfo).toHaveBeenCalledOnce()
   })
 
+  it('tells where categories will appear while Home has never been published', () => {
+    infos.delete('hm://site')
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('Categories you create on Home will appear here.')
+    expect(container.textContent).not.toContain('Could not load navigation')
+    expect(container.textContent).not.toContain('No pages in navigation')
+  })
+
+  it('drops the categories hint once Home is published', () => {
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('No pages in navigation')
+    expect(container.textContent).not.toContain('Categories you create on Home')
+  })
+
   it('shows loading rather than an empty sidebar while the root is loading', () => {
     useDocumentInfoMock.mockReturnValue({isInitialLoading: true})
     render()

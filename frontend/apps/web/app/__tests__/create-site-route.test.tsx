@@ -67,11 +67,16 @@ async function render() {
     )
   })
   // The space check of a signed-in account resolves after the first paint.
-  await vi.waitFor(() => expect(container.querySelector('button')).not.toBeNull())
+  await vi.waitFor(() => expect(usableButtons().length).toBeGreaterThan(0))
+}
+
+/** Buttons a person can use; the blurred Home preview behind the panel is only a picture. */
+function usableButtons() {
+  return Array.from(container.querySelectorAll('button')).filter((b) => !b.closest('[aria-hidden]'))
 }
 
 function button(label: string) {
-  return Array.from(container.querySelectorAll('button')).find((b) => b.textContent === label)
+  return usableButtons().find((b) => b.textContent === label)
 }
 
 describe('/hm/create-site', () => {
@@ -81,6 +86,13 @@ describe('/hm/create-site', () => {
 
     expect(state.createDraft).toHaveBeenCalledWith({name: 'My space'}, null)
     expect(state.navigate).toHaveBeenCalledWith('/hm/new/-draft1')
+  })
+
+  it('previews the new Home behind the panel, out of reach of keyboard and screen readers', async () => {
+    await render()
+    const preview = container.querySelector('[aria-hidden]')!
+    expect(preview.textContent).toContain('How do you want to start?')
+    expect(preview.hasAttribute('inert')).toBe(true)
   })
 
   it("has a signed-in account's new space point out its settings gear", async () => {
