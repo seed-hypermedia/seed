@@ -49,6 +49,7 @@ overrides:
   minimatch@^3: 3.1.4
   minimatch@^5: 5.1.8
   minimatch@^7: 7.4.8
+  minimatch@^8: 11.0.8
   minimatch@^9: 9.0.7
   minimatch@^10: 10.2.4
   cross-spawn: 7.1.2
@@ -213,7 +214,6 @@ patchedDependencies:
   http-cache-semantics@4.3.0: dc4653b95c6e7827511f59ed9e510ba6465c1a0fac1ac9d30afe73a1c5c5f6b7
   minimatch@10.2.4: 36c07b71180d334225cd683878185eac9eef5ec4351e97dc66f95d809b0a611d
   minimatch@7.4.8: a0f33b60c7220499bf1151b4a1d8964ba97107f5e4e363f3a0c93666f9ee67f9
-  minimatch@8.0.7: ee448e00aa4b3589fbf794fb32f57734cb521c6dd97044d16c845c44da469860
   minimatch@9.0.7: 30d05bc4dc7420dd606d17732cd88415715789678047f265986185af208e4404
   zod@4.6.6: 6f3e769c01c6e839bad013af447cce269dee38a9f4f7adc5b5d46eb01859fe1e
 
@@ -3789,6 +3789,9 @@ packages:
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
     engines: {node: '>=18.0.0'}
+
+  '@isaacs/nonrecursive-glob-match@1.1.0':
+    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
 
   '@istanbuljs/load-nyc-config@1.1.0':
     resolution: {integrity: sha512-VjeHSlIzpv/NyD3N0YuHfXOPDIixcA1q2ZV98wsMqcYlPmv2n3Yb2lYP9XMElnaFVXg5A7YLTeLu6V84uQDjmQ==}
@@ -11590,6 +11593,10 @@ packages:
     resolution: {integrity: sha512-oRjTw/97aTBN0RHbYCdtF1MQfvusSIBQM0IZEgzl6426+8jSC0nF1a/GmnVLpfB9yyr6g6FTqWqiZVbxrtaCIg==}
     engines: {node: 18 || 20 || >=22}
 
+  minimatch@11.0.8:
+    resolution: {integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==}
+    engines: {node: 20 || >=22}
+
   minimatch@3.1.4:
     resolution: {integrity: sha512-twmL+S8+7yIsE9wsqgzU3E8/LumN3M3QELrBZ20OdmQ9jB2JvW5oZtBEmft84k/Gs5CG9mqtWc6Y9vW+JEzGxw==}
 
@@ -11600,10 +11607,6 @@ packages:
   minimatch@7.4.8:
     resolution: {integrity: sha512-RF6JWsI+7ecN51cfjtARMkIQoJxVeo3MIPKebcjf3J+mvrsbEHuHIDnPmu3FivgmWtTSsZI29wFH5TGeyqWC0g==}
     engines: {node: '>=10'}
-
-  minimatch@8.0.7:
-    resolution: {integrity: sha512-V+1uQNdzybxa14e/p00HZnQNNcTjnRJjDxg2V8wtkjFctq4M7hXFws4oekyTP0Jebeq7QYtpFyOeBAjc88zvYg==}
-    engines: {node: '>=16 || 14 >=14.17'}
 
   minimatch@9.0.7:
     resolution: {integrity: sha512-MOwgjc8tfrpn5QQEvjijjmDVtMw2oL88ugTevzxQnzRLm6l3fVEF2gzU0kYeYYKD8C66+IdGX6peJ4MyUlUnPg==}
@@ -17511,6 +17514,8 @@ snapshots:
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
       minipass: 7.1.3
+
+  '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
   '@istanbuljs/load-nyc-config@1.1.0':
     dependencies:
@@ -24634,7 +24639,7 @@ snapshots:
   glob@9.3.5(patch_hash=51a6cc8fa9f0ef4960d544d9faee62b7e8963e4c242b8bf2ec69aa186caef49f):
     dependencies:
       fs.realpath: 1.0.0
-      minimatch: 8.0.7(patch_hash=ee448e00aa4b3589fbf794fb32f57734cb521c6dd97044d16c845c44da469860)
+      minimatch: 11.0.8
       minipass: 4.2.8
       path-scurry: 1.11.1
 
@@ -27263,6 +27268,11 @@ snapshots:
     dependencies:
       brace-expansion: 5.0.12
 
+  minimatch@11.0.8:
+    dependencies:
+      '@isaacs/nonrecursive-glob-match': 1.1.0
+      brace-expansion: 5.0.12
+
   minimatch@3.1.4:
     dependencies:
       brace-expansion: 1.1.21
@@ -27272,10 +27282,6 @@ snapshots:
       brace-expansion: 2.1.7
 
   minimatch@7.4.8(patch_hash=a0f33b60c7220499bf1151b4a1d8964ba97107f5e4e363f3a0c93666f9ee67f9):
-    dependencies:
-      brace-expansion: 2.1.7
-
-  minimatch@8.0.7(patch_hash=ee448e00aa4b3589fbf794fb32f57734cb521c6dd97044d16c845c44da469860):
     dependencies:
       brace-expansion: 2.1.7
 
