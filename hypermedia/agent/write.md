@@ -1,13 +1,13 @@
 ---
 name: Write
-summary: "The write verb is the mirror of read: it writes memory files and triggers, uploads to IPFS, and publishes signed Hypermedia content under the publish grant."
+summary: "The write verb is the mirror of read: it writes memory files, uploads to IPFS, and publishes signed Hypermedia content under the publish grant."
 ---
 **write** is the verb an [agent](../agent.md) uses to change something. The agent gives an address and the new content. For example, `write ~/memory/notes.md` saves a file, and `write hm://…` publishes a [document](../protocol/documents.md). It is the mirror of [read](./read.md). <!-- id:04mtKDlp -->
 
 `write` does four things:
 
 - It writes [memory](./memory.md) files in the agent's [Space](./space.md).
-- It creates and edits [triggers](../trigger.md).
+- It publishes [triggers](../trigger.md), which are documents.
 - It uploads [files to IPFS](../protocol/files.md).
 - It publishes signed Hypermedia content, such as documents and [comments](../protocol/comments.md).
 
@@ -28,29 +28,26 @@ type WriteInput = {
 }
 ```
 
-`dryRun` asks what a write would do without doing it. It is a flag on the call itself, so it sits at the top level and not in `options`. It must be a boolean: any other value is a 400, never a real publish by mistake. It works on `hm://` writes, `ipfs://` object writes, and `~/triggers/` writes. The result shows what would be published or stored. On a memory or tools write, `dryRun` is refused. <!-- id:ygGo2VPt -->
+`dryRun` asks what a write would do without doing it. It is a flag on the call itself, so it sits at the top level and not in `options`. It must be a boolean: any other value is a 400, never a real publish by mistake. It works on `hm://` writes and `ipfs://` object writes. The result shows what would be published or stored. On a memory or tools write, `dryRun` is refused. <!-- id:ygGo2VPt -->
 
 The targets:
 
   - **`~/memory/<path>`**: writes `content` and creates parent directories. Writing an existing file replaces it whole. There is no append. `options.delete` removes a file or directory, `options.fromUrl` downloads a URL to the path, and `options.fromAttachment` saves a [session attachment](./session.md) to it. <!-- id:X3Fn2IAS -->
   - **`~/tools/<name>`**: refused. A tool is a resource in an app or an agent, published at an hm:// address with `options.tool` (read `~/tools/write/apps`). <!-- id:gXx2r3N7 -->
-  - **`~/triggers/<name>`**: creates or edits a trigger stored on the server (`writeTriggerAddress`). See [the rules below](#triggers-stored-on-the-server). <!-- id:KRN56YOI -->
+  - **`~/triggers/<name>`**: refused with 410. Every trigger is a document, published at an hm:// address with `options.trigger` (read `~/tools/write/triggers`). See [triggers](#triggers). <!-- id:KRN56YOI -->
   - **`ipfs://`**: publishes a file or an object, and returns its `ipfs://<cid>`. See [the rules below](#ipfs-writes). Needs the publish grant. Anything published is public. <!-- id:xqte77_C -->
   - **`hm://<account>/<path>`**: publishes signed Hypermedia content in the space of an [account](../protocol/identity.md). Needs the publish grant. See [Hypermedia writes](#hypermedia-writes). <!-- id:gj2w4grI -->
 
-# Triggers stored on the server
+# Triggers
 
-Most triggers are trigger documents, published with an `hm://` write and `options.trigger`. Use `~/triggers/<name>` only for what a document cannot say, such as a script continuation or a wake.
+Every trigger is a [trigger document](../trigger.md) under the agent's document or an app. Publish one with an `hm://` write and `options.trigger: {source, tool?, input?, enabled?, onFailure?, session?}`.
 
-- `content` is JSON: `{source, prompt, enabled?, continuation?}`. `options.trigger` as an object works too.
-- The name comes from the address. A name inside the content cannot point the write at another trigger.
-- Sources and continuations are checked by the same code the signed trigger actions use.
-- `enabled` is kept as written and defaults to true. So the agent turns its own automations on and off. See the threat-model note in [security](./security.md).
-- Names are not unique. A name that matches several triggers is refused, and the refusal lists the matching ids. An id works as the address too.
-- `options.delete` removes a trigger.
-- The other options are `combineWith` (merge another trigger into this one), `useOtherAction`, `expectedUpdatedAt` (refuse a stale edit), `replaceSource`, and `frequentSchedule` (allow a schedule under the usual minimum).
-- Triggers also accept `dryRun` inside `options`. Prefer the top-level field.
-- A write emits a `trigger-updated` account event, so the Triggers tab in the [Seed app](../software/desktop.md) updates live.
+- Without `tool`, a firing starts a session with the agent. The content is its first message. `session: {systemPrompt?, includeAgentSystemPrompt?, tools?}` gives those sessions their own instructions and a narrower tool list.
+- With `tool`, a firing calls that one tool resource of the same agent or app, with `input` as a template. On an agent's trigger, `onFailure: "session"` starts a session with the agent when the call fails. The content is that session's message.
+- Code a trigger runs, such as a script or a call to a builtin or MCP tool, is a tool resource that the trigger calls.
+- To edit a trigger, publish a new version of its document. To remove it, delete the document.
+- `~/triggers/` cannot be written. `read ~/triggers/` lists every trigger the agent runs, with its recent firings.
+- When the server reads a changed trigger document, it emits a `trigger-updated` account event, so the Triggers tab in the [Seed app](../software/desktop.md) updates live.
 
 # IPFS writes
 

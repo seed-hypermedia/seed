@@ -44,10 +44,6 @@ export type AgentTriggerInfo = AgentsProtocol.AgentTriggerInfo
 export type TriggerContinuation = AgentsProtocol.TriggerContinuation
 export type TriggerFailurePolicy = AgentsProtocol.TriggerFailurePolicy
 export type TriggerFiringInfo = AgentsProtocol.TriggerFiringInfo
-/** Input used to create an agent trigger. */
-export type AgentTriggerInput = AgentsProtocol.AgentTriggerInput
-/** Patch used to edit an agent trigger. */
-export type AgentTriggerPatch = AgentsProtocol.AgentTriggerPatch
 /** Activity source/filter that decides when an agent trigger fires. */
 export type AgentTriggerSource = AgentsProtocol.AgentTriggerSource
 /** Durable session event returned by the agents service. */

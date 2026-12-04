@@ -134,11 +134,11 @@ Mitigations present: <!-- id:PtUHslMF -->
 
 # Agent-managed triggers <!-- id:COfrFvPS -->
 
-Agents manage their own [triggers](../trigger.md) directly (see [triggers](./triggers.md)). `write ~/triggers/<name>` creates, edits, enables, disables, or deletes a trigger, and `enabled` is honored exactly as written (defaulting to true). "Do this every morning" said in chat works, with no separate approval step. <!-- id:6xYSwts8 -->
+Agents manage their own [triggers](../trigger.md) directly (see [triggers](./triggers.md)). It publishes a trigger document under its own document to create, edit, enable or disable a trigger, and deletes the document to remove it. `enabled` is honored exactly as written (defaulting to true). "Do this every morning" said in chat works, with no separate approval step. <!-- id:6xYSwts8 -->
 
 This has a cost. A trigger lets an agent act when nobody is present. Text that an agent reads can mislead it (a prompt injection), and a misled agent can create a trigger for itself. Nothing prevents this. What exists lets you see it and limits the damage: <!-- id:Vb4QmNhC -->
-  - every trigger write is a saved `tool_call` and `tool_result` pair on the session [Log](./log.md); <!-- id:AcgbWlNJ -->
-  - trigger writes emit `trigger-updated` account events, so the desktop Triggers tab reflects changes live; <!-- id:TqGo-Ffe -->
+  - every trigger write is a saved `tool_call` and `tool_result` pair on the session [Log](./log.md), and a signed version of the trigger document; <!-- id:AcgbWlNJ -->
+  - trigger changes emit `trigger-updated` account events, so the desktop Triggers tab reflects changes live; <!-- id:TqGo-Ffe -->
   - a trigger fires only what the agent could already do. Its callable set and publish grant still limit what a firing can do, and delegation still only narrows authority; <!-- id:95IODWlx -->
   - the firing-chain loop guard stops runaway trigger chains. <!-- id:arA2301Y -->
 

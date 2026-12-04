@@ -109,9 +109,14 @@ describe('adoptAgentIntoOwnSpace', () => {
     })
     expect(id).toBe(DOC)
     expect(mocks.findFree).toHaveBeenCalledWith(client, expect.objectContaining({uid: ME, path: null}), 'Helper')
-    // A prompt kept as plain text stays in the definition; only blocks become the document's body.
+    // A prompt kept as plain text is parsed as markdown and becomes the document's body.
     expect(mocks.prepare).toHaveBeenCalledWith(
-      expect.objectContaining({accountUid: ME, serverUrl: SERVER, name: 'Helper', content: undefined}),
+      expect.objectContaining({
+        accountUid: ME,
+        serverUrl: SERVER,
+        name: 'Helper',
+        content: [expect.objectContaining({block: expect.objectContaining({type: 'Paragraph', text: 'Be brief.'})})],
+      }),
     )
     expect(published).toEqual([{blobs: BLOBS}])
     expect(onPushPublished).toHaveBeenCalledWith(expect.objectContaining({id: DOC}))

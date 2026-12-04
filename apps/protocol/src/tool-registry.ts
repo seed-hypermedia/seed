@@ -158,7 +158,7 @@ const writeVerb = {
   description: [
     'Write anything you can address. The address shape picks the destination:',
     '- `~/memory/<path>` — files: replace content, delete, download a URL, or save an attachment. Details: `~/tools/write/memory`.',
-    '- triggers — automations. Prefer a trigger document under your agent document or an app (`hm://…` with `options.trigger`); `~/triggers/<name>` stores one on the server, for what a document cannot express yet. Details: `~/tools/write/triggers`.',
+    '- triggers — automations: a trigger document under your agent document or an app (`hm://…` with `options.trigger`). Details: `~/tools/write/triggers`.',
     '- `ipfs://` — publish a memory file or attachment, or a JSON object given as `content` (a schema, an object that follows one, a signed blob). Details: `~/tools/write/ipfs`.',
     '- `hm://<account>/<path>` — signed Seed resources. Features are grouped below; read the exact guide before an unfamiliar operation:',
     '  - `~/tools/write/apps` — build an app: the only home for tools and pages. "Make a tool" means a tool resource in an app (or an agent); there are no private tools (`~/tools/write/tools`).',
@@ -178,7 +178,7 @@ const writeVerb = {
       address: {
         type: 'string',
         minLength: 1,
-        description: 'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, or hm://<account>/<path>.',
+        description: 'Where to write: ~/memory/<path>, ipfs://, or hm://<account>/<path>.',
       },
       content: {
         type: 'string',

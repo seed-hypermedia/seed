@@ -6,7 +6,7 @@ A **trigger** is a rule that makes something happen when nobody asks for it. For
 
 A trigger can fire on a schedule, when a comment or a mention appears, when a [webhook](./agent/webhooks.md) is delivered, or when a run finishes. It is a [document](./protocol/documents.md) whose [metadata](./metadata.md) declares `type: hm://hyper.media/trigger`. Like a [tool](./tool.md), it lives directly under an [app](./app.md) or an [agent](./agent.md), called its host. The host lists the trigger with a [card embed](./block/embed-view.md).
 
-This page says what a trigger is and how the document relates to the server that fires it. An agent can also keep triggers that are not documents. They follow different rules, and the last section covers them. The exact shapes are in the [trigger reference](./agent/triggers.md).
+This page says what a trigger is and how the document relates to the server that fires it. Every trigger is a document. The exact shapes are in the [trigger reference](./agent/triggers.md).
 
 # What a trigger is made of
 
@@ -40,7 +40,7 @@ Each time a trigger goes off is a [firing](./agent/firing.md). A firing does one
 
 **Start a session** with an agent. Only an agent's trigger can do this. Leave out `tool`, and the trigger's body is the session's first message. `session` gives those sessions their own instructions (`systemPrompt`, added to the agent's own unless `includeAgentSystemPrompt` is `false`) and a narrower list of the agent's tools.
 
-A trigger can only call a tool of its own host.
+A trigger can only call a tool of its own host. Code that a trigger runs is such a tool: a check that decides whether there is work, a cooldown, or a call to a builtin or MCP tool goes in a tool under the host, and the trigger calls it.
 
 # The document and the server
 
@@ -55,7 +55,7 @@ For each document the server keeps one row in its trigger table. The row holds t
 
 The row is a copy that the server needs in order to work. You never edit a trigger there:
 
-- To change a trigger, publish a new version of its document. The server's own trigger actions refuse a trigger that is a document, and name the document instead.
+- To change a trigger, publish a new version of its document. There is no other way to create, edit or delete one.
 - A trigger stops firing when its card leaves its host or its document is deleted. This takes about a minute. If the trigger changed in the last 10 minutes, it can take up to 10 minutes. A delete that an agent on that server makes with its `write` verb stops the trigger at once.
 - When an app stops, its triggers stop with it.
 - An edit that makes a trigger invalid stops it, so an old version never keeps firing. The server reports the trigger with the reason.
@@ -63,29 +63,20 @@ The row is a copy that the server needs in order to work. You never edit a trigg
 
 `ListHostTriggers {hostId}` returns a host's triggers as its server holds them. Each one comes with its recent firings. The answer also lists the triggers the server could not use, with the reason. A writer of the host's space also gets each webhook trigger's secret. A firing of an app's trigger names the tool call it made. [The signed API for triggers](./build/signed-api-triggers.md) has the shapes.
 
-# Triggers kept only on the server
+# Triggers from before documents
 
-An agent can also hold triggers that exist only as rows on its server, with no document. These pages call them triggers stored on the server. An app has none.
+Agents used to keep triggers that were only rows on their server, with no document, at `~/triggers/<name>`. Those are gone. Every minute, the server retires each such row:
 
-Such a trigger joins a **source** (what happens) to a **continuation** (what to do). It can do things a trigger document cannot: run a workflow [script](./agent/script.md), wake a [parked](./agent/park.md) run, call a builtin or MCP tool, or start a session with its own system prompt. The [trigger reference](./agent/triggers.md) lists every source and continuation. These triggers live at `~/triggers/<name>` in the agent's [Space](./agent/space.md), and the agent creates, edits, enables, and disables its own triggers there. <!-- id:hNo-TMWM -->
+- If a document can express the trigger and the agent can write its document, the server publishes it as a trigger document under the agent's document. The agent's primary account signs it. The trigger keeps its id, webhook URL, firings and claims. <!-- id:hNo-TMWM -->
+- Every other one is deleted: a trigger of an agent with no document, a workflow script, a wake, a call to a builtin or MCP tool, a trigger of an agent that cannot write its document, and a disabled or combined trigger. A mounted agent keeps a copy of each deleted trigger in its memory under `retired-triggers/`, so it can rebuild the work as a tool and a trigger that calls it.
 
-A trigger document can express two actions: call a tool of the host, and start a plain session. So the two forms relate like this:
+A new agent's default mention trigger still starts as a row with no document, and the same check moves it into a trigger document under the agent as soon as the agent can write its document. Its creator grants that access just after creating the agent. A new trigger whose agent still cannot write its document an hour after it was created is deleted. A network failure only delays the check.
 
-- If a document can express a stored trigger, the server publishes it as a trigger document under the agent's document. The agent's primary account signs it. This needs the agent to have write access there, which you give from the agent's People tab. Until then the server keeps trying. The trigger keeps its id, webhook URL, firings and claims.
-- If a document cannot express a trigger's action, the trigger stays on the server only. That is a workflow script, a wake, a call to a builtin or MCP tool, or a session with its own system prompt or narrowed tools.
-- `~/triggers/` lists all of an agent's triggers, of both forms. It names the document of each trigger that has one.
-
-Some rules differ between the two forms:
-
-| Rule | Trigger document | Trigger stored on the server |
-| --- | --- | --- |
-| How you edit it | publish a new version of the document | write `~/triggers/<name>`, or use the [signed API](./build/signed-api.md) |
-| Change to or from a webhook source | allowed; the server makes a new secret each time the source becomes a webhook | refused; make a new trigger |
-| What happens when a tool call fails | the firing is recorded as failed | `onFailure` can start a session instead |
+`~/triggers/` in the agent's [Space](./agent/space.md) lists every trigger the agent runs, with its recent firings. It names the document of each one. It cannot be written: a write there answers 410.
 
 # See also
 
-- [Trigger reference](./agent/triggers.md) for sources, continuations, the stored form, monitors and the actions that edit triggers.
+- [Trigger reference](./agent/triggers.md) for sources, continuations, the document form, monitors and the ways to edit triggers.
 - [Firing](./agent/firing.md) for how an activation is recorded exactly once.
 - [Webhooks](./agent/webhooks.md) for delivering events from outside.
 - [Building an app](./build/building-an-app.md) for making a trigger in the [desktop app](./software/desktop.md) or as an agent.

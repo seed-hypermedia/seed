@@ -17,7 +17,7 @@ To see the result for a real session, open the **system prompt** button in the s
 
 The server builds the system prompt from these parts, in this order.
 
-1. **The agent's instructions.** For a mounted agent this is its [document](./mounting.md): the latest published version, read at the start of each turn. The blocks other than [card embeds](../block/embed-view.md) are the instructions, with embedded documents inlined. An agent whose document has no instructions, or that has no document, uses the prompt stored in its definition. Any writer of the agent's document can change what the agent is told.
+1. **The agent's instructions.** For a mounted agent this is its [document](./mounting.md): the latest published version, read at the start of each turn. The blocks other than [card embeds](../block/embed-view.md) are the instructions, with embedded documents inlined. The document is the only place an agent's instructions live: a document with no instructions gives the agent none of its own. Any writer of the agent's document can change what the agent is told.
 2. **A note about that document**, for a mounted agent: its id and version, the server the agent runs on, and a list of what its cards name (its tools, pages, triggers and apps, with their `hm://` URLs). A tool is listed by its name and description only, for the agent's own tools and for the ones it links to. The agent is told to read a tool's document, which holds its [documentation](../tool.md#documentation), when it decides to use the tool and before the first call. The cards are read again every few minutes, because a linked tool can change without the agent's document changing.
 3. **The write scope**, for a mounted agent: where its keys may publish in the space of its document. See [what the agent can write](./mounting.md).
 4. **The shared Seed instructions**, the same for every agent: the kinds of Hypermedia resource, how to format [`hm://` links](../protocol/urls.md), the rule that a block link must quote an exact block id, how to read a [profile](../profile.md), attributes and the activity feed, how to explore a directory before its children, and where the knowledge base is. <!-- id:56_qVS9y -->
@@ -30,6 +30,10 @@ The server builds the system prompt from these parts, in this order.
 11. **The signing identities**, only when the agent has keys: an `<available_signing_identities>` list of profile names and public keys, primary first, with the recipe for publishing a document. See [agent identity](./identity.md). <!-- id:J0uQfOR5 -->
 
 Nothing in this prompt depends on the clock, on what the session has done, or on what is in the agent's [Space](./space.md). So the prompt stays the same from turn to turn, unless someone edits the agent's document, its members or its identities. That lets the provider's prompt cache keep working. Everything that changes often is sent as a per-turn block, described below.
+
+## Instructions from before documents
+
+Agents used to keep their instructions in their definition on the server. The server moves any it still holds into the agent's document, and then forgets the stored copy. If the document already has instructions, the stored copy is dropped. If the agent cannot write its document, the stored copy is saved in its memory as `retired-instructions.md`, so a writer of the document can put it back there.
 
 ## The default instructions
 
