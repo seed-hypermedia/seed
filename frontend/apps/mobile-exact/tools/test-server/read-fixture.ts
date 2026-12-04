@@ -1,3 +1,5 @@
+import {decode} from '../../src/crypto/cbor'
+
 // Fixed API responses for the four home-navigation cases in read.test.contract.
 // routes.ts reserves localhost for this site; it never proxies to a live server.
 const site = 'read-fixture'
@@ -5,6 +7,49 @@ const root = `hm://${site}`
 const bookmarkUid = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
 const bookmarkRef = `hm://${bookmarkUid}/bookmark-fixture`
 const oldVersion = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
+const discussionVersion = 'bafyreigdr56o6vhyt6wveb4bdnadzbfcs7hjymr4gsgbk6dpodkn7xk5ku'
+const replyVersion = 'bafyreifzfjxxmf4t5crvuvkpufpm4argcbv6wmjheun6xqojfukhbrwltq'
+const discussionPath = '/bookmark-discussion'
+const discussionRef = `hm://${bookmarkUid}${discussionPath}`
+const rootId = `${bookmarkUid}/z6A3zqSiLpTfq6`
+const replyId = `${bookmarkUid}/z6ABmJwg73c4Ty`
+const comment = (id: string, version: string, text: string) => ({
+  id,
+  version,
+  author: bookmarkUid,
+  targetAccount: bookmarkUid,
+  targetPath: discussionPath,
+  createTime: '2025-01-01T00:00:00Z',
+  content: [{block: {id: 'text', type: 'Paragraph', text}}],
+})
+const discussionRoot = comment(rootId, discussionVersion, 'Fixture thread root')
+const discussionReply = {
+  ...comment(replyId, replyVersion, 'Fixture saved reply'),
+  replyParent: rootId,
+  replyParentVersion: discussionVersion,
+  threadRoot: rootId,
+  threadRootVersion: discussionVersion,
+}
+
+// This fixture accepts only a reply to the saved nested comment. A post to the
+// thread root or a top-level comment must fail even if the UI looks correct.
+export async function publishReadFixture(req: Request): Promise<Response> {
+  try {
+    const envelope = decode(new Uint8Array(await req.arrayBuffer())) as {blobs?: {data: Uint8Array}[]}
+    if (envelope.blobs?.length !== 1) return Response.json({error: 'Expected one reply blob'}, {status: 400})
+    const signed = decode(envelope.blobs[0]!.data) as Record<string, unknown>
+    if (
+      signed.path === discussionPath &&
+      String(signed.version) === discussionVersion &&
+      String(signed.replyParent) === replyVersion &&
+      String(signed.threadRoot) === discussionVersion
+    ) return api({})
+  } catch {
+    return Response.json({error: 'Invalid reply blob'}, {status: 400})
+  }
+  return Response.json({error: 'Reply was not addressed to the saved comment'}, {status: 422})
+}
+
 const pages = ['Glossary', ...Array.from({length: 20}, (_, i) => `Page ${i + 1}`)]
 const rows = pages.map((name) => ({
   id: {uid: site, path: [name.toLowerCase().replace(' ', '-')]},
@@ -22,6 +67,8 @@ export function readFixture(url: URL): Response {
       if (id === site) return api({type: 'account', metadata: {name: 'Hypermedia'}})
       break
     case '/api/DocumentInfo':
+      if (id === discussionRef)
+        return api({type: 'document', id: {uid: bookmarkUid, path: [discussionPath.slice(1)]}, version: discussionVersion})
       if (id === bookmarkRef)
         return api({
           type: 'document',
@@ -30,7 +77,21 @@ export function readFixture(url: URL): Response {
           activitySummary: {commentCount: 1, latestChangeTime: {seconds: '1738368000'}},
         })
       break
+    case '/api/ResourceMetadata':
+      if (id === discussionRef) return api({metadata: {name: 'Bookmark discussion fixture'}})
+      break
     case '/api/Resource': {
+      if (id === `hm://${rootId}` || id === `hm://${replyId}`)
+        return api({type: 'comment', comment: id === `hm://${rootId}` ? discussionRoot : discussionReply})
+      if (id === discussionRef)
+        return api({type: 'document', document: {
+          account: bookmarkUid,
+          path: discussionPath,
+          version: discussionVersion,
+          metadata: {name: 'Bookmark discussion fixture'},
+          authors: [],
+          content: [],
+        }})
       if (id === bookmarkRef || id === `${bookmarkRef}?v=${oldVersion}`) {
         const fixed = id !== bookmarkRef
         return api({
@@ -62,11 +123,15 @@ export function readFixture(url: URL): Response {
     }
     case '/api/Query': {
       const [include] = JSON.parse(url.searchParams.get('includes') ?? '[]')
+      if (include?.space === bookmarkUid && include.path === discussionPath && include.mode === 'Children')
+        return api({results: []})
       if (include?.space === site && ['Children', 'AllDescendants'].includes(include.mode))
         return api({results: include.path === '' ? rows : []})
       break
     }
     case '/api/ListComments':
+      if (JSON.parse(url.searchParams.get('targetId') ?? '{}').id === discussionRef)
+        return api({comments: [discussionRoot, discussionReply], authors: {[bookmarkUid]: {metadata: {name: 'Fixture writer'}}}})
       return api({comments: [], authors: {}})
   }
   return new Response('No such read fixture', {status: 404})

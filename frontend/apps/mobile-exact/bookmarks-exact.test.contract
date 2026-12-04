@@ -37,3 +37,59 @@ test "a fixed block is saved, reopened exactly and removed"
   back
   clock settle
   expect text "bookmark-row-0-example" == "Example"
+
+// The loopback server rejects a PublishBlobs request unless the signed parent is
+// the bookmarked reply (and its root is the original thread).
+test "a nested reply bookmark selects that reply and posts under it"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "legal winner thank year wave sausage worth useful legal winner thank yellow"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect state server == "http://localhost:4790"
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-discussion"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect tree missing "doc-error"
+  expect text "doc-title" == "Bookmark discussion fixture"
+  tap "thread-0"
+  clock settle
+  clock data
+  expect text "thread-root" == "Fixture thread root"
+  expect text "thread-reply-1" == "Fixture saved reply"
+  tap "thread-comment-1" contextmenu
+  tap "thread-bookmark"
+  clock data
+  back
+  clock settle
+  back
+  clock settle
+  tap "bookmarks-all"
+  clock settle
+  tap "bookmarks-filter-comments"
+  expect text "bookmark-row-0-title" == "Fixture saved reply"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect text "thread-reply-1" == "Fixture saved reply"
+  expect text "reply-to" == "Replying to Fixture writer"
+  type "reply-composer" "Posted under the bookmarked reply."
+  tap "reply-send"
+  clock data
+  clock settle
+  expect text "reply-composer" == ""
