@@ -49,6 +49,15 @@ export {parseResourceExportPath} from './resource-export-path'
 export const EXPOSED_HYPERMEDIA_HEADERS =
   'X-Hypermedia-Id, X-Hypermedia-Version, X-Hypermedia-Title, X-Hypermedia-Target, X-Hypermedia-Authors, X-Hypermedia-Type'
 
+/**
+ * Request headers a cross-origin caller may send to a site. Besides Content-Type, this allows the
+ * Sentry trace headers: a site page traces its fetches to every `*.hyper.media` origin (see
+ * `seedBrowserTracePropagationTargets`), so its OPTIONS lookup of a link to another site (pasting
+ * that link into the editor, for one) carries `sentry-trace` and `baggage`, and a preflight that
+ * rejected them made the lookup fail.
+ */
+export const ALLOWED_CORS_REQUEST_HEADERS = 'Content-Type, baggage, sentry-trace'
+
 // UniversalClient['request'] and SeedClient['request'] share the same HMRequest
 // signature, but the compiler sees two module instances of hm-types through the
 // @shm/shared and @seed-hypermedia/client resolution paths, so a cast bridges them.
