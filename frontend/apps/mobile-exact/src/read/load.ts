@@ -1,6 +1,14 @@
 // pkg:read — loaders behind the Read tab's resources. Module-level caches (per server + ref) keep every doc on the
 // stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
 
+import {
+  exactDocumentRef,
+  canonicalBookmarkUrl,
+  bookmarkRef,
+  type Bookmark,
+  type BookmarkCheck,
+  type BookmarkSnapshot,
+} from './bookmarks'
 import {api, siteConfig} from './client'
 import {
   authorHref,
@@ -47,9 +55,11 @@ export type DocPage = {
   blocks: DocBlock[]
   children: DocItem[]
   dirHref: string
+  bookmarkUrl: string
+  version: string
   shareUrl: string
 }
-export type DirItem = {id: string; href: string; title: string; depth: number; path: string}
+export type DirItem = {bookmarkUrl: string; id: string; href: string; title: string; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
 export type AuthorPage = {
   uid: string
@@ -84,6 +94,62 @@ export function dateMs(t: unknown): number {
   else if (t && typeof t === 'object' && 'seconds' in (t as any)) ms = Number((t as any).seconds) * 1000
   if (ms === null || !Number.isFinite(ms) || ms <= 0) return 0
   return ms
+}
+
+// ─── bookmark change checks (independent of page/author caches) ────────────
+
+function bookmarkSnapshot(ref: string, info: any): BookmarkSnapshot | null {
+  const {uid, path} = parseRef(ref)
+  const id = info?.id
+  if (info?.type !== 'document' || info.redirectInfo || id?.uid !== uid || !Array.isArray(id.path)) return null
+  if (path.length !== id.path.length || path.some((part, i) => part !== id.path[i])) return null
+  const version = info.version
+  const comments = info.activitySummary?.commentCount
+  if (typeof version !== 'string' || !version.trim() || !Number.isSafeInteger(comments) || comments < 0) return null
+  const t = info.activitySummary?.latestChangeTime
+  // The API's proto Timestamp retains nanos, including across two edits in the same second.
+  const nanos = t?.nanos ?? 0
+  if (!Number.isInteger(nanos) || nanos < 0 || nanos >= 1e9) return null
+  const baseMs = dateMs(t)
+  if (!baseMs) return null
+  const changeTime = baseMs + Math.floor(nanos / 1e6)
+  return Number.isSafeInteger(changeTime) && changeTime > 0 ? {version, comments, changeTime} : null
+}
+
+/** Check latest indexed metadata once per document, preserving every exact saved URL in order. */
+export async function loadBookmarkChanges(
+  server: string,
+  items: readonly Bookmark[],
+  current: () => boolean = () => true,
+): Promise<BookmarkCheck[]> {
+  const rows: BookmarkCheck[] = []
+  const groups = new Map<string, BookmarkCheck[]>()
+  for (const item of items) {
+    const ref = bookmarkRef(item)
+    if (!ref) continue
+    const row = {url: item.url, ok: false, version: '', comments: 0, changeTime: 0}
+    rows.push(row)
+    const group = groups.get(ref)
+    if (group) group.push(row)
+    else groups.set(ref, [row])
+  }
+  const jobs = groups.entries()
+  async function worker() {
+    while (current()) {
+      const job = jobs.next()
+      if (job.done) break
+      const [ref, group] = job.value
+      try {
+        const info = await api(server, 'DocumentInfo', {id: hmUrl(ref)})
+        const snapshot = bookmarkSnapshot(ref, info)
+        if (current() && snapshot) for (const row of group) Object.assign(row, snapshot, {ok: true})
+      } catch {
+        // Only this document is unavailable. Never substitute an earlier successful check.
+      }
+    }
+  }
+  await Promise.all(Array.from({length: Math.min(4, groups.size)}, worker))
+  return current() ? rows : []
 }
 
 // ─── caches ────────────────────────────────────────────────────────────────
@@ -199,12 +265,14 @@ async function fetchDocument(
   server: string,
   ref: string,
   visited = new Set<string>(),
+  exact = false,
 ): Promise<{ref: string; doc: any}> {
   if (visited.has(ref) || visited.size >= 10)
     throw new Error('This document has a redirect loop or too many redirects.')
   visited.add(ref)
   const res = await api(server, 'Resource', {id: hmUrl(ref)})
   if (res?.type === 'redirect' && res.redirectTarget) {
+    if (exact) throw new Error('The saved address redirects to another document.')
     const target =
       typeof res.redirectTarget === 'string'
         ? refFromUrl(res.redirectTarget)
@@ -300,7 +368,10 @@ function linkServer(server: string, link: string): string {
 }
 
 async function buildPage(server: string, requested: string): Promise<DocPage> {
-  const link = linkOfRef(requested)
+  const saved = requested.startsWith('bookmark:')
+  const url = saved ? requested.slice('bookmark:'.length) : requested
+  if (saved && !exactDocumentRef(url)) throw new Error('This version of the reader cannot open this exact address.')
+  const link = linkOfRef(url)
   // A typed web address is read from its own server, never silently from the default.
   server = linkServer(server, link)
   let parsed = parseRef(requested)
@@ -311,7 +382,7 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
   }
   const requestedRef = requested === '' ? await siteHomeUid(server) : parsed.uid ? refOf(parsed.uid, parsed.path) : ''
   if (!requestedRef) throw new Error('This link is not a document.')
-  const {ref, doc} = await fetchDocument(server, requestedRef)
+  const {ref, doc} = await fetchDocument(server, requestedRef, new Set(), saved)
   const {uid, path} = parseRef(ref)
   const content: HMBlockNode[] = doc.content ?? []
 
@@ -363,6 +434,11 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     Promise.all(authorUids.slice(0, 5).map((a) => person(server, a))),
     Promise.all(work),
   ])
+  // Only offer a star for an address this page actually represents. Keep a redirect,
+  // escaped segment or selector from silently becoming the destination/latest page.
+  const address = link
+    ? canonicalBookmarkUrl(link, {origin: server, uid: parseRef(requestedRef).uid})
+    : canonicalBookmarkUrl(hmUrl(requestedRef))
   return {
     ref: requested,
     server,
@@ -378,6 +454,8 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     blocks,
     children,
     dirHref: directoryHref(uid),
+    bookmarkUrl: address === hmUrl(ref) ? address : '',
+    version: typeof doc.version === 'string' ? doc.version : '',
     shareUrl: `${server}/hm/${hmUrl(ref).slice(5)}`,
   }
 }
@@ -385,7 +463,7 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
 function failedPage(server: string, ref: string, e: unknown): DocPage {
   const link = linkOfRef(ref)
   server = linkServer(server, link)
-  const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
+  const {uid, path} = ref.startsWith('bookmark:') || linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
   return {
     ref,
     server,
@@ -401,6 +479,8 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
+    bookmarkUrl: '',
+    version: '',
     shareUrl: '',
   }
 }
@@ -445,7 +525,14 @@ export function treeOrder(server: string, uid: string, results: any[]): DirItem[
     const ref = refOf(uid, path)
     const title = titleOf(r?.metadata, path, uid)
     nodes.set(path.join('/'), {
-      item: {id: ref, href: docHref(ref), title, depth: path.length - 1, path: path.join('/')},
+      item: {
+        bookmarkUrl: `hm://${[uid, ...path].map(encodeURIComponent).join('/')}`,
+        id: ref,
+        href: docHref(ref),
+        title,
+        depth: path.length - 1,
+        path: path.join('/'),
+      },
       kids: [],
     })
   }
@@ -480,7 +567,14 @@ export async function loadDirectory(server: string, uid: string): Promise<DirPag
       api(server, 'Query', {includes: [{space: uid, path: '', mode: 'AllDescendants'}]}),
       accountMeta(server, uid).catch(() => ({name: '', icon: ''})),
     ])
-    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', depth: 0, path: ''}
+    const home: DirItem = {
+      bookmarkUrl: hmUrl(uid),
+      id: uid,
+      href: docHref(uid),
+      title: meta.name || 'Home',
+      depth: 0,
+      path: '',
+    }
     const page: DirPage = {
       uid,
       server,

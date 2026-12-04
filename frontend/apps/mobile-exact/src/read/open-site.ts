@@ -1,5 +1,20 @@
 // Validate only on explicit submission; typing never starts a request.
+import {base58btc} from 'multiformats/bases/base58'
 import {refFromUrl, siteUrlParts} from './ids'
+
+// Both public-key families occur in main's reader (notably P-256 comment authors).
+function accountId(value: string): boolean {
+  if (value.length !== 48 && value.length !== 49) return false
+  try {
+    const key = base58btc.decode(value)
+    return (
+      (key.length === 34 && key[0] === 0xed && key[1] === 0x01) ||
+      (key.length === 35 && key[0] === 0x80 && key[1] === 0x24 && (key[2] === 2 || key[2] === 3))
+    )
+  } catch {
+    return false
+  }
+}
 
 export function openSite(input: string): {url: string; error: string} {
   const invalid = {url: '', error: 'Enter a valid Seed site URL, like https://hyper.media, or an hm:// document link.'}
@@ -14,7 +29,7 @@ export function openSite(input: string): {url: string; error: string} {
     decodeURIComponent(url.pathname)
     if (url.protocol === 'hm:' || url.pathname.startsWith('/hm/')) {
       const ref = refFromUrl(address)
-      if (!ref || !/^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$/.test(ref.split('/')[0]!)) return invalid
+      if (!ref || !accountId(ref.split('/')[0]!)) return invalid
       if (ref.split('/').some((s) => s.startsWith(':'))) return invalid
     } else if (!url.hostname.includes('.') || !siteUrlParts(address)) {
       return invalid

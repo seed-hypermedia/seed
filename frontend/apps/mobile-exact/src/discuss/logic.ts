@@ -44,6 +44,7 @@ export type Discussion = {
 }
 
 export type ThreadPage = {
+  targetUrl: string
   id: string
   ref: string
   docTitle: string

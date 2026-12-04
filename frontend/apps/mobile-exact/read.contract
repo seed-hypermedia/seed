@@ -1,3 +1,4 @@
+use BookmarkStar, BookmarkItem, BookmarksGrid from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
 use DiscussSection, Discussion from "./discuss.contract"
 
@@ -60,9 +61,12 @@ shape DocPage
   blocks: DocBlock[]
   children: DocItem[]
   dirHref: string
+  bookmarkUrl: string
+  version: string
   shareUrl: string
 
 shape DirItem
+  bookmarkUrl: string
   id: string
   href: string
   title: string
@@ -269,6 +273,9 @@ component DocDiscussionSlot
 
 component DocScreen
   inject
+    readShelfReady: bool
+    readShelfItems: BookmarkItem[]
+    readSavedUrls: string[]
     discussions: Discussion[]
     readNow: number
     readUtc: number
@@ -283,11 +290,19 @@ component DocScreen
     refresh: action
     openDir: action
     openSite: action
+    toggleBookmark: action
+    openBookmark: action
+    allBookmarks: action
+    removeBookmark: action
+    busyComments: bool
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  derive bookmarkComments = busyComments ? -1 : match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.count, case none => -1 }
+  action toggleCurrent
+    toggleBookmark(page.bookmarkUrl, title, page.version, bookmarkComments, page.at)
   action shareDoc
     share(title=page.title, url=page.shareUrl)
   view
@@ -296,6 +311,7 @@ component DocScreen
         // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
         // instead of truncating at the inline title's width); the web draws the same heading in full.
         text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
+        BookmarkStar(saved=readSavedUrls.includes(page.bookmarkUrl), enabled=(readShelfReady and loaded and not loading and page.bookmarkUrl != ""), reason="No saveable document is loaded.", toggle=toggleCurrent, testId=tid(active, "bookmark-star"))
         button press=openSite aria-label="Open site" testId=tid(active, "open-site")
           text "Open site"
         if page.dirHref != ""
@@ -310,11 +326,21 @@ component DocScreen
           button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
             image "symbol:share"
       list id=`content-${eid}` appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+        if loaded
+          button popovertarget=`page-details-${eid}` min-height=44 aria-label="Page details" testId=tid(active, "page-details")
+            text "Page details"
+        if home
+          BookmarksGrid(eid=eid, active=active, items=readShelfItems, open=openBookmark, remove=removeBookmark, all=allBookmarks)
         if not loaded
           column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.error != "" and page.ref == ref
+              if ref.startsWith("bookmark:")
+                text ref.slice(9) testId=tid(active, "bookmark-failed-url")
+                if readSavedUrls.includes(ref.slice(9)) and page.error == "This document doesn't exist on this server."
+                  button press=removeBookmark(ref.slice(9)) testId=tid(active, "bookmark-failed-remove")
+                    text "Remove bookmark"
               StatusLine(message=page.error, retry=retry)
-              text "Check your connection, then try again." font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
+              text (ref.startsWith("bookmark:") ? "Retry this address, or go back to your bookmarks." : "Check your connection, then try again.") font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
             else
               progress aria-label="Loading" testId=tid(active, "doc-loading")
         else
@@ -353,6 +379,11 @@ component DocScreen
           column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
 
+      column id=`page-details-${eid}` popover="auto" role="menu"
+        text page.bookmarkUrl
+        button press=toggleCurrent disabled=(not readShelfReady or not loaded or loading or page.bookmarkUrl == "") popovertarget=`page-details-${eid}` popovertargetaction="hide" testId=tid(active, "page-details-bookmark")
+          text (readSavedUrls.includes(page.bookmarkUrl) ? "Remove bookmark" : "Bookmark")
+
 // The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
 component DirectoryScreen
   props
@@ -367,6 +398,13 @@ component DirectoryScreen
     open: action
     close: action
     retry: action
+    toggleBookmark: action
+    savedUrls: string[]
+  state aimedUrl = ""
+  state aimedTitle = ""
+  action aim(url: string, title: string)
+    aimedUrl = url
+    aimedTitle = title
   derive q = query.trim().toLowerCase()
   derive mine = dir.uid == uid
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
@@ -390,12 +428,16 @@ component DirectoryScreen
             if rows.length == 0 and dir.error == ""
               text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
             for it, i in rows key=it.id
-              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+              button press=open(it.href) contextmenu=aim(it.bookmarkUrl, it.title) contextPopover=`dir-bookmark-${eid}` display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
                 if q == "" and it.depth > 0
                   column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
                 text it.title flex=1 min-width=0 color="-exact-label"
                 if it.id == current
                   image "symbol:checkmark" color="brand" aria-label="Current document"
+
+      column id=`dir-bookmark-${eid}` popover="auto" role="menu"
+        button press=toggleBookmark(aimedUrl, aimedTitle, "", -1, 0) popovertarget=`dir-bookmark-${eid}` popovertargetaction="hide" testId=tid(active, "directory-bookmark")
+          text (savedUrls.includes(aimedUrl) ? "Remove bookmark" : "Bookmark")
 
 // An account's profile: avatar, name, short id, its home document and top-level documents.
 component AuthorScreen
@@ -406,11 +448,18 @@ component AuthorScreen
     authors: AuthorPage[]
     loading: bool
     retry: action
+    toggleBookmark: action
+    savedUrls: string[]
+    savedAddress: string
+  derive profileUrl = `hm://${uid}/:profile`
+  action toggleProfile
+    toggleBookmark(profileUrl, p.name, "", 0, 0)
   derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
   view
     column navigationKey=eid navigationScroll=`author-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
         text (p.name == "" ? "Profile" : p.name) role="heading" aria-level=2 flex=1 testId=tid(active, "author-title")
+        BookmarkStar(saved=savedUrls.includes(profileUrl), enabled=(not loading and p.uid == uid and p.error == ""), reason="No profile is loaded.", toggle=toggleProfile, testId=tid(active, "profile-bookmark-star"))
       list id=`author-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         if p.uid == ""
           section
@@ -425,6 +474,8 @@ component AuthorScreen
             if p.summary != ""
               text p.summary font="-exact-callout" color="-exact-secondary-label"
             if p.error != ""
+              if savedAddress != ""
+                text savedAddress testId=tid(active, "bookmark-failed-url")
               StatusLine(message=p.error, retry=retry)
             link href=p.homeHref testId=tid(active, "author-home")
               image "symbol:home" aria-label=""

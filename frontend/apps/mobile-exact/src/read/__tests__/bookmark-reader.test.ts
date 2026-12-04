@@ -1,0 +1,121 @@
+import {expect, spyOn, test} from 'bun:test'
+import type {Args, Storage, Store} from '../../../app.contract.d.ts'
+import {bookmarkSources} from '../bookmark-reader'
+import {loadDoc} from '../load'
+
+const server = 'https://bookmark-fixture.test'
+const uid = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
+const home = `hm://${uid}`
+const url = `${home}/page`
+
+function fixture() {
+  let file: Uint8Array | undefined
+  const storage = {
+    fs: {
+      async readFile() {
+        if (!file) throw Object.assign(new Error(), {code: 'ENOENT'})
+        return file
+      },
+      async atomicWriteFile(_path: string, bytes: Uint8Array) {
+        file = bytes
+      },
+    },
+  } as unknown as Storage
+  const store = {} as Store
+  return {
+    write: (...args: Args<'readBookmarkWrite'>) => bookmarkSources.readBookmarkWrite!(args, store, storage),
+    shelf: (owner: string) => bookmarkSources.readBookmarkShelf!([owner], store, storage),
+    counts: (...args: Args<'readBookmarkCounts'>) => bookmarkSources.readBookmarkCounts!(args, store, storage),
+    dump: () => JSON.parse(new TextDecoder().decode(file)),
+  }
+}
+
+test('same URL is independent for two identities and No identity; examples are not saved records', async () => {
+  const f = fixture()
+  for (const owner of ['', 'alice', 'bob'])
+    await f.write(server, owner, 'toggle', url, owner || 'anonymous', 'v1', 1, 100, '', '', '')
+  await f.write(server, 'alice', 'remove', home, '', '', 0, 0, '', '', '')
+  expect((await f.shelf('alice')).items.map((b) => b.url)).not.toContain(home)
+  expect((await f.shelf('bob')).items.find((b) => b.url === home)?.example).toBe(true)
+  expect(f.dump()[0].items).toEqual([{url, title: 'anonymous'}])
+  await f.write(server, 'alice', 'forget-owner', '', '', '', 0, 0, '', '', '')
+  expect((await f.shelf('alice')).saved).toEqual([])
+  expect((await f.shelf('bob')).saved).toEqual([url])
+  expect((await f.shelf('')).seen).toHaveLength(1)
+})
+
+test('file retains selectors and all comment fields, checks only doc refs, and uses existing exact native detail routes', async () => {
+  const author = 'zDnaeoRRKjNBZyRhCA7K4k9f3PLNHgDH1yRtLJuW1LHeXWeMZ'
+  const f = fixture(),
+    exact = `${url}?v=fixed#block[1:4]`,
+    id = `${author}/z6ABmJwg73c4Ty`
+  for (const address of [exact, `${home}/:profile`, `${home}/:sessions`, 'https://example.org/a?q=1#b']) {
+    await f.write(server, '', 'toggle', address, address, 'v1', 3, 100, '', '', '')
+  }
+  await f.write(server, '', 'toggle', `hm://${id}`, 'Comment', '', 0, 0, id, url, author)
+  expect(f.dump()[0].items[0]).toEqual({
+    url: `hm://${id}`,
+    title: 'Comment',
+    commentId: id,
+    targetUrl: url,
+    authorAccountId: author,
+  })
+  const shelf = await f.shelf('')
+  expect(shelf.eligible.map((b) => b.url)).toEqual([exact])
+  expect(shelf.details.map((b) => b.href.split('?')[0])).toEqual([`/c/${id}`, `/a/${uid}`])
+  expect(shelf.saved).toContain(exact)
+})
+
+test('check is scoped; one new comment clears after successful acknowledgement without rewriting the record', async () => {
+  const f = fixture()
+  await f.write(server, 'a', 'toggle', url, 'First title', 'v1', 0, 1000, '', '', '')
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      json: {
+        type: 'document',
+        id: {uid, path: ['page']},
+        version: 'v1',
+        activitySummary: {commentCount: 1, latestChangeTime: {seconds: '1'}},
+      },
+    }),
+  )
+  try {
+    const count = async (epoch: number) => {
+      const shelf = await f.shelf('a')
+      return f.counts(server, 'a', shelf.eligible, shelf.seen, epoch, shelf.items)
+    }
+    const fresh = await count(2)
+    expect(fresh).toMatchObject({owner: 'a', server, epoch: 2})
+    expect(fresh.items[0]).toMatchObject({count: 1, countLabel: '1 new comment'})
+    await f.write(server, 'a', 'ack', url, 'Changed title', 'v1', 1, 1000, '', '', '')
+    expect((await count(3)).items[0]).toMatchObject({count: 0, title: 'First title'})
+    fetch.mockRejectedValue(new Error('offline'))
+    expect((await count(4)).items[0]?.count).toBe(0)
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test('unsupported exact targets fail locally; a moved supported doc is not followed, even on retry', async () => {
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({json: {type: 'redirect', redirectTarget: home}}),
+  )
+  try {
+    for (const address of [
+      `${url}?v=v1`,
+      `${url}#b[1:4]`,
+      `${url}/:activity`,
+      `${url}/a%2Fb`,
+      'https://example.org/',
+    ]) {
+      const result = await loadDoc(server, `bookmark:${address}`)
+      expect(result).toMatchObject({ref: `bookmark:${address}`, uid: '', blocks: [], bookmarkUrl: ''})
+      expect(result.error).toContain('exact address')
+    }
+    expect(fetch).not.toHaveBeenCalled()
+    for (let i = 0; i < 2; i++) expect((await loadDoc(server, `bookmark:${url}`)).error).toContain('redirects')
+    expect(fetch.mock.calls.map(([r]) => new URL(String(r)).searchParams.get('id'))).toEqual([url, url])
+  } finally {
+    fetch.mockRestore()
+  }
+})

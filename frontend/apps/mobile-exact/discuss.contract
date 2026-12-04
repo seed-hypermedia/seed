@@ -27,6 +27,7 @@ shape Discussion
   threads: DiscussComment[]
 
 shape DiscussThread
+  targetUrl: string
   id: string
   ref: string
   docTitle: string
@@ -186,6 +187,9 @@ component DiscussComposer
 // A thread: the root large, then every reply under the comment it answers; Reply on any comment targets it.
 component DiscussThreadScreen
   props
+    toggleComment: action
+    savedUrls: string[]
+    savedAddress: string
     eid: string
     id: string
     active: bool
@@ -205,11 +209,15 @@ component DiscussThreadScreen
     retry: action
     refresh: action
   derive found = threads.filter(t => t.id == id)
-  derive page = match first(found) { case some(x) => x, case none => DiscussThread(id="", ref="", docTitle="", docHref="", error="", comments=[]) }
+  derive page = match first(found) { case some(x) => x, case none => DiscussThread(id="", ref="", targetUrl="", docTitle="", docHref="", error="", comments=[]) }
   derive rootId = match first(page.comments) { case some(c) => c.id, case none => "" }
   derive target = match first(page.comments.filter(c => c.id == replyTo and replyTo != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
   action send
     post(page.ref, (target.id == "" ? rootId : target.id))
+  state aimed = ""
+  action aim(id: string)
+    aimed = id
+  derive aimedComment = page.comments.filter(c => c.id == aimed)
   action clearReply
     setReply("")
   view
@@ -221,22 +229,28 @@ component DiscussThreadScreen
           if page.id == ""
             progress aria-label="Loading" testId=dtid(active, "thread-loading")
           else
-            if page.error != ""
-              StatusLine(message=page.error, retry=retry)
+            if page.error != "" or (savedAddress != "" and rootId != id)
+              if savedAddress != ""
+                text savedAddress testId=dtid(active, "bookmark-failed-url")
+              StatusLine(message=(page.error != "" ? page.error : "This reader cannot open this exact reply."), retry=retry)
             else
               if page.docTitle != ""
                 link href=page.docHref display="flex" flex-direction="row" gap=6 align-items="center" min-height=44 text-decoration-line="none" testId=dtid(active, "thread-doc")
                   image "symbol:document" color="-exact-secondary-label" aria-label=""
                   text page.docTitle font="-exact-footnote" color="-exact-secondary-label" flex=1 min-width=0
               for c, i in page.comments key=c.id
-                column gap=4 testId=dtid(active, `thread-comment-${i}`)
+                column gap=4 contextmenu=aim(c.id) contextPopover=`comment-bookmark-${eid}` testId=dtid(active, `thread-comment-${i}`)
                   DiscussBubble(c=c, now=now, utc=utc, big=(i == 0), testId=dtid(active, (i == 0 ? "thread-root" : `thread-reply-${i}`)))
                   if signedIn and i > 0
                     button press=setReply(c.id) align-self="flex-start" min-height=44 min-width=44 margin-left=(38 + (c.depth > 0 ? (c.depth - 1) * 16 : 0)) testId=dtid(active, `reply-${i}`)
                       text "Reply" font="-exact-footnote" color="brand"
                   if i == 0
                     text (page.comments.length == 1 ? "No replies yet." : repliesText(page.comments.length - 1)) font="-exact-footnote" color="-exact-secondary-label" padding-top=6 testId=dtid(active, "thread-count")
-      if page.id != "" and page.error == ""
+      column id=`comment-bookmark-${eid}` popover="auto" role="menu"
+        for c in aimedComment key=c.id
+          button press=toggleComment(c.id, (c.md != "" ? c.md : "Comment"), page.targetUrl, c.author) popovertarget=`comment-bookmark-${eid}` popovertargetaction="hide" testId=dtid(active, "thread-bookmark")
+            text (savedUrls.includes(`hm://${c.id}`) ? "Remove bookmark" : "Bookmark")
+      if page.id != "" and page.error == "" and (savedAddress == "" or rootId == id)
         DiscussComposer(active=active, signedIn=signedIn, draft=draft, placeholder="Write a reply…", replyName=target.name, posting=posting, error=error, edit=edit, send=send, cancelReply=clearReply, openCreate=openCreate)
 
 // The compose sheet: a new top-level comment on a document.

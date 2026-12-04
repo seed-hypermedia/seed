@@ -1,0 +1,112 @@
+test "examples are labelled, filtered and removed persistently without saving them"
+  clock data
+  tap "bookmarks-all"
+  clock settle
+  expect text "bookmark-row-0-example" == "Example"
+  tap "bookmarks-filter-web"
+  expect tree has "bookmarks-filter-empty"
+  tap "bookmarks-show-all"
+  tap "bookmark-row-0" contextmenu
+  tap "bookmark-list-remove"
+  clock data
+  expect text "bookmark-row-0-title" == "Agent guide"
+  tap "bookmark-row-0" contextmenu
+  tap "bookmark-list-remove"
+  clock data
+  expect tree has "bookmarks-empty"
+  reload
+  clock data
+  expect tree missing "bookmark-row-0"
+
+test "Page details and star share the saved document, list open returns to that list"
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "bookmark-star"
+  clock data
+  tap "page-details"
+  expect text "page-details-bookmark" == "Remove bookmark"
+  tap "page-details-bookmark"
+  clock data
+  tap "page-details"
+  tap "page-details-bookmark"
+  clock data
+  back
+  clock settle
+  expect text "bookmark-tile-0-title" == "Documents"
+  tap "bookmarks-all"
+  clock settle
+  tap "bookmark-row-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect tree has "block-0"
+  back
+  clock settle
+  expect tree has "bookmarks-screen"
+
+test "offline open and retry keep the example's exact document address"
+  fail fetch "https://hyper.media/"
+  clock data
+  tap "bookmark-tile-1"
+  clock data
+  clock settle
+  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide"
+  expect tree missing "block-0"
+  tap "retry"
+  clock data
+  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide"
+  expect tree missing "block-0"
+
+test "the thread menu stores a comment, not the target document"
+  clock data
+  tap "thread-0"
+  clock settle
+  clock data
+  tap "thread-comment-0" contextmenu
+  tap "thread-bookmark"
+  clock data
+  back
+  clock settle
+  tap "bookmarks-all"
+  clock settle
+  tap "bookmarks-filter-comments"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect tree has "thread-root"
+  tap "thread-comment-0" contextmenu
+  expect text "thread-bookmark" == "Remove bookmark"
+
+test "a profile bookmark returns to the native profile, not its home document"
+  clock data
+  tap "doc-author-0"
+  clock settle
+  clock data
+  tap "profile-bookmark-star"
+  clock data
+  back
+  clock settle
+  tap "bookmarks-all"
+  clock settle
+  tap "bookmarks-filter-people"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect tree has "author-name"
+  expect tree missing "doc-title"
+
+test "unsupported fixed version and range never become a latest page on Retry"
+  at "/d/bookmark%3Ahm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fguide%3Fv%3Dfixed%23block%5B1%3A4%5D"
+  clock data
+  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/guide?v=fixed#block[1:4]"
+  expect tree missing "block-0"
+  tap "retry"
+  clock data
+  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/guide?v=fixed#block[1:4]"
+  expect tree missing "block-0"

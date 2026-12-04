@@ -1,6 +1,7 @@
 // Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
+use BookmarkItem, BookmarksScreen from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
 use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
 use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
@@ -19,6 +20,33 @@ use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contra
 // Keep document links on the server of the visible reader, without changing account settings.
 fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
 
+// Data crosses the Exact seam as a projection. Only the data module writes desktop-shaped records.
+shape BookmarkWriteReply
+  ok: bool
+shape SavedBookmark
+  url: string
+  title: string
+shape BookmarkSeen
+  url: string
+  version: string
+  comments: number
+  changeTime: number
+shape BookmarkShelf
+  owner: string
+  items: BookmarkItem[]
+  eligible: SavedBookmark[]
+  seen: BookmarkSeen[]
+  saved: string[]
+  details: BookmarkDetail[]
+shape BookmarkDetail
+  url: string
+  href: string
+shape BookmarkCounts
+  server: string
+  owner: string
+  epoch: number
+  items: BookmarkItem[]
+
 shape Time
   epochAtZero: number
   utcOffset: number
@@ -27,6 +55,7 @@ routes nav
   tab read "/"
     doc "/d/:ref"
     // >>> pkg:read routes
+    bookmarks "/bookmarks"
     open-site "/open-site"
     directory "/dir/:uid"
     author "/a/:uid"
@@ -103,6 +132,21 @@ component App
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
   resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
+  state readBookmarkFilter = "All"
+  state readBookmarkOpenedOwner = ""
+  state readBookmarkAckEntry = ""
+  state readBookmarkRemovedOwner = ""
+  resource readShelf = readBookmarkShelf(currentAccount) as shape BookmarkShelf else empty()
+  mutation readBookmarkChanged as shape BookmarkWriteReply queue refreshes readShelf
+  derive readShelfReady = not pending(readShelf) and not failed(readShelf) and readShelf.owner == currentAccount
+  derive readSavedUrls = readShelfReady ? readShelf.saved : []
+  derive readOnShelf = readShelfReady and (top(nav).name == "read" or top(nav).name == "bookmarks")
+  resource readCounts = readBookmarkCounts(server, currentAccount, (readOnShelf ? readShelf.eligible : []), (readOnShelf ? readShelf.seen : []), readEpoch, (readOnShelf ? readShelf.items : [])) as shape BookmarkCounts else empty()
+  derive readLiveCounts = readOnShelf and not pending(readCounts) and not failed(readCounts) and readCounts.server == server and readCounts.owner == currentAccount and readCounts.epoch == readEpoch
+  derive readShelfItems = readShelfReady ? (readLiveCounts ? readCounts.items : readShelf.items) : []
+  derive readAckPages = docs.filter(d => top(nav).name == "doc" and d.ref == top(nav).params.ref and d.ref == `bookmark:${d.bookmarkUrl}` and d.error == "" and d.server == server and d.version != "" and readSavedUrls.includes(d.bookmarkUrl))
+  task readLoadedBookmark when readBookmarkAckEntry == `${top(nav).id}` and readBookmarkOpenedOwner == currentAccount and not pending(docs) and not pending(discussions) and readAckPages.length > 0 key = `${top(nav).id}|${readEpoch}`
+    after(1, readAckBookmark)
   // <<< pkg:read decl
   // >>> pkg:discuss decl
   state discussEpoch = 0
@@ -306,7 +350,7 @@ component App
   action readClockStep
     readTick = performanceNow()
   action readRetry
-    refresh docs
+    readEpoch = readEpoch + 1
   action readRefresh
     readEpoch = readEpoch + 1
   action readDirRetry
@@ -324,6 +368,41 @@ component App
     let n = back(nav)
     nav = go(n, readScopedHref(href, readContextServer))
     dirQuery = ""
+  action readAllBookmarks
+    readBookmarkFilter = "All"
+    nav = push(nav, path("bookmarks"))
+  action readSetBookmarkFilter(v: string)
+    readBookmarkFilter = v
+  action readOpenBookmark(url: string)
+    readBookmarkOpenedOwner = currentAccount
+    readEpoch = readEpoch + 1
+    readBookmarkAckEntry = ""
+    match first(readShelf.details.filter(d => d.url == url))
+      case some(d)
+        nav = push(nav, d.href)
+      case none
+        let next = push(nav, path("doc", `bookmark:${url}`))
+        readBookmarkAckEntry = `${top(next).id}`
+        nav = next
+  action readRemoveBookmark(url: string)
+    send readBookmarkChanged = readBookmarkWrite(readContextServer, currentAccount, "remove", url, "", "", 0, 0, "", "", "")
+  action readToggleBookmark(url: string, title: string, version: string, comments: number, changeTime: number)
+    if readShelfReady and url != ""
+      send readBookmarkChanged = readBookmarkWrite(readContextServer, currentAccount, "toggle", url, title, version, comments, changeTime, "", "", "")
+  action readToggleComment(id: string, title: string, targetUrl: string, author: string)
+    if readShelfReady and id != ""
+      send readBookmarkChanged = readBookmarkWrite(readContextServer, currentAccount, "toggle", `hm://${id}`, title, "", 0, 0, id, targetUrl, author)
+  action readAckBookmark
+    match first(readAckPages)
+      case some(p)
+        match first(discussions.filter(d => d.uid == p.uid and d.path == p.path and d.error == ""))
+          case some(d)
+            readBookmarkAckEntry = ""
+            send readBookmarkChanged = readBookmarkWrite(readContextServer, currentAccount, "ack", p.bookmarkUrl, p.title, p.version, d.count, p.at, "", "", "")
+          case none
+            readBookmarkOpenedOwner = readBookmarkOpenedOwner
+      case none
+        readBookmarkOpenedOwner = readBookmarkOpenedOwner
   // <<< pkg:read actions
   // >>> pkg:discuss actions
   action discussRefresh
@@ -609,11 +688,13 @@ component App
     else
       showModal("me-remove")
   action meRemove
+    readBookmarkRemovedOwner = meAimed
     send meRemoved = meRemoveIdentity(meAimed, currentAccount)
   action meAfterRemove
     match meRemoved
       case some(r)
         if r.ok
+          send readBookmarkChanged = readBookmarkWrite(server, readBookmarkRemovedOwner, "forget-owner", "", "", "", 0, 0, "", "", "")
           currentAccount = r.value
           meExported = none
           if top(nav).name == "identity"
@@ -734,6 +815,9 @@ component App
 
   // >>> pkg:discuss provide (read's DocDiscussionSlot injects these)
   provide
+    readShelfReady
+    readShelfItems
+    readSavedUrls
     discussions
     discussNow = time.epochAtZero + readTick
     discussUtc = time.utcOffset
@@ -743,25 +827,29 @@ component App
   view
     main navigationKey=`${top(nav).id}` navigationBack="back" navigate=follow testId="app" width="100%" height="100%" accent-color="brand"
       display="flex" flex-direction="column"
+      if failed(readShelf) or failed(readBookmarkChanged)
+        text "Could not access bookmarks on this device." role="alert" testId="bookmark-storage-error"
       column flex=1 min-height=0 position="relative"
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read"
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, toggleBookmark=readToggleBookmark, openBookmark=readOpenBookmark, allBookmarks=readAllBookmarks, removeBookmark=readRemoveBookmark, busyComments=pending(discussions))
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, toggleBookmark=readToggleBookmark, openBookmark=readOpenBookmark, allBookmarks=readAllBookmarks, removeBookmark=readRemoveBookmark, busyComments=pending(discussions))
               // >>> pkg:read view
+              if e.name == "bookmarks"
+                BookmarksScreen(eid=`${e.id}`, active=(e.id == top(nav).id), items=readShelfItems, selectedFilter=readBookmarkFilter, setFilter=readSetBookmarkFilter, open=readOpenBookmark, remove=readRemoveBookmark, back=back, refresh=readRefresh)
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
               if e.name == "directory"
-                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
+                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls)
               if e.name == "author"
-                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry)
+                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry, toggleBookmark=readToggleBookmark, savedUrls=readSavedUrls, savedAddress=searchParam(e, "bookmark"))
               // <<< pkg:read view
               // >>> pkg:discuss view
               if e.name == "thread"
-                DiscussThreadScreen(eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
+                DiscussThreadScreen(toggleComment=readToggleComment, savedUrls=readSavedUrls, savedAddress=searchParam(e, "bookmark"), eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
               if e.name == "comments"
                 DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
               if e.name == "compose"

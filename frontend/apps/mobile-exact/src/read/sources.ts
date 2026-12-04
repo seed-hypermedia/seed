@@ -1,8 +1,9 @@
 // pkg:read — the sources app.contract's read resources ask. `epoch` is bumped by pull to refresh: a new epoch drops
 // the module caches for that server, so the next answer is fresh (the old one stays on screen while it loads).
+import type {Bookmark, BookmarkCheck} from './bookmarks'
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
-import {forgetAll, loadAuthors, loadDirectory, loadDocs} from './load'
+import {forgetAll, loadAuthors, loadBookmarkChanges, loadDirectory, loadDocs} from './load'
 
 const epochs = new Map<string, number>()
 function epochSeen(server: string, epoch: number) {
@@ -10,6 +11,21 @@ function epochSeen(server: string, epoch: number) {
     forgetAll(server)
   }
   epochs.set(server, epoch)
+}
+
+// One current-owner bookmark resource. Exact keys its answer by all three arguments. A new
+// request also cancels queued lookups; let already-started GETs drain before using their slots.
+let bookmarkGeneration = 0
+let bookmarkDrain = Promise.resolve()
+export function readBookmarkChanges([server, refs, _epoch]: [string, Bookmark[], number]): Promise<BookmarkCheck[]> {
+  const generation = ++bookmarkGeneration
+  const current = () => generation === bookmarkGeneration
+  const batch = bookmarkDrain.then(() => (current() ? loadBookmarkChanges(server, refs, current) : []))
+  bookmarkDrain = batch.then(
+    () => {},
+    () => {},
+  )
+  return batch
 }
 
 const readSources: Partial<Sources> = {
