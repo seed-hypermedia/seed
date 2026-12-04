@@ -70,11 +70,6 @@ component MeScreen
       flex-direction="column"
       testId="me-placeholder"
       header display="flex" align-items="center"
-        button "Close" id="back"
-          press=close
-          aria-label="Close Identity and settings"
-          min-height=44
-          testId="identity-close"
         text title role="heading" aria-level=1 flex=1
       list id=`content-${eid}`
         appearance="auto"
@@ -82,6 +77,14 @@ component MeScreen
         flex=1
         min-height=0
         testId="me-list"
+        // Keep Close in the native list: its row remains tappable after returning
+        // from the independent Agents stack, including at accessibility sizes.
+        section
+          button press=close
+            aria-label="Close Identity and settings"
+            testId="identity-close"
+            min-height=48
+            text "Close"
         section
           header
             text "Identities"

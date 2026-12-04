@@ -60,11 +60,6 @@ component ActivityScreen
       display="flex"
       flex-direction="column"
       header display="flex" align-items="center"
-        button "Close" id="back"
-          press=close
-          aria-label="Close Inbox"
-          min-height=44
-          testId="inbox-close"
         text title role="heading" aria-level=1 flex=1
         if hasIdentity
           button press=settings aria-label="Email notifications" testId="activity-settings"
@@ -74,16 +69,23 @@ component ActivityScreen
             testId="activity-refresh"
             disabled=loading
             image "symbol:refresh"
+      // A projected navigation item ignores the authored minimum hit size on iOS.
+      row padding-left=16 padding-right=16
+        button "Close"
+          press=close
+          aria-label="Close Inbox"
+          min-height=48 min-width=48
+          testId="inbox-close"
       if not hasIdentity or (ready and not page.available)
         scroll id=`activity-list-${eid}` flex=1 min-height=0
           column testId="activity-placeholder" padding=24
+            button press=openMe buttonStyle="bordered" min-height=48 testId="activity-open-me"
+              text "Identity and settings"
             EmptyState(
               title="No identity selected",
               message="Choose or create an identity in Identity and settings to see its replies and mentions.",
               symbol="symbol:person"
             )
-              button press=openMe buttonStyle="bordered" testId="activity-open-me"
-                text "Identity and settings"
       else if ready and page.available and page.days.length == 0 and error == "" and saveError == ""
         scroll id=`activity-list-${eid}` flex=1 min-height=0 refresh=retry
           column padding=24 testId="activity-empty"

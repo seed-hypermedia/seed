@@ -61,3 +61,22 @@ The reader case compares the actual central screenshot pixels and the saved posi
 Close. The web case re-reads a typed HTML input and checks the request count. The optional layout matrix uses the
 largest accessibility text category in light and dark, then restores the previous simulator settings. AX rectangles are
 logical points, not a touch hit-region map or a VoiceOver activation test.
+
+### Native targets and VoiceOver (standalone)
+
+On an exclusively held iPhone simulator with the unsigned guest baseline above, stop Seed and set `EXACT_SIM` to the
+UDID. Run `python3 -B tools/test-browser-targets-device.py > targets.json` (or `--case dark-max`). The driver measures
+visible AX rectangles in points, then dispatches coordinate taps and checks the resulting native route. Point samples
+are not a continuous hit map. Disabled history controls on New tab cannot demonstrate an activation. For *enabled*
+Back/Forward, use `TRAIL_EVIDENCE=/new/directory python3 -B tools/test-history-targets-device.py`: a local WebView
+fixture verifies the destination heading and persisted history cursor. Both drivers restore appearance and text size.
+
+Xcode 27+ exposes `XCUIDevice.voiceOverService`. From mobile-exact, `bash tools/voiceover-targets/build.sh` prints a
+hostless `.xctestrun` path; it builds a test runner only. Stage Seed on the unsigned New tab in English, with VoiceOver
+off. Run `xcodebuild test-without-building -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$EXACT_SIM"
+-parallel-testing-enabled NO -only-testing:VoiceOverTargets/VoiceOverTargets/testFocusTargets` (as one command).
+This navigates real VoiceOver speech; taps between screens are **with VoiceOver off**, not activation. Separately run
+`testKeyboardActivation` with the same command to try Control–Option–Space on the spoken Address button. Require a new
+Browser controls destination with VoiceOver still on; a delivered key or a matching label alone is not a pass. The
+probes skip if VoiceOver was already enabled. If a run is interrupted after enabling it, verify the original state
+was off before invoking the separate `testRecoverDisableVoiceOver` method. Never run that method as part of a suite.
