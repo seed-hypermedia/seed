@@ -101,11 +101,7 @@ test('unsupported exact targets fail locally; a moved supported doc is not follo
     Response.json({json: {type: 'redirect', redirectTarget: home}}),
   )
   try {
-    for (const address of [
-      `${url}#b[1:4]`,
-      `${url}/:activity`,
-      `${url}/a%2Fb`,
-    ]) {
+    for (const address of [`${url}#b[1:4]`, `${url}/:activity`, `${url}/a%2Fb`]) {
       const result = await loadDoc(server, `bookmark:${address}`)
       expect(result).toMatchObject({ref: `bookmark:${address}`, uid: '', blocks: [], bookmarkUrl: ''})
       expect(result.error).not.toBe('')
@@ -123,16 +119,66 @@ test('a saved fixed block reads the exact revision and returns only the requeste
   const version = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
   const input = `${url}?v=${version}#wanted`
   const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
-    Response.json({json: {type: 'document', document: {account: uid, path: '/page', version, content: [
-      {block: {type: 'Paragraph', id: 'other', text: 'Not the bookmark'}},
-      {block: {type: 'Paragraph', id: 'wanted', text: 'The saved block'}},
-    ]}}}),
+    Response.json({
+      json: {
+        type: 'document',
+        document: {
+          account: uid,
+          path: '/page',
+          version,
+          content: [
+            {block: {type: 'Paragraph', id: 'other', text: 'Not the bookmark'}},
+            {block: {type: 'Paragraph', id: 'wanted', text: 'The saved block'}},
+          ],
+        },
+      },
+    }),
   )
   try {
     const page = await loadDoc(server, `bookmark:${input}`)
     expect(page).toMatchObject({error: '', version, bookmarkUrl: input, shareUrl: input})
     expect(page.blocks.map((b) => b.id)).toEqual(['wanted'])
     expect(fetch.mock.calls.map(([r]) => new URL(String(r)).searchParams.get('id'))).toEqual([`${url}?v=${version}`])
+  } finally {
+    fetch.mockRestore()
+  }
+})
+
+test('acknowledging a fixed block checkpoints the latest summary without changing the saved address', async () => {
+  const f = fixture()
+  const old = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
+  const address = `${url}?v=${old}#wanted`
+  let head = 'head-1',
+    comments = 2,
+    seconds = '2'
+  const fetch = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    Response.json({
+      json: {
+        type: 'document',
+        id: {uid, path: ['page']},
+        version: head,
+        activitySummary: {commentCount: comments, latestChangeTime: {seconds}},
+      },
+    }),
+  )
+  try {
+    await f.write(server, 'alice', 'toggle', address, 'Archived', old, 1, 1000, '', '', '')
+    expect((await f.shelf('alice')).seen).toEqual([{url: address, version: 'head-1', comments: 2, changeTime: 2000}])
+    const count = async (epoch: number) => {
+      const shelf = await f.shelf('alice')
+      return (await f.counts(server, 'alice', shelf.eligible, shelf.seen, epoch, shelf.items)).items[0]!
+    }
+    head = 'head-2'
+    comments = 4
+    seconds = '3'
+    expect(await count(1)).toMatchObject({count: 3, countLabel: '2 new comments, new version'})
+    await f.write(server, 'alice', 'ack', address, 'New title must not replace this', old, 1, 1000, '', '', '')
+    expect(await count(2)).toMatchObject({url: address, title: 'Archived', count: 0})
+    fetch.mockRejectedValue(new Error('offline'))
+    await f.write(server, 'alice', 'ack', address, 'Archived', old, 1, 1000, '', '', '')
+    expect((await f.shelf('alice')).seen).toEqual([{url: address, version: 'head-2', comments: 4, changeTime: 3000}])
+    expect((await f.shelf('')).seen).toEqual([])
+    for (const [request] of fetch.mock.calls) expect(new URL(String(request)).searchParams.get('id')).toBe(url)
   } finally {
     fetch.mockRestore()
   }

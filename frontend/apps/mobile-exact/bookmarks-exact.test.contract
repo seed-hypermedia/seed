@@ -1,0 +1,39 @@
+// Distinct fixed and latest responses; the sibling block must not appear on reopen.
+test "a fixed block is saved, reopened exactly and removed"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#wanted"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Archived fixture"
+  expect text "code-block" == "archived block text"
+  expect tree missing "block-1"
+  tap "bookmark-star"
+  clock data
+  back
+  clock settle
+  tap "bookmarks-all"
+  clock settle
+  expect text "bookmark-row-0-title" == "Archived fixture"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect text "doc-title" == "Archived fixture"
+  expect text "code-block" == "archived block text"
+  expect tree missing "block-1"
+  tap "page-details"
+  expect text "page-details-bookmark" == "Remove bookmark"
+  tap "page-details-bookmark"
+  clock data
+  back
+  clock settle
+  expect text "bookmark-row-0-example" == "Example"
