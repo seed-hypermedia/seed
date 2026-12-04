@@ -4,6 +4,7 @@ import {hmId} from '@shm/shared'
 import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
 import {latestId} from '@shm/shared/utils/entity-id-url'
 import {UniversalAppContext} from '@shm/shared/routing'
+import {PendingDocumentHighlightContext} from '@shm/shared/pending-document-highlight'
 import {useContext, type ReactNode} from 'react'
 import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
@@ -105,12 +106,17 @@ function setCards(parent: string, links: string[]) {
   infos.set(parent, {...info, navigationCards: links})
 }
 
-function render(activeDocumentId: ReturnType<typeof hmId> | null = null) {
+function render(
+  activeDocumentId: ReturnType<typeof hmId> | null = null,
+  pendingId: ReturnType<typeof hmId> | null = null,
+) {
   act(() =>
     root.render(
       <TooltipProvider>
         <Routing>
-          <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+          <PendingDocumentHighlightContext.Provider value={pendingId}>
+            <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+          </PendingDocumentHighlightContext.Provider>
         </Routing>
       </TooltipProvider>,
     ),
@@ -154,6 +160,25 @@ describe('SiteFileBrowser', () => {
     render(hmId('site', {path: ['zebra', 'child']}))
     const links = Array.from(container.querySelectorAll('[role="treeitem"] > div > a'))
     expect(links.map((link) => link.textContent)).toEqual(['Zebra', 'Child', 'Alpha'])
+  })
+
+  it('highlights the pending nested document without changing the committed route or remounting the branch', () => {
+    makeDoc(['product'], 'Product', 'PUBLIC', {navigationCards: ['hm://site/product/stories']})
+    makeDoc(['product', 'stories'], 'Stories')
+    setCards('hm://site', ['hm://site/product'])
+    const home = hmId('site')
+    const stories = hmId('site', {path: ['product', 'stories']})
+    render(home)
+    act(() => container.querySelector<HTMLElement>('[aria-label="Expand Product"]')!.click())
+    const branch = container.querySelector('[role="treeitem"] [role="group"]')
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Home')
+    render(home, stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
+    expect(openRoute).not.toHaveBeenCalled()
+    render(stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
   })
 
   it('resolves a domain-based Card target before loading it', () => {
