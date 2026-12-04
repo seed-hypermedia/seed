@@ -11,6 +11,8 @@ test "start page keeps a pinned site home through reload without changing identi
   clock settle
   expect text "doc-title" == "Documents"
   tap "read-pin-site"
+  clock data
+  expect disabled "read-pin-site"
   back
   clock settle
   expect text "start-pin-0" == "https://hyper.media"
@@ -36,6 +38,9 @@ test "start page keeps a pinned site home through reload without changing identi
   tap "start-use-home"
   clock data
   expect text "doc-title" == "Hypermedia"
+  reload
+  clock data
+  expect tree has "read-use-start"
 
 test "a failed visit is not pinnable and Back restores address entry on the start page"
   tap "read-use-start"

@@ -80,6 +80,10 @@ component App
   // >>> pkg:read decl
   state readStartEnabled = false persist
   state readPins: string[] = [] persist
+  // A late home check must not apply to a new visit, including another visit to the same URL.
+  state readPinEntry = ""
+  state readPinError = ""
+  mutation readPinChecked as shape ReadOpenReply then readAfterPinCheck
   state readSiteDraft = ""
   state readSiteError = ""
   // A single submission may be pending. Edits and new modal visits invalidate its reply.
@@ -287,12 +291,24 @@ component App
   action readUseHome
     readStartEnabled = false
   action readPinSite(url: string)
-    if url != "" and readPins.length < 32 and not readPins.includes(url)
-      readPins = readPins.concat([url])
+    if url != "" and not pending(readPinChecked) and readPins.length < 32 and not readPins.includes(url)
+      readPinEntry = `${top(nav).id}`
+      readPinError = ""
+      send readPinChecked = readCheckPin(server, url)
+  action readAfterPinCheck
+    if readStartEnabled and top(nav).name == "doc" and readPinEntry == `${top(nav).id}`
+      match readPinChecked
+        case some(r)
+          if r.error != ""
+            readPinError = r.error
+          else if r.url != "" and readPins.length < 32 and not readPins.includes(r.url)
+            readPins = readPins.concat([r.url])
+        case none
+          readPinError = "Could not check the site home. Try again."
   action readRemovePin(url: string)
     readPins = readPins.filter(p => p != url)
   action readOpenPin(url: string)
-    nav = push(nav, path("doc", url))
+    nav = push(nav, path("doc", `${url}/`))
   action readShowOpenSite
     readSiteRevision = readSiteRevision + 1
     readSiteDraft = ""
@@ -764,9 +780,9 @@ component App
               if e.name == "read" and readStartEnabled
                 ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
               if e.name == "read" and not readStartEnabled
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins)
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
               // >>> pkg:read view
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)

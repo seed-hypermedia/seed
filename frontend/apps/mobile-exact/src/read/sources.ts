@@ -1,5 +1,6 @@
 // pkg:read — the sources app.contract's read resources ask. `epoch` is bumped by pull to refresh: a new epoch drops
 // the module caches for that server, so the next answer is fresh (the old one stays on screen while it loads).
+import {checkPin} from './pin'
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
 import {forgetAll, loadAuthors, loadDirectory, loadDocs} from './load'
@@ -13,6 +14,7 @@ function epochSeen(server: string, epoch: number) {
 }
 
 const readSources: Partial<Sources> = {
+  readCheckPin: async ([server, url]) => checkPin(server, url),
   readOpenSite: async ([input]) => openSite(input),
   // WORKAROUND (Exact): the web build's server render (host/web-js/build.mjs `main-server.js`)
   // installs no reserved `exactTime` answer, so once the app has any TS source the prerender asks the data module
