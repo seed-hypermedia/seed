@@ -69,7 +69,20 @@ try {
   assert.deepEqual(reads, [[origin, historical]])
   assert.equal(await text('doc-error'), raw)
   await assertShare()
-  await session.tap('retry')
+  // StatusLine uses the same testId on the covered home. Tap only inside the requested document's content.
+  const {nodes} = await session.tree()
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const paneOf = (node) => {
+    while (node && node.props.testId !== 'doc-content') node = byId.get(node.parent)
+    return node
+  }
+  const error = await session.find('doc-error', true, true, nodes)
+  assert.equal(textOf(nodes, error), raw)
+  const pane = paneOf(error)
+  assert.ok(pane, 'expected the error inside the active document content')
+  const retries = nodes.filter((n) => n.props.testId === 'retry' && paneOf(n) === pane)
+  assert.equal(retries.length, 1, 'expected one Retry in the requested document')
+  await session.tap(retries[0].id)
   await settle()
   assert.deepEqual(reads, [
     [origin, historical],

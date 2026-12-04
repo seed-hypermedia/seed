@@ -6,9 +6,25 @@ import {resolve} from 'node:path'
 const app = resolve(import.meta.dirname, '..')
 const exact = resolve(app, process.env.EXACT2 ?? '../../../../exact')
 process.env.EXACT_APP_DIR = app
-const {open} = await import(resolve(exact, 'scripts/agent.mjs'))
+const {open, textOf} = await import(resolve(exact, 'scripts/agent.mjs'))
 const path = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address'
 const suffix = '?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]'
+// An idle clock can precede the pushed page's first render. Require both observations from one tree.
+async function shareButtonFor(session, address) {
+  const deadline = performance.now() + 10_000
+  let observed = ''
+  do {
+    await session.clock('settle')
+    const {nodes} = await session.tree()
+    const error = await session.find('doc-error', false, false, nodes)
+    const button = await session.find('share-doc', false, false, nodes)
+    observed = error ? textOf(nodes, error) : '<address not rendered>'
+    if (observed === address && button) return button.id
+    await Bun.sleep(100)
+  } while (performance.now() < deadline)
+  assert.fail(`Timed out waiting for Share on ${address}; last address: ${observed}`)
+}
+
 for (const [field, prefix] of [
   ['text', 'hm://'],
   ['url', 'https://hyper.media/hm/'],
@@ -16,8 +32,7 @@ for (const [field, prefix] of [
   const address = prefix + path + suffix
   const session = await open({host: 'ios', app, url: '/d/' + encodeURIComponent(address), storage: 'read-share'})
   try {
-    await session.clock('data')
-    await session.tap('share-doc')
+    await session.tap(await shareButtonFor(session, address))
     const shares = (await session.state()).pending.filter((p) => p.device?.capability === 'share')
     assert.equal(shares.length, 1, `expected a share request for ${address}`)
     const {text, url} = shares[0].device.args
