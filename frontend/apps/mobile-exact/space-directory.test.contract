@@ -1,42 +1,95 @@
-// The directory finds all four kinds; tapping reads the publication without running code.
-// Interactive app/agent hosting is a separate, origin-bound feature.
-test "find a collection, agent and app alongside documents in the current space"
-  clock data
+// READ15: serve tools/test-server/read15-fixtures.json on 127.0.0.1:4791.
+// All reads under test are synthetic; fault the configured origin during the journey.
+// Opening an App/Agent reads its publication, not an interactive execution host.
+test "directory reads App and Agent publications on the opened site and Back restores its source"
+  request POST "/read15/start" { }
+  fail fetch "https://hyper.media"
   tap "open-site"
   clock settle
-  type "site-url" "https://hyper.media/hm/z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/mobile"
+  type "site-url" "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/mobile"
   tap "site-url-open"
-  clock data
   clock settle
+  clock data
   expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect state readContextServer == "http://127.0.0.1:4791"
   tap "open-directory"
   clock settle
   clock data
+  expect text "directory-title" == "READ15 fixture space"
   type "directory-search" "Clerk"
   clock settle
   expect text "dir-title-0" == "Clerk"
   expect text "dir-kind-0" == "Agent"
+  expect tree missing "dir-row-1"
   tap "dir-row-0"
   clock settle
   clock data
+  expect tree missing "directory-list"
+  expect tree missing "doc-error"
   expect text "doc-title" == "Clerk"
-  tap "open-directory"
-  clock data
+  expect text "publication-kind" == "Agent publication"
+  expect text "publication-address" == "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/ion"
+  expect text "block-0" == "READ15 agent publication content."
+  expect tree has "share-doc"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  expect state server == "https://hyper.media"
+  back
   clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  tap "open-directory"
+  clock settle
+  clock data
+  expect text "directory-title" == "READ15 fixture space"
   type "directory-search" "CRM"
   clock settle
+  expect text "dir-title-0" == "CRM"
   expect text "dir-kind-0" == "App"
+  expect tree missing "dir-row-1"
   tap "dir-row-0"
   clock settle
   clock data
+  expect tree missing "directory-list"
+  expect tree missing "doc-error"
   expect text "doc-title" == "CRM"
-  tap "open-directory"
-  clock data
+  expect text "publication-kind" == "App publication"
+  expect text "publication-address" == "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/apps/crm"
+  expect text "block-0" == "READ15 app publication content."
+  expect tree has "share-doc"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  expect state server == "https://hyper.media"
+  back
   clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  tap "open-directory"
+  clock settle
+  clock data
   type "directory-search" "Issue Tracker"
   clock settle
   expect text "dir-kind-0" == "Collection"
   tap "dir-row-0"
-  clock data
   clock settle
+  clock data
   expect text "doc-title" == "Issue Tracker"
+  expect text "block-0" == "READ15 collection content."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  back
+  clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  request POST "/read15/assert-read-only" { }

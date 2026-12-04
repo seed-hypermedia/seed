@@ -1,21 +1,26 @@
-// New test process: arm Query failure before any directory cache is populated.
-test "a failed directory load offers Retry and recovers"
-  clock data
+// Fresh process: arm Query failure before any directory cache is populated.
+// Uses tools/test-server/read15-fixtures.json, never hosted directory data.
+test "a failed directory load offers Retry and recovers on the opened site"
+  request POST "/read15/start" { }
+  fail fetch "https://hyper.media"
   tap "open-site"
   clock settle
-  type "site-url" "https://hyper.media/hm/z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/mobile"
+  type "site-url" "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/mobile"
   tap "site-url-open"
-  clock data
   clock settle
+  clock data
   expect text "doc-title" == "Mobile"
-  fail fetch "https://hyper.media/api/Query" times 1
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect state readContextServer == "http://127.0.0.1:4791"
+  request POST "/read15/fail-directory-once" { }
   tap "open-directory"
   clock settle
   clock data
   expect tree has "retry"
-  pass fetch "https://hyper.media/api/Query"
   tap "retry"
   clock settle
   clock data
+  expect text "directory-title" == "READ15 fixture space"
   expect tree has "dir-row-0"
   expect tree missing "retry"
+  request POST "/read15/assert-read-only" { }
