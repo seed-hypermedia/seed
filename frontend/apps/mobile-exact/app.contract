@@ -1,6 +1,7 @@
 // Seed on Exact: the root. Routes, tabs, and every resource/mutation (Exact allows them only here).
 // OWNERSHIP: the lead owns this file. Each package edits ONLY inside its own `// >>> pkg:<name>` … `// <<< pkg:<name>`
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
+use ReadStartScreen from "./read-start.contract"
 use Avatar, StatusLine from "./ui.contract"
 use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
 use WebPageScreen from "./web-page.contract"
@@ -79,6 +80,12 @@ component App
   state currentAccount = "" persist
   resource time = exactTime() as shape Time
   // >>> pkg:read decl
+  state readStartEnabled = false persist
+  state readPins: string[] = [] persist
+  // A late home check must not apply to a new visit, including another visit to the same URL.
+  state readPinEntry = ""
+  state readPinError = ""
+  mutation readPinChecked as shape ReadOpenReply then readAfterPinCheck
   state readSiteDraft = ""
   state readSiteError = ""
   // A single submission may be pending. Edits and new modal visits invalidate its reply.
@@ -94,7 +101,7 @@ component App
     every(60000, readClockStep)
   state dirQuery = ""
   derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
-  derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
+  derive readRefs = readStack.filter(e => (e.name == "read" and not readStartEnabled) or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
   // An Activity thread starts a configured-server context. Back restores the covered reader context.
   derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
   derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
@@ -282,6 +289,29 @@ component App
   action back
     nav = back(nav)
   // >>> pkg:read actions
+  action readUseStart
+    readStartEnabled = true
+  action readUseHome
+    readStartEnabled = false
+  action readPinSite(url: string)
+    if url != "" and not pending(readPinChecked) and readPins.length < 32 and not readPins.includes(url)
+      readPinEntry = `${top(nav).id}`
+      readPinError = ""
+      send readPinChecked = readCheckPin(server, url)
+  action readAfterPinCheck
+    if readStartEnabled and top(nav).name == "doc" and readPinEntry == `${top(nav).id}`
+      match readPinChecked
+        case some(r)
+          if r.error != ""
+            readPinError = r.error
+          else if r.url != "" and readPins.length < 32 and not readPins.includes(r.url)
+            readPins = readPins.concat([r.url])
+        case none
+          readPinError = "Could not check the site home. Try again."
+  action readRemovePin(url: string)
+    readPins = readPins.filter(p => p != url)
+  action readOpenPin(url: string)
+    nav = push(nav, path("doc", `${url}/`))
   action readShowOpenSite
     readSiteRevision = readSiteRevision + 1
     readSiteDraft = ""
@@ -751,10 +781,12 @@ component App
         for t in nav.tabs key=t.name
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
-              if e.name == "read"
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+              if e.name == "read" and readStartEnabled
+                ReadStartScreen(eid=`${e.id}`, active=(e.id == top(nav).id), pins=readPins, openAddress=readShowOpenSite, openPin=readOpenPin, removePin=readRemovePin, useHome=readUseHome)
+              if e.name == "read" and not readStartEnabled
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite, useStart=readUseStart, pinSite=readPinSite, startEnabled=readStartEnabled, pinnedUrls=readPins, pinBusy=pending(readPinChecked), pinError=(readPinEntry == `${e.id}` ? readPinError : ""))
               // >>> pkg:read view
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)

@@ -1,0 +1,63 @@
+test "start page keeps a pinned site home through reload without changing identity or server"
+  tap "read-use-start"
+  clock settle
+  expect tree has "start-empty"
+  expect tree missing "doc-title"
+  tap "start-open"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "read-pin-site"
+  clock data
+  expect disabled "read-pin-site"
+  back
+  clock settle
+  expect text "start-pin-0" == "https://hyper.media"
+  reload
+  clock data
+  clock settle
+  expect text "start-pin-0" == "https://hyper.media"
+  tap "start-pin-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+  expect tree missing "read-use-start"
+  expect disabled "read-pin-site"
+  back
+  clock settle
+  tap "start-remove-0"
+  reload
+  clock data
+  expect tree has "start-empty"
+  expect tree missing "start-pin-0"
+  expect state currentAccount == ""
+  expect state server == "https://hyper.media"
+  tap "start-use-home"
+  clock data
+  expect text "doc-title" == "Hypermedia"
+  reload
+  clock data
+  expect tree has "read-use-start"
+
+test "a failed visit is not pinnable and Back restores address entry on the start page"
+  tap "read-use-start"
+  tap "start-open"
+  clock settle
+  type "site-url" "https://unreachable-typed.test"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect tree has "doc-error"
+  expect tree missing "read-pin-site"
+  back
+  clock settle
+  expect tree has "start-empty"
+  tap "start-open"
+  clock settle
+  expect tree has "site-url"
+  tap "open-site-cancel"
+  clock settle
+  expect tree has "start-empty"

@@ -1,0 +1,62 @@
+test "the selected identity and both pinned homes survive relaunch; removing one preserves the other"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  clock data
+  expect text "me-import-status" == "12 words, checksum OK."
+  type "me-import-name" "alice"
+  expect enabled "me-import-save"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-id" == "z6Mk…YJ2f · current"
+  tap "tab-read"
+  clock settle
+  tap "read-use-start"
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes"
+  tap "site-url-open"
+  clock data
+  expect text "doc-title" == "Notes A"
+  tap "read-pin-site"
+  clock data
+  back
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_B/notes"
+  tap "site-url-open"
+  clock data
+  expect text "doc-title" == "Notes B"
+  tap "read-pin-site"
+  clock data
+  reload
+  clock data
+  clock settle
+  expect text "start-pin-0" == "SITE_A"
+  expect text "start-pin-1" == "SITE_B"
+  tap "start-pin-0"
+  clock data
+  expect text "doc-title" == "Trail A"
+  back
+  clock settle
+  tap "start-pin-1"
+  clock data
+  expect text "doc-title" == "Trail B"
+  back
+  clock settle
+  tap "start-remove-0"
+  reload
+  clock data
+  expect text "start-pin-0" == "SITE_B"
+  expect tree missing "start-pin-1"
+  expect state server == "https://hyper.media"
+  tap "tab-me"
+  clock data
+  clock settle
+  expect text "me-current-name" == "alice"
+  expect text "me-current-id" == "z6Mk…YJ2f · current"

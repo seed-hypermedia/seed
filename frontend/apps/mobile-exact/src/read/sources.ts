@@ -1,5 +1,6 @@
 // pkg:read — the sources app.contract's read resources ask. `epoch` is bumped by pull to refresh: a new epoch drops
 // the module caches for that server, so the next answer is fresh (the old one stays on screen while it loads).
+import {checkPin} from './pin'
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
 import {forgetAll, loadAuthors, loadDirectory, loadDocs} from './load'
@@ -22,6 +23,7 @@ const readSources: Partial<Sources> = {
     epochSeen(server, epoch)
     return loadDocs(server, refs)
   },
+  readCheckPin: async ([server, url]) => checkPin(server, url),
   readDirectory: async ([server, uid, epoch]) => {
     epochSeen(server, epoch)
     return loadDirectory(server, uid)

@@ -1,0 +1,33 @@
+// Device-local pinned site homes; never save drafts, query strings or fragments.
+component ReadStartScreen
+  props
+    eid: string
+    active: bool
+    pins: string[]
+    openAddress: action
+    openPin: action
+    removePin: action
+    useHome: action
+  view
+    column navigationKey=eid navigationScroll=`start-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
+      header
+        text "Start page" role="heading" aria-level=1
+      list id=`start-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          button press=openAddress testId=(active ? "start-open" : "")
+            text "Enter a Seed address"
+        section
+          header
+            text "Pinned sites"
+          if pins.length == 0
+            text "Open a Seed site, then pin its address here." testId=(active ? "start-empty" : "")
+          for p, i in pins key=p
+            button press=openPin(p) testId=(active ? `start-pin-${i}` : "")
+              text p
+            button press=removePin(p) aria-label=`Remove ${p} from pinned sites` testId=(active ? `start-remove-${i}` : "")
+              text "Remove pin"
+        section
+          button press=useHome testId=(active ? "start-use-home" : "")
+            text "Use site home instead"
+          footer
+            text "This device opens to your chosen start page. Changing it does not change your server."
