@@ -6,11 +6,14 @@ Run from mobile-exact on an exclusively allocated empty simulator:
 No install, reset, identity mutation or hosted content. Requires agent-device/xcrun.
 Reuses the live-frame driver's strict empty-baseline/owned-trail cleanup.
 """
+import hashlib
 import importlib.util
 import json
 import re
 import signal
+import struct
 import subprocess
+import tempfile
 import time
 from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,6 +38,26 @@ def selected(s):
 
 def markers(tree):
     return set(re.findall(r'ALPHA marker (\d+)', tree))
+
+
+def body_pixels(name):
+    # AX backends disagree about partly occluded edge rows after navigation.
+    # Compare the actual central 60% of the screenshot, excluding changing
+    # status/navigation chrome, in addition to the saved offset and link marker.
+    image = u.out / (name + '.png')
+    width, height = struct.unpack('>II', image.read_bytes()[16:24])
+    cropped_height = int(height * 0.6)
+    with tempfile.TemporaryDirectory() as tmp:
+        bitmap = Path(tmp) / 'body.bmp'
+        subprocess.run(['sips', '--cropToHeightWidth', str(cropped_height), str(width),
+                        '-s', 'format', 'bmp', str(image), '--out', str(bitmap)],
+                       check=True, capture_output=True)
+        digest = hashlib.sha256(bitmap.read_bytes()).hexdigest()
+    (u.out / (name + '.pixels.json')).write_text(json.dumps({
+        'centerCropWidth': width, 'centerCropHeight': cropped_height,
+        'sourceHeight': height, 'bmpSha256': digest,
+    }, indent=2))
+    return digest
 
 
 def open_seed(url):
@@ -122,6 +145,17 @@ def reader_links(stack):
     before_tab = selected(state('before-link'))
     y = before_tab['entries'][0]['position']['y']
     assert y > 100, y
+    before_pixels = body_pixels('before-link')
+
+    def restored(name):
+        tree = u.snap(name)
+        tab = selected(state(name))
+        assert tab['id'] == before_tab['id'] and tab['cursor'] == 0, tab
+        assert tab['entries'][0]['position']['y'] == y, tab
+        assert '16' in markers(tree), tree
+        assert body_pixels(name) == before_pixels, f'{name}: reader body pixels changed'
+        return tree
+
     # This is an actual native inline-link tap, not an Address form or route injection.
     u.click('Open ordinary HTTP')
     u.wait('Reader link guest'); time.sleep(1)
@@ -133,10 +167,8 @@ def reader_links(stack):
     assert current['entries'][1]['requested']['url'] == current['entries'][1]['committed']['url'] == web_url, current
     assert guest.gets == ['/ordinary?source=a%2Fb'], guest.gets
     u.press('Back'); u.wait(TITLES['alpha']); time.sleep(1)
-    tree = u.snap('back-from-web')
-    assert markers(tree) == before and '00' not in markers(tree), (before, markers(tree))
-    assert selected(state('back-from-web'))['cursor'] == 0
-    print('PASS actual inline HTTP tap, selected second tab, Back to same AX-visible paragraph range', sorted(before), 'saved y=', y, flush=True)
+    restored('back-from-web')
+    print('PASS actual inline HTTP tap, selected second tab, Back to identical central reader pixels and saved offset', sorted(before), 'saved y=', y, flush=True)
     u.press('Directory'); u.wait(TITLES['beta']); u.snap('directory')
     u.click(TITLES['beta']); u.wait(TITLES['beta']); u.wait('BETA marker 00'); time.sleep(1)
     u.snap('directory-beta')
@@ -145,8 +177,7 @@ def reader_links(stack):
     assert [e['committed']['url'] for e in current['entries']] == [alpha, beta], current
     assert [e['committed']['server'] for e in current['entries']] == [origin, origin], current
     u.press('Back'); u.wait(TITLES['alpha']); time.sleep(1)
-    tree = u.snap('back-from-directory')
-    assert markers(tree) == before and '00' not in markers(tree), (before, markers(tree))
+    restored('back-from-directory')
     saved = state('back-from-directory')
     assert next(t for t in saved['tabs'] if t['id'] == untouched['id']) == untouched, saved
     assert selected(saved)['cursor'] == 0
@@ -154,8 +185,8 @@ def reader_links(stack):
     tree = u.snap('first-tab-unchanged')
     assert '[button] "Back" [disabled]' in tree and '[button] "Forward" [disabled]' in tree, tree
     u.press('Tabs (2)'); u.press(TITLES['alpha']); u.wait(TITLES['alpha']); time.sleep(1)
-    assert markers(u.snap('second-tab-restored')) == before
-    print('PASS Directory row and Back restore reader range; other tab independent; switching restores second tab', flush=True)
+    restored('second-tab-restored')
+    print('PASS Directory row and Back restore reader pixels and offset; other tab independent; switching restores second tab', flush=True)
     (u.out / 'requests.json').write_text(json.dumps({'seed': requests, 'web': guest.gets}, indent=2))
     stop_record(recorder)
 

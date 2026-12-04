@@ -12,11 +12,14 @@ EXACT_SIM=<allocated-UDID> TRAIL_EVIDENCE=/new/evidence/directory \
   python3 tools/test-reader-links-device.py
 ```
 
-Requires `agent-device`, `xcrun`, Python 3, and an empty New tab with no existing trails, recents or pins. The script
+Requires `agent-device`, `xcrun`, macOS `sips`, Python 3, and an empty New tab with no existing trails, recents or pins. The script
 refuses a nonempty baseline, creates two synthetic loopback HTTP servers, records a video, and saves PNG, accessibility,
 request and trail-state evidence. It opens independent notes in tab one, opens Alpha in tab two, taps a real inline HTTP
 link, goes Back, taps a Directory row, goes Back, then switches tabs in both directions. It checks exact service/URL,
-selected tab, history cursor, unchanged first-tab state and the restored AX-visible paragraph range.
+selected tab, history cursor, unchanged first-tab state, exact saved scroll offset, the link paragraph marker, and
+byte-identical central reader pixels (a centered full-width 60%-height crop decoded to BMP). Crop dimensions and hashes
+are saved beside the PNGs. Simulator AX and XCTest can disagree about partly occluded edge rows, so equality of their
+complete visible-node sets is deliberately not the return-position oracle.
 
 AX visibility is not a pixel/layout oracle. Review the screenshots/video independently, especially status/navigation bar
 clipping. This script does not certify chrome, keyboard, VoiceOver, all link block variants, or physical-device
