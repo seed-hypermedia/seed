@@ -1,5 +1,4 @@
 import {registerWebAgentsPlatform} from '@/web-agents-platform'
-import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
 import {HMDocument, HMDocumentInfo, HMExistingDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
@@ -26,9 +25,11 @@ import {createWebHMUrl, latestId, unpackHmId} from '@shm/shared/utils/entity-id-
 import {useNavRoute, useNavigate} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {getDraftReturnParentId, isReservedLazyDraftId} from '@shm/shared/utils/reserved-draft-ids'
+import {AgentDocumentViewContext, type AgentDocumentViewProps} from '@shm/ui/agent-document-view'
+import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
 import {Button} from '@shm/ui/button'
 import {AlertDialogFooter, AlertDialogTitle} from '@shm/ui/components/alert-dialog'
-import {Text} from '@shm/ui/text'
+import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
 import {EditingDocToolsRight, type EditingToolbarCallbacks} from '@shm/ui/editing-toolbar'
 import {Trash} from '@shm/ui/icons'
@@ -36,13 +37,12 @@ import {InlineSubscribeBox} from '@shm/ui/inline-subscribe-box'
 import {InspectorPage} from '@shm/ui/inspector-page'
 import type {MenuItemType} from '@shm/ui/options-dropdown'
 import {CommentEditorProps, ResourcePage} from '@shm/ui/resource-page-common'
-import {AgentDocumentViewContext, type AgentDocumentViewProps} from '@shm/ui/agent-document-view'
-import {clientLazy} from './client-lazy'
 import {Spinner} from '@shm/ui/spinner'
+import {Text} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {useQuery} from '@tanstack/react-query'
-import {FileCode2, FileInput, Globe, Settings} from 'lucide-react'
+import {FileInput, Globe, Settings} from 'lucide-react'
 import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   EditProfileDialog,
@@ -52,7 +52,8 @@ import {
   useLocalKeyPairLoaded,
   useVaultSuccessDialog,
 } from './auth'
-import {preloadCommenting} from './client-lazy'
+import {clientLazy, preloadCommenting} from './client-lazy'
+import {WebHeaderAddLink, useCanOpenSpaceSettings} from './components/web-space-settings-menu'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {isPendingSpaceUid, isSpaceHomeDraftId} from './document-edit/web-create-space-draft'
 import {createWebDocumentMachine} from './document-edit/web-document-actors'
@@ -70,20 +71,18 @@ import {cleanupOldWebDocDrafts, getLatestWebDocDraftForDoc, getWebDocDraft} from
 import {getWebDraftShellId, shouldUseLocalWebDraftShell} from './document-edit/web-draft-shell'
 import {makeWebFileUpload} from './document-edit/web-image-upload'
 import {WebQueryBlockDraftSlot} from './document-edit/web-query-block-draft-slot'
-import {WebShapeHomeHelper} from './shape-home/shape-home-helper'
 import {restoreWebDocumentVersion} from './document-edit/web-restore-document-version'
 import {setPendingIntent} from './local-db'
+import {openWebDomainSettings} from './models/domain-publishing'
 import {PageFooter} from './page-footer'
 import {processPendingIntent} from './pending-intent'
-import {openWebDomainSettings} from './models/domain-publishing'
-import {useCanOpenSpaceSettings} from './components/web-space-settings-menu'
-import {CreateSpaceProvider} from '@shm/ui/create-space-context'
-import {WebHeaderAddLink} from './components/web-space-settings-menu'
+import {WebShapeHomeHelper} from './shape-home/shape-home-helper'
 import {useHasExistingSpace, useOpenCreateSpacePage, usePublishSpaceDraft} from './web-create-space-dialog'
 import {useWebDeleteDocumentDialog} from './web-delete-document-dialog'
 import {WebDocumentPrefetch} from './web-document-prefetch'
 import {useWebDocumentDestinationDialog} from './web-move-document-dialog'
 import {WebQuerySearchInput} from './web-query-search-input'
+import {WebSpaceOnboardingBlock} from './web-space-onboarding-block'
 import {
   WebDocumentCreateButton,
   WebHeaderActions,
@@ -274,8 +273,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
     }),
     [],
   )
+  const currentDocIdRef = useRef(docId.id)
+  currentDocIdRef.current = docId.id
+  const [editorDocId, setEditorDocId] = useState<string | null>(null)
+  const editorReady = editorDocId === docId.id
   const onEditorReady = useCallback((editor: any) => {
     editorRef.current = editor
+    setEditorDocId(editor ? currentDocIdRef.current : null)
   }, [])
 
   // Post-publish: navigate to latest version so user sees published content
@@ -980,7 +984,22 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                               fileUpload={fileUpload}
                               onPrefetchDocument={onPrefetchDocument}
                               contentTopInsert={
-                                !docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : undefined
+                                <>
+                                  {(isSpaceHomeDraft || !docId.path?.length) &&
+                                  effectiveCanEdit &&
+                                  signingAccountId &&
+                                  !isPendingSpace ? (
+                                    <WebSpaceOnboardingBlock
+                                      uid={docId.uid}
+                                      homeDraftId={isSpaceHomeDraft ? placeholderDraftId : null}
+                                      signingAccountId={signingAccountId}
+                                      capabilityCid={effectiveCapabilityCid}
+                                      getEditor={getEditor}
+                                      editorReady={editorReady}
+                                    />
+                                  ) : null}
+                                  {!docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : null}
+                                </>
                               }
                             />
                           </AgentDocumentViewContext.Provider>

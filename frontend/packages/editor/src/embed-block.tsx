@@ -3,11 +3,12 @@ import {hmDomainUrlToWebUrl} from '@seed-hypermedia/client/hm-resolver'
 import {HMBlockEmbed, HMEmbedViewSchema, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useRouteLink} from '@shm/shared'
 import {useGatewayUrlStream} from '@shm/shared/gateway-url'
+import {deriveDocumentType} from '@shm/shared/models/document-machine'
 import {useResolvedHmId, useResource} from '@shm/shared/models/entity'
 import {useRecents} from '@shm/shared/models/recents'
 import {useSearch} from '@shm/shared/models/search'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
-import {commentIdToHmId, packHmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
+import {commentIdToHmId, hmId, packHmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
 import {DraftBadge} from '@shm/ui/draft-badge'
@@ -127,6 +128,14 @@ function DraftEmbedPlaceholder({
   // the draft. Captured at mousedown, before the click changes the selection.
   const wasSelectedAtMouseDown = useRef(false)
   const summary = metadata?.summary || 'Add some details here'
+  const draftUid = (draft as any)?.editUid ?? draft?.locationUid
+  const isCollection =
+    !!draft?.isCollection ||
+    (!!draftUid &&
+      deriveDocumentType(
+        (draft as any)?.content,
+        hmId(draftUid, {path: (draft as any)?.editPath ?? [...(draft?.locationPath ?? []), `-${draftId}`]}),
+      ) === 'collection')
 
   useEffect(() => {
     setTitle(metadata?.name || '')
@@ -217,7 +226,13 @@ function DraftEmbedPlaceholder({
     >
       <DocumentCardShell
         interactive
-        thumbnail={<DocumentCardThumbnail coverImage={metadata?.cover} iconImage={metadata?.icon} />}
+        thumbnail={
+          <DocumentCardThumbnail
+            coverImage={metadata?.cover}
+            iconImage={metadata?.icon}
+            kind={isCollection ? 'collection' : 'document'}
+          />
+        }
         title={
           <input
             ref={inputRef}
@@ -247,7 +262,7 @@ function DraftEmbedPlaceholder({
               void flushName(title)
             }}
             readOnly={!draftActions?.onUpdateDraftName}
-            placeholder="Untitled document"
+            placeholder={isCollection ? 'Untitled collection' : 'Untitled document'}
             className={cn(
               'text-foreground placeholder:text-muted-foreground/80 block w-full truncate border-none bg-transparent font-sans text-lg leading-tight! font-bold outline-none',
               !title && 'text-muted-foreground/80',

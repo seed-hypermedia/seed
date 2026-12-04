@@ -976,12 +976,6 @@ export function useDocumentNavigationOptional(): HMNavigationItem[] | undefined 
   return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectNavigation(snapshot) : undefined))
 }
 
-/** The document's metadata including unsaved edits, or undefined outside a DocumentMachineProvider. */
-export function useDocumentMetadataOptional(): HMMetadata | undefined {
-  const actorRef = useDocumentMachineRefOptional()
-  return useSelector(actorRef ?? undefined, (snapshot) => (snapshot ? selectMetadata(snapshot) : undefined))
-}
-
 /**
  * Read the in-flight document metadata (icon, name, summary, …) from the
  * document machine, safely. Returns the draft metadata only while the draft

@@ -1,7 +1,7 @@
 import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
 import {useDocumentActions} from '@shm/shared/document-actions-context'
-import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
+import {findDraftForPath, useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {useDirectory, useDocumentInfo, useResolvedHmId} from '@shm/shared/models/entity'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
@@ -142,6 +142,8 @@ export function SiteFileBrowser({
   }
 
   const homeId = latestId(hmId(siteId.uid))
+  // A new space's Home is a draft until its first publish, and has no navigation of its own yet.
+  const homeIsDraft = !!findDraftForPath(drafts, siteId.uid, [])
   const route = useNavRouteOrNull()
   const isAllDocumentsRoute = route?.key === 'all-documents'
   const isHomeActive = !isAllDocumentsRoute && activeDocumentId?.id === homeId.id
@@ -329,7 +331,13 @@ export function SiteFileBrowser({
           ) : (
             <>
               <div role="tree" aria-label="Space documents">
-                <CardNavigationBranch key={homeId.id} id={homeId} ancestors={[]} {...navigation} />
+                <CardNavigationBranch
+                  key={homeId.id}
+                  id={homeId}
+                  ancestors={[]}
+                  homeIsDraft={homeIsDraft}
+                  {...navigation}
+                />
               </div>
               {unpublishedDraftIds.size > 0 && (
                 <div role="list" aria-label="Unpublished drafts" className="mt-3 border-t pt-2">
@@ -380,6 +388,8 @@ type CardNavigationBranchProps = CardNavigationProps & {
   walk?: RedirectWalk
   /** The document whose Card this row is. The root has none. */
   parent?: UnpackedHypermediaId
+  /** ome has a draft. Without published info, that means home was never published. */
+  homeIsDraft?: boolean
 }
 
 /** Whether `document` lives inside `parent`: in the same space, at a path below the parent's. */
@@ -476,6 +486,7 @@ function CardNavigationEntry({
   info,
   isLoading,
   onRetry,
+  homeIsDraft,
   ...props
 }: CardNavigationProps & {
   id: UnpackedHypermediaId
@@ -485,6 +496,7 @@ function CardNavigationEntry({
   info: HMDocumentInfo | null
   isLoading: boolean
   onRetry: () => void
+  homeIsDraft?: boolean
 }) {
   // A move opens its target; a republish keeps presenting its own address.
   const navigationId = walk.republishedAt ? latestId(walk.republishedAt) : id
@@ -511,7 +523,9 @@ function CardNavigationEntry({
   const link = info ? linkedFrom(parent, id) : null
   const contents = (
     <>
-      {isLoading ? (
+      {isRoot && unavailable && homeIsDraft ? (
+        <p className="text-muted-foreground px-5 py-2 text-xs">Categories you create on Home will appear here.</p>
+      ) : isLoading ? (
         <div
           role="status"
           aria-label={`Loading ${isRoot ? 'navigation' : title}`}

@@ -11,6 +11,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 
 const {
   inviteToPublishDomainMock,
+  releaseDomainPublishingInvitationMock,
   requestResourceMock,
   invalidateQueriesMock,
   setQueriesDataByKeyMock,
@@ -25,6 +26,7 @@ const {
   prepareHMDocumentMock,
 } = vi.hoisted(() => ({
   inviteToPublishDomainMock: vi.fn(),
+  releaseDomainPublishingInvitationMock: vi.fn(),
   requestResourceMock: vi.fn(),
   invalidateQueriesMock: vi.fn(),
   setQueriesDataByKeyMock: vi.fn(),
@@ -39,7 +41,10 @@ const {
   prepareHMDocumentMock: vi.fn((raw: any) => raw),
 }))
 
-vi.mock('@/models/domain-publishing-invitation', () => ({inviteToPublishDomain: inviteToPublishDomainMock}))
+vi.mock('@/models/domain-publishing-invitation', () => ({
+  inviteToPublishDomain: inviteToPublishDomainMock,
+  releaseDomainPublishingInvitation: releaseDomainPublishingInvitationMock,
+}))
 
 vi.mock('@shm/shared/models/query-client', () => ({
   invalidateQueries: invalidateQueriesMock,
@@ -195,6 +200,7 @@ async function renderHarness(editId: UnpackedHypermediaId | undefined): Promise<
 describe('usePublishResource path resolution', () => {
   beforeEach(() => {
     inviteToPublishDomainMock.mockReset()
+    releaseDomainPublishingInvitationMock.mockReset()
     requestResourceMock
       .mockReset()
       .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'PUBLIC'}})
@@ -727,6 +733,8 @@ describe('first space publication invitation', () => {
         await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'acct-1'})
       })
       expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
+      // An update of Home shows an invitation held back from an automatic first publish.
+      expect(releaseDomainPublishingInvitationMock).toHaveBeenCalledExactlyOnceWith(homeId.uid)
     } finally {
       cleanup()
     }

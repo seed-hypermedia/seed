@@ -3319,6 +3319,7 @@ function DocumentBody({
           siteUrl={siteUrl}
           inlineCards={inlineCards}
           inlineInsert={inlineInsert}
+          contentTopInsert={activeView === 'content' ? contentTopInsert : undefined}
           DocumentContentComponent={DocumentContentComponent}
           onEditorReady={handleEditorReadyWrapped}
           existingDraftContent={effectiveContent}
@@ -3615,7 +3616,6 @@ function DocumentBody({
                 <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
               </>
             ) : null}
-            {activeView === 'content' && contentTopInsert ? contentTopInsert : null}
             {renderDocumentBody(showSidebars)}
             {isAgentDocument && activeView === 'content' ? (
               <AgentHomeComposer docId={docId} document={document} />
@@ -5041,6 +5041,7 @@ function MainContent({
   siteUrl,
   inlineCards,
   inlineInsert,
+  contentTopInsert,
   DocumentContentComponent,
   onEditorReady,
   existingDraftContent,
@@ -5093,6 +5094,7 @@ function MainContent({
   siteUrl?: string
   inlineCards?: ReactNode
   inlineInsert?: ReactNode
+  contentTopInsert?: ReactNode
   DocumentContentComponent?: React.ComponentType<DocumentContentProps>
   onEditorReady?: (editor: any) => void
   existingDraftContent?: HMBlockNode[]
@@ -5306,6 +5308,7 @@ function MainContent({
           isBlockInPublishedVersion={isBlockInPublishedVersion}
           inlineCards={inlineCards}
           inlineInsert={inlineInsert}
+          contentTopInsert={contentTopInsert}
           DocumentContentComponent={DocumentContentComponent}
           onEditorReady={onEditorReady}
           existingDraftContent={existingDraftContent}
@@ -5339,6 +5342,7 @@ function ContentViewWithOutline({
   isBlockInPublishedVersion,
   inlineCards,
   inlineInsert,
+  contentTopInsert,
   DocumentContentComponent,
   onEditorReady,
   existingDraftContent,
@@ -5371,6 +5375,7 @@ function ContentViewWithOutline({
   isBlockInPublishedVersion?: (blockId: string) => boolean
   inlineCards?: ReactNode
   inlineInsert?: ReactNode
+  contentTopInsert?: ReactNode
   DocumentContentComponent?: React.ComponentType<DocumentContentProps>
   onEditorReady?: (editor: any) => void
   existingDraftContent?: HMBlockNode[]
@@ -5455,6 +5460,7 @@ function ContentViewWithOutline({
       )}
 
       <div {...mainContentProps} className={cn(mainContentProps.className, 'px-4 pt-8')}>
+        {contentTopInsert}
         <DocumentSchemaSection document={document} canEdit={canEdit} />
         {/* Everyone sees the required attributes; writers edit them in place. */}
         <RequiredAttributesEditor
