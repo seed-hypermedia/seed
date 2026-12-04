@@ -107,14 +107,16 @@ export function directoryHref(uid: string): string {
 }
 
 /**
- * Where a link in a document goes: an hm link stays in the app, and so does a page of the current server's site
- * (`server`, when given); anything else is left as is.
+ * Document links enter the selected trail: known Seed documents use the native `/d/` ingress;
+ * other HTTP(S) addresses use the partitioned `/web/` ingress, never an external browser.
+ * Keep the full web address opaque so query, fragment and escapes survive route decoding.
  */
 export function linkTarget(url: string, server = ''): string {
   const ref = refFromUrl(url)
   if (ref) return docHref(/^https?:\/\//i.test(url.trim()) ? url.trim() : ref)
   if (server && hostOf(url) === hostOf(server) && siteUrlParts(url)) return docHref(url.trim())
-  return /^(https?:\/\/|mailto:|tel:|\/[^/]|#)/i.test(url) ? url : ''
+  if (/^https?:\/\//i.test(url)) return `/web/${encodeURIComponent(url)}`
+  return /^(mailto:|tel:|\/[^/]|#)/i.test(url) ? url : ''
 }
 
 /** `z6Mkm3c7…aXq8`: secondary text only. */

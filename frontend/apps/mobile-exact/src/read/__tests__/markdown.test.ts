@@ -72,7 +72,7 @@ describe('inline Markdown', () => {
       ],
       ctx,
     )
-    expect(md).toBe('**abc** [**def** ghi](https://example.com)')
+    expect(md).toBe('**abc** [**def** ghi](/web/https%3A%2F%2Fexample.com)')
   })
   test('Markdown syntax in plain text is escaped; underline has no Markdown and is dropped', () => {
     expect(inlineMarkdown('# not a heading *x* [y]', [], ctx)).toBe('\\# not a heading \\*x\\* \\[y\\]')
@@ -128,12 +128,12 @@ describe('blocks → rows (real documents)', () => {
     expect(button.title).not.toBe('')
     expect(button.href.startsWith('/d/')).toBe(true)
   })
-  test('external buttons and videos keep external URLs', () => {
+  test('web buttons enter the trail while IPFS media keep their file URL', () => {
     const rows = blocksToRows(doc('seed-home.json').content, ctx)
     const video = rows.find((r) => r.kind === 'media')!
     expect(video.href.startsWith(`${S}/ipfs/`)).toBe(true)
     expect(video.symbol).toBe('symbol:play')
-    expect(rows.some((r) => r.kind === 'button' && r.href.startsWith('https://'))).toBe(true)
+    expect(rows.some((r) => r.kind === 'button' && r.href.startsWith('/web/https%3A%2F%2F'))).toBe(true)
   })
   test('images resolve through the server', () => {
     const rows = blocksToRows(doc('mcp.json').content, ctx)
