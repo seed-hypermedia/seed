@@ -728,6 +728,30 @@ describe('sandbox source seam', () => {
     })
   })
 
+  test('skips stream events the SDK cannot name and still reports the exit', async () => {
+    await withStateDir(async (stateDir) => {
+      // microsandbox's normalizeExecEvent returns undefined for an event type it does not know.
+      const events: Array<ExecStreamEventLike | undefined> = [
+        {kind: 'stdout', data: new TextEncoder().encode('before ')},
+        undefined,
+        {kind: 'stdout', data: new TextEncoder().encode('after')},
+        {kind: 'exited', code: 0},
+      ]
+      const sandbox = fakeSandbox({code: 0})
+      sandbox.execStreamWith = async () => {
+        return {
+          recv: async () => (events.length ? (events.shift() as ExecStreamEventLike) : null),
+          kill: async () => {},
+        }
+      }
+      const {factory, releases} = fakeSource(sandbox)
+      const executor = createCodeExecutor(defaultCodeExecConfig(), unusedSdk, factory)
+      const result = await executor.execute({principal, stateDir, runtime: 'shell', code: 'x'})
+      expect(result).toMatchObject({exitCode: 0, success: true, stdout: 'before after'})
+      expect(releases).toEqual([{healthy: true}])
+    })
+  })
+
   test('an exec error releases unhealthy, exactly once, and surfaces as CodeExecError', async () => {
     await withStateDir(async (stateDir) => {
       const {factory, releases} = fakeSource(fakeSandbox({execError: new Error('sdk wedged')}))
