@@ -140,6 +140,7 @@ import * as hostConfig from '@/host-config'
 import * as triggerDocuments from '@/trigger-documents'
 import {collectToolCodeFiles, validateToolCode} from '@/tool-code'
 import {
+  createDocumentUpdateBlobs,
   HM_PAGE_TYPE,
   HM_TOOL_TYPE,
   HM_TRIGGER_TYPE,
@@ -1136,6 +1137,7 @@ export class Service {
   readonly #triggerDocumentCache = new Map<string, triggerDocuments.TriggerDocument>()
   /** When each stored trigger may next be tried as a document (never, for one with no document form). */
   readonly #triggerMigrationRetryAt = new Map<string, number>()
+  readonly #instructionsMigrationRetryAt = new Map<string, number>()
   /** Why listed trigger documents could not be used, by host id then document id. */
   readonly #triggerDocumentErrors = new Map<string, Map<string, string>>()
   /** The last firing of each trigger still running a session: the next firing waits for it. */
@@ -1967,11 +1969,8 @@ export class Service {
         return {...response, triggers: response.triggers.filter((trigger) => !sourceNeedsProtocol3(trigger.source))}
       }
       const compound =
-        action._ === 'CombineAgentTriggers' ||
-        (action._ === 'CreateAgentTrigger' && sourceNeedsProtocol3(action.trigger.source)) ||
-        ((action._ === 'GetAgentTrigger' || action._ === 'UpdateAgentTrigger') &&
-          (sourceNeedsProtocol3(this.#getAgentTriggerInfo(accountId, action.triggerId)?.source) ||
-            (action._ === 'UpdateAgentTrigger' && sourceNeedsProtocol3(action.patch.source))))
+        action._ === 'GetAgentTrigger' &&
+        sourceNeedsProtocol3(this.#getAgentTriggerInfo(accountId, action.triggerId)?.source)
       if (compound) {
         throw new APIError(
           426,
@@ -2245,34 +2244,6 @@ export class Service {
         return this.#listAgentTriggers(accountId, envelope.action.agentId)
       case 'GetAgentTrigger':
         return this.#getAgentTrigger(accountId, verified.accountId, envelope.action.triggerId)
-      case 'CreateAgentTrigger':
-        return this.#createAgentTrigger(
-          accountId,
-          envelope.action.agentId,
-          envelope.action.trigger,
-          envelope.action.clientRequestId,
-        )
-      case 'CombineAgentTriggers': {
-        const trigger = combineAgentTriggers(this.#db, accountId, {
-          ...envelope.action,
-          useOtherAction:
-            envelope.action.useOtherAction === undefined
-              ? false
-              : normalizeBoolean(envelope.action.useOtherAction, 'Use other action'),
-        })
-        invalidateSpaceIndex(accountId)
-        this.#emit({type: 'account-change', accountId, reason: 'trigger-updated', agentId: trigger.agentId})
-        return {_: 'UpdateAgentTriggerResponse', trigger}
-      }
-      case 'UpdateAgentTrigger':
-        return this.#updateAgentTrigger(
-          accountId,
-          envelope.action.triggerId,
-          envelope.action.patch,
-          envelope.action.expectedUpdatedAt,
-        )
-      case 'DeleteAgentTrigger':
-        return this.#deleteAgentTrigger(accountId, envelope.action.triggerId)
       case 'ListAgentMemory':
         return this.#listAgentMemory(accountId, envelope.action.agentId)
       case 'ListAgentMemoryDir':
@@ -2513,7 +2484,6 @@ export class Service {
       case 'DeleteAgentMemoryFile':
       case 'DownloadAgentMemoryFile':
       case 'UploadAgentMemoryFileToIpfs':
-      case 'CreateAgentTrigger':
         return fromAgent(action.agentId, 'writer')
       case 'CreateSession':
         return fromAgent(action.agentId, 'chat')
@@ -2522,10 +2492,6 @@ export class Service {
         return this.#requireAgentAccess(actorAccountId, action.agentId, 'owner').ownerAccountId
       case 'GetAgentTrigger':
         return fromTrigger(action.triggerId)
-      case 'CombineAgentTriggers':
-      case 'UpdateAgentTrigger':
-      case 'DeleteAgentTrigger':
-        return fromTrigger(action.triggerId, 'writer')
       case 'ListSessions':
         if (action.agentId) return fromAgent(action.agentId)
         if (action.parentSessionId) return fromSession(action.parentSessionId)
@@ -2983,6 +2949,8 @@ export class Service {
     documentId?: string,
   ): api.CreateAgentResponse {
     const definition = normalizeDefinition(rawDefinition)
+    // An agent that is a document takes its instructions from the document, never from here.
+    if (documentId) delete definition.systemPrompt
     const provider = stmt<{name: string; type: string}, [string, string]>(
       this.#db,
       `SELECT name, type FROM model_providers WHERE account_id = ? AND name = ?`,
@@ -3032,7 +3000,7 @@ export class Service {
     // An agent with no account of its own cannot be mentioned.
     if (!agentSigningAccountUids(this.#db, accountId, definition).length) return
     try {
-      this.#createAgentTriggerOnce(accountId, agentId, {
+      storeAgentTrigger(this.#db, accountId, agentId, {
         name: `Mentions, replies, and comments for ${definition.name}`,
         enabled: true,
         source: {
@@ -3050,6 +3018,8 @@ export class Service {
         },
         prompt: 'Respond to the mention, reply, or comment on your document, performing any action requested.',
       })
+      invalidateSpaceIndex(accountId)
+      this.#emit({type: 'account-change', accountId, reason: 'trigger-created', agentId})
     } catch (error) {
       console.warn('[agents] failed to create default mention trigger', {agentId, error: errorMessage(error)})
     }
@@ -4442,75 +4412,274 @@ export class Service {
   }
 
   /**
-   * Publishes triggers stored only on this server as trigger documents under their mounted agent,
-   * signed by the agent's primary account, and links each row to its document so it keeps its id
-   * (and webhook URL), firings and claims. A trigger whose agent cannot write there yet stays stored
-   * here and is tried again every few minutes; one whose action has no document form yet (a script,
-   * a wake, a built-in tool) stays stored. Returns how many were published.
+   * Moves the instructions still stored with mounted agents into their documents, then forgets the
+   * stored copy: an agent that is a document takes its instructions only from the document. When
+   * the document already has instructions, the stored copy is simply dropped. When the agent cannot
+   * write its document, the stored copy is kept in its memory as `retired-instructions.md` and
+   * dropped. Only a network failure is tried again later. Returns how many agents changed.
    */
-  async migrateStoredTriggersToDocuments(options: {signal?: AbortSignal} = {}): Promise<number> {
+  async moveStoredInstructionsToDocuments(options: {signal?: AbortSignal} = {}): Promise<number> {
+    const agents = stmt<{id: string; account_id: string; definition_cbor: Uint8Array; state_dir: string}, []>(
+      this.#db,
+      `SELECT id, account_id, definition_cbor, state_dir FROM agents WHERE id LIKE 'hm://%'`,
+    ).all()
+    let changed = 0
+    for (const agent of agents) {
+      if (options.signal?.aborted) break
+      const definition = cbor.decode<api.AgentDefinition>(agent.definition_cbor)
+      if (definition.systemPrompt === undefined) continue
+      if ((this.#instructionsMigrationRetryAt.get(agent.id) ?? 0) > Date.now()) continue
+      let outcome: 'published' | 'already' | string
+      try {
+        outcome = await this.#publishStoredInstructions(agent.account_id, agent.id, definition)
+      } catch (error) {
+        this.#instructionsMigrationRetryAt.set(agent.id, Date.now() + TRIGGER_MIGRATION_RETRY_MS)
+        console.warn('[Agents Instructions] Could not reach Hypermedia to move stored instructions', {
+          agentId: agent.id,
+          reason: errorMessage(error),
+        })
+        continue
+      }
+      if (outcome !== 'published' && outcome !== 'already') {
+        let markdown = ''
+        try {
+          markdown =
+            typeof definition.systemPrompt === 'string'
+              ? definition.systemPrompt
+              : promptBlocksToMarkdown(normalizeSystemPromptBlocks(definition.systemPrompt))
+        } catch {}
+        if (markdown.trim()) {
+          try {
+            agentMemory.writeMemoryFile(
+              agent.state_dir,
+              'retired-instructions.md',
+              `<!-- These were your instructions, stored on the agents server, which no longer keeps them: ${outcome}. Your instructions are your document (${agent.id}); a writer of it can put these back there. -->\n\n${markdown}\n`,
+            )
+          } catch (error) {
+            console.warn('[Agents Instructions] Could not keep retired instructions in memory', {
+              agentId: agent.id,
+              reason: errorMessage(error),
+            })
+          }
+        }
+      }
+      const {systemPrompt: _dropped, ...rest} = definition
+      stmt(this.#db, `UPDATE agents SET definition_cbor = ?, updated_at = ? WHERE account_id = ? AND id = ?`).run([
+        cbor.encode(rest),
+        Date.now(),
+        agent.account_id,
+        agent.id,
+      ])
+      this.#agentDocumentPromptCache.delete(agent.id)
+      invalidateSpaceIndex(agent.account_id, agent.id)
+      const info = this.#getAgentInfo(agent.account_id, agent.id)
+      if (info) this.#emit({type: 'agent-change', accountId: agent.account_id, agent: info})
+      console.log('[Agents Instructions] Stored instructions retired', {agentId: agent.id, outcome})
+      changed += 1
+    }
+    return changed
+  }
+
+  /**
+   * Publishes an agent's stored instructions at the top of its document, keeping its cards after
+   * them. Returns 'already' when the document has instructions of its own, 'published', or why it
+   * cannot be done; throws only when Hypermedia cannot be reached.
+   */
+  async #publishStoredInstructions(
+    accountId: string,
+    agentId: string,
+    definition: api.AgentDefinition,
+  ): Promise<'published' | 'already' | string> {
+    const agentDocId = unpackHmId(agentId)
+    if (!agentDocId?.path?.length) return 'the agent has no document'
+    const client = createSeedClient(this.#hmServerUrl)
+    const isCard = (node: HMBlockNode) =>
+      node.block.type === 'Embed' && (node.block.attributes as {view?: string} | undefined)?.view === 'Card'
+    let prompt: HMBlockNode[]
+    try {
+      prompt = normalizeSystemPromptBlocks(definition.systemPrompt ?? '')
+    } catch {
+      return 'already'
+    }
+    return withHostLock(agentDocId.id, async () => {
+      const host = await client.request('Resource', agentDocId)
+      if (host.type !== 'document') return NO_AGENT_DOCUMENT
+      const content = host.document.content ?? []
+      if (content.some((node) => !isCard(node))) return 'already'
+      const keyName = primarySigningKeyOf(definition)
+      if (!keyName) return 'its agent has no signing account'
+      const secret = stmt<{ciphertext: Uint8Array}, [string, string]>(
+        this.#db,
+        `SELECT ciphertext FROM secrets WHERE account_id = ? AND name = ?`,
+      ).get(accountId, keyName)
+      if (!secret) return 'its agent’s signing key is missing'
+      const keyPair = blobs.nobleKeyPairFromSeed(decryptSecret(this.#db, secret.ciphertext))
+      const signer: HMSigner = {getPublicKey: async () => keyPair.principal, sign: (data) => keyPair.sign(data)}
+      const publicKey = blobs.principalToString(keyPair.principal)
+      const hostPath = '/' + agentDocId.path!.join('/')
+      const capability = await resolveCapabilitySynced(client, agentDocId.uid, publicKey, hostPath)
+      if (agentDocId.uid !== publicKey && !capability) return NO_WRITE_ACCESS
+      const update = await createDocumentUpdateBlobs({
+        client,
+        signer,
+        id: agentDocId,
+        ops: replaceContentOps(content, [...prompt, ...content.filter(isCard)]),
+        capability,
+      })
+      if (update.changed) await client.publish({blobs: update.blobs})
+      return 'published'
+    })
+  }
+
+  /**
+   * Retires every trigger stored only on this server; afterwards trigger documents are the only
+   * triggers. A mounted agent's trigger that a document can express is published under the agent,
+   * signed by its primary account, and keeps its id (and webhook URL), firings and claims. Every
+   * other one is deleted: an agent's that has no document, a disabled or combined one, one whose
+   * action has no document form (a script, a wake, a built-in or MCP tool call), and one whose agent
+   * cannot publish under its document. What a mounted agent loses is kept in its memory under
+   * `retired-triggers/`, so it can rebuild it as a tool. Only a network failure is tried again later.
+   */
+  async retireStoredTriggers(options: {signal?: AbortSignal} = {}): Promise<{published: number; deleted: number}> {
     const rows = stmt<AgentTriggerRow, []>(
       this.#db,
-      `SELECT ${AGENT_TRIGGER_INFO_COLUMNS} FROM agent_triggers
-         WHERE document_id IS NULL AND agent_id LIKE 'hm://%' AND merged_into IS NULL`,
+      `SELECT ${AGENT_TRIGGER_INFO_COLUMNS} FROM agent_triggers WHERE document_id IS NULL AND app_id IS NULL`,
     ).all()
-    let migrated = 0
+    let published = 0
+    let deleted = 0
     for (const row of rows) {
       if (options.signal?.aborted) break
       if ((this.#triggerMigrationRetryAt.get(row.id) ?? 0) > Date.now()) continue
+      let reason: string
       try {
-        if (await this.#publishStoredTrigger(row)) migrated += 1
-        // One with no document form is not tried again until a restart brings new code.
-        else this.#triggerMigrationRetryAt.set(row.id, Number.POSITIVE_INFINITY)
+        reason = (await this.#publishStoredTrigger(row)) ?? ''
       } catch (error) {
-        // No write access yet, or the network: try again in a while. A new agent's write access is
-        // granted just after it is created, so its first triggers are retried soon.
-        const fresh = row.created_at > Date.now() - TRIGGER_MIGRATION_RETRY_MS
-        this.#triggerMigrationRetryAt.set(row.id, Date.now() + (fresh ? 30_000 : TRIGGER_MIGRATION_RETRY_MS))
-        console.warn('[Agents Triggers] Trigger stays stored on the server', {
+        this.#triggerMigrationRetryAt.set(row.id, Date.now() + TRIGGER_MIGRATION_RETRY_MS)
+        console.warn('[Agents Triggers] Could not reach Hypermedia to publish a stored trigger', {
           triggerId: row.id,
           agentId: row.agent_id,
           reason: errorMessage(error),
         })
+        continue
       }
+      if (!reason) {
+        published += 1
+        continue
+      }
+      // A new agent's default trigger starts here and moves into a document once its creator has
+      // granted the agent write access under its document, just after creating it.
+      if (WAITING_FOR_ACCESS.includes(reason) && row.created_at > Date.now() - NEW_TRIGGER_ACCESS_GRACE_MS) {
+        this.#triggerMigrationRetryAt.set(row.id, Date.now() + 30_000)
+        continue
+      }
+      this.#archiveRetiredTrigger(row, reason)
+      deleteAgentTriggerRows(this.#db, row.account_id, row.id)
+      invalidateSpaceIndex(row.account_id)
+      this.#emit({
+        type: 'account-change',
+        accountId: row.account_id,
+        reason: 'trigger-updated',
+        ...(row.agent_id ? {agentId: row.agent_id} : {}),
+      })
+      console.log('[Agents Triggers] Deleted a stored trigger', {triggerId: row.id, agentId: row.agent_id, reason})
+      deleted += 1
     }
-    return migrated
+    return {published, deleted}
   }
 
-  /** Publishes one stored trigger as a document under its agent; false when it has no document form. */
-  async #publishStoredTrigger(row: AgentTriggerRow): Promise<boolean> {
+  /** Keeps a mounted agent's deleted stored trigger in its memory, with why it was not moved. */
+  #archiveRetiredTrigger(row: AgentTriggerRow, reason: string): void {
+    if (!row.agent_id?.startsWith('hm://')) return
+    const agent = stmt<{state_dir: string}, [string, string]>(
+      this.#db,
+      `SELECT state_dir FROM agents WHERE account_id = ? AND id = ?`,
+    ).get(row.account_id, row.agent_id)
+    if (!agent) return
+    const trigger = agentTriggerRowToInfo(row)
+    const slug =
+      trigger.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'trigger'
+    try {
+      agentMemory.writeMemoryFile(
+        agent.state_dir,
+        `retired-triggers/${slug}-${row.id.slice(0, 8)}.json`,
+        JSON.stringify(
+          {
+            note: `This trigger was stored only on the agents server, which no longer keeps triggers: ${reason}. Triggers are documents now (read ~/tools/write/triggers); a script or a built-in tool call becomes a tool resource under your document that a trigger document calls (read ~/tools/write/apps).`,
+            id: trigger.id,
+            name: trigger.name,
+            enabled: trigger.enabled,
+            source: trigger.source,
+            continuation: trigger.continuation ?? null,
+            prompt: trigger.prompt,
+          },
+          null,
+          2,
+        ),
+      )
+    } catch (error) {
+      console.warn('[Agents Triggers] Could not keep a retired trigger in memory', {
+        triggerId: row.id,
+        reason: errorMessage(error),
+      })
+    }
+  }
+
+  /**
+   * Publishes one stored trigger as a document under its agent. Returns why it cannot be (it is
+   * then deleted), or nothing once it is published; throws only when Hypermedia cannot be reached.
+   */
+  async #publishStoredTrigger(row: AgentTriggerRow): Promise<string | undefined> {
     const trigger = agentTriggerRowToInfo(row)
     const agentDocId = unpackHmId(trigger.agentId)
-    if (!agentDocId?.path?.length) return false
+    if (!agentDocId?.path?.length) return 'its agent has no document'
+    if (row.merged_into) return 'it was combined into another trigger'
+    if (!trigger.enabled) return 'it was disabled'
     const continuation = trigger.continuation
-    // Documents express two actions: call a host tool (hm://), or start a session with the body.
+    // Documents express two actions: call a host tool (hm://), or start a session with the body,
+    // optionally with its own instructions and tools.
     const toolCall = continuation?.kind === 'tool' && continuation.tool.startsWith('hm://') ? continuation : null
-    const plainSession =
-      !continuation ||
-      (continuation.kind === 'newThread' &&
-        !continuation.systemPrompt &&
-        continuation.includeAgentSystemPrompt !== false &&
-        !continuation.tools)
-    if (!toolCall && !plainSession) return false
+    const session: Extract<api.TriggerContinuation, {kind: 'newThread'}> | null = !continuation
+      ? {kind: 'newThread'}
+      : continuation.kind === 'newThread'
+        ? continuation
+        : null
+    if (!toolCall && !session) {
+      return continuation?.kind === 'tool'
+        ? `it called the built-in or MCP tool ${continuation.tool}, which a trigger document cannot call`
+        : `its action (${continuation?.kind}) has no document form`
+    }
+    const prompt = trigger.prompt as HMBlockNode[]
+    const failureSession = toolCall?.onFailure === 'thread' && prompt.length > 0
+    if (session && !prompt.length) return 'it starts a session but has no message'
+    const sessionOptions =
+      session && (session.systemPrompt || session.includeAgentSystemPrompt === false || session.tools?.length)
+        ? {
+            ...(session.systemPrompt ? {systemPrompt: session.systemPrompt} : {}),
+            ...(session.includeAgentSystemPrompt === false ? {includeAgentSystemPrompt: false} : {}),
+            ...(session.tools?.length ? {tools: session.tools} : {}),
+          }
+        : null
     const definition = this.#getAgentInfo(trigger.account, trigger.agentId)?.definition
     const keyName = definition ? primarySigningKeyOf(definition) : undefined
-    if (!keyName) throw new Error('the agent has no signing account')
+    if (!keyName) return 'its agent has no signing account'
     const secret = stmt<{ciphertext: Uint8Array}, [string, string]>(
       this.#db,
       `SELECT ciphertext FROM secrets WHERE account_id = ? AND name = ?`,
     ).get(trigger.account, keyName)
-    if (!secret) throw new Error('the agent’s signing key is missing')
+    if (!secret) return 'its agent’s signing key is missing'
     const keyPair = blobs.nobleKeyPairFromSeed(decryptSecret(this.#db, secret.ciphertext))
     const signer: HMSigner = {getPublicKey: async () => keyPair.principal, sign: (data) => keyPair.sign(data)}
     const publicKey = blobs.principalToString(keyPair.principal)
     const client = createSeedClient(this.#hmServerUrl)
     const host = await client.request('Resource', agentDocId)
-    if (host.type !== 'document') throw new Error('the agent’s document is not readable')
+    if (host.type !== 'document') return NO_AGENT_DOCUMENT
     const space = agentDocId.uid
     const hostPath = '/' + agentDocId.path.join('/')
     const hostCapability = await resolveCapabilitySynced(client, space, publicKey, hostPath)
-    if (space !== publicKey && !hostCapability)
-      throw new Error('the agent cannot write its document: give it write access from its People tab')
+    if (space !== publicKey && !hostCapability) return NO_WRITE_ACCESS
     const slug =
       trigger.name
         .toLowerCase()
@@ -4520,7 +4689,7 @@ export class Service {
     for (let attempt = 2; ; attempt += 1) {
       const existing = await client.request('Resource', unpackHmId(`hm://${space}${path}`)!).catch(() => null)
       if (!existing || existing.type === 'not-found') break
-      if (attempt > 50) throw new Error('no free path for the trigger')
+      if (attempt > 50) return 'there was no free path for it under its agent'
       path = `${hostPath}/${slug}-${attempt}`
     }
     const childId = unpackHmId(`hm://${space}${path}`)!
@@ -4531,9 +4700,9 @@ export class Service {
     const fields = await triggerDocumentOps({
       source: activityTriggers.ownAccountsAsSelf(trigger.source, own),
       ...(toolCall ? {tool: toolCall.tool, ...(toolCall.input !== undefined ? {input: toolCall.input} : {})} : {}),
-      ...(trigger.enabled ? {} : {enabled: false}),
+      ...(failureSession ? {onFailure: 'session' as const} : {}),
+      ...(sessionOptions ? {session: sessionOptions} : {}),
     })
-    const prompt = toolCall ? [] : (trigger.prompt as HMBlockNode[])
     const created = await createDocumentBlobs(signer, {
       space,
       path,
@@ -4547,7 +4716,7 @@ export class Service {
           ],
         },
         ...fields.ops,
-        ...(prompt.length ? replaceContentOps([], prompt) : []),
+        ...(session || failureSession ? replaceContentOps([], prompt) : []),
       ],
     })
     const embed = await appEmbedBlobs({
@@ -4567,7 +4736,7 @@ export class Service {
       triggerId: trigger.id,
       documentId: childId.id,
     })
-    return true
+    return undefined
   }
 
   /**
@@ -4790,7 +4959,11 @@ export class Service {
     rawDefinition: api.AgentDefinition,
     viewerAccountId = accountId,
   ): api.GetAgentResponse {
-    const definition = normalizeDefinition(rawDefinition)
+    // An agent that is a document takes its instructions from the document: older apps still send
+    // the prompt they show with every settings edit, and it is ignored rather than refused.
+    const definition = normalizeDefinition(
+      agentId.startsWith('hm://') ? {...rawDefinition, systemPrompt: undefined} : rawDefinition,
+    )
     const existing = stmt<{id: string; definition_cbor: Uint8Array}, [string, string]>(
       this.#db,
       `SELECT id, definition_cbor FROM agents WHERE account_id = ? AND id = ?`,
@@ -5216,120 +5389,6 @@ export class Service {
   /** The stored webhook secret, or undefined when the trigger predates the encrypted copy. */
   #webhookTriggerSecret(triggerId: string): string | undefined {
     return readWebhookTriggerSecret(this.#db, triggerId)
-  }
-
-  async #createAgentTrigger(
-    accountId: string,
-    agentId: string,
-    rawTrigger: api.AgentTriggerInput,
-    clientRequestId?: string,
-  ): Promise<api.CreateAgentTriggerResponse> {
-    return this.#withIdempotency(accountId, 'CreateAgentTrigger', clientRequestId, {agentId, trigger: rawTrigger}, () =>
-      this.#createAgentTriggerOnce(accountId, agentId, rawTrigger),
-    )
-  }
-
-  #createAgentTriggerOnce(
-    accountId: string,
-    agentId: string,
-    rawTrigger: api.AgentTriggerInput,
-  ): api.CreateAgentTriggerResponse {
-    this.#requireAgent(accountId, agentId)
-    const trigger = normalizeAgentTriggerInput(rawTrigger)
-    assertTriggerContinuationCallable(this.#db, accountId, agentId, trigger.continuation)
-    const now = Date.now()
-    const id = crypto.randomUUID()
-    const webhookSecret =
-      trigger.source.type === 'webhook' ? nodeCrypto.randomBytes(32).toString('base64url') : undefined
-    const webhookCiphertext = webhookSecret
-      ? encryptSecret(this.#db, new TextEncoder().encode(webhookSecret))
-      : undefined
-    stmt(
-      this.#db,
-      `INSERT INTO agent_triggers (id, account_id, agent_id, name, enabled, source_cbor, prompt,
-         continuation_cbor, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run([
-      id,
-      accountId,
-      agentId,
-      trigger.name,
-      trigger.enabled ? 1 : 0,
-      cbor.encode(trigger.source),
-      serializePromptBlocksForStorage(trigger.prompt),
-      trigger.continuation ? cbor.encode(trigger.continuation) : null,
-      now,
-      now,
-    ])
-    if (webhookSecret) {
-      stmt(
-        this.#db,
-        `INSERT INTO webhook_trigger_credentials (trigger_id, secret_hash, secret_ciphertext, created_at)
-         VALUES (?, ?, ?, ?)`,
-      ).run([id, nodeCrypto.createHash('sha256').update(webhookSecret).digest(), webhookCiphertext ?? null, now])
-    }
-    const info = this.#getAgentTriggerInfo(accountId, id)
-    if (!info) throw new APIError(500, 'Agent trigger was not created')
-    invalidateSpaceIndex(accountId)
-    this.#emit({type: 'account-change', accountId, reason: 'trigger-created', agentId})
-    return {_: 'CreateAgentTriggerResponse', trigger: info, ...(webhookSecret ? {webhookSecret} : {})}
-  }
-
-  #updateAgentTrigger(
-    accountId: string,
-    triggerId: string,
-    rawPatch: api.AgentTriggerPatch,
-    expectedUpdatedAt?: number,
-  ): api.UpdateAgentTriggerResponse {
-    const existing = this.#getAgentTriggerInfo(accountId, triggerId)
-    if (!existing) throw new APIError(404, 'Agent trigger not found')
-    if (existing.documentId) throw new APIError(409, triggerIsDocumentMessage(existing.documentId, 'edit'))
-    if (existing.mergedInto)
-      throw new APIError(409, 'This trigger was combined into another trigger and cannot be edited')
-    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== existing.updatedAt) {
-      throw new APIError(409, 'This trigger changed elsewhere. Reload it before saving your changes.')
-    }
-    const patch = normalizeAgentTriggerPatch(rawPatch)
-    if (
-      patch.source &&
-      patch.source.type !== existing.source.type &&
-      (patch.source.type === 'webhook' || existing.source.type === 'webhook')
-    ) {
-      throw new APIError(400, 'Changing between webhook and non-webhook trigger sources is not supported')
-    }
-    const next: api.AgentTriggerInfo = {...existing, ...patch, updatedAt: Math.max(Date.now(), existing.updatedAt + 1)}
-    if (patch.continuation) assertTriggerContinuationCallable(this.#db, accountId, existing.agentId, next.continuation)
-    stmt(
-      this.#db,
-      `UPDATE agent_triggers
-       SET name = ?, enabled = ?, source_cbor = ?, prompt = ?, continuation_cbor = ?, updated_at = ?,
-           last_error = NULL
-       WHERE account_id = ? AND id = ?`,
-    ).run([
-      next.name,
-      next.enabled ? 1 : 0,
-      cbor.encode(next.source),
-      serializePromptBlocksForStorage(next.prompt),
-      next.continuation ? cbor.encode(next.continuation) : null,
-      next.updatedAt,
-      accountId,
-      triggerId,
-    ])
-    const trigger = this.#getAgentTriggerInfo(accountId, triggerId)
-    if (!trigger) throw new APIError(404, 'Agent trigger not found')
-    invalidateSpaceIndex(accountId)
-    this.#emit({type: 'account-change', accountId, reason: 'trigger-updated', agentId: trigger.agentId})
-    return {_: 'UpdateAgentTriggerResponse', trigger}
-  }
-
-  #deleteAgentTrigger(accountId: string, triggerId: string): api.DeleteAgentTriggerResponse {
-    const existing = this.#getAgentTriggerInfo(accountId, triggerId)
-    if (!existing) throw new APIError(404, 'Agent trigger not found')
-    if (existing.documentId) throw new APIError(409, triggerIsDocumentMessage(existing.documentId, 'delete'))
-    deleteAgentTriggerRows(this.#db, accountId, triggerId)
-    invalidateSpaceIndex(accountId)
-    this.#emit({type: 'account-change', accountId, reason: 'trigger-deleted', agentId: existing.agentId})
-    return {_: 'DeleteAgentTriggerResponse', triggerId}
   }
 
   async #createSession(
@@ -6717,7 +6776,8 @@ export class Service {
     const definition = cbor.decode<api.AgentDefinition>(agent.definition_cbor)
 
     const now = Date.now()
-    definition.systemPrompt = normalizeSystemPromptBlocks(definition.systemPrompt)
+    if (definition.systemPrompt !== undefined)
+      definition.systemPrompt = normalizeSystemPromptBlocks(definition.systemPrompt)
     // The stored `content` is what the model reads; rich messages resolve embeds
     // into inline markdown here while `blocks`/`rawMarkdown` keep the original
     // for transcript display.
@@ -6854,7 +6914,8 @@ export class Service {
     ).get(run.accountId, run.agentId)
     if (!agent) return {type: 'failed', error: {code: 'config-error', message: 'Agent not found', httpStatus: 404}}
     const definition = cbor.decode<api.AgentDefinition>(agent.definition_cbor)
-    definition.systemPrompt = normalizeSystemPromptBlocks(definition.systemPrompt)
+    if (definition.systemPrompt !== undefined)
+      definition.systemPrompt = normalizeSystemPromptBlocks(definition.systemPrompt)
     const spec = this.#spawnContextForRun(run).spec
     if (spec?.tools) {
       // Undefined parent tools means "all callables plus the publish grant" — narrowing must
@@ -9091,16 +9152,17 @@ export class Service {
       definition.signingKey && enabledKeys.includes(definition.signingKey) ? definition.signingKey : enabledKeys[0]
     const signingKeys = primaryKey ? [primaryKey, ...enabledKeys.filter((key) => key !== primaryKey)] : enabledKeys
     // A mounted agent's instructions are its document: the latest published version, read each
-    // turn. Until a writer moves the prompt into the document (it has no text yet, only card
-    // embeds), the prompt stored with the agent still applies.
+    // turn. Only an agent with no document still has instructions stored with it.
     const documentPrompt =
       runPromptProfile?.includeAgentSystemPrompt === false ? null : await this.#agentDocumentPrompt(agentId)
     const agentPromptBlocks =
       runPromptProfile?.includeAgentSystemPrompt === false
         ? []
-        : documentPrompt?.blocks.length
-          ? documentPrompt.blocks
-          : normalizeSystemPromptBlocks(definition.systemPrompt)
+        : agentId.startsWith('hm://')
+          ? documentPrompt?.blocks ?? []
+          : definition.systemPrompt !== undefined
+            ? normalizeSystemPromptBlocks(definition.systemPrompt)
+            : []
     const additionalPrompt = runPromptProfile?.systemPrompt ?? runPromptProfile?.prompt
     const requestedPromptBlocks = additionalPrompt
       ? [...agentPromptBlocks, ...normalizeSystemPromptBlocks(additionalPrompt)]
@@ -11449,18 +11511,7 @@ export class Service {
           this.#db,
           `INSERT INTO action_idempotency (account_id, action, client_request_id, request_cbor, response_cbor, created_at)
            VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run([
-          accountId,
-          action,
-          normalizedId,
-          requestCBOR,
-          cbor.encode(
-            response._ === 'CreateAgentTriggerResponse' && response.webhookSecret
-              ? {encryptedIdempotencyResponse: encryptSecret(this.#db, cbor.encode(response))}
-              : response,
-          ),
-          Date.now(),
-        ])
+        ).run([accountId, action, normalizedId, requestCBOR, cbor.encode(response), Date.now()])
       }
       this.#db.run('COMMIT')
       return response
@@ -13085,7 +13136,7 @@ export function buildSpaceIndex(input: SpaceIndexInput): string {
     'tools/ (read ~/tools/<name> for a contract; call runs one; your own tools are resources in apps or your agent, called by hm:// URL)',
     ...toolLines,
     memoryLine,
-    `triggers/ (read ~/triggers/; write ~/triggers/<name> creates or edits an automation)${
+    `triggers/ (read ~/triggers/: every trigger you run, with its firings; triggers are documents)${
       activeTriggers.length ? ` — active: ${activeTriggers.map((row) => row.name).join(' · ')}` : ''
     }`,
     '</space>',
@@ -13651,7 +13702,7 @@ function jsonSafeToolOutput(value: unknown): unknown {
   return JSON.parse(safeJSONStringify(value))
 }
 
-function normalizeSystemPromptBlocks(raw: api.AgentDefinition['systemPrompt']): HMBlockNode[] {
+function normalizeSystemPromptBlocks(raw: string | api.AgentPromptBlock[]): HMBlockNode[] {
   return normalizePromptBlocks(raw, 'System prompt')
 }
 
@@ -13735,11 +13786,11 @@ function normalizeDefinition(raw: api.AgentDefinition): api.AgentDefinition {
   if (!raw || typeof raw !== 'object') throw new APIError(400, 'Agent definition is required')
 
   const name = normalizeBoundedString(raw.name, 'Agent name', MAX_NAME_BYTES)
-  const systemPrompt = normalizeSystemPromptBlocks(raw.systemPrompt)
   const modelProvider = normalizeBoundedString(raw.modelProvider, 'Model provider', MAX_NAME_BYTES)
   const model = normalizeBoundedString(raw.model, 'Model', MAX_MODEL_BYTES)
 
-  const definition: api.AgentDefinition = {name, systemPrompt, modelProvider, model}
+  const definition: api.AgentDefinition = {name, modelProvider, model}
+  if (raw.systemPrompt !== undefined) definition.systemPrompt = normalizeSystemPromptBlocks(raw.systemPrompt)
 
   if (raw.reasoningLevel !== undefined) {
     if (!isReasoningLevel(raw.reasoningLevel)) throw new APIError(400, 'Reasoning level is invalid')
@@ -13881,20 +13932,6 @@ function isHeadlessContinuation(
   continuation: api.TriggerContinuation | undefined,
 ): continuation is Extract<api.TriggerContinuation, {kind: 'tool' | 'script'}> {
   return continuation?.kind === 'tool' || continuation?.kind === 'script'
-}
-
-function normalizeAgentTriggerPatch(
-  raw: api.AgentTriggerPatch,
-): Omit<api.AgentTriggerPatch, 'prompt'> & {prompt?: HMBlockNode[]} {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new APIError(400, 'Agent trigger patch is required')
-  const patch: Omit<api.AgentTriggerPatch, 'prompt'> & {prompt?: HMBlockNode[]} = {}
-  if (raw.name !== undefined) patch.name = normalizeBoundedString(raw.name, 'Trigger name', MAX_NAME_BYTES)
-  if (raw.enabled !== undefined) patch.enabled = normalizeBoolean(raw.enabled, 'Trigger enabled')
-  if (raw.source !== undefined) patch.source = normalizeAgentTriggerSource(raw.source)
-  if (raw.prompt !== undefined) patch.prompt = normalizePromptBlocks(raw.prompt, 'Trigger prompt')
-  if (raw.continuation !== undefined) patch.continuation = normalizeTriggerContinuation(raw.continuation)
-  if (Object.keys(patch).length === 0) throw new APIError(400, 'Agent trigger patch is empty')
-  return patch
 }
 
 /**
@@ -15942,6 +15979,21 @@ export async function resolveWriteTrigger(
         }
       : null
   }
+  // A schedule this frequent wakes a model a dozen times an hour; an agent once "repaired" a
+  // mention trigger into a one-minute schedule. It needs saying so.
+  const schedule = source?.type === 'schedule' ? source.schedule : null
+  if (
+    schedule?.kind === 'interval' &&
+    schedule.unit === 'minutes' &&
+    schedule.every < 5 &&
+    raw.frequentSchedule !== true
+  )
+    throw new APIError(
+      400,
+      `A schedule every ${schedule.every} minute${schedule.every === 1 ? '' : 's'} fires ${Math.round(
+        60 / schedule.every,
+      )} times an hour. Use an activity source to react to events, or a slower schedule. Only when the user explicitly asked for this frequency, add frequentSchedule: true to options.trigger.`,
+    )
   return {metadata, blobs: []}
 }
 
@@ -16296,90 +16348,6 @@ function activityFiringContext(
   }
 }
 
-function combineAgentTriggers(
-  db: Database,
-  accountId: string,
-  input: Omit<api.CombineAgentTriggers, '_'>,
-): api.AgentTriggerInfo {
-  return db.transaction(() => {
-    if (input.triggerId === input.otherTriggerId) throw new APIError(400, 'Choose two different triggers')
-    const get = (id: string) =>
-      stmt<AgentTriggerRow, [string, string]>(
-        db,
-        `SELECT ${AGENT_TRIGGER_INFO_COLUMNS} FROM agent_triggers WHERE account_id = ? AND id = ?`,
-      ).get(accountId, id)
-    const targetRow = get(input.triggerId)
-    const otherRow = get(input.otherTriggerId)
-    if (!targetRow || !otherRow || targetRow.agent_id !== otherRow.agent_id)
-      throw new APIError(404, 'Triggers must belong to the same agent')
-    const target = agentTriggerRowToInfo(targetRow)
-    const other = agentTriggerRowToInfo(otherRow)
-    if (other.mergedInto === target.id && !target.mergedInto) return target
-    if (target.mergedInto || other.mergedInto) throw new APIError(409, 'A selected trigger has already been combined')
-    if (input.expectedUpdatedAt !== target.updatedAt || input.otherExpectedUpdatedAt !== other.updatedAt) {
-      throw new APIError(409, 'A trigger changed elsewhere. Reload both triggers before combining them.')
-    }
-    const targetConditions = protocol.activityConditions(target.source, target.id)
-    const otherConditions = protocol.activityConditions(other.source, other.id)
-    if (!targetConditions.length || !otherConditions.length)
-      throw new APIError(400, 'Only activity triggers can be combined')
-    const ids = new Set(targetConditions.map(({id}) => id))
-    const source = normalizeAgentTriggerSource({
-      type: 'activity',
-      conditions: [
-        ...targetConditions,
-        ...otherConditions.map((condition) => {
-          const id = ids.has(condition.id) ? crypto.randomUUID() : condition.id
-          ids.add(id)
-          return {...condition, id}
-        }),
-      ],
-    })
-    // Preserve the legacy view before changing the survivor's name/source/prompt. These old
-    // records do not claim knowledge of which conditions matched at their original dispatch.
-    for (const original of [target, other]) {
-      const firings = stmt<{id: string; activity_cbor: Uint8Array}, [string]>(
-        db,
-        `SELECT id, activity_cbor FROM trigger_firings WHERE trigger_id = ? AND context_cbor IS NULL`,
-      ).all(original.id)
-      for (const firing of firings) {
-        stmt(db, `UPDATE trigger_firings SET context_cbor = ? WHERE id = ?`).run([
-          cbor.encode(activityFiringContext(original, cbor.decode(firing.activity_cbor))),
-          firing.id,
-        ])
-      }
-      stmt(
-        db,
-        `INSERT OR IGNORE INTO trigger_event_claims (account_id, trigger_id, activity_key)
-        SELECT account_id, ?, activity_key FROM trigger_firings WHERE account_id = ? AND trigger_id = ?`,
-      ).run([target.id, accountId, original.id])
-      stmt(
-        db,
-        `INSERT OR IGNORE INTO trigger_event_claims (account_id, trigger_id, activity_key)
-        SELECT account_id, ?, activity_key FROM trigger_event_claims WHERE account_id = ? AND trigger_id = ?`,
-      ).run([target.id, accountId, original.id])
-    }
-    const action = input.useOtherAction ? other : target
-    const now = Math.max(Date.now(), target.updatedAt + 1, other.updatedAt + 1)
-    stmt(
-      db,
-      `UPDATE agent_triggers SET source_cbor = ?, prompt = ?, continuation_cbor = ?, updated_at = ?, last_error = NULL WHERE id = ?`,
-    ).run([
-      cbor.encode(source),
-      serializePromptBlocksForStorage(action.prompt),
-      action.continuation ? cbor.encode(action.continuation) : null,
-      now,
-      target.id,
-    ])
-    stmt(db, `UPDATE agent_triggers SET enabled = 0, merged_into = ?, updated_at = ? WHERE id = ?`).run([
-      target.id,
-      now,
-      other.id,
-    ])
-    return agentTriggerRowToInfo(get(target.id)!)
-  })()
-}
-
 /** Deletes one trigger and its firing rows, detaching run history first. Shared by the signed action and the write verb. */
 /** Why a trigger defined by a document cannot be changed through the server: the document is the trigger. */
 /** How an agent changes a trigger that is a document: through the document, never ~/triggers. */
@@ -16387,14 +16355,13 @@ function triggerDocumentEditHint(documentId: string): string {
   return `It is the document ${documentId}: change it by writing that address with options.action "update" and options.trigger (only what changes, e.g. {"enabled": false} to pause it, or {"source": …} to reschedule), and its content for the message; delete it with options.action "delete".`
 }
 
-function triggerIsDocumentMessage(documentId: string, verb: 'edit' | 'delete'): string {
-  return verb === 'edit'
-    ? `This trigger is a document, so ~/triggers cannot change it. ${triggerDocumentEditHint(documentId)}`
-    : `This trigger is the document ${documentId}: delete it, or remove its card from its app or agent, to delete the trigger.`
-}
-
 /** How long a stored trigger that could not be published waits before the next try. */
 const TRIGGER_MIGRATION_RETRY_MS = 10 * 60_000
+/** How long a new stored trigger waits for its agent's write access before it is deleted instead. */
+const NEW_TRIGGER_ACCESS_GRACE_MS = 60 * 60_000
+const NO_AGENT_DOCUMENT = 'its agent’s document could not be found'
+const NO_WRITE_ACCESS = 'its agent cannot write its own document'
+const WAITING_FOR_ACCESS = [NO_AGENT_DOCUMENT, NO_WRITE_ACCESS]
 
 /** How long a trigger row linked to a document survives its host not listing it (propagation lag). */
 const TRIGGER_DOCUMENT_GRACE_MS = 10 * 60_000
@@ -16515,6 +16482,61 @@ export function projectTriggerDocument(
   }
 }
 
+/**
+ * Stores a trigger row with no document. The server makes one only for a new agent's default
+ * trigger, which then moves into a trigger document (see `retireStoredTriggers`); tests use it to
+ * drive the trigger engine without publishing documents.
+ */
+export function storeAgentTrigger(
+  db: Database,
+  accountId: string,
+  agentId: string,
+  rawTrigger: api.AgentTriggerInput,
+): {trigger: api.AgentTriggerInfo; webhookSecret?: string} {
+  if (!stmt(db, `SELECT id FROM agents WHERE account_id = ? AND id = ?`).get(accountId, agentId))
+    throw new APIError(404, 'Agent not found')
+  const trigger = normalizeAgentTriggerInput(rawTrigger)
+  assertTriggerContinuationCallable(db, accountId, agentId, trigger.continuation)
+  const now = Date.now()
+  const id = crypto.randomUUID()
+  const webhookSecret = trigger.source.type === 'webhook' ? nodeCrypto.randomBytes(32).toString('base64url') : undefined
+  stmt(
+    db,
+    `INSERT INTO agent_triggers (id, account_id, agent_id, name, enabled, source_cbor, prompt,
+       continuation_cbor, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run([
+    id,
+    accountId,
+    agentId,
+    trigger.name,
+    trigger.enabled ? 1 : 0,
+    cbor.encode(trigger.source),
+    serializePromptBlocksForStorage(trigger.prompt),
+    trigger.continuation ? cbor.encode(trigger.continuation) : null,
+    now,
+    now,
+  ])
+  if (webhookSecret) {
+    stmt(
+      db,
+      `INSERT INTO webhook_trigger_credentials (trigger_id, secret_hash, secret_ciphertext, created_at)
+       VALUES (?, ?, ?, ?)`,
+    ).run([
+      id,
+      nodeCrypto.createHash('sha256').update(webhookSecret).digest(),
+      encryptSecret(db, new TextEncoder().encode(webhookSecret)),
+      now,
+    ])
+  }
+  const row = stmt<AgentTriggerRow, [string]>(
+    db,
+    `SELECT ${AGENT_TRIGGER_INFO_COLUMNS} FROM agent_triggers WHERE id = ?`,
+  ).get(id)
+  if (!row) throw new APIError(500, 'Agent trigger was not created')
+  return {trigger: agentTriggerRowToInfo(row), ...(webhookSecret ? {webhookSecret} : {})}
+}
+
 function deleteAgentTriggerRows(db: Database, accountId: string, triggerId: string): void {
   const transaction = db.transaction(() => {
     // Run history survives trigger deletion detached from its firing rows.
@@ -16620,36 +16642,8 @@ function triggersListing(context: AgentServicePiToolContext): Record<string, unk
   return {
     summary: `${rows.length} trigger${
       rows.length === 1 ? '' : 's'
-    }. Read ~/triggers/<name> for one. A trigger with a document (most are) is changed through that document: write its address with options.action "update" and options.trigger; read ~/tools/write/triggers. Write ~/triggers/<name> only for what a document cannot express (a workflow script, a wake).`,
+    }. Read ~/triggers/<name> for one and its recent firings. Every trigger is a document: change one by writing its document address with options.action "update" and options.trigger, and publish a new one under your document; read ~/tools/write/triggers.`,
     triggers: rows.map(triggerListingEntry),
-    contract: [
-      "write ~/triggers/<name> with JSON content {source, prompt, enabled?, continuation?, name?}. <name> may be the trigger's name or id; name in the content renames an existing trigger, and an edit without it keeps the current name.",
-      'Choose the source by what should start it:',
-      '  someone @mentions an account → {type: "user-mention", mentionedAccounts: [uid], resourcePrefix?}',
-      '  someone replies directly to a comment by an account → {type: "comment-reply", repliedToAccounts: [uid], resourcePrefix?} (never fires on the account replying to itself)',
-      '  someone comments on any document an account authored, wherever it lives → {type: "document-author-comment", documentAuthors: [uid], resourcePrefix?} (never fires on the author\'s own comments)',
-      '  any new comment on a document or everything under it → {type: "document-comment", resource, author?}',
-      '  other changes under a document or space → {type: "site-update", resourcePrefix, eventTypes?} with eventTypes from doc-update, comment, citation, capability, contact (never fires on what this agent itself wrote or commented, unless includeOwnActivity: true)',
-      '  a time → {type: "schedule", schedule: {kind: "interval", every, unit: "minutes"|"hours"} | {kind: "weekly", daysOfWeek: [0-6], timeOfDay: "HH:MM" (or timesOfDay: ["HH:MM", ...] for several a day), timezone} | {kind: "once", runAt: epochMs}}',
-      '  another run finishing → {type: "run-completed", agentId?, status?, titleMatch?} · an HTTP request → {type: "webhook"}',
-      'resource and resourcePrefix are hm://<account uid>[/path]; there are no wildcards and no "everything" filter. Account fields take bare account uids, or "self" for whichever accounts this agent signs as (it follows a new primary account).',
-      'Several activity sources can share ONE action: {type: "activity", conditions: [{id: "stable-id", source: <user-mention, comment-reply, document-author-comment, document-comment or site-update source>}, ...]}. Any condition matches; one event fires once even when it matches several. Preserve condition IDs when editing. Schedules, webhooks and run-completed stay standalone.',
-      'Read existing triggers first: agents already have a default trigger for mentions of their account, replies to their comments, and comments on documents they authored. Extend its conditions when the same instructions should handle another event.',
-      'If no source expresses what the user asked for, say so and propose the closest option. Do not approximate with a broad filter plus code or prompt instructions that discard most firings: every firing costs a run.',
-      'Check a trigger before saving it: write with options {dryRun: true} validates it and, for activity sources, reports how many recent events it would have fired on, with examples. Nothing is saved, so never create test triggers.',
-      'Edits keep what starts a trigger: changing an existing trigger to a different kind of source needs options {replaceSource: true}, and interval schedules under 5 minutes need options {frequentSchedule: true}. Set these only when the user explicitly asked for that.',
-      'To combine existing activity triggers while retaining history and deduplication, write the surviving ~/triggers/<name> with options {combineWith: <other name or ID>, useOtherAction?: boolean}. Read both first and choose the shared action deliberately. The other trigger is retired. options.expectedUpdatedAt guards ordinary edits against concurrent changes.',
-      'prompt: customizable markdown that starts the session when the trigger fires; webhook JSON is appended separately as untrusted trigger context.',
-      'Creating a webhook through write returns its secret endpoint path (the secret is the last URL segment; it may also be sent as a Bearer header instead), and read ~/triggers/<name> shows it again.',
-      'continuation (optional) — what a firing does:',
-      '  {kind: "newThread"} (default): start a thread from the prompt; a model handles every firing.',
-      '  {kind: "tool", tool, input?, onFailure?}: call ONE tool headlessly with NO model — tool is read, write, any callable tool (search, web_search, execute, navigate), an enabled MCP tool, or the hm:// URL of a tool resource (a tool in an app or your agent). input defaults to the trigger event; otherwise it is a JSON template where the strings "$event" and "$event.<path>" are replaced from the event (a webhook body is "$event.payload"). The call runs as a durable run linked from the firing (read run:<id> for its output).',
-      '  {kind: "script", script, input?, onFailure?}: run a workflow script headlessly — the same `export default async function (input, ctx) {…}` module a script child takes, with input = {event, input, trigger: {id, name, firingId}}. Use ctx.call for tools, ctx.delegate to bring in a model only when needed, ctx.waitForEvent to pause for a person. Linted when written.',
-      '  {kind: "wake", signal, runId?, payload?}: deliver a signal into a run parked on ctx.waitForEvent.',
-      '  onFailure (tool/script): "none" (default) records the error on the firing and the trigger; "thread" also starts a thread from the prompt with the failure attached so a model can recover — the cheap way to keep a model out of the loop until something goes wrong. prompt may be omitted for tool/script triggers.',
-      'Pattern: publish a tool resource in an app or your agent (read ~/tools/write/apps), then write a webhook trigger with continuation {kind: "tool", tool: "hm://<its URL>", input: {payload: "$event.payload"}, onFailure: "thread"} — deliveries run your code directly and only a failure wakes you.',
-      'enabled defaults to true; write with enabled false to turn a trigger off. {delete: true} removes one.',
-    ].join('\n'),
   }
 }
 
@@ -16743,42 +16737,6 @@ function triggerSourceKind(source: api.AgentTriggerSource): string {
   return protocol.activityConditions(source).length ? 'activity' : source.type
 }
 
-/**
- * Agent-written triggers must not quietly change what starts them or wake a model every minute:
- * both happened when an agent "repaired" a mention trigger into a one-minute schedule. Either needs
- * an explicit option, which the error tells the agent to set only when the user asked for it.
- */
-function assertAgentTriggerWriteIntent(
-  trigger: api.AgentTriggerInput,
-  row: AgentTriggerRow | undefined,
-  options: Record<string, unknown>,
-): void {
-  if (row && options.replaceSource !== true) {
-    const before = triggerSourceKind(cbor.decode<api.AgentTriggerSource>(row.source_cbor))
-    const after = triggerSourceKind(trigger.source)
-    if (before !== after) {
-      throw new APIError(
-        400,
-        `"${row.name}" is started by ${before}; this write would make it a ${after} trigger. Write a separate trigger for a different kind of event. Only when the user asked to change what starts this trigger, write again with options {replaceSource: true}.`,
-      )
-    }
-  }
-  const schedule = trigger.source.type === 'schedule' ? trigger.source.schedule : null
-  if (
-    schedule?.kind === 'interval' &&
-    schedule.unit === 'minutes' &&
-    schedule.every < 5 &&
-    options.frequentSchedule !== true
-  ) {
-    throw new APIError(
-      400,
-      `A schedule every ${schedule.every} minute${schedule.every === 1 ? '' : 's'} fires ${Math.round(
-        60 / schedule.every,
-      )} times an hour. Use an activity source to react to events, or a slower schedule. Only when the user explicitly asked for this frequency, write again with options {frequentSchedule: true}.`,
-    )
-  }
-}
-
 /** Recent activity a dry run checks: about as far back as a couple of monitor polls reach. */
 const TRIGGER_DRY_RUN_PAGES = 2
 const TRIGGER_DRY_RUN_PAGE_SIZE = 50
@@ -16787,25 +16745,18 @@ const TRIGGER_DRY_RUN_PAGE_SIZE = 50
  * Validates a trigger write and, for activity sources, replays recent activity through the matcher
  * without saving anything — so an agent can check a filter instead of creating test triggers.
  */
-async function dryRunTriggerWrite(
+/**
+ * What a dry run of a trigger document write reports about its source: how often it would have
+ * fired on recent activity, so an agent sees a filter that is too broad before it publishes it.
+ */
+async function replayTriggerSource(
   context: AgentServicePiToolContext,
-  trigger: api.AgentTriggerInput,
-  row: AgentTriggerRow | undefined,
+  source: api.AgentTriggerSource,
 ): Promise<Record<string, unknown>> {
-  const base = {
-    dryRun: true,
-    saved: false,
-    name: trigger.name,
-    action: row ? 'update' : 'create',
-    when: triggerSourceSummaryLine(trigger.source),
-    does: triggerContinuationSummaryLine(trigger.continuation),
-  }
-  const conditions = protocol.activityConditions(trigger.source, 'condition')
+  const base = {when: triggerSourceSummaryLine(source)}
+  const conditions = protocol.activityConditions(source, 'condition')
   if (!conditions.length) {
-    return {
-      ...base,
-      summary: `Valid ${trigger.source.type} trigger; nothing was saved. Only activity sources can be checked against recent events.`,
-    }
+    return {...base, summary: `Only activity sources can be checked against recent events.`}
   }
   const client = createSeedClient(context.hmServerUrl)
   const events: activityTriggers.ActivityFeedEvent[] = []
@@ -16850,11 +16801,11 @@ async function dryRunTriggerWrite(
   const broad = events.length >= 20 && wouldFire / events.length > 0.25
   return {
     ...base,
-    summary: `Nothing was saved. Of the ${
-      events.length
-    } most recent activity events, this trigger would fire ${wouldFire} time${wouldFire === 1 ? '' : 's'}.${
-      broad ? ' That is a large share of all activity: the filter is probably too broad.' : ''
-    }${wouldFire === 0 ? ' No recent event matched; that can be correct for rare events.' : ''}`,
+    summary: `Of the ${events.length} most recent activity events, this trigger would fire ${wouldFire} time${
+      wouldFire === 1 ? '' : 's'
+    }.${broad ? ' That is a large share of all activity: the filter is probably too broad.' : ''}${
+      wouldFire === 0 ? ' No recent event matched; that can be correct for rare events.' : ''
+    }`,
     scannedEvents: events.length,
     wouldFire,
     matchesPerCondition: perCondition,
@@ -16866,213 +16817,6 @@ async function dryRunTriggerWrite(
   }
 }
 
-/**
- * Writes one trigger for `write ~/triggers/<name>`: create, edit, enable/disable, or delete. The
- * agent manages its own triggers directly — `enabled` is honored as written (defaulting to true),
- * so "do this every morning" becomes a trigger that is live the moment the agent writes it.
- */
-async function writeTriggerAddress(
-  context: AgentServicePiToolContext,
-  name: string,
-  content: string | undefined,
-  options: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const serverUrl = await agentServerUrlOf(context)
-  if (!name || name.includes('/')) throw new APIError(400, 'write ~/triggers/<name> needs a single trigger name')
-  const existing = triggerRowsByAddressName(context.db, context.accountId, context.agentId, name)
-  if (existing.length > 1) {
-    throw new APIError(
-      400,
-      `${existing.length} triggers are named "${name}" — address one by id instead: ${existing
-        .map((row) => `~/triggers/${row.id}`)
-        .join(', ')}`,
-    )
-  }
-  const row = existing[0]
-  // A trigger published as a document is that document: change it there.
-  if (row?.document_id)
-    throw new APIError(409, triggerIsDocumentMessage(row.document_id, options.delete === true ? 'delete' : 'edit'))
-
-  if (options.dryRun === true && (options.delete === true || options.combineWith !== undefined)) {
-    throw new APIError(400, 'dryRun checks trigger content; it cannot preview a delete or a combine')
-  }
-  if (options.delete === true) {
-    if (!row) return {summary: `No trigger named ${name}.`, name, deleted: false}
-    deleteAgentTriggerRows(context.db, context.accountId, row.id)
-    context.onTriggersChange?.()
-    return {summary: `Deleted trigger "${row.name}".`, name: row.name, id: row.id, deleted: true}
-  }
-
-  if (options.combineWith !== undefined) {
-    if (!row) throw new APIError(404, 'The surviving trigger does not exist')
-    const others = triggerRowsByAddressName(
-      context.db,
-      context.accountId,
-      context.agentId,
-      normalizeBoundedString(options.combineWith, 'Trigger to combine', MAX_NAME_BYTES),
-    )
-    if (others.length !== 1) throw new APIError(400, 'Name one existing trigger to combine, using its ID if ambiguous')
-    const other = others[0]!
-    const trigger = combineAgentTriggers(context.db, context.accountId, {
-      triggerId: row.id,
-      otherTriggerId: other.id,
-      expectedUpdatedAt: row.updated_at,
-      otherExpectedUpdatedAt: other.updated_at,
-      useOtherAction:
-        options.useOtherAction === undefined ? false : normalizeBoolean(options.useOtherAction, 'Use other action'),
-    })
-    context.onTriggersChange?.()
-    return {
-      summary: `Combined "${other.name}" into "${trigger.name}". The original history is retained; future events run the shared action once.`,
-      trigger,
-    }
-  }
-
-  let parsed: unknown
-  try {
-    parsed = content !== undefined ? (JSON.parse(content) as unknown) : options.trigger
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      throw new APIError(400, 'write ~/triggers/<name> expects JSON content: {source, prompt, enabled?, continuation?}')
-    }
-    throw error
-  }
-  if (!isRecord(parsed)) {
-    throw new APIError(400, 'write ~/triggers/<name> expects JSON content: {source, prompt, enabled?, continuation?}')
-  }
-  // The address picks the trigger, so a name in the content never retargets the write: it renames the trigger the
-  // address found. Without one, an edit keeps the current name (the address may be the trigger's id), and a new
-  // trigger takes its address as its name.
-  const trigger = normalizeAgentTriggerInput({
-    ...parsed,
-    name: row && parsed.name !== undefined ? parsed.name : row?.name ?? name,
-  } as api.AgentTriggerInput)
-  if (row && trigger.name !== row.name) {
-    const clashes = triggerRowsByAddressName(context.db, context.accountId, context.agentId, trigger.name)
-    if (clashes.some((other) => other.id !== row.id))
-      throw new APIError(409, `Another trigger is already named "${trigger.name}". Choose a different name.`)
-  }
-  assertTriggerContinuationCallable(context.db, context.accountId, context.agentId, trigger.continuation)
-  assertAgentTriggerWriteIntent(trigger, row, options)
-  // A mounted agent's new trigger is a document, in the app it works for or under the agent, so its
-  // user sees and edits it there. ~/triggers keeps what a document cannot express, and serves an
-  // agent that cannot publish documents (it has none yet, e.g. no write access to its document).
-  const continuation = trigger.continuation
-  const documentForm =
-    !continuation ||
-    (continuation.kind === 'tool' && continuation.tool.startsWith('hm://')) ||
-    (continuation.kind === 'newThread' &&
-      !continuation.systemPrompt &&
-      continuation.includeAgentSystemPrompt !== false &&
-      !continuation.tools)
-  const publishesDocuments =
-    context.agentId.startsWith('hm://') &&
-    !!stmt<{id: string}, [string, string]>(
-      context.db,
-      `SELECT id FROM agent_triggers WHERE account_id = ? AND agent_id = ? AND document_id IS NOT NULL LIMIT 1`,
-    ).get(context.accountId, context.agentId)
-  if (!row && documentForm && publishesDocuments)
-    throw new APIError(
-      400,
-      `Create this trigger as a document, where your user sees it: write hm://… with the message as content and options.trigger {source, …}. Put it under your document: ${context.agentId}/<name> (an app's own triggers call its tools). Read ~/tools/write/triggers. ~/triggers/<name> is only for what a document cannot express (a workflow script, a wake).`,
-    )
-  if (options.dryRun === true) return dryRunTriggerWrite(context, trigger, row)
-  if (row) {
-    if (row.merged_into) throw new APIError(409, 'This trigger was combined into another trigger and cannot be edited')
-    if (options.expectedUpdatedAt !== undefined && options.expectedUpdatedAt !== row.updated_at) {
-      throw new APIError(409, 'This trigger changed elsewhere. Read it again before saving.')
-    }
-    const existingSource = cbor.decode<api.AgentTriggerSource>(row.source_cbor)
-    if (
-      trigger.source.type !== existingSource.type &&
-      (trigger.source.type === 'webhook' || existingSource.type === 'webhook')
-    ) {
-      throw new APIError(400, 'Changing between webhook and non-webhook trigger sources is not supported')
-    }
-  }
-  const now = Math.max(Date.now(), (row?.updated_at ?? 0) + 1)
-  let id: string
-  let webhookSecret: string | undefined
-  if (row) {
-    id = row.id
-    stmt(
-      context.db,
-      `UPDATE agent_triggers
-       SET name = ?, enabled = ?, source_cbor = ?, prompt = ?, continuation_cbor = ?,
-           updated_at = ?, last_error = NULL
-       WHERE account_id = ? AND id = ?`,
-    ).run([
-      trigger.name,
-      trigger.enabled ? 1 : 0,
-      cbor.encode(trigger.source),
-      serializePromptBlocksForStorage(trigger.prompt),
-      trigger.continuation ? cbor.encode(trigger.continuation) : null,
-      now,
-      context.accountId,
-      id,
-    ])
-  } else {
-    id = crypto.randomUUID()
-    stmt(
-      context.db,
-      `INSERT INTO agent_triggers (id, account_id, agent_id, name, enabled, source_cbor, prompt,
-         continuation_cbor, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run([
-      id,
-      context.accountId,
-      context.agentId,
-      trigger.name,
-      trigger.enabled ? 1 : 0,
-      cbor.encode(trigger.source),
-      serializePromptBlocksForStorage(trigger.prompt),
-      trigger.continuation ? cbor.encode(trigger.continuation) : null,
-      now,
-      now,
-    ])
-    if (trigger.source.type === 'webhook') {
-      webhookSecret = nodeCrypto.randomBytes(32).toString('base64url')
-      stmt(
-        context.db,
-        `INSERT INTO webhook_trigger_credentials (trigger_id, secret_hash, secret_ciphertext, created_at)
-         VALUES (?, ?, ?, ?)`,
-      ).run([
-        id,
-        nodeCrypto.createHash('sha256').update(webhookSecret).digest(),
-        encryptSecret(context.db, new TextEncoder().encode(webhookSecret)),
-        now,
-      ])
-    }
-  }
-  context.onTriggersChange?.()
-  return {
-    summary: `Saved trigger "${trigger.name}" (${trigger.enabled ? 'enabled' : 'disabled'}): ${triggerSourceSummaryLine(
-      trigger.source,
-    )} → ${triggerContinuationSummaryLine(trigger.continuation)}.`,
-    id,
-    name: trigger.name,
-    enabled: trigger.enabled,
-    source: trigger.source,
-    prompt: promptBlocksToMarkdown(normalizePromptBlocks(trigger.prompt, 'Trigger prompt')),
-    ...(webhookSecret
-      ? {
-          webhook: {
-            ...(serverUrl ? {endpoint: new URL(`/hm/api/agents/webhooks/${id}/${webhookSecret}`, serverUrl).href} : {}),
-            endpointPath: `/hm/api/agents/webhooks/${id}/${webhookSecret}`,
-            secret: webhookSecret,
-            alternative: `Senders that cannot use the secret URL may POST to /hm/api/agents/webhooks/${id} with the header Authorization: Bearer ${webhookSecret}`,
-            requiredHeaders: {'Content-Type': 'application/json'},
-            optionalHeaders: {
-              'Idempotency-Key':
-                '<unique delivery id; a retry with the same key and identical body is deduplicated, a different body is rejected>',
-            },
-            note: 'read ~/triggers/<name> shows this URL again.',
-          },
-        }
-      : {}),
-  }
-}
-
 /** Reads `~/self`: everything the agent is allowed to know about its own configuration. */
 function readSelfAddress(context: AgentServicePiToolContext): Record<string, unknown> {
   const definition = context.definition
@@ -17081,12 +16825,16 @@ function readSelfAddress(context: AgentServicePiToolContext): Record<string, unk
     `SELECT id, name, type FROM model_providers WHERE account_id = ? AND id = ?`,
   ).get(context.accountId, definition.modelProvider)
   let systemPrompt = ''
-  try {
-    systemPrompt =
-      typeof definition.systemPrompt === 'string'
-        ? definition.systemPrompt
-        : promptBlocksToMarkdown(normalizePromptBlocks(definition.systemPrompt, 'Prompt'))
-  } catch {}
+  if (context.agentId.startsWith('hm://')) {
+    systemPrompt = `Your instructions are your document, ${context.agentId}: read it to see them, and a writer of it edits them there.`
+  } else if (definition.systemPrompt !== undefined) {
+    try {
+      systemPrompt =
+        typeof definition.systemPrompt === 'string'
+          ? definition.systemPrompt
+          : promptBlocksToMarkdown(normalizePromptBlocks(definition.systemPrompt, 'Prompt'))
+    } catch {}
+  }
   const triggerRows = agentTriggerRows(context.db, context.accountId, context.agentId)
   let memory: Record<string, unknown> | undefined
   try {
@@ -17142,10 +16890,10 @@ function readSelfAddress(context: AgentServicePiToolContext): Record<string, unk
             )}) to delegate — cheaper models with reasoning off for simple subtasks, stronger ones thinking harder for hard reasoning. Omit both to inherit your model and level.`,
           ]
         : []),
-      'Automations are trigger documents: publish one with write and options.trigger (read ~/tools/write/triggers) under your document (an app’s own triggers call its tools), and your user sees it there. Change, pause or delete one by writing its document (options.action "update" or "delete"). ~/triggers/ lists every trigger you run with its firings; write ~/triggers/<name> only for what a document cannot express (a workflow script with continuation {kind: "script"}, a wake). A trigger can start a session with you, or call a tool with no model at all.',
+      'Automations are trigger documents: publish one with write and options.trigger (read ~/tools/write/triggers) under your document (an app’s own triggers call its tools), and your user sees it there. Change, pause or delete one by writing its document (options.action "update" or "delete"). ~/triggers/ lists every trigger you run with its firings. A trigger can start a session with you, or call a tool resource with no model at all.',
       'Browse your other conversations with read thread: (options {query, agentId, limit}) and read one with thread:<id>.',
       "Delegation is budgeted: `delegation` shows your thoroughness preset and its maximum depth and children per run; a session may override the preset. Each turn's system prompt tells you your current depth and how much room your children have; a leaf worker gets no delegate verb at all.",
-      'Your definition (name, model, system prompt, grants, signing keys, thoroughness) is edited by the user in the desktop; you cannot change it yourself.',
+      'Your settings (model, grants, signing keys, thoroughness) are edited by the user in the app; you cannot change them yourself. Your name and instructions are your document.',
     ].join('\n'),
   }
 }
@@ -17925,29 +17673,17 @@ export async function executeWriteVerb(
     throw new APIError(400, 'write dryRun must be a boolean')
   }
   const dryRun = input.dryRun === true
-  if (dryRun && !address.startsWith('hm://') && !address.startsWith('ipfs:') && !address.startsWith('~/triggers/')) {
+  if (dryRun && !address.startsWith('hm://') && !address.startsWith('ipfs:')) {
     throw new APIError(
       400,
-      'dryRun applies only to hm://, ipfs:// object and ~/triggers/ writes — it validates the write without saving it',
+      'dryRun applies only to hm:// and ipfs:// object writes — it validates the write without saving it',
     )
   }
 
   if (address.startsWith('~/triggers/')) {
-    assertKnownWriteOptions('~/triggers/<name>', options, [
-      'delete',
-      'trigger',
-      'combineWith',
-      'useOtherAction',
-      'expectedUpdatedAt',
-      'dryRun',
-      'replaceSource',
-      'frequentSchedule',
-    ])
-    return writeTriggerAddress(
-      context,
-      address.slice('~/triggers/'.length).replace(/\/+$/, ''),
-      content,
-      dryRun ? {...options, dryRun: true} : options,
+    throw new APIError(
+      410,
+      `Triggers are documents now; ~/triggers/ only lists them. Publish one under your document with write hm://… and options.trigger, or change one by writing its document: read ~/tools/write/triggers. A script or a built-in tool call becomes a tool resource under your document that the trigger calls: read ~/tools/write/apps.`,
     )
   }
 
@@ -18210,6 +17946,16 @@ export async function executeWriteVerb(
     // A trigger document just written is synced at once, so reading it back (or ~/triggers) shows
     // the change instead of the state before it.
     const afterTriggerWrite = async (result: Record<string, unknown>) => {
+      if (dryRun && triggerFields?.metadata.source)
+        return {
+          ...result,
+          trigger: await replayTriggerSource(
+            context,
+            normalizeAgentTriggerSource(
+              triggerSourceFromMetadata(triggerFields.metadata.source) as api.AgentTriggerSource,
+            ),
+          ),
+        }
       if (!dryRun) {
         const written = unpackHmId(address)
         const problem = written

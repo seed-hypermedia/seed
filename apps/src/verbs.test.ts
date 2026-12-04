@@ -6,6 +6,7 @@ import * as path from 'node:path'
 import {serialize} from 'superjson'
 import {unpackHmId} from '@seed-hypermedia/client'
 import {CID} from 'multiformats/cid'
+import type * as api from '@/api'
 import * as apisvc from '@/api-service'
 import {
   executeCallVerb,
@@ -504,7 +505,7 @@ describe('write verb', () => {
       executeWriteVerb(context, {address: 'hm://z6MkDoc/notes', content: 'x', dryRun: 'true'}),
     ).rejects.toThrow('write dryRun must be a boolean')
     await expect(executeWriteVerb(context, {address: '~/memory/a.txt', content: 'x', dryRun: true})).rejects.toThrow(
-      'dryRun applies only to hm://, ipfs:// object and ~/triggers/ writes',
+      'dryRun applies only to hm:// and ipfs:// object writes',
     )
   })
 
@@ -803,226 +804,134 @@ describe('space index and touch-expand pins', () => {
 })
 
 describe('trigger introspection (~/triggers/ and ~/self)', () => {
-  const scheduleTrigger = JSON.stringify({
-    source: {type: 'schedule', schedule: {kind: 'interval', every: 30, unit: 'minutes'}},
-    prompt: 'Check the news and summarize.',
-    enabled: true,
+  const schedule: api.AgentTriggerSource = {
+    type: 'schedule',
+    schedule: {kind: 'interval', every: 30, unit: 'minutes'},
+  }
+  const storeSchedule = (context: AgentServicePiToolContext, name: string) =>
+    apisvc.storeAgentTrigger(context.db, 'test-account', 'test-agent', {
+      name,
+      source: schedule,
+      prompt: 'Check the news and summarize.',
+    })
+
+  test('write ~/triggers/<name> is refused: triggers are documents', async () => {
+    const context = makeContext()
+    for (const request of [
+      {address: '~/triggers/anything', content: JSON.stringify({source: schedule, prompt: 'x'})},
+      {address: '~/triggers/anything', options: {delete: true}},
+    ]) {
+      await expect(executeWriteVerb(context, request)).rejects.toMatchObject({
+        status: 410,
+        message: expect.stringContaining('Triggers are documents'),
+      })
+    }
+    expect(context.db.query('SELECT id FROM agent_triggers').all()).toHaveLength(0)
+    expect(context.onTriggersChange).not.toHaveBeenCalled()
   })
 
-  test('trigger writes take effect immediately and default to enabled', async () => {
+  test('read ~/triggers/ lists the triggers this agent runs and reads one by name', async () => {
     const context = makeContext()
-    const saved = await executeWriteVerb(context, {address: '~/triggers/morning-brief', content: scheduleTrigger})
-    expect(saved.enabled).toBe(true)
-    expect(context.onTriggersChange).toHaveBeenCalled()
-    const row = context.db
-      .query<{enabled: number}, []>(`SELECT enabled FROM agent_triggers WHERE name = 'morning-brief'`)
-      .get()
-    expect(row?.enabled).toBe(1)
-
+    storeSchedule(context, 'morning-brief')
     const listing = await executeReadVerb(context, {address: '~/triggers/'})
     expect(String(listing.summary)).toContain('1 trigger')
+    expect(listing.triggers).toMatchObject([{name: 'morning-brief', status: 'active', type: 'schedule'}])
     const one = await executeReadVerb(context, {address: '~/triggers/morning-brief'})
     expect(one.enabled).toBe(true)
     expect(String(one.summary)).toContain('active')
     expect(String(one.prompt)).toContain('Check the news')
     expect((one.source as {type: string}).type).toBe('schedule')
+    const missing = await executeReadVerb(context, {address: '~/triggers/nope'})
+    expect(missing.summary).toBe('No trigger named nope.')
   })
 
-  test('an edit by id keeps the name, and a name in the content renames the trigger', async () => {
+  test('a combined trigger reads as retired into its survivor', async () => {
     const context = makeContext()
-    const saved = await executeWriteVerb(context, {address: '~/triggers/hourly', content: scheduleTrigger})
-    const id = String(saved.id)
-
-    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: scheduleTrigger})
-    expect((await executeReadVerb(context, {address: `~/triggers/${id}`})).name).toBe('hourly')
-
-    const renamed = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'Hourly news summary'})
-    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: renamed})
-    const after = await executeReadVerb(context, {address: '~/triggers/Hourly news summary'})
-    expect(after.id).toBe(id)
-    expect(context.db.query<{n: number}, []>(`SELECT count(*) AS n FROM agent_triggers`).get()?.n).toBe(1)
-
-    await executeWriteVerb(context, {address: '~/triggers/other', content: scheduleTrigger})
-    const clash = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'other'})
-    await expect(executeWriteVerb(context, {address: `~/triggers/${id}`, content: clash})).rejects.toThrow(
-      'Another trigger is already named "other"',
-    )
+    const survivor = storeSchedule(context, 'survivor').trigger
+    const retired = storeSchedule(context, 'retired').trigger
+    context.db.run('UPDATE agent_triggers SET enabled = 0, merged_into = ? WHERE id = ?', [survivor.id, retired.id])
+    const read = await executeReadVerb(context, {address: '~/triggers/retired'})
+    expect(read.enabled).toBe(false)
+    expect(read.mergedInto).toBe(survivor.id)
+    expect(String(read.summary)).toContain('combined')
+    const listing = await executeReadVerb(context, {address: '~/triggers/'})
+    expect((listing.triggers as Array<Record<string, unknown>>).find((row) => row.name === 'retired')).toMatchObject({
+      status: 'combined',
+      mergedInto: survivor.id,
+    })
   })
 
-  test('the agent can disable and re-enable a trigger by writing it', async () => {
+  test('headless continuations are validated when stored and explained when read', async () => {
     const context = makeContext()
-    const mentionTrigger = (enabled: boolean) =>
-      JSON.stringify({
-        source: {type: 'user-mention', mentionedAccounts: ['z6MkMe']},
-        prompt: 'Reply politely.',
-        enabled,
+    const hourly: api.AgentTriggerSource = {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}}
+    const store = (continuation: unknown, prompt?: string) =>
+      apisvc.storeAgentTrigger(context.db, 'test-account', 'test-agent', {
+        name: 'nope',
+        source: hourly,
+        ...(prompt === undefined ? {} : {prompt}),
+        continuation: continuation as never,
       })
-    const saved = await executeWriteVerb(context, {address: '~/triggers/mentions', content: mentionTrigger(true)})
-    expect(saved.enabled).toBe(true)
-
-    const disabled = await executeWriteVerb(context, {address: '~/triggers/mentions', content: mentionTrigger(false)})
-    expect(disabled.enabled).toBe(false)
-    expect(String(disabled.summary)).toContain('disabled')
-
-    const reenabled = await executeWriteVerb(context, {address: '~/triggers/mentions', content: mentionTrigger(true)})
-    expect(reenabled.enabled).toBe(true)
-    const rows = context.db.query<{id: string}, []>(`SELECT id FROM agent_triggers`).all()
-    expect(rows.length).toBe(1)
-  })
-
-  test('agents can combine activity conditions and cannot reactivate a retired trigger', async () => {
-    const context = makeContext()
-    await executeWriteVerb(context, {
-      address: '~/triggers/mentions',
-      content: JSON.stringify({source: {type: 'user-mention', mentionedAccounts: ['z6MkMe']}, prompt: 'Reply.'}),
-    })
-    await executeWriteVerb(context, {
-      address: '~/triggers/comments',
-      content: JSON.stringify({source: {type: 'document-comment', resource: 'hm://site'}, prompt: 'Triage.'}),
-    })
-    await executeWriteVerb(context, {address: '~/triggers/mentions', options: {combineWith: 'comments'}})
-    const combined = await executeReadVerb(context, {address: '~/triggers/mentions'})
-    expect(combined.source).toMatchObject({
-      type: 'activity',
-      conditions: [{source: {type: 'user-mention'}}, {source: {type: 'document-comment'}}],
-    })
-    expect(combined.prompt).toBe('Reply.')
-    const retired = await executeReadVerb(context, {address: '~/triggers/comments'})
-    expect(retired.enabled).toBe(false)
-    expect(retired.mergedInto).toBe(combined.id)
-    await expect(
-      executeWriteVerb(context, {
-        address: '~/triggers/comments',
-        content: JSON.stringify({
-          source: {type: 'document-comment', resource: 'hm://site'},
-          prompt: 'Restart',
-          enabled: true,
-        }),
-      }),
-    ).rejects.toThrow('cannot be edited')
-  })
-
-  test('headless continuations are validated when written and explained when read', async () => {
-    const context = makeContext()
-    const schedule = {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}}
-    await expect(
-      executeWriteVerb(context, {
-        address: '~/triggers/nope',
-        content: JSON.stringify({source: schedule, continuation: {kind: 'tool', tool: 'no-such-tool'}}),
-      }),
-    ).rejects.toMatchObject({status: 400, message: expect.stringContaining("not one of this agent's tools")})
-    await expect(
-      executeWriteVerb(context, {
-        address: '~/triggers/nope',
-        content: JSON.stringify({
-          source: schedule,
-          continuation: {kind: 'script', script: 'export default async function () { return fetch("x") }'},
-        }),
-      }),
-    ).rejects.toMatchObject({status: 400, message: expect.stringContaining('Trigger script rejected')})
-    await expect(
-      executeWriteVerb(context, {
-        address: '~/triggers/nope',
-        content: JSON.stringify({source: schedule, continuation: {kind: 'tool', tool: 'read', onFailure: 'shout'}}),
-      }),
-    ).rejects.toMatchObject({status: 400, message: expect.stringContaining('onFailure')})
+    expect(() => store({kind: 'tool', tool: 'no-such-tool'})).toThrow("not one of this agent's tools")
+    expect(() => store({kind: 'script', script: 'export default async function () { return fetch("x") }'})).toThrow(
+      'Trigger script rejected',
+    )
+    expect(() => store({kind: 'tool', tool: 'read', onFailure: 'shout'})).toThrow('onFailure')
     // A thread trigger still needs its prompt.
-    await expect(
-      executeWriteVerb(context, {address: '~/triggers/nope', content: JSON.stringify({source: schedule})}),
-    ).rejects.toMatchObject({status: 400, message: expect.stringContaining('prompt')})
+    expect(() => store(undefined)).toThrow('prompt')
+    expect(context.db.query('SELECT id FROM agent_triggers').all()).toHaveLength(0)
 
-    const created = await executeWriteVerb(context, {
-      address: '~/triggers/hourly-read',
-      content: JSON.stringify({
-        source: schedule,
-        continuation: {kind: 'tool', tool: 'read', input: {address: '~/tools/'}, onFailure: 'thread'},
-      }),
+    apisvc.storeAgentTrigger(context.db, 'test-account', 'test-agent', {
+      name: 'hourly-read',
+      source: hourly,
+      continuation: {kind: 'tool', tool: 'read', input: {address: '~/tools/'}, onFailure: 'thread'},
     })
-    expect(created.summary).toContain('calls tool "read" headlessly')
     const read = await executeReadVerb(context, {address: '~/triggers/hourly-read'})
     expect(read.continuation).toEqual({kind: 'tool', tool: 'read', input: {address: '~/tools/'}, onFailure: 'thread'})
+    expect(read.summary).toContain('calls tool "read" headlessly')
     expect(read.summary).toContain('starts a thread from the prompt if that fails')
-    // The stored recovery prompt is the default one, since none was written.
+    // The stored recovery prompt is the default one, since none was given.
     expect(String(read.prompt)).toContain('automation on this trigger failed')
     const listing = await executeReadVerb(context, {address: '~/triggers/'})
     const entry = (listing.triggers as Array<Record<string, unknown>>).find((row) => row.name === 'hourly-read')
     expect(entry?.does).toContain('calls tool "read" headlessly')
-    expect(String(listing.contract)).toContain('{kind: "tool", tool, input?, onFailure?}')
-    expect(String(listing.contract)).toContain('{kind: "script", script, input?, onFailure?}')
   })
 
-  test('agents create and edit webhook triggers with a customizable prompt and one-time credential', async () => {
+  test('reading a webhook trigger gives its endpoint and credential, stored only as a hash', async () => {
     const context = makeContext()
-    const created = await executeWriteVerb(context, {
-      address: '~/triggers/inbound',
-      content: JSON.stringify({
-        source: {type: 'webhook'},
-        prompt: 'Summarize the posted deployment event.',
-        enabled: true,
-      }),
+    const created = apisvc.storeAgentTrigger(context.db, 'test-account', 'test-agent', {
+      name: 'inbound',
+      source: {type: 'webhook'},
+      prompt: 'Summarize the posted deployment event.',
     })
-    const webhook = created.webhook as {
+    const secret = created.webhookSecret!
+    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const stored = context.db
+      .query<{secret_hash: Uint8Array}, [string]>(
+        `SELECT secret_hash FROM webhook_trigger_credentials WHERE trigger_id = ?`,
+      )
+      .get(created.trigger.id)
+    expect(stored?.secret_hash.byteLength).toBe(32)
+    expect(new TextDecoder().decode(stored!.secret_hash)).not.toContain(secret)
+
+    const read = await executeReadVerb(context, {address: '~/triggers/inbound'})
+    const webhook = read.webhook as {
       endpointPath: string
       secret: string
       alternative: string
       requiredHeaders: Record<string, string>
       optionalHeaders: Record<string, string>
     }
-    expect(created.prompt).toBe('Summarize the posted deployment event.')
-    expect(webhook.secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(webhook.endpointPath).toBe(`/hm/api/agents/webhooks/${created.id}/${webhook.secret}`)
-    expect(webhook.alternative).toContain(`Bearer ${webhook.secret}`)
+    expect(read.prompt).toBe('Summarize the posted deployment event.')
+    expect(webhook.secret).toBe(secret)
+    expect(webhook.endpointPath).toBe(`/hm/api/agents/webhooks/${created.trigger.id}/${secret}`)
+    expect(webhook.alternative).toContain(`Bearer ${secret}`)
     expect(webhook.requiredHeaders).toEqual({'Content-Type': 'application/json'})
     expect(webhook.optionalHeaders['Idempotency-Key']).toContain('unique')
-
-    const stored = context.db
-      .query<{secret_hash: Uint8Array}, [string]>(
-        `SELECT secret_hash FROM webhook_trigger_credentials WHERE trigger_id = ?`,
-      )
-      .get(String(created.id))
-    expect(stored?.secret_hash.byteLength).toBe(32)
-    expect(new TextDecoder().decode(stored!.secret_hash)).not.toContain(webhook.secret)
-
-    const read = await executeReadVerb(context, {address: '~/triggers/inbound'})
-    expect(read.prompt).toBe('Summarize the posted deployment event.')
-    expect((read.webhook as {endpointPath: string}).endpointPath).toBe(webhook.endpointPath)
-    expect((read.webhook as {secret: string}).secret).toBe(webhook.secret)
-
-    const edited = await executeWriteVerb(context, {
-      address: '~/triggers/inbound',
-      content: JSON.stringify({
-        source: {type: 'webhook'},
-        prompt: 'Route the posted event by severity.',
-        enabled: true,
-      }),
-    })
-    expect(edited.prompt).toBe('Route the posted event by severity.')
-    expect(edited.webhook).toBeUndefined()
-    expect(
-      context.db.query<{count: number}, []>(`SELECT count(*) AS count FROM webhook_trigger_credentials`).get()?.count,
-    ).toBe(1)
-  })
-
-  test('delete, unknown options, and bad JSON are handled loudly', async () => {
-    const context = makeContext()
-    await executeWriteVerb(context, {address: '~/triggers/x', content: scheduleTrigger})
-    await expect(executeWriteVerb(context, {address: '~/triggers/x', content: 'not json'})).rejects.toThrow(
-      'expects JSON content',
-    )
-    await expect(
-      executeWriteVerb(context, {address: '~/triggers/x', content: scheduleTrigger, options: {overwrite: true}}),
-    ).rejects.toThrow('does not understand')
-    const missing = await executeWriteVerb(context, {address: '~/triggers/nope', options: {delete: true}})
-    expect(missing.deleted).toBe(false)
-    const deleted = await executeWriteVerb(context, {address: '~/triggers/x', options: {delete: true}})
-    expect(deleted.deleted).toBe(true)
-    const listing = await executeReadVerb(context, {address: '~/triggers/'})
-    expect((listing.triggers as unknown[]).length).toBe(0)
   })
 
   test('read ~/self reports definition, grants, triggers, and guidance', async () => {
     const context = makeContext()
-    await executeWriteVerb(context, {address: '~/triggers/morning', content: scheduleTrigger})
+    storeSchedule(context, 'morning')
     const self = await executeReadVerb(context, {address: '~/self'})
     expect(self.agentId).toBe('test-agent')
     expect(self.name).toBe('Test')
@@ -1032,9 +941,21 @@ describe('trigger introspection (~/triggers/ and ~/self)', () => {
     expect(String(self.guidance)).toContain('~/triggers/')
   })
 
-  test('space index advertises the triggers affordance and lists active triggers', async () => {
+  test('read ~/self on a mounted agent points at its document, never a stored prompt', async () => {
+    const agentId = 'hm://z6MkOwner/agents/helper'
+    const context = makeContext({
+      agentId,
+      definition: {name: 'Helper', systemPrompt: 'Stale stored prompt', modelProvider: 'p', model: 'm'} as never,
+    })
+    const self = await executeReadVerb(context, {address: '~/self'})
+    expect(self.agentId).toBe(agentId)
+    expect(String(self.systemPrompt)).toContain(`Your instructions are your document, ${agentId}`)
+    expect(JSON.stringify(self)).not.toContain('Stale stored prompt')
+  })
+
+  test('space index advertises the triggers listing and lists active triggers', async () => {
     const context = makeContext()
-    await executeWriteVerb(context, {address: '~/triggers/nightly', content: scheduleTrigger})
+    storeSchedule(context, 'nightly')
     apisvc.invalidateSpaceIndex('test-account', 'test-agent')
     const index = apisvc.buildSpaceIndex({
       db: context.db,
@@ -1043,7 +964,8 @@ describe('trigger introspection (~/triggers/ and ~/self)', () => {
       stateDir: context.stateDir,
       callableTools: context.callableTools,
     })
-    expect(index).toContain('write ~/triggers/<name>')
+    expect(index).toContain('read ~/triggers/')
+    expect(index).not.toContain('write ~/triggers/')
     expect(index).toContain('active: nightly')
   })
 })
@@ -1356,142 +1278,30 @@ describe('mcp tools through the call verb', () => {
   })
 })
 
-describe('trigger write safeguards', () => {
-  const me = 'z6MkAgentUid'
-  const mentions = {type: 'user-mention', mentionedAccounts: [me]}
-  const reply = (id: string, author: string, parentAuthor: string) => ({
-    id,
-    type: 'comment',
-    feedEventId: `blob-${id}`,
-    author: {id: {uid: author, id: `hm://${author}`, path: []}},
-    comment: {author, targetAccount: 'z6MkSite', targetPath: '/notes', content: []},
-    replyParentAuthor: {id: {uid: parentAuthor, id: `hm://${parentAuthor}`, path: []}},
-    target: {id: {id: 'hm://z6MkSite/notes', uid: 'z6MkSite', path: ['notes']}},
-  })
-
-  function mockActivity(events: unknown[]) {
-    const originalFetch = globalThis.fetch
-    cleanups.push(() => {
-      globalThis.fetch = originalFetch
-    })
-    globalThis.fetch = mock(async (url: string | URL) => {
-      const href = decodeURIComponent(String(url))
-      if (href.includes('ListEvents')) return Response.json(serialize({events, nextPageToken: ''}))
-      throw new Error(`Unexpected fetch: ${href}`)
-    }) as unknown as typeof fetch
-  }
-
-  test('dryRun replays recent activity without saving, so agents never need test triggers', async () => {
-    const context = makeContext()
-    mockActivity([reply('bafyA', 'z6MkUser', me), reply('bafyB', 'z6MkUser', 'z6MkOther'), reply('bafyC', me, me)])
-    const content = JSON.stringify({
-      source: {
-        type: 'activity',
-        conditions: [
-          {id: 'mention', source: mentions},
-          {id: 'reply', source: {type: 'comment-reply', repliedToAccounts: [me]}},
-        ],
-      },
-      prompt: 'Respond.',
-    })
-    const result = await executeWriteVerb(context, {address: '~/triggers/respond', content, options: {dryRun: true}})
-    expect(result).toMatchObject({dryRun: true, saved: false, scannedEvents: 3, wouldFire: 1})
-    expect(result.matchesPerCondition).toEqual({mention: 0, reply: 1})
-    expect(String(result.summary)).toContain('Nothing was saved')
-    // The top-level dryRun flag works too.
-    const topLevel = await executeWriteVerb(context, {address: '~/triggers/respond', content, dryRun: true})
-    expect(topLevel.wouldFire).toBe(1)
-    expect(context.db.query('SELECT id FROM agent_triggers').all()).toHaveLength(0)
-    expect(context.onTriggersChange).not.toHaveBeenCalled()
-  })
-
-  test('dryRun flags filters that match most activity', async () => {
-    const context = makeContext()
-    mockActivity(Array.from({length: 20}, (_, index) => reply(`bafy${index}`, 'z6MkUser', 'z6MkOther')))
-    const result = await executeWriteVerb(context, {
-      address: '~/triggers/all-comments',
-      content: JSON.stringify({source: {type: 'document-comment', resource: 'hm://z6MkSite'}, prompt: 'x'}),
-      options: {dryRun: true},
-    })
-    expect(result.wouldFire).toBe(20)
-    expect(String(result.summary)).toContain('too broad')
-  })
-
+describe('trigger document safeguards', () => {
   test('rejects wildcard documents and unknown event types', async () => {
-    const context = makeContext()
     for (const source of [
       {type: 'document-comment', resource: 'hm://*'},
       {type: 'site-update', resourcePrefix: 'hm://', eventTypes: ['comment']},
     ]) {
-      await expect(
-        executeWriteVerb(context, {address: '~/triggers/bad', content: JSON.stringify({source, prompt: 'x'})}),
-      ).rejects.toThrow('must name an account or document')
+      await expect(apisvc.resolveWriteTrigger({source}, false)).rejects.toThrow('must name an account or document')
     }
     await expect(
-      executeWriteVerb(context, {
-        address: '~/triggers/bad',
-        content: JSON.stringify({
-          source: {type: 'site-update', resourcePrefix: 'hm://z6MkSite', eventTypes: ['comment-reply']},
-          prompt: 'x',
-        }),
-      }),
+      apisvc.resolveWriteTrigger(
+        {source: {type: 'site-update', resourcePrefix: 'hm://z6MkSite', eventTypes: ['comment-reply']}},
+        false,
+      ),
     ).rejects.toThrow('Unknown site-update event type "comment-reply"')
   })
 
-  test('edits cannot silently turn an activity trigger into a frequent schedule', async () => {
-    const context = makeContext()
-    await executeWriteVerb(context, {
-      address: '~/triggers/mentions',
-      content: JSON.stringify({source: mentions, prompt: 'Reply.'}),
-    })
-    const everyMinute = JSON.stringify({
-      source: {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'minutes'}},
-      prompt: 'Check for failures.',
-    })
-    await expect(executeWriteVerb(context, {address: '~/triggers/mentions', content: everyMinute})).rejects.toThrow(
-      'options {replaceSource: true}',
-    )
-    await expect(
-      executeWriteVerb(context, {address: '~/triggers/mentions', content: everyMinute, options: {replaceSource: true}}),
-    ).rejects.toThrow('options {frequentSchedule: true}')
-    await expect(executeWriteVerb(context, {address: '~/triggers/poll', content: everyMinute})).rejects.toThrow(
-      'fires 60 times an hour',
-    )
-    const replaced = await executeWriteVerb(context, {
-      address: '~/triggers/mentions',
-      content: everyMinute,
-      options: {replaceSource: true, frequentSchedule: true},
-    })
-    expect((replaced.source as {type: string}).type).toBe('schedule')
-    // Adding a condition keeps the activity kind, so it needs no option.
-    await executeWriteVerb(context, {
-      address: '~/triggers/replies',
-      content: JSON.stringify({source: mentions, prompt: 'Reply.'}),
-    })
-    const extended = await executeWriteVerb(context, {
-      address: '~/triggers/replies',
-      content: JSON.stringify({
-        source: {
-          type: 'activity',
-          conditions: [
-            {id: 'mention', source: mentions},
-            {id: 'reply', source: {type: 'comment-reply', repliedToAccounts: [me]}},
-          ],
-        },
-        prompt: 'Reply.',
-      }),
-    })
-    expect((extended.source as {type: string}).type).toBe('activity')
-  })
-
-  test('the listing tells agents which source fits which request', async () => {
-    const context = makeContext()
-    const listing = await executeReadVerb(context, {address: '~/triggers/'})
-    const contract = String(listing.contract)
-    expect(contract).toContain('replies directly to a comment by an account → {type: "comment-reply"')
-    expect(contract).toContain('options {dryRun: true}')
-    expect(contract).toContain('never create test triggers')
-    expect(contract).toContain('no wildcards')
+  test('a frequent schedule needs options.trigger.frequentSchedule', async () => {
+    const everyMinute = {type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'minutes'}}
+    await expect(apisvc.resolveWriteTrigger({source: everyMinute}, false)).rejects.toThrow('fires 60 times an hour')
+    await expect(apisvc.resolveWriteTrigger({source: everyMinute}, true)).rejects.toThrow('frequentSchedule: true')
+    const allowed = await apisvc.resolveWriteTrigger({source: everyMinute, frequentSchedule: true}, false)
+    expect(allowed.metadata.source).toMatchObject({type: 'schedule'})
+    // An update that leaves the source alone is not checked again.
+    expect((await apisvc.resolveWriteTrigger({enabled: false}, true)).metadata.source).toBeUndefined()
   })
 })
 

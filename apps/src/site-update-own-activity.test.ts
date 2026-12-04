@@ -50,15 +50,13 @@ async function harness() {
     sqlite.closeDatabase(db)
     fs.rmSync(directory, {recursive: true, force: true})
   })
-  const createTrigger = async (source: api.AgentTriggerSource, forAgent = agentId) => {
-    const result = await send({
-      _: 'CreateAgentTrigger',
-      agentId: forAgent,
-      trigger: {name: 'Site watch', source, prompt: 'Report the change', continuation: {kind: 'wake', signal: 'site'}},
-    })
-    if (result._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
-    return result.trigger
-  }
+  const createTrigger = async (source: api.AgentTriggerSource, forAgent = agentId) =>
+    apisvc.storeAgentTrigger(db, accountId, forAgent, {
+      name: 'Site watch',
+      source,
+      prompt: 'Report the change',
+      continuation: {kind: 'wake', signal: 'site'},
+    }).trigger
   const firings = (triggerId: string) =>
     db.query<{id: string}, [string]>(`SELECT id FROM trigger_firings WHERE trigger_id = ?`).all(triggerId).length
   return {db, service, send, createTrigger, firings, accountId, agentId, otherAgentId}

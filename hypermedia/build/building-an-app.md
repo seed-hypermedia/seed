@@ -66,7 +66,7 @@ An app that lacks required config shows it in red, on its Home and in the **Host
 
 ## Add a trigger
 
-This section is about trigger documents. An app has a **Triggers** tab beside Tools and Pages. A mounted agent lists its trigger documents on its own Triggers tab. Below them, under **On the server**, the agent's tab lists any triggers stored only on the server. Those open in a different view, which the [trigger reference](../agent/triggers.md) describes.
+Every trigger is a document. An app has a **Triggers** tab beside Tools and Pages. A mounted agent lists its trigger documents on its own Triggers tab. Below them, under **On the server**, the agent's tab can list a trigger that is not a document yet, such as a new agent's default mention trigger. It opens read-only; the [trigger reference](../agent/triggers.md) describes it.
 
 **New → Trigger** in an app's toolbar, or the create-trigger button on an agent, asks for a name and summary, like a new tool. It then creates the trigger as an hourly schedule, turned on, and opens it. The trigger does nothing until it says what to do: a tool to call, or for an agent a session message.
 
@@ -122,7 +122,7 @@ An update changes only what it names:
 
 If the trigger cannot fire, the write result says why.
 
-`~/triggers/<name>` is for triggers stored on the server. Use it only for what a document cannot express: a workflow script, a wake, a call to a builtin or MCP tool. See [triggers kept only on the server](../trigger.md#triggers-kept-only-on-the-server). An agent's prompt lists its own trigger documents beside its tools. `~/triggers/` lists all its triggers, of both forms, with their firings, and names each trigger's document.
+`~/triggers/` cannot be written. Code that a trigger runs, such as a workflow script or a call to a builtin or MCP tool, is a tool resource under the agent or app, and the trigger calls it. An agent's prompt lists its own trigger documents beside its tools. `read ~/triggers/` lists every trigger the agent runs, with its firings, and names each trigger's document. See [triggers from before documents](../trigger.md#triggers-from-before-documents).
 
 ## Keep a host's embeds when editing it
 

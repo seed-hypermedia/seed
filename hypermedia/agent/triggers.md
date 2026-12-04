@@ -6,34 +6,34 @@ A [trigger](../trigger.md) lets an [agent](../agent.md) or an [app](../app.md) a
 
 This page is the reference: every source, every continuation, how events are matched, and the ways to edit triggers. Read [Trigger](../trigger.md) first for the idea.
 
-A trigger has two forms, and their rules differ. A **trigger document** is a [document](../protocol/documents.md) under an app or an agent. A **trigger stored on the server** is a row that only the agent's server holds, on the [app environment](../software/app-environment.md). Each section says which form it is about. Triggers let an agent act with nobody watching, so the [security](./security.md) page covers them too.
+Every trigger is a **trigger document**: a [document](../protocol/documents.md) under an app or an agent. The server that runs its host, on the [app environment](../software/app-environment.md), reads the document into a row and fires the trigger from that row. Triggers let an agent act with nobody watching, so the [security](./security.md) page covers them too.
 
 # The data model <!-- id:G5lPmDWS -->
 
-On the server, every trigger of either form is a row. The row has a name, an enabled flag, a source, an optional prompt, and an optional continuation. The protocol types are in `apps/protocol/src/index.ts`: <!-- id:x0qddyHJ -->
+On the server, every trigger is a row read from its document. The row has a name, an enabled flag, a source, an optional prompt, and an optional continuation. The protocol types are in `apps/protocol/src/index.ts`: <!-- id:x0qddyHJ -->
 
 ```ts <!-- id:viN8eyx_ -->
 type AgentTriggerInput = {
   name: string
   enabled?: boolean
   source: AgentTriggerSource
-  prompt?: string | AgentPromptBlock[]   // required for newThread; a recovery prompt for tool/script
+  prompt?: string | AgentPromptBlock[]   // the session's first message; for a tool, the message of a failure session
   continuation?: TriggerContinuation     // omitted means newThread
 }
 ```
 
 Prompts accept the same rich Seed [block](../protocol/blocks.md) format as agent [system prompts](./prompt.md). A plain string is parsed as markdown. Blocks are rendered to markdown before the thread starts. <!-- id:4uU-k5AH -->
 
-A trigger document has the same source. The server turns its `tool`, `input` and body into the continuation and the prompt:
+The server turns the document's `tool`, `input`, `onFailure`, `session` and body into the continuation and the prompt:
 
-- If the document names a tool, the continuation is `tool`.
-- Otherwise the continuation is the default `newThread`, and the body is the prompt.
+- If the document names a tool, the continuation is `tool`, with `input` as its template. With `onFailure: session`, the body is the message of the session that a failed call starts.
+- Otherwise the continuation is the default `newThread`, and the body is the prompt. The `session` attribute gives it `systemPrompt`, `includeAgentSystemPrompt` and `tools`.
 
-The row of a trigger document also records the document's id, the version it was read from and its author.
+The row also records the document's id, the version it was read from and its author.
 
 ## Sources <!-- id:HPNBLtru -->
 
-There are nine source types: the five activity sources, `activity` (a list of them), `schedule`, `webhook` and `run-completed`. The first five rows of the table are the activity sources. Both forms of trigger use the same sources.
+There are nine source types: the five activity sources, `activity` (a list of them), `schedule`, `webhook` and `run-completed`. The first five rows of the table are the activity sources.
 
 <!-- id:dzNzPOSx -->
 | source <!-- col:rpXTaztr --> | fires when <!-- col:y58r3u6I --> | fields <!-- col:KRwHxbA4 --> <!-- id:JZv2m3xq --> |
@@ -50,46 +50,33 @@ There are nine source types: the five activity sources, `activity` (a list of th
 
 The server rejects an empty account list.
 
-Creating an agent with a signing identity also creates one enabled `activity` trigger, named "Mentions, replies, and comments for \<agent>". It has three conditions on the account `self`: a `user-mention`, a `comment-reply`, and a `document-author-comment`. In those three sources, `self` means whichever accounts the agent signs as when an event arrives. So the trigger follows a new primary account. When the server publishes a stored trigger as a document, it turns the agent's own account ids into `self`. That is why an agent answers when you mention its [account](../protocol/identity.md) in a comment, reply to it, or comment on a document it published. <!-- id:0m8OvinP -->
+Creating an agent with a signing identity also creates one enabled `activity` trigger, named "Mentions, replies, and comments for \<agent>". It has three conditions on the account `self`: a `user-mention`, a `comment-reply`, and a `document-author-comment`. In those three sources, `self` means whichever accounts the agent signs as when an event arrives. So the trigger follows a new primary account. The server first stores this trigger as a row with no document, and publishes it as a trigger document under the agent's document as soon as the agent can write there, usually within a minute. If the agent still cannot write there an hour after creation, the trigger is deleted. When it publishes, it turns the agent's own account ids into `self`. That is why an agent answers when you mention its [account](../protocol/identity.md) in a comment, reply to it, or comment on a document it published. <!-- id:0m8OvinP -->
 
 Each condition of an `activity` trigger has a stable `id`. A firing records which conditions matched (`matchedConditions`), and a session the firing started shows them.
 
-Two triggers stored on the server can be merged into one with `CombineAgentTriggers`. The one that stays takes both condition lists, both histories and both sets of deduplication claims. The other is retired with `mergedInto` set. A retired trigger cannot be edited or turned on again. `UpdateAgentTrigger` accepts an `expectedUpdatedAt`, so two editors cannot overwrite each other without knowing. <!-- id:2RZmc9Te -->
+To make one trigger answer several kinds of activity, give it more conditions. <!-- id:2RZmc9Te -->
 
-Changing to or from a webhook source depends on the form:
-
-- A trigger stored on the server cannot change between a webhook source and any other source. Make a new trigger instead.
-- A trigger document can. The server makes a new secret when the source becomes a webhook, and forgets the secret when the source changes away.
+A trigger can change to or from a webhook source. The server makes a new secret when the source becomes a webhook, and forgets the secret when the source changes away.
 
 ## Continuations <!-- id:SAHaWbYq -->
+
+A firing does one of two things:
 
 <!-- id:_HtUAkvy -->
 | kind <!-- col:qqgDTBwN --> | what the firing does <!-- col:Dq0GeKn8 --> | model involved <!-- col:lmflRnlh --> <!-- id:FPjWAF39 --> |
 | --- | --- | --- |
-| `newThread` (default) | starts a session whose first message is the prompt plus a `<trigger_context>` block; `systemPrompt` adds instructions, `includeAgentSystemPrompt` (default true) can omit the agent's own prompt, `tools` narrows the grants | always <!-- id:9ArI3pSq --> |
-| `wake` | delivers `signal` (with optional `payload`) to a run [parked](./park.md) on `ctx.waitForEvent`, the same delivery `SignalRun` makes; without `runId` the account's parked runs are searched for one the signal satisfies | never, the run decides <!-- id:c1T1oEj7 --> |
-| `tool` | calls one tool headlessly as a journaled workflow run: `read`, `write`, any granted callable (a builtin or an MCP tool), or a [tool](../tool.md) by its hm:// URL. A [callable](./callables.md) is anything the agent's [`call` verb](./call.md) reaches | never, unless `onFailure: 'thread'` and it fails <!-- id:Uh5xlgMG --> |
-| `script` | runs a workflow [script](./script.md) module (`export default async function (input, ctx)`) headlessly, with `ctx.input = {event, input, trigger: {id, name, firingId}}` | only if the script calls `ctx.delegate`, or on failure with `onFailure: 'thread'` <!-- id:3vfSy0-V --> |
+| `newThread` (default) | starts a session with the agent whose first message is the prompt plus a `<trigger_context>` block; `systemPrompt` adds instructions, `includeAgentSystemPrompt` (default true) can omit the agent's own prompt, `tools` narrows the grants. Only an agent's trigger does this | always <!-- id:9ArI3pSq --> |
+| `tool` | calls one [tool](../tool.md) of the trigger's host, by its hm:// URL, as a journaled workflow run | never, unless `onFailure: session` and it fails <!-- id:Uh5xlgMG --> |
 
-For `tool`, `input` defaults to the trigger event itself. When you give an `input`, it is a JSON template. String values `"$event"` and `"$event.<path>"` are replaced from the event. For a webhook, the posted JSON is `"$event.payload"`. The tool name is checked when the trigger is written, because a headless firing has nobody to read a "no such tool" error. A `script` is checked by the workflow linter at write time: no `Date`, `Math.random`, timers, `fetch`, or imports, and exactly one default export. It is capped at the workflow source limit. The [journal](./journal.md) and [tool document](./tool-document.md) pages explain the run and the tool it calls. <!-- id:_ju96vTR -->
+For `tool`, `input` defaults to the trigger event itself. When you give an `input`, it is a JSON template. String values `"$event"` and `"$event.<path>"` are replaced from the event. For a webhook, the posted JSON is `"$event.payload"`. The [journal](./journal.md) and [tool document](./tool-document.md) pages explain the run and the tool it calls. <!-- id:_ju96vTR -->
 
-`onFailure` exists only on a trigger stored on the server. It is `none` or `thread`:
+`onFailure` is only for an agent's tool trigger. Its one value is `session`: when the call fails, a session with the agent starts. The trigger's body is its message, with an `automationFailure` block and an instruction to `read run:<id>` and recover. Without `onFailure`, the server records the error on the firing and the trigger. <!-- id:Sh0R1Ar4 -->
 
-- With `none` (the default), the server records the error on the firing and the trigger.
-- With `thread`, the ordinary trigger thread starts. Its context holds an `automationFailure` block and an instruction to `read run:<id>` and recover.
-
-The prompt is optional for the `tool` and `script` kinds. When it is left out, the server stores a default recovery prompt, because the prompt is only used after a failure. <!-- id:Sh0R1Ar4 -->
-
-A trigger document expresses two of these continuations:
-
-- a `tool` continuation that calls a tool of its own host by hm:// URL;
-- a plain `newThread`, with no `systemPrompt`, no narrowed `tools`, and the agent's own prompt included.
-
-A trigger document has no `onFailure`. A failed tool call is recorded on the firing. Every other continuation exists only on a trigger stored on the server. See [the document and the server](../trigger.md).
+Code that a trigger runs is a tool resource. A check that decides whether there is work, a cooldown, or a call to a builtin or MCP tool goes in a tool under the agent, and the trigger calls that tool. Such a tool can start the agent itself when it finds work (`ctx.agent.start`, see [tool](../tool.md#starting-the-agent)).
 
 ## The document form
 
-This section is about trigger documents only. A trigger document stores its source and input template as nested [metadata](../metadata.md) attributes.
+A trigger document stores its source and input template as nested [metadata](../metadata.md) attributes.
 
 Document attributes merge key by key, and a list is one value that is replaced whole (see [how concurrent edits resolve](../protocol/documents.md)). So the source keeps each set as a map, with one key per entry:
 
@@ -137,58 +124,50 @@ Trigger runs go on the background queue. The server tries a background agent run
 
 # Working with triggers <!-- id:mTG59Yfj -->
 
-There are three ways to edit triggers: the [Seed app](../software/desktop.md), the agent itself, and the [signed API](../build/signed-api.md). In each, you change a trigger document by publishing a new version of the document. The actions that edit triggers stored on the server refuse a trigger document and name the document.
+There are three ways to edit triggers: the [Seed app](../software/desktop.md), the agent itself, and the [signed API](../build/signed-api.md). In each, you create, change or delete a trigger by publishing its document.
 
 ## In the Seed app <!-- id:jvEv2j0H -->
 
-A [mounted agent](./mounting.md)'s **Triggers** tab lists its trigger documents first, the same way an app does. A trigger document opens inside the agent, and its edits stay in a draft until you publish them from the top bar. [Building an app](../build/building-an-app.md) describes that view.
+A [mounted agent](./mounting.md)'s **Triggers** tab lists its trigger documents, the same way an app does. A trigger document opens inside the agent, and its edits stay in a draft until you publish them from the top bar. **New trigger** creates one. [Building an app](../build/building-an-app.md) describes that view.
 
-Triggers stored on the server follow under **On the server**, when there are any. Each of those opens in a detail view with: <!-- id:zchsSkup -->
-  - name and enabled toggle <!-- id:hgkjPBKI -->
-  - the source and its form: a **When any of these happen** list of conditions with **Add condition** and a type menu for each condition (**Comment posted**, **User mention**, **Reply to account**, **Comment on account's document**, **Document updated**, **Reference added**, **Access granted**, **Contact updated**, then **Schedule** and **Webhook**), document autocomplete for comment conditions, account and [site](../protocol/sites.md) autocomplete, and interval, weekly, and one-time schedule forms; run-completed is shown only on triggers that already use it <!-- id:JJha9v1A -->
-  - the prompt in the block editor <!-- id:anUmCwS4 -->
-  - the continuation choice: **Start a thread (model handles it)**, **Call a tool (no model)**, **Run a script (no model)**, or **Wake a parked run**, with a tool picker fed by the agent's tools, a JSON input template, a script editor, a signal field for `wake`, and the on-failure toggle <!-- id:CdsHU--l -->
-  - **Combine with another trigger**, and a **Combined** badge on a retired trigger <!-- id:VdlOvvV9 -->
+A trigger that is not a document yet, such as a new agent's default mention trigger, follows under **On the server**. It cannot be edited. Its detail view is read-only and shows: <!-- id:zchsSkup -->
+  - the source and what the trigger does <!-- id:JJha9v1A -->
+  - the prompt <!-- id:anUmCwS4 -->
   - last checked, last fired, the next fire for a schedule, and the last error <!-- id:VMDh9Iw3 -->
   - **Firings** with status, event summary, error, a link to the thread, and an inline run card for headless runs <!-- id:XHZ8P3WK -->
 
-In this view every edit saves by itself. The list refreshes live from `trigger-updated` account events, so triggers an agent creates for itself appear at once. [Agents in the Seed app](./in-the-app.md) covers the other screens. <!-- id:Bwq9P3yn -->
+The list refreshes live from `trigger-updated` account events, so triggers an agent creates for itself appear at once. [Agents in the Seed app](./in-the-app.md) covers the other screens. <!-- id:Bwq9P3yn -->
 
-Apps have a **Triggers** tab too. It lists trigger documents only, because an app has no triggers stored on the server. [Building an app](../build/building-an-app.md) walks through making one.
+Apps have a **Triggers** tab too. [Building an app](../build/building-an-app.md) walks through making one.
 
 ## The agent itself <!-- id:bBRPFDh1 -->
 
 An agent manages its own triggers with the [read](./read.md) and [write](./write.md) [verbs](./tools.md): <!-- id:KA4JCbvJ -->
-  - `read ~/triggers/` lists them, of both forms, with the write contract inline. <!-- id:BdwUYPMG -->
+  - `read ~/triggers/` lists every trigger the agent runs, with its recent firings. It names each trigger's document. <!-- id:BdwUYPMG -->
   - `read ~/triggers/<name>` returns one trigger with its five most recent firings. <!-- id:fB7qLr6W -->
-  - `write ~/triggers/<name>` creates, edits, enables, disables, or deletes a trigger stored on the server, by name or id. It keeps `enabled` as written. A `name` in the content renames the trigger; an edit without one keeps its current name. <!-- id:PqNfXf2G -->
-  - `write hm://<account>/<agent or app path>/<name>` with `options.trigger` publishes a trigger document. An agent that already has trigger documents must use this for every new trigger a document can express. `~/triggers/<name>` then takes only the rest.
+  - `write hm://<account>/<agent or app path>/<name>` with `options.trigger` publishes a trigger document: it creates, edits, enables or disables a trigger. Deleting the document deletes the trigger. <!-- id:PqNfXf2G -->
+  - `~/triggers/` cannot be written. A write there answers 410.
 
 The [Space index](./space-index.md) always tells the agent about this, so an agent can complete "do this every morning" in one turn. Nobody has to approve: agents manage their own triggers directly. The [security](./security.md) page records what that means for the threat model. <!-- id:j1HGdgrc -->
 
 ## Signed API <!-- id:6JaK_oUF -->
 
-There are six actions for triggers stored on the server. Each is limited to the signing account, through the agent that owns the trigger: <!-- id:32igKmQg -->
+Two actions read an agent's triggers. Each is limited to the signing account, through the agent that owns the trigger: <!-- id:32igKmQg -->
   - `ListAgentTriggers {agentId}` <!-- id:LTDaOlak -->
   - `GetAgentTrigger {triggerId}`: returns the trigger, its sessions, up to 25 most recent firings, and `webhookSecret` for editors. <!-- id:5sWdcAKU -->
-  - `CreateAgentTrigger {agentId, trigger, clientRequestId?}` <!-- id:UNaF32tJ -->
-  - `UpdateAgentTrigger {triggerId, patch, expectedUpdatedAt?}`: the optional timestamp refuses a stale edit. <!-- id:f18H8tDf -->
-  - `DeleteAgentTrigger {triggerId}` <!-- id:LgMQdOP3 -->
-  - `CombineAgentTriggers {triggerId, otherTriggerId, expectedUpdatedAt, otherExpectedUpdatedAt, useOtherAction?}`: merges the other trigger's conditions, firings, and claims into this one and retires the other with `mergedInto`. <!-- id:HwXBs7E9 -->
 
-Deleting a trigger detaches its runs and removes its firings. Sessions it created are kept. The shapes are in [the signed API for triggers](../build/signed-api-triggers.md). <!-- id:JMPdcC4g -->
+There are no actions that create, edit or delete a trigger: you publish its document. When a trigger is deleted, its runs are detached and its firings removed. Sessions it created are kept. The shapes are in [the signed API for triggers](../build/signed-api-triggers.md). <!-- id:JMPdcC4g -->
 
 Two more actions work with trigger documents:
 
 - `ListHostTriggers {hostId}` returns the triggers of an app or an agent as the server holds them, with their recent firings. It also returns the ones the server could not use.
-- `RunTriggerNow {triggerId}` fires a schedule trigger once, as its schedule would. It needs write access to the trigger's document. It also works on a schedule trigger stored on the server, for a writer of the agent.
+- `RunTriggerNow {triggerId}` fires a schedule trigger once, as its schedule would. It needs write access to the trigger's document.
 
 # See also <!-- id:aqgk0ha- -->
 
 - [Trigger](../trigger.md), the concept, and how a trigger document relates to the server.
 - [Firing](./firing.md) for deduplication, statuses and the loop guard. <!-- id:5xLIJVIG -->
 - [Webhooks](./webhooks.md) for delivering events from outside.
-- [park and wait](./park.md) and [wake source](./wake-source.md), for the runs a `wake` continuation reaches. <!-- id:KzpZ9_1r -->
 - [Persistence](../operate/persistence.md) for the `agent_triggers`, `trigger_firings`, and `activity_watermarks` tables. <!-- id:iGyU4fg4 -->
 - [Configuration](../operate/configuration.md) for the monitor settings, and [the run queue](../operate/run-queue.md). <!-- id:wUmHU66d -->
 - [Agents glossary](./glossary.md) for every agent term. <!-- id:Bm3zr_cA -->

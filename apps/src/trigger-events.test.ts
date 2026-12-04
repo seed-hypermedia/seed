@@ -3,6 +3,7 @@ import {afterEach, describe, expect, mock, test} from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import type * as api from '@/api'
 import * as apisvc from '@/api-service'
 import * as blobs from '@shm/shared/blobs'
 import {encode as cborEncode, decode as cborDecode} from '@/cbor'
@@ -73,22 +74,12 @@ async function createTrigger(
   harness: Harness,
   trigger: {name: string; source: unknown; continuation?: unknown; prompt?: string},
 ): Promise<string> {
-  const response = await harness.service.message(
-    await apisvc.createSignedEnvelope(harness.account, {
-      action: {
-        _: 'CreateAgentTrigger',
-        agentId: harness.agentId,
-        trigger: {
-          name: trigger.name,
-          source: trigger.source as never,
-          prompt: trigger.prompt ?? 'Do the next thing.',
-          ...(trigger.continuation === undefined ? {} : {continuation: trigger.continuation as never}),
-        },
-      },
-    }),
-  )
-  if (response._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
-  return response.trigger.id
+  return apisvc.storeAgentTrigger(harness.db, harness.accountId, harness.agentId, {
+    name: trigger.name,
+    source: trigger.source as api.AgentTriggerSource,
+    prompt: trigger.prompt ?? 'Do the next thing.',
+    ...(trigger.continuation === undefined ? {} : {continuation: trigger.continuation as api.TriggerContinuation}),
+  }).trigger.id
 }
 
 /** Enqueues a workflow run and starts a service on it (the boot sweep is what picks the row up). */

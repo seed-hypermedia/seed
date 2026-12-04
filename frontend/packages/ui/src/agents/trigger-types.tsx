@@ -1,9 +1,7 @@
 import {type AgentSessionTriggerContext, type AgentTriggerSource, type TriggerContinuation} from './client'
-import {CodeTextArea} from '../code-text-area'
-import {activityConditions, type AgentActivitySource, type AgentToolInfo} from '@seed-hypermedia/apps-protocol'
+import {activityConditions, type AgentActivitySource} from '@seed-hypermedia/apps-protocol'
 import {Button} from '@shm/ui/button'
 import {Dialog, DialogContent, DialogFooter, DialogTitle} from '@shm/ui/components/dialog'
-import {Textarea} from '@shm/ui/components/textarea'
 import {useNavigate, useOpenUrl} from './navigation'
 import {useAccount, useResource, useSelectedAccountId} from '@shm/shared/models/entity'
 import {useInlineMentions} from '@shm/shared/models/inline-mentions'
@@ -328,9 +326,9 @@ export function TriggerSourceFields({
               ? MessageSquare
               : TRIGGER_TYPE_ICONS[condition.source.type]
           return (
-            <div key={condition.id} className="flex items-center gap-3 py-1 pr-1 pl-3">
+            <div key={condition.id} className="flex items-center gap-3 py-1 pl-3 pr-1">
               <Icon className="text-muted-foreground size-4 shrink-0" />
-              <span className="min-w-0 flex-1 py-1.5 text-sm break-words">
+              <span className="min-w-0 flex-1 break-words py-1.5 text-sm">
                 <TriggerSourceSummary source={condition.source} />
               </span>
               <Button
@@ -1192,7 +1190,7 @@ export function TriggerContextView({
           route={triggerRoute}
           onNavigate={navigate}
           title="Open this trigger"
-          className="min-w-0 font-medium break-words"
+          className="min-w-0 break-words font-medium"
         >
           {context.triggerName}
         </ContextLink>
@@ -1229,7 +1227,7 @@ export function TriggerContextView({
       ) : null}
       {context.prompt ? (
         <TriggerDisclosure label="Trigger prompt">
-          <p className="bg-background/60 text-foreground rounded-md border p-2 text-xs break-words whitespace-pre-wrap">
+          <p className="bg-background/60 text-foreground whitespace-pre-wrap break-words rounded-md border p-2 text-xs">
             {context.prompt}
           </p>
         </TriggerDisclosure>
@@ -1238,20 +1236,20 @@ export function TriggerContextView({
         <dl className="mb-2 grid min-w-0 gap-2">
           <div>
             <dt className="text-muted-foreground">Activity key</dt>
-            <dd className="font-mono break-all">{context.activityKey}</dd>
+            <dd className="break-all font-mono">{context.activityKey}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Firing ID</dt>
-            <dd className="font-mono break-all">{context.firingId}</dd>
+            <dd className="break-all font-mono">{context.firingId}</dd>
           </div>
         </dl>
-        <pre className="bg-background/60 text-foreground max-h-72 overflow-auto rounded-md border p-2 text-xs whitespace-pre-wrap">
+        <pre className="bg-background/60 text-foreground max-h-72 overflow-auto whitespace-pre-wrap rounded-md border p-2 text-xs">
           {JSON.stringify(context.activity, null, 2)}
         </pre>
       </TriggerDisclosure>
       {instructions ? (
         <TriggerDisclosure label="Trigger instructions">
-          <p className="bg-background/60 text-foreground rounded-md border p-2 text-xs break-words whitespace-pre-wrap">
+          <p className="bg-background/60 text-foreground whitespace-pre-wrap break-words rounded-md border p-2 text-xs">
             {instructions}
           </p>
         </TriggerDisclosure>
@@ -1275,14 +1273,14 @@ function WebhookActivityPreview({activity}: {activity: Record<string, unknown>})
     <div className="bg-background/60 flex min-w-0 flex-col gap-1.5 rounded-md border p-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground shrink-0">{github.kind}</span>
-        {github.title ? <span className="text-foreground min-w-0 font-medium break-words">{github.title}</span> : null}
+        {github.title ? <span className="text-foreground min-w-0 break-words font-medium">{github.title}</span> : null}
         {github.author ? <span className="text-muted-foreground shrink-0">by {github.author}</span> : null}
         {github.url ? (
           <button
             type="button"
             title="Open on GitHub"
             onClick={(event) => openUrl(github.url!, event.metaKey || event.shiftKey)}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-auto flex shrink-0 items-center gap-1 rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-auto flex shrink-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2"
           >
             <ExternalLink className="size-3" />
             GitHub
@@ -1290,7 +1288,7 @@ function WebhookActivityPreview({activity}: {activity: Record<string, unknown>})
         ) : null}
       </div>
       {github.body ? (
-        <p className="text-foreground max-h-60 overflow-y-auto text-xs break-words whitespace-pre-wrap">
+        <p className="text-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-xs">
           {github.body}
         </p>
       ) : null}
@@ -1354,7 +1352,7 @@ function ContextLink({
       type="button"
       title={title}
       onClick={() => onNavigate(route)}
-      className={`hover:text-foreground focus-visible:ring-ring rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:outline-none active:opacity-70 ${
+      className={`hover:text-foreground focus-visible:ring-ring rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-2 active:opacity-70 ${
         className ?? ''
       }`}
     >
@@ -1372,7 +1370,7 @@ function TriggerDisclosure({label, children}: {label: string; children: React.Re
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none active:opacity-70"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 active:opacity-70"
       >
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         {label}
@@ -1398,45 +1396,6 @@ function stringField(value: Record<string, unknown>, key: string): string | unde
 // `tool` and `script` run code with no model involved, optionally escalating to a session on failure.
 // ---------------------------------------------------------------------------------------------
 
-type ContinuationKind = TriggerContinuation['kind']
-
-const CONTINUATION_KIND_OPTIONS: Array<{value: ContinuationKind; label: string}> = [
-  {value: 'newThread', label: 'Start a thread (model handles it)'},
-  {value: 'tool', label: 'Call a tool (no model)'},
-  {value: 'script', label: 'Run a script (no model)'},
-  {value: 'wake', label: 'Wake a parked run'},
-]
-
-const DEFAULT_TRIGGER_SCRIPT = `export default async function (input, ctx) {
-  // input = {event, input, trigger}. A webhook's JSON body is input.event.payload.
-  const result = await ctx.call('read', {address: '~/triggers/'}, {description: 'Example: read the trigger list'})
-  // Bring a model in only when something needs judgment:
-  // if (result.problem) return ctx.delegate({title: 'Look into this', brief: JSON.stringify(result)})
-  return result
-}
-`
-
-export function defaultContinuationForKind(
-  kind: ContinuationKind,
-  previous?: TriggerContinuation,
-): TriggerContinuation {
-  const onFailure = previous && 'onFailure' in previous && previous.onFailure ? {onFailure: previous.onFailure} : {}
-  switch (kind) {
-    case 'newThread':
-      return {kind: 'newThread'}
-    case 'wake':
-      return {kind: 'wake', signal: previous?.kind === 'wake' ? previous.signal : 'answer'}
-    case 'tool':
-      return {kind: 'tool', tool: previous?.kind === 'tool' ? previous.tool : '', ...onFailure}
-    case 'script':
-      return {
-        kind: 'script',
-        script: previous?.kind === 'script' ? previous.script : DEFAULT_TRIGGER_SCRIPT,
-        ...onFailure,
-      }
-  }
-}
-
 /** One line for a trigger's page and list: what happens when it fires. */
 export function summarizeTriggerContinuation(continuation: TriggerContinuation | undefined): string {
   if (!continuation || continuation.kind === 'newThread') return 'Starts a session from the prompt'
@@ -1460,205 +1419,6 @@ export function isHeadlessContinuation(
   continuation: TriggerContinuation | undefined,
 ): continuation is Extract<TriggerContinuation, {kind: 'tool' | 'script'}> {
   return continuation?.kind === 'tool' || continuation?.kind === 'script'
-}
-
-/**
- * Edits a trigger's continuation. JSON fields keep their own draft text so a half-typed value never
- * clobbers the saved one: only parseable JSON propagates.
- */
-export function TriggerContinuationFields({
-  continuation,
-  onChange,
-  tools,
-  disabled = false,
-}: {
-  continuation: TriggerContinuation | undefined
-  onChange: (continuation: TriggerContinuation) => void
-  /** The agent's tools, for the tool picker; undefined while loading. */
-  tools: AgentToolInfo[] | undefined
-  disabled?: boolean
-}) {
-  const current: TriggerContinuation = continuation ?? {kind: 'newThread'}
-  const toolOptions = useMemo(() => {
-    const names = new Set<string>(['read', 'write'])
-    for (const tool of tools ?? []) names.add(tool.name)
-    if (current.kind === 'tool' && current.tool) names.add(current.tool)
-    return Array.from(names)
-      .sort()
-      .map((name) => {
-        const info = tools?.find((tool) => tool.name === name)
-        const kind = name === 'read' || name === 'write' ? 'verb' : info?.kind ?? 'tool'
-        return {value: name, label: `${name} · ${kind}`}
-      })
-  }, [tools, current])
-  return (
-    <div className="grid gap-3">
-      <label className="flex flex-col gap-1">
-        <SizableText size="sm" weight="bold">
-          Then
-        </SizableText>
-        <SelectDropdown
-          options={CONTINUATION_KIND_OPTIONS}
-          value={current.kind}
-          onValue={(value) => onChange(defaultContinuationForKind(value as ContinuationKind, current))}
-          disabled={disabled}
-        />
-      </label>
-      {current.kind === 'tool' ? (
-        <>
-          <label className="flex flex-col gap-1">
-            <SizableText size="sm" weight="bold">
-              Tool
-            </SizableText>
-            <SelectDropdown
-              options={toolOptions}
-              value={current.tool}
-              placeholder="Choose a tool"
-              onValue={(value) => onChange({...current, tool: value})}
-              disabled={disabled}
-            />
-            <SizableText size="xs" color="muted">
-              Any of the agent&apos;s tools, including ones it authored under ~/tools. The call runs with no model.
-            </SizableText>
-          </label>
-          <JsonTemplateField
-            label="Tool input"
-            value={current.input}
-            placeholder={'{"payload": "$event.payload"}'}
-            hint={
-              'JSON handed to the tool. Leave empty to pass the whole trigger event. Strings "$event" and "$event.<path>" are replaced from the event; a webhook body is "$event.payload".'
-            }
-            onChange={(input) => onChange(input === undefined ? {...current, input: undefined} : {...current, input})}
-            disabled={disabled}
-          />
-        </>
-      ) : null}
-      {current.kind === 'script' ? (
-        <>
-          <label className="flex flex-col gap-1">
-            <SizableText size="sm" weight="bold">
-              Script
-            </SizableText>
-            <CodeTextArea
-              className="min-h-56"
-              value={current.script}
-              onChange={(event) => onChange({...current, script: event.target.value})}
-              disabled={disabled}
-            />
-            <SizableText size="xs" color="muted">
-              A workflow module: <code>export default async function (input, ctx)</code> with{' '}
-              <code>input = {'{event, input, trigger}'}</code>. Use <code>ctx.call</code> for tools,{' '}
-              <code>ctx.delegate</code> to bring in a model only when needed, <code>ctx.waitForEvent</code> to pause for
-              a person. No imports, Date, Math.random, or fetch.
-            </SizableText>
-          </label>
-          <JsonTemplateField
-            label="Script input"
-            value={current.input}
-            placeholder={'{"threshold": 3}'}
-            hint="Optional JSON the script receives as input.input, alongside the event."
-            onChange={(input) => onChange(input === undefined ? {...current, input: undefined} : {...current, input})}
-            disabled={disabled}
-          />
-        </>
-      ) : null}
-      {current.kind === 'wake' ? (
-        <label className="flex flex-col gap-1">
-          <SizableText size="sm" weight="bold">
-            Signal
-          </SizableText>
-          <Input
-            value={current.signal}
-            onChange={(event) => onChange({...current, signal: event.target.value})}
-            disabled={disabled}
-          />
-          <SizableText size="xs" color="muted">
-            Delivered to a run parked on <code>ctx.waitForEvent({'{signal}'})</code>; the event is its payload.
-          </SizableText>
-        </label>
-      ) : null}
-      {current.kind === 'tool' || current.kind === 'script' ? (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={current.onFailure === 'thread'}
-            disabled={disabled}
-            onChange={(event) =>
-              onChange(
-                event.target.checked
-                  ? {...current, onFailure: 'thread'}
-                  : (({onFailure: _omit, ...rest}) => rest)(current),
-              )
-            }
-          />
-          If it fails, start a session from the prompt so a model can recover
-        </label>
-      ) : null}
-    </div>
-  )
-}
-
-function JsonTemplateField({
-  label,
-  value,
-  placeholder,
-  hint,
-  onChange,
-  disabled,
-}: {
-  label: string
-  value: unknown
-  placeholder: string
-  hint: string
-  onChange: (value: unknown | undefined) => void
-  disabled: boolean
-}) {
-  const [text, setText] = useState(() => (value === undefined ? '' : JSON.stringify(value, null, 2)))
-  const [error, setError] = useState<string | null>(null)
-  // Adopt an outside change (a different trigger loaded) unless the draft is what produced it.
-  useEffect(() => {
-    const serialized = value === undefined ? '' : JSON.stringify(value, null, 2)
-    let draftValue: unknown = undefined
-    try {
-      draftValue = text.trim() ? JSON.parse(text) : undefined
-    } catch {
-      return
-    }
-    if (JSON.stringify(draftValue) !== JSON.stringify(value)) setText(serialized)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
-  return (
-    <label className="flex flex-col gap-1">
-      <SizableText size="sm" weight="bold">
-        {label}
-      </SizableText>
-      <Textarea
-        className="min-h-20 font-mono text-xs"
-        value={text}
-        placeholder={placeholder}
-        disabled={disabled}
-        spellCheck={false}
-        onChange={(event) => {
-          const next = event.target.value
-          setText(next)
-          if (!next.trim()) {
-            setError(null)
-            onChange(undefined)
-            return
-          }
-          try {
-            onChange(JSON.parse(next))
-            setError(null)
-          } catch {
-            setError('Not valid JSON yet — the last valid value is kept.')
-          }
-        }}
-      />
-      <SizableText size="xs" color={error ? undefined : 'muted'} className={error ? 'text-destructive' : undefined}>
-        {error ?? hint}
-      </SizableText>
-    </label>
-  )
 }
 
 type WeeklySchedule = Extract<Extract<AgentTriggerSource, {type: 'schedule'}>['schedule'], {kind: 'weekly'}>
