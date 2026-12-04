@@ -245,4 +245,28 @@ func TestDatabaseSection(t *testing.T) {
 	body := string(renderDatabaseSection(st))
 	require.Contains(t, body, "WAL file")
 	require.Contains(t, body, "<td>peers</td><td class=\"num\">7</td>")
+
+	st.ScopeMarks = []ScopeMark{{Reason: ScopesStaleCapability, Times: 3, Scopes: 40, LastAt: time.Now()}}
+	require.Contains(t, st.status(), "all marked stale 3 times")
+	require.Contains(t, string(renderDatabaseSection(st)), "<td>"+ScopesStaleCapability+"</td><td class=\"num\">3</td><td class=\"num\">40</td>")
+}
+
+// TestScopeMarks checks the marks add up per reason and list the most recent
+// reason first.
+func TestScopeMarks(t *testing.T) {
+	t.Parallel()
+
+	var marks scopeMarks
+
+	require.Empty(t, marks.list())
+
+	start := time.Now()
+	marks.record(ScopesStaleCapability, 10, start)
+	marks.record(ScopesStaleHookFailed, 2, start.Add(time.Second))
+	marks.record(ScopesStaleCapability, 5, start.Add(2*time.Second))
+
+	require.Equal(t, []ScopeMark{
+		{Reason: ScopesStaleCapability, Times: 2, Scopes: 15, LastAt: start.Add(2 * time.Second)},
+		{Reason: ScopesStaleHookFailed, Times: 1, Scopes: 2, LastAt: start.Add(time.Second)},
+	}, marks.list())
 }

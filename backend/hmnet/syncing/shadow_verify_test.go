@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"seed/backend/blob"
+	"seed/backend/storage"
+	"seed/backend/util/colx"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 
@@ -44,30 +46,36 @@ func TestShadowVerify_HealsDriftInPlace(t *testing.T) {
 	require.True(t, itemInScope(t, db, scopeID, 11), "healed scope regains the missing blob")
 }
 
-// TestShadowVerify_HealsRottenScope: a scope stuck at materialized=0 (an
-// interrupted materialization, or an older build's mark-stale) is healed
-// directly by the sweep instead of waiting for its next serve.
-func TestShadowVerify_HealsRottenScope(t *testing.T) {
+// TestShadowVerify_LeavesStaleScope: a scope at materialized=0 is left for its
+// next serve to rebuild. The sweep must not spend the writer on it, because a
+// single indexed Capability marks every scope stale at once.
+func TestShadowVerify_LeavesStaleScope(t *testing.T) {
 	t.Parallel()
 	db, base := oracleFixture(t)
 	dkey := DiscoveryKey{IRI: blob.IRI(base), Recursive: true}
 	ctx := context.Background()
 	scopeID := materializeFixtureScope(t, db, dkey)
 
-	// Simulate rot: stale-marked with a hole in its set, oracle no longer patching.
 	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
 		if err := sqlitex.Exec(conn, `DELETE FROM rbsr_item WHERE scope = ? AND blob = 11`, nil, scopeID); err != nil {
 			return err
 		}
-		return sqlitex.Exec(conn, `UPDATE rbsr_scope SET materialized = 0 WHERE id = ?`, nil, scopeID)
+		return staleMarkAllScopes(conn, storage.ScopesStaleCapability)
 	}))
 
 	_, stats, err := shadowVerifySweep(ctx, db, zap.NewNop(), 0, 10, time.Now())
 	require.NoError(t, err)
-	require.Zero(t, stats.checked, "rotten scope heals directly, no verify needed")
-	require.Equal(t, 1, stats.healed)
-	require.True(t, scopeMaterialized(t, db, scopeID), "rotten scope is materialized again")
-	require.True(t, itemInScope(t, db, scopeID, 11), "rotten scope regains the missing blob")
+	require.Equal(t, 1, stats.stale)
+	require.Zero(t, stats.checked)
+	require.Zero(t, stats.healed)
+	require.False(t, scopeMaterialized(t, db, scopeID), "the sweep must not rebuild a stale scope")
+
+	// The next serve is what rebuilds it.
+	store := newAuthorizedTreeStore()
+	_, err = loadIndexedScopes(ctx, db, colx.HashSet[DiscoveryKey]{dkey: {}}, store)
+	require.NoError(t, err)
+	require.True(t, scopeMaterialized(t, db, scopeID), "a serve rebuilds the stale scope")
+	require.True(t, itemInScope(t, db, scopeID, 11), "the rebuilt scope regains the missing blob")
 }
 
 // TestShadowVerify_ContinuesPastFailure: one broken scope must not abort the
