@@ -324,7 +324,7 @@ component DocScreen
             if page.publicationKind != ""
               column gap=4
                 text `${page.publicationKind} publication` font="-exact-headline" color="-exact-label" testId=tid(active, "publication-kind")
-                text page.shareUrl font="-exact-footnote" color="-exact-secondary-label" user-select="text" testId=tid(active, "publication-address")
+                text page.shareUrl font="-exact-footnote" color="-exact-label" overflow-wrap="anywhere" user-select="text" testId=tid(active, "publication-address")
                 text "You can read and share this publication here. Interactive launch is unavailable in the mobile reader." font="-exact-subheadline" color="-exact-secondary-label"
             if page.summary != ""
               // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
