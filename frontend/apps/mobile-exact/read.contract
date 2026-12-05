@@ -331,8 +331,8 @@ component DocScreen
         // instead of truncating at the inline title's width); the web draws the same heading in full.
         text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
         BookmarkStar(saved=readSavedUrls.includes(page.bookmarkUrl), enabled=(readShelfReady and loaded and not loading and page.bookmarkUrl != ""), reason="No saveable document is loaded.", toggle=toggleCurrent, testId=tid(active, "bookmark-star"))
-        button press=openSite aria-label="Open site" testId=tid(active, "open-site")
-          text "Open site"
+        button press=openSite aria-label="Search or enter address" testId=tid(active, "open-site")
+          text "Search"
         if page.dirHref != ""
           button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
             image "symbol:list"
@@ -525,35 +525,3 @@ shape ReadOpenReply
   nativeHref: string
   url: string
   error: string
-
-component OpenSiteScreen
-  props
-    eid: string
-    active: bool
-    draft: string
-    error: string
-    busy: bool
-    edit: action
-    submit: action
-    close: action
-  view
-    column navigationKey=eid navigationPresentation="modal" navigationScroll=`open-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
-      header
-        button id="back" press=close aria-label="Cancel" testId=tid(active, "open-site-cancel")
-          text "Cancel"
-        text "Open site" role="heading" aria-level=2
-      list id=`open-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
-        section
-          header
-            text "Seed site URL"
-          input type="url" value=draft input=edit submit=submit(false) placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
-          footer
-            text "Open a Seed site or hm:// link in the reader, or browse an HTTP or HTTPS address as a web page."
-        if error != ""
-          section
-            text error role="alert" color="-exact-system-red" testId=tid(active, "site-url-error")
-        section
-          button press=submit(false) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
-            text (busy ? "Opening…" : "Open")
-          button press=submit(true) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-browse")
-            text "Browse as web page"

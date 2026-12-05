@@ -163,6 +163,9 @@ component AgentsScreen
     follow: action
     // Seed Browser: Agents is opened from Ask and the identity sheet and closes back to the browser.
     close: action
+    // A question from Search and go's Ask, waiting in the composer of the next conversation opened ("" when none).
+    ask: string
+    clearAsk: action
   view
     column navigationKey=eid navigationScroll=`agents-${eid}` position="absolute" inset=0
       header display="flex" align-items="center" gap=8
@@ -181,6 +184,16 @@ component AgentsScreen
         min-height=0
         refresh=retry
         testId="agents-placeholder"
+        if ask != ""
+          section testId="agents-ask"
+            header
+              text "Your question"
+            column gap=4 padding-top=4 padding-bottom=4
+              text `“${ask}”` font="-exact-body" testId="agents-ask-text"
+              text "Open an agent and start a conversation. The question is ready in its composer." font="-exact-footnote"
+                color="-exact-secondary-label"
+            button press=clearAsk testId="agents-ask-clear"
+              text "Discard question"
         section
           header display="flex" align-items="center" gap=8
             text "Agent server"

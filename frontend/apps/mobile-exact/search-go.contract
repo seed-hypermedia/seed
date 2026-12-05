@@ -1,0 +1,179 @@
+use BookmarkItem, BookmarkMark, bmTitle, bmDetail from "./bookmarks.contract"
+// pkg:read — Search and go (Seed Browser direction, step 5): one field for addresses, search and questions. A pasted
+// Seed or web link opens exactly (version, block and query kept). Typed text shows three groups, Bookmarks, Seed
+// network and Ask, and web search is the last row, never the default.
+// Data: app.contract's `readSearch` resource (src/read/search-go.ts) and the bookmark shelf.
+
+shape SearchHit
+  kind: string
+  url: string
+  title: string
+  detail: string
+
+shape SearchGo
+  server: string
+  query: string
+  hits: SearchHit[]
+  error: string
+
+fn sgTid(active: bool, name: string): string = active ? name : ""
+// Decided while typing, with no request: one word that has a scheme or a dot reads as an address. Open validates it.
+fn sgLooksAddress(text: string): bool = text != "" and not text.includes(" ") and (text.includes("://") or text.toLowerCase().startsWith("hm:") or text.includes("."))
+// Words to search: anything that is not a link with a scheme.
+fn sgTyped(text: string): bool = text != "" and not text.includes("://") and not text.toLowerCase().startsWith("hm:")
+fn sgIcon(kind: string): string = kind == "Person" ? "symbol:person" : (kind == "Comment" ? "symbol:messages" : "symbol:document")
+// The web search a person can choose. It is never run on Enter.
+fn sgWebSearch(text: string): string = `https://duckduckgo.com/?q=${encodeURIComponent(text)}`
+
+component SearchGoScreen
+  props
+    eid: string
+    active: bool
+    draft: string
+    error: string
+    busy: bool
+    // The answer for the current draft only (app.contract drops a stale one).
+    result: SearchGo
+    loading: bool
+    bookmarks: BookmarkItem[]
+    edit: action
+    // submit(false) opens the text as a Seed address; submit(true) as a web page.
+    submit: action
+    openHit: action
+    openBookmark: action
+    ask: action
+    openWeb: action
+    close: action
+  derive text = draft.trim()
+  derive isAddress = sgLooksAddress(text)
+  derive hasWeb = isAddress and not text.toLowerCase().startsWith("hm:")
+  derive typed = sgTyped(text)
+  // Enter opens an address exactly. For typed words it opens the first result shown, never web search.
+  action go
+    if isAddress or (text != "" and not typed)
+      submit(false)
+    else if bookmarks.length > 0
+      openBookmark(match first(bookmarks) { case some(b) => b.url, case none => "" })
+    else if result.query == draft and result.hits.length > 0
+      openHit(match first(result.hits) { case some(h) => h.url, case none => "" })
+  view
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`search-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      header
+        button id="back" press=close aria-label="Cancel" testId=sgTid(active, "open-site-cancel")
+          text "Cancel"
+        text "Search and go" role="heading" aria-level=2 testId=sgTid(active, "search-title")
+      list id=`search-${eid}`
+        appearance="auto"
+        listStyle="inset-grouped"
+        flex=1
+        min-height=0
+        keyboardDismissMode="on-drag"
+        testId=sgTid(active, "search-list")
+        section
+          input type="search"
+            value=draft
+            input=edit
+            submit=go
+            placeholder="Search or enter address"
+            autofocus=true
+            enterkeyhint="go"
+            aria-label="Search or enter address"
+            testId=sgTid(active, "site-url")
+          footer
+            text (text == "" ? "Paste a Seed or web link to open it exactly, or type to search your bookmarks and the Seed network, or to ask an agent." : "")
+        if error != ""
+          section
+            text error role="alert" color="-exact-system-red" testId=sgTid(active, "site-url-error")
+        if isAddress or (text != "" and not typed)
+          section
+            header
+              text "Go to"
+            if isAddress or not typed
+              button press=submit(false)
+                disabled=busy
+                min-height=44
+                aria-label=`Open ${text}`
+                testId=sgTid(active, "site-url-open")
+                image "symbol:link" color="brand" aria-hidden=true
+                column flex=1 min-width=0 gap=2
+                  text (busy ? "Opening…" : text) font="-exact-body" overflow-wrap="anywhere"
+                  text (text.toLowerCase().startsWith("hm:") ? "Seed address · opens exactly" : "Seed site or document · opens in the reader") font="-exact-footnote"
+                    color="-exact-secondary-label"
+            if hasWeb
+              button press=submit(true)
+                disabled=busy
+                min-height=44
+                aria-label=`Open ${text} as a web page`
+                testId=sgTid(active, "site-url-browse")
+                image "symbol:link" color="web" aria-hidden=true
+                column flex=1 min-width=0 gap=2
+                  text text font="-exact-body" overflow-wrap="anywhere"
+                  text "Web page · not signed" font="-exact-footnote" color="-exact-secondary-label"
+        if bookmarks.length > 0
+          section testId=sgTid(active, "search-bookmarks")
+            header
+              text "Bookmarks"
+            for b, i in bookmarks key = b.url
+              button press=openBookmark(b.url)
+                min-height=44
+                aria-label=`${bmTitle(b)}, ${bmDetail(b)}`
+                testId=sgTid(active, `search-bookmark-${i}`)
+                BookmarkMark(item=b)
+                column flex=1 min-width=0 gap=2
+                  text bmTitle(b) font="-exact-body"
+                    testId=sgTid(active, `search-bookmark-${i}-title`)
+                  text bmDetail(b) font="-exact-footnote" color="-exact-secondary-label"
+        if typed and text.length >= 2
+          section testId=sgTid(active, "search-network")
+            header
+              text "Seed network"
+            if result.query != draft or loading
+              text "Searching…" role="status"
+                color="-exact-secondary-label"
+                testId=sgTid(active, "search-loading")
+            else if result.error != ""
+              text result.error role="alert"
+                color="-exact-secondary-label"
+                testId=sgTid(active, "search-error")
+            else if result.hits.length == 0
+              text `Nothing on the Seed network matches “${text}”.` color="-exact-secondary-label"
+                testId=sgTid(active, "search-empty")
+            else
+              for h, i in result.hits key = `${h.kind}|${h.url}|${h.title}`
+                button press=openHit(h.url)
+                  min-height=44
+                  aria-label=`${h.title}, ${h.detail}`
+                  testId=sgTid(active, `search-hit-${i}`)
+                  image sgIcon(h.kind) color="brand" aria-hidden=true
+                  column flex=1 min-width=0 gap=2
+                    text h.title font="-exact-body" testId=sgTid(active, `search-hit-${i}-title`)
+                    text h.detail font="-exact-footnote" color="-exact-secondary-label"
+        if typed
+          section testId=sgTid(active, "search-ask-section")
+            header
+              text "Ask"
+            button press=ask
+              min-height=44
+              aria-label=`Ask an agent: ${text}`
+              testId=sgTid(active, "search-ask")
+              image "symbol:sparkles" color="brand" aria-hidden=true
+              column flex=1 min-width=0 gap=2
+                text `“${text}”` font="-exact-body"
+                text "Start an agent conversation with this text" font="-exact-footnote"
+                  color="-exact-secondary-label"
+          section
+            button press=openWeb(sgWebSearch(text))
+              min-height=44
+              aria-label=`Search the web for ${text}`
+              testId=sgTid(active, "search-web")
+              image "symbol:search" color="web" aria-hidden=true
+              column flex=1 min-width=0 gap=2
+                text `Search the web for “${text}”` font="-exact-body"
+                text "DuckDuckGo · opens as a web page, not signed" font="-exact-footnote"
+                  color="-exact-secondary-label"

@@ -80,7 +80,7 @@ def require_reader():
     # actual document title and reader control on both AX backends instead.
     tree = device('snapshot', '-i')
     require(tree, r'\[text\] "Hypermedia"$')
-    require(tree, r'\[button\] "Open site"$')
+    require(tree, r'\[button\] "Search or enter address"$')
 
 
 @contextmanager
@@ -95,9 +95,9 @@ def reader_session():
 
 
 def browse(url):
-    device('press', 'role=button label="Open site"', '--settle')
+    device('press', 'role=button label="Search or enter address"', '--settle')
     device('fill', 'role=text-field', url, '--settle')
-    device('find', 'text', 'Browse as web page', 'click', '--first')
+    device('find', 'text', 'Web page · not signed', 'click', '--first')
 
 
 def committed(origin):
@@ -110,7 +110,7 @@ def committed(origin):
 
 def back_to_reader(label='Back to reader'):
     device('press', f'role=button label="{label}"', '--settle')
-    device('wait', 'text', 'Open site', '15000')
+    device('wait', 'text', 'Search', '15000')
     require_reader()
 
 
