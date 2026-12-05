@@ -1,0 +1,60 @@
+// Reading polish (Seed Browser direction, step 6): the byline, inline citation counts and margin notes on a Seed
+// page. Pages are pinned to a version so block indexes do not move; counts and notes come from the live network.
+
+test "reading: the bar names the site, the page draws its own title, and the byline is one line"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/documents?v=bafyreidkg762nwgm4dca7pqfn3qyvyvpurr4mmh6wbzlmzinip3vx6gtmq"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  clock data
+  expect text "doc-title" == "Documents"
+  expect text "doc-site" == "Hypermedia"
+  expect tree has "doc-byline"
+  expect tree has "doc-author-0"
+  expect tree has "doc-date"
+  expect text "doc-version" == "· v4"
+  tap "doc-author-0"
+  clock data
+  clock settle
+  expect tree has "author-title"
+
+test "reading: a paragraph other documents cite shows a small count"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/desktop-tweet-embed-not-clickable?v=bafyreiasa7co6gj7ghzdcc2pamjry3efxysqcjxyblljj2mix3umlwzmm4"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  clock data
+  expect text "doc-title" == "Desktop Tweet Embed not clickable"
+  expect tree has "block-cites-14"
+  expect tree missing "block-cites-0"
+  expect tree missing "block-note-14"
+
+test "reading: a paragraph with comments shows a margin note, and Reply opens that thread"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/projects/web-navigation-infrastructure?v=bafyreia7cmfb3jfriplosu2atf3haalk6th4jdcthj5fei6evm46jcb3ta"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  clock data
+  clock data
+  expect text "doc-title" == "Navigation Infrastructure"
+  expect tree has "block-note-42"
+  expect tree has "block-note-44"
+  expect tree missing "block-note-0"
+  expect tree missing "block-note-43"
+  expect text "block-note-44-text" == "horacio commented on this block. Reply"
+  tap "block-note-44"
+  clock data
+  clock settle
+  expect tree has "thread-root"

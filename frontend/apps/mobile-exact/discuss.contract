@@ -16,6 +16,7 @@ shape DiscussComment
   depth: number
   replies: number
   parentName: string
+  block: string
 
 shape Discussion
   key: string
@@ -220,7 +221,7 @@ component DiscussThreadScreen
   derive defaultParent = savedAddress != "" ? id : rootId
   derive selectedParent = replyTo == "" ? defaultParent : replyTo
   derive exactPresent = page.comments.filter(c => c.id == id).length > 0
-  derive target = match first(page.comments.filter(c => c.id == selectedParent and selectedParent != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
+  derive target = match first(page.comments.filter(c => c.id == selectedParent and selectedParent != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="", block="") }
   action send
     post(page.ref, (target.id == "" ? defaultParent : target.id))
   state aimed = ""

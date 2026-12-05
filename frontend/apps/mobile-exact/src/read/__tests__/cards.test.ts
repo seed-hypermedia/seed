@@ -1,5 +1,5 @@
-import {afterEach, expect, spyOn, test} from 'bun:test'
-import {itemOf, loadDoc} from '../load'
+import {afterEach, describe, expect, spyOn, test} from 'bun:test'
+import {citationCounts, itemOf, loadDoc} from '../load'
 import {blocksToRows} from '../markdown'
 
 let fetchSpy: ReturnType<typeof spyOn>
@@ -75,4 +75,21 @@ test('a query block result carries accountsMetadata names and interactionSummari
   expect(q.items[0]!.authors.map((a) => a.name)).toEqual(['Ana', 'Ben'])
   expect(q.items[0]!.comments).toBe(3)
   expect(calls.filter((c) => c === '/api/Account')).toEqual([])
+})
+
+describe('citationCounts (inline citation counts)', () => {
+  test('keeps positive whole counts per block and drops the rest', () => {
+    const m = citationCounts({
+      a: {citations: 12, comments: 0},
+      b: {citations: 0, comments: 3},
+      c: {citations: -1},
+      d: {citations: 1.5},
+      e: null,
+    })
+    expect([...m.entries()]).toEqual([['a', 12]])
+  })
+  test('a missing or malformed record means no counts', () => {
+    expect(citationCounts(undefined).size).toBe(0)
+    expect(citationCounts('x').size).toBe(0)
+  })
 })
