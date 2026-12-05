@@ -11,6 +11,8 @@ shape BookmarkItem
   example: bool
   count: number
   countLabel: string
+  // Epoch ms of the change the count reports (the check's latest change time); 0 when count is 0.
+  changedAt: number
 
 fn bmId(active: bool, name: string): string = active ? name : ""
 fn bmTitle(item: BookmarkItem): string = item.title == "" ? item.url : item.title

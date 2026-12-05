@@ -32,6 +32,7 @@ export function bookmarkShelf(owner: string, saved: Bookmark[], hidden: string[]
           example: !savedUrls.has(item.url),
           count: 0,
           countLabel: '',
+          changedAt: 0,
         },
       ]
     }),
@@ -65,7 +66,7 @@ async function bookmarkCounts(
       ]
         .filter(Boolean)
         .join(', ')
-      return {...item, count, countLabel: label}
+      return {...item, count, countLabel: label, changedAt: r.changeTime}
     }),
   }
 }
