@@ -156,11 +156,19 @@ message GetDocumentInfoRequest {
 // Request to get document info for multiple documents.
 message BatchGetDocumentInfoRequest {
   repeated GetDocumentInfoRequest requests = 1;
+
+  // If true, omit missing documents and private documents the caller cannot read.
+  // Returned documents stay in request order and can be matched by account and path.
+  // By default either condition fails the entire batch. Other errors always fail the batch.
+  bool skip_unavailable = 2;
 }
 
 // Response for getting document info for multiple documents.
 message BatchGetDocumentInfoResponse {
   repeated DocumentInfo documents = 1;
+  // Confirmed plain deletions only when skip_unavailable is true.
+  // Missing and inaccessible documents are omitted from both fields.
+  repeated GetDocumentInfoRequest tombstones = 2;
 }
 
 // Hypermedia resources can have different visibility levels declared by their creators.

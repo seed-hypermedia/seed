@@ -94,6 +94,7 @@ describe('/api gate under SEED_REQUIRE_SIGN_IN', () => {
       expect.anything(),
       expect.anything(),
       expect.any(Function),
+      {signal: expect.any(AbortSignal)},
     )
     expect((await get('Account')).status).toBe(200)
     expect((await get('PublishBlobs')).status).toBe(401)

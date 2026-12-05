@@ -371,6 +371,15 @@ export class BatchGetDocumentInfoRequest extends Message<BatchGetDocumentInfoReq
    */
   requests: GetDocumentInfoRequest[] = [];
 
+  /**
+   * If true, omit missing documents and private documents the caller cannot read.
+   * Returned documents stay in request order and can be matched by account and path.
+   * By default either condition fails the entire batch. Other errors always fail the batch.
+   *
+   * @generated from field: bool skip_unavailable = 2;
+   */
+  skipUnavailable = false;
+
   constructor(data?: PartialMessage<BatchGetDocumentInfoRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -380,6 +389,7 @@ export class BatchGetDocumentInfoRequest extends Message<BatchGetDocumentInfoReq
   static readonly typeName = "com.seed.documents.v3alpha.BatchGetDocumentInfoRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "requests", kind: "message", T: GetDocumentInfoRequest, repeated: true },
+    { no: 2, name: "skip_unavailable", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BatchGetDocumentInfoRequest {
@@ -410,6 +420,14 @@ export class BatchGetDocumentInfoResponse extends Message<BatchGetDocumentInfoRe
    */
   documents: DocumentInfo[] = [];
 
+  /**
+   * Confirmed plain deletions only when skip_unavailable is true.
+   * Missing and inaccessible documents are omitted from both fields.
+   *
+   * @generated from field: repeated com.seed.documents.v3alpha.GetDocumentInfoRequest tombstones = 2;
+   */
+  tombstones: GetDocumentInfoRequest[] = [];
+
   constructor(data?: PartialMessage<BatchGetDocumentInfoResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -419,6 +437,7 @@ export class BatchGetDocumentInfoResponse extends Message<BatchGetDocumentInfoRe
   static readonly typeName = "com.seed.documents.v3alpha.BatchGetDocumentInfoResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "documents", kind: "message", T: DocumentInfo, repeated: true },
+    { no: 2, name: "tombstones", kind: "message", T: GetDocumentInfoRequest, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BatchGetDocumentInfoResponse {
