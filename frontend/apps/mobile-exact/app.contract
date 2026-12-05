@@ -16,8 +16,27 @@ use ProfileScreen, ProfilePage, ProfileReply from "./profile.contract"
 use VaultScreen, VaultConnectScreen, VaultStatus, VaultPage from "./vault.contract"
 // <<< pkg:vault imports
 
-// Keep document links on the server of the visible reader, without changing account settings.
-fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
+// Scope generated lookup refs only. Leave original addresses and already-scoped content refs alone.
+fn readScopedHref(url: string, server: string): string = url.startsWith("/d/") and not url.slice(3).toLowerCase().includes("%3a%2f%2f") and not url.slice(3).toLowerCase().startsWith("%40site%3a") and not url.slice(3).toLowerCase().startsWith("%40read%3a") ? `/d/${encodeURIComponent(`${server}/hm/`)}${url.slice(3)}` : url
+
+// One cache-only projection of the mounted stacks. A retained projection from a different
+// configuration cannot authorize either display or a request while its replacement is pending.
+shape ReadVisit
+  tab: string
+  id: string
+  name: string
+  ref: string
+  uid: string
+shape ReadSite
+  id: string
+  origin: string
+shape ReadHistory
+  configured: string
+  sites: ReadSite[]
+  docs: DocPage[]
+  directories: DirPage[]
+  authors: AuthorPage[]
+fn readSiteFor(h: ReadHistory, configured: string, id: string): string = h.configured != configured ? "" : match first(h.sites.filter(s => s.id == id)) { case some(s) => s.origin, case none => "" }
 
 shape Time
   epochAtZero: number
@@ -90,31 +109,37 @@ component App
   task readClock mount
     every(60000, readClockStep)
   state dirQuery = ""
-  derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
-  derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
-  // An Activity thread starts a configured-server context. Back restores the covered reader context.
-  derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
-  derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
-  // Do not request covered detail routes on the visible entry's server.
+  derive readStack = stack(nav)
   derive readVisible = readStack.slice(-1)
+  derive readVisits = nav.tabs.map(t => t.stack.map(e => ReadVisit(tab=t.name, id=`${e.id}`, name=(e.name == "thread" and searchParam(e, "from") == "activity" ? "activity-thread" : e.name), ref=e.params.ref, uid=e.params.uid))).flat()
+  // Reinspect the settled caches on navigation, including tab switches that leave all stacks intact.
+  resource history = readHistory(server, readVisits, top(nav).id) as shape ReadHistory else empty()
+  derive readContextServer = readSiteFor(history, server, `${top(nav).id}`)
+  derive readRefs = readVisible.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
   derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
   derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
-  derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
-  resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
-  resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
-  resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
+  resource docs = readDocs(readContextServer, readContextServer == "" ? [] : readRefs, readEpoch) as shape DocPage[] else empty()
+  derive currentDocs = docs.filter(d => readRefs.includes(d.ref) and d.server == readContextServer)
+  derive visibleDocs = currentDocs.concat(history.configured == server ? history.docs : [])
+  derive readContext = readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).slice(-1)
+  derive readContextRef = match first(readContext) { case some(e) => e.name == "read" ? "" : e.params.ref, case none => "" }
+  derive readCurrent = match first(visibleDocs.filter(d => d.server == readContextServer and d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
+  resource directory = readDirectory(readContextServer, readContextServer == "" ? "" : dirUid, readEpoch) as shape DirPage else empty()
+  derive visibleDirectories = [directory].concat(history.configured == server ? history.directories : [])
+  resource authors = readAuthors(readContextServer, readContextServer == "" ? [] : authorUids, readEpoch) as shape AuthorPage[] else empty()
+  derive visibleAuthors = authors.concat(history.configured == server ? history.authors : [])
   // <<< pkg:read decl
   // >>> pkg:discuss decl
   state discussEpoch = 0
   state discussDraft = ""
   state discussComposeDraft = ""
   state discussReplyTo = ""
-  derive discussTargets = docs.filter(d => d.uid != "" and d.server == readContextServer).map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readVisible.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
+  derive discussTargets = currentDocs.filter(d => d.uid != "" and d.server == readContextServer).map(d => d.path == "" ? d.uid : `${d.uid}/${d.path}`).concat(readVisible.filter(e => e.name == "comments" or e.name == "compose").map(e => e.params.ref))
   derive discussThreadIds = readVisible.filter(e => e.name == "thread").map(e => `${e.params.uid}/${e.params.comment}`)
   derive discussSignedIn = currentAccount != "" and meIds.filter(i => i.accountId == currentAccount).length > 0
   derive discussAccountName = match first(meProfiles.filter(p => p.accountId == currentAccount and p.name != "")) { case some(p) => p.name, case none => (match first(meIds.filter(i => i.accountId == currentAccount)) { case some(i) => (i.keyName != "" ? i.keyName : i.shortId), case none => "" }) }
-  resource discussions = discussList(readContextServer, discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
-  resource discussThreads = discussThreadList(readContextServer, discussThreadIds, discussEpoch + readEpoch) as shape DiscussThread[] else empty()
+  resource discussions = discussList(readContextServer, readContextServer == "" ? [] : discussTargets, discussEpoch + readEpoch) as shape Discussion[] else empty()
+  resource discussThreads = discussThreadList(readContextServer, readContextServer == "" ? [] : discussThreadIds, discussEpoch + readEpoch) as shape DiscussThread[] else empty()
   mutation discussPosted as shape DiscussReply refreshes discussions, discussThreads then discussAfterPost
   derive discussPostError = match discussPosted { case some(r) => r.error, case none => "" }
   // <<< pkg:discuss decl
@@ -339,7 +364,7 @@ component App
     focus("reply-composer")
   action discussPost(target: string, parent: string)
     let text = (parent == "" ? discussComposeDraft : discussDraft).trim()
-    if text != "" and discussSignedIn and not pending(discussPosted)
+    if text != "" and discussSignedIn and readContextServer != "" and not pending(discussPosted)
       send discussPosted = discussPost(readContextServer, currentAccount, target, parent, text, time.epochAtZero + performanceNow())
   action discussAfterPost
     match discussPosted
@@ -748,22 +773,22 @@ component App
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read"
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=visibleDocs, origin=readSiteFor(history, server, `${e.id}`), loading=(e.id == top(nav).id and pending(docs)), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=visibleDocs, origin=readSiteFor(history, server, `${e.id}`), loading=(e.id == top(nav).id and pending(docs)), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               // >>> pkg:read view
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
               if e.name == "directory"
-                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), dir=directory, loading=pending(directory), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
+                DirectoryScreen(eid=`${e.id}`, uid=e.params.uid, current=readCurrent, active=(e.id == top(nav).id), directories=visibleDirectories, origin=readSiteFor(history, server, `${e.id}`), query=dirQuery, search=readDirSearch, open=readDirOpen, close=readDirClose, retry=readDirRetry)
               if e.name == "author"
-                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=authors, loading=pending(authors), retry=readAuthorRetry)
+                AuthorScreen(eid=`${e.id}`, uid=e.params.uid, active=(e.id == top(nav).id), authors=visibleAuthors, origin=readSiteFor(history, server, `${e.id}`), retry=readAuthorRetry)
               // <<< pkg:read view
               // >>> pkg:discuss view
               if e.name == "thread"
-                DiscussThreadScreen(eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads, loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
+                DiscussThreadScreen(eid=`${e.id}`, id=`${e.params.uid}/${e.params.comment}`, active=(e.id == top(nav).id), threads=discussThreads.filter(d => d.server == readSiteFor(history, server, `${e.id}`)), loading=pending(discussThreads), now=(time.epochAtZero + readTick), utc=time.utcOffset, signedIn=discussSignedIn, draft=discussDraft, replyTo=discussReplyTo, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEdit, post=discussPost, setReply=discussSetReply, openCreate=discussOpenCreate, retry=discussRetry, refresh=discussRefresh)
               if e.name == "comments"
-                DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions, now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
+                DiscussAllScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), discussions=discussions.filter(d => d.server == readSiteFor(history, server, `${e.id}`)), now=(time.epochAtZero + readTick), utc=time.utcOffset, loading=pending(discussions), refresh=discussRefresh)
               if e.name == "compose"
                 DiscussComposeScreen(eid=`${e.id}`, target=e.params.ref, active=(e.id == top(nav).id), signedIn=discussSignedIn, accountName=discussAccountName, draft=discussComposeDraft, posting=pending(discussPosted), error=(pending(discussPosted) ? "" : discussPostError), edit=discussEditCompose, post=discussPost, cancel=discussCancelCompose, openCreate=discussOpenCreate)
               // <<< pkg:discuss view

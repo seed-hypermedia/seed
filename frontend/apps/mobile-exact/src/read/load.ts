@@ -1,18 +1,20 @@
 // pkg:read — loaders behind the Read tab's resources. Module-level caches (per server + ref) keep every doc on the
 // stack answered instantly when the stack changes, so going Back never flashes. Failures are never cached.
 
+import {CID} from 'multiformats/cid'
+import {parseSeedAddress, planSeedRead, type ReadPlan} from './address'
 import {api, siteConfig} from './client'
 import {
+  addressRouteOfRef,
   authorHref,
   blockRefFromUrl,
   directoryHref,
   docHref,
   hmUrl,
-  hostOf,
-  linkOfRef,
   mediaUrl,
   parseRef,
   refFromUrl,
+  readOrigin,
   refOf,
   shortId,
   siteUrlParts,
@@ -48,6 +50,7 @@ export type DocPage = {
   children: DocItem[]
   dirHref: string
   shareUrl: string
+  shareAsUrl: boolean
 }
 export type DirItem = {id: string; href: string; title: string; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
@@ -89,6 +92,28 @@ export function dateMs(t: unknown): number {
 // ─── caches ────────────────────────────────────────────────────────────────
 
 const docCache = new Map<string, DocPage>()
+// Presentation only: a new visit may show its last error while its own request is pending.
+// Never use an error as a loadDoc cache hit (Retry must still go to the server).
+const lastErrors = new Map<string, DocPage>()
+// A refresh invalidates network caches, not the picture underneath a gesture. Hold one last
+// settled value per mounted lookup, never use it to satisfy a request, and release it on pop.
+class MountedPages<T> {
+  private pages = new Map<string, T | undefined>()
+
+  settle(key: string, page: T) {
+    if (this.pages.has(key)) this.pages.set(key, page)
+  }
+
+  project(keys: Set<string>, cached: (key: string) => T | undefined): T[] {
+    const next = new Map<string, T | undefined>()
+    for (const key of keys) next.set(key, cached(key) ?? this.pages.get(key))
+    this.pages = next
+    return [...next.values()].filter((page): page is T => page !== undefined)
+  }
+}
+const mountedDocs = new MountedPages<DocPage>()
+const mountedDirectories = new MountedPages<DirPage>()
+const mountedAuthors = new MountedPages<AuthorPage>()
 const inflight = new Map<string, Promise<DocPage>>()
 const homeCache = new Map<string, string>()
 const metaCache = new Map<string, {name: string; icon: string}>()
@@ -98,7 +123,7 @@ const generation = (server: string) => generations.get(server) ?? 0
 /** Drop everything cached for a server (pull to refresh). */
 export function forget(server: string) {
   generations.set(server, generation(server) + 1)
-  for (const m of [docCache, metaCache, inflight] as Map<string, unknown>[])
+  for (const m of [docCache, lastErrors, metaCache, inflight] as Map<string, unknown>[])
     for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
   homeCache.delete(server)
 }
@@ -195,23 +220,55 @@ function isPublic(info: any): boolean {
 
 // ─── documents ─────────────────────────────────────────────────────────────
 
+// A daemon may reorder heads or serialize a base58btc CID in base32. Compare identities, not wire spellings.
+function sameVersion(requested: string, returned: unknown): boolean {
+  if (typeof returned !== 'string') return false
+  if (requested === returned) return true // the address parser already validated the requested heads
+  const canonical = (v: string) =>
+    v
+      .split('.')
+      .map((h) => CID.parse(h).toString())
+      .sort()
+      .join('.')
+  try {
+    return canonical(requested) === canonical(returned)
+  } catch {
+    return false
+  }
+}
+
 async function fetchDocument(
   server: string,
   ref: string,
+  version?: string,
   visited = new Set<string>(),
 ): Promise<{ref: string; doc: any}> {
   if (visited.has(ref) || visited.size >= 10)
     throw new Error('This document has a redirect loop or too many redirects.')
   visited.add(ref)
-  const res = await api(server, 'Resource', {id: hmUrl(ref)})
-  if (res?.type === 'redirect' && res.redirectTarget) {
-    const target =
-      typeof res.redirectTarget === 'string'
-        ? refFromUrl(res.redirectTarget)
-        : res.redirectTarget?.id
-          ? refFromUrl(res.redirectTarget.id)
-          : null
-    if (target) return fetchDocument(server, target, visited)
+  const id = hmUrl(ref) + (version ? `?v=${encodeURIComponent(version)}` : '')
+  const res = await api(server, 'Resource', {id})
+  if (res?.type === 'redirect') {
+    // A move is not proof that another document is the requested revision.
+    const republish = res.republish === true
+    if (version && !republish) throw new Error('The pinned document was redirected.')
+    const target = res.redirectTarget
+    const url = typeof target === 'string' ? target : target?.id
+    const next = typeof url === 'string' ? planSeedRead(parseSeedAddress(url)) : null
+    if (
+      next?.kind !== 'read' ||
+      next.address.source.kind !== 'account' ||
+      (next.address.target.kind !== 'publication' && next.address.target.kind !== 'resource') ||
+      next.address.fragment ||
+      next.address.rawQuery !== null ||
+      target?.version ||
+      target?.blockRef ||
+      Object.keys(target?.pageParams ?? {}).length
+    )
+      throw new Error('This redirect target is not a plain document.')
+    const resolved = await fetchDocument(server, refOf(next.uid, next.address.target.path), version, visited)
+    // Display a republished body at the mirror. The target identity and version were checked at its own hop.
+    return republish ? {ref, doc: resolved.doc} : resolved
   }
   if (res?.type !== 'document') {
     const what =
@@ -220,6 +277,14 @@ async function fetchDocument(
         : `This document is unavailable (${res?.type ?? 'unknown'}).`
     throw new Error(what)
   }
+  const {uid, path} = parseRef(ref)
+  if (
+    (res.document?.account !== undefined && res.document.account !== uid) ||
+    (res.document?.path !== undefined && res.document.path !== (path.length ? `/${path.join('/')}` : ''))
+  )
+    throw new Error('The server returned a different document.')
+  if (version && !sameVersion(version, res.document?.version))
+    throw new Error('The server did not return the requested document version.')
   return {ref, doc: res.document}
 }
 
@@ -276,42 +341,36 @@ async function childItems(server: string, uid: string, path: string[], content: 
   return results.map((r: any) => itemOf(server, r, names)).filter((i: DocItem) => !refd.has(i.id))
 }
 
-/**
- * A deep link (the `doc` route's parameter is then a whole URL) → a ref: `hm://uid/a` and `https://host/hm/uid/a`
- * directly; a site page `https://host/a/b` through that site's home account (`host/hm/api/config`, the current
- * server's when it is the same host). Null: not a document link.
- */
-export async function resolveLink(server: string, url: string): Promise<string | null> {
-  const direct = refFromUrl(url)
-  if (direct) return direct
-  const site = siteUrlParts(url)
-  if (!site) return null
-  const origin = hostOf(site.origin) === hostOf(server) ? server : site.origin
-  const home = await siteHomeUid(origin)
-  return refOf(home, site.path)
+/** Only a positive registration for this exact origin can turn a site URL into a document. */
+async function resolveAddress(link: string): Promise<ReadPlan> {
+  const address = parseSeedAddress(link)
+  const plan = planSeedRead(address)
+  if (plan.kind === 'web' && !siteUrlParts(/^https?:\/\//i.test(link) ? link : `https://${link}`)) return plan
+  if (plan.kind !== 'web' && plan.kind !== 'resolve-site') return plan
+  const uid = await siteHomeUid(plan.origin)
+  return planSeedRead(address, {origin: plan.origin, uid})
 }
 
-function linkServer(server: string, link: string): string {
-  try {
-    return /^https?:\/\//i.test(link) ? new URL(link).origin : server
-  } catch {
-    return server
+async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
+  let requestedRef: string
+  let version: string | undefined
+  if (link !== undefined) {
+    const plan = await resolveAddress(link)
+    if (plan.kind !== 'read') {
+      if (plan.kind === 'unsupported') throw new Error(`This reader cannot open the requested ${plan.reason}.`)
+      throw new Error('This link is not a Hypermedia document.')
+    }
+    const {target, fragment} = plan.address
+    if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment)
+      throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
+    requestedRef = refOf(plan.uid, target.path)
+    version = target.version.kind === 'pinned' ? target.version.value : undefined
+  } else {
+    const {uid, path} = parseRef(requested)
+    requestedRef = requested === '' ? await siteHomeUid(server) : refOf(uid, path)
+    if (!requestedRef) throw new Error('This link is not a document.')
   }
-}
-
-async function buildPage(server: string, requested: string): Promise<DocPage> {
-  const link = linkOfRef(requested)
-  // A typed web address is read from its own server, never silently from the default.
-  server = linkServer(server, link)
-  let parsed = parseRef(requested)
-  if (link) {
-    const r = await resolveLink(server, link)
-    if (!r) throw new Error('This link is not a Hypermedia document.')
-    parsed = parseRef(r)
-  }
-  const requestedRef = requested === '' ? await siteHomeUid(server) : parsed.uid ? refOf(parsed.uid, parsed.path) : ''
-  if (!requestedRef) throw new Error('This link is not a document.')
-  const {ref, doc} = await fetchDocument(server, requestedRef)
+  const {ref, doc} = await fetchDocument(server, requestedRef, version)
   const {uid, path} = parseRef(ref)
   const content: HMBlockNode[] = doc.content ?? []
 
@@ -378,14 +437,28 @@ async function buildPage(server: string, requested: string): Promise<DocPage> {
     blocks,
     children,
     dirHref: directoryHref(uid),
-    shareUrl: `${server}/hm/${hmUrl(ref).slice(5)}`,
+    ...shareFields(link || `${server}/hm/${hmUrl(ref).slice(5)}`),
   }
 }
 
-function failedPage(server: string, ref: string, e: unknown): DocPage {
-  const link = linkOfRef(ref)
-  server = linkServer(server, link)
-  const {uid, path} = linkOfRef(ref) ? {uid: '', path: [] as string[]} : parseRef(ref)
+// The reader has already selected the address. Hand the sheet a URL only if its spelling is an
+// encoded HTTP(S) URI: Foundation escapes IRI characters even when a WHATWG URL leaves them alone.
+// RFC 3986: path = pchar or '/', query/fragment additionally allow '?'; brackets delimit an IPv6 host.
+const pchar = "(?:[a-z0-9._~!$&'()*+,;=:@-]|%[a-f0-9]{2})"
+const host = "(?:[a-z0-9._~!$&'()*+,;=-]+|\\[[a-f0-9:.]+\\])"
+const queryOrFragment = `(?:${pchar}|[/?])*`
+const encodedHttp = new RegExp(
+  `^https?://${host}(?::[0-9]*)?(?:/(?:${pchar}|/)*)?(?:\\?${queryOrFragment})?(?:#${queryOrFragment})?$`,
+  'i',
+)
+
+function shareFields(shareUrl: string) {
+  return {shareUrl, shareAsUrl: encodedHttp.test(shareUrl)}
+}
+
+function failedPage(server: string, ref: string, link: string | undefined, e: unknown): DocPage {
+  const address = link === undefined ? null : parseSeedAddress(link)
+  const {uid, path} = link === undefined ? parseRef(ref) : {uid: '', path: [] as string[]}
   return {
     ref,
     server,
@@ -401,23 +474,39 @@ function failedPage(server: string, ref: string, e: unknown): DocPage {
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
-    shareUrl: '',
+    ...shareFields(address && address.kind !== 'invalid' ? link ?? '' : ''),
   }
 }
 
 export async function loadDoc(server: string, ref: string): Promise<DocPage> {
+  server = readOrigin(server, ref)
   const key = `${server}|${ref}`
   const hit = docCache.get(key)
   if (hit) return hit
   let p = inflight.get(key)
   if (!p) {
     const started = generation(server)
-    p = buildPage(server, ref).then(
+    // Keep the full scoped ref in the cache key, but use the original link for parsing and Share.
+    const route = addressRouteOfRef(ref)
+    p = buildPage(server, ref, route?.link).then(
       (page) => {
-        if (generation(server) === started) docCache.set(key, page)
+        if (generation(server) === started) {
+          docCache.set(key, page)
+          mountedDocs.settle(key, page)
+          lastErrors.delete(key)
+        }
         return page
       },
-      (e) => failedPage(server, ref, e),
+      (e) => {
+        const page = failedPage(server, ref, route?.link, e)
+        if (generation(server) === started) {
+          lastErrors.delete(key)
+          lastErrors.set(key, page)
+          if (lastErrors.size > 32) lastErrors.delete(lastErrors.keys().next().value!)
+          mountedDocs.settle(key, page)
+        }
+        return page
+      },
     )
     const request = p
     p.finally(() => {
@@ -488,10 +577,21 @@ export async function loadDirectory(server: string, uid: string): Promise<DirPag
       error: '',
       items: [home, ...treeOrder(server, uid, res?.results ?? []).map((i) => ({...i, depth: i.depth + 1}))],
     }
-    if (generation(server) === started) dirCache.set(key, page)
+    if (generation(server) === started) {
+      dirCache.set(key, page)
+      mountedDirectories.settle(key, page)
+    }
     return page
   } catch (e) {
-    return {uid, server, title: '', error: e instanceof Error ? e.message : "Couldn't load the directory.", items: []}
+    const page = {
+      uid,
+      server,
+      title: '',
+      error: e instanceof Error ? e.message : "Couldn't load the directory.",
+      items: [],
+    }
+    if (generation(server) === started) mountedDirectories.settle(key, page)
+    return page
   }
 }
 
@@ -528,10 +628,15 @@ export async function loadAuthor(server: string, uid: string): Promise<AuthorPag
       summary: String(a?.metadata?.summary ?? ''),
       docs: results.map((r: any) => itemOf(server, r, names)),
     }
-    if (generation(server) === started) authorCache.set(key, page)
+    if (generation(server) === started) {
+      authorCache.set(key, page)
+      mountedAuthors.settle(key, page)
+    }
     return page
   } catch (e) {
-    return {...base, error: e instanceof Error ? e.message : "Couldn't load this profile."}
+    const page = {...base, error: e instanceof Error ? e.message : "Couldn't load this profile."}
+    if (generation(server) === started) mountedAuthors.settle(key, page)
+    return page
   }
 }
 
@@ -543,4 +648,35 @@ export function forgetAll(server: string) {
   forget(server)
   for (const m of [dirCache, authorCache] as Map<string, unknown>[])
     for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
+}
+
+/** Project only mounted reader state. Never load a page to populate history or discover its site. */
+export function readHistory(
+  configured: string,
+  visits: {tab: string; id: string; name: string; ref: string; uid: string}[],
+) {
+  const sites: {id: string; origin: string}[] = []
+  const docs = new Set<string>(),
+    directories = new Set<string>(),
+    authors = new Set<string>()
+  let tab = '',
+    origin = configured
+  for (const v of visits) {
+    if (v.tab !== tab || v.name === 'activity-thread') origin = configured
+    tab = v.tab
+    if (v.name === 'read' || v.name === 'doc') {
+      const ref = v.name === 'read' ? '' : v.ref
+      origin = readOrigin(configured, ref)
+      docs.add(`${origin}|${ref}`)
+    } else if (v.name === 'directory') directories.add(`${origin}|${v.uid}`)
+    else if (v.name === 'author') authors.add(`${origin}|${v.uid}`)
+    sites.push({id: v.id, origin})
+  }
+  return {
+    configured,
+    sites,
+    docs: mountedDocs.project(docs, (key) => docCache.get(key) ?? lastErrors.get(key)),
+    directories: mountedDirectories.project(directories, (key) => dirCache.get(key)),
+    authors: mountedAuthors.project(authors, (key) => authorCache.get(key)),
+  }
 }

@@ -1,7 +1,9 @@
 import {afterEach, expect, spyOn, test} from 'bun:test'
 import {hostOf, linkOfRef, linkTarget, siteUrlParts} from '../ids'
-import {loadDoc, resolveLink} from '../load'
+import {loadDoc} from '../load'
 
+const uid = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
+const other = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
 let fetchSpy: ReturnType<typeof spyOn>
 afterEach(() => fetchSpy?.mockRestore())
 const json = (value: unknown) => Response.json({json: value})
@@ -32,29 +34,42 @@ test("links to the current server's site stay in the app; other hosts open outsi
   expect(linkTarget('https://hyper.media/docs', 'https://hyper.media')).toBe('/d/https%3A%2F%2Fhyper.media%2Fdocs')
   expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('https://example.com/docs')
   expect(linkTarget('https://hyper.media/docs')).toBe('https://hyper.media/docs')
-  expect(linkTarget('hm://z6Mkabc/a', 'https://hyper.media')).toBe('/d/z6Mkabc%2Fa')
+  expect(linkTarget(`hm://${uid}/a`, 'https://hyper.media')).toBe(
+    `/d/${encodeURIComponent(`@read:https://hyper.media|hm://${uid}/a`)}`,
+  )
   for (const scheme of ['http', 'https']) {
-    const url = `${scheme}://other.example:8080/hm/z6Mkabc/a`
+    const url = `${scheme}://other.example:8080/hm/${uid}/a`
     expect(linkTarget(url, 'https://hyper.media')).toBe(`/d/${encodeURIComponent(url)}`)
   }
 })
 
-test('deep links resolve: hm and gateway URLs directly, site pages through the site home', async () => {
+test('direct addresses bypass registration; site and alias registration is scoped to the requested origin', async () => {
   const configs: string[] = []
+  const ids: string[] = []
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input))
     if (url.pathname === '/hm/api/config') {
-      configs.push(url.host)
-      return Response.json({registeredAccountUid: url.host === 'hyper.media' ? 'z6MkHome' : 'z6MkOther'})
+      configs.push(url.origin)
+      return Response.json({registeredAccountUid: url.host === 'alias.test' ? other : uid})
     }
-    throw new Error('unexpected ' + url)
+    if (url.pathname === '/api/Resource') {
+      ids.push(url.searchParams.get('id')!)
+      return json({type: 'document', document: {metadata: {}, content: [], authors: []}})
+    }
+    return json({results: []})
   })
-  expect(await resolveLink('https://hyper.media', 'hm://z6Mkabc/a?v=bafy#blk')).toBe('z6Mkabc/a')
-  expect(await resolveLink('https://hyper.media', 'https://gw.example/hm/z6Mkabc/a')).toBe('z6Mkabc/a')
-  expect(await resolveLink('https://hyper.media', 'https://hyper.media/docs/intro')).toBe('z6MkHome/docs/intro')
-  expect(await resolveLink('https://hyper.media', 'https://dl-other.example/')).toBe('z6MkOther')
-  expect(await resolveLink('https://hyper.media', 'mailto:a@b.c')).toBeNull()
-  expect(configs).toEqual(['hyper.media', 'dl-other.example'])
+  for (const url of [
+    `hm://${other}/a`,
+    `https://gw.test/hm/${uid}/a`,
+    'https://site.test/docs/intro',
+    'hm://alias.test/',
+  ]) {
+    const page = await loadDoc('https://default.test', url)
+    expect(page.error).toBe('')
+    expect(page.shareUrl).toBe(url)
+  }
+  expect(configs).toEqual(['https://site.test', 'https://alias.test'])
+  expect(ids).toEqual([`hm://${other}/a`, `hm://${uid}/a`, `hm://${uid}/docs/intro`, `hm://${other}`])
 })
 
 test('a deep-linked document page keeps the URL as its ref and shows the resolved document', async () => {
@@ -62,14 +77,14 @@ test('a deep-linked document page keeps the URL as its ref and shows the resolve
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input))
     if (url.pathname === '/api/Resource') {
-      expect(url.searchParams.get('id')).toBe('hm://z6Mkabc/notes')
+      expect(url.searchParams.get('id')).toBe(`hm://${uid}/notes`)
       return json({type: 'document', document: {metadata: {name: 'Notes'}, content: [], authors: []}})
     }
     return json({results: []})
   })
-  const page = await loadDoc(server, 'hm://z6Mkabc/notes')
-  expect(page.ref).toBe('hm://z6Mkabc/notes')
-  expect([page.uid, page.path, page.title, page.error]).toEqual(['z6Mkabc', 'notes', 'Notes', ''])
+  const page = await loadDoc(server, `hm://${uid}/notes`)
+  expect(page.ref).toBe(`hm://${uid}/notes`)
+  expect([page.uid, page.path, page.title, page.error]).toEqual([uid, 'notes', 'Notes', ''])
   const bad = await loadDoc(server, 'ftp://files.example/x')
   expect(bad.error).toBe('This link is not a Hypermedia document.')
   expect(bad.uid).toBe('')
@@ -81,12 +96,12 @@ test('a typed site and gateway URL read from their own server, not the configure
     const url = new URL(String(input))
     requests.push(url.origin)
     if (url.origin !== 'https://typed-site.test') throw new Error('wrong server')
-    if (url.pathname === '/hm/api/config') return Response.json({registeredAccountUid: 'z6MkTyped'})
+    if (url.pathname === '/hm/api/config') return Response.json({registeredAccountUid: uid})
     if (url.pathname === '/api/Resource')
       return json({type: 'document', document: {metadata: {name: 'Typed site'}, content: [], authors: []}})
     return json({results: []})
   })
-  for (const ref of ['https://typed-site.test/notes', 'https://typed-site.test/hm/z6MkTyped/other']) {
+  for (const ref of ['https://typed-site.test/notes', `https://typed-site.test/hm/${uid}/other`]) {
     const page = await loadDoc('https://wrong-default.test', ref)
     expect(page.error).toBe('')
     expect(page.server).toBe('https://typed-site.test')

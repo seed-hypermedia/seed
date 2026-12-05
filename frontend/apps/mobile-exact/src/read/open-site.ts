@@ -1,26 +1,20 @@
 // Validate only on explicit submission; typing never starts a request.
-import {refFromUrl, siteUrlParts} from './ids'
+import {parseSeedAddress} from './address'
+import {isUnsupportedQualifier, siteUrlParts} from './ids'
 
 export function openSite(input: string): {url: string; error: string} {
   const invalid = {url: '', error: 'Enter a valid Seed site URL, like https://hyper.media, or an hm:// document link.'}
   const value = input.trim()
-  if (!value || /[\s\\]/.test(value)) return invalid
-  // A host without a scheme is a convenient paste/keyboard entry. Never guess a different scheme.
-  const address = /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`
-  try {
-    const url = new URL(address)
-    if (!['https:', 'http:', 'hm:'].includes(url.protocol) || url.username || url.password) return invalid
-    // Reject malformed escapes rather than letting the reader reinterpret them.
-    decodeURIComponent(url.pathname)
-    if (url.protocol === 'hm:' || url.pathname.startsWith('/hm/')) {
-      const ref = refFromUrl(address)
-      if (!ref || !/^z6Mk[1-9A-HJ-NP-Za-km-z]{44}$/.test(ref.split('/')[0]!)) return invalid
-      if (ref.split('/').some((s) => s.startsWith(':'))) return invalid
-    } else if (!url.hostname.includes('.') || !siteUrlParts(address)) {
-      return invalid
-    }
-    return {url: url.href, error: ''}
-  } catch {
+  const parsed = parseSeedAddress(value)
+  if (parsed.kind !== 'seed' && parsed.kind !== 'web' && !isUnsupportedQualifier(parsed)) return invalid
+  const bare = !/^[a-z][a-z0-9+.-]*:\/\//i.test(value)
+  // A web URL is only a site candidate, not proof of registration. The loader resolves it.
+  // Retain the existing non-content/file guard; never broaden external schemes or credentials.
+  if (
+    parsed.kind === 'web' &&
+    (!new URL(parsed.origin).hostname.includes('.') || !siteUrlParts(bare ? `https://${value}` : value))
+  )
     return invalid
-  }
+  // The doc route also carries uid/path refs. Mark bare hosts so they cannot be mistaken for one.
+  return {url: bare ? `@site:${value}` : value, error: ''}
 }
