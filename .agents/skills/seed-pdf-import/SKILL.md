@@ -98,8 +98,8 @@ seed-cli document create -f extracted.md --key <keyname>
 For precise control over block structure, annotations, and non-standard block types, produce a JSON array of
 `HMBlockNode` objects. Use `file:///absolute/path` for image links -- the CLI converts them to IPFS automatically.
 
-See [references/seed-document-format.md](references/seed-document-format.md) for the complete block format reference and
-a comprehensive example covering all block types.
+See [references/seed-document-format.md](../seed-cli/references/seed-document-format.md) for the complete block format
+reference and a comprehensive example covering all block types.
 
 Key rules:
 
@@ -190,4 +190,4 @@ The JSON output should be valid JSON matching `HMBlockNode[]`:
 ```
 
 For the full schema, block type details, annotation format, and a comprehensive worked example, see
-[references/seed-document-format.md](references/seed-document-format.md).
+[references/seed-document-format.md](../seed-cli/references/seed-document-format.md).

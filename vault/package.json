@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "preinstall": "case \"$npm_config_user_agent\" in bun/*) ;; *) echo 'vault/ is a Bun workspace: run `bun install` here' >&2; exit 1 ;; esac",
     "sync-shared": "bun install",
     "dev": "SEED_VAULT_DEFAULT_NOTIFY_SERVER=http://localhost:3000/hm/api/notify SEED_VAULT_WEB_BASE_URL=http://localhost:3000 bun ../scripts/watch-file-deps.ts bun --hot src/main.ts",
     "build": "NODE_ENV=production bun build.ts",

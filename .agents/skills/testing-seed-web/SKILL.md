@@ -1,5 +1,5 @@
 ---
-name: Testing Seed web app (collection/query UI)
+name: testing-seed-web
 description: How to run end-to-end UI tests against the Seed web app for collection and query block features.
 ---
 
@@ -19,7 +19,7 @@ exercised in the browser.
 ## One-time per session
 
 1. Build the daemon if `plz-out/bin/backend/seed-daemon-*` is missing:
-   - `./pleasew build //backend/cmd/seed-daemon` (or equivalent for your platform).
+   - `direnv exec . plz build //backend:seed-daemon`.
 2. Build the web app if `frontend/apps/web/build` is missing or stale:
    - `cd frontend/apps/web && pnpm --filter @shm/web build`
    - The build embeds `VITE_COMMIT_HASH`; confirm it matches the commit under test.
