@@ -2,6 +2,7 @@ import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
 import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
+import {usePendingDocumentHighlight} from '@shm/shared/pending-document-highlight'
 import {useDirectory, useDocumentInfo, useResolvedHmId} from '@shm/shared/models/entity'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
@@ -102,6 +103,8 @@ export function SiteFileBrowser({
   createMenuItem,
   onCreate,
 }: SiteFileBrowserProps) {
+  const pendingDocument = usePendingDocumentHighlight()
+  const highlightedDocumentId = pendingDocument?.uid === siteId.uid ? pendingDocument : activeDocumentId
   const [query, setQuery] = useState('')
   // Only title search needs the whole space; navigation lists children per expanded row.
   const searching = query.trim().length > 0
@@ -120,7 +123,7 @@ export function SiteFileBrowser({
   const matches = useMemo(() => filterDocumentsByTitle(documents, query), [documents, query])
   const navigation: CardNavigationProps = {
     siteUid: siteId.uid,
-    activeDocumentId,
+    activeDocumentId: highlightedDocumentId,
     onAfterNavigate,
     onPrefetch,
   }
@@ -144,7 +147,7 @@ export function SiteFileBrowser({
   const homeId = latestId(hmId(siteId.uid))
   const route = useNavRouteOrNull()
   const isAllDocumentsRoute = route?.key === 'all-documents'
-  const isHomeActive = !isAllDocumentsRoute && activeDocumentId?.id === homeId.id
+  const isHomeActive = !isAllDocumentsRoute && highlightedDocumentId?.id === homeId.id
   // The All documents count equals the page's All count: published non-home docs plus unpublished drafts.
   const countDirectory = useDirectory(siteId, {mode: 'AllDescendants'})
   const allDocumentsCount = useMemo(() => {
@@ -290,7 +293,7 @@ export function SiteFileBrowser({
             ) : (
               <div role="list" aria-label="Space documents">
                 {matches.map((doc) => {
-                  const isActive = doc.id.id === activeDocumentId?.id
+                  const isActive = doc.id.id === highlightedDocumentId?.id
                   const navigationId = unpublishedDraftIds.has(doc.id.id) ? doc.id : latestId(doc.id)
                   const kind = getDocumentKind(doc)
                   return (
@@ -341,10 +344,10 @@ export function SiteFileBrowser({
                         <DocumentLink
                           documentId={doc.id}
                           onAfterNavigate={onAfterNavigate}
-                          aria-current={doc.id.id === activeDocumentId?.id ? 'page' : undefined}
+                          aria-current={doc.id.id === highlightedDocumentId?.id ? 'page' : undefined}
                           className={cn(
                             'hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2',
-                            doc.id.id === activeDocumentId?.id && 'bg-accent text-accent-foreground',
+                            doc.id.id === highlightedDocumentId?.id && 'bg-accent text-accent-foreground',
                           )}
                         >
                           <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />

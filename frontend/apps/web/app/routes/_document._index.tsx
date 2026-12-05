@@ -8,7 +8,7 @@ import {Code} from '@connectrpc/connect'
 import {Params, useLoaderData} from '@remix-run/react'
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {createDocumentNavRoute, ViewRouteKey} from '@shm/shared'
-import {clientLoader as clientLoaderFn, DaemonErrorPage, loader as loaderFn, meta as metaFn} from './$'
+import {clientLoader as clientLoaderFn, DaemonErrorPage, loader as loaderFn, meta as metaFn} from './_document.$'
 import {shouldRevalidateDocumentRoute} from './revalidation'
 import {DocumentLoadErrorBoundary} from '@/document-load'
 
