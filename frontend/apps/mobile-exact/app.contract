@@ -4,9 +4,10 @@ use TrailView, TrailTabsScreen, TrailBar, trailFold from "./trail-browser.contra
 // blocks (there is one in the component's declarations, one in actions, one in the view's route switch).
 use BookmarkItem, BookmarksScreen, BookmarksGrid from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
-use OpenSiteScreen, ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
+use ReadOpenReply, DocScreen, DirectoryScreen, AuthorScreen, DocPage, DirPage, AuthorPage from "./read.contract"
 use WebPageScreen, webOrigin from "./web-page.contract"
 use PageDetailsScreen, PageDetails from "./page-details.contract"
+use SearchGoScreen, SearchGo from "./search-go.contract"
 use ActivityScreen, ActivityEmailScreen, ActivityPage, ActivityReply from "./activity.contract"
 use AgentsScreen, AgentDetailScreen, AgentSessionScreen, AgentCreateScreen, AgentProvidersScreen, AgentServerScreen, AgentLive, AgentsOverview, AgentModels, AgentThread, AgentRuns, AgentReply, AgentSettingReply from "./agents.contract"
 use DiscussThreadScreen, DiscussComposeScreen, DiscussAllScreen, Discussion, DiscussThread, DiscussReply from "./discuss.contract"
@@ -163,6 +164,12 @@ component App
   state readSiteRoute = ""
   derive readSiteReplyCurrent = readSiteOwner == trail.token and readSiteTab == trail.selected and readSiteRoute == `${top(nav).id}` and top(nav).name == "open-site" and readSiteSubmittedRevision == readSiteRevision
   mutation readSiteOpened as shape ReadOpenReply then readSiteAfterOpen
+  // Search and go: only the open sheet's text is searched. An address never reaches the Search API.
+  derive readSearchDraft = top(nav).name == "open-site" ? readSiteDraft : ""
+  resource readSearch = readSearchGo(server, readSearchDraft) as shape SearchGo else empty()
+  derive readSearchCurrent = readSearch.query == readSearchDraft and readSearch.server == server
+  derive readSearchNeedle = readSearchDraft.trim().toLowerCase()
+  derive readSearchBookmarks = readSearchNeedle.length < 2 ? [] : readShelfItems.filter(b => b.title.toLowerCase().includes(readSearchNeedle) or b.url.toLowerCase().includes(readSearchNeedle)).slice(0, 5)
   state readEpoch = 0
   // A minute clock for relative dates ("2 days ago") in Read and Discuss: views read it, sources never do.
   state readTick = 0
@@ -258,6 +265,8 @@ component App
   state agentServer = "https://agentic.seed.hyper.media" persist
   state agentsTestAccount = ""
   state agentsDraft = ""
+  // Search and go's Ask: the question waits in the composer of the conversation the person opens next.
+  state agentsAsk = ""
   state agentsOptimistic = ""
   state agentsName = ""
   state agentsPrompt = "You are a helpful assistant working inside Seed Hypermedia."
@@ -574,6 +583,33 @@ component App
               nav = r.nativeHref == "" ? push(n, path("doc", r.url)) : push(n, r.nativeHref)
         case none
           readSiteError = "Could not open this link. Try again."
+  // Search and go's rows. Each closes the sheet, so Back from the opened page returns to where the person was.
+  action readSearchOpen(url: string)
+    nav = push(back(nav), path("doc", url))
+  action readSearchWeb(url: string)
+    nav = push(back(nav), path("web-page", url))
+  // As readOpenBookmark, from under the sheet: a web bookmark opens as a web page, a Seed one by its saved view.
+  action readSearchBookmark(url: string)
+    let n = back(nav)
+    readBookmarkAckEntry = ""
+    readEpoch = readEpoch + 1
+    discussReplyTo = ""
+    if url.startsWith("https://")
+      nav = push(n, path("web-page", url))
+    else
+      match first(readShelf.details.filter(d => d.url == url))
+        case some(d)
+          nav = push(n, d.href)
+        case none
+          nav = push(n, path("doc", `bookmark:${url}`))
+  action readSearchAsk
+    let question = readSiteDraft.trim()
+    agentsAsk = question
+    agentsDraft = question
+    nav = select(back(nav), "agents")
+  action agentsClearAsk
+    agentsAsk = ""
+    agentsDraft = ""
   action readClockStep
     readTick = performanceNow()
   action readRetry
@@ -728,7 +764,7 @@ component App
     agentsRequestTime = performanceNow()
     agentsReadTime = performanceNow()
     agentsSessionPages = 1
-    agentsDraft = ""
+    agentsDraft = agentsAsk
     agentsOptimistic = ""
     agentsChanged = none
     if url.startsWith("hm://")
@@ -820,6 +856,7 @@ component App
     agentsDraft = v
   action agentsSend
     if agentsDraft.trim() != "" and not pending(agentsChanged)
+      agentsAsk = ""
       agentsOptimistic = agentsDraft.trim()
       agentsOptimisticAfter = agentsThread.rows.length
       send agentsChanged = agentsCommand(agentServer, agentsAccount, "send", agentsSessionId, agentsDraft.trim(), "", "", "", time.epochAtZero + performanceNow())
@@ -1090,8 +1127,8 @@ component App
                         text "New tab" role="heading" aria-level=1 testId=(e.id == top(nav).id ? "start-title" : "")
                         button press=browserOpen("activity") aria-label="Inbox" min-width=44 min-height=44 testId=(e.id == top(nav).id ? "start-inbox" : "")
                           image "symbol:notifications"
-                        button press=readShowOpenSite disabled=trailBusy aria-label="Open site" testId=(e.id == top(nav).id ? "open-site" : "")
-                          text "Open site"
+                        button press=readShowOpenSite disabled=trailBusy aria-label="Search or enter address" min-width=44 min-height=44 testId=(e.id == top(nav).id ? "open-site" : "")
+                          image "symbol:search"
                       list appearance="none" flex=1 min-height=0
                         BookmarksGrid(eid=`${e.id}`, active=(e.id == top(nav).id), items=readShelfItems, open=readOpenBookmark, remove=readRemoveBookmark, all=readAllBookmarks)
                         if failed(readRecents) or failed(readRecentSaved)
@@ -1112,7 +1149,7 @@ component App
               if e.name == "bookmarks"
                 BookmarksScreen(eid=`${e.id}`, active=(e.id == top(nav).id), items=readShelfItems, selectedFilter=readBookmarkFilter, setFilter=readSetBookmarkFilter, open=readOpenBookmark, remove=readRemoveBookmark, back=back, refresh=readRefresh)
               if e.name == "open-site"
-                OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)
+                SearchGoScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), result=(readSearchCurrent ? readSearch : SearchGo(server="", query="", hits=[], error="")), loading=pending(readSearch), bookmarks=readSearchBookmarks, edit=readEditSite, submit=readSubmitSite, openHit=readSearchOpen, openBookmark=readSearchBookmark, ask=readSearchAsk, openWeb=readSearchWeb, close=back)
               if e.name == "doc" or e.name == "web-page"
                 column navigationKey=`${e.id}` position="absolute" inset=0
                   text "Opening address…" role="status"
@@ -1150,7 +1187,9 @@ component App
                   account=agentsAccount,
                   retry=agentsRefresh,
                   follow=agentsNavigate,
-                  close=browserClose
+                  close=browserClose,
+                  ask=agentsAsk,
+                  clearAsk=agentsClearAsk
                 )
               if e.name == "agent"
                 AgentDetailScreen(

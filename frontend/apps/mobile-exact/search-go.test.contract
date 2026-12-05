@@ -1,0 +1,129 @@
+// Search and go (Seed Browser direction, step 5). The pill on Start opens one field for addresses, search and
+// questions. Seed network results come from hyper.media's Search API, so these tests check groups and behaviour,
+// not which documents a live index returns.
+
+test "search: the Start pill opens Search and go, and typed words show Seed network, Ask and web search"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  expect text "search-title" == "Search and go"
+  type "site-url" "hypermedia protocol"
+  clock data
+  clock settle
+  expect tree has "search-network"
+  expect tree has "search-hit-0"
+  expect tree missing "search-loading"
+  expect tree has "search-ask"
+  expect tree has "search-web"
+  // Words are not an address: there is nothing to open exactly.
+  expect tree missing "site-url-open"
+  expect tree missing "site-url-browse"
+
+test "search: a network result opens in the reader and Back returns to Start"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "hypermedia protocol"
+  clock data
+  clock settle
+  tap "search-hit-0"
+  clock data
+  clock settle
+  clock data
+  expect tree missing "search-title"
+  expect tree has "doc-title"
+  expect tree missing "doc-error"
+  expect state trail.kind == "seed"
+  tap "trail-back"
+  clock settle
+  clock data
+  expect tree has "start-title"
+
+test "search: a pasted hm:// link with a version opens exactly and never searches"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/documents?v=bafyreidkg762nwgm4dca7pqfn3qyvyvpurr4mmh6wbzlmzinip3vx6gtmq"
+  expect tree has "site-url-open"
+  expect tree missing "site-url-browse"
+  expect tree missing "search-network"
+  expect tree missing "search-ask"
+  expect tree missing "search-web"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  clock data
+  expect text "doc-title" == "Documents"
+  expect state trailVersion == 4
+  expect text "trail-proof" == "Signed · hyper.media · v4"
+
+test "search: a bare host offers the Seed reader and the web page, and still searches its words"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "example.com"
+  expect tree has "site-url-open"
+  expect tree has "site-url-browse"
+  expect tree has "search-ask"
+  tap "site-url-browse"
+  clock data
+  clock settle
+  expect state trail.kind == "web"
+  expect state trail.url == "https://example.com/"
+
+test "search: bookmarks that match come first, and Enter opens the first one"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "agent guide"
+  expect tree has "search-bookmarks"
+  expect text "search-bookmark-0-title" == "Agent guide"
+  type "site-url" key "Enter"
+  clock data
+  clock settle
+  clock data
+  expect tree missing "search-title"
+  expect state trail.kind == "seed"
+  expect state trail.url == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide"
+
+test "search: Ask opens Agents with the question kept for the composer"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "what changed in the protocol"
+  tap "search-ask"
+  clock settle
+  expect tree missing "search-title"
+  expect text "agents-ask-text" == "“what changed in the protocol”"
+  expect state agentsDraft == "what changed in the protocol"
+  tap "agents-ask-clear"
+  expect tree missing "agents-ask"
+  expect state agentsDraft == ""
+  tap "agents-done"
+  clock settle
+  expect tree has "start-title"
+
+test "search: Enter never searches the web; web search is a row that opens DuckDuckGo, unsigned"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  type "site-url" "zqxwv kkjjq"
+  clock data
+  clock settle
+  expect tree has "search-empty"
+  type "site-url" key "Enter"
+  clock settle
+  expect tree has "search-title"
+  expect state trail.kind == ""
+  tap "search-web"
+  clock data
+  clock settle
+  expect state trail.kind == "web"
+  expect state trail.url == "https://duckduckgo.com/?q=zqxwv%20kkjjq"

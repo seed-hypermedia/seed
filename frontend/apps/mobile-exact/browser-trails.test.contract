@@ -1,12 +1,10 @@
-test "Browse rejects a Seed document link but Open still accepts the same input"
+test "Search and go never offers a Seed document link as a web page; Open reads it"
   clock data
+  clock settle
   tap "open-site"
   clock settle
   type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
-  tap "site-url-browse"
-  clock data
-  expect text "site-url-error" == "Use Open for an hm:// document link."
-  expect text "site-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
+  expect tree missing "site-url-browse"
   expect tree missing "web-frame"
   tap "site-url-open"
   clock data

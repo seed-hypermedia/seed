@@ -22,11 +22,11 @@ test "invalid URL stays editable; cancel returns to Start"
   clock data
   tap "open-site"
   clock settle
-  type "site-url" "not a url"
+  type "site-url" "https://not a url"
   tap "site-url-open"
   clock data
   expect tree has "site-url-error"
-  expect text "site-url" == "not a url"
+  expect text "site-url" == "https://not a url"
   type "site-url" "https://hyper.media"
   expect tree missing "site-url-error"
   tap "open-site-cancel"
@@ -62,12 +62,12 @@ test "a submitted revision cannot apply to an edited or reopened form with ident
   clock data
   tap "open-site"
   clock settle
-  type "site-url" "bad address"
+  type "site-url" "https://bad address"
   tap "site-url-open"
   clock data
   expect state readSiteReplyCurrent == true
-  type "site-url" "a different address"
-  type "site-url" "bad address"
+  type "site-url" "https://a different address"
+  type "site-url" "https://bad address"
   expect state readSiteReplyCurrent == false
   expect tree missing "site-url-error"
   tap "site-url-open"
@@ -77,6 +77,6 @@ test "a submitted revision cannot apply to an edited or reopened form with ident
   clock settle
   tap "open-site"
   clock settle
-  type "site-url" "bad address"
+  type "site-url" "https://bad address"
   expect state readSiteReplyCurrent == false
   expect tree missing "site-url-error"
