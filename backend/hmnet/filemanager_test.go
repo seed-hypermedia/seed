@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"io/ioutil"
 	"mime/multipart"
 	"net"
@@ -299,4 +300,57 @@ func TestGetDirectoryEntries(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.Code)
 	require.Equal(t, "plain", res.Body.String())
 	require.Equal(t, "text/plain; charset=utf-8", res.Header().Get("Content-Type"))
+}
+
+// A video player reads the start of a file and then stops reading until it needs more. The time
+// limit on fetching data must not count the time the client spends not reading.
+func TestGetFileSurvivesPausedReader(t *testing.T) {
+	old := fileFetchTimeout
+	fileFetchTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { fileFetchTimeout = old })
+
+	server := makeManager(t, akey)
+	// Large enough that the socket buffers cannot hold the whole response.
+	fileBytes := bytes.Repeat([]byte("0123456789abcdef"), 4<<20)
+
+	router := http.NewServeMux()
+	router.HandleFunc("/ipfs/file-upload", server.UploadFile)
+	router.HandleFunc("/ipfs/{cid}", server.GetFile)
+
+	res := makeRequest(t, "POST", "/ipfs/file-upload", fileBytes, router)
+	require.Equal(t, http.StatusCreated, res.Code)
+	cid := res.Body.String()
+
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	for _, rangeHeader := range []string{"", "bytes=0-"} {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		require.NoError(t, err)
+		require.NoError(t, conn.(*net.TCPConn).SetReadBuffer(64<<10))
+
+		req := "GET /ipfs/" + cid + " HTTP/1.1\r\nHost: test\r\nConnection: close\r\n"
+		if rangeHeader != "" {
+			req += "Range: " + rangeHeader + "\r\n"
+		}
+
+		_, err = conn.Write([]byte(req + "\r\n"))
+		require.NoError(t, err)
+
+		first := make([]byte, 64<<10)
+		_, err = io.ReadFull(conn, first)
+		require.NoError(t, err)
+
+		time.Sleep(4 * fileFetchTimeout)
+
+		rest, err := io.ReadAll(conn)
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+
+		raw := append(first, rest...)
+		_, body, ok := bytes.Cut(raw, []byte("\r\n\r\n"))
+		require.True(t, ok)
+		require.Equal(t, len(fileBytes), len(body), "range %q", rangeHeader)
+		require.True(t, bytes.Equal(fileBytes, body), "range %q", rangeHeader)
+	}
 }
