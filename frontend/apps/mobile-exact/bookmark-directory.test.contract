@@ -1,0 +1,28 @@
+test "a directory bookmark reopens the native directory and can be removed"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/:directory"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect tree has "directory-title"
+  expect tree missing "doc-title"
+  tap "directory-view-star"
+  clock data
+  back
+  clock settle
+  tap "bookmarks-all"
+  clock settle
+  expect tree missing "bookmark-row-0-example"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect tree has "directory-title"
+  expect tree missing "doc-title"
+  tap "directory-view-star"
+  clock data
+  back
+  clock settle
+  expect text "bookmark-row-0-example" == "Example"
