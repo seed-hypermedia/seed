@@ -58,6 +58,12 @@ const rows = pages.map((name) => ({
 }))
 const api = (json: unknown) => Response.json({json})
 
+export function isBookmarkDocumentFixture(url: URL): boolean {
+  if (url.pathname !== '/api/Resource' && url.pathname !== '/api/DocumentInfo') return false
+  const id = url.searchParams.get('id')
+  return id === bookmarkRef || id === `${bookmarkRef}?v=${oldVersion}`
+}
+
 export function readFixture(url: URL): Response {
   const id = url.searchParams.get('id')
   switch (url.pathname) {

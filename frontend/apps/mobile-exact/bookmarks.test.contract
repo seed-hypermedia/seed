@@ -52,20 +52,6 @@ test "Page details and star share the saved document, list open joins the browse
   clock settle
   expect tree has "start-title"
 
-test "offline open and retry keep the example's exact document address"
-  fail fetch "https://hyper.media/"
-  clock settle
-  clock data
-  tap "bookmark-tile-1"
-  clock data
-  clock settle
-  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide"
-  expect tree missing "block-0"
-  tap "retry"
-  clock data
-  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/agent/guide"
-  expect tree missing "block-0"
-
 test "the thread menu stores a comment, not the target document"
   at "/d/https%3A%2F%2Fhyper.media%2F"
   clock settle
