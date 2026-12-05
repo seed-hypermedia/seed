@@ -17,7 +17,7 @@ test('backend changes run gofmt, go test and golangci-lint, llama-go excluded', 
   assert.deepEqual(cmds(steps), [
     'gofmt -l backend/daemon/http.go',
     'go test -tags cpu ./backend/...',
-    `golangci-lint run --new-from-rev=${BASE} ./backend/...`,
+    `golangci-lint run --allow-parallel-runners --new-from-rev=${BASE} ./backend/...`,
   ])
   const gofmt = steps[0]
   assert.equal(gofmt.expectEmpty, true)
@@ -26,7 +26,7 @@ test('backend changes run gofmt, go test and golangci-lint, llama-go excluded', 
   // Deleted .go files are not gofmt-checked; go.mod/go.sum alone skip gofmt too.
   assert.deepEqual(cmds(planChecks(['backend/deleted.go'], {base: BASE, exists: () => false})), [
     'go test -tags cpu ./backend/...',
-    `golangci-lint run --new-from-rev=${BASE} ./backend/...`,
+    `golangci-lint run --allow-parallel-runners --new-from-rev=${BASE} ./backend/...`,
   ])
   assert.equal(planChecks(['go.sum'], {base: BASE, exists}).length, 2)
 })
@@ -87,8 +87,10 @@ test('apps, vault and ops get their bun steps', () => {
 })
 
 test('hypermedia and agent-text files map to their checks', () => {
-  assert.equal(planChecks(['hypermedia/index.md'], {base: BASE})[0].cmd, 'node scripts/hypermedia/check.mjs')
-  assert.equal(planChecks(['scripts/hypermedia/check.mjs'], {base: BASE})[0].cmd, 'node scripts/hypermedia/check.mjs')
+  assert.ok(cmds(planChecks(['hypermedia/index.md'], {base: BASE})).includes('node scripts/hypermedia/check.mjs'))
+  assert.ok(
+    cmds(planChecks(['scripts/hypermedia/check.mjs'], {base: BASE})).includes('node scripts/hypermedia/check.mjs'),
+  )
   assert.equal(planChecks(['AGENTS.md'], {base: BASE})[0].cmd, 'node scripts/agents/check.mjs')
   assert.ok(cmds(planChecks(['apps/Dockerfile'], {base: BASE})).includes('node scripts/agents/check.mjs'))
 })
@@ -232,4 +234,26 @@ test('defaultBase: detached HEAD uses merge-base', (t) => {
   const base = defaultBase(dir)
   assert.equal(base.sha, c2)
   assert.equal(base.source, 'merge-base with origin/main')
+})
+
+test('root install precedes steps that need root node_modules', () => {
+  // hypermedia/ file → install before the hypermedia check
+  const h = planChecks(['hypermedia/index.md'], {base: BASE})
+  assert.equal(h[0].cmd, 'pnpm install --frozen-lockfile')
+  assert.equal(h[0].skipIfExists, 'node_modules')
+  assert.equal(h[1].cmd, 'node scripts/hypermedia/check.mjs')
+
+  // pnpm-workspace file → install before the pnpm --filter steps
+  const p = planChecks(['frontend/apps/web/app/b.tsx'], {base: BASE})
+  const install = p.find((s) => s.name === 'root install')
+  assert.ok(install)
+  assert.ok(p.indexOf(install) < p.findIndex((s) => s.cmd.includes('pnpm --filter')))
+
+  // deduped when both kinds changed
+  const both = planChecks(['hypermedia/index.md', 'frontend/apps/web/app/b.tsx'], {base: BASE})
+  assert.equal(both.filter((s) => s.name === 'root install').length, 1)
+
+  // backend-only change → no root install
+  const b = planChecks(['backend/daemon/http.go'], {base: BASE, exists: () => true})
+  assert.ok(!b.some((s) => s.name === 'root install'))
 })

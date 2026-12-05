@@ -128,7 +128,7 @@ export function planChecks(files, {base = 'origin/main', exists = defaultExists}
     add({
       name: 'golangci-lint',
       cwd: '.',
-      cmd: `golangci-lint run --new-from-rev=${base} ./backend/...`,
+      cmd: `golangci-lint run --allow-parallel-runners --new-from-rev=${base} ./backend/...`,
       hint: `only issues new since ${base} are shown; fix them`,
     })
   }
@@ -173,12 +173,17 @@ export function planChecks(files, {base = 'origin/main', exists = defaultExists}
       post: {paths: ['ops/dist/deploy.js'], message: 'ops/dist/deploy.js changed; commit the rebuilt bundle'},
     })
   }
+  const globs = workspaceGlobs()
+  const pkgs = new Set(files.map((f) => packageDirFor(f, globs)).filter(Boolean))
+  const needsRootInstall =
+    files.some((f) => f.startsWith('hypermedia/') || f.startsWith('scripts/hypermedia/')) || pkgs.size > 0
+  if (needsRootInstall) {
+    add({name: 'root install', cwd: '.', cmd: 'pnpm install --frozen-lockfile', skipIfExists: 'node_modules'})
+  }
   if (files.some((f) => f.startsWith('hypermedia/') || f.startsWith('scripts/hypermedia/'))) {
     add({name: 'hypermedia check', cwd: '.', cmd: 'node scripts/hypermedia/check.mjs'})
   }
 
-  const globs = workspaceGlobs()
-  const pkgs = new Set(files.map((f) => packageDirFor(f, globs)).filter(Boolean))
   if (pkgs.size) {
     add({name: 'pnpm typecheck (changed)', cwd: '.', cmd: `pnpm --filter "...[${base}]" run typecheck`})
     add({
