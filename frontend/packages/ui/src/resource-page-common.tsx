@@ -1924,7 +1924,11 @@ export function PageShell({
           'dark:bg-background flex max-h-full flex-col bg-white',
           // On desktop: fill viewport height for element scrolling (use dvh for mobile browsers)
           // On mobile: natural height for document scrolling
-          isMobile ? 'min-h-dvh has-[[data-all-documents-page]]:h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
+          IS_DESKTOP
+            ? 'h-dvh'
+            : isMobile
+              ? 'min-h-(--web-main-frame-content-height) has-[[data-all-documents-page]]:h-(--web-main-frame-content-height) has-[[data-document-page-main]]:h-(--web-main-frame-content-height)'
+              : 'h-(--web-main-frame-content-height)',
         )}
       >
         <SiteHeader
