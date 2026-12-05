@@ -1,3 +1,5 @@
+import {chromeFixture} from './chrome-fixture'
+import {readFixture} from './read-fixture'
 import {MOCK_AGENTS_URL} from '../mock-agents/settings'
 import {handle as activity} from '../mock-notify/routes'
 import {handle as vault} from '../mock-vault/routes'
@@ -25,6 +27,12 @@ async function forward(req: Request, target: string): Promise<Response> {
 
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url)
+  // Distinct loopback host: leave the existing 127.0.0.1 proxy and package mocks untouched.
+  if (url.hostname === 'localhost') return req.method === 'GET' ? readFixture(url) : new Response(null, {status: 405})
+  if (process.env.EXACT_LOCAL_READ === '1') {
+    const local = await chromeFixture(req)
+    if (local) return local
+  }
   for (const handler of [activity, vault]) {
     const res = await handler(req)
     if (res) return res
@@ -36,9 +44,24 @@ async function route(req: Request): Promise<Response> {
     const res = await activity(rewritten)
     if (res) return res
   }
+  // Fully local adjacent-reading suite. Keep notify's synthetic account id while
+  // serving its document from the immutable reader fixture; no hosted fallback.
+  if (process.env.EXACT_LOCAL_READ === '1' && req.method === 'GET' && url.pathname.startsWith('/api/')) {
+    const local = new URL(url)
+    for (const key of ['id', 'includes']) {
+      const value = local.searchParams.get(key)
+      if (value)
+        local.searchParams.set(
+          key,
+          value.replaceAll('z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB', 'read-fixture'),
+        )
+    }
+    return readFixture(local)
+  }
   // Even GET must never proxy a notify endpoint to the hosted service.
   if (url.pathname.startsWith('/hm/api/notify') || url.pathname.startsWith('/hm/api/notifications'))
     return Response.json({error: 'Hosted notify is disabled in tests.'}, {status: 403})
+  if (process.env.EXACT_LOCAL_READ === '1') return new Response('No such local test route', {status: 404})
   if ((url.pathname.startsWith('/hm/') || url.pathname.startsWith('/api/')) && req.method === 'GET')
     return forward(req, UPSTREAM + url.pathname + url.search)
   return new Response('not found', {status: 404})

@@ -1,17 +1,22 @@
-// All writes use dev.hyper.media and the public BIP39 vector identity. Never a production write.
-test "profile: prefill, validate, publish and reread a public profile on dev"
-  at "/me/id/z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW/edit"
+// Writes use the local signed profile fixture, never a hosted server.
+test "profile: validate, publish and reread a signed local profile"
   epoch now
-  clock settle
+  fail fetch "https:"
+  request POST "/chrome/reset" {"mode":"profile"}
   clock data
-  expect tree has "profile-load-error"
-  tap "profile-server"
+  tap "trail-address"
   clock settle
-  tap "me-server-dev"
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://127.0.0.1:4790"
   back
   clock settle
-  clock data
-  tap "profile-import"
+  tap "me-import"
   clock settle
   type "me-import-text" "legal winner thank year wave sausage worth useful legal winner thank yellow"
   clock data
@@ -19,11 +24,16 @@ test "profile: prefill, validate, publish and reread a public profile on dev"
   clock data
   clock settle
   clock data
-  expect state server == "https://dev.hyper.media"
+  tap "me-current"
+  clock settle
+  tap "me-identity-edit-profile"
+  clock settle
+  clock data
   expect state currentAccount == "z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW"
   expect tree has "profile-form"
   // B2: no error before the person edits the name.
   expect tree missing "profile-name-error"
+  type "profile-name" "Temporary local name"
   type "profile-name" ""
   expect disabled "profile-save"
   expect text "profile-name-error" == "Enter a display name."
@@ -40,12 +50,12 @@ test "profile: prefill, validate, publish and reread a public profile on dev"
   expect disabled "profile-save"
   type "profile-name" "Exact profile updated"
   type "profile-summary" "Updated from the Exact profile editor."
-  fail fetch "https://dev.hyper.media/api/PublishBlobs"
+  fail fetch "http://127.0.0.1:4790/api/PublishBlobs"
   tap "profile-save"
   clock data
   expect tree has "profile-save-error"
   expect text "profile-name" == "Exact profile updated"
-  pass fetch "https://dev.hyper.media/api/PublishBlobs"
+  pass fetch "http://127.0.0.1:4790/api/PublishBlobs"
   tap "profile-save"
   clock data
   clock settle
@@ -58,9 +68,13 @@ test "profile: prefill, validate, publish and reread a public profile on dev"
   clock settle
   clock data
   expect text "me-current-name" == "Exact profile updated"
+  tap "identity-close"
+  clock settle
+  expect text "start-title" == "New tab"
 
 test "profile: a missing key cannot edit or publish"
   at "/me/id/z6MkhMSRCyK9KkAzTmzTKSfuNMaEuYZUJacWmbqiHYkCQgSW/edit"
+  fail fetch "https:"
   clock data
   expect text "profile-load-error" == "This identity is no longer on this device."
   expect tree missing "profile-save"

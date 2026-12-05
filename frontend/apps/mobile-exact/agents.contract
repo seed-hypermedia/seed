@@ -152,6 +152,8 @@ component AgentError
           text "Retry"
 
 component AgentsScreen
+  inject
+    browserReturn: action
   props
     eid: string
     data: AgentsOverview
@@ -164,6 +166,8 @@ component AgentsScreen
   view
     column navigationKey=eid navigationScroll=`agents-${eid}` position="absolute" inset=0
       header display="flex" align-items="center" gap=8
+        button press=browserReturn aria-label="Return to browser" testId="agents-return" min-width=44 min-height=44
+          image "symbol:book"
         text "Agents" role="heading" aria-level=1 flex=1
         button press=follow("/agents/new")
           disabled=(account == "")
@@ -227,6 +231,8 @@ component AgentsScreen
                   text "Create an agent" flex=1
 
 component AgentDetailScreen
+  inject
+    browserReturn: action
   props
     more: action
     ready: bool
@@ -240,6 +246,8 @@ component AgentDetailScreen
   view
     column navigationKey=eid navigationScroll=`agent-${eid}` position="absolute" inset=0
       header display="flex" align-items="center" gap=8
+        button press=browserReturn aria-label="Return to browser" testId="agents-return" min-width=44 min-height=44
+          image "symbol:book"
         text (not ready or data.name == "" ? "Agent" : data.name) role="heading"
           aria-level=2
           flex=1
@@ -468,6 +476,8 @@ component AgentRunCard
             text "Open conversation"
 
 component AgentSessionScreen
+  inject
+    browserReturn: action
   props
     now: number
     eid: string
@@ -511,6 +521,8 @@ component AgentSessionScreen
       inset=0
       interactive-widget="resizes-content"
       header display="flex" align-items="center" gap=8
+        button press=browserReturn aria-label="Return to browser" testId="agents-return" min-width=44 min-height=44
+          image "symbol:book"
         text thread.title role="heading" aria-level=2 flex=1 testId="agents-chat-title"
         button press=retry aria-label="Reconnect" testId="agents-reconnect"
           image "symbol:refresh"
@@ -633,6 +645,8 @@ component AgentSessionScreen
                 image "symbol:send"
 
 component AgentCreateScreen
+  inject
+    browserReturn: action
   props
     eid: string
     providers: AgentProvider[]
@@ -657,6 +671,8 @@ component AgentCreateScreen
       position="absolute"
       inset=0
       header display="flex" align-items="center" gap=8
+        button press=browserReturn aria-label="Return to browser" testId="agents-return" min-width=44 min-height=44
+          image "symbol:book"
         button press=close testId="agents-create-close"
           text "Cancel"
         text "New agent" role="heading" flex=1
@@ -719,6 +735,8 @@ component AgentCreateScreen
 fn agentProviderOption(options: AgentProviderOption[], type: string): AgentProviderOption = match first(options.filter(p => p.type == type)) { case some(p) => p, case none => AgentProviderOption(type=type, label=type, defaultBaseUrl="", showBaseUrl=false, requiresKey=true) }
 
 component AgentProvidersScreen
+  inject
+    browserReturn: action
   props
     eid: string
     providers: AgentProvider[]
@@ -754,6 +772,8 @@ component AgentProvidersScreen
       position="absolute"
       inset=0
       header display="flex" align-items="center" gap=8
+        button press=browserReturn aria-label="Return to browser" testId="agents-return" min-width=44 min-height=44
+          image "symbol:book"
         text "Model providers" role="heading" flex=1
         button press=close testId="agents-providers-close"
           text "Done"
@@ -832,7 +852,7 @@ component AgentServerScreen
       position="absolute"
       inset=0
       header display="flex" align-items="center" gap=8
-        button press=close
+        button press=close id="back" aria-label="Cancel agent server" testId="agents-server-cancel" min-height=44
           text "Cancel"
         text "Agent server" role="heading" flex=1
         button press=save disabled=(value.trim() == "") testId="agents-server-save"

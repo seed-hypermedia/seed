@@ -1,7 +1,9 @@
-// pkg:read — the Read tab against live https://hyper.media (read-only). Assertions are structural (a title, blocks,
-// rows exist) so edits to the published docs don't break them; the few exact strings are long-lived names.
+// pkg:read — the four child/directory scenarios open the immutable loopback site.
+// Block HTTPS in those cases so even the covered default home cannot supply data.
+// The other scenarios exercise the live site.
 
 test "the site home loads with its title and blocks"
+  tap "start-use-home"
   clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "doc-content"
@@ -13,6 +15,24 @@ test "the site home loads with its title and blocks"
   expect tree has "doc-discussion-slot"
 
 test "a child document pushes and Back returns home"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  tap "start-use-home"
+  clock settle
   clock data
   expect tree has "child-0"
   tap "child-0"
@@ -21,12 +41,32 @@ test "a child document pushes and Back returns home"
   expect tree has "doc-title"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  // The document is now a trail entry on one native route.
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "child-0"
 
 test "the directory opens, search filters, and a row opens its document"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  tap "start-use-home"
+  clock settle
   clock data
   tap "open-directory"
   clock settle
@@ -47,11 +87,14 @@ test "the directory opens, search filters, and a row opens its document"
   expect tree missing "directory-list"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
-  back
+  // The document is now a trail entry on one native route.
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
 
 test "an author chip opens the author's profile"
+  tap "start-use-home"
   clock data
   tap "doc-author-0"
   clock settle
@@ -94,20 +137,56 @@ test "a Card query renders a card grid with face piles"
   expect tree missing "doc-error"
 
 test "document rows name their authors"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  tap "start-use-home"
+  clock settle
   clock data
   expect tree has "child-0"
   expect tree has "child-0-authors"
 
 test "a failed load shows Retry and recovers"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-server"
+  clock settle
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  expect state server == "http://localhost:4790"
+  back
+  clock settle
+  tap "identity-close"
+  clock settle
+  tap "start-use-home"
+  clock settle
   clock data
   expect tree has "child-0"
-  fail fetch "https://hyper.media"
+  fail fetch "http:"
   tap "child-0"
   clock settle
   clock data
   expect tree has "doc-error"
   expect tree has "retry"
-  pass fetch "https://hyper.media"
+  pass fetch "http:"
   tap "retry"
   clock data
   expect tree missing "doc-error"
@@ -115,7 +194,7 @@ test "a failed load shows Retry and recovers"
 
 // pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
 // custom scheme, so these deliver that location (what iOS's handler produces) on every host.
-test "an hm deep link opens its document in Read, over the home"
+test "an hm deep link enters the selected browser trail"
   clock data
   type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary%3Fv%3Dx%23blk"
   clock settle
@@ -123,9 +202,13 @@ test "an hm deep link opens its document in Read, over the home"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  expect disabled "trail-back"
+  tap "trail-tabs"
   clock settle
-  expect text "doc-title" == "Hypermedia"
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-title" == "New tab"
 
 test "a site URL deep link resolves through the site's home account"
   clock data
@@ -143,5 +226,6 @@ test "a deep link that is not a document says so"
   expect tree has "doc-error"
 
 test "a document's date shows (absolute when it is newer than the test clock)"
+  tap "start-use-home"
   clock data
   expect tree has "doc-date"

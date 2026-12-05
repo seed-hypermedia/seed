@@ -28,10 +28,10 @@ test('site URLs split into origin and path; gateway, API and file paths are not 
   expect(hostOf('https://dev.hyper.media/x')).toBe('dev.hyper.media')
 })
 
-test("links to the current server's site stay in the app; other hosts open outside", () => {
+test('Seed links use native trail ingress; ordinary HTTP(S) links use integrated web ingress', () => {
   expect(linkTarget('https://hyper.media/docs', 'https://hyper.media')).toBe('/d/https%3A%2F%2Fhyper.media%2Fdocs')
-  expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('https://example.com/docs')
-  expect(linkTarget('https://hyper.media/docs')).toBe('https://hyper.media/docs')
+  expect(linkTarget('https://example.com/docs', 'https://hyper.media')).toBe('/web/https%3A%2F%2Fexample.com%2Fdocs')
+  expect(linkTarget('https://hyper.media/docs')).toBe('/web/https%3A%2F%2Fhyper.media%2Fdocs')
   expect(linkTarget('hm://z6Mkabc/a', 'https://hyper.media')).toBe('/d/z6Mkabc%2Fa')
   for (const scheme of ['http', 'https']) {
     const url = `${scheme}://other.example:8080/hm/z6Mkabc/a`
@@ -104,4 +104,29 @@ test('an unreachable typed site reports failure on that server, never a default 
   expect(page.title).toBe('')
   expect(page.server).toBe('https://unreachable-typed.test')
   expect(page.error).not.toBe('')
+})
+
+test('integrated web ingress preserves the exact address without broadening allowed schemes', () => {
+  for (const url of [
+    'http://other.example:8080/a%2Fb?x=1&next=%2F#part',
+    'https://EXAMPLE.org/index.html?q=a+b#section',
+    'https://hyper.media/api/Resource?id=hm%3A%2F%2Fexample',
+    'https://hyper.media/files/report.pdf',
+  ]) {
+    const href = linkTarget(url, 'https://hyper.media')
+    expect(href).toBe(`/web/${encodeURIComponent(url)}`)
+    expect(decodeURIComponent(href.slice('/web/'.length))).toBe(url)
+  }
+  for (const url of [
+    'javascript:alert(1)',
+    'data:text/html,hello',
+    'file:///etc/passwd',
+    'ftp://example.org/a',
+    '//example.org/a',
+  ]) {
+    expect(linkTarget(url, 'https://hyper.media')).toBe('')
+  }
+  for (const url of ['mailto:a@example.org', 'tel:+123456789', '#block', '/comments/example']) {
+    expect(linkTarget(url, 'https://hyper.media')).toBe(url)
+  }
 })

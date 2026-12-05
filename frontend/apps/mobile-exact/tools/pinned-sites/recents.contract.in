@@ -1,0 +1,59 @@
+test "fresh unsigned default stays New tab with no home read"
+  fail fetch "https:"
+  clock data
+  expect text "start-title" == "New tab"
+  expect state docs == []
+  expect state readRecents == []
+  expect state currentAccount == ""
+  expect tree has "start-example"
+  reload
+  clock data
+  expect text "start-title" == "New tab"
+
+test "local Seed visit preserves suffix, persists, reopens, deduplicates, and clears"
+  fail fetch "https:"
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?from=recent#block"
+  tap "site-url-open"
+  clock data
+  clock settle
+  clock data
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  clock data
+  expect text "start-recent-title-0" == "Notes A"
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?from=recent#block"
+  reload
+  clock data
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?from=recent#block"
+  tap "start-recent-0"
+  clock data
+  clock settle
+  clock data
+  expect text "doc-title" == "Notes A"
+  back
+  clock settle
+  expect tree missing "start-recent-1"
+  tap "start-clear-recents"
+  clock data
+  expect state readRecents == []
+  reload
+  clock data
+  expect tree has "start-recents-empty"
+  expect no failures
+
+test "local failed document is not a recent"
+  fail fetch "https:"
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/missing"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect tree has "doc-error"
+  expect state readRecents == []
+  back
+  clock settle
+  expect tree has "start-recents-empty"

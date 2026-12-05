@@ -1,0 +1,92 @@
+// These are tab-trail journeys: a first entry has no Back destination.
+// Open New tab to visit the start page; never silently substitute native stack Back.
+test "a pinned home survives reload and removal without changing account or server"
+  fail fetch "https:"
+  clock settle
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/glossary?pin=child#block"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "read-pin-site"
+  clock data
+  expect disabled "read-pin-site"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-pin-0" == "SITE"
+  reload
+  clock settle
+  clock data
+  clock settle
+  expect text "start-pin-0" == "SITE"
+  tap "start-pin-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Hypermedia"
+  expect disabled "read-pin-site"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  tap "start-remove-0"
+  clock data
+  reload
+  clock settle
+  clock data
+  expect tree has "start-empty"
+  expect tree missing "start-pin-0"
+  expect state currentAccount == ""
+  expect state server == "https://hyper.media"
+
+test "recent Seed visits retain exact suffixes and clear without losing other tabs"
+  fail fetch "https:"
+  clock settle
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/glossary?from=recent#block"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE/glossary?from=recent#block"
+  reload
+  clock settle
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE/glossary?from=recent#block"
+  tap "start-recent-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect tree missing "start-recent-1"
+  tap "start-clear-recents"
+  clock data
+  reload
+  clock settle
+  clock data
+  expect state readRecents == []
+  expect tree has "start-recents-empty"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"

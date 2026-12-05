@@ -1,0 +1,388 @@
+test "the selected identity and both pinned homes survive relaunch; removing one preserves the other"
+  fail fetch "https:"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  clock data
+  expect text "me-import-status" == "12 words, checksum OK."
+  type "me-import-name" "alice"
+  expect enabled "me-import-save"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-id" == "z6Mk…YJ2f · current"
+  tap "identity-close"
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "read-pin-site"
+  clock data
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_B/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes B"
+  tap "read-pin-site"
+  clock data
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  reload
+  clock data
+  clock settle
+  expect text "start-pin-0" == "SITE_A"
+  expect text "start-pin-1" == "SITE_B"
+  tap "start-pin-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Trail A"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  tap "start-pin-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Trail B"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  tap "start-remove-0"
+  clock data
+  reload
+  clock data
+  expect text "start-pin-0" == "SITE_B"
+  expect tree missing "start-pin-1"
+  expect state server == "https://hyper.media"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
+  clock data
+  clock settle
+  expect text "me-current-name" == "alice"
+  expect text "me-current-id" == "z6Mk…YJ2f · current"
+
+test "successful recent visits are newest first, bounded to 32 and deduplicated by exact address"
+  fail fetch "https:"
+  clock data
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=0"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=1"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=2"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=3"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=4"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=5"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=6"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=7"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=8"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=9"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=10"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=11"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=12"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=13"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=14"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=15"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=16"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=17"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=18"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=19"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=20"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=21"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=22"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=23"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=24"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=25"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=26"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=27"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=28"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=29"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=30"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=31"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_A/notes?visit=32"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=32"
+  expect text "start-recent-address-31" == "Seed · SITE_A/notes?visit=1"
+  tap "start-recent-31"
+  clock data
+  clock settle
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=1"
+  expect text "start-recent-address-1" == "Seed · SITE_A/notes?visit=32"
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+  reload
+  clock data
+  clock settle
+  expect text "start-recent-address-0" == "Seed · SITE_A/notes?visit=1"
+  expect tree has "start-recent-31"
+  expect tree missing "start-recent-32"
+
+test "documents at the same path on different sites remain distinct recent destinations"
+  fail fetch "https:"
+  clock data
+  tap "start-open"
+  clock settle
+  type "site-url" "SITE_A/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE_B/notes"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes B"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-recent-title-0" == "Notes B"
+  expect text "start-recent-address-0" == "Seed · SITE_B/notes"
+  expect text "start-recent-title-1" == "Notes A"
+  expect text "start-recent-address-1" == "Seed · SITE_A/notes"
+  tap "start-recent-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Notes A"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-recent-title-0" == "Notes A"
+  expect text "start-recent-title-1" == "Notes B"
+  expect tree missing "start-recent-2"

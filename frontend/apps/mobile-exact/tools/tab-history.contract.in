@@ -1,0 +1,137 @@
+test "two tabs retain independent history cursors"
+  fail fetch "https:"
+  clock settle
+  clock data
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock settle
+  clock data
+  expect tree has "start-title"
+  expect disabled "trail-back"
+  expect disabled "trail-forward"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-1"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/glossary?x=1#mark"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/page-1"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 1"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-2"
+  expect tree has "start-title"
+  expect disabled "trail-back"
+  expect disabled "trail-forward"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/page-2"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 2"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/page-3"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 3"
+  tap "trail-back"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 2"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 1"
+  expect disabled "trail-forward"
+  tap "trail-back"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-2"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 2"
+  tap "trail-forward"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 3"
+  expect disabled "trail-forward"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-1"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-forward"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 1"
+  expect disabled "trail-forward"
+
+test "mixed Seed web Seed history traverses both directions"
+  fail fetch "https:"
+  clock settle
+  clock data
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/glossary?x=1#mark"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/hm/api/config"
+  tap "site-url-browse"
+  clock data
+  clock settle
+  expect tree has "web-frame"
+  clock data
+  tap "trail-address"
+  clock settle
+  type "site-url" "SITE/page-1"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 1"
+  expect disabled "trail-forward"
+  tap "trail-back"
+  clock data
+  clock settle
+  expect tree has "web-frame"
+  tap "trail-back"
+  clock data
+  clock settle
+  expect text "doc-title" == "Glossary"
+  tap "trail-forward"
+  clock data
+  clock settle
+  expect tree has "web-frame"
+  tap "trail-forward"
+  clock data
+  clock settle
+  expect text "doc-title" == "Page 1"
+  expect disabled "trail-forward"

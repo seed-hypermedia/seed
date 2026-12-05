@@ -107,11 +107,26 @@ export async function siteHomeUid(server: string): Promise<string> {
   const hit = homeCache.get(server)
   if (hit) return hit
   const started = generation(server)
-  const cfg = await siteConfig(server)
-  const uid = cfg?.registeredAccountUid
-  if (!uid) throw new Error('This server has no registered site.')
+  const uid = await readSiteHomeUid(server)
   if (generation(server) === started) homeCache.set(server, uid)
   return uid
+}
+
+// Fresh registration is required for explicit Pin, even if the reader has a cached home.
+async function readSiteHomeUid(server: string): Promise<string> {
+  const cfg = await siteConfig(server)
+  const uid = cfg?.registeredAccountUid
+  if (typeof uid !== 'string' || !uid.trim()) throw new Error('This server has no registered site.')
+  return uid
+}
+
+/** Verify the canonical home with the reader's document/redirect resolver, not its hydrator.
+ * No reader caches are read or written: a probe cannot cache a partial page or stale success.
+ * One config request plus at most ten Resource requests; content cannot add fan-out.
+ */
+export async function verifySiteHome(server: string): Promise<void> {
+  const uid = await readSiteHomeUid(server)
+  await fetchDocument(server, refOf(uid, []))
 }
 
 async function accountMeta(server: string, uid: string): Promise<{name: string; icon: string}> {
@@ -220,6 +235,10 @@ async function fetchDocument(
         : `This document is unavailable (${res?.type ?? 'unknown'}).`
     throw new Error(what)
   }
+  if (!res.document || typeof res.document !== 'object' || Array.isArray(res.document))
+    throw new Error('The server sent an unreadable document.')
+  if (res.document.content != null && !Array.isArray(res.document.content))
+    throw new Error('The server sent unreadable document content.')
   return {ref, doc: res.document}
 }
 

@@ -1,4 +1,6 @@
 test "open a typed Seed site URL in the native reader and return"
+  // These cases intentionally exercise return to an existing home reader.
+  tap "start-use-home"
   clock data
   tap "open-site"
   clock settle
@@ -16,6 +18,8 @@ test "open a typed Seed site URL in the native reader and return"
   expect text "doc-title" == "Hypermedia"
 
 test "invalid URL stays editable; cancel returns to the same document"
+  // These cases intentionally exercise return to an existing home reader.
+  tap "start-use-home"
   clock data
   tap "open-site"
   clock settle
@@ -32,6 +36,8 @@ test "invalid URL stays editable; cancel returns to the same document"
 
 
 test "failed site loading exposes retry and never substitutes the default home"
+  // These cases intentionally exercise return to an existing home reader.
+  tap "start-use-home"
   clock data
   tap "open-site"
   clock settle
@@ -53,6 +59,8 @@ test "failed site loading exposes retry and never substitutes the default home"
 // The validator can finish between two driver commands. Check the actual completion guard
 // instead of depending on a slow validation or a particular ordering of keyboard events.
 test "a submitted revision cannot apply to an edited or reopened form with identical text"
+  // These cases intentionally exercise return to an existing home reader.
+  tap "start-use-home"
   tap "open-site"
   clock settle
   type "site-url" "bad address"

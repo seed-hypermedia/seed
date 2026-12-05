@@ -1,7 +1,10 @@
 // pkg:me tests. Throwaway keys only: the BIP39 test vector phrases, never a real identity.
 
 test "me: empty state offers create and import"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   expect tree has "me-empty"
   expect tree has "me-create"
@@ -9,7 +12,10 @@ test "me: empty state offers create and import"
   expect text "me-server-host" == "hyper.media"
 
 test "me: create shows 12 words, needs the confirmation, then is listed and current"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-create"
   clock data
@@ -18,6 +24,8 @@ test "me: create shows 12 words, needs the confirmation, then is listed and curr
   expect tree has "me-word-12"
   expect disabled "me-create-save"
   type "me-create-name" "phone"
+  tap "me-words" drag 0 -300
+  clock settle
   tap "me-create-confirm"
   expect enabled "me-create-save"
   tap "me-create-save"
@@ -26,13 +34,19 @@ test "me: create shows 12 words, needs the confirmation, then is listed and curr
   expect text "me-current-name" == "phone"
   expect tree missing "me-empty"
   reload
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock data
   clock settle
   expect text "me-current-name" == "phone"
 
 test "me: an invalid phrase is refused with the reason"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -46,7 +60,10 @@ test "me: an invalid phrase is refused with the reason"
   expect disabled "me-import-save"
 
 test "me: import a phrase, import a key file, switch, remove after asking"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -81,7 +98,10 @@ test "me: import a phrase, import a key file, switch, remove after asking"
   expect text "me-current-name" == "alice"
 
 test "me: a duplicate name is refused"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -101,7 +121,10 @@ test "me: a duplicate name is refused"
   expect text "me-import-status" == "Name already exists, delete it first."
 
 test "me: identity detail exports the key file after asking, and removes"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -128,7 +151,10 @@ test "me: identity detail exports the key file after asking, and removes"
   expect tree has "me-empty"
 
 test "me: the chosen server persists across a relaunch"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -136,12 +162,19 @@ test "me: the chosen server persists across a relaunch"
   expect state server == "https://dev.hyper.media"
   reload
   expect state server == "https://dev.hyper.media"
-  tap "tab-me"
+  clock data
+  clock settle
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   expect text "me-server-host" == "dev.hyper.media"
 
 test "me: a bad server address is refused"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -152,7 +185,10 @@ test "me: a bad server address is refused"
   expect state server == "https://hyper.media"
 
 test "me: a custom server is checked against its /hm/api/config before it is used"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -164,7 +200,10 @@ test "me: a custom server is checked against its /hm/api/config before it is use
   expect state server == "https://hyper.media"
 
 test "me: rename the key, refusing a bad name"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -191,7 +230,10 @@ test "me: rename the key, refusing a bad name"
   expect text "me-identity-name" == "carol"
 
 test "me: an exported key shows only on its own identity's screen"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -226,7 +268,10 @@ test "me: an exported key shows only on its own identity's screen"
 
 // pkg:gaps — saved servers (RN's known_servers). The local combined test server answers /hm/api/config.
 test "me: a connected custom server is saved, picked again, kept across a relaunch and swiped away"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -243,7 +288,10 @@ test "me: a connected custom server is saved, picked again, kept across a relaun
   tap "me-saved-0"
   expect state server == "http://127.0.0.1:4790"
   reload
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -257,7 +305,10 @@ test "me: a connected custom server is saved, picked again, kept across a relaun
 // B4: an unnamed identity's title is its short id, so the subtitle doesn't repeat it.
 // §5 parity: the identity screen copies and shares its account ID.
 test "me: an unnamed identity shows its short id once, and its account ID copies and shares"
-  tap "tab-me"
+  clock data
+  tap "trail-address"
+  clock settle
+  tap "browser-identity"
   clock settle
   tap "me-import"
   clock settle
