@@ -1,5 +1,5 @@
 import {afterEach, expect, spyOn, test} from 'bun:test'
-import {forgetAll, loadDoc, loadDirectory, loadAuthor, siteHomeUid} from '../load'
+import {forgetAll, loadDoc, loadDirectory, loadAuthor, previousErrors, siteHomeUid} from '../load'
 import {sources} from '../sources'
 
 let fetchSpy: ReturnType<typeof spyOn>
@@ -128,4 +128,28 @@ test('a failed author listing can recover on retry without a forced epoch change
   expect((await loadAuthor('https://author-failure.test', 'alice')).error).toMatch(/503/)
   fail = false
   expect((await loadAuthor('https://author-failure.test', 'alice')).error).toBe('')
+})
+
+test('recovery snapshots are display-only, scoped to the loader and ref, and removed on success or refresh', async () => {
+  const a = 'https://recovery-a.test',
+    b = 'https://recovery-b.test',
+    ref = 'alice/missing'
+  let succeeds = false
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+    new URL(String(input)).pathname === '/api/Resource'
+      ? json(succeeds ? document('Recovered') : {type: 'not-found'})
+      : json({results: []}),
+  )
+  const first = await loadDoc(a, ref)
+  expect(first.error).toBeTruthy()
+  expect(previousErrors(a, [ref])).toEqual([first])
+  expect(previousErrors(b, [ref])).toEqual([])
+  expect(previousErrors(a, ['alice/elsewhere'])).toEqual([])
+  await loadDoc(b, ref)
+  succeeds = true
+  expect((await loadDoc(a, ref)).title).toBe('Recovered')
+  expect(previousErrors(a, [ref])).toEqual([])
+  expect(previousErrors(b, [ref])).toHaveLength(1)
+  forgetAll(b)
+  expect(previousErrors(b, [ref])).toEqual([])
 })
