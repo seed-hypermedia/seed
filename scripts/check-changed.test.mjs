@@ -257,3 +257,62 @@ test('root install precedes steps that need root node_modules', () => {
   const b = planChecks(['backend/daemon/http.go'], {base: BASE, exists: () => true})
   assert.ok(!b.some((s) => s.name === 'root install'))
 })
+
+// ── docsToReview ────────────────────────────────────────────────────────────
+
+import {readFileSync} from 'node:fs'
+
+import {docsToReview} from './check-changed.mjs'
+
+const COUPLING = [
+  {
+    code: ['apps/src/api-service.ts'],
+    docs: ['hypermedia/agent/write.md'],
+    why: 'w',
+  },
+  {
+    code: ['backend/blob/index_access.go', 'backend/hmnet/syncing/**'],
+    docs: ['hypermedia/protocol/privacy.md'],
+    why: 'n',
+  },
+]
+
+test('docsToReview reports coupling hits and suppresses when docs changed', () => {
+  const hits = docsToReview(['apps/src/api-service.ts'], COUPLING)
+  assert.equal(hits.length, 1)
+  assert.deepEqual(hits[0].changed, ['apps/src/api-service.ts'])
+  assert.deepEqual(hits[0].docs, ['hypermedia/agent/write.md'])
+  assert.equal(hits[0].why, 'w')
+
+  // no code file changed → nothing
+  assert.deepEqual(docsToReview(['apps/src/unrelated.ts'], COUPLING), [])
+  // docs changed together → suppressed
+  assert.deepEqual(docsToReview(['apps/src/api-service.ts', 'hypermedia/agent/write.md'], COUPLING), [])
+  // ** glob reaches nested files
+  const nested = docsToReview(['backend/hmnet/syncing/deep/nested.go'], COUPLING)
+  assert.equal(nested.length, 1)
+  assert.deepEqual(nested[0].changed, ['backend/hmnet/syncing/deep/nested.go'])
+})
+
+test('scripts/docs-coupling.json: docs exist and code globs match tracked files', () => {
+  const root = new URL('..', import.meta.url).pathname
+  const coupling = JSON.parse(readFileSync(new URL('./docs-coupling.json', import.meta.url), 'utf8'))
+  const tracked = execFileSync('git', ['-C', root, 'ls-files'], {encoding: 'utf8'}).split('\n').filter(Boolean)
+  const exists = (p) => tracked.includes(p)
+  const globToRe = (g) =>
+    new RegExp(
+      `^${g
+        .split('/')
+        .map((seg) => (seg === '**' ? '.*' : seg.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')))
+        .join('/')}$`,
+    )
+  for (const entry of coupling) {
+    for (const d of entry.docs) assert.ok(exists(d), `docs path missing: ${d}`)
+    for (const g of entry.code) {
+      assert.ok(
+        tracked.some((f) => globToRe(g).test(f)),
+        `code glob matches nothing: ${g}`,
+      )
+    }
+  }
+})

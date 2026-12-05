@@ -32,6 +32,9 @@ linters:
           msg: use a time.Timer and Reset it; start it at 0 to fire immediately
         - pattern: ^time\.Tick$
           msg: use a time.Timer and Reset it; start it at 0 to fire immediately
+        - pattern: ^time\.Sleep$
+          msg:
+            'a sleep does not fix a race; if one is truly needed, ask first and mark it //nolint:forbidigo // <reason>'
     usetesting:
       context-background: true
       context-todo: true
@@ -71,6 +74,10 @@ linters:
           - govet
         path: _test\.go
         text: struct literal uses unkeyed fields
+      - linters:
+          - forbidigo
+        path: _test\.go
+        text: time\.Sleep
       - linters:
           - revive
         text: if-return

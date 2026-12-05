@@ -212,6 +212,39 @@ export function planChecks(files, {base = 'origin/main', exists = defaultExists}
 
 const defaultExists = (rel) => existsSync(path.join(ROOT, rel))
 
+/**
+ * Docs coupled to changed code (see scripts/docs-coupling.json). One result
+ * per entry whose code globs match a changed file while none of its docs
+ * changed: {changed, docs, why}. Advisory only.
+ */
+export function docsToReview(files, coupling) {
+  const out = []
+  for (const entry of coupling) {
+    const changed = files.filter((f) => entry.code.some((g) => globToRe(g).test(f)))
+    if (!changed.length) continue
+    if (entry.docs.some((d) => files.includes(d))) continue
+    out.push({changed, docs: entry.docs, why: entry.why})
+  }
+  return out
+}
+
+function printDocsToReview(files) {
+  let coupling = []
+  try {
+    coupling = JSON.parse(readFileSync(path.join(ROOT, 'scripts/docs-coupling.json'), 'utf8'))
+  } catch {
+    // missing or invalid coupling file: advisory only, nothing to print
+  }
+  const items = docsToReview(files, coupling)
+  if (!items.length) return
+  console.log('\n── Docs to review (advisory, not a failure) ──')
+  for (const item of items) {
+    console.log(`  changed: ${item.changed.join(', ')}`)
+    console.log(`  docs:    ${item.docs.join(', ')}`)
+    console.log(`  why:     ${item.why}\n`)
+  }
+}
+
 // ── CLI ───────────────────────────────────────────────────────────────────────
 
 function git(args) {
@@ -274,6 +307,7 @@ if (isMain) {
   if (dryRun) {
     for (const s of steps)
       console.log(`(cd ${s.cwd} && ${s.cmd})${s.skipIfExists ? `  # skipped when ${s.skipIfExists} exists` : ''}`)
+    printDocsToReview(files)
     process.exit(0)
   }
   const results = []
@@ -314,5 +348,6 @@ if (isMain) {
   }
   const failed = results.filter(([, s]) => s === 'FAIL')
   console.log(failed.length ? `\nFAIL (${failed.length} step(s) failed)` : '\nPASS')
+  printDocsToReview(files)
   process.exit(failed.length ? 1 : 0)
 }
