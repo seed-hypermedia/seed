@@ -7,7 +7,7 @@ This page is for people and coding agents who change the code behind [Seed Agent
 Read these first:
 
 - The root `AGENTS.md`.
-- `apps/AGENTS.md`, for the server. Its two main rules: use Bun only, never pnpm, and run `bun check && bun test` before every commit.
+- `apps/AGENTS.md`, for the server. `apps/` is a Bun workspace that refuses pnpm and npm installs, and `node scripts/check-changed.mjs` runs its checks (`bun run typecheck`, `bun test`, `bun run format:check`) for a change.
 - `frontend/AGENTS.md`, for UI work.
 
 Three other pages go with this one. [Contributing](./contributing.md) has the setup of the repository. [Code map](./code-map.md) says which file holds what. [Testing the app environment](./testing-the-app-environment.md) explains the test suites and gates.
