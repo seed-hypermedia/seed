@@ -27,9 +27,22 @@ it('scrolls on every activation of a stable link to the same block', async () =>
   document.body.appendChild(host)
   const root = createRoot(host)
   const scrollPositions: number[] = []
-  vi.spyOn(window, 'scrollTo').mockImplementation(((options: ScrollToOptions) => {
-    scrollPositions.push(options.top ?? 0)
-  }) as typeof window.scrollTo)
+  function stubScrollContainer(container: HTMLElement | null) {
+    if (!container || container.dataset.scrollStubbed) return
+    container.dataset.scrollStubbed = 'true'
+    container.style.overflowY = 'auto'
+    Object.defineProperty(container, 'scrollHeight', {value: 5000, configurable: true})
+    Object.defineProperty(container, 'clientHeight', {value: 800, configurable: true})
+    container.getBoundingClientRect = () => ({top: 0, bottom: 800, left: 0, right: 0, width: 0, height: 800}) as DOMRect
+    container.scrollTo = ((options: ScrollToOptions) => {
+      scrollPositions.push(options.top ?? 0)
+    }) as HTMLElement['scrollTo']
+  }
+  function stubSourceBlock(element: HTMLElement | null) {
+    if (!element) return
+    element.getBoundingClientRect = () =>
+      ({top: 1000, bottom: 1050, left: 0, right: 0, width: 0, height: 50}) as DOMRect
+  }
   function Content() {
     const route = useNavRoute()
     useBlockScroll(route.key === 'document' ? route.id.blockRef : null, {navigationKey: route})
@@ -37,7 +50,11 @@ it('scrolls on every activation of a stable link to the same block', async () =>
     return (
       <>
         <a {...link}>Open source</a>
-        <div id="source">Source block</div>
+        <div ref={stubScrollContainer}>
+          <div id="source" ref={stubSourceBlock}>
+            Source block
+          </div>
+        </div>
       </>
     )
   }

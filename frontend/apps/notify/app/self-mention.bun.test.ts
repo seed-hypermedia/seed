@@ -67,5 +67,14 @@ it.each([
   ])
   const rows = getAllNotifications(owner)
   expect(rows).toHaveLength(count)
-  if (count) expect(rows[0]).toMatchObject({reason: 'mention', author: {uid: author}})
+  if (count) {
+    const row = rows[0]!
+    expect(row).toMatchObject({
+      reason: 'mention',
+      author: {uid: author},
+      target: {uid: space, path: ['tasks', 'example'], version: cid},
+    })
+    if (sourceType === 'doc/Embed') expect(row.target.blockRef).toBe('block-1')
+    else expect(row.target.blockRef ?? null).toBeNull()
+  }
 })

@@ -1105,17 +1105,10 @@ export function getEventRoute(event: LoadedEvent): NavRoute | null {
       }
     }
 
-    // For document citations, navigate to the target document
-    // If there's a target fragment (block ID), include it in the URL
-    const route = {
+    return {
       key: 'document' as const,
       id: event.source.id,
-      ...(event.targetFragment && {
-        fragment: event.targetFragment,
-      }),
     }
-
-    return route
   }
 
   return null

@@ -288,6 +288,22 @@ describe('notifications page helpers', () => {
     })
   })
 
+  it('creates mention routes focused on the originating content block and version', () => {
+    const payload = createMentionPayload({
+      target: {uid: 'source', path: ['doc'], name: 'Source Doc', version: 'source-version', blockRef: 'block-1'},
+    })
+    const route = notificationRouteForPayload(payload)
+    expect(route).toEqual({
+      key: 'document',
+      id: expect.objectContaining({
+        uid: 'source',
+        path: ['doc'],
+        version: 'source-version',
+        blockRef: 'block-1',
+      }),
+    })
+  })
+
   it('navigates before marking an event as read', async () => {
     const callOrder: string[] = []
     const item = createReplyPayload()
