@@ -35,3 +35,34 @@ test('invalid addresses, credentials, files and non-document routes stay in the 
     expect(result.error).not.toBe('')
   }
 })
+
+test('Browse accepts ordinary web targets without resolving them as Seed documents', () => {
+  for (const [input, url] of [
+    ['https://example.org/index.html', 'https://example.org/index.html'],
+    ['  Example.org:8443/a+b/@me?q=user@example.org#top  ', 'https://example.org:8443/a+b/@me?q=user@example.org#top'],
+    ['HTTP://[::1]:4790/api/config', 'http://[::1]:4790/api/config'],
+    ['localhost:4790/a%20b', 'https://localhost:4790/a%20b'],
+    ['HTTPS://EXAMPLE.ORG:443/assets/logo.png', 'https://example.org/assets/logo.png'],
+  ]) {
+    expect(openSite(input!, true)).toEqual({url, error: ''})
+  }
+  expect(openSite('https://example.org/index.html').url).toBe('')
+})
+
+test('Browse rejects credentials and empty userinfo, malformed authorities and non-web schemes', () => {
+  for (const input of [
+    '', '/index.html', '//example.org', 'https://', 'https://example.org:65536/',
+    'https://name@example.org', 'https://:pass@example.org', 'https://@example.org', 'https://:@example.org',
+    'user%40name:pass@example.org', 'https://name%40mail@example.org/', 'https://example.org\\@other.org',
+    'https://exa\nmple.org', 'https:///example.org', 'javascript:80', 'javascript:alert(1)',
+    'data:text/html,hello', 'file:///index.html', 'ftp://example.org',
+  ]) {
+    expect(openSite(input, true)).toEqual({url: '', error: 'Enter an HTTP or HTTPS web address without credentials.'})
+  }
+})
+
+test('Browse directs hm links to native Open without changing the native target', () => {
+  const url = `hm://${uid}/glossary`
+  expect(openSite(url, true)).toEqual({url: '', error: 'Use Open for an hm:// document link.'})
+  expect(openSite(url)).toEqual({url, error: ''})
+})

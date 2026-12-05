@@ -1,7 +1,32 @@
 // Validate only on explicit submission; typing never starts a request.
 import {refFromUrl, siteUrlParts} from './ids'
 
-export function openSite(input: string): {url: string; error: string} {
+// A web target is not a Seed document ref. Keep the WHATWG serialization, path, query and fragment.
+function openWebAddress(input: string) {
+  const invalid = {url: '', error: 'Enter an HTTP or HTTPS web address without credentials.'}
+  const value = input.trim()
+  if (/^hm:/i.test(value)) return {url: '', error: 'Use Open for an hm:// document link.'}
+  if (/[\x00-\x1f\x7f\\]/.test(value)) return invalid
+
+  // Allow a bare host with a port without interpreting an arbitrary scheme as HTTPS.
+  const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(value)
+  const hostPort = /^(?:localhost|[\w.-]+\.[\w-]+):\d+(?:[/?#]|$)/i.test(value)
+  const address = hasScheme && !hostPort ? value : `https://${value}`
+  // URL serialization erases empty userinfo. Reject '@' in the input authority, not in a path or query.
+  const authority = /^https?:\/\/([^/?#]+)/i.exec(address)?.[1]
+  if (!authority || authority.includes('@')) return invalid
+  try {
+    const url = new URL(address)
+    if (!url.hostname || url.username || url.password) return invalid
+    return {url: url.href, error: ''}
+  } catch {
+    return invalid
+  }
+}
+
+/** Validate an explicit address submission. Native Open remains the default. */
+export function openSite(input: string, asWeb = false): {url: string; error: string} {
+  if (asWeb) return openWebAddress(input)
   const invalid = {url: '', error: 'Enter a valid Seed site URL, like https://hyper.media, or an hm:// document link.'}
   const value = input.trim()
   if (!value || /[\s\\]/.test(value)) return invalid
