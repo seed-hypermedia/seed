@@ -129,7 +129,7 @@ export function readFixture(url: URL): Response {
     }
     case '/api/Query': {
       const [include] = JSON.parse(url.searchParams.get('includes') ?? '[]')
-      if (include?.space === bookmarkUid && include.path === discussionPath && include.mode === 'Children')
+      if (include?.space === bookmarkUid && [discussionPath, '/bookmark-fixture'].includes(include.path) && include.mode === 'Children')
         return api({results: []})
       if (include?.space === site && ['Children', 'AllDescendants'].includes(include.mode))
         return api({results: include.path === '' ? rows : []})
