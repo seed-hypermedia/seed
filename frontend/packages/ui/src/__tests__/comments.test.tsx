@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import {hmId} from '@shm/shared'
+import type {HMComment} from '@seed-hypermedia/client/hm-types'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -16,6 +17,7 @@ const {
   onBookmarkToggleMock,
   currentRoute,
   resourceState,
+  accountState,
 } = vi.hoisted(() => {
   const focusedComment = {
     id: 'alice/comment',
@@ -33,6 +35,7 @@ const {
   return {
     focusedComment,
     resourceState: {missing: false},
+    accountState: {fetching: false, name: 'Alice' as string | undefined},
     currentRoute: {value: {key: 'document', panel: null} as any},
     useDocumentCommentsMock: vi.fn<() => any>(() => ({
       data: null,
@@ -88,7 +91,7 @@ vi.mock('@shm/shared/models/comments', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useAccount: () => ({data: {metadata: {name: 'Alice'}}}),
+  useAccount: () => ({data: {metadata: {name: accountState.name}}, isFetching: accountState.fetching}),
   useAccounts: (ids: Array<string | null>) => ids.map((id) => ({data: id ? {metadata: {name: 'Alice'}} : undefined})),
   useIsCurrentUser: () => false,
   useResources: () => [],
@@ -146,21 +149,25 @@ function renderCommentDiscussions(selection?: {blockId: string; blockRange: {sta
   })
 }
 
-function renderDiscussions() {
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
+function renderDiscussions(submittedRoots?: HMComment[]) {
+  if (!root) {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  }
 
   act(() => {
     root!.render(
       <TooltipProvider>
-        <Discussions targetId={hmId('alice', {path: ['doc']})} />
+        <Discussions targetId={hmId('alice', {path: ['doc']})} submittedRoots={submittedRoots} />
       </TooltipProvider>,
     )
   })
 }
 
 beforeEach(() => {
+  accountState.name = 'Alice'
+  accountState.fetching = false
   // jsdom does not implement the browser scroll API used by thread focus.
   HTMLElement.prototype.scrollIntoView = vi.fn()
   // jsdom does not implement IntersectionObserver/ResizeObserver, used by LazyCommentGroup.
@@ -411,6 +418,35 @@ describe('comment version fragment links', () => {
 })
 
 describe('Discussions', () => {
+  it('waits for the author of a submitted root until the listing supplies the name', () => {
+    accountState.name = undefined
+    accountState.fetching = true
+    const submitted = focusedComment as HMComment
+    useDocumentDiscussionsMock.mockReturnValue({data: {discussions: [], authors: {}}, isLoading: false})
+
+    renderDiscussions([submitted])
+    expect(container?.textContent).not.toContain('A comment worth saving')
+
+    useDocumentDiscussionsMock.mockReturnValue({
+      data: {
+        discussions: [{id: submitted.id, type: 'commentGroup', comments: [submitted], moreCommentsCount: 0}],
+        authors: {alice: {id: hmId('alice'), metadata: {name: 'Alice Profile'}}},
+      },
+      isLoading: false,
+    })
+    renderDiscussions([submitted])
+    expect(container?.textContent).toContain('Alice Profile')
+    expect(container?.textContent).toContain('A comment worth saving')
+  })
+
+  it('renders a submitted root even if its settled account lookup has no name', () => {
+    accountState.name = undefined
+    useDocumentDiscussionsMock.mockReturnValue({data: {discussions: [], authors: {}}, isLoading: false})
+
+    renderDiscussions([focusedComment as HMComment])
+    expect(container?.textContent).toContain('A comment worth saving')
+  })
+
   it('renders only comments targeting the current document', () => {
     const directComment = {
       ...focusedComment,
