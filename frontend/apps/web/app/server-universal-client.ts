@@ -6,6 +6,7 @@
  */
 
 import {UniversalClient} from '@shm/shared'
+import type {UniversalClientRequestOptions} from '@shm/shared/universal-client'
 import {APIRouter} from '@shm/shared/api'
 import {DAEMON_HTTP_URL} from '@shm/shared/constants'
 import {grpcClient} from './client.server'
@@ -56,6 +57,7 @@ function stableStringify(value: unknown): string {
 export async function serverRequest<K extends keyof typeof APIRouter>(
   key: K,
   input: Parameters<(typeof APIRouter)[K]['getData']>[1],
+  options?: UniversalClientRequestOptions,
 ): Promise<Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>> {
   type Result = Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>
   const apiDefinition = APIRouter[key]
@@ -63,7 +65,7 @@ export async function serverRequest<K extends keyof typeof APIRouter>(
   // Reads this node does not have may be answered by the upstream node (SEED_UPSTREAM_API_URL).
   const getData = () =>
     apiDefinition
-      .getData(grpcClient, input as never, queryDaemon)
+      .getData(grpcClient, input as never, queryDaemon, options)
       .then((output) => withUpstreamFallback(key, input, output, grpcClient))
 
   if (!CACHEABLE_KEYS.has(key)) {

@@ -1,3 +1,4 @@
+import type {UniversalClientRequestOptions} from '@shm/shared/universal-client'
 import {APIRouter} from '@shm/shared/api'
 import {DAEMON_HTTP_URL} from '@shm/shared/constants'
 import {grpcClient} from './grpc-client'
@@ -15,6 +16,7 @@ async function queryDaemon<T>(pathAndQuery: string): Promise<T> {
 export async function desktopRequest<K extends keyof typeof APIRouter>(
   key: K,
   input: Parameters<(typeof APIRouter)[K]['getData']>[1],
+  options?: UniversalClientRequestOptions,
 ): Promise<Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>> {
   const apiDefinition = APIRouter[key]
 
@@ -22,6 +24,6 @@ export async function desktopRequest<K extends keyof typeof APIRouter>(
   // When indexing APIRouter[key] with a generic K, TypeScript treats the result
   // as a union of all possible implementations, even though K is constrained.
   // The types are guaranteed correct at the call site through the function signature.
-  const result = await apiDefinition.getData(grpcClient, input as never, queryDaemon)
+  const result = await apiDefinition.getData(grpcClient, input as never, queryDaemon, options)
   return result as Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>
 }

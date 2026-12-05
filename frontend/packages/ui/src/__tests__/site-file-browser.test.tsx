@@ -14,18 +14,13 @@ import {TooltipProvider} from '../tooltip'
 
 const useDirectoryMock = vi.hoisted(() => vi.fn())
 const useDraftsMock = vi.hoisted(() => vi.fn())
-const useDocumentInfoMock = vi.hoisted(() => vi.fn())
+const useNavigationDocumentInfosMock = vi.hoisted(() => vi.fn())
 const useNavRouteOrNullMock = vi.hoisted(() => vi.fn(() => null))
 /** Domain-based IDs and the account IDs they resolve to. */
-const domains = vi.hoisted(() => new Map<string, unknown>())
+const domains = vi.hoisted(() => new Map<string, ReturnType<typeof hmId>>())
 vi.mock('@shm/shared/models/entity', () => ({
   useDirectory: useDirectoryMock,
-  useDocumentInfo: useDocumentInfoMock,
-  useResolvedHmId: (url: string | undefined) => ({
-    id: url ? domains.get(url) ?? null : null,
-    isLoading: false,
-    error: null,
-  }),
+  useNavigationDocumentInfos: useNavigationDocumentInfosMock,
 }))
 vi.mock('@shm/shared/draft-breadcrumb-context', async () => ({
   ...(await vi.importActual<typeof import('@shm/shared/draft-breadcrumb-context')>(
@@ -130,10 +125,13 @@ beforeEach(() => {
   makeDoc(['guides'], 'Guides')
   setDirectory({directory: [], drafts: []})
   useDirectoryMock.mockImplementation(listDirectory)
-  useDocumentInfoMock.mockImplementation((id: ReturnType<typeof hmId>) => {
-    const info = infos.get(hmId(id.uid, {path: id.path}).id)
-    return {data: info, isInitialLoading: false, isError: !info, refetch: refetchInfo}
-  })
+  useNavigationDocumentInfosMock.mockImplementation((ids: ReturnType<typeof hmId>[]) => ({
+    isLoading: false,
+    rows: ids.map((target) => {
+      const id = target.uid.includes('.') ? domains.get(target.id) : target
+      return {id: id ? latestId(id) : null, info: id ? infos.get(id.id) ?? null : null, retry: refetchInfo}
+    }),
+  }))
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -162,8 +160,6 @@ describe('SiteFileBrowser', () => {
     render()
     expect(container.textContent).toContain('Guides')
     expect(container.textContent).toContain('Could not resolve hm://unknown.example/page.')
-    const queried = useDocumentInfoMock.mock.calls.flatMap(([id]) => (id ? [id.uid] : []))
-    expect(queried.some((uid) => uid.includes('.'))).toBe(false)
   })
 
   it('uses Card order instead of path order and does not include unembedded pages', () => {
@@ -182,7 +178,9 @@ describe('SiteFileBrowser', () => {
     makeDoc(['page'], 'Latest title')
     setCards('hm://site', ['hm://site/page'])
     render(hmId('site', {path: ['page'], version: 'old'}))
-    expect(useDocumentInfoMock.mock.calls.every(([id]) => !id.version && !id.blockRef)).toBe(true)
+    expect(
+      useNavigationDocumentInfosMock.mock.calls.flatMap(([ids]) => ids).every((id) => !id.version && !id.blockRef),
+    ).toBe(true)
     expect(container.querySelector('[aria-current="page"]')?.textContent).toContain('Latest title')
     click('Latest title')
     expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(hmId('site', {path: ['page']}))}, undefined)
@@ -219,7 +217,11 @@ describe('SiteFileBrowser', () => {
     setCards('hm://site/group', ['hm://site', 'hm://site/elsewhere/child'])
     setCards('hm://site/elsewhere/child', ['hm://site/group', 'hm://site/deep'])
     render()
-    expect(useDocumentInfoMock.mock.calls.some(([id]) => id.id === 'hm://site/elsewhere/child')).toBe(false)
+    expect(
+      useNavigationDocumentInfosMock.mock.calls
+        .flatMap(([ids]) => ids)
+        .some((id) => id.id === 'hm://site/elsewhere/child'),
+    ).toBe(false)
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Group"]')!.click())
     expect(container.textContent).toContain('Child')
     expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(2)
@@ -377,7 +379,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('shows loading rather than an empty sidebar while the root is loading', () => {
-    useDocumentInfoMock.mockReturnValue({isInitialLoading: true})
+    useNavigationDocumentInfosMock.mockReturnValue({isLoading: true, rows: []})
     render()
     expect(container.querySelector('[aria-label="Loading navigation"]')).not.toBeNull()
     expect(container.textContent).not.toContain('No pages in navigation')
