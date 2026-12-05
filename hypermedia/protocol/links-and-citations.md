@@ -16,7 +16,7 @@ A citation is one indexed link. Every `hm://` link the [daemon](../software/daem
 - Four links from one version count as four citations.
 - For a comment citation, `sourceDocument` is the document the comment was written on (its target at write time). It is not the document the comment links to. So a comment elsewhere that mentions a page shows up among that page's connections, grouped under its own document.
 
-The `ListEntityMentions` call is deprecated. Use `ListCitations`. <!-- id:s094t8hZ -->
+A comment citation identifies the comment in `source` and the current address of the document it was written on in `source_document`. This address follows subsequent document moves. The `ListEntityMentions` call is deprecated. Use `ListCitations`. <!-- id:s094t8hZ -->
 
 # Block citations
 
