@@ -22,7 +22,7 @@ export const sources: Partial<Sources> = {
   activityApply: async ([server, account, kind, value, eventAt, now, offset], store) => {
     try {
       const signer = signerFor(store, account)
-      if (!signer) throw new Error('Choose an identity in Me to manage activity.')
+      if (!signer) throw new Error('Choose an identity to manage activity.')
       let action: NotifyAction
       if (kind === 'set-config') action = {type: kind, email: emailInput(value), createdAtMs: now}
       else if (kind === 'mark-event-read') action = {type: kind, eventId: value, eventAtMs: eventAt}

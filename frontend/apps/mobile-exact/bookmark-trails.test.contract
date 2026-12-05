@@ -4,7 +4,8 @@ test "a bookmarked block stays exact across Start, another tab, and Back and For
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"

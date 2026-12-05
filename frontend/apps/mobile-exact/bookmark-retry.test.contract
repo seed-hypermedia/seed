@@ -4,7 +4,8 @@ test "a saved fixed block fails offline and Retry opens the exact block after re
   type "me-server-input" "http://127.0.0.1:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"

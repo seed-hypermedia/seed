@@ -58,10 +58,16 @@ component MeScreen
     askRemove: action
     remove: action
     retry: action
+    // Seed Browser: the sheet closes back to the browser, and reaches Inbox and Agents, which no longer have tabs.
+    close: action
+    openAgents: action
+    openInbox: action
   view
     column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column" testId="me-placeholder"
       header display="flex" align-items="center"
-        text title role="heading" aria-level=1 flex=1
+        button press=close testId="me-done"
+          text "Done"
+        text title role="heading" aria-level=1 flex=1 testId="me-title"
       list id=`content-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId="me-list"
         section
           header
@@ -82,6 +88,7 @@ component MeScreen
                 text meDisplayName(i, profiles) font="-exact-headline" testId="me-current-name"
                 // B4: an unnamed identity's title is already its short id, so the subtitle doesn't repeat it.
                 text (meDisplayName(i, profiles) == i.shortId ? "Current identity" : `${i.shortId} · current`) color="-exact-secondary-label" font="-exact-footnote" testId="me-current-id"
+                text "Signs your comments, edits and bookmarks" color="-exact-secondary-label" font="-exact-footnote"
               image "symbol:forward-chevron"
           for i in ids.filter(x => x.accountId != current) key=i.accountId
             button press=switchTo(i.accountId) delete=askRemove(i.accountId) aria-label=`Use ${meDisplayName(i, profiles)}` testId=`me-id-${i.keyName != "" ? i.keyName : i.shortId}`
@@ -90,6 +97,21 @@ component MeScreen
                 text meDisplayName(i, profiles)
                 if meDisplayName(i, profiles) != i.shortId
                   text i.shortId color="-exact-secondary-label" font="-exact-footnote"
+          // Read only: nothing is signed. Switching never changes the page being read.
+          button press=switchTo("") aria-label="No identity, read only" aria-selected=(current == "") testId="me-none"
+            row width=28 height=28 border-radius="50%" align-items="center" justify-content="center"
+              border-style="dashed" border-width=1.5 border-color="-exact-secondary-label"
+              image "symbol:person" color="-exact-secondary-label" aria-hidden=true
+            column flex=1 min-width=0 gap=2
+              text "No identity"
+              text "Read only. Nothing is signed." color="-exact-secondary-label" font="-exact-footnote"
+            if current == ""
+              image "symbol:checkmark" color="brand" testId="me-none-current"
+          footer
+            text (ids.length > 1 ? "Tap an identity to sign as it from now on. Swipe to remove it from this device." : "Switching changes who signs from now on, never the page you are reading.")
+        section
+          header
+            text "Add identity"
           button press=openCreate testId="me-create"
             image "symbol:add"
             text "Create identity"
@@ -97,10 +119,10 @@ component MeScreen
             image "symbol:download"
             text "Import identity"
           footer
-            text (ids.length > 1 ? "Tap an identity to use it. Swipe to remove it from this device." : "Keys stay on this device, in the Keychain.")
+            text "Keys stay on this device, in the Keychain."
         section
           header
-            text "Connections"
+            text "Vault and settings"
           link href=path("server") testId="me-server"
             image "symbol:link"
             text "Server" flex=1
@@ -115,6 +137,14 @@ component MeScreen
           link href=path("vault") testId="me-vault"
             image "symbol:lock"
             text "Vault" flex=1
+            image "symbol:forward-chevron"
+          button press=openInbox testId="me-inbox"
+            image "symbol:notifications"
+            text "Inbox" flex=1
+            image "symbol:forward-chevron"
+          button press=openAgents testId="me-agents"
+            image "symbol:sparkles"
+            text "Agents" flex=1
             image "symbol:forward-chevron"
         section
           header

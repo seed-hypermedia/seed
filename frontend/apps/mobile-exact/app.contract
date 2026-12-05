@@ -385,11 +385,18 @@ component App
     if name != nav.tab and trailVisible
       trailParkFrame()
     nav = select(nav, name)
-  // The toolbar's Identity and Ask buttons and Start's Inbox bell. Each is a tab beside Read, so it
-  // parks the live web frame (pick) and Read keeps its tab and entry when the person comes back.
+  // The toolbar's Identity and Ask buttons and Start's Inbox bell. The Seed Browser has no tab bar: Identity (me),
+  // Inbox (activity) and Agents keep their own navigation stacks, opened over the browser and closed with Done.
+  // Opening one parks the live web frame (pick) and Read keeps its tab and entry when the person comes back.
   action browserOpen(name: string)
     if trailVisible
       pick(name)
+  action browserClose
+    pick("read")
+  action browserAgents
+    pick("agents")
+  action browserInbox
+    pick("activity")
   action follow(url: string)
     if trailVisible
       trailParkFrame()
@@ -1128,7 +1135,7 @@ component App
               // <<< pkg:discuss view
               // >>> pkg:activity view
               if e.name == "activity"
-                ActivityScreen(eid=`${e.id}`, title="Activity", ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, loading=pending(activityData), error=activityError, saving=pending(activityChanged), saveError=(pending(activityChanged) ? "" : activitySaveError), now=(time.epochAtZero + activityTick), offset=time.utcOffset, retry=activityRefresh, openMe=activityMe, settings=activitySettings, markAll=activityMarkAll, openRow=activityOpenRow)
+                ActivityScreen(eid=`${e.id}`, title="Inbox", ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, loading=pending(activityData), error=activityError, saving=pending(activityChanged), saveError=(pending(activityChanged) ? "" : activitySaveError), now=(time.epochAtZero + activityTick), offset=time.utcOffset, retry=activityRefresh, openMe=activityMe, settings=activitySettings, markAll=activityMarkAll, openRow=activityOpenRow, close=browserClose)
               if e.name == "activity-email"
                 ActivityEmailScreen(eid=`${e.id}`, ready=activityReady, hasIdentity=(currentAccount != ""), page=activityData, draft=activityDraft, saving=pending(activityChanged), error=(pending(activityChanged) ? "" : activitySaveError), loadError=activityError, edit=activityEditEmail, save=activitySetEmail, resend=activityResend, remove=activityRemoveEmail, retry=activityRefresh, openMe=activityMe)
               // <<< pkg:activity view
@@ -1142,7 +1149,8 @@ component App
                   server=agentServer,
                   account=agentsAccount,
                   retry=agentsRefresh,
-                  follow=agentsNavigate
+                  follow=agentsNavigate,
+                  close=browserClose
                 )
               if e.name == "agent"
                 AgentDetailScreen(
@@ -1225,7 +1233,7 @@ component App
                     text "Use mock agents"
               // <<< pkg:agents view
               if e.name == "me"
-                MeScreen(eid=`${e.id}`, title="Me", ids=meIds, profiles=meProfiles, current=currentAccount, server=server, agentServer=agentServer, loading=pending(meIds), failed=failed(meIds), aimed=meAimed, openCreate=meOpenCreate, openImport=meOpenImport, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, retry=meRetry)
+                MeScreen(eid=`${e.id}`, title="Identity", ids=meIds, profiles=meProfiles, current=currentAccount, server=server, agentServer=agentServer, loading=pending(meIds), failed=failed(meIds), aimed=meAimed, openCreate=meOpenCreate, openImport=meOpenImport, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, retry=meRetry, close=browserClose, openAgents=browserAgents, openInbox=browserInbox)
               // >>> pkg:me view
               if e.name == "identity"
                 MeIdentityScreen(eid=`${e.id}`, uid=e.params.uid, ids=meIds, profiles=meProfiles, current=currentAccount, exported=(e.params.uid == meExportFor ? meExportText : ""), exporting=pending(meExported), renameDraft=meRenameDraft, renameError=(pending(meRenamed) ? "" : meRenameError), askRename=meAskRename, editRename=meEditRename, rename=meRename, switchTo=meSwitch, askRemove=meAskRemove, remove=meRemove, askExport=meAskExport, reveal=meReveal, hideExport=meHideExport, copyExport=meCopyExport, shareExport=meShareExport)
@@ -1286,16 +1294,15 @@ component App
                   openBrowser=vaultOpenBrowser
                 )
               // <<< pkg:vault view
-      row role="tablist" testId="tabs"
-        button role="tab" aria-controls="panel-read" aria-selected=(nav.tab == "read") press=pick("read") testId="tab-read" flex=1
-          image "symbol:book"
-          text "Read"
-        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity") testId="tab-activity" flex=1
-          image "symbol:notifications"
-          text "Activity"
-        button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents") testId="tab-agents" flex=1
-          image "symbol:sparkles"
+      // Seed Browser: no tab bar. Read is the browser; Identity (me), Inbox (activity) and Agents open from the
+      // toolbar, Start's bell and the Identity sheet, and close with Done. Exact keeps each panel's routes and stack
+      // only while the root tablist exists, so it stays, hidden (recipes/tabs.md: display="none", never `if`).
+      row role="tablist" display="none" aria-hidden=true
+        button role="tab" aria-controls="panel-read" aria-selected=(nav.tab == "read") press=pick("read")
+          text "Browser"
+        button role="tab" aria-controls="panel-activity" aria-selected=(nav.tab == "activity") press=pick("activity")
+          text "Inbox"
+        button role="tab" aria-controls="panel-agents" aria-selected=(nav.tab == "agents") press=pick("agents")
           text "Agents"
-        button role="tab" aria-controls="panel-me" aria-selected=(nav.tab == "me") press=pick("me") testId="tab-me" flex=1
-          image "symbol:person"
-          text "Me"
+        button role="tab" aria-controls="panel-me" aria-selected=(nav.tab == "me") press=pick("me")
+          text "Identity"

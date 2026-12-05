@@ -107,7 +107,7 @@ test "details: Ask closes Page details and opens Agents"
   tap "details-ask"
   clock settle
   expect tree has "agents-placeholder"
-  tap "tab-read"
+  tap "agents-done"
   clock settle
   expect text "doc-title" == "Documents"
 

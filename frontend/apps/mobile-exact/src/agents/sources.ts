@@ -32,7 +32,7 @@ function signer(store: any, base: string, account: string): AgentSigner {
     return testSigner
   }
   const value = signerFor(store, account)
-  if (!value) throw new Error('Choose an identity in Me to use agents.')
+  if (!value) throw new Error('Choose an identity to use agents.')
   return value
 }
 /**

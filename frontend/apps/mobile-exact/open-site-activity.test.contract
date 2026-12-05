@@ -2,7 +2,7 @@
 test "Activity thread fetch and reply use the configured server, not the covered document origin"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000,"scenario":"thread"} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -19,7 +19,7 @@ test "Activity thread fetch and reply use the configured server, not the covered
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -30,7 +30,8 @@ test "Activity thread fetch and reply use the configured server, not the covered
   clock settle
   expect text "doc-title" == "Documents"
   expect state readContextServer == "https://hyper.media"
-  tap "tab-activity"
+  tap "trail-identity"
+  tap "me-inbox"
   clock data
   clock settle
   tap "activity-refresh"

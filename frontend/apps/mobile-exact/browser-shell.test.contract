@@ -30,7 +30,7 @@ test "shell: a Seed page puts its title, Signed, its host and version in the pil
   expect enabled "trail-share"
   expect tree missing "share-doc"
 
-test "shell: the identity button opens Me and Read returns to the same page"
+test "shell: the identity button opens the Identity sheet and Done returns to the same page"
   clock data
   clock settle
   tap "open-site"
@@ -43,12 +43,12 @@ test "shell: the identity button opens Me and Read returns to the same page"
   tap "trail-identity"
   clock settle
   expect tree has "me-list"
-  tap "tab-read"
+  tap "me-done"
   clock settle
   expect text "doc-title" == "Documents"
   expect enabled "trail-back"
 
-test "shell: the new tab's bell opens Activity and Ask opens Agents, each returning to the same tab"
+test "shell: the new tab's bell opens the Inbox and Ask opens Agents, Done returning to the same tab"
   clock data
   clock settle
   tap "trail-tabs"
@@ -59,13 +59,13 @@ test "shell: the new tab's bell opens Activity and Ask opens Agents, each return
   tap "start-inbox"
   clock settle
   expect tree has "activity-placeholder"
-  tap "tab-read"
+  tap "activity-done"
   clock settle
   expect text "start-title" == "New tab"
   tap "trail-ask"
   clock settle
   expect tree has "agents-placeholder"
-  tap "tab-read"
+  tap "agents-done"
   clock settle
   expect text "start-title" == "New tab"
 

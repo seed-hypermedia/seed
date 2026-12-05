@@ -20,7 +20,8 @@ test "a child document pushes and Back returns home"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   expect tree has "child-0"
@@ -42,7 +43,8 @@ test "the directory opens, search filters, and a row opens its document"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-directory"
@@ -117,7 +119,8 @@ test "document rows name their authors"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   expect tree has "child-0"
@@ -130,7 +133,8 @@ test "a failed load shows Retry and recovers"
   tap "me-server-connect"
   clock data
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   expect tree has "child-0"
