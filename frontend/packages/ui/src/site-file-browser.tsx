@@ -380,6 +380,7 @@ type CardNavigationBranchProps = CardNavigationProps & {
   walk?: RedirectWalk
   /** The document whose Card this row is. The root has none. */
   parent?: UnpackedHypermediaId
+  isRootChild?: boolean
 }
 
 /** Whether `document` lives inside `parent`: in the same space, at a path below the parent's. */
@@ -476,12 +477,14 @@ function CardNavigationEntry({
   info,
   isLoading,
   onRetry,
+  isRootChild,
   ...props
 }: CardNavigationProps & {
   id: UnpackedHypermediaId
   ancestors: string[]
   walk: RedirectWalk
   parent?: UnpackedHypermediaId
+  isRootChild?: boolean
   info: HMDocumentInfo | null
   isLoading: boolean
   onRetry: () => void
@@ -529,7 +532,14 @@ function CardNavigationEntry({
         </div>
       ) : (
         children.map((child) => (
-          <CardNavigationBranch key={child.id} id={child} ancestors={branchIds} parent={id} {...props} />
+          <CardNavigationBranch
+            key={child.id}
+            id={child}
+            ancestors={branchIds}
+            parent={id}
+            {...props}
+            isRootChild={isRoot}
+          />
         ))
       )}
       {isRoot && !isLoading && !unavailable && children.length === 0 ? (
@@ -539,7 +549,7 @@ function CardNavigationEntry({
   )
   if (isRoot) return contents
   return (
-    <div role="treeitem" aria-expanded={hasChildren ? expanded : undefined}>
+    <div role="treeitem" aria-expanded={hasChildren ? expanded : undefined} className={cn(isRootChild && 'ml-4')}>
       <div className={cn('group flex min-w-0 items-center rounded-md', isActive && 'bg-accent text-accent-foreground')}>
         {hasChildren ? (
           <button
