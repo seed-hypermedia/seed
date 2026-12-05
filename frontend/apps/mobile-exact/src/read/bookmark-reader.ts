@@ -144,8 +144,18 @@ export const bookmarkSources: Partial<Sources> = {
         }
         if (bookmarkRef(item)) {
           const loaded = version && comments >= 0 && changeTime > 0 ? {version, comments, changeTime} : null
-          const [latest] = fixed ? await loadBookmarkChanges(server, [item]) : []
-          const baseline = bookmarkAcknowledgement(item, fixed ? {version, comments, changeTime} : loaded, latest)
+          // A reopened page may have a cached discussion list while the shelf has
+          // already seen fresher metadata. Acknowledge against the same endpoint
+          // as the badge, only after the exact saved page rendered successfully.
+          const [latest] = fixed || op === 'ack' ? await loadBookmarkChanges(server, [item]) : []
+          const checked = latest?.ok && latest.url === url
+            ? {version: latest.version, comments: latest.comments, changeTime: latest.changeTime}
+            : null
+          const baseline = bookmarkAcknowledgement(
+            item,
+            fixed ? {version, comments, changeTime} : op === 'ack' ? (loaded && checked) : loaded,
+            latest,
+          )
           if (baseline) bucket.seen = bucket.seen.filter((b) => b.url !== url).concat({url, ...baseline})
         }
       }

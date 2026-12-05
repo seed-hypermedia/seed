@@ -200,7 +200,7 @@ component App
   derive readLiveCounts = readOnShelf and not pending(readCounts) and not failed(readCounts) and readCounts.server == server and readCounts.owner == currentAccount and readCounts.epoch == readEpoch
   derive readShelfItems = readShelfReady ? (readLiveCounts ? readCounts.items : readShelf.items) : []
   derive readAckPages = docs.filter(d => trailVisible and trail.lookup == "bookmark" and d.ref == trailLaunch and d.ref == `bookmark:${d.bookmarkUrl}` and d.error == "" and d.server == readLookupServer and d.version != "" and readSavedUrls.includes(d.bookmarkUrl))
-  task readLoadedBookmark when readBookmarkAckEntry == trail.token and not trailLeaving and readBookmarkOpenedOwner == currentAccount and not pending(docs) and not pending(discussions) and readAckPages.length > 0 key = `${trail.token}|${readEpoch}`
+  task readLoadedBookmark when readBookmarkAckEntry == trail.token and not trailLeaving and readBookmarkOpenedOwner == currentAccount and not pending(docs) and readAckPages.length > 0 key = `${trail.token}|${readEpoch}`
     after(1, readAckBookmark)
   // <<< pkg:read decl
   // >>> pkg:discuss decl
@@ -588,12 +588,8 @@ component App
   action readAckBookmark
     match first(readAckPages)
       case some(p)
-        match first(discussions.filter(d => d.uid == p.uid and d.path == p.path and d.error == ""))
-          case some(d)
-            readBookmarkAckEntry = ""
-            send readBookmarkChanged = readBookmarkWrite(readContextServer, currentAccount, "ack", p.bookmarkUrl, p.title, p.version, d.count, p.at, "", "", "")
-          case none
-            readBookmarkOpenedOwner = readBookmarkOpenedOwner
+        readBookmarkAckEntry = ""
+        send readBookmarkChanged = readBookmarkWrite(readLookupServer, currentAccount, "ack", p.bookmarkUrl, p.title, p.version, 0, p.at, "", "", "")
       case none
         readBookmarkOpenedOwner = readBookmarkOpenedOwner
   // <<< pkg:read actions
