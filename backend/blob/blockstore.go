@@ -20,6 +20,7 @@ import (
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	format "github.com/ipfs/go-ipld-format"
+	dagpb "github.com/ipld/go-codec-dagpb"
 	"github.com/klauspost/compress/zstd"
 	"github.com/multiformats/go-multicodec"
 	"github.com/multiformats/go-multihash"
@@ -45,7 +46,7 @@ var (
 	// for re-fetch loops surfaced on /debug/network.
 	mPutBlockOutcome = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "seed_blob_putblock_outcome_total",
-		Help: "putBlock outcome counts by disposition (exists|update|new).",
+		Help: "putBlock outcome counts by disposition (exists|update|new|relabel).",
 	}, []string{"outcome"})
 
 	// mPutBlockBytes is the byte count for each putBlock outcome, using the
@@ -477,6 +478,22 @@ func (b *blockStore) putBlock(conn *sqlite.Conn, inID int64, codec uint64, hash 
 			).Inc()
 		}
 
+		// A dag-pb node stored under a raw CID is opaque bytes to us: it was never
+		// indexed, so the blobs it links stay private and a chunked file can't be
+		// served. Clients used to publish every UnixFS block under a raw CID. When
+		// the same bytes arrive under their dag-pb CID, take the codec from it and
+		// report the blob as new, so the caller indexes it. Like a blob whose data
+		// arrives after its link, it moves to a fresh ID.
+		if multicodec.Code(storedCodec) == multicodec.Raw && multicodec.Code(codec) == multicodec.DagPb && isDagPB(data) { //nolint:gosec // Multicodec codes are small varints.
+			newID, err := allocateBlobID(conn)
+			if err != nil {
+				return 0, false, err
+			}
+
+			mPutBlockOutcome.WithLabelValues("relabel").Inc()
+			return newID, false, sqlitex.Exec(conn, qBlobsRelabel(), nil, int64(codec), newID, size.BlobsID) //nolint:gosec // Multicodec codes are small varints.
+		}
+
 		// Sample-log the first existsSampleLimit redundant deliveries with
 		// CID + multihash + codec, so we can pattern-match the actual
 		// CIDs that bitswap is fetching for content we already have.
@@ -569,6 +586,18 @@ var qBlobsUpdateMissingData = dqb.Str(`
 		id = :newID
 	WHERE id = :oldID;
 `)
+
+var qBlobsRelabel = dqb.Str(`
+	UPDATE blobs
+	SET codec = :blobsCodec,
+		id = :newID
+	WHERE id = :oldID;
+`)
+
+// isDagPB reports whether data decodes as a dag-pb node.
+func isDagPB(data []byte) bool {
+	return dagpb.DecodeBytes(dagpb.Type.PBNode.NewBuilder(), data) == nil
+}
 
 // DeleteBlock implements blockstore.Blockstore interface.
 func (b *blockStore) DeleteBlock(ctx context.Context, c cid.Cid) error {

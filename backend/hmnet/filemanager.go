@@ -258,6 +258,7 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 
 			// Set up the response for a range request
 			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+			w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 			w.WriteHeader(http.StatusPartialContent)
 
 			// If we can seek, use that to get the range
@@ -279,6 +280,8 @@ func (fm *FileManager) GetFile(w http.ResponseWriter, r *http.Request) {
 				response = io.LimitReader(response, end-start+1)
 			}
 		} else {
+			// A media player needs the length up front to show a duration and a seek bar.
+			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 			w.WriteHeader(http.StatusOK)
 		}
 	} else {
