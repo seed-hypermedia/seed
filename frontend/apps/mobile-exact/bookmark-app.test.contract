@@ -1,0 +1,52 @@
+test "a saved app Pages address shows its native page list after reopen and Retry"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-app/:app/pages"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "app-pages-title" == "Pages"
+  expect text "app-page-name-0" == "Forecast dashboard"
+  expect tree missing "app-page-name-1"
+  expect tree missing "code-block"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  tap "bookmarks-all"
+  clock settle
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect text "app-pages-title" == "Pages"
+  expect text "app-page-name-0" == "Forecast dashboard"
+  expect tree missing "code-block"
+  tap "trail-back"
+  clock settle
+  clock data
+  tap "bookmarks-all"
+  clock settle
+  fail fetch "http://127.0.0.1:4790/api/Resource?"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect text "bookmark-failed-url" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-app/:app/pages"
+  expect tree missing "app-pages-title"
+  pass fetch "http://127.0.0.1:4790/api/Resource?"
+  tap "retry"
+  clock settle
+  clock data
+  expect text "app-pages-title" == "Pages"
+  expect text "app-page-name-0" == "Forecast dashboard"
+  expect tree missing "app-page-name-1"
+  expect tree missing "code-block"
+  expect tree missing "bookmark-failed-url"

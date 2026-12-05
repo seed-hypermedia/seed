@@ -74,35 +74,38 @@ test('refresh epochs are tracked independently for each server', async () => {
 })
 
 test('redirected documents use the destination for children, discussion and sharing', async () => {
+  const alice = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
+  const bob = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
   const queried: any[] = []
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = new URL(String(input))
     if (url.pathname === '/api/Resource') {
       return json(
-        url.searchParams.get('id') === 'hm://alice/old'
-          ? {type: 'redirect', redirectTarget: {id: 'hm://bob/new', uid: 'bob', path: ['new']}}
+        url.searchParams.get('id') === `hm://${alice}/old`
+          ? {type: 'redirect', redirectTarget: {id: `hm://${bob}/new`, uid: bob, path: ['new']}}
           : document('Moved'),
       )
     }
     if (url.pathname === '/api/Query') queried.push(JSON.parse(url.searchParams.get('includes')!))
     return json({results: []})
   })
-  const page = await loadDoc('https://redirect.test', 'alice/old')
-  expect(page.ref).toBe('alice/old') // stack lookup remains keyed by the requested location
-  expect([page.uid, page.path, page.shareUrl]).toEqual(['bob', 'new', 'https://redirect.test/hm/bob/new'])
-  expect(queried).toEqual([[{space: 'bob', path: '/new', mode: 'Children'}]])
+  const page = await loadDoc('https://redirect.test', `${alice}/old`)
+  expect(page.ref).toBe(`${alice}/old`) // stack lookup remains keyed by the requested location
+  expect([page.uid, page.path, page.shareUrl]).toEqual([bob, 'new', `https://redirect.test/hm/${bob}/new`])
+  expect(queried).toEqual([[{space: bob, path: '/new', mode: 'Children'}]])
 })
 
 test('redirect cycles terminate with an actionable document error', async () => {
+  const alice = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
   let calls = 0
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     if (++calls > 5) throw new Error('test guard: unbounded redirect')
     const id = new URL(String(input)).searchParams.get('id')
-    return json({type: 'redirect', redirectTarget: id === 'hm://alice/a' ? 'hm://alice/b' : 'hm://alice/a'})
+    return json({type: 'redirect', redirectTarget: id === `hm://${alice}/a` ? `hm://${alice}/b` : `hm://${alice}/a`})
   })
-  const page = await loadDoc('https://redirect-cycle.test', 'alice/a')
+  const page = await loadDoc('https://redirect-cycle.test', `${alice}/a`)
   expect(page.error).toMatch(/redirect/i)
-  expect(calls).toBeLessThanOrEqual(3)
+  expect(calls).toBe(2)
 })
 
 test('a failed child listing is a retryable error rather than a cached empty document', async () => {

@@ -1,0 +1,262 @@
+use Avatar from "./ui.contract"
+use EmptyState from "exact:content"
+
+// Presentation data only; never persist this shape. Counts and their spoken breakdown
+// come from the same successful check. Pass 0 and "" when unavailable.
+shape BookmarkItem
+  url: string
+  title: string
+  kind: string
+  origin: string
+  example: bool
+  count: number
+  countLabel: string
+
+fn bmId(active: bool, name: string): string = active ? name : ""
+fn bmTitle(item: BookmarkItem): string = item.title == "" ? item.url : item.title
+fn bmGroup(kind: string): string = kind == "Doc" ? "Docs" : (kind == "Person" ? "People" : (kind == "Comment" ? "Comments" : (kind == "Agent" ? "Agents" : "Web")))
+fn bmDetail(item: BookmarkItem): string = (item.kind == "Doc" ? "Document" : (item.kind == "Web" ? "Web page" : item.kind)) + (item.origin == "" ? "" : ` · ${item.origin}`)
+fn bmHasCount(item: BookmarkItem): bool = item.kind == "Doc" and item.count > 0
+fn bmLabel(item: BookmarkItem): string = `${bmTitle(item)}, ${bmDetail(item)}${bmHasCount(item) ? `, ${item.countLabel}` : ""}${item.example ? ", Example" : ""}`
+
+// The caller supplies the disabled reason for the current page and scopes the id to the visible toolbar.
+component BookmarkStar
+  props
+    saved: bool
+    enabled: bool
+    reason: string
+    toggle: action
+    testId: string
+  view
+    button press=toggle
+      disabled=(not enabled)
+      aria-label="Bookmark"
+      aria-pressed=saved
+      aria-description=(enabled ? "" : reason)
+      min-width=44
+      min-height=44
+      testId=testId
+      image (saved ? "symbol:star-fill" : "symbol:star")
+
+component BookmarkMark
+  props
+    item: BookmarkItem
+  view
+    if item.kind == "Person"
+      Avatar(name=bmTitle(item), url="", size=44)
+    else
+      row width=44
+        height=44
+        border-radius=10
+        background-color="-exact-secondary-background"
+        align-items="center"
+        justify-content="center"
+        image (item.kind == "Comment" ? "symbol:messages" : (item.kind == "Agent" ? "symbol:sparkles" : (item.kind == "Web" ? "symbol:link" : "symbol:document"))) width=22
+          height=22
+          color="-exact-label"
+          aria-label=""
+
+component BookmarkBadge
+  props
+    item: BookmarkItem
+    testId: string
+  view
+    if bmHasCount(item)
+      text `${item.count} new` font="-exact-caption1"
+        color="-exact-label"
+        background-color="-exact-secondary-background"
+        border-radius=8
+        padding="2px 6px"
+        testId=testId
+
+// A shared native menu per surface; only its target URL is transient UI state.
+component BookmarkRemoveMenu
+  props
+    menuId: string
+    target: string
+    remove: action
+    testId: string
+  view
+    column id=menuId popover="auto" role="menu"
+      button press=remove(target)
+        destructive=true
+        popovertarget=menuId
+        popovertargetaction="hide"
+        min-height=44
+        testId=testId
+        image "symbol:delete"
+        text "Remove bookmark"
+
+component BookmarksEmpty
+  props
+    testId: string
+  view
+    column testId=testId
+      EmptyState(
+        symbol="symbol:star",
+        title="No bookmarks yet.",
+        message="Tap the star on any page to save it here."
+      )
+
+// Start section; the containing scroll surface owns pull-to-refresh. Input is newest first.
+component BookmarksGrid
+  props
+    eid: string
+    active: bool
+    items: BookmarkItem[]
+    open: action
+    remove: action
+    all: action
+  state aimed = ""
+  action aim(url: string)
+    aimed = url
+  view
+    column gap=8 testId=bmId(active, "bookmarks-grid")
+      text "Bookmarks" role="heading"
+        aria-level=2
+        font="-exact-headline"
+        testId=bmId(active, "bookmarks-grid-title")
+      if items.length == 0
+        BookmarksEmpty(testId=bmId(active, "bookmarks-grid-empty"))
+      else
+        row flex-wrap="wrap" align-items="stretch"
+          for item, i in items.slice(0, 4) key = item.url
+            button press=open(item.url)
+              contextmenu=aim(item.url)
+              contextPopover=`bookmark-grid-menu-${eid}`
+              width="50%"
+              min-width="min(100%, 9rem)"
+              min-height=44
+              display="flex"
+              flex-direction="column"
+              align-items="center"
+              gap=4
+              padding=8
+              aria-label=bmLabel(item)
+              testId=bmId(active, `bookmark-tile-${i}`)
+              BookmarkMark(item=item)
+              BookmarkBadge(item=item, testId=bmId(active, `bookmark-tile-${i}-count`))
+              text bmTitle(item) font="-exact-subheadline"
+                testId=bmId(active, `bookmark-tile-${i}-title`)
+              if item.example
+                text "Example" font="-exact-caption1"
+                  color="-exact-secondary-label"
+                  testId=bmId(active, `bookmark-tile-${i}-example`)
+      button press=all min-height=44 testId=bmId(active, "bookmarks-all")
+        text "All bookmarks"
+      BookmarkRemoveMenu(
+        menuId=`bookmark-grid-menu-${eid}`,
+        target=aimed,
+        remove=remove,
+        testId=bmId(active, "bookmark-grid-remove")
+      )
+
+// The list's row itself owns open, native swipe delete and the long-press menu target.
+component BookmarkRow
+  props
+    item: BookmarkItem
+    menuId: string
+    open: action
+    remove: action
+    aim: action
+    testId: string
+  view
+    button press=open(item.url)
+      delete=remove(item.url)
+      contextmenu=aim(item.url)
+      contextPopover=menuId
+      display="flex"
+      flex-direction="row"
+      align-items="center"
+      gap=12
+      min-height=44
+      text-align="start"
+      aria-label=bmLabel(item)
+      testId=testId
+      BookmarkMark(item=item)
+      column flex=1 min-width=0 gap=2
+        text bmTitle(item) font="-exact-headline" testId=bmId(testId != "", `${testId}-title`)
+        text bmDetail(item) font="-exact-subheadline"
+          color="-exact-secondary-label"
+          testId=bmId(testId != "", `${testId}-detail`)
+        if item.example
+          text "Example" font="-exact-caption1"
+            color="-exact-secondary-label"
+            testId=bmId(testId != "", `${testId}-example`)
+      BookmarkBadge(item=item, testId=bmId(testId != "", `${testId}-count`))
+
+// Pushed screen. Filter changes only project the supplied items, preserving their order.
+component BookmarksScreen
+  props
+    eid: string
+    active: bool
+    items: BookmarkItem[]
+    selectedFilter: string
+    setFilter: action
+    open: action
+    remove: action
+    back: action
+    refresh: action
+  state aimed = ""
+  action aim(url: string)
+    aimed = url
+  derive rows  = selectedFilter == "All" ? items : items.filter(item => bmGroup(item.kind) == selectedFilter)
+  view
+    column navigationKey=eid
+      navigationScroll=`bookmarks-${eid}`
+      position="absolute"
+      inset=0
+      testId=bmId(active, "bookmarks-screen")
+      header display="flex" align-items="center"
+        button id="back"
+          press=back
+          aria-label="Back"
+          min-width=44
+          min-height=44
+          testId=bmId(active, "bookmarks-back")
+          image "symbol:back"
+        text "Bookmarks" role="heading" aria-level=1 flex=1 testId=bmId(active, "bookmarks-title")
+      row role="radiogroup"
+        aria-label="Filter bookmarks"
+        flex-wrap="wrap"
+        testId=bmId(active, "bookmarks-filter")
+        for name in ["All", "Docs", "People", "Comments", "Agents", "Web"] key = name
+          button role="radio"
+            aria-checked=(selectedFilter == name)
+            press=setFilter(name)
+            min-height=44
+            min-width=44
+            testId=bmId(active, `bookmarks-filter-${name.toLowerCase()}`)
+            text name
+      list id=`bookmarks-${eid}`
+        appearance="auto"
+        listStyle="inset-grouped"
+        flex=1
+        min-height=0
+        refresh=refresh
+        testId=bmId(active, "bookmarks-list")
+        section
+          if items.length == 0
+            BookmarksEmpty(testId=bmId(active, "bookmarks-empty"))
+          else if rows.length == 0
+            column gap=8 testId=bmId(active, "bookmarks-filter-empty")
+              EmptyState(symbol="symbol:filter", title=`No bookmarks in ${selectedFilter}`, message="")
+                button press=setFilter("All")
+                  min-height=44
+                  testId=bmId(active, "bookmarks-show-all")
+                  text "Show all"
+          for item, i in rows key = item.url
+            BookmarkRow(
+              item=item,
+              menuId=`bookmark-list-menu-${eid}`,
+              open=open,
+              remove=remove,
+              aim=aim,
+              testId=bmId(active, `bookmark-row-${i}`)
+            )
+      BookmarkRemoveMenu(
+        menuId=`bookmark-list-menu-${eid}`,
+        target=aimed,
+        remove=remove,
+        testId=bmId(active, "bookmark-list-remove")
+      )

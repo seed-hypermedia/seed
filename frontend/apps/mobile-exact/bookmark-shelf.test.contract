@@ -1,0 +1,158 @@
+test "Start and All bookmarks show the same visible new-comment count"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Latest fixture"
+  expect text "bookmark-tile-0-count" == "1 new"
+  expect tree missing "bookmark-tile-1-count"
+  tap "bookmarks-all"
+  clock settle
+  clock data
+  expect text "bookmark-row-0-count" == "1 new"
+  expect tree missing "bookmark-row-1-count"
+
+test "Opening a changed bookmark clears its count on both shelves"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Latest fixture"
+  expect text "bookmark-tile-0-count" == "1 new"
+  expect tree missing "bookmark-tile-1-count"
+  tap "bookmarks-all"
+  clock settle
+  clock data
+  expect text "bookmark-row-0-count" == "1 new"
+  expect tree missing "bookmark-row-1-count"
+  tap "bookmark-row-0"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  clock +2
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Latest fixture"
+  expect tree missing "bookmark-tile-0-count"
+  tap "bookmarks-all"
+  clock settle
+  clock data
+  expect text "bookmark-row-0-title" == "Latest fixture"
+  expect tree missing "bookmark-row-0-count"
+
+// Save while signed out, then prove each synthetic owner gets a distinct shelf.
+test "owner switching and relaunch never copy another owner's bookmark"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  back
+  clock settle
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Latest fixture"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  type "me-import-name" "alice"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "alice"
+  tap "tab-read"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Seed documentation"
+  expect text "bookmark-tile-0-example" == "Example"
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-discussion"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Bookmark discussion fixture"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Bookmark discussion fixture"
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  type "me-import-name" "bob"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "bob"
+  tap "tab-read"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Seed documentation"
+  tap "tab-me"
+  clock settle
+  tap "me-id-alice"
+  clock settle
+  clock data
+  expect text "me-current-name" == "alice"
+  tap "tab-read"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Bookmark discussion fixture"
+  reload
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-title" == "Bookmark discussion fixture"

@@ -1,3 +1,5 @@
+use TrailBar from "./trail-browser.contract"
+use BookmarkStar, BookmarkItem, BookmarksGrid from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
 use DiscussSection, Discussion from "./discuss.contract"
 
@@ -60,9 +62,14 @@ shape DocPage
   blocks: DocBlock[]
   children: DocItem[]
   dirHref: string
+  bookmarkUrl: string
+  version: string
   shareUrl: string
+  appPages: bool
+  unlistedPages: DocItem[]
 
 shape DirItem
+  bookmarkUrl: string
   id: string
   href: string
   title: string
@@ -243,7 +250,7 @@ component DocBlockView
                 column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
                   DocItemRow(item=it, testId=tid(active, `query-item-${j}`))
         if b.kind == "button"
-          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none"
+          link href=b.href align-self="flex-start" padding="8px 16px" border-radius=999 background-color="brand" color="ink.on-brand" text-decoration-line="none" testId=tid(active, `block-button-${index}`)
             text b.title font="-exact-headline" color="ink.on-brand"
         if b.kind == "media"
           link href=b.href display="flex" flex-direction="row" gap=10 align-items="center" padding=12 border-radius=10 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none"
@@ -269,6 +276,10 @@ component DocDiscussionSlot
 
 component DocScreen
   inject
+    trailScrolled: action
+    readShelfReady: bool
+    readShelfItems: BookmarkItem[]
+    readSavedUrls: string[]
     discussions: Discussion[]
     readNow: number
     readUtc: number
@@ -283,25 +294,49 @@ component DocScreen
     refresh: action
     openDir: action
     openSite: action
+    toggleBookmark: action
+    openBookmark: action
+    allBookmarks: action
+    removeBookmark: action
+    token: string
+    restoreY: number
+    busyComments: bool
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[]) }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  derive bookmarkComments = busyComments ? -1 : match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.count, case none => -1 }
+  action toggleCurrent
+    toggleBookmark(page.bookmarkUrl, title, page.version, bookmarkComments, page.at)
+  state aimedBlock = ""
+  action aimBlock(id: string)
+    aimedBlock = id
+  derive bookmarkBlockUrl = page.bookmarkUrl != "" and not page.bookmarkUrl.includes("#") ? `${page.bookmarkUrl}#${aimedBlock}` : ""
+  action toggleBlock
+    toggleBookmark(bookmarkBlockUrl, title, page.version, bookmarkComments, page.at)
+  action scrolled(x: number, y: number)
+    if active and loaded and token != ""
+      trailScrolled(token, y)
   action shareDoc
-    share(title=page.title, url=page.shareUrl)
+    // Exact accepts only absolute HTTP(S) in url. Pass hm:// and bare-site addresses verbatim as a single text item.
+    if page.shareUrl.toLowerCase().startsWith("https://") or page.shareUrl.toLowerCase().startsWith("http://")
+      share(title=page.title, url=page.shareUrl)
+    else
+      share(title=page.title, text=page.shareUrl)
   view
     column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
         // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
         // instead of truncating at the inline title's width); the web draws the same heading in full.
         text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
+        BookmarkStar(saved=readSavedUrls.includes(page.bookmarkUrl), enabled=(readShelfReady and loaded and not loading and page.bookmarkUrl != ""), reason="No saveable document is loaded.", toggle=toggleCurrent, testId=tid(active, "bookmark-star"))
         button press=openSite aria-label="Open site" testId=tid(active, "open-site")
           text "Open site"
         if page.dirHref != ""
           button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
             image "symbol:list"
-        if page.uid != ""
+        if page.uid != "" and not page.appPages
           button press=follow(`/comments/${encodeURIComponent(docRef(page))}`) display="flex" flex-direction="row" align-items="center" gap=4 aria-label=(commentCount == 0 ? "Discussion" : `Discussion, ${commentCount} ${commentCount == 1 ? "comment" : "comments"}`) testId=tid(active, "open-discussion")
             image "symbol:messages"
             if commentCount > 0
@@ -309,14 +344,37 @@ component DocScreen
         if page.shareUrl != ""
           button press=shareDoc aria-label="Share" testId=tid(active, "share-doc")
             image "symbol:share"
-      list id=`content-${eid}` appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+      list id=`content-${eid}` scroll=scrolled scrollTop=(loaded ? max(0, restoreY) : 0) appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
+        if loaded
+          button popovertarget=`page-details-${eid}` min-height=44 aria-label="Page details" testId=tid(active, "page-details")
+            text "Page details"
+        if home
+          BookmarksGrid(eid=eid, active=active, items=readShelfItems, open=openBookmark, remove=removeBookmark, all=allBookmarks)
         if not loaded
           column padding=20 gap=12 align-items="center" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.error != "" and page.ref == ref
+              if ref.startsWith("bookmark:")
+                text ref.slice(9) testId=tid(active, "bookmark-failed-url")
+                if readSavedUrls.includes(ref.slice(9)) and page.error == "This document doesn't exist on this server."
+                  button press=removeBookmark(ref.slice(9)) testId=tid(active, "bookmark-failed-remove")
+                    text "Remove bookmark"
               StatusLine(message=page.error, retry=retry)
-              text "Check your connection, then try again." font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
+              text (ref.startsWith("bookmark:") ? "Retry this address, or go back to your bookmarks." : (page.shareUrl != "" ? page.shareUrl : "Check your connection, then try again.")) font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
             else
               progress aria-label="Loading" testId=tid(active, "doc-loading")
+        else if page.appPages
+          column padding=20 gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            text "Pages" role="heading" aria-level=2 testId=tid(active, "app-pages-title")
+            if page.children.length == 0 and page.unlistedPages.length == 0
+              text "No pages yet." color="-exact-secondary-label"
+            for c, j in page.children key=c.id
+              button press=follow(c.href) min-height=44
+                text c.title testId=tid(active, `app-page-name-${j}`)
+            if page.unlistedPages.length > 0
+              text "Not in this app" role="heading" aria-level=2
+              for c in page.unlistedPages key=c.id
+                button press=follow(c.href) min-height=44
+                  text c.title
         else
           column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.summary != ""
@@ -342,7 +400,8 @@ component DocScreen
               text "This page is empty." color="-exact-secondary-label" testId=tid(active, "doc-empty")
           for b, i in page.blocks key=b.id
             column padding="6px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-              DocBlockView(b=b, active=active, index=i)
+              column contextmenu=aimBlock(b.id) contextPopover=`block-bookmark-${eid}` testId=tid(active, `bookmark-block-${i}`)
+                DocBlockView(b=b, active=active, index=i)
           if page.children.length > 0
             column padding="24px 20px 0 20px" gap=4 max-width="40rem" width="100%" box-sizing="border-box" align-self="center" testId=tid(active, "doc-children")
               text "In this space" font="-exact-footnote" color="-exact-secondary-label" text-transform="uppercase"
@@ -353,11 +412,23 @@ component DocScreen
           column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
 
+      column id=`block-bookmark-${eid}` popover="auto" role="menu"
+        button press=toggleBlock disabled=(not readShelfReady or bookmarkBlockUrl == "") popovertarget=`block-bookmark-${eid}` popovertargetaction="hide" testId=tid(active, "block-bookmark-toggle")
+          text (readSavedUrls.includes(bookmarkBlockUrl) ? "Remove bookmark" : "Bookmark block")
+
+      column id=`page-details-${eid}` popover="auto" role="menu"
+        text page.bookmarkUrl
+        button press=toggleCurrent disabled=(not readShelfReady or not loaded or loading or page.bookmarkUrl == "") popovertarget=`page-details-${eid}` popovertargetaction="hide" testId=tid(active, "page-details-bookmark")
+          text (readSavedUrls.includes(page.bookmarkUrl) ? "Remove bookmark" : "Bookmark")
+
+      TrailBar(active=active)
+
 // The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
 component DirectoryScreen
   props
     eid: string
     uid: string
+    savedAddress: string
     current: string
     active: bool
     dir: DirPage
@@ -367,6 +438,13 @@ component DirectoryScreen
     open: action
     close: action
     retry: action
+    toggleBookmark: action
+    savedUrls: string[]
+  state aimedUrl = ""
+  state aimedTitle = ""
+  action aim(url: string, title: string)
+    aimedUrl = url
+    aimedTitle = title
   derive q = query.trim().toLowerCase()
   derive mine = dir.uid == uid
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
@@ -376,6 +454,9 @@ component DirectoryScreen
         button id="back" press=close aria-label="Close" testId=tid(active, "directory-close")
           image "symbol:close"
         text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
+        if savedAddress != "" and mine and not loading and dir.error == ""
+          button press=toggleBookmark(savedAddress, dir.title, "", -1, 0) aria-label=(savedUrls.includes(savedAddress) ? "Remove bookmark" : "Bookmark") testId=tid(active, "directory-view-star")
+            image (savedUrls.includes(savedAddress) ? "symbol:star-fill" : "symbol:star")
       row padding="8px 16px"
         input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
       list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
@@ -390,12 +471,16 @@ component DirectoryScreen
             if rows.length == 0 and dir.error == ""
               text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
             for it, i in rows key=it.id
-              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+              button press=open(it.href) contextmenu=aim(it.bookmarkUrl, it.title) contextPopover=`dir-bookmark-${eid}` display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
                 if q == "" and it.depth > 0
                   column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
                 text it.title flex=1 min-width=0 color="-exact-label"
                 if it.id == current
                   image "symbol:checkmark" color="brand" aria-label="Current document"
+
+      column id=`dir-bookmark-${eid}` popover="auto" role="menu"
+        button press=toggleBookmark(aimedUrl, aimedTitle, "", -1, 0) popovertarget=`dir-bookmark-${eid}` popovertargetaction="hide" testId=tid(active, "directory-bookmark")
+          text (savedUrls.includes(aimedUrl) ? "Remove bookmark" : "Bookmark")
 
 // An account's profile: avatar, name, short id, its home document and top-level documents.
 component AuthorScreen
@@ -406,11 +491,18 @@ component AuthorScreen
     authors: AuthorPage[]
     loading: bool
     retry: action
+    toggleBookmark: action
+    savedUrls: string[]
+    savedAddress: string
+  derive profileUrl = savedAddress == "" ? `hm://${uid}/:profile` : savedAddress
+  action toggleProfile
+    toggleBookmark(profileUrl, p.name, "", 0, 0)
   derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
   view
     column navigationKey=eid navigationScroll=`author-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
         text (p.name == "" ? "Profile" : p.name) role="heading" aria-level=2 flex=1 testId=tid(active, "author-title")
+        BookmarkStar(saved=savedUrls.includes(profileUrl), enabled=(not loading and p.uid == uid and p.error == ""), reason="No profile is loaded.", toggle=toggleProfile, testId=tid(active, "profile-bookmark-star"))
       list id=`author-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
         if p.uid == ""
           section
@@ -425,6 +517,8 @@ component AuthorScreen
             if p.summary != ""
               text p.summary font="-exact-callout" color="-exact-secondary-label"
             if p.error != ""
+              if savedAddress != ""
+                text savedAddress testId=tid(active, "bookmark-failed-url")
               StatusLine(message=p.error, retry=retry)
             link href=p.homeHref testId=tid(active, "author-home")
               image "symbol:home" aria-label=""
@@ -439,6 +533,7 @@ component AuthorScreen
 
 // Opening a URL is navigation, not a change to the account or the configured server.
 shape ReadOpenReply
+  nativeHref: string
   url: string
   error: string
 
@@ -462,12 +557,14 @@ component OpenSiteScreen
         section
           header
             text "Seed site URL"
-          input type="url" value=draft input=edit submit=submit placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
+          input type="url" value=draft input=edit submit=submit(false) placeholder="https://hyper.media" aria-label="Seed site URL" testId=tid(active, "site-url")
           footer
-            text "Enter a Seed site address or an hm:// document link."
+            text "Open a Seed site or hm:// link in the reader, or browse an HTTP or HTTPS address as a web page."
         if error != ""
           section
             text error role="alert" color="-exact-system-red" testId=tid(active, "site-url-error")
         section
-          button press=submit disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
+          button press=submit(false) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-open")
             text (busy ? "Opening…" : "Open")
+          button press=submit(true) disabled=(busy or draft.trim() == "") testId=tid(active, "site-url-browse")
+            text "Browse as web page"
