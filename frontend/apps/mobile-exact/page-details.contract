@@ -1,0 +1,205 @@
+use TrailView, trailHost from "./trail-browser.contract"
+use DocPage from "./read.contract"
+// pkg:read — Page details (Seed Browser direction, step 3): the sheet behind the address pill. It answers "what
+// exactly am I looking at". A Seed page shows its signer, exact address, version, citations, comments and recent
+// history; a web page shows its origin, its connection and "not signed", and nothing it cannot prove.
+// Data: app.contract's `readDetails` resource (src/read/page-details.ts).
+
+shape PageVersion
+  id: string
+  n: number
+  at: number
+  signer: string
+
+shape PageDetails
+  ref: string
+  server: string
+  version: string
+  signer: string
+  signerUid: string
+  number: number
+  versions: number
+  citations: number
+  comments: number
+  history: PageVersion[]
+  pinUrl: string
+  pageUrl: string
+  error: string
+
+fn pdTid(active: bool, name: string): string = active ? name : ""
+fn pdPlural(n: number, one: string, many: string): string = `${n} ${n == 1 ? one : many}`
+// The exact address of a Seed page: hm://uid/path, its version and the focused block, as the reader holds it.
+fn pdAddress(uid: string, path: string, version: string): string = `hm://${uid}${path == "" ? "" : `/${path}`}${version == "" ? "" : `?v=${version}`}`
+
+component PageDetailsScreen
+  props
+    eid: string
+    active: bool
+    // The visible Seed page's load (empty for a web page or before it loads).
+    pages: DocPage[]
+    details: PageDetails
+    loading: bool
+    close: action
+    retry: action
+    toggleBookmark: action
+    openDir: action
+    openVersion: action
+    ask: action
+  inject
+    trail: TrailView
+    readSavedUrls: string[]
+    readShelfReady: bool
+    readUtc: number
+  state copied = false
+  derive kind = trail.kind
+  derive page = match first(pages) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[]) }
+  derive url = trail.url
+  derive title = kind == "web" ? (trail.title != "" ? trail.title : trailHost(url)) : (page.title != "" ? page.title : "Document")
+  derive host = trailHost(kind == "web" ? url : trail.server)
+  derive version = page.version
+  derive uid = page.uid
+  derive path = page.path
+  derive shareUrl = page.shareUrl
+  derive ready = details.ref != "" and details.version == version and version != ""
+  derive https = url.toLowerCase().startsWith("https://")
+  derive bookmarkUrl = kind == "web" ? (https ? url : "") : page.bookmarkUrl
+  derive saved = bookmarkUrl != "" and readSavedUrls.includes(bookmarkUrl)
+  derive canBookmark = readShelfReady and bookmarkUrl != ""
+  action bookmark
+    if kind == "web"
+      toggleBookmark(bookmarkUrl, title, "", 0, 0)
+    else
+      toggleBookmark(bookmarkUrl, title, version, (ready and details.comments >= 0 ? details.comments : -1), page.at)
+  action sharePage
+    if kind == "web"
+      share(url=url)
+    else
+      if shareUrl.toLowerCase().startsWith("https://") or shareUrl.toLowerCase().startsWith("http://")
+        share(title=title, url=shareUrl)
+      else
+        share(title=title, text=shareUrl)
+  action pin
+    if details.pinUrl != ""
+      copyText(details.pinUrl)
+      copied = true
+  view
+    column navigationKey=eid
+      navigationPresentation="modal"
+      navigationScroll=`details-${eid}`
+      position="absolute"
+      inset=0
+      display="flex"
+      flex-direction="column"
+      header
+        button id="back" press=close
+          text "Done"
+        text "Page details" role="heading" aria-level=2
+      list id=`details-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+        section
+          row align-items="center"
+            column flex=1 min-width=0 gap=2
+              text title font="-exact-headline"
+                font-weight=600
+                testId=pdTid(active, "details-title")
+              if kind == "web"
+                text "Web page · not signed" font="-exact-footnote"
+                  color="web"
+                  testId=pdTid(active, "details-proof")
+              else
+                text (ready and details.number > 0 ? `Signed · ${host} · v${details.number}` : `Signed · ${host}`) font="-exact-footnote"
+                  color="brand"
+                  testId=pdTid(active, "details-proof")
+        if kind == "web"
+          section
+            row justify-content="space-between" gap=12
+              text "Origin"
+              text host color="-exact-secondary-label" testId=pdTid(active, "details-origin")
+            row justify-content="space-between" gap=12
+              text "Connection"
+              text (https ? "Encrypted (HTTPS)" : "Not encrypted (HTTP)") color="-exact-secondary-label"
+                testId=pdTid(active, "details-connection")
+            row justify-content="space-between" gap=12
+              text "Signer"
+              text "Not signed" color="web" testId=pdTid(active, "details-unsigned")
+            text "Seed cannot prove who wrote a web page, so it shows no signer, versions or citations." font="-exact-footnote"
+              color="-exact-secondary-label"
+        else
+          section
+            row justify-content="space-between" gap=12
+              text "Signed by"
+              text (ready and details.signer != "" ? details.signer : (loading ? "Loading…" : "Unknown")) color="brand"
+                font-weight=600
+                testId=pdTid(active, "details-signer")
+            column gap=2
+              text "Address"
+              text pdAddress(uid, path, version) font="-exact-footnote"
+                color="-exact-secondary-label"
+                testId=pdTid(active, "details-address")
+            row justify-content="space-between" gap=12
+              text "Version"
+              text (ready and details.number > 0 ? `${details.number} of ${details.versions}` : (loading ? "Loading…" : "Unknown")) font-variant-numeric="tabular-nums"
+                testId=pdTid(active, "details-version")
+            row justify-content="space-between" gap=12
+              text "Cited by"
+              text (ready and details.citations >= 0 ? pdPlural(details.citations, "page", "pages") : (loading ? "Loading…" : "Unknown")) font-variant-numeric="tabular-nums"
+                testId=pdTid(active, "details-citations")
+            row justify-content="space-between" gap=12
+              text "Comments"
+              text (ready and details.comments >= 0 ? `${details.comments}` : (loading ? "Loading…" : "Unknown")) font-variant-numeric="tabular-nums"
+                testId=pdTid(active, "details-comments")
+            if details.error != "" and not loading
+              text details.error role="alert" testId=pdTid(active, "details-error")
+              button "Try again" press=retry min-height=44 testId=pdTid(active, "details-retry")
+          if ready and details.history.length > 0
+            section
+              text "History" role="heading"
+                aria-level=3
+                font="-exact-footnote"
+                color="-exact-secondary-label"
+              row gap=8 overflow-x="auto" testId=pdTid(active, "details-history")
+                for h in details.history key = h.id
+                  button press=openVersion(`${details.pageUrl}?v=${h.id}`)
+                    aria-label=`Version ${h.n}${h.signer == "" ? "" : `, signed by ${h.signer}`}${h.id == version ? ", shown" : ""}`
+                    disabled=(h.id == version)
+                    min-width=72
+                    min-height=56
+                    padding="6px 10px"
+                    border-radius=12
+                    background-color=(h.id == version ? "brand.subtle" : "-exact-tertiary-background")
+                    testId=pdTid(active, `details-version-${h.n}`)
+                    column align-items="flex-start" gap=2 aria-hidden=true
+                      text `v${h.n}` font="-exact-subheadline"
+                        font-weight=600
+                        color=(h.id == version ? "brand" : "-exact-label")
+                        font-variant-numeric="tabular-nums"
+                      text (h.at == 0 ? "" : formatDate(h.at, readUtc, "medium")) font="-exact-caption2"
+                        color="-exact-secondary-label"
+        section
+          button press=bookmark
+            disabled=(not canBookmark)
+            min-height=44
+            testId=pdTid(active, "details-bookmark")
+            row align-items="center" gap=10
+              image (saved ? "symbol:star-fill" : "symbol:star") aria-hidden=true
+              text (saved ? "Remove bookmark" : "Bookmark")
+          if kind == "seed"
+            button press=pin
+              disabled=(details.pinUrl == "")
+              min-height=44
+              testId=pdTid(active, "details-pin")
+              row align-items="center" gap=10
+                image "symbol:copy" aria-hidden=true
+                text (copied ? "Link to this version copied" : "Pin version")
+          button press=sharePage min-height=44 testId=pdTid(active, "details-share")
+            row align-items="center" gap=10
+              image "symbol:share" aria-hidden=true
+              text "Share"
+          if kind == "seed" and page.dirHref != ""
+            button press=openDir(uid) min-height=44 testId=pdTid(active, "details-directory")
+              row align-items="center" gap=10
+                image "symbol:list" aria-hidden=true
+                text "Directory"
+          button press=ask min-height=44 testId=pdTid(active, "details-ask")
+            row align-items="center" gap=10
+              image "symbol:sparkles" aria-hidden=true
+              text "Ask"

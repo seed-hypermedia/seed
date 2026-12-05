@@ -14,18 +14,19 @@ test "shell: a new tab shows the empty address pill, the tab count and no Share"
   expect tree has "trail-ask"
   expect state trail.tabs.length == 2
 
-test "shell: a Seed page puts its title and green Seed origin in the pill and enables Share"
+test "shell: a Seed page puts its title, Signed, its host and version in the pill and enables Share"
   clock data
   clock settle
   tap "open-site"
   clock settle
-  type "site-url" "https://hyper.media/protocol/documents"
+  type "site-url" "https://hyper.media/hm/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/protocol/documents?v=bafyreidkg762nwgm4dca7pqfn3qyvyvpurr4mmh6wbzlmzinip3vx6gtmq"
   tap "site-url-open"
   clock data
   clock settle
+  clock data
   expect text "doc-title" == "Documents"
   expect text "trail-title" == "Documents"
-  expect text "trail-proof" == "Seed · hyper.media"
+  expect text "trail-proof" == "Signed · hyper.media · v4"
   expect enabled "trail-share"
   expect tree missing "share-doc"
 

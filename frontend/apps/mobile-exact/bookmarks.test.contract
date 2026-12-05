@@ -31,13 +31,19 @@ test "Page details and star share the saved document, list open joins the browse
   expect text "doc-title" == "Documents"
   tap "bookmark-star"
   clock data
-  tap "page-details"
-  expect text "page-details-bookmark" == "Remove bookmark"
-  tap "page-details-bookmark"
+  tap "trail-address"
+  clock settle
+  expect text "details-bookmark" == "Remove bookmark"
+  tap "details-bookmark"
   clock data
-  tap "page-details"
-  tap "page-details-bookmark"
+  back
+  clock settle
+  tap "trail-address"
+  clock settle
+  tap "details-bookmark"
   clock data
+  back
+  clock settle
   tap "trail-back"
   clock settle
   expect text "bookmark-tile-0-title" == "Documents"

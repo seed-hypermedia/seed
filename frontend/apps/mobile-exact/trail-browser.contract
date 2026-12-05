@@ -26,9 +26,9 @@ shape TrailView
 fn trailBefore(s: string, sep: string): string = s.includes(sep) ? s.slice(0, s.indexOf(sep)) : s
 fn trailHost(url: string): string = trailBefore(trailBefore(trailBefore(url.startsWith("https://") ? url.slice(8) : (url.startsWith("http://") ? url.slice(7) : url), "/"), "?"), "#").toLowerCase()
 
-// The address pill's one line of provenance. Seed pages are green, web pages violet; they never look alike.
-// The signer and version join this line with Page details (Seed Browser, step 3).
-fn trailProof(t: TrailView): string = t.kind == "seed" ? `Seed · ${trailHost(t.server)}` : (t.kind == "web" ? "Web page · not signed" : "")
+// The address pill's one line of provenance. Seed pages are green and say "Signed", their host and, once Page details
+// has counted it, the shown version (`n`, 0 while unknown); web pages are violet. They never look alike.
+fn trailProof(t: TrailView, n: number): string = t.kind == "seed" ? `Signed · ${trailHost(t.server)}${n > 0 ? ` · v${n}` : ""}` : (t.kind == "web" ? "Web page · not signed" : "")
 
 // The pill's title: the page title, else its host, else the Start prompt.
 fn trailPillTitle(t: TrailView): string = t.kind == "" ? "Search or enter address" : (t.title != "" ? t.title : (trailHost(t.kind == "web" ? t.url : t.server) != "" ? trailHost(t.kind == "web" ? t.url : t.server) : "Untitled"))
@@ -58,7 +58,8 @@ component TrailBar
     browserOpen: action
     browserAccountName: string
     trailCompact: bool
-  derive proof = trailProof(trail)
+    trailVersion: number
+  derive proof = trailProof(trail, trailVersion)
   view
     // Unfilled, so iOS runs the page under it with the system bar material and scroll edge effect.
     column padding="6px 8px 2px 8px" gap=2
