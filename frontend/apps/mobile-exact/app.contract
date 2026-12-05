@@ -91,9 +91,11 @@ component App
     every(60000, readClockStep)
   state dirQuery = ""
   derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
-  derive readRefs = readStack.filter(e => e.name == "read" or e.name == "doc").map(e => e.name == "read" ? "" : e.params.ref)
-  // An Activity thread starts a configured-server context. Back restores the covered reader context.
-  derive readContextRef = match readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).at(-1) { case some(e) => e.params.ref, case none => "" }
+  // Only the nearest reader context owns document loading. Covered entries stay in nav for Back,
+  // but a pending request for one must not delay the active page. Activity threads reset the site.
+  derive readContext = readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).slice(-1)
+  derive readRefs = readContext.filter(e => e.name != "thread").map(e => e.name == "read" ? "" : e.params.ref)
+  derive readContextRef = match first(readRefs) { case some(ref) => ref, case none => "" }
   derive readContextServer = readContextRef == "" ? server : match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => d.server, case none => server }
   // Do not request covered detail routes on the visible entry's server.
   derive readVisible = readStack.slice(-1)
