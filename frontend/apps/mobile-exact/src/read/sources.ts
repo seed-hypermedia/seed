@@ -6,6 +6,7 @@ import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
 import {nativeViewHref} from './ids'
 import {forgetAll, loadAuthors, loadBookmarkChanges, loadDirectory, loadDocs} from './load'
+import {loadPageDetails} from './page-details'
 
 const epochs = new Map<string, number>()
 function epochSeen(server: string, epoch: number) {
@@ -53,6 +54,7 @@ const readSources: Partial<Sources> = {
     epochSeen(server, epoch)
     return loadAuthors(server, uids)
   },
+  readPageDetails: async ([server, ref, version, _epoch]) => loadPageDetails(server, ref, version),
 }
 
 // The reserved-source workaround (comment above): typed outside `Sources`, which has no `exactTime` key.

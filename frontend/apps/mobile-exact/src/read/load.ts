@@ -194,7 +194,8 @@ async function accountMeta(server: string, uid: string): Promise<{name: string; 
   return m
 }
 
-async function person(server: string, uid: string): Promise<Person> {
+/** An account as a Person: its profile name (else short id) and avatar on `server`. */
+export async function person(server: string, uid: string): Promise<Person> {
   const m = await accountMeta(server, uid).catch(() => ({name: '', icon: ''}))
   return {uid, name: m.name || shortId(uid), avatar: m.icon, href: authorHref(uid), shortId: shortId(uid)}
 }

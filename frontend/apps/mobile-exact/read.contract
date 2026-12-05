@@ -342,9 +342,6 @@ component DocScreen
             if commentCount > 0
               text `${commentCount}` font-variant-numeric="tabular-nums"
       list id=`content-${eid}` scroll=scrolled scrollTop=(loaded ? max(0, restoreY) : 0) appearance="none" refresh=refresh refreshing=(loading and loaded) flex=1 min-height=0 testId=tid(active, "doc-content")
-        if loaded
-          button popovertarget=`page-details-${eid}` min-height=44 aria-label="Page details" testId=tid(active, "page-details")
-            text "Page details"
         if home
           BookmarksGrid(eid=eid, active=active, items=readShelfItems, open=openBookmark, remove=removeBookmark, all=allBookmarks)
         if not loaded
@@ -412,11 +409,6 @@ component DocScreen
       column id=`block-bookmark-${eid}` popover="auto" role="menu"
         button press=toggleBlock disabled=(not readShelfReady or bookmarkBlockUrl == "") popovertarget=`block-bookmark-${eid}` popovertargetaction="hide" testId=tid(active, "block-bookmark-toggle")
           text (readSavedUrls.includes(bookmarkBlockUrl) ? "Remove bookmark" : "Bookmark block")
-
-      column id=`page-details-${eid}` popover="auto" role="menu"
-        text page.bookmarkUrl
-        button press=toggleCurrent disabled=(not readShelfReady or not loaded or loading or page.bookmarkUrl == "") popovertarget=`page-details-${eid}` popovertargetaction="hide" testId=tid(active, "page-details-bookmark")
-          text (readSavedUrls.includes(page.bookmarkUrl) ? "Remove bookmark" : "Bookmark")
 
       TrailBar(active=active, canShare=(page.shareUrl != ""), share=shareDoc)
 
