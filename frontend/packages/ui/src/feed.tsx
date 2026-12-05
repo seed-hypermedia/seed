@@ -1,5 +1,5 @@
 import {HMBlockNode, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {useDeleteComment, useHackyAuthorsSubscriptions} from '@shm/shared/comments-service-provider'
+import {useDeleteComment} from '@shm/shared/comments-service-provider'
 import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {HMListEventsParams, LoadedCommentEvent, LoadedEvent} from '@shm/shared/models/activity-service'
 import {type DocumentMachineEvent} from '@shm/shared/models/document-machine'
@@ -27,7 +27,7 @@ import {
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import merge from 'lodash/merge'
 import {CircleAlert, Eye, EyeOff, FilePen, Link, Merge, RotateCcw, Trash2, X} from 'lucide-react'
-import {type ComponentType, Fragment, useEffect, useMemo, useRef, useState} from 'react'
+import {type ComponentType, Fragment, useEffect, useRef, useState} from 'react'
 import {SelectionContent} from './accessories'
 import {AccountAvatar} from './account-avatar'
 import {Button} from './button'
@@ -230,35 +230,6 @@ export function Feed({
     return event.capability.role?.toLowerCase() !== 'agent'
   })
   const allEvents = filterCitationEventsByTargetBlock(visibleEvents, targetBlockId)
-
-  // Extract unique account IDs from events and subscribe for discovery.
-  // Includes authors, reply parents, contact subjects, and capability delegates
-  // so their profiles are discovered before we render them.
-  const authorIds = useMemo(() => {
-    const ids = new Set<string>()
-    allEvents.forEach((event) => {
-      if (event.author?.id?.uid) {
-        ids.add(event.author.id.uid)
-      }
-      if (event.type === 'comment' && event.replyParentAuthor?.id?.uid) {
-        ids.add(event.replyParentAuthor.id.uid)
-      }
-      if (event.type === 'contact' && event.contact.subject?.id?.uid) {
-        ids.add(event.contact.subject.id.uid)
-      }
-      if (event.type === 'capability') {
-        event.delegates.forEach((delegate) => {
-          if (delegate?.id?.uid) {
-            ids.add(delegate.id.uid)
-          }
-        })
-      }
-    })
-    return Array.from(ids)
-  }, [allEvents])
-
-  // Subscribe to author accounts for discovery (desktop only, no-op on web)
-  useHackyAuthorsSubscriptions(authorIds)
 
   const isSingleResource = filterResource && !filterResource.endsWith('*') ? true : false
   const shouldRenderDraftVersion = shouldShowDraftVersionEntry(filterEventType, draftVersionEntry)

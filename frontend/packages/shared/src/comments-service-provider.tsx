@@ -73,11 +73,6 @@ type CommentsProviderValue = {
   /** Render an inline editor for editing an existing comment. */
   renderInlineEditor?: (props: InlineEditCommentProps) => ReactNode
   /**
-   * Desktop-only hook to subscribe to author resources for syncing.
-   * No-op on web. This is a temporary workaround while syncing is improved.
-   */
-  useHackyAuthorsSubscriptions?: (authorIds: string[]) => void
-  /**
    * When true, deleted comment content is shown with a "deleted" banner
    * using the version history (pre-deletion versions).
    * Enabled on desktop where the local node retains all blobs.
@@ -101,7 +96,6 @@ const defaultCommentsContext: CommentsProviderValue = {
     console.log('onReplyCountClick not implemented', comment)
   },
   renderInlineEditor: undefined,
-  useHackyAuthorsSubscriptions: undefined,
   showDeletedContent: false,
 }
 
@@ -112,7 +106,6 @@ export function CommentsProvider({
   onReplyClick = defaultCommentsContext.onReplyClick,
   onReplyCountClick = defaultCommentsContext.onReplyCountClick,
   renderInlineEditor,
-  useHackyAuthorsSubscriptions,
   showDeletedContent = false,
   pushAfterCommentPublish,
 }: PropsWithChildren<CommentsProviderValue>) {
@@ -123,18 +116,10 @@ export function CommentsProvider({
           onReplyClick,
           onReplyCountClick,
           renderInlineEditor,
-          useHackyAuthorsSubscriptions,
           showDeletedContent,
           pushAfterCommentPublish,
         }),
-        [
-          onReplyClick,
-          onReplyCountClick,
-          renderInlineEditor,
-          useHackyAuthorsSubscriptions,
-          showDeletedContent,
-          pushAfterCommentPublish,
-        ],
+        [onReplyClick, onReplyCountClick, renderInlineEditor, showDeletedContent, pushAfterCommentPublish],
       )}
     >
       {children}
@@ -160,11 +145,6 @@ export function useDiscussionsService(params: HMListDiscussionsInput) {
 
 export function useBlockDiscussionsService(params: HMListCommentsByReferenceInput) {
   return useBlockDiscussions(params.targetId)
-}
-
-export function useHackyAuthorsSubscriptions(authorIds: string[]) {
-  const context = useCommentsServiceContext()
-  context.useHackyAuthorsSubscriptions?.(authorIds)
 }
 
 export function isRouteEqualToCommentTarget({

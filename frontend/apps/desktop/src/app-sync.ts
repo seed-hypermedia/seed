@@ -366,6 +366,26 @@ function isResourceSubscribed(resource: string): boolean {
   return false
 }
 
+/** Above this many changed profiles in one batch, every cached account is invalidated at once. */
+export const MAX_TARGETED_PROFILE_INVALIDATIONS = 20
+
+/**
+ * The accounts whose profile changed in these events. Exported for testing.
+ *
+ * A Profile blob's resource is the account it describes. That is not always its signer: a
+ * delegated key can sign the profile of the account it acts for.
+ */
+export function getProfileTargetUids(events: Event[]): string[] {
+  const uids = new Set<string>()
+  for (const event of events) {
+    if (event.data.case !== 'newBlob') continue
+    if (event.data.value.blobType?.toLowerCase() !== 'profile') continue
+    const id = unpackHmId(event.data.value.resource?.split('?')[0] || '')
+    if (id) uids.add(id.uid)
+  }
+  return Array.from(uids)
+}
+
 /**
  * Returns the unconditional query key invalidations that should fire for a given event,
  * regardless of subscription status. Exported for testing.
@@ -377,10 +397,11 @@ export function getUnconditionalInvalidations(event: Event): Array<string[]> {
   const blobType = event.data.value.blobType?.toLowerCase()
   const resource = event.data.value.resource
 
-  // Profile events blanket-invalidate account-derived queries (aliases make per-uid targeting unreliable)
-  // and ripple through every surface that displays account-derived names/avatars.
+  // A profile event refreshes the account it describes. Each window also refreshes that account's
+  // cached aliases when it receives the key (see `invalidateQueriesIn`). The lists below still embed
+  // account names and avatars of their own, so they are refreshed whole.
   if (blobType === 'profile') {
-    invalidations.push([queryKeys.ACCOUNT])
+    getProfileTargetUids([event]).forEach((uid) => invalidations.push([queryKeys.ACCOUNT, uid]))
     invalidations.push([queryKeys.LIST_ACCOUNTS])
     invalidations.push([queryKeys.DOCUMENT_COLLABORATORS])
     invalidations.push([queryKeys.SEARCH])
@@ -491,13 +512,16 @@ function processEventsInner(events: Event[]) {
 
   // ── Second pass: batched invalidations by event type ──
 
-  // Profile changes: blanket-invalidate all account-derived queries, plus every
-  // surface that shows account-derived names/avatars (search/mention picker, feed,
-  // library). We can't target specific UIDs because accounts may be aliases (A→B):
-  // when B updates, [ACCOUNT, A] must also be invalidated since it resolves to B's data.
-  // A blanket [ACCOUNT] prefix invalidation catches all aliases.
+  // Profile changes: refresh only the accounts whose profile changed. An alias (A→B) caches B's
+  // profile under [ACCOUNT, A]; each window finds those entries in its own cache when it receives
+  // [ACCOUNT, B] (see `invalidateQueriesIn`), so no blanket [ACCOUNT] invalidation is needed.
+  // The surfaces below embed account names and avatars in their own data and are refreshed whole.
   if (seenBlobTypes.has('profile')) {
-    appInvalidateQueries([queryKeys.ACCOUNT])
+    // A large sync batch can carry thousands of profiles. Past a handful, one blanket invalidation
+    // is cheaper than a message and a cache scan per account in every window.
+    const profileUids = getProfileTargetUids(events)
+    if (profileUids.length > MAX_TARGETED_PROFILE_INVALIDATIONS) appInvalidateQueries([queryKeys.ACCOUNT])
+    else profileUids.forEach((uid) => appInvalidateQueries([queryKeys.ACCOUNT, uid]))
     appInvalidateQueries([queryKeys.LIST_ACCOUNTS])
     appInvalidateQueries([queryKeys.DOCUMENT_COLLABORATORS])
     appInvalidateQueries([queryKeys.SEARCH])

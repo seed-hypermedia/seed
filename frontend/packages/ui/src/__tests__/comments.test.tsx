@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react'
+import type {HMComment} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
@@ -60,7 +61,6 @@ vi.mock('@shm/shared', async (importOriginal) => {
 vi.mock('@shm/shared/comments-service-provider', () => ({
   useCommentsServiceContext: () => ({}),
   useDeleteComment: () => ({mutate: vi.fn(), isLoading: false}),
-  useHackyAuthorsSubscriptions: () => {},
   useUpdateComment: () => ({mutate: vi.fn(), isLoading: false}),
 }))
 
@@ -88,7 +88,7 @@ vi.mock('@shm/shared/models/comments', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useAccount: () => ({data: {metadata: {name: 'Alice'}}}),
+  useAccount: (uid?: string | null) => ({data: uid ? {metadata: {name: uid === 'bob' ? 'Bob' : 'Alice'}} : undefined}),
   useAccounts: (ids: Array<string | null>) => ids.map((id) => ({data: id ? {metadata: {name: 'Alice'}} : undefined})),
   useIsCurrentUser: () => false,
   useResources: () => [],
@@ -146,7 +146,7 @@ function renderCommentDiscussions(selection?: {blockId: string; blockRange: {sta
   })
 }
 
-function renderDiscussions() {
+function renderDiscussions(submittedRoots?: HMComment[]) {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -154,7 +154,7 @@ function renderDiscussions() {
   act(() => {
     root!.render(
       <TooltipProvider>
-        <Discussions targetId={hmId('alice', {path: ['doc']})} />
+        <Discussions targetId={hmId('alice', {path: ['doc']})} submittedRoots={submittedRoots} />
       </TooltipProvider>,
     )
   })
@@ -436,6 +436,21 @@ describe('Discussions', () => {
     renderDiscussions()
 
     expect(container?.textContent).toContain('A direct comment on this document')
+  })
+
+  it('shows the author of a just-submitted comment that the listing has not returned yet', () => {
+    // The listing knows no authors: this is the first comment by bob on the document.
+    useDocumentDiscussionsMock.mockReturnValue({
+      data: {discussions: [], authors: {}},
+      error: null,
+      isLoading: false,
+    })
+
+    renderDiscussions([{...focusedComment, id: 'bob/first', author: 'bob'} as HMComment])
+
+    // Avatar and name both come from the account, not from the listing the comment is shown in.
+    expect(container?.querySelector('[aria-label="Open Bob profile"]')).not.toBeNull()
+    expect(container?.textContent).toContain('Bob')
   })
 
   it('renders the empty state when the document has no discussions', () => {

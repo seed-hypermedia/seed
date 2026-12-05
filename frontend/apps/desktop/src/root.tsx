@@ -32,7 +32,12 @@ import './tailwind.css'
 
 import {AppWindowEvent} from '@/utils/window-events'
 import {ReadOnlyViewer} from '@shm/editor/readonly-viewer'
-import {onQueryCacheError, onQueryInvalidation, registerQueryClient} from '@shm/shared/models/query-client'
+import {
+  invalidateQueriesIn,
+  onQueryCacheError,
+  onQueryInvalidation,
+  registerQueryClient,
+} from '@shm/shared/models/query-client'
 import {labelOfQueryKey} from '@shm/shared/models/query-keys'
 import {ReadOnlyViewerProvider} from '@shm/shared/readonly-viewer-context'
 import {windowContainerStyles} from '@shm/ui/container'
@@ -274,7 +279,7 @@ function MainApp({}: {}) {
     ipc
       .listen<{payload: QueryKey}>('query_invalidation', ({payload: queryKey}) => {
         if (!queryKey) return
-        queryClient.invalidateQueries({queryKey})
+        invalidateQueriesIn(queryClient, queryKey)
       })
       .then((cleanup) => {
         if (disposed) cleanup()

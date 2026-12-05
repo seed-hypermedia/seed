@@ -81,9 +81,8 @@ export function getContextualProfileRoute(
 /** Inline link to an author's profile, with a spinner while the account is still loading. */
 export function AuthorNameLink({author, siteUid}: {author: HMContactItem | null; siteUid?: string}) {
   const currentRoute = useNavRoute()
-  // Use the account query to get fresh cache data and distinguish loading from settled.
-  // When useHackyAuthorsSubscriptions discovers the account, this query gets invalidated
-  // and re-renders with the resolved name.
+  // The account cache is the source of the name; `author.metadata` is only what the caller's
+  // own data says. Subscribing lets a profile that is discovered later fill the name in.
   const account = useAccount(author?.id?.uid, {subscribe: true})
   const resolvedName = account.data?.metadata?.name || author?.metadata?.name
   const authorName = resolvedName || abbreviateUid(author?.id?.uid)

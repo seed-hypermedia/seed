@@ -5,7 +5,6 @@ import {resolveDocumentDisplay} from '@shm/shared/space-settings'
 import {hmBlockToEditorBlock} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {Code, ConnectError} from '@connectrpc/connect'
 import {redirect} from '@remix-run/react'
-import {accountMetadataFromAccount} from '@shm/shared/account-metadata'
 import {
   HMDocument,
   HMDocumentMetadataSchema,
@@ -98,36 +97,6 @@ export async function getMetadata(id: UnpackedHypermediaId): Promise<HMMetadataP
     }
   } catch (e) {
     return {id, metadata: {}}
-  }
-}
-
-export async function getAccount(
-  accountUid: string,
-  {discover}: {discover?: boolean} = {},
-): Promise<HMMetadataPayload> {
-  try {
-    if (discover && false) {
-      // @ts-expect-error
-      await discoverDocument(accountUid, [], undefined)
-    }
-    const grpcAccount = await grpcClient.documents.getAccount({
-      id: accountUid,
-    })
-    if (grpcAccount.aliasAccount) {
-      return await getAccount(grpcAccount.aliasAccount)
-    }
-    const metadata = accountMetadataFromAccount(grpcAccount)
-    return {
-      id: hmId(accountUid),
-      metadata,
-    } as HMMetadataPayload
-  } catch (e) {
-    if (isExpectedResourceError(e)) {
-      console.warn(`Error getting account ${accountUid}: ${(e as Error).message}`)
-    } else {
-      console.error('Error getting account ' + accountUid, e)
-    }
-    return {id: hmId(accountUid), metadata: {}}
   }
 }
 
