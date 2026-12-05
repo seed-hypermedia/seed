@@ -989,9 +989,11 @@ function useCurrentRouteUrl(): {
       if (route.editField) {
         const docId = unpackHmId(route.editField.docUrl)
         if (docId) {
-          const attributesUrl = routeToUrl({key: 'metadata', id: docId}, {hostname: validatedSiteUrl || gwUrl})
-          const url = `${attributesUrl}/${route.editField.field}`
-          return {displayUrl: url, copyableUrl: attributesUrl}
+          const url = routeToUrl(
+            {key: 'metadata', id: docId, attribute: route.editField.field},
+            {hostname: validatedSiteUrl || gwUrl},
+          )
+          return {displayUrl: url, copyableUrl: url}
         }
       }
       const url = routeToUrl(route, {hostname: validatedSiteUrl || gwUrl})

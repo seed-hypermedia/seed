@@ -55,6 +55,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     activityFilter,
     feedTab,
     commentId,
+    attributeKey,
     accountUid,
     settingsTab,
     settingsDomain,
@@ -138,6 +139,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       accountUid,
       commentVersion,
       query?.reply,
+      attributeKey,
     )
     if (route.key === 'comments' && query?.quote) {
       const range = query.quoteRange?.match(/^(\d+):(\d+)$/)

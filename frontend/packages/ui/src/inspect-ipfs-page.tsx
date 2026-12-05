@@ -207,7 +207,9 @@ export function InspectIpfsPage({
   // Every write here publishes a signed blob: without an account (logged out on
   // web, no key on desktop) the page is read-only and offers no authoring entry points.
   const canAuthor = !!signerUid
-  const contextRoute: NavRoute | null = contextDocId ? {key: 'document', id: contextDocId} : null
+  const contextRoute: NavRoute | null = contextDocId
+    ? {key: 'metadata', id: contextDocId, ...(editField ? {attribute: editField.field} : {})}
+    : null
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   // ── draft / edit state ──

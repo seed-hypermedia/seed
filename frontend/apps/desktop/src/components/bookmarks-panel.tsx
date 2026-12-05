@@ -75,7 +75,16 @@ export function bookmarkRoute(bookmark: BookmarkItem) {
     }
   }
   return bookmark.viewTerm
-    ? createDocumentNavRoute(bookmark.id, viewTermToRouteKey(bookmark.viewTerm))
+    ? createDocumentNavRoute(
+        bookmark.id,
+        viewTermToRouteKey(bookmark.viewTerm),
+        null,
+        null,
+        null,
+        null,
+        null,
+        bookmark.attribute,
+      )
     : {key: 'document' as const, id: bookmark.id}
 }
 

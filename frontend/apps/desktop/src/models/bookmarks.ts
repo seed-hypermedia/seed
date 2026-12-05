@@ -13,6 +13,8 @@ type ResourceBookmarkItem = {
   id: UnpackedHypermediaId
   url: string
   viewTerm: ViewTerm | null
+  /** Exact top-level metadata attribute targeted by a `/:attributes/<key>` bookmark. */
+  attribute?: string
   /** A mounted agent's view (`/:sessions`, `/:session/ID`, ...), kept so the bookmark reopens it. */
   agentView?: DocumentRoute['agentView']
   agentSessionId?: string
@@ -81,6 +83,7 @@ export function bookmarkItemsFromStored(bookmarks: StoredBookmark[]): BookmarkIt
         url: cleanUrl,
         viewTerm,
         accountUid,
+        attributeKey,
         agentView,
         agentSessionId,
         agentRunId,
@@ -90,6 +93,7 @@ export function bookmarkItemsFromStored(bookmarks: StoredBookmark[]): BookmarkIt
       if (!id) return null
       const key = isProfileViewTerm(viewTerm) ? 'profile' : 'document'
       const item: ResourceBookmarkItem = {key, id: accountUid ? hmId(accountUid) : id, url: bookmark.url, viewTerm}
+      if (attributeKey) item.attribute = attributeKey
       if (agentView) {
         item.agentView = agentView
         if (agentSessionId) item.agentSessionId = agentSessionId

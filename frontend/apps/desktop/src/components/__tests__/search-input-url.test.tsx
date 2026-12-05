@@ -77,6 +77,34 @@ describe('omnibar search-mode pasted URLs', () => {
   }
 })
 
+describe('omnibar attribute URLs', () => {
+  it('opens the Attributes tab with the exact URL-targeted attribute', async () => {
+    const ref = createRef<SearchInputHandle>()
+    let selected: NavRoute | undefined
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <SearchInput
+            ref={ref}
+            externalSearch="hm://uid1/doc/:attributes/delivery%20date"
+            hideInput
+            onSelect={({route}) => {
+              selected = route
+            }}
+          />
+        </QueryClientProvider>,
+      )
+    })
+    await act(async () => ref.current!.handleEnter())
+    await vi.waitFor(() => expect(selected).toBeDefined())
+    expect(selected).toMatchObject({
+      key: 'metadata',
+      id: expect.objectContaining({uid: 'uid1', path: ['doc']}),
+      attribute: 'delivery date',
+    })
+  })
+})
+
 describe('desktop Explore entry', () => {
   it('opens node-wide results from a selected site and preserves the search', async () => {
     const ref = createRef<SearchInputHandle>()

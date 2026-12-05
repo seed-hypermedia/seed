@@ -233,7 +233,12 @@ import {RequiredAttributesEditor} from './required-attributes-editor'
 import {HM_SCHEMAS, missingPropertyDefaults, nameForCid, nameToUrl} from './schema/engine'
 import {DepLists, SchemaNavContext, SchemaView} from './schema/explorer'
 import {libraryPageUrl, SchemaBrowserPage} from './schema/schema-browser'
-import {schemaDefinitionCid, SchemaDocumentHeaderActions, useSchemaMenuItems} from './schema/schema-document'
+import {
+  SCHEMA_DEFINITION_KEY,
+  schemaDefinitionCid,
+  SchemaDocumentHeaderActions,
+  useSchemaMenuItems,
+} from './schema/schema-document'
 import {emptyStructSchema, SchemaEditor} from './schema/schema-editor'
 import {useSchemaRegistry} from './schema/schema-registry-cid'
 import {
@@ -4329,6 +4334,7 @@ function BindingSchemaSection({
     bindingKey === 'attributesSchema' && !draft && !ref && (inheritedIsDraft || effective.source === 'inherited')
   const parentId = docId.path?.length ? hmId(docId.uid, {path: docId.path.slice(0, -1)}) : null
   const focused = route.key === 'metadata' && route.focus === bindingKey
+  const attributeHighlighted = route.key === 'metadata' && route.attribute === bindingKey
   const label = bindingKey === 'attributesSchema' ? 'Attributes schema' : 'Children attributes schema'
   const blurb =
     bindingKey === 'attributesSchema'
@@ -4362,8 +4368,8 @@ function BindingSchemaSection({
   }, [draft, ref])
   const sectionRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (focused) sectionRef.current?.scrollIntoView({block: 'start'})
-  }, [focused])
+    if (focused || attributeHighlighted) sectionRef.current?.scrollIntoView({block: 'start'})
+  }, [focused, attributeHighlighted])
 
   const header = (
     <div className="flex flex-col gap-0.5">
@@ -4386,7 +4392,11 @@ function BindingSchemaSection({
     return (
       <section
         ref={sectionRef}
-        className="border-border/60 mt-4 flex flex-col gap-3 rounded-lg border border-dashed p-3"
+        className={cn(
+          'border-border/60 mt-4 flex flex-col gap-3 rounded-lg border border-dashed p-3 transition-colors',
+          attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+        )}
+        data-attribute-key={attributeHighlighted ? bindingKey : undefined}
         data-testid={`binding-schema-${bindingKey}`}
       >
         <div className="flex items-center justify-between gap-3">
@@ -4450,7 +4460,11 @@ function BindingSchemaSection({
   return (
     <section
       ref={sectionRef}
-      className="border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3"
+      className={cn(
+        'border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3 transition-colors',
+        attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+      )}
+      data-attribute-key={attributeHighlighted ? bindingKey : undefined}
       data-testid={`binding-schema-${bindingKey}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -4519,8 +4533,10 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const openUrl = useOpenUrl()
+  const route = useNavRoute()
   const metadata = useRenderedMetadata(document)
   const cid = schemaDefinitionCid(metadata)
+  const attributeHighlighted = route.key === 'metadata' && route.attribute === SCHEMA_DEFINITION_KEY
   const draft = draftOverlayAllowed ? ctx.schemaDraft ?? null : null
   const {schema: published, isLoading} = useResolvedSchema(draft || !cid ? null : `ipfs://${cid}`)
   const edit = useCallback(
@@ -4534,6 +4550,10 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
     beginEditIfNeeded()
     send({type: 'change', metadata: {schemaDefinition: null} as any, schemaDraft: null})
   }, [beginEditIfNeeded, send])
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (attributeHighlighted) sectionRef.current?.scrollIntoView({block: 'start'})
+  }, [attributeHighlighted])
 
   const header = (
     <div className="flex flex-col gap-0.5">
@@ -4549,7 +4569,12 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
     if (!canEditCurrentRoute) return null
     return (
       <section
-        className="border-border/60 mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed p-3"
+        ref={sectionRef}
+        className={cn(
+          'border-border/60 mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 transition-colors',
+          attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+        )}
+        data-attribute-key={attributeHighlighted ? SCHEMA_DEFINITION_KEY : undefined}
         data-testid="schema-definition-section"
       >
         {header}
@@ -4562,7 +4587,12 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
   const current = draft ?? (published ? stripLegacyLabels(published) : undefined)
   return (
     <section
-      className="border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3"
+      ref={sectionRef}
+      className={cn(
+        'border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3 transition-colors',
+        attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+      )}
+      data-attribute-key={attributeHighlighted ? SCHEMA_DEFINITION_KEY : undefined}
       data-testid="schema-definition-section"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -4675,6 +4705,7 @@ function DocumentMetadataPage({
         openUrl={openUrl}
         onCreateBlob={onCreateBlob}
         directEdit={directEdit}
+        highlightAttribute={route.key === 'metadata' ? route.attribute : undefined}
         addRawFieldOpen={route.key === 'metadata' && !!route.addRawField}
         onAddRawFieldOpenChange={(open) => {
           if (!open && route.key === 'metadata' && route.addRawField) {
