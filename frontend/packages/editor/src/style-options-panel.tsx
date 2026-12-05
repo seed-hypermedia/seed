@@ -24,6 +24,8 @@ export type StyleOptionsPanelProps<BSchema extends BlockSchema> = {
   currentBlockType: string
   currentGroupType: string
   currentColumnCount: string
+  hideListOptions?: boolean
+  hideGridOptions?: boolean
   currentTextColor: ToolbarColorName
   currentBackgroundColor: ToolbarColorName
   currentTextSize: string
@@ -47,6 +49,8 @@ export function StyleOptionsPanel<BSchema extends BlockSchema>(props: StyleOptio
     currentBlockType,
     currentGroupType,
     currentColumnCount,
+    hideListOptions = false,
+    hideGridOptions = false,
     currentTextColor,
     currentBackgroundColor,
     currentTextSize,
@@ -76,13 +80,15 @@ export function StyleOptionsPanel<BSchema extends BlockSchema>(props: StyleOptio
             active={currentBlockType === 'paragraph' && currentGroupType !== 'Blockquote'}
             onClick={() => onBlockTypeChange('paragraph')}
           />
-          <PanelItem
-            testId="group-type-blockquote"
-            icon={<Quote className="size-4" />}
-            label="Quote"
-            active={currentGroupType === 'Blockquote'}
-            onClick={() => onGroupTypeChange(currentGroupType === 'Blockquote' ? 'Group' : 'Blockquote')}
-          />
+          {!hideListOptions && (
+            <PanelItem
+              testId="group-type-blockquote"
+              icon={<Quote className="size-4" />}
+              label="Quote"
+              active={currentGroupType === 'Blockquote'}
+              onClick={() => onGroupTypeChange(currentGroupType === 'Blockquote' ? 'Group' : 'Blockquote')}
+            />
+          )}
           <ColorPaletteItem
             testId="text-color-trigger"
             icon={<TextColorSwatch color={currentTextColor} />}
@@ -101,22 +107,24 @@ export function StyleOptionsPanel<BSchema extends BlockSchema>(props: StyleOptio
           </ColorPaletteItem>
         </Section>
 
-        <Section title="List">
-          <PanelItem
-            testId="group-type-unordered"
-            icon={<UnorderedList className="size-4" />}
-            label="Bullet points"
-            active={currentGroupType === 'Unordered'}
-            onClick={() => onGroupTypeChange(currentGroupType === 'Unordered' ? 'Group' : 'Unordered')}
-          />
-          <PanelItem
-            testId="group-type-ordered"
-            icon={<OrderedList className="size-4" />}
-            label="Numbered list"
-            active={currentGroupType === 'Ordered'}
-            onClick={() => onGroupTypeChange(currentGroupType === 'Ordered' ? 'Group' : 'Ordered')}
-          />
-        </Section>
+        {!hideListOptions && (
+          <Section title="List">
+            <PanelItem
+              testId="group-type-unordered"
+              icon={<UnorderedList className="size-4" />}
+              label="Bullet points"
+              active={currentGroupType === 'Unordered'}
+              onClick={() => onGroupTypeChange(currentGroupType === 'Unordered' ? 'Group' : 'Unordered')}
+            />
+            <PanelItem
+              testId="group-type-ordered"
+              icon={<OrderedList className="size-4" />}
+              label="Numbered list"
+              active={currentGroupType === 'Ordered'}
+              onClick={() => onGroupTypeChange(currentGroupType === 'Ordered' ? 'Group' : 'Ordered')}
+            />
+          </Section>
+        )}
       </div>
 
       <div className="flex flex-col gap-3">
@@ -149,25 +157,27 @@ export function StyleOptionsPanel<BSchema extends BlockSchema>(props: StyleOptio
           ))}
         </Section>
 
-        <Section title="Grid">
-          {COLUMN_OPTIONS.map((opt) => {
-            const isGrid = currentGroupType === 'Grid'
-            const active = isGrid && currentColumnCount === opt.value
-            return (
-              <PanelItem
-                key={opt.value}
-                testId={`grid-cols-${opt.value}`}
-                icon={<GridIcon count={Number(opt.value)} />}
-                label={opt.label}
-                active={active}
-                onClick={() => {
-                  if (!isGrid) onGroupTypeChange('Grid')
-                  onColumnCountChange(opt.value)
-                }}
-              />
-            )
-          })}
-        </Section>
+        {!hideGridOptions && (
+          <Section title="Grid">
+            {COLUMN_OPTIONS.map((opt) => {
+              const isGrid = currentGroupType === 'Grid'
+              const active = isGrid && currentColumnCount === opt.value
+              return (
+                <PanelItem
+                  key={opt.value}
+                  testId={`grid-cols-${opt.value}`}
+                  icon={<GridIcon count={Number(opt.value)} />}
+                  label={opt.label}
+                  active={active}
+                  onClick={() => {
+                    if (!isGrid) onGroupTypeChange('Grid')
+                    onColumnCountChange(opt.value)
+                  }}
+                />
+              )
+            })}
+          </Section>
+        )}
       </div>
     </div>
   )
