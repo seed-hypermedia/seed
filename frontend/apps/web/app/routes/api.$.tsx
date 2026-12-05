@@ -163,6 +163,7 @@ export async function action({request, params}: ActionFunctionArgs) {
       body,
       withAuthorizationHeader(grpcClient, authorization),
       (pathAndQuery) => queryDaemon(pathAndQuery, authorization),
+      {signal: request.signal},
     )
     return withCors(
       new Response(result.body, {

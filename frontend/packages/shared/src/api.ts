@@ -29,7 +29,7 @@ import {Query} from './api-query'
 import {QueryBlock} from './api-query-block'
 import {Resource, ResourceParams} from './api-resource'
 import {ResourceMetadata, ResourceMetadataParams} from './api-resource-metadata'
-import {DocumentInfo, DocumentInfoParams} from './api-document-info'
+import {BatchDocumentInfo, DocumentInfo, DocumentInfoParams} from './api-document-info'
 import {Search} from './api-search'
 import {MentionCandidates} from './api-mention-candidates'
 import {HMRequestImplementation, HMRequestParams} from './api-types'
@@ -69,6 +69,7 @@ export const APIQueries = {
 }
 
 export const APIActions = {
+  BatchDocumentInfo,
   PublishBlobs,
   PrepareDocumentChange,
   QueryDocuments,
