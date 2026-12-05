@@ -74,7 +74,11 @@ function isElementVisible(element: HTMLElement, container?: HTMLElement): boolea
   return elementRect.bottom > 0 && elementRect.top < window.innerHeight
 }
 
-function scrollContainerToElement(scrollContainer: HTMLElement, element: HTMLElement, behavior: ScrollBehavior | undefined) {
+function scrollContainerToElement(
+  scrollContainer: HTMLElement,
+  element: HTMLElement,
+  behavior: ScrollBehavior | undefined,
+) {
   const containerRect = scrollContainer.getBoundingClientRect()
   const elementRect = element.getBoundingClientRect()
   const scrollTop = scrollContainer.scrollTop + elementRect.top - containerRect.top - SCROLL_TOP_MARGIN
