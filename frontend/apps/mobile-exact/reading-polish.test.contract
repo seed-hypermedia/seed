@@ -1,7 +1,7 @@
 // Reading polish (Seed Browser direction, step 6): the byline, inline citation counts and margin notes on a Seed
 // page. Pages are pinned to a version so block indexes do not move; counts and notes come from the live network.
 
-test "reading: the byline shows faces, authors, the version and the age in one line"
+test "reading: the bar names the site, the page draws its own title, and the byline is one line"
   clock data
   clock settle
   tap "trail-address"
@@ -12,6 +12,7 @@ test "reading: the byline shows faces, authors, the version and the age in one l
   clock settle
   clock data
   expect text "doc-title" == "Documents"
+  expect text "doc-site" == "Hypermedia"
   expect tree has "doc-byline"
   expect tree has "doc-author-0"
   expect tree has "doc-date"

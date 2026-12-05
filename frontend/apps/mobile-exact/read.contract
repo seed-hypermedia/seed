@@ -68,6 +68,7 @@ shape DocPage
   shareUrl: string
   appPages: bool
   unlistedPages: DocItem[]
+  siteName: string
 
 shape DirItem
   bookmarkUrl: string
@@ -336,9 +337,13 @@ component DocScreen
     restoreY: number
     busyComments: bool
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[]) }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[], siteName="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
+  // Reading polish: once a page has loaded, the bar is a thin site row (the site's name, inline) and the page draws its
+  // own heavy title, which iOS's bar title cannot (it ignores weight). Loading, failed and app-Pages views keep the
+  // bar's large title.
+  derive titleInPage = loaded and not page.appPages and not home
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
   derive blockThreads = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.threads.filter(t => t.block != ""), case none => [] }
   derive versionLabel = active and trailVersion > 0 ? `v${trailVersion}` : ""
@@ -363,9 +368,9 @@ component DocScreen
   view
     column navigationKey=eid navigationScroll=`content-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
-        // B1: every document's title is level 1, so iOS draws it as the large title under the bar (which wraps
-        // instead of truncating at the inline title's width); the web draws the same heading in full.
-        text title role="heading" aria-level=1 flex=1 testId=tid(active, "doc-title")
+        // B1: until the page is in, its title is level 1, so iOS draws it as the large title under the bar. Then the
+        // bar shows the site's name inline and the title moves into the page (titleInPage).
+        text (titleInPage ? (page.siteName != "" ? page.siteName : title) : title) role="heading" aria-level=(titleInPage ? 2 : 1) flex=1 testId=tid(active, titleInPage ? "doc-site" : "doc-title")
         BookmarkStar(saved=readSavedUrls.includes(page.bookmarkUrl), enabled=(readShelfReady and loaded and not loading and page.bookmarkUrl != ""), reason="No saveable document is loaded.", toggle=toggleCurrent, testId=tid(active, "bookmark-star"))
         button press=openSite aria-label="Search or enter address" testId=tid(active, "open-site")
           text "Search"
@@ -407,6 +412,8 @@ component DocScreen
                   text c.title
         else
           column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            if titleInPage
+              text title role="heading" aria-level=1 font="-exact-large-title" font-weight=800 letter-spacing=-0.8 line-height=1.08 color="-exact-label" padding-top=4 testId=tid(active, "doc-title")
             if page.summary != ""
               // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
               text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")

@@ -52,7 +52,7 @@ component PageDetailsScreen
     readUtc: number
   state copied = false
   derive kind = trail.kind
-  derive page = match first(pages) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[]) }
+  derive page = match first(pages) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[], siteName="") }
   derive url = trail.url
   derive title = kind == "web" ? (trail.title != "" ? trail.title : trailHost(url)) : (page.title != "" ? page.title : "Document")
   derive host = trailHost(kind == "web" ? url : trail.server)
