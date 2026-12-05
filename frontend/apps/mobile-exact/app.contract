@@ -104,6 +104,8 @@ component App
   derive authorUids = readVisible.filter(e => e.name == "author").map(e => e.params.uid)
   derive readCurrent = match first(docs.filter(d => d.ref == readContextRef)) { case some(d) => (d.path == "" ? d.uid : `${d.uid}/${d.path}`), case none => "" }
   resource docs = readDocs(server, readRefs, readEpoch) as shape DocPage[] else empty()
+  resource previousErrors = readPreviousErrors(server, readRefs, readEpoch) as shape DocPage[] else empty()
+  derive visibleDocs = docs.concat(previousErrors)
   resource directory = readDirectory(readContextServer, dirUid, readEpoch) as shape DirPage else empty()
   resource authors = readAuthors(readContextServer, authorUids, readEpoch) as shape AuthorPage[] else empty()
   // <<< pkg:read decl
@@ -751,9 +753,9 @@ component App
           column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
             for e in t.stack key=e.id
               if e.name == "read"
-                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref="", home=true, active=(e.id == top(nav).id), docs=visibleDocs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               if e.name == "doc"
-                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=docs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
+                DocScreen(eid=`${e.id}`, ref=e.params.ref, home=false, active=(e.id == top(nav).id), docs=visibleDocs, loading=pending(docs), retry=readRetry, refresh=readRefresh, openDir=readOpenDir, follow=follow, openSite=readShowOpenSite)
               // >>> pkg:read view
               if e.name == "open-site"
                 OpenSiteScreen(eid=`${e.id}`, active=(e.id == top(nav).id), draft=readSiteDraft, error=readSiteError, busy=pending(readSiteOpened), edit=readEditSite, submit=readSubmitSite, close=back)

@@ -90,6 +90,12 @@ export function dateMs(t: unknown): number {
 // ─── caches ────────────────────────────────────────────────────────────────
 
 const docCache = new Map<string, DocPage>()
+// Presentation only: a new visit may show its last error while its own request is pending.
+// Never use an error as a loadDoc cache hit (Retry must still go to the server).
+const lastErrors = new Map<string, DocPage>()
+export function previousErrors(server: string, refs: string[]): DocPage[] {
+  return refs.flatMap((ref) => lastErrors.get(`${server}|${ref}`) ?? [])
+}
 const inflight = new Map<string, Promise<DocPage>>()
 const homeCache = new Map<string, string>()
 const metaCache = new Map<string, {name: string; icon: string}>()
@@ -99,7 +105,7 @@ const generation = (server: string) => generations.get(server) ?? 0
 /** Drop everything cached for a server (pull to refresh). */
 export function forget(server: string) {
   generations.set(server, generation(server) + 1)
-  for (const m of [docCache, metaCache, inflight] as Map<string, unknown>[])
+  for (const m of [docCache, lastErrors, metaCache, inflight] as Map<string, unknown>[])
     for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
   homeCache.delete(server)
 }
@@ -456,10 +462,21 @@ export async function loadDoc(server: string, ref: string): Promise<DocPage> {
     const readServer = route?.contextOrigin ?? server
     p = buildPage(readServer, ref, route?.link).then(
       (page) => {
-        if (generation(server) === started) docCache.set(key, page)
+        if (generation(server) === started) {
+          docCache.set(key, page)
+          lastErrors.delete(key)
+        }
         return page
       },
-      (e) => failedPage(readServer, ref, route?.link, e),
+      (e) => {
+        const page = failedPage(readServer, ref, route?.link, e)
+        if (generation(server) === started) {
+          lastErrors.delete(key)
+          lastErrors.set(key, page)
+          if (lastErrors.size > 32) lastErrors.delete(lastErrors.keys().next().value!)
+        }
+        return page
+      },
     )
     const request = p
     p.finally(() => {
