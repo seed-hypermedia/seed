@@ -75,6 +75,15 @@ export function addressRouteOfRef(ref: string): AddressRoute | null {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(r) ? {link: r, contextOrigin: null} : null
 }
 
+/** Effective lookup owner, known from the route before *any* network reply (including site config). */
+export function readOrigin(configured: string, ref: string): string {
+  const route = addressRouteOfRef(ref)
+  if (!route) return configured
+  const address = parseSeedAddress(route.link)
+  const origin = address.kind === 'seed' ? address.source.origin : address.kind === 'invalid' ? null : address.origin
+  return origin ?? route.contextOrigin ?? configured
+}
+
 /** Original requested URL, or "" for an ordinary ref. */
 export function linkOfRef(ref: string): string {
   return addressRouteOfRef(ref)?.link ?? ''

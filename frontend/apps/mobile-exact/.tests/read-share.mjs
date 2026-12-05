@@ -8,7 +8,9 @@ const exact = resolve(app, process.env.EXACT2 ?? '../../../../exact')
 process.env.EXACT_APP_DIR = app
 const {open, textOf} = await import(resolve(exact, 'scripts/agent.mjs'))
 const path = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address'
-const suffix = '?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]'
+const query = '?%76=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su&tag=a%2fb&tag=a+b'
+const literal = '#Qrxw_QGI[0:6]'
+const escaped = '#Qrxw_QGI%5b0%3a6%5D'
 // An idle clock can precede the pushed page's first render. Require both observations from one tree.
 async function shareButtonFor(session, address) {
   const deadline = performance.now() + 10_000
@@ -29,11 +31,13 @@ async function shareButtonFor(session, address) {
   assert.fail(`Timed out waiting for Share on ${address}; last address: ${observed}`)
 }
 
-for (const [field, prefix] of [
-  ['text', 'hm://'],
-  ['url', 'https://hyper.media/hm/'],
+const web = `https://hyper.media/hm/${path}${query}`
+for (const [field, address] of [
+  ['text', `hm://${path}${query}${literal}`],
+  ['text', web + literal],
+  ['url', web + escaped],
+  ['text', web + '&filter=[a]' + escaped],
 ]) {
-  const address = prefix + path + suffix
   const session = await open({
     host: 'ios',
     app,

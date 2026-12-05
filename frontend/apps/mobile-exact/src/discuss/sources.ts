@@ -14,11 +14,11 @@ function epochSeen(server: string, epoch: number) {
 export const sources: Partial<Sources> = {
   discussList: async ([server, targets, epoch]) => {
     epochSeen(server, epoch)
-    return loadDiscussions(server, targets)
+    return (await loadDiscussions(server, targets)).map((page) => ({...page, server}))
   },
   discussThreadList: async ([server, ids, epoch]) => {
     epochSeen(server, epoch)
-    return loadThreads(server, ids)
+    return (await loadThreads(server, ids)).map((page) => ({...page, server}))
   },
   discussPost: async ([server, account, target, parent, text, nowMs], store) =>
     postComment(store, server, account, target, parent, text, nowMs),

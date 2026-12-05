@@ -47,6 +47,7 @@ test('a pin loads the packed heads; latest-with-citation loads latest. Share tak
   expect(pages.map((p) => p.ref)).toEqual(refs)
   // DocScreen.shareDoc supplies page.shareUrl to the host; never resurrect a URL from returned metadata.
   expect(pages.map((p) => p.shareUrl)).toEqual(urls)
+  expect(pages.map((p) => p.shareAsUrl)).toEqual([true, false, false])
 })
 
 test('Retry compares CID identity across heads and encodings without changing the address for Share', async () => {
@@ -147,8 +148,29 @@ test('bare host submissions retain spelling; legacy plain refs still share gatew
   const raw = `bare-consumer.test/i/mobile-every-seed-address?v=${v}`
   const {url: route} = openSite(raw)
   const [site, plain] = await loadDocs(server, [route, `${uid}/i/mobile-every-seed-address`])
-  expect(site).toMatchObject({shareUrl: raw, server: 'https://bare-consumer.test', title: v})
-  expect(plain).toMatchObject({shareUrl: `${server}/hm/${uid}/i/mobile-every-seed-address`, server, title: v})
+  expect(site).toMatchObject({shareUrl: raw, shareAsUrl: false, server: 'https://bare-consumer.test', title: v})
+  expect(plain).toMatchObject({
+    shareUrl: `${server}/hm/${uid}/i/mobile-every-seed-address`,
+    shareAsUrl: true,
+    server,
+    title: v,
+  })
   expect(configs).toEqual(['https://bare-consumer.test'])
   expect(reads).toEqual([d, `${d}?v=${v}`])
+})
+
+test('Share keeps literal spelling when the native URL item would need to encode an address component', async () => {
+  transport(() => doc(v))
+  const base = `/hm/${uid}/`
+  for (const [address, shareAsUrl] of [
+    [`https://reader.test${base}x#b[0:6]`, false],
+    [`https://reader.test${base}x#b%5b0%3a6%5D`, true],
+    [`https://reader.test${base}café?x=a+b`, false],
+    [`https://reader.test${base}caf%C3%A9?q=[a]`, false],
+    [`https://bücher.test${base}x`, false],
+    [`http://[::1]:8080${base}caf%C3%A9?q=%5ba%5D`, true],
+  ] as const) {
+    const [page] = await loadDocs(server, [address])
+    expect(page).toMatchObject({shareUrl: address, shareAsUrl})
+  }
 })

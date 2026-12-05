@@ -18,6 +18,7 @@ shape DiscussComment
   parentName: string
 
 shape Discussion
+  server: string
   key: string
   uid: string
   path: string
@@ -27,6 +28,7 @@ shape Discussion
   threads: DiscussComment[]
 
 shape DiscussThread
+  server: string
   id: string
   ref: string
   docTitle: string
@@ -90,7 +92,7 @@ component DiscussSection
     now: number
     utc: number
   derive found = discussions.filter(d => d.uid == uid and d.path == path)
-  derive d = match first(found) { case some(x) => x, case none => Discussion(key="", uid="", path="", ref="", count=0, error="", threads=[]) }
+  derive d = match first(found) { case some(x) => x, case none => Discussion(server="", key="", uid="", path="", ref="", count=0, error="", threads=[]) }
   derive ref = (path == "" ? uid : `${uid}/${path}`)
   view
     column gap=8 testId=dtid(active, "discussion")
@@ -131,7 +133,7 @@ component DiscussAllScreen
     loading: bool
     refresh: action
   derive found = discussions.filter(d => d.key == target)
-  derive d = match first(found) { case some(x) => x, case none => Discussion(key="", uid="", path="", ref="", count=0, error="", threads=[]) }
+  derive d = match first(found) { case some(x) => x, case none => Discussion(server="", key="", uid="", path="", ref="", count=0, error="", threads=[]) }
   view
     column navigationKey=eid navigationScroll=`all-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
@@ -205,7 +207,7 @@ component DiscussThreadScreen
     retry: action
     refresh: action
   derive found = threads.filter(t => t.id == id)
-  derive page = match first(found) { case some(x) => x, case none => DiscussThread(id="", ref="", docTitle="", docHref="", error="", comments=[]) }
+  derive page = match first(found) { case some(x) => x, case none => DiscussThread(server="", id="", ref="", docTitle="", docHref="", error="", comments=[]) }
   derive rootId = match first(page.comments) { case some(c) => c.id, case none => "" }
   derive target = match first(page.comments.filter(c => c.id == replyTo and replyTo != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
   action send

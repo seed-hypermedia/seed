@@ -142,6 +142,7 @@ try {
     else await openSite(address)
     await errorPane('A settled to its exact error in Read', 'tab-read')
     assert.ok(aRequests > 0, 'A must have settled from a real Resource response, not an address-parse error')
+    const readsBeforeCover = aRequests
     if (entry === 'swipe') await session.type('app', cover)
     else await openSite(cover)
     await readerTitle(coverTitle)
@@ -149,6 +150,13 @@ try {
     holding = true
     if (entry === 'swipe') {
       await session.clock('settle')
+      // UIKit reveals the existing covered tree during an interactive pop, *before* Back runs.
+      const {nodes} = await session.tree()
+      assert.ok(
+        nodes.some((n) => n.inactive && n.props.text === address),
+        'covered A must already render its exact error address',
+      )
+      assert.equal(aRequests, readsBeforeCover, 'no request to populate the pane under the finger')
       assert.ok(
         (
           await session.carrier.touches.ask(

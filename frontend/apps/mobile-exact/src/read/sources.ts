@@ -2,7 +2,7 @@
 // the module caches for that server, so the next answer is fresh (the old one stays on screen while it loads).
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
-import {forgetAll, loadAuthors, loadDirectory, loadDocs, previousErrors} from './load'
+import {forgetAll, loadAuthors, loadDirectory, loadDocs, readHistory} from './load'
 
 const epochs = new Map<string, number>()
 function epochSeen(server: string, epoch: number) {
@@ -22,10 +22,7 @@ const readSources: Partial<Sources> = {
     epochSeen(server, epoch)
     return loadDocs(server, refs)
   },
-  readPreviousErrors: ([server, refs, epoch]) => {
-    epochSeen(server, epoch)
-    return previousErrors(server, refs)
-  },
+  readHistory: ([configured, visits]) => readHistory(configured, visits),
   readDirectory: async ([server, uid, epoch]) => {
     epochSeen(server, epoch)
     return loadDirectory(server, uid)

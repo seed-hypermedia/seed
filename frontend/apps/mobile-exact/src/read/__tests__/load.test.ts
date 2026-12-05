@@ -1,5 +1,5 @@
 import {afterEach, expect, spyOn, test} from 'bun:test'
-import {forgetAll, loadDoc, loadDirectory, loadAuthor, previousErrors, siteHomeUid} from '../load'
+import {forgetAll, loadDoc, loadDirectory, loadAuthor, readHistory, siteHomeUid} from '../load'
 import {sources} from '../sources'
 
 let fetchSpy: ReturnType<typeof spyOn>
@@ -130,26 +130,87 @@ test('a failed author listing can recover on retry without a forced epoch change
   expect((await loadAuthor('https://author-failure.test', 'alice')).error).toBe('')
 })
 
-test('recovery snapshots are display-only, scoped to the loader and ref, and removed on success or refresh', async () => {
+const visit = (id: string, name: string, ref = '', uid = '', tab = 'read') => ({tab, id, name, ref, uid})
+
+test('mounted history never fetches, and retains each site’s own last answer until Retry settles', async () => {
   const a = 'https://recovery-a.test',
-    b = 'https://recovery-b.test',
-    ref = 'alice/missing'
-  let succeeds = false
-  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
-    new URL(String(input)).pathname === '/api/Resource'
-      ? json(succeeds ? document('Recovered') : {type: 'not-found'})
-      : json({results: []}),
-  )
+    b = 'https://recovery-b.test'
+  const ref = 'alice/missing',
+    covered = visit('1', 'doc', ref),
+    top = visit('2', 'doc', 'alice/new')
+  const held = deferred<Response>()
+  let retry = false,
+    requests = 0
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    requests++
+    const url = new URL(String(input))
+    if (url.pathname !== '/api/Resource') return json({results: []})
+    if (retry) return held.promise
+    return new Response(null, {status: url.origin === a ? 410 : 409})
+  })
   const first = await loadDoc(a, ref)
-  expect(first.error).toBeTruthy()
-  expect(previousErrors(a, [ref])).toEqual([first])
-  expect(previousErrors(b, [ref])).toEqual([])
-  expect(previousErrors(a, ['alice/elsewhere'])).toEqual([])
-  await loadDoc(b, ref)
-  succeeds = true
-  expect((await loadDoc(a, ref)).title).toBe('Recovered')
-  expect(previousErrors(a, [ref])).toEqual([])
-  expect(previousErrors(b, [ref])).toHaveLength(1)
+  expect(first.error).toContain('410')
+  expect(readHistory(a, [covered, top]).docs).toEqual([first])
+  expect(readHistory(b, [covered, top]).docs).toEqual([])
+  const second = await loadDoc(b, ref)
+  expect(second.error).toContain('409')
+  retry = true
+  const pending = loadDoc(b, ref)
+  expect(readHistory(a, [covered]).docs).toEqual([first])
+  expect(readHistory(b, [covered]).docs).toEqual([second])
+  expect(requests).toBe(3)
+  held.resolve(json(document('Recovered')))
+  expect((await pending).title).toBe('Recovered')
+  expect(readHistory(b, [covered, top]).docs.map((p) => p.title)).toEqual(['Recovered'])
+  // Refresh invalidates the load cache, but the settled page survives while mounted, not beyond pop.
   forgetAll(b)
-  expect(previousErrors(b, [ref])).toEqual([])
+  expect(readHistory(b, [covered]).docs[0]?.title).toBe('Recovered')
+  readHistory(b, [])
+  expect(readHistory(b, [covered]).docs).toEqual([])
+})
+
+test('Directory inherits its explicit document origin before any load; tabs and activity links reset context', async () => {
+  const gateway = 'https://directory-origin.test',
+    b = 'https://configured-b.test'
+  const uid = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
+  const visits = [
+    visit('1', 'doc', `${gateway}/hm/${uid}/page`),
+    visit('2', 'directory', '', uid),
+    visit('3', 'activity-thread'),
+    visit('4', 'author', '', uid),
+    visit('5', 'doc', `hm://${uid}/page`, '', 'agents'),
+  ]
+  const calls: string[] = []
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input))
+    calls.push(url.origin + url.pathname)
+    return json(url.pathname === '/api/Account' ? {metadata: {name: 'Gateway'}} : {results: []})
+  })
+  const history = readHistory(b, visits)
+  expect(history.sites.map((s) => s.origin)).toEqual([gateway, gateway, b, b, b])
+  expect(calls).toEqual([])
+  const dir = await loadDirectory(history.sites[1]!.origin, uid)
+  expect(dir.title).toBe('Gateway')
+  expect(calls.sort()).toEqual([gateway + '/api/Account', gateway + '/api/Query'])
+  expect(readHistory('https://third.test', visits).directories).toEqual([dir])
+  expect(calls).toHaveLength(2)
+})
+
+test('a covered error remains mounted beyond the recent-error limit, without satisfying a new load', async () => {
+  const server = 'https://deep-stack.test'
+  let reads = 0
+  fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    reads++
+    return json({type: 'not-found'})
+  })
+  const keep = visit('1', 'doc', 'alice/held')
+  readHistory(server, [keep])
+  const page = await loadDoc(server, keep.ref)
+  for (let i = 0; i < 35; i++) await loadDoc(server, `alice/${i}`)
+  expect(readHistory(server, [keep]).docs).toEqual([page])
+  expect(reads).toBe(36)
+  readHistory(server, [])
+  expect(readHistory(server, [keep]).docs).toEqual([])
+  await loadDoc(server, keep.ref)
+  expect(reads).toBe(37)
 })

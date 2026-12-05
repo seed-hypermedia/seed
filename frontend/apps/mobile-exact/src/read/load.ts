@@ -14,6 +14,7 @@ import {
   mediaUrl,
   parseRef,
   refFromUrl,
+  readOrigin,
   refOf,
   shortId,
   siteUrlParts,
@@ -49,6 +50,7 @@ export type DocPage = {
   children: DocItem[]
   dirHref: string
   shareUrl: string
+  shareAsUrl: boolean
 }
 export type DirItem = {id: string; href: string; title: string; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
@@ -93,9 +95,25 @@ const docCache = new Map<string, DocPage>()
 // Presentation only: a new visit may show its last error while its own request is pending.
 // Never use an error as a loadDoc cache hit (Retry must still go to the server).
 const lastErrors = new Map<string, DocPage>()
-export function previousErrors(server: string, refs: string[]): DocPage[] {
-  return refs.flatMap((ref) => lastErrors.get(`${server}|${ref}`) ?? [])
+// A refresh invalidates network caches, not the picture underneath a gesture. Hold one last
+// settled value per mounted lookup, never use it to satisfy a request, and release it on pop.
+class MountedPages<T> {
+  private pages = new Map<string, T | undefined>()
+
+  settle(key: string, page: T) {
+    if (this.pages.has(key)) this.pages.set(key, page)
+  }
+
+  project(keys: Set<string>, cached: (key: string) => T | undefined): T[] {
+    const next = new Map<string, T | undefined>()
+    for (const key of keys) next.set(key, cached(key) ?? this.pages.get(key))
+    this.pages = next
+    return [...next.values()].filter((page): page is T => page !== undefined)
+  }
 }
+const mountedDocs = new MountedPages<DocPage>()
+const mountedDirectories = new MountedPages<DirPage>()
+const mountedAuthors = new MountedPages<AuthorPage>()
 const inflight = new Map<string, Promise<DocPage>>()
 const homeCache = new Map<string, string>()
 const metaCache = new Map<string, {name: string; icon: string}>()
@@ -345,7 +363,6 @@ async function buildPage(server: string, requested: string, link: string | undef
     const {target, fragment} = plan.address
     if ((target.kind !== 'publication' && target.kind !== 'resource') || fragment)
       throw new Error(`This reader cannot display the requested ${fragment ? fragment.kind + ' focus' : target.kind}.`)
-    server = plan.origin ?? server
     requestedRef = refOf(plan.uid, target.path)
     version = target.version.kind === 'pinned' ? target.version.value : undefined
   } else {
@@ -420,16 +437,27 @@ async function buildPage(server: string, requested: string, link: string | undef
     blocks,
     children,
     dirHref: directoryHref(uid),
-    shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
+    ...shareFields(link || `${server}/hm/${hmUrl(ref).slice(5)}`),
   }
+}
+
+// The reader has already selected the address. Hand the sheet a URL only if its spelling is an
+// encoded HTTP(S) URI: Foundation escapes IRI characters even when a WHATWG URL leaves them alone.
+// RFC 3986: path = pchar or '/', query/fragment additionally allow '?'; brackets delimit an IPv6 host.
+const pchar = "(?:[a-z0-9._~!$&'()*+,;=:@-]|%[a-f0-9]{2})"
+const host = "(?:[a-z0-9._~!$&'()*+,;=-]+|\\[[a-f0-9:.]+\\])"
+const queryOrFragment = `(?:${pchar}|[/?])*`
+const encodedHttp = new RegExp(
+  `^https?://${host}(?::[0-9]*)?(?:/(?:${pchar}|/)*)?(?:\\?${queryOrFragment})?(?:#${queryOrFragment})?$`,
+  'i',
+)
+
+function shareFields(shareUrl: string) {
+  return {shareUrl, shareAsUrl: encodedHttp.test(shareUrl)}
 }
 
 function failedPage(server: string, ref: string, link: string | undefined, e: unknown): DocPage {
   const address = link === undefined ? null : parseSeedAddress(link)
-  if (address && address.kind !== 'invalid') {
-    const origin = address.kind === 'seed' ? address.source.origin : address.origin
-    server = origin ?? server
-  }
   const {uid, path} = link === undefined ? parseRef(ref) : {uid: '', path: [] as string[]}
   return {
     ref,
@@ -446,11 +474,12 @@ function failedPage(server: string, ref: string, link: string | undefined, e: un
     blocks: [],
     children: [],
     dirHref: uid ? directoryHref(uid) : '',
-    shareUrl: address && address.kind !== 'invalid' ? link ?? '' : '',
+    ...shareFields(address && address.kind !== 'invalid' ? link ?? '' : ''),
   }
 }
 
 export async function loadDoc(server: string, ref: string): Promise<DocPage> {
+  server = readOrigin(server, ref)
   const key = `${server}|${ref}`
   const hit = docCache.get(key)
   if (hit) return hit
@@ -459,21 +488,22 @@ export async function loadDoc(server: string, ref: string): Promise<DocPage> {
     const started = generation(server)
     // Keep the full scoped ref in the cache key, but use the original link for parsing and Share.
     const route = addressRouteOfRef(ref)
-    const readServer = route?.contextOrigin ?? server
-    p = buildPage(readServer, ref, route?.link).then(
+    p = buildPage(server, ref, route?.link).then(
       (page) => {
         if (generation(server) === started) {
           docCache.set(key, page)
+          mountedDocs.settle(key, page)
           lastErrors.delete(key)
         }
         return page
       },
       (e) => {
-        const page = failedPage(readServer, ref, route?.link, e)
+        const page = failedPage(server, ref, route?.link, e)
         if (generation(server) === started) {
           lastErrors.delete(key)
           lastErrors.set(key, page)
           if (lastErrors.size > 32) lastErrors.delete(lastErrors.keys().next().value!)
+          mountedDocs.settle(key, page)
         }
         return page
       },
@@ -547,10 +577,21 @@ export async function loadDirectory(server: string, uid: string): Promise<DirPag
       error: '',
       items: [home, ...treeOrder(server, uid, res?.results ?? []).map((i) => ({...i, depth: i.depth + 1}))],
     }
-    if (generation(server) === started) dirCache.set(key, page)
+    if (generation(server) === started) {
+      dirCache.set(key, page)
+      mountedDirectories.settle(key, page)
+    }
     return page
   } catch (e) {
-    return {uid, server, title: '', error: e instanceof Error ? e.message : "Couldn't load the directory.", items: []}
+    const page = {
+      uid,
+      server,
+      title: '',
+      error: e instanceof Error ? e.message : "Couldn't load the directory.",
+      items: [],
+    }
+    if (generation(server) === started) mountedDirectories.settle(key, page)
+    return page
   }
 }
 
@@ -587,10 +628,15 @@ export async function loadAuthor(server: string, uid: string): Promise<AuthorPag
       summary: String(a?.metadata?.summary ?? ''),
       docs: results.map((r: any) => itemOf(server, r, names)),
     }
-    if (generation(server) === started) authorCache.set(key, page)
+    if (generation(server) === started) {
+      authorCache.set(key, page)
+      mountedAuthors.settle(key, page)
+    }
     return page
   } catch (e) {
-    return {...base, error: e instanceof Error ? e.message : "Couldn't load this profile."}
+    const page = {...base, error: e instanceof Error ? e.message : "Couldn't load this profile."}
+    if (generation(server) === started) mountedAuthors.settle(key, page)
+    return page
   }
 }
 
@@ -602,4 +648,35 @@ export function forgetAll(server: string) {
   forget(server)
   for (const m of [dirCache, authorCache] as Map<string, unknown>[])
     for (const k of [...m.keys()]) if (k.startsWith(server + '|')) m.delete(k)
+}
+
+/** Project only mounted reader state. Never load a page to populate history or discover its site. */
+export function readHistory(
+  configured: string,
+  visits: {tab: string; id: string; name: string; ref: string; uid: string}[],
+) {
+  const sites: {id: string; origin: string}[] = []
+  const docs = new Set<string>(),
+    directories = new Set<string>(),
+    authors = new Set<string>()
+  let tab = '',
+    origin = configured
+  for (const v of visits) {
+    if (v.tab !== tab || v.name === 'activity-thread') origin = configured
+    tab = v.tab
+    if (v.name === 'read' || v.name === 'doc') {
+      const ref = v.name === 'read' ? '' : v.ref
+      origin = readOrigin(configured, ref)
+      docs.add(`${origin}|${ref}`)
+    } else if (v.name === 'directory') directories.add(`${origin}|${v.uid}`)
+    else if (v.name === 'author') authors.add(`${origin}|${v.uid}`)
+    sites.push({id: v.id, origin})
+  }
+  return {
+    configured,
+    sites,
+    docs: mountedDocs.project(docs, (key) => docCache.get(key) ?? lastErrors.get(key)),
+    directories: mountedDirectories.project(directories, (key) => dirCache.get(key)),
+    authors: mountedAuthors.project(authors, (key) => authorCache.get(key)),
+  }
 }

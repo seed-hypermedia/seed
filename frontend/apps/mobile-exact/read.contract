@@ -61,6 +61,7 @@ shape DocPage
   children: DocItem[]
   dirHref: string
   shareUrl: string
+  shareAsUrl: bool
 
 shape DirItem
   id: string
@@ -255,7 +256,6 @@ component DocBlockView
 // Filled by pkg discuss: the discussion under a document.
 component DocDiscussionSlot
   inject
-    discussions: Discussion[]
     discussNow: number
     discussUtc: number
   props
@@ -263,6 +263,7 @@ component DocDiscussionSlot
     uid: string
     path: string
     active: bool
+    discussions: Discussion[]
   view
     column testId=tid(active, "doc-discussion-slot")
       DiscussSection(uid=uid, path=path, active=active, discussions=discussions, now=discussNow, utc=discussUtc)
@@ -277,6 +278,7 @@ component DocScreen
     ref: string
     home: bool
     active: bool
+    origin: string
     docs: DocPage[]
     loading: bool
     retry: action
@@ -284,13 +286,13 @@ component DocScreen
     openDir: action
     openSite: action
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref and d.server == origin)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="", shareAsUrl=false) }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
-  derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  derive pageDiscussions = discussions.filter(d => d.server == page.server)
+  derive commentCount = match first(pageDiscussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
   action shareDoc
-    // Exact accepts only absolute HTTP(S) in url. Pass hm:// and bare-site addresses verbatim as a single text item.
-    if page.shareUrl.toLowerCase().startsWith("https://") or page.shareUrl.toLowerCase().startsWith("http://")
+    if page.shareAsUrl
       share(title=page.title, url=page.shareUrl)
     else
       share(title=page.title, text=page.shareUrl)
@@ -355,7 +357,7 @@ component DocScreen
                   column border-top-style=(j == 0 ? "none" : "solid") border-top-width=1 border-color="-exact-separator"
                     DocItemRow(item=c, testId=tid(active, `child-${j}`))
           column padding="24px 20px 40px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
-            DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active)
+            DocDiscussionSlot(eid=eid, uid=page.uid, path=page.path, active=active, discussions=pageDiscussions)
 
 // The space's document tree, as a sheet: search, rows indented by depth, the current doc checked.
 component DirectoryScreen
@@ -364,14 +366,15 @@ component DirectoryScreen
     uid: string
     current: string
     active: bool
-    dir: DirPage
-    loading: bool
+    directories: DirPage[]
+    origin: string
     query: string
     search: action
     open: action
     close: action
     retry: action
   derive q = query.trim().toLowerCase()
+  derive dir = match first(directories.filter(d => d.uid == uid and d.server == origin)) { case some(d) => d, case none => DirPage(uid="", server="", title="", error="", items=[]) }
   derive mine = dir.uid == uid
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
   view
@@ -383,7 +386,7 @@ component DirectoryScreen
       row padding="8px 16px"
         input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
       list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
-        if not mine or (loading and dir.items.length == 0 and dir.error == "")
+        if not mine
           section
             progress aria-label="Loading" testId=tid(active, "directory-loading")
         else
@@ -408,9 +411,9 @@ component AuthorScreen
     uid: string
     active: bool
     authors: AuthorPage[]
-    loading: bool
+    origin: string
     retry: action
-  derive p = match first(authors.filter(a => a.uid == uid)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
+  derive p = match first(authors.filter(a => a.uid == uid and a.server == origin)) { case some(a) => a, case none => AuthorPage(uid="", server="", name="", avatar="", shortId="", summary="", homeHref="", error="", docs=[]) }
   view
     column navigationKey=eid navigationScroll=`author-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
