@@ -46,6 +46,7 @@ shape Person
   shortId: string
 
 shape DocPage
+  publicationKind: string
   ref: string
   server: string
   uid: string
@@ -63,6 +64,7 @@ shape DocPage
   shareUrl: string
 
 shape DirItem
+  kind: string
   id: string
   href: string
   title: string
@@ -284,7 +286,7 @@ component DocScreen
     openDir: action
     openSite: action
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(publicationKind="", ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", shareUrl="") }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
@@ -319,6 +321,11 @@ component DocScreen
               progress aria-label="Loading" testId=tid(active, "doc-loading")
         else
           column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            if page.publicationKind != ""
+              column gap=4
+                text `${page.publicationKind} publication` font="-exact-headline" color="-exact-label" testId=tid(active, "publication-kind")
+                text page.shareUrl font="-exact-footnote" color="-exact-label" overflow-wrap="anywhere" user-select="text" testId=tid(active, "publication-address")
+                text "You can read and share this publication here. Interactive launch is unavailable in the mobile reader." font="-exact-subheadline" color="-exact-secondary-label"
             if page.summary != ""
               // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
               text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")
@@ -358,6 +365,7 @@ component DirectoryScreen
   props
     eid: string
     uid: string
+    server: string
     current: string
     active: bool
     dir: DirPage
@@ -368,8 +376,11 @@ component DirectoryScreen
     close: action
     retry: action
   derive q = query.trim().toLowerCase()
-  derive mine = dir.uid == uid
+  derive mine = dir.uid == uid and dir.server == server
   derive rows = (q == "" ? dir.items : dir.items.filter(i => i.title.toLowerCase().includes(q)))
+  // Opening a listing reads its publication; interactive apps/agents need a separate, origin-bound host.
+  action pick(it: DirItem)
+    open(it.href)
   view
     column navigationKey=eid navigationPresentation="modal" navigationScroll=`dir-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
@@ -377,7 +388,7 @@ component DirectoryScreen
           image "symbol:close"
         text (mine and dir.title != "" ? dir.title : "Directory") role="heading" aria-level=2 flex=1 testId=tid(active, "directory-title")
       row padding="8px 16px"
-        input type="search" value=query input=search placeholder="Search documents" aria-label="Search documents" flex=1 min-width=0 testId=tid(active, "directory-search")
+        input type="search" value=query input=search placeholder="Search this space" aria-label="Search this space" flex=1 min-width=0 testId=tid(active, "directory-search")
       list id=`dir-${eid}` appearance="auto" listStyle="inset-grouped" flex=1 min-height=0 testId=tid(active, "directory-list")
         if not mine or (loading and dir.items.length == 0 and dir.error == "")
           section
@@ -390,10 +401,11 @@ component DirectoryScreen
             if rows.length == 0 and dir.error == ""
               text `Nothing matches “${query.trim()}”.` color="-exact-secondary-label" testId=tid(active, "directory-empty")
             for it, i in rows key=it.id
-              button press=open(it.href) display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
+              button press=pick(it) aria-label=`Open ${it.title}, ${it.kind}` display="flex" flex-direction="row" align-items="center" gap=8 text-align="start" testId=tid(active, `dir-row-${i}`)
                 if q == "" and it.depth > 0
                   column width=(it.depth * 16) flex-shrink=0 aria-hidden=true
-                text it.title flex=1 min-width=0 color="-exact-label"
+                text it.title flex=1 min-width=0 color="-exact-label" testId=tid(active, `dir-title-${i}`)
+                text it.kind font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, `dir-kind-${i}`)
                 if it.id == current
                   image "symbol:checkmark" color="brand" aria-label="Current document"
 

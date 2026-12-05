@@ -1,3 +1,4 @@
+import {startRead15Fixtures, read15, read15Secondary} from './read15'
 import {MOCK_AGENTS_URL} from '../mock-agents/settings'
 import {handle as activity} from '../mock-notify/routes'
 import {handle as vault} from '../mock-vault/routes'
@@ -23,8 +24,37 @@ async function forward(req: Request, target: string): Promise<Response> {
   return new Response(await res.arrayBuffer(), {status: res.status, headers})
 }
 
+let read15Started = false
+let read15Before = [read15.snapshot(), read15Secondary.snapshot()]
+
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url)
+  // Only READ15 binds the two synthetic site origins. Other Exact suites still need just 4790.
+  if (req.method === 'POST' && url.pathname === '/read15/start') {
+    if (!read15Started) {
+      startRead15Fixtures()
+      read15Started = true
+    }
+    read15Before = [read15.snapshot(), read15Secondary.snapshot()]
+    return Response.json({ok: true})
+  }
+  if (req.method === 'POST' && url.pathname === '/read15/fail-directory-once') {
+    read15.failNextDirectory()
+    return Response.json({ok: true})
+  }
+  if (req.method === 'POST' && url.pathname === '/read15/assert-read-only') {
+    const counts = [read15.snapshot(), read15Secondary.snapshot()]
+    const ok =
+      read15Started &&
+      counts.some((c, i) => c.get > read15Before[i]!.get) &&
+      counts.every(
+        (c, i) =>
+          c.writes === read15Before[i]!.writes &&
+          c.unknown === read15Before[i]!.unknown &&
+          c.rejected - read15Before[i]!.rejected === c.injectedFailures - read15Before[i]!.injectedFailures,
+      )
+    return Response.json({ok, counts}, {status: ok ? 200 : 409})
+  }
   for (const handler of [activity, vault]) {
     const res = await handler(req)
     if (res) return res

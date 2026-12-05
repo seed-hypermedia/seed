@@ -1,0 +1,75 @@
+// Same synthetic corpus and nondefault origin as space-directory.test.contract.
+test "typing an App address reads its publication and Back restores the source"
+  request POST "/read15/start" { }
+  fail fetch "https://hyper.media"
+  tap "open-site"
+  clock settle
+  type "site-url" "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/mobile"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect state readContextServer == "http://127.0.0.1:4791"
+  tap "open-site"
+  clock settle
+  type "site-url" "http://127.0.0.1:4792/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/apps/crm"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect tree missing "site-url"
+  expect tree missing "directory-list"
+  expect tree missing "doc-error"
+  expect text "doc-title" == "CRM"
+  expect text "publication-kind" == "App publication"
+  expect text "publication-address" == "http://127.0.0.1:4792/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/apps/crm"
+  expect text "block-0" == "Second site: READ15 app publication content."
+  expect tree has "share-doc"
+  expect state readContextServer == "http://127.0.0.1:4792"
+  expect state server == "https://hyper.media"
+  back
+  clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  request POST "/read15/assert-read-only" { }
+
+test "an embedded Agent link reads its publication on the source site and Back restores the link"
+  request POST "/read15/start" { }
+  fail fetch "https://hyper.media"
+  tap "open-site"
+  clock settle
+  type "site-url" "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/mobile"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect state readContextServer == "http://127.0.0.1:4791"
+  expect text "embed-title" == "Clerk"
+  tap "embed-card"
+  clock settle
+  clock data
+  expect tree missing "directory-list"
+  expect tree missing "doc-error"
+  expect text "doc-title" == "Clerk"
+  expect text "publication-kind" == "Agent publication"
+  expect text "publication-address" == "http://127.0.0.1:4791/hm/z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW/ion"
+  expect text "block-0" == "READ15 agent publication content."
+  expect tree has "share-doc"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  expect state server == "https://hyper.media"
+  back
+  clock settle
+  clock data
+  expect text "doc-title" == "Mobile"
+  expect text "block-0" == "READ15 source document on the nondefault site."
+  expect tree missing "publication-kind"
+  expect tree missing "publication-address"
+  expect state readContextServer == "http://127.0.0.1:4791"
+  expect text "embed-title" == "Clerk"
+  expect tree has "embed-card"
+  request POST "/read15/assert-read-only" { }

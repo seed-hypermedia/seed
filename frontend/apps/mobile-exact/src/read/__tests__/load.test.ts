@@ -126,3 +126,39 @@ test('a failed author listing can recover on retry without a forced epoch change
   fail = false
   expect((await loadAuthor('https://author-failure.test', 'alice')).error).toBe('')
 })
+
+// A directory title or path can suggest the wrong kind. Only the returned Resource identifies the publication.
+for (const [type, kind] of [
+  ['hm://hyper.media/app', 'App'],
+  ['hm://hyper.media/agent', 'Agent'],
+  ['hm://other.example/app', ''],
+  [undefined, ''],
+] as const) {
+  test(`reader identifies ${type ?? 'untyped document'} from its metadata on the opened site`, async () => {
+    const server = 'https://reader.example:8443'
+    forgetAll('https://default.example')
+    const origins = new Set<string>()
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input))
+      origins.add(url.origin)
+      if (url.pathname === '/api/Resource') {
+        return json({type: 'document', document: {
+          metadata: {name: 'Agent', type},
+          content: [{block: {id: 'body', type: 'Paragraph', text: 'Publication body'}}],
+          authors: ['alice'],
+        }})
+      }
+      if (url.pathname === '/api/Account') return json({metadata: {name: 'Alice'}})
+      return json({results: []})
+    })
+    const address = `${server}/hm/team/agent%20app`
+    const page = await loadDoc('https://default.example', address)
+    expect(page.error).toBe('')
+    expect(page.publicationKind).toBe(kind)
+    expect(page.shareUrl).toBe(address)
+    expect([page.uid, page.path]).toEqual(['team', 'agent app'])
+    expect(page.blocks[0]?.md).toBe('Publication body')
+    expect(page.authors[0]?.href).toBe('/a/alice')
+    expect([...origins]).toEqual([server])
+  })
+}

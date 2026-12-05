@@ -1,0 +1,41 @@
+{
+  "description": "Synthetic loopback publications. No hosted data, signing keys or executable entrypoints.",
+  "origin": "http://127.0.0.1:4791",
+  "uid": "z6MkpjsgA1Dy1iAAgJ3wdthseA2iWdiryFW3FKAY4JemirkW",
+  "documents": {
+    "": {
+      "metadata": {
+        "name": "READ15 fixture space"
+      },
+      "text": "READ15 synthetic space home."
+    },
+    "mobile": {
+      "metadata": {
+        "name": "Mobile"
+      },
+      "text": "READ15 source document on the nondefault site.",
+      "embed": "ion"
+    },
+    "ion": {
+      "metadata": {
+        "name": "Clerk",
+        "type": "hm://hyper.media/agent"
+      },
+      "text": "READ15 agent publication content."
+    },
+    "apps/crm": {
+      "metadata": {
+        "name": "CRM",
+        "type": "hm://hyper.media/app"
+      },
+      "text": "READ15 app publication content."
+    },
+    "issues": {
+      "metadata": {
+        "name": "Issue Tracker"
+      },
+      "text": "READ15 collection content.",
+      "isCollection": true
+    }
+  }
+}
