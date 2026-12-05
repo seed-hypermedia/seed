@@ -99,7 +99,6 @@ vi.mock('@shm/shared/document-utils', async (orig) => {
 // runtime) and only needs the hooks under test.
 vi.mock('@shm/editor/blocknote/core', () => ({BlockNoteEditor: class {}}))
 vi.mock('../../editor', () => ({hmBlockSchema: {}}))
-vi.mock('@/components/onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => null}))
 vi.mock('@/models/accounts', () => ({useDraft: () => ({data: undefined})}))
 vi.mock('./gateway-settings', () => ({useGatewayUrl: () => ({data: ''}), useGatewayUrlStream: () => ({data: ''})}))

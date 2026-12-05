@@ -41,9 +41,6 @@ export function getAppWindowPolicy(): AppWindowPolicy {
   }
 }
 
-/** Reusable guards; implementation is separate to avoid booting the app in fixtures. */
-export {installWindowGuards} from './app-window-security'
-
 const quietNodeLogs = isQuietNodeLogsEnabled()
 
 let windowIdCount = 1

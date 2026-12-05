@@ -1,21 +1,8 @@
-/**
- * Server-side request instrumentation for performance profiling.
- *
- * Enable with SEED_INSTRUMENTATION=dev environment variable.
- * When enabled, tracks timing of all server operations and prints
- * a hierarchical summary when the request completes.
- */
-
-import {AsyncLocalStorage} from 'async_hooks'
-
 // Read env var at runtime, not from bundled constants
 // (constants.ts is bundled at build time and won't see runtime env changes)
 function isInstrumentationEnabled(): boolean {
   return process.env.SEED_INSTRUMENTATION === 'dev'
 }
-
-// AsyncLocalStorage to pass context across async boundaries (loader -> SSR)
-const instrumentationStorage = new AsyncLocalStorage<InstrumentationContext>()
 
 export type InstrumentationSpan = {
   name: string
@@ -123,22 +110,6 @@ export async function instrument<T>(ctx: InstrumentationContext, name: string, f
 }
 
 /**
- * Wrap a sync function with instrumentation.
- */
-export function instrumentSync<T>(ctx: InstrumentationContext, name: string, fn: () => T): T {
-  if (!ctx.enabled) {
-    return fn()
-  }
-
-  startSpan(ctx, name)
-  try {
-    return fn()
-  } finally {
-    endSpan(ctx)
-  }
-}
-
-/**
  * Print the instrumentation summary to console.
  */
 export function printInstrumentationSummary(ctx: InstrumentationContext): void {
@@ -189,61 +160,6 @@ function printSpanTree(spans: InstrumentationSpan[], totalMs: number, indent: st
 }
 
 /**
- * Helper to instrument multiple parallel operations.
- * Returns results in same order as input functions.
- */
-export async function instrumentParallel<T>(
-  ctx: InstrumentationContext,
-  name: string,
-  fns: Array<{name: string; fn: () => Promise<T>}>,
-): Promise<T[]> {
-  if (!ctx.enabled) {
-    return Promise.all(fns.map((f) => f.fn()))
-  }
-
-  startSpan(ctx, name)
-  try {
-    // Create child spans for each parallel operation
-    const promises = fns.map(async ({name: opName, fn}) => {
-      const span: InstrumentationSpan = {
-        name: opName,
-        start: performance.now(),
-        children: [],
-        parent: ctx.current,
-      }
-      ctx.current.children.push(span)
-      try {
-        const result = await fn()
-        span.end = performance.now()
-        return result
-      } catch (e) {
-        span.end = performance.now()
-        throw e
-      }
-    })
-    return await Promise.all(promises)
-  } finally {
-    endSpan(ctx)
-  }
-}
-
-/**
- * Run a function with instrumentation context available via AsyncLocalStorage.
- * Use this to wrap the entire request handler.
- */
-export function runWithInstrumentation<T>(ctx: InstrumentationContext, fn: () => T): T {
-  return instrumentationStorage.run(ctx, fn)
-}
-
-/**
- * Get the current instrumentation context from AsyncLocalStorage.
- * Returns undefined if not in an instrumented context.
- */
-export function getInstrumentationContext(): InstrumentationContext | undefined {
-  return instrumentationStorage.getStore()
-}
-
-/**
  * Store the context for SSR phase access.
  * This is called from the loader to make context available to entry.server.
  */
@@ -268,6 +184,3 @@ export function clearRequestInstrumentationContext(requestUrl: string): void {
 
 // Map to store contexts by request URL (simple approach for SSR phase)
 const requestContextMap = new Map<string, InstrumentationContext>()
-
-// Export the runtime check function
-export {isInstrumentationEnabled as ENABLE_WEB_INSTRUMENTATION}

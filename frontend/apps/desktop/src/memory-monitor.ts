@@ -496,48 +496,6 @@ class MemoryMonitor {
 // Singleton instance
 export const memoryMonitor = new MemoryMonitor()
 
-// Convenience exports for tracked setTimeout/setInterval
-export function trackedSetTimeout(
-  callback: () => void,
-  ms: number,
-  description?: string,
-): {timeout: NodeJS.Timeout; trackId: string} {
-  const timeout = setTimeout(() => {
-    memoryMonitor.timerRegistry.unregister(trackId)
-    callback()
-  }, ms)
-  const trackId = memoryMonitor.timerRegistry.registerTimer(timeout, description)
-  return {timeout, trackId}
-}
-
-export function trackedSetInterval(
-  callback: () => void,
-  ms: number,
-  description?: string,
-): {interval: NodeJS.Timeout; trackId: string} {
-  const interval = setInterval(callback, ms)
-  const trackId = memoryMonitor.timerRegistry.registerInterval(interval, description)
-  return {interval, trackId}
-}
-
-export function trackedClearTimeout(trackId: string): void {
-  const timers = memoryMonitor.timerRegistry.getAll()
-  const entry = timers.get(trackId)
-  if (entry) {
-    clearTimeout(entry.id)
-    memoryMonitor.timerRegistry.unregister(trackId)
-  }
-}
-
-export function trackedClearInterval(trackId: string): void {
-  const timers = memoryMonitor.timerRegistry.getAll()
-  const entry = timers.get(trackId)
-  if (entry) {
-    clearInterval(entry.id)
-    memoryMonitor.timerRegistry.unregister(trackId)
-  }
-}
-
 // App lifecycle integration
 export function setupMemoryMonitorLifecycle(): void {
   // Start tracking in development
@@ -556,5 +514,3 @@ export function setupMemoryMonitorLifecycle(): void {
     memoryMonitor.stopTracking()
   })
 }
-
-export default memoryMonitor

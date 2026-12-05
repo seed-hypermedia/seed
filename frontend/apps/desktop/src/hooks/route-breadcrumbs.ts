@@ -19,18 +19,6 @@ export type BreadcrumbItem = {
   isNotFound?: boolean
   crumbKey: string
 }
-
-export type RouteBreadcrumbsResult = {
-  items: BreadcrumbItem[]
-  icon: BreadcrumbIconKey
-  windowTitle: string | null
-  isDraft: boolean
-  isAllError: boolean
-  entityId: UnpackedHypermediaId | null
-  isLatest: boolean
-  hideControls: boolean
-}
-
 export type EntityContent = {
   id: UnpackedHypermediaId
   entity:

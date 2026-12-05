@@ -8,12 +8,11 @@ import {
   DOCUMENT_CREATE_MODES,
   DocumentDestinationDialog as SharedDocumentDestinationDialog,
   type DocumentDestinationDialogInput,
-  type DocumentDestinationMode,
   type DocumentDestinationSubmitInput,
   type WritableDocumentDestination,
 } from '@shm/ui/document-destination-dialog'
 
-export type {DocumentDestinationDialogInput, DocumentDestinationMode}
+export type {DocumentDestinationDialogInput}
 
 /** Adapts the shared destination dialog to desktop move and republish mutations. */
 export function DocumentDestinationDialog({

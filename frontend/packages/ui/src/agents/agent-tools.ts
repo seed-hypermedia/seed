@@ -44,12 +44,6 @@ export function normalizeStoredAgentTools(tools: string[]): string[] {
   return Array.from(normalized)
 }
 
-/**
- * Callables for the auto-provisioned sidebar Assistant: Seed search only. The read verb already
- * covers documents/web/activity; hm:// publishing stays gated by the (absent) signing identities.
- */
-export const ASSISTANT_DEFAULT_TOOLS = [AGENT_SEARCH_TOOL]
-
 /** Tool-backend capabilities a server advertises in its health response. */
 export type AgentServerWebCapabilities = {
   search: boolean

@@ -16,13 +16,6 @@ export const headingVariants = cva('text-foreground font-bold', {
   },
 })
 
-export const marginClasses = {
-  1: 'mt-8 md:mt-10 lg:mt-12', // Largest margin for h1
-  2: 'mt-6 md:mt-8 lg:mt-10', // Medium margin for h2
-  3: 'mt-4 md:mt-6 lg:mt-8', // Smaller margin for h3
-  default: 'mt-6 md:mt-8 lg:mt-10', // Default margin for other headings
-}
-
 export interface SeedHeadingProps
   extends React.HTMLAttributes<HTMLHeadingElement>,
     VariantProps<typeof headingVariants> {

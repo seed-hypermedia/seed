@@ -5,16 +5,6 @@ import {useDraft} from '@/models/accounts'
 import {isDraftDocumentRoute} from '@/utils/draft-route'
 import {useAccountDraftList} from './documents'
 
-export function draftLocationId(draft: HMDraft | null | undefined) {
-  if (!draft) return undefined
-  if (draft.locationUid) {
-    return hmId(draft.locationUid, {
-      path: draft.locationPath,
-    })
-  }
-  return undefined
-}
-
 export function draftEditId(draft: HMDraft | null | undefined) {
   if (!draft) return undefined
   if (draft.editUid) {

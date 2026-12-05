@@ -195,32 +195,6 @@ export function DocumentOutline({
   ))
 }
 
-export function DraftOutline({
-  id,
-  onActivateBlock,
-  indented,
-  onClick,
-  outline = [],
-}: {
-  id?: UnpackedHypermediaId
-  onActivateBlock: (blockId: string) => void
-  indented?: number
-  onClick?: ButtonProps['onClick']
-  outline: NodeOutline[]
-}) {
-  return outline.map((node) => (
-    <OutlineNode
-      node={node}
-      key={node.id}
-      indented={indented}
-      onActivateBlock={onActivateBlock}
-      onClick={onClick}
-      activeBlockId={null}
-      docId={id}
-    />
-  ))
-}
-
 function OutlineNode({
   node,
   indented = 0,

@@ -1,118 +1,62 @@
 export {
-  Medal as Acknowledgements,
   Plus as Add,
   PlusSquare as AddSquare,
   AlertCircle,
   AlignCenter,
   AlignLeft,
   AlignRight,
-  Archive,
-  ArrowDownRight,
-  ArrowDownUp,
-  ArrowLeftFromLine,
   ArrowRight,
-  ArrowRightFromLine,
-  ArrowUpRight,
-  ArrowUpRightSquare,
-  AtSign,
   AtSignIcon,
   ChevronLeft as Back,
-  Quote as BlockQuote,
-  Book,
   Cable,
-  Camera,
   ChevronDown,
-  ChevronsDownUp,
-  ChevronsUpDown,
   ChevronUp,
   CircleDot,
-  CircleOff,
-  Clock,
   X as Close,
   XSquare as CloseAll,
   CloudOff,
   Code,
-  Code2 as CodeBlock,
-  MessageCircle as Comment,
   Copy,
   Delete,
-  BookOpen as Documentation,
   Download,
-  // FilePen as Draft,
-  PenSquare as Draft,
-  ChevronsUpDown as Drag,
   Italic as Emphasis,
-  AlertOctagon as ErrorIcon,
   ExternalLink,
-  Star as Favorite,
   File,
-  FileInput,
-  FileOutput,
   FileText,
-  FileWarning,
   Folder,
-  FolderInput,
   ChevronRight as Forward,
   Globe,
-  ListPlus as GroupIcon,
   Heading as HeadingIcon,
   HelpCircle as Help,
   EyeOff as Hide,
   Home,
   ImagePlus as ImageIcon,
-  Info,
   Instagram,
-  Library,
   Link,
   Menu,
   MoreHorizontal,
-  MoveLeft,
-  ArrowRight as Next,
   ListOrdered as OrderedList,
   PanelBottom,
-  Clipboard as Paste,
   Pencil,
-  ArrowLeft as Prev,
   Quote,
-  Redo2 as Redo,
-  RefreshCcw,
-  RefreshCw,
-  CheckCircle2 as ReleaseNotes,
   RefreshCw as Reload,
   Reply as ReplyArrow,
   Search,
-  BoxSelect as SelectAll,
   Settings2 as Settings,
-  Settings2,
-  Share,
-  ShieldX,
   SlashSquareIcon,
-  Smile,
-  // AsteriskSquare as SquareAsterisk,
-  SquareAsterisk as SquareAsterisk,
-  Star,
-  Square as Statement,
   Strikethrough,
   Bold as Strong,
-  Subscript,
-  Superscript,
   TextCursorInput,
   Trash,
-  Twitter,
   Type,
   Underline,
-  Undo2 as Undo,
-  Undo2,
   Unlink,
   List as UnorderedList,
   Upload,
   UploadCloud,
-  User,
   UserPlus,
-  UserPlus2,
   Video as VideoIcon,
   X,
-  XCircle,
 } from 'lucide-react'
 
 const DefaultIconColor = '#2C2C2C'
@@ -123,30 +67,6 @@ export function TwitterXIcon(props: any) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" height="1em" width="1em" {...props}>
       <path d="M18.2048 2.25H21.5128L14.2858 10.51L22.7878 21.75H16.1308L10.9168 14.933L4.95084 21.75H1.64084L9.37084 12.915L1.21484 2.25H8.04084L12.7538 8.481L18.2048 2.25ZM17.0438 19.77H18.8768L7.04484 4.126H5.07784L17.0438 19.77Z"></path>
-    </svg>
-  )
-}
-
-export function HistoryIcon({
-  color = 'currentColor',
-  size = 20,
-  ...props
-}: {
-  color?: string
-  size?: string | number
-  className?: string
-}) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 20 20" fill="none" {...props}>
-      <g stroke={color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.2} clipPath="url(#a)">
-        <path d="M10.832 6.982v3.01l1.505 1.504" />
-        <path d="M4.098 9.241a6.771 6.771 0 1 1 .376 3.01m-.376 3.761v-3.761h3.761" />
-      </g>
-      <defs>
-        <clipPath id="a">
-          <path fill="#fff" d="M.83 0h20v20h-20z" />
-        </clipPath>
-      </defs>
     </svg>
   )
 }
@@ -247,35 +167,6 @@ export function Contact({
       />
       <circle cx={10.664} cy={8.334} r={2.5} stroke={color} strokeLinecap="round" strokeWidth={1.2} />
       <rect width={15.467} height={15.467} x={2.93} y={2.266} stroke={color} strokeWidth={1.2} rx={2.733} />
-    </svg>
-  )
-}
-
-export function Document({color = DefaultIconColor, size = '1em', ...props}: {color?: string; size?: string | number}) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width={size} height={size} fill="none" {...props}>
-      <path
-        stroke={color}
-        strokeWidth={1.2}
-        d="M11.724 2.5H8.247c-1.57 0-2.357 0-2.845.488s-.488 1.274-.488 2.845v8.334c0 1.571 0 2.357.488 2.845s1.274.488 2.845.488h5c1.572 0 2.357 0 2.846-.488.488-.488.488-1.274.488-2.845v-6.81c0-.34 0-.51-.064-.664-.063-.153-.184-.274-.424-.514l-3.19-3.19c-.242-.242-.362-.362-.515-.426-.153-.063-.324-.063-.664-.063Z"
-      />
-      <path stroke={color} strokeLinecap="round" strokeWidth={1.2} d="M8.248 10.834h5M8.248 14.166h3.333" />
-      <path stroke={color} strokeWidth={1.2} d="M11.582 2.5v3.333c0 .786 0 1.179.244 1.423s.637.244 1.423.244h3.333" />
-    </svg>
-  )
-}
-
-export function Version({color = DefaultIconColor, size = '1em', ...props}: {color?: string; size?: string | number}) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width={size} height={size} fill="none" {...props}>
-      <path
-        fill={color}
-        d="M14.062 5.278A6.171 6.171 0 0 0 3.865 9.302a.6.6 0 0 1-1.194-.121 7.371 7.371 0 1 1 1.197 4.83v2.002a.6.6 0 0 1-1.2 0V12.25a.6.6 0 0 1 .6-.6H7.03a.6.6 0 0 1 0 1.2H4.57a6.171 6.171 0 1 0 9.492-7.573Z"
-      />
-      <path
-        fill={color}
-        d="M10.02 6.535a.6.6 0 0 1 .6.6v2.191h2.193a.6.6 0 1 1 0 1.2H10.62v2.193a.6.6 0 0 1-1.2 0v-2.193H7.229a.6.6 0 0 1 0-1.2H9.42v-2.19a.6.6 0 0 1 .6-.6Z"
-      />
     </svg>
   )
 }

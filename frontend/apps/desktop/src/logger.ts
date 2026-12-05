@@ -116,15 +116,6 @@ export function error(message: string, meta: LogArgs = {}) {
   })
 }
 
-export function verbose(message: string, meta: LogArgs = {}) {
-  winstonLogger.log({
-    level: 'debug',
-    message: message,
-    loggerName: mainLoggerName,
-    meta: meta,
-  })
-}
-
 export function rawMessage(message: string) {
   winstonLogger.log({
     // Using placeholder level here to fulfill the interface.

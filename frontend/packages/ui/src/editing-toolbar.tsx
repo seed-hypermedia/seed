@@ -683,29 +683,3 @@ export function EditingDocToolsRight({
     </div>
   )
 }
-
-/**
- * Slim toolbar shown when a draft exists but not actively editing.
- * Must be rendered inside DocumentMachineProvider.
- */
-export function DraftActionsToolbar({
-  docId,
-  existingMenuItems,
-  unpublishedChildCount,
-  ...callbacks
-}: {
-  docId: UnpackedHypermediaId
-  existingMenuItems: MenuItemType[]
-  unpublishedChildCount?: number
-} & EditingToolbarCallbacks) {
-  return (
-    <div className="flex items-center gap-1">
-      <PublishButtonWithPopover
-        docId={docId}
-        existingMenuItems={existingMenuItems}
-        unpublishedChildCount={unpublishedChildCount}
-        {...callbacks}
-      />
-    </div>
-  )
-}

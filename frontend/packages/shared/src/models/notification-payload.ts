@@ -5,15 +5,11 @@ export const NotificationAuthorSchema = z.object({
   name: z.string().nullable(),
   icon: z.string().nullable(),
 })
-export type NotificationAuthor = z.infer<typeof NotificationAuthorSchema>
-
 export const NotificationTargetSchema = z.object({
   uid: z.string(),
   path: z.array(z.string()).nullable(),
   name: z.string().nullable(),
 })
-export type NotificationTarget = z.infer<typeof NotificationTargetSchema>
-
 export const NotificationReasonSchema = z.enum([
   'mention',
   'reply',
@@ -22,8 +18,6 @@ export const NotificationReasonSchema = z.enum([
   'site-new-discussion',
   'user-comment',
 ])
-export type NotificationReason = z.infer<typeof NotificationReasonSchema>
-
 export const NotificationPayloadSchema = z.object({
   feedEventId: z.string(),
   eventAtMs: z.number(),

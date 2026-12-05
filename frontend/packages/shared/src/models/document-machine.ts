@@ -21,7 +21,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {nanoid} from 'nanoid'
-import {and, assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
+import {and, assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild} from 'xstate'
 import {collectChildDraftIds} from '../utils/child-draft-refs'
 import {
   getDirectChildrenLosingReferences,
@@ -689,8 +689,6 @@ export type RenameDraftInput = {
   draftId: string
   path: string[]
 }
-
-export type DocumentMachineState = StateFrom<typeof documentMachine>
 
 /** Parallel rename region shared by the `loaded` and `editing` top-level states. */
 function renameRegion(): any {
