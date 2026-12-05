@@ -59,6 +59,8 @@ export type DocPage = {
   bookmarkUrl: string
   version: string
   shareUrl: string
+  appPages: boolean
+  unlistedPages: DocItem[]
 }
 export type DirItem = {bookmarkUrl: string; id: string; href: string; title: string; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
@@ -420,10 +422,38 @@ function rangeBlock(block: HMBlock, start: number, end: number): HMBlock {
   return {id: block.id, type, text: text.slice(start, end).join(''), annotations}
 }
 
+// Match the shared app Pages tab: top-level embeds list direct page children in order;
+// remaining page children are shown separately. Do not execute hosted HTML or tools here.
+async function loadAppPages(server: string, uid: string, path: string[], content: HMBlockNode[]) {
+  const results = await api(server, 'Query', {
+    includes: [{space: uid, path: path.length ? `/${path.join('/')}` : '', mode: 'Children'}],
+  })
+  const remaining = new Map<string, DocItem>()
+  for (const r of results?.results ?? []) {
+    const child = r?.id?.path
+    if (r?.metadata?.type !== 'hm://hyper.media/page' || !isPublic(r) || r?.id?.uid !== uid ||
+        !Array.isArray(child) || child.length !== path.length + 1 || path.some((part, i) => part !== child[i])) continue
+    const item = itemOf(server, {...r, path: child})
+    remaining.set(item.id, item)
+  }
+  const listed: DocItem[] = []
+  for (const {block} of content) {
+    if (block.type !== 'Embed' || !block.id || !block.link) continue
+    const ref = refFromUrl(block.link)
+    if (!ref) continue
+    const item = remaining.get(ref)
+    if (!item) continue
+    listed.push(item)
+    remaining.delete(ref)
+  }
+  return {listed, unlisted: [...remaining.values()]}
+}
+
 async function buildPage(server: string, requested: string, link: string | undefined): Promise<DocPage> {
   let requestedRef: string
   let version: string | undefined
   let focus: Fragment | null = null
+  let appPages = false
   if (link !== undefined) {
     const plan = await resolveAddress(link)
     if (plan.kind !== 'read') {
@@ -431,7 +461,9 @@ async function buildPage(server: string, requested: string, link: string | undef
       throw new Error('This link is not a Hypermedia document.')
     }
     const {target, fragment} = plan.address
-    if (target.kind !== 'publication' && target.kind !== 'resource')
+    appPages = target.kind === 'view' && target.view.name === 'app' && target.view.args[0] === 'pages' &&
+      target.version.kind === 'latest' && !fragment
+    if (target.kind !== 'publication' && target.kind !== 'resource' && !appPages)
       throw new Error(`This reader cannot display the requested ${target.kind}.`)
     focus = fragment
     server = plan.origin ?? server
@@ -442,9 +474,21 @@ async function buildPage(server: string, requested: string, link: string | undef
     requestedRef = requested === '' ? await siteHomeUid(server) : refOf(uid, path)
     if (!requestedRef) throw new Error('This link is not a document.')
   }
-  const {ref, doc} = await fetchDocument(server, requestedRef, version, new Set(), requested.startsWith('bookmark:'))
+  const {ref, doc} = await fetchDocument(server, requestedRef, version, new Set(), appPages || requested.startsWith('bookmark:'))
   const {uid, path} = parseRef(ref)
   const allContent: HMBlockNode[] = doc.content ?? []
+  if (appPages) {
+    if (doc.metadata?.type !== 'hm://hyper.media/app') throw new Error('This address does not point to an app.')
+    const {listed, unlisted} = await loadAppPages(server, uid, path, allContent)
+    const name = titleOf(doc.metadata, path, uid)
+    return {
+      ref: requested, server, uid, path: path.join('/'), title: `${name} · Pages`, summary: '',
+      icon: mediaUrl(server, doc.metadata?.icon, 'S'), error: '', authors: [], date: '', at: dateMs(doc.updateTime),
+      blocks: [], children: listed, dirHref: '', version: typeof doc.version === 'string' ? doc.version : '',
+      bookmarkUrl: canonicalBookmarkUrl(link!, {origin: server, uid}) ?? '', shareUrl: link!,
+      appPages: true, unlistedPages: unlisted,
+    }
+  }
   let content = allContent
   if (focus) {
     const pending = [...allContent].reverse()
@@ -530,6 +574,8 @@ async function buildPage(server: string, requested: string, link: string | undef
     dirHref: directoryHref(uid),
     bookmarkUrl: ref === requestedRef ? address ?? '' : '',
     version: typeof doc.version === 'string' ? doc.version : '',
+    appPages: false,
+    unlistedPages: [],
     shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
   }
 }
@@ -558,6 +604,8 @@ function failedPage(server: string, ref: string, link: string | undefined, e: un
     dirHref: uid ? directoryHref(uid) : '',
     bookmarkUrl: '',
     version: '',
+    appPages: false,
+    unlistedPages: [],
     shareUrl: address && address.kind !== 'invalid' ? link ?? '' : '',
   }
 }

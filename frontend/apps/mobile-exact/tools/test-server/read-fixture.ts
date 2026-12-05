@@ -9,6 +9,10 @@ const bookmarkRef = `hm://${bookmarkUid}/bookmark-fixture`
 const oldVersion = 'bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su'
 const discussionVersion = 'bafyreigdr56o6vhyt6wveb4bdnadzbfcs7hjymr4gsgbk6dpodkn7xk5ku'
 const replyVersion = 'bafyreifzfjxxmf4t5crvuvkpufpm4argcbv6wmjheun6xqojfukhbrwltq'
+const appPath = '/bookmark-app'
+const appRef = `hm://${bookmarkUid}${appPath}`
+const appPage = {id: {uid: bookmarkUid, path: ['bookmark-app', 'forecast']}, metadata: {type: 'hm://hyper.media/page', name: 'Forecast dashboard'}}
+const appTool = {id: {uid: bookmarkUid, path: ['bookmark-app', 'lookup']}, metadata: {type: 'hm://hyper.media/tool', name: 'Forecast tool'}}
 const discussionPath = '/bookmark-discussion'
 const discussionRef = `hm://${bookmarkUid}${discussionPath}`
 const rootId = `${bookmarkUid}/z6A3zqSiLpTfq6`
@@ -59,9 +63,13 @@ const rows = pages.map((name) => ({
 const api = (json: unknown) => Response.json({json})
 
 export function isBookmarkDocumentFixture(url: URL): boolean {
+  if (url.pathname === '/api/Query') {
+    const [include] = JSON.parse(url.searchParams.get('includes') ?? '[]')
+    return include?.space === bookmarkUid && include.path === appPath && include.mode === 'Children'
+  }
   if (url.pathname !== '/api/Resource' && url.pathname !== '/api/DocumentInfo') return false
   const id = url.searchParams.get('id')
-  return id === bookmarkRef || id === `${bookmarkRef}?v=${oldVersion}`
+  return id === appRef || id === bookmarkRef || id === `${bookmarkRef}?v=${oldVersion}`
 }
 
 export function readFixture(url: URL): Response {
@@ -87,6 +95,17 @@ export function readFixture(url: URL): Response {
       if (id === discussionRef) return api({metadata: {name: 'Bookmark discussion fixture'}})
       break
     case '/api/Resource': {
+      if (id === appRef)
+        return api({type: 'document', document: {
+          account: bookmarkUid, path: appPath, version: oldVersion,
+          updateTime: '2025-01-01T00:00:00Z',
+          metadata: {type: 'hm://hyper.media/app', name: 'Weather app fixture'},
+          content: [
+            {block: {id: 'intro', type: 'Code', text: 'Parent app prose'}},
+            {block: {id: 'tool-card', type: 'Embed', link: `${appRef}/lookup`}},
+            {block: {id: 'page-card', type: 'Embed', link: `${appRef}/forecast`}},
+          ],
+        }})
       if (id === `hm://${rootId}` || id === `hm://${replyId}`)
         return api({type: 'comment', comment: id === `hm://${rootId}` ? discussionRoot : discussionReply})
       if (id === discussionRef)
@@ -129,6 +148,8 @@ export function readFixture(url: URL): Response {
     }
     case '/api/Query': {
       const [include] = JSON.parse(url.searchParams.get('includes') ?? '[]')
+      if (include?.space === bookmarkUid && include.path === appPath && include.mode === 'Children')
+        return api({results: [appTool, appPage]})
       if (include?.space === bookmarkUid && [discussionPath, '/bookmark-fixture'].includes(include.path) && include.mode === 'Children')
         return api({results: []})
       if (include?.space === site && ['Children', 'AllDescendants'].includes(include.mode))

@@ -65,6 +65,8 @@ shape DocPage
   bookmarkUrl: string
   version: string
   shareUrl: string
+  appPages: bool
+  unlistedPages: DocItem[]
 
 shape DirItem
   bookmarkUrl: string
@@ -300,7 +302,7 @@ component DocScreen
     restoreY: number
     busyComments: bool
     follow: action
-  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="") }
+  derive page = match first(docs.filter(d => d.ref == ref)) { case some(d) => d, case none => DocPage(ref="", server="", uid="", path="", title="", summary="", icon="", error="", authors=[], date="", at=0, blocks=[], children=[], dirHref="", bookmarkUrl="", version="", shareUrl="", appPages=false, unlistedPages=[]) }
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
@@ -334,7 +336,7 @@ component DocScreen
         if page.dirHref != ""
           button press=openDir(page.uid) aria-label="Directory" testId=tid(active, "open-directory")
             image "symbol:list"
-        if page.uid != ""
+        if page.uid != "" and not page.appPages
           button press=follow(`/comments/${encodeURIComponent(docRef(page))}`) display="flex" flex-direction="row" align-items="center" gap=4 aria-label=(commentCount == 0 ? "Discussion" : `Discussion, ${commentCount} ${commentCount == 1 ? "comment" : "comments"}`) testId=tid(active, "open-discussion")
             image "symbol:messages"
             if commentCount > 0
@@ -360,6 +362,19 @@ component DocScreen
               text (ref.startsWith("bookmark:") ? "Retry this address, or go back to your bookmarks." : (page.shareUrl != "" ? page.shareUrl : "Check your connection, then try again.")) font="-exact-footnote" color="-exact-secondary-label" testId=tid(active, "doc-error")
             else
               progress aria-label="Loading" testId=tid(active, "doc-loading")
+        else if page.appPages
+          column padding=20 gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
+            text "Pages" role="heading" aria-level=2 testId=tid(active, "app-pages-title")
+            if page.children.length == 0 and page.unlistedPages.length == 0
+              text "No pages yet." color="-exact-secondary-label"
+            for c, j in page.children key=c.id
+              button press=follow(c.href) min-height=44
+                text c.title testId=tid(active, `app-page-name-${j}`)
+            if page.unlistedPages.length > 0
+              text "Not in this app" role="heading" aria-level=2
+              for c in page.unlistedPages key=c.id
+                button press=follow(c.href) min-height=44
+                  text c.title
         else
           column padding="8px 20px 0 20px" gap=8 max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
             if page.summary != ""
