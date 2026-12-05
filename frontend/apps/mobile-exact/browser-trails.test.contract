@@ -25,7 +25,7 @@ test "Browse opens ordinary web content; Back restores the originating reader en
   clock data
   clock settle
   expect text "doc-title" == "Documents"
-  tap "open-site"
+  tap "trail-address"
   clock settle
   type "site-url" "http://127.0.0.1:4790/activity/hm/api/config"
   tap "site-url-browse"
@@ -34,16 +34,19 @@ test "Browse opens ordinary web content; Back restores the originating reader en
   expect tree missing "site-url"
   expect tree has "web-frame"
   expect tree has "web-origin"
-  expect tree has "web-close"
-  expect disabled "web-forward"
-  tap "web-back"
+  expect tree has "trail-back"
+  expect disabled "trail-forward"
+  tap "trail-back"
+  clock data
   clock settle
   expect tree missing "web-frame"
   expect tree missing "site-url"
   expect text "doc-title" == "Documents"
-  back
+  expect disabled "trail-back"
+  tap "trail-forward"
+  clock data
   clock settle
-  expect text "start-title" == "New tab"
+  expect tree has "web-frame"
 
 // WKWebView commits asynchronously. Its component-local URL is not a root state
 // for `clock until state`; tools/test-browser-frame.py waits on native UI instead.
