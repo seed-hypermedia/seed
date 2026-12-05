@@ -49,7 +49,7 @@ export type DocPage = {
   dirHref: string
   shareUrl: string
 }
-export type DirItem = {id: string; href: string; title: string; depth: number; path: string}
+export type DirItem = {id: string; href: string; title: string; kind: 'Document' | 'Collection' | 'Agent' | 'App'; depth: number; path: string}
 export type DirPage = {uid: string; server: string; title: string; error: string; items: DirItem[]}
 export type AuthorPage = {
   uid: string
@@ -444,8 +444,10 @@ export function treeOrder(server: string, uid: string, results: any[]): DirItem[
     if (!path.length) continue
     const ref = refOf(uid, path)
     const title = titleOf(r?.metadata, path, uid)
+    const type = r?.metadata?.type
+    const kind = type === 'hm://hyper.media/agent' ? 'Agent' : type === 'hm://hyper.media/app' ? 'App' : r?.isCollection === true ? 'Collection' : 'Document'
     nodes.set(path.join('/'), {
-      item: {id: ref, href: docHref(ref), title, depth: path.length - 1, path: path.join('/')},
+      item: {id: ref, href: docHref(ref), title, kind, depth: path.length - 1, path: path.join('/')},
       kids: [],
     })
   }
@@ -457,7 +459,7 @@ export function treeOrder(server: string, uid: string, results: any[]): DirItem[
   }
   const out: DirItem[] = []
   const walk = (ns: Node[], depth: number) => {
-    ns.sort((a, b) => a.item.title.localeCompare(b.item.title))
+    ns.sort((a, b) => a.item.title.localeCompare(b.item.title) || a.item.kind.localeCompare(b.item.kind) || a.item.path.localeCompare(b.item.path))
     for (const n of ns) {
       out.push({...n.item, depth})
       walk(n.kids, depth + 1)
@@ -480,13 +482,14 @@ export async function loadDirectory(server: string, uid: string): Promise<DirPag
       api(server, 'Query', {includes: [{space: uid, path: '', mode: 'AllDescendants'}]}),
       accountMeta(server, uid).catch(() => ({name: '', icon: ''})),
     ])
-    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', depth: 0, path: ''}
+    if (!Array.isArray(res?.results)) throw new Error("Couldn't load this space.")
+    const home: DirItem = {id: uid, href: docHref(uid), title: meta.name || 'Home', kind: 'Document', depth: 0, path: ''}
     const page: DirPage = {
       uid,
       server,
       title: meta.name || shortId(uid),
       error: '',
-      items: [home, ...treeOrder(server, uid, res?.results ?? []).map((i) => ({...i, depth: i.depth + 1}))],
+      items: [home, ...treeOrder(server, uid, res.results).map((i) => ({...i, depth: i.depth + 1}))],
     }
     if (generation(server) === started) dirCache.set(key, page)
     return page

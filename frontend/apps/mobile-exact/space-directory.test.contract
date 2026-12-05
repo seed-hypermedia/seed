@@ -1,0 +1,42 @@
+// The directory finds all four kinds; tapping reads the publication without running code.
+// Interactive app/agent hosting is a separate, origin-bound feature.
+test "find a collection, agent and app alongside documents in the current space"
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/hm/z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/mobile"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Mobile"
+  tap "open-directory"
+  clock settle
+  clock data
+  type "directory-search" "Clerk"
+  clock settle
+  expect text "dir-title-0" == "Clerk"
+  expect text "dir-kind-0" == "Agent"
+  tap "dir-row-0"
+  clock settle
+  clock data
+  expect text "doc-title" == "Clerk"
+  tap "open-directory"
+  clock data
+  clock settle
+  type "directory-search" "CRM"
+  clock settle
+  expect text "dir-kind-0" == "App"
+  tap "dir-row-0"
+  clock settle
+  clock data
+  expect text "doc-title" == "CRM"
+  tap "open-directory"
+  clock data
+  clock settle
+  type "directory-search" "Issue Tracker"
+  clock settle
+  expect text "dir-kind-0" == "Collection"
+  tap "dir-row-0"
+  clock data
+  clock settle
+  expect text "doc-title" == "Issue Tracker"
