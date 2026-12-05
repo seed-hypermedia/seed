@@ -897,6 +897,7 @@ export function FieldRow({
   path,
   className,
   canRemove = true,
+  highlighted = false,
 }: {
   fieldKey: string
   value: unknown
@@ -917,6 +918,8 @@ export function FieldRow({
    * hides the Remove action and disables the selection/keyboard delete.
    */
   canRemove?: boolean
+  /** Whether this row is the URL-targeted attribute: scrolled into view and visually highlighted. */
+  highlighted?: boolean
 }) {
   const isContainer = isEditableContainer(value)
   const [collapsed, setCollapsed] = useState(false)
@@ -978,14 +981,29 @@ export function FieldRow({
     setCollapsed,
     getMenuActions,
   })
+  const rowElement = useRef<HTMLElement | null>(null)
+  const rowPropsRef = (rowProps as {ref?: (element: HTMLElement | null) => void}).ref
+  const setRowElement = useCallback(
+    (element: HTMLDivElement | null) => {
+      rowElement.current = element
+      rowPropsRef?.(element)
+    },
+    [rowPropsRef],
+  )
+  useEffect(() => {
+    if (highlighted) rowElement.current?.scrollIntoView?.({block: 'center'})
+  }, [highlighted])
 
   return (
     <div
       {...rowProps}
+      ref={setRowElement}
+      data-attribute-key={highlighted ? fieldKey : undefined}
       className={cn(
         'group/row relative flex items-start gap-2 outline-none',
         ROW_CLASS,
         isSelected && ROW_SELECTED_CLASS,
+        highlighted && 'bg-highlight ring-ring/25 ring-1',
         className,
       )}
     >

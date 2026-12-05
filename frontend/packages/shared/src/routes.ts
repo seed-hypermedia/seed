@@ -280,6 +280,8 @@ export const metadataRouteSchema = z.object({
   key: z.literal('metadata'),
   id: unpackedHmIdSchema,
   panel: metadataPagePanelSchema.nullable().optional(),
+  /** Highlight this exact top-level metadata attribute key, from `/:attributes/<key>`. */
+  attribute: z.string().optional(),
   /** Open the tab with this binding schema ready to edit (drafting an empty struct when there is none). */
   focus: z.enum(['attributesSchema', 'childAttributesSchema']).optional(),
   /** Open the Add Raw Field dialog (from the document options menu). */
@@ -825,6 +827,7 @@ export function createDocumentNavRoute(
   accountUid?: string | null,
   openCommentVersion?: string | null,
   replyCommentId?: string | null,
+  attributeKey?: string | null,
 ): NavRoute {
   // Create properly typed panel route if panelParam provided.
   // Cast needed: each route schema has a narrow panel union (excluding itself),
@@ -886,7 +889,7 @@ export function createDocumentNavRoute(
     case 'site-settings':
       return {key: 'site-settings', id: docId}
     case 'metadata':
-      return {key: 'metadata', id: docId, panel}
+      return {key: 'metadata', id: docId, panel, ...(attributeKey ? {attribute: attributeKey} : {})}
     case 'schema':
       return {key: 'schema', id: docId}
     default: {

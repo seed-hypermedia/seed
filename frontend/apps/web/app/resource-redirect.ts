@@ -7,6 +7,7 @@ export type RedirectRouteContext = {
   replyCommentId?: string | null
   openComment?: string | null
   accountUid?: string | null
+  attributeKey?: string | null
 }
 
 /**
@@ -27,6 +28,7 @@ export function createResourceRedirectUrl(
     routeContext.accountUid,
     undefined,
     routeContext.replyCommentId,
+    routeContext.attributeKey,
   )
   return (
     routeToUrl(route, {hostname: null, originHomeId}) ??

@@ -18,6 +18,12 @@ describe('createResourceRedirectUrl', () => {
     )
   })
 
+  it('preserves an exact attribute highlight', () => {
+    expect(createResourceRedirectUrl(target, {viewTerm: 'metadata', attributeKey: 'delivery date'}, originHomeId)).toBe(
+      '/notes/high-network-usage-in-activity-monitor/:attributes/delivery%20date',
+    )
+  })
+
   it('preserves plain view terms', () => {
     expect(createResourceRedirectUrl(target, {viewTerm: 'directory'}, originHomeId)).toBe(
       '/notes/high-network-usage-in-activity-monitor/:directory',
