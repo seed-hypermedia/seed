@@ -1382,6 +1382,7 @@ async function buildVerifiedResourceUrl(
     viewTerm?: string | null
     panel?: string | null
     reply?: string | null
+    version?: string | null
     blockRef?: string | null
   },
 ): Promise<string> {
@@ -1396,6 +1397,7 @@ async function buildVerifiedResourceUrl(
           viewTerm: opts.viewTerm,
           panel: opts.panel,
           reply: opts.reply,
+          version: opts.version,
           blockRef: opts.blockRef,
           originHomeId: hmId(opts.siteOwnerUid),
         })
@@ -1409,6 +1411,7 @@ async function buildVerifiedResourceUrl(
     viewTerm: opts.viewTerm,
     panel: opts.panel,
     reply: opts.reply,
+    version: opts.version,
     blockRef: opts.blockRef,
   })
 }
@@ -1452,10 +1455,22 @@ async function evaluateMentionEventForNotifications(
     return
   }
 
+  const sourceVersion = !isCommentMention
+    ? mentionEvent.sourceBlob?.cid || sourceId.version || null
+    : sourceId.version || null
   const sourceDocId = hmId(sourceId.uid, {
     path: sourceId.path,
-    version: sourceId.version || null,
+    version: sourceVersion,
   })
+  const isMetadataMention = sourceType.startsWith('metadata/')
+  const sourceBlockRef = !isCommentMention && !isMetadataMention ? mentionEvent.sourceContext || null : null
+  const notificationTargetId = sourceBlockRef
+    ? hmId(sourceDocId.uid, {
+        path: sourceDocId.path,
+        version: sourceDocId.version,
+        blockRef: sourceBlockRef,
+      })
+    : sourceDocId
 
   let targetMeta: HMMetadata | null = null
   try {
@@ -1541,6 +1556,8 @@ async function evaluateMentionEventForNotifications(
       siteUrl,
       siteOwnerUid: sourceDocId.uid,
       path: sourceDocId.path,
+      version: sourceVersion,
+      blockRef: sourceBlockRef,
     })
   }
 
@@ -1558,7 +1575,7 @@ async function evaluateMentionEventForNotifications(
       targetMeta,
       subjectAccountId: sub.id,
       subjectAccountMeta,
-      targetId: sourceDocId,
+      targetId: notificationTargetId,
       url: mentionUrl,
       comment: mentionComment,
       resolvedNames: mentionResolvedNames,

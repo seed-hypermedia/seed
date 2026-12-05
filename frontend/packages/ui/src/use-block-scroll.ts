@@ -48,6 +48,39 @@ function findSourceBlock(blockId: string): HTMLElement | null {
   )
 }
 
+function findOverflowContainer(element: HTMLElement, requireScrollable = false): HTMLElement | null {
+  let parent = element.parentElement
+  while (parent) {
+    const overflowY = window.getComputedStyle(parent).overflowY
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll') &&
+      (!requireScrollable || parent.scrollHeight > parent.clientHeight)
+    ) {
+      return parent
+    }
+    parent = parent.parentElement
+  }
+  return null
+}
+
+function isElementVisible(element: HTMLElement, container?: HTMLElement): boolean {
+  const elementRect = element.getBoundingClientRect()
+  if (container) {
+    const containerRect = container.getBoundingClientRect()
+    const visibleTop = Math.max(containerRect.top, 0)
+    const visibleBottom = Math.min(containerRect.bottom, window.innerHeight)
+    return elementRect.bottom > visibleTop && elementRect.top < visibleBottom
+  }
+  return elementRect.bottom > 0 && elementRect.top < window.innerHeight
+}
+
+function scrollContainerToElement(scrollContainer: HTMLElement, element: HTMLElement, behavior: ScrollBehavior | undefined) {
+  const containerRect = scrollContainer.getBoundingClientRect()
+  const elementRect = element.getBoundingClientRect()
+  const scrollTop = scrollContainer.scrollTop + elementRect.top - containerRect.top - SCROLL_TOP_MARGIN
+  scrollContainer.scrollTo({top: scrollTop, behavior})
+}
+
 const defaultOptions: BlockScrollOptions = {
   block: 'start',
   behavior: 'smooth',
@@ -91,30 +124,43 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
       return
     }
 
+    let resizeObservedElement: HTMLElement | null = null
+    let mutationObserver: MutationObserver | null = null
+    let resizeObserver: ResizeObserver | null = null
+
+    const disconnectObservers = () => {
+      mutationObserver?.disconnect()
+      resizeObserver?.disconnect()
+    }
+
     const scrollToElement = () => {
       const element = findSourceBlock(blockRef)
       if (!element) return false
 
-      // Find the scrollable ancestor container (for nested scroll containers like on web)
-      let scrollContainer: HTMLElement | null = null
-      let parent = element.parentElement
-      while (parent) {
-        const style = window.getComputedStyle(parent)
-        const overflowY = style.overflowY
-        if ((overflowY === 'auto' || overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight) {
-          scrollContainer = parent
-          break
+      if (resizeObserver && resizeObservedElement !== element) {
+        resizeObservedElement = element
+        resizeObserver.disconnect()
+        resizeObserver.observe(element)
+        let parent = element.parentElement
+        while (parent) {
+          resizeObserver.observe(parent)
+          parent = parent.parentElement
         }
-        parent = parent.parentElement
       }
 
+      const scrollContainer = findOverflowContainer(element)
       if (scrollContainer) {
-        // Scroll the container directly
-        const containerRect = scrollContainer.getBoundingClientRect()
-        const elementRect = element.getBoundingClientRect()
-        const scrollTop = scrollContainer.scrollTop + elementRect.top - containerRect.top - SCROLL_TOP_MARGIN
-        scrollContainer.scrollTo({top: scrollTop, behavior})
-      } else if (block === 'start') {
+        if (scrollContainer.scrollHeight <= scrollContainer.clientHeight) {
+          return isElementVisible(element, scrollContainer)
+        }
+        scrollContainerToElement(scrollContainer, element, behavior)
+        return true
+      }
+
+      if (isElementVisible(element)) return true
+      const scrollingElement = document.scrollingElement || document.documentElement
+      if (scrollingElement.scrollHeight <= window.innerHeight) return false
+      if (block === 'start') {
         scrollWindowToElement(element, behavior)
       } else {
         element.scrollIntoView({behavior, block})
@@ -122,17 +168,20 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
       return true
     }
 
+    const attemptScroll = () => {
+      if (scrollToElement()) disconnectObservers()
+    }
+
     // The editor may mount after the route. Observe its arrival instead of
     // stopping after a fixed retry window on slow documents.
-    const observer = new MutationObserver(() => {
-      if (scrollToElement()) observer.disconnect()
-    })
+    mutationObserver = new MutationObserver(attemptScroll)
+    if (typeof ResizeObserver !== 'undefined') resizeObserver = new ResizeObserver(attemptScroll)
     const rafId = requestAnimationFrame(() => {
-      if (!scrollToElement()) observer.observe(document.body, {childList: true, subtree: true})
+      if (!scrollToElement()) mutationObserver?.observe(document.body, {childList: true, subtree: true})
     })
     return () => {
       cancelAnimationFrame(rafId)
-      observer.disconnect()
+      disconnectObservers()
     }
   }, [blockRef, behavior, block, navigationKey, blockExists])
 
@@ -143,24 +192,10 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
       const element = findSourceBlock(blockId)
       if (!element) return
 
-      // Find the scrollable ancestor container
-      let scrollContainer: HTMLElement | null = null
-      let parent = element.parentElement
-      while (parent) {
-        const style = window.getComputedStyle(parent)
-        const overflowY = style.overflowY
-        if ((overflowY === 'auto' || overflowY === 'scroll') && parent.scrollHeight > parent.clientHeight) {
-          scrollContainer = parent
-          break
-        }
-        parent = parent.parentElement
-      }
+      const scrollContainer = findOverflowContainer(element, true)
 
       if (scrollContainer) {
-        const containerRect = scrollContainer.getBoundingClientRect()
-        const elementRect = element.getBoundingClientRect()
-        const scrollTop = scrollContainer.scrollTop + elementRect.top - containerRect.top - SCROLL_TOP_MARGIN
-        scrollContainer.scrollTo({top: scrollTop, behavior})
+        scrollContainerToElement(scrollContainer, element, behavior)
       } else if (block === 'start') {
         scrollWindowToElement(element, behavior)
       } else {

@@ -11,6 +11,8 @@ export const NotificationTargetSchema = z.object({
   uid: z.string(),
   path: z.array(z.string()).nullable(),
   name: z.string().nullable(),
+  version: z.string().nullable().optional(),
+  blockRef: z.string().nullable().optional(),
 })
 export type NotificationTarget = z.infer<typeof NotificationTargetSchema>
 
