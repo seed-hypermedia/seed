@@ -13112,6 +13112,32 @@ type TriggerAutomationFailure = {
   code?: string
 }
 
+/** Feed events larger than this lose their document body in trigger_context. */
+const TRIGGER_ACTIVITY_MAX_BYTES = 32 * 1024
+
+/**
+ * The activity as trigger_context carries it.
+ *
+ * A doc-update feed event holds the whole updated document, so a trigger watching a long document
+ * built a prompt over MAX_MESSAGE_TEXT_BYTES and the firing was dropped with "Message content is
+ * too large". Above the budget the document body is left out with a note; the agent reads the
+ * document by its id instead. Smaller events pass through unchanged.
+ */
+function triggerContextActivity(event: activityTriggers.ActivityFeedEvent): activityTriggers.ActivityFeedEvent {
+  const document = event.document
+  if (!isRecord(document) || !('content' in document)) return event
+  if (new TextEncoder().encode(safeJSONStringify(event)).byteLength <= TRIGGER_ACTIVITY_MAX_BYTES) return event
+  const {content: _content, ...rest} = document
+  return {
+    ...event,
+    document: {
+      ...rest,
+      contentOmitted: 'The document body is too large for this message. Read the document (activity.docId.id) for it.',
+    },
+  }
+}
+
+/** Builds the message a trigger firing sends to its session: prompt, reply hint, context and instructions. */
 export async function triggerPromptMessage(
   trigger: api.AgentTriggerInfo,
   firingId: string,
@@ -13147,7 +13173,7 @@ export async function triggerPromptMessage(
             firingId,
             activityKey: activityTriggers.activityEventKey(event),
             activitySummary: activityTriggers.activitySummary(event),
-            activity: event,
+            activity: triggerContextActivity(event),
             ...(failure ? {automationFailure: failure} : {}),
           },
           2,

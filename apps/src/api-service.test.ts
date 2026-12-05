@@ -1276,6 +1276,51 @@ describe('api service', () => {
     }
   })
 
+  test('trigger prompt for a long document update stays under the message limit', async () => {
+    const trigger = {
+      id: 'trigger-docs',
+      agentId: 'agent-1',
+      name: 'Story events',
+      enabled: true,
+      source: {type: 'site-update', eventTypes: ['doc-update'], resourcePrefix: `hm://${DOC_UID}/stories`},
+      prompt: 'Queue work for the changed story.',
+      createdAt: 0,
+      updatedAt: 0,
+    } as unknown as Parameters<typeof apisvc.triggerPromptMessage>[0]
+    const client = createSeedClient('https://hyper.media')
+    const paragraph = (text: string) => ({block: {id: 'b', type: 'Paragraph', text}, children: []})
+    const docUpdate = (content: unknown[]) => ({
+      id: 'bafyupdate',
+      type: 'doc-update',
+      docId: {id: `hm://${DOC_UID}/stories/long`, uid: DOC_UID, path: ['stories', 'long']},
+      document: {metadata: {name: 'Long story'}, version: 'bafyupdate', content},
+    })
+
+    // A doc-update event carries the whole document; a long one used to exceed 64 KB and the firing was dropped.
+    const long = await apisvc.triggerPromptMessage(
+      trigger,
+      'firing-long',
+      docUpdate(Array.from({length: 40}, () => paragraph('x'.repeat(3000)))),
+      client,
+    )
+    const longText = (long[0] as {text: string}).text
+    expect(new TextEncoder().encode(longText).byteLength).toBeLessThan(64 * 1024)
+    expect(longText).toContain('contentOmitted')
+    expect(longText).toContain('Long story')
+    expect(longText).toContain(`hm://${DOC_UID}/stories/long`)
+
+    // A short document keeps its content in trigger_context.
+    const short = await apisvc.triggerPromptMessage(
+      trigger,
+      'firing-short',
+      docUpdate([paragraph('A short story')]),
+      client,
+    )
+    const shortText = (short[0] as {text: string}).text
+    expect(shortText).toContain('A short story')
+    expect(shortText).not.toContain('contentOmitted')
+  })
+
   test('read tool reads the named account for :profile/<uid> URLs', async () => {
     // A site's `/:profile/<uid>` view shows <uid>'s profile, not the site account's.
     const originalFetch = globalThis.fetch
