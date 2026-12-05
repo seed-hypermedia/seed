@@ -405,7 +405,8 @@ component App
     if trailVisible and token == trail.token and trail.kind == "seed" and y >= 0
       trailLiveY = y
   action trailCheckpoint
-    if trail.kind == "seed" and trailLiveY >= 0 and trailLiveY != trail.y and trailCommitted == trail.token
+    // Memory can be ahead of disk. Let the source decide whether this checkpoint needs a write.
+    if trail.kind == "seed" and trailLiveY >= 0 and trailCommitted == trail.token
       send trailReply = readTrailCommand("position", trail.token, "", "", "", "", trail.selected, trailLiveY)
   action trailStep(op: string, id: number)
     if not trailBusy and (trailVisible or top(nav).name == "trail-tabs")

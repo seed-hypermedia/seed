@@ -195,3 +195,30 @@ test('reload, tab switch and same-URL reentry revoke the lease even for a high l
   expect(cold.frameSrc).toBe(landed)
   expect((await frameEvent(f, cold, 'commit', 1, landed)).error).toBe('')
 })
+
+test('background at the same offset retries a failed position write before cold reopen', async () => {
+  const f = fixture()
+  await f.cmd('new-tab')
+  const first = await f.cmd('navigate', '', ...web)
+  const page = await f.cmd('navigate', first.token, ...seed)
+  await f.cmd('commit', page.token, ...seed, 'Reader')
+  const checkpoint = (y: number) => f.cmd('position', page.token, '', '', '', '', page.selected, y)
+  await checkpoint(120)
+  const count = f.writes.length
+  f.fail(true)
+  const unsaved = await checkpoint(480)
+  expect(unsaved.y).toBe(480)
+  expect(unsaved.error).toContain('could not be saved')
+  expect(f.writes).toHaveLength(count)
+  f.fail(false)
+  const background = await checkpoint(480)
+  await checkpoint(480) // another clean background must not rewrite
+  f.reopen()
+  const cold = await f.cmd('resume')
+  expect(cold).toMatchObject({selected: page.selected, url: seed[1], y: 480, canBack: true, canForward: false})
+  expect(background.error).toBe('')
+  expect(f.writes).toHaveLength(count + 1)
+  const tab = f.writes.at(-1)!.tabs.find(t => t.id === page.selected)!
+  expect(tab.cursor).toBe(1)
+  expect(tab.entries).toHaveLength(2)
+})

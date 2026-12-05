@@ -87,6 +87,7 @@ async function apply(session: TrailSession, [op, token, kind, url, server, title
     case 'position':
       if (!intent || r.phase !== 'ready' || entry?.committed?.kind !== 'seed') return reject(r, 'No ready reader position.')
       // An explicit checkpoint (e.g. background), not a per-frame scroll observer.
+      if (y >= 0 && entry.position?.y === y && !r.durable) return session.dispatch({type: 'save'})
       return checkpoint()
     case 'navigate':
     case 'commit':
