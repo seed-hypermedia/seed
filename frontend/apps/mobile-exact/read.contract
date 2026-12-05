@@ -1,5 +1,5 @@
 use TrailBar from "./trail-browser.contract"
-use BookmarkStar, BookmarkItem, BookmarksGrid from "./bookmarks.contract"
+use BookmarkStar, BookmarkItem, BookmarksGrid, BookmarkMark, bmTitle from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
 use DiscussSection, Discussion, DiscussComment from "./discuss.contract"
 
@@ -216,6 +216,34 @@ component MarginNote
           text noteNames(threads) font-weight=600 color="-exact-label"
           text ` commented on this ${kind == "text" ? "paragraph" : "block"}. `
           text "Reply" color="brand" font-weight=600
+
+// Change awareness (Seed Browser step 7): Start's "Changed since you looked". Every Seed bookmark whose latest check
+// found new comments or a new version since you last opened it, newest change first (the grid above shows only four).
+// Opening one acknowledges it, so it leaves the list. `checked` means a check of at least one Seed bookmark succeeded;
+// until then, and on a shelf with no Seed bookmarks, the section is absent rather than claiming nothing changed.
+component StartChanges
+  inject
+    readNow: number
+    readUtc: number
+  props
+    active: bool
+    items: BookmarkItem[]
+    checked: bool
+    open: action
+  view
+    if checked or items.length > 0
+      column gap=8 padding="16px 16px 8px 16px" testId=tid(active, "start-changes")
+        text "Changed since you looked" role="heading" aria-level=2 font="-exact-headline" testId=tid(active, "start-changes-title")
+        if items.length == 0
+          text "Nothing new since you looked." font="-exact-subheadline" color="-exact-secondary-label" testId=tid(active, "start-changes-empty")
+        for item, i in items key=item.url
+          button press=open(item.url) display="flex" flex-direction="row" align-items="center" gap=12 min-height=44 text-align="start" aria-label=`${bmTitle(item)}, ${item.countLabel}, ${readAgo(item.changedAt, readNow, readUtc)}` testId=tid(active, `start-change-${i}`)
+            BookmarkMark(item=item)
+            column flex=1 min-width=0 gap=2
+              text bmTitle(item) font="-exact-headline" testId=tid(active, `start-change-${i}-title`)
+              text item.countLabel font="-exact-subheadline" color="brand" testId=tid(active, `start-change-${i}-what`)
+            if item.changedAt > 0
+              text readAgo(item.changedAt, readNow, readUtc) font="-exact-caption1" color="-exact-secondary-label" font-variant-numeric="tabular-nums" testId=tid(active, `start-change-${i}-when`)
 
 // One block of a document.
 component DocBlockView

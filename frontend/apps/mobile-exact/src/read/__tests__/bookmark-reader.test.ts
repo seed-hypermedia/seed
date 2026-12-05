@@ -86,9 +86,9 @@ test('check is scoped; one new comment clears after successful acknowledgement w
     }
     const fresh = await count(2)
     expect(fresh).toMatchObject({owner: 'a', server, epoch: 2})
-    expect(fresh.items[0]).toMatchObject({count: 1, countLabel: '1 new comment'})
+    expect(fresh.items[0]).toMatchObject({count: 1, countLabel: '1 new comment', changedAt: 1000})
     await f.write(server, 'a', 'ack', url, 'Changed title', 'v1', 1, 1000, '', '', '')
-    expect((await count(3)).items[0]).toMatchObject({count: 0, title: 'First title'})
+    expect((await count(3)).items[0]).toMatchObject({count: 0, title: 'First title', changedAt: 0})
     fetch.mockRejectedValue(new Error('offline'))
     expect((await count(4)).items[0]?.count).toBe(0)
   } finally {
@@ -171,7 +171,7 @@ test('acknowledging a fixed block checkpoints the latest summary without changin
     head = 'head-2'
     comments = 4
     seconds = '3'
-    expect(await count(1)).toMatchObject({count: 3, countLabel: '2 new comments, new version'})
+    expect(await count(1)).toMatchObject({count: 3, countLabel: '2 new comments, new version', changedAt: 3000})
     await f.write(server, 'alice', 'ack', address, 'New title must not replace this', old, 1, 1000, '', '', '')
     expect(await count(2)).toMatchObject({url: address, title: 'Archived', count: 0})
     fetch.mockRejectedValue(new Error('offline'))
