@@ -1,11 +1,9 @@
 import {CheckedState} from '@radix-ui/react-checkbox'
 import {useId} from 'react'
-import {Control, FieldErrors, FieldValues, Path, useController} from 'react-hook-form'
+import {Control, FieldValues, Path, useController} from 'react-hook-form'
 import {Checkbox, CheckboxProps} from './components/checkbox'
 import {Input} from './components/input'
 import {Label} from './components/label'
-import {Textarea} from './components/textarea'
-import {Text} from './text'
 import {PathInput} from './path-input'
 
 export function FormInput<Fields extends FieldValues>({
@@ -72,34 +70,6 @@ export function FormCheckbox<Fields extends FieldValues>({
         {...props}
       />
     </div>
-  )
-}
-
-export function FormTextArea<Fields extends FieldValues>({
-  control,
-  name,
-  ...props
-}: React.ComponentProps<typeof Textarea> & {
-  control: Control<Fields>
-  name: Path<Fields>
-}) {
-  const c = useController({control, name})
-  return <Textarea {...c.field} {...props} />
-}
-
-export function FormError<TFieldValues extends FieldValues>({
-  errors,
-  name,
-}: {
-  errors?: FieldErrors<TFieldValues> | undefined
-  name: keyof FieldErrors<TFieldValues>
-}) {
-  const error = errors?.[name]
-  if (!error) return null
-  return (
-    <Text family="default" className="text-destructive">
-      {error.message as string}
-    </Text>
   )
 }
 

@@ -9,7 +9,6 @@ import {toast} from '@shm/ui/toast'
 import {Editor} from '@tiptap/core'
 import {Node as TipTapNode} from '@tiptap/pm/model'
 import {AllSelection} from '@tiptap/pm/state'
-import {EditorView} from '@tiptap/pm/view'
 import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import type {BlockIdentifier} from './blocknote/core/extensions/Blocks/api/blockTypes'
 
@@ -27,12 +26,6 @@ export function isValidUrl(urlString: string) {
     console.log(e)
     return false
   }
-}
-
-export function camelToFlat(camel: string) {
-  const camelCase = camel.replace(/([a-z])([A-Z])/g, '$1 $2')
-
-  return camelCase
 }
 
 /** Selects the full ProseMirror document, including trailing non-editable blocks. */
@@ -95,20 +88,6 @@ export function setGroupTypes(tiptap: Editor, blocks: Array<Partial<BNBlock<Bloc
       setGroupTypes(tiptap, block.children)
     }
   })
-}
-
-export function getNodesInSelection(view: EditorView) {
-  const {state} = view
-  const {from, to} = state.selection
-  const nodes: TipTapNode[] = []
-
-  state.doc.nodesBetween(from, to, (node) => {
-    if (node.type.name === 'blockNode') {
-      nodes.push(node)
-    }
-  })
-
-  return nodes
 }
 
 export function getBlockGroup(
@@ -420,17 +399,3 @@ export const chromiumSupportedImageMimeTypes = new Set([
 ])
 
 export const chromiumSupportedVideoMimeTypes = new Set(['video/mp4', 'video/webm', 'video/ogg', 'video/quicktime'])
-
-export function removeTrailingBlocks(blocks: Array<EditorBlock>) {
-  let trailedBlocks = [...blocks]
-  while (true) {
-    let lastBlock = trailedBlocks[trailedBlocks.length - 1]
-    if (!lastBlock) break
-    if (lastBlock.type == 'paragraph' && lastBlock.content.length == 0 && lastBlock.children.length == 0) {
-      trailedBlocks.pop()
-    } else {
-      break
-    }
-  }
-  return trailedBlocks
-}

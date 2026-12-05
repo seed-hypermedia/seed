@@ -25,17 +25,11 @@ export type ProfileTab = (typeof PROFILE_TABS)[number]
 export const defaultRoute: NavRoute = {key: 'onboarding'}
 
 export const onboardingRouteSchema = z.object({key: z.literal('onboarding')})
-export type OnboardingRoute = z.infer<typeof onboardingRouteSchema>
-
 export const contactsRouteSchema = z.object({key: z.literal('contacts')})
-export type ContactsRoute = z.infer<typeof contactsRouteSchema>
-
 export const contactRouteSchema = z.object({
   key: z.literal('contact'),
   id: unpackedHmIdSchema,
 })
-export type ContactRoute = z.infer<typeof contactRouteSchema>
-
 export const profileRouteSchema = z.object({
   key: z.literal('profile'),
   tab: z.enum(PROFILE_TABS).optional(),
@@ -48,9 +42,6 @@ export const siteProfileRouteSchema = z.object({
   accountUid: z.string().optional(),
   tab: z.enum(SITE_PROFILE_TABS),
 })
-export type SiteProfileRoute = z.infer<typeof siteProfileRouteSchema>
-export type ProfileRoute = z.infer<typeof profileRouteSchema>
-
 const INSPECT_TARGET_VIEW_KEYS = [
   'activity',
   'comments',
@@ -132,8 +123,6 @@ export const directoryRouteSchema = z.object({
   id: unpackedHmIdSchema,
   panel: directoryPagePanelSchema.nullable().optional(),
 })
-export type DocumentDirectorySelection = z.infer<typeof directoryRouteSchema>
-
 /** Sortable column of the All documents view. */
 export const ALL_DOCUMENTS_SORTS = ['title', 'type', 'updated'] as const
 /** One sortable All documents column. `location` is the default and not URL-encoded. */
@@ -217,8 +206,6 @@ export const collaboratorsRouteSchema = z.object({
   id: unpackedHmIdSchema,
   panel: collaboratorsPagePanelSchema.nullable().optional(),
 })
-export type CollaboratorsRoute = z.infer<typeof collaboratorsRouteSchema>
-
 // Activity page panel options
 const activityPagePanelSchema = z.discriminatedUnion('key', [
   commentsPanelSchema,
@@ -236,8 +223,6 @@ export const activityRouteSchema = z.object({
   targetBlockId: z.string().optional(),
   panel: activityPagePanelSchema.nullable().optional(),
 })
-export type ActivityRoute = z.infer<typeof activityRouteSchema>
-
 // Comments page panel options
 const commentsPagePanelSchema = z.discriminatedUnion('key', [
   activityPanelSchema,
@@ -265,8 +250,6 @@ export const commentsRouteSchema = z.object({
   rootReplyCommentVersion: z.string().optional(),
   panel: commentsPagePanelSchema.nullable().optional(),
 })
-export type CommentsRoute = z.infer<typeof commentsRouteSchema>
-
 // Metadata page panel options
 const metadataPagePanelSchema = z.discriminatedUnion('key', [
   activityPanelSchema,
@@ -285,8 +268,6 @@ export const metadataRouteSchema = z.object({
   /** Open the Add Raw Field dialog (from the document options menu). */
   addRawField: z.boolean().optional(),
 })
-export type MetadataRoute = z.infer<typeof metadataRouteSchema>
-
 const documentPanelRoute = z.discriminatedUnion('key', [
   activityRouteSchema,
   commentsRouteSchema,
@@ -369,8 +350,6 @@ export const feedRouteSchema = z.object({
 })
 
 export type DocumentRoute = z.infer<typeof documentRouteSchema>
-export type FeedRoute = z.infer<typeof feedRouteSchema>
-
 export const draftRouteSchema = z.object({
   key: z.literal('draft'),
   id: z.string(),
@@ -383,18 +362,12 @@ export const draftRouteSchema = z.object({
   isWelcomeDraft: z.boolean().optional(),
   visibility: HMResourceVisibilitySchema.optional(),
 })
-export type DraftRoute = z.infer<typeof draftRouteSchema>
-
 export const bookmarksSchema = z.object({
   key: z.literal('bookmarks'),
 })
-export type BookmarksRoute = z.infer<typeof bookmarksSchema>
-
 export const draftsSchema = z.object({
   key: z.literal('drafts'),
 })
-export type DraftsRoute = z.infer<typeof draftsSchema>
-
 export const settingsTabSchema = z.enum(['general', 'sync', 'app-info', 'advanced'])
 export type SettingsTab = z.infer<typeof settingsTabSchema>
 
@@ -403,8 +376,6 @@ export const settingsRouteSchema = z.object({
   // A tab that no longer exists (a window restored from an older version) opens the default one.
   tab: settingsTabSchema.optional().catch(undefined),
 })
-export type SettingsRoute = z.infer<typeof settingsRouteSchema>
-
 export const accountSettingsTabSchema = z.enum(['devices', 'notifications'])
 export type AccountSettingsTab = z.infer<typeof accountSettingsTabSchema>
 
@@ -416,9 +387,6 @@ export const accountSettingsRouteSchema = z.object({
   /** When 'vault', the page shows vault-wide settings instead of a single account. */
   view: z.enum(['vault']).optional(),
 })
-/** Navigation route for the desktop Account Settings page. */
-export type AccountSettingsRoute = z.infer<typeof accountSettingsRouteSchema>
-
 export const siteSettingsTabSchema = z.enum([
   'general',
   'identity',
@@ -437,8 +405,6 @@ export const siteSettingsRouteSchema = z.object({
   /** The custom domain whose durable setup progress is being viewed. */
   domain: z.string().optional(),
 })
-export type SiteSettingsRoute = z.infer<typeof siteSettingsRouteSchema>
-
 /**
  * Route for the site owner's email subscribers page. On web this is the
  * current site; on desktop accountUid selects which owned site to show.
@@ -447,8 +413,6 @@ export const siteSettingsEmailsRouteSchema = z.object({
   key: z.literal('site-settings-emails'),
   accountUid: z.string().optional(),
 })
-export type SiteSettingsEmailsRoute = z.infer<typeof siteSettingsEmailsRouteSchema>
-
 /** Route schema for one server-hosted agent. */
 export const agentRouteSchema = z.object({
   key: z.literal('agent'),
@@ -472,9 +436,6 @@ export const agentRouteSchema = z.object({
   /** Memory tab: the file to open, so a `~/memory/…` link in a tool row lands on that file. */
   memoryPath: z.string().optional(),
 })
-/** Navigation route for one server-hosted agent. */
-export type AgentRoute = z.infer<typeof agentRouteSchema>
-
 /** Route schema for one server-hosted agent session. */
 export const agentSessionRouteSchema = z.object({
   key: z.literal('agent-session'),
@@ -482,9 +443,6 @@ export const agentSessionRouteSchema = z.object({
   serverUrl: z.string().optional(),
   agentId: z.string().optional(),
 })
-/** Navigation route for one server-hosted agent session. */
-export type AgentSessionRoute = z.infer<typeof agentSessionRouteSchema>
-
 /** Route schema for one durable agent run (a script or delegated model run). */
 export const agentRunRouteSchema = z.object({
   key: z.literal('agent-run'),
@@ -492,23 +450,14 @@ export const agentRunRouteSchema = z.object({
   serverUrl: z.string().optional(),
   agentId: z.string().optional(),
 })
-/** Navigation route for one durable agent run. */
-export type AgentRunRoute = z.infer<typeof agentRunRouteSchema>
-
 /** Route schema for the desktop API inspector. */
 export const apiInspectorRouteSchema = z.object({
   key: z.literal('api-inspector'),
 })
-/** Navigation route for the desktop API inspector. */
-export type ApiInspectorRoute = z.infer<typeof apiInspectorRouteSchema>
-
 /** Route for the desktop Query Documents playground. */
 export const queryDocumentsRouteSchema = z.object({
   key: z.literal('query-documents'),
 })
-/** Navigation route for the desktop Query Documents playground. */
-export type QueryDocumentsRoute = z.infer<typeof queryDocumentsRouteSchema>
-
 /** Route for the Explore search prototype. */
 export const exploreRouteSchema = z.object({
   key: z.literal('explore'),
@@ -519,9 +468,6 @@ export const exploreRouteSchema = z.object({
   q: z.string().optional(),
   sort: z.enum(['relevance', 'recently_updated', 'newest', 'oldest', 'title']).optional(),
 })
-/** Navigation route for the Explore search prototype. */
-export type ExploreRoute = z.infer<typeof exploreRouteSchema>
-
 export const draftRebaseRouteSchema = z.object({
   key: z.literal('draft-rebase'),
   documentId: z.string(),
@@ -535,8 +481,6 @@ export const libraryRouteSchema = z.object({
   displayMode: z.enum(['all', 'subscribed', 'bookmarks']).optional(),
   grouping: z.enum(['site', 'none']).optional(),
 })
-export type LibraryRoute = z.infer<typeof libraryRouteSchema>
-
 /** An external website displayed in the experimental desktop browser. */
 export const webRouteSchema = z.object({
   key: z.literal('web'),
@@ -597,11 +541,6 @@ export function getRecentsRouteEntityUrl(route: NavRoute) {
   if (route.key === 'inspect-ipfs') return null
   // comments do not show up in the recents list, we do not know how to display them
   return null
-}
-
-export type DocSelectionOption = {
-  key: PanelSelectionOptions
-  label: string
 }
 
 export function getRoutePanel(route: NavRoute): NavRoute | null {

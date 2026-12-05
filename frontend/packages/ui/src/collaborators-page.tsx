@@ -23,7 +23,6 @@ import {
 } from '@shm/shared/models/entity'
 import {getProfileName, UNKNOWN_PROFILE_NAME} from '@shm/shared/content'
 import {hmId, hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
-import {Users} from 'lucide-react'
 import {forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {Button} from './button'
 import './combobox.css'
@@ -278,20 +277,6 @@ export function AccountSearchInput({
           </TagInputItem>
         ) : null}
       </TagInput>
-    </div>
-  )
-}
-
-export function CollaboratorsEmpty() {
-  return (
-    <div className="flex flex-col items-center justify-center gap-4 py-16">
-      <Users className="text-muted-foreground size-16" />
-      <SizableText color="muted" weight="medium" size="xl">
-        No collaborators yet
-      </SizableText>
-      <SizableText color="muted" size="sm">
-        Add collaborators to share access to this document
-      </SizableText>
     </div>
   )
 }

@@ -3,7 +3,6 @@ import {bookmarkUrlFromRoute} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {useHover} from '@shm/shared/use-hover'
 import {Button} from '@shm/ui/button'
-import {Star} from '@shm/ui/icons'
 import {Tooltip} from '@shm/ui/tooltip'
 import {cn} from '@shm/ui/utils'
 import {Bookmark} from 'lucide-react'
@@ -85,16 +84,4 @@ export function BookmarkButton({
       </Button>
     </Tooltip>
   )
-}
-
-export function useBookmarkMenuItem(url: string | null) {
-  const bookmark = useBookmark(url)
-  return {
-    key: 'toggleBookmark',
-    label: bookmark.isBookmarked ? 'Remove from Bookmarks' : 'Add to Bookmarks',
-    icon: <Star className="size-4 stroke-white" />,
-    onClick: () => {
-      bookmark.isBookmarked ? bookmark.removeBookmark() : bookmark.addBookmark()
-    },
-  }
 }

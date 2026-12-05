@@ -718,23 +718,6 @@ export function NavMenuButton({left}: {left?: ReactNode}) {
   )
 }
 
-export function TitlebarTitle() {
-  const route = useNavRoute()
-  if (route.key !== 'document') return null
-  return (
-    // @ts-expect-error
-    <View userSelect="none" minWidth={100}>
-      {/* @ts-expect-error */}
-      <DocumentTitle
-        id={hmId(route.id.uid, {
-          path: route.id.path,
-        })}
-      />
-      {/* @ts-expect-error */}
-    </View>
-  )
-}
-
 // =============================================================================
 // OMNIBAR COMPONENT
 // =============================================================================

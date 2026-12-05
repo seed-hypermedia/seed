@@ -468,11 +468,6 @@ export function startNotificationInboxBackgroundIngestor() {
   startNotificationBackgroundSync()
 }
 
-/** Runs an immediate desktop notification sync pass for all known accounts. */
-export async function runNotificationIngestPoll() {
-  await Promise.all(Object.keys(store.accounts).map((accountUid) => syncAccount(accountUid)))
-}
-
 /** Schedules a fresh sync whenever the configured notify-service host changes. */
 export function handleNotifyServiceHostChanged(notifyServiceHost: string) {
   const host = notifyServiceHost.trim()

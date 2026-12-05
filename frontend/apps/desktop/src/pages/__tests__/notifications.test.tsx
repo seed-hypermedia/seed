@@ -1,4 +1,4 @@
-import {isNotificationEventRead} from '@/models/notification-read-logic'
+import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
 import type {NotificationPayload} from '@shm/shared/models/notification-payload'
 import {LoadedEventWithNotifMeta} from '@shm/shared/models/activity-service'
 import {classifyNotificationEvent} from '@shm/shared/models/notification-event-classifier'

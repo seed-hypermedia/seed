@@ -28,7 +28,6 @@ import {Separator} from './separator'
 import {SiteLogo} from './site-logo'
 import {SiteSidebarToggle} from './site-sidebar-context'
 import {Tooltip} from './tooltip'
-import useMedia from './use-media'
 import {cn} from './utils'
 
 // Stable width estimator functions
@@ -626,67 +625,3 @@ export function MobileMenu({
 }
 
 export type AutoHideSiteHeaderClassName = 'translate-y-0' | '-translate-y-full'
-
-export function useAutoHideSiteHeader(scrollContainerRef?: React.RefObject<HTMLElement>) {
-  const media = useMedia()
-  const prevScrollPos = useRef(0)
-  const [isHidden, setIsHidden] = useState(false)
-
-  useEffect(() => {
-    const handleScroll = () => {
-      let currentScrollPos: number
-
-      // Get scroll position from appropriate source
-      if (media.gtSm && scrollContainerRef?.current) {
-        // Desktop: use custom scroll container
-        currentScrollPos = scrollContainerRef.current.scrollTop
-      } else if (!media.gtSm) {
-        // Mobile: use window scroll
-        currentScrollPos = window.scrollY
-      } else {
-        // Desktop without container ref - skip
-        return
-      }
-
-      const threshold = 10 // Prevent flickering on small movements
-
-      // Only update if scroll difference is significant
-      if (Math.abs(currentScrollPos - prevScrollPos.current) < threshold) {
-        return
-      }
-
-      // Hide when scrolling down past 50px, show when scrolling up
-      if (currentScrollPos > prevScrollPos.current && currentScrollPos > 50) {
-        setIsHidden(true)
-      } else {
-        setIsHidden(false)
-      }
-
-      prevScrollPos.current = currentScrollPos
-    }
-
-    // Attach scroll listener to appropriate target
-    if (media.gtSm && scrollContainerRef?.current) {
-      // Desktop: listen to custom container
-      const container = scrollContainerRef.current
-      container.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        container.removeEventListener('scroll', handleScroll)
-      }
-    } else if (!media.gtSm) {
-      // Mobile: listen to window
-      window.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        window.removeEventListener('scroll', handleScroll)
-      }
-    }
-    // Desktop without scroll ref - no cleanup needed
-    return undefined
-  }, [media.gtSm, scrollContainerRef])
-
-  return {
-    hideSiteHeaderClassName: isHidden ? '-translate-y-full' : ('translate-y-0' as AutoHideSiteHeaderClassName),
-    hideMobileBarClassName: isHidden ? 'opacity-40' : '',
-    onScroll: () => {}, // Keep for backward compatibility
-  }
-}

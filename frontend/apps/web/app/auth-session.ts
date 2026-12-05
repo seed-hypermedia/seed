@@ -287,33 +287,6 @@ export async function handleCallback(config?: Partial<HypermediaAuthConfig>): Pr
 }
 
 /**
- * Retrieve a stored session from IndexedDB for a given Vault URL.
- */
-export async function getSession(vaultUrl: string): Promise<StoredSession | null> {
-  const record = await getAuthSession(vaultUrl)
-  if (!record) return null
-  return {
-    keyPair: record.keyPair,
-    publicKeyRaw: record.publicKeyRaw,
-    principal: record.principal,
-    vaultUrl: record.vaultUrl,
-    createdAt: record.createTime,
-  }
-}
-
-/**
- * Sign data using the session's non-extractable private key.
- */
-export async function signWithSession(session: StoredSession, data: Uint8Array): Promise<Uint8Array> {
-  const sig = await crypto.subtle.sign(
-    'Ed25519' as unknown as AlgorithmIdentifier,
-    session.keyPair.privateKey,
-    data as ArrayBufferView<ArrayBuffer>,
-  )
-  return new Uint8Array(sig)
-}
-
-/**
  * Remove a stored session from IndexedDB for a given Vault URL.
  */
 export async function clearSession(vaultUrl: string): Promise<void> {

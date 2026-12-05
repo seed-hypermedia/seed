@@ -185,39 +185,3 @@ export function useWallet(walletId: string) {
     },
   })
 }
-
-type CreateInvoiceRequest = {
-  recipients: Record<string, number> // accountId: percentage
-  // @ts-expect-error
-  docId: UnpackedHypermediaId
-  amountSats: number
-  description: string
-}
-
-export function useCreateInvoice() {
-  return useMutation({
-    mutationFn: async (input: CreateInvoiceRequest) => {
-      const params = new URLSearchParams()
-      params.append('source', input.docId.uid)
-      params.append('memo', input.description)
-      params.append('amount', `${input.amountSats * 1000}`)
-      Object.entries(input.recipients).forEach(([accountId, amount]) => {
-        params.append('user', `${accountId},${amount}`)
-      })
-      const res = await fetch(
-        // @ts-expect-error
-        `${LIGHTNING_API_URL}/v2/invoice?${params.toString()}`,
-        {},
-      )
-      const serverInvoice = await res.json()
-      // @ts-expect-error
-      const invoice: HMInvoice = {
-        payload: serverInvoice.pr,
-        hash: serverInvoice.payment_hash,
-        amount: input.amountSats,
-        share: input.recipients,
-      }
-      return invoice
-    },
-  })
-}

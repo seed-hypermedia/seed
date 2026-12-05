@@ -27,16 +27,8 @@ import {CreateAppDialog, CreateToolDialog, CreateTriggerDialog} from '@shm/ui/ap
 import type {AppRef} from '@shm/ui/apps/publish'
 import {appResourceKind} from '@shm/ui/apps/tabs'
 import {useAgentServerOptions} from '@shm/ui/agents/models'
-import {Button} from '@shm/ui/button'
 import {DocumentCreateButton} from '@shm/ui/document-create-button'
 import {toast} from '@shm/ui/toast'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@shm/ui/components/dropdown-menu'
 import {Add} from '@shm/ui/icons'
 import {MenuItemType} from '@shm/ui/options-dropdown'
 import {emptyStructSchema} from '@shm/ui/schema/schema-editor'
@@ -239,44 +231,6 @@ function useCreateAgentAtLocation(
     return () => dialog.open({serverUrls, selectedAccountId, location: locationId})
   }, [atHome, dialog.open, locationId, selectedAccountId, serverUrls])
   return {open, content: dialog.content}
-}
-
-function CreateDocumentButtonContent({locationId}: {locationId: UnpackedHypermediaId}) {
-  const {menuItem, content} = useCreateDocumentMenuItem({locationId})
-
-  if (!menuItem) return null
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="default" size="sm" className="justify-center">
-            <Add className="size-4" />
-            <span className="truncate">New</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          {menuItem.children?.map((item) => (
-            <div key={item.key}>
-              {item.key === 'import' ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem onClick={(event) => item.onClick?.(event as any)}>
-                {item.icon}
-                {item.label}
-              </DropdownMenuItem>
-            </div>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {content}
-    </>
-  )
-}
-
-/** Renders the standalone document creation dropdown used outside the document top bar. */
-export function CreateDocumentButton({locationId}: {locationId?: UnpackedHypermediaId}) {
-  if (!locationId) return null
-
-  return <CreateDocumentButtonContent locationId={locationId} />
 }
 
 /**

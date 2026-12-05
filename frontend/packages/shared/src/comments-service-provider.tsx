@@ -4,21 +4,7 @@ import {
 } from '@seed-hypermedia/client'
 import {useMutation} from '@tanstack/react-query'
 import {createContext, PropsWithChildren, ReactNode, useContext, useMemo, useCallback, useState} from 'react'
-import {
-  HMBlockNode,
-  HMComment,
-  HMListCommentsByReferenceInput,
-  HMListCommentsInput,
-  HMListDiscussionsInput,
-  UnpackedHypermediaId,
-} from '@seed-hypermedia/client/hm-types'
-import {
-  useBlockDiscussions,
-  useCommentReplyCount as useModelCommentReplyCount,
-  useCommentVersions as useModelCommentVersions,
-  useDocumentComments,
-  useDocumentDiscussions,
-} from './models/comments'
+import {HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {invalidateQueries} from './models/query-client'
 import {queryKeys} from './models/query-keys'
 import {useUniversalClient} from './routing'
@@ -150,18 +136,6 @@ export function useCommentsServiceContext() {
   return context
 }
 
-export function useCommentsService(params: HMListCommentsInput) {
-  return useDocumentComments(params.targetId)
-}
-
-export function useDiscussionsService(params: HMListDiscussionsInput) {
-  return useDocumentDiscussions(params.targetId, params.commentId)
-}
-
-export function useBlockDiscussionsService(params: HMListCommentsByReferenceInput) {
-  return useBlockDiscussions(params.targetId)
-}
-
 export function useHackyAuthorsSubscriptions(authorIds: string[]) {
   const context = useCommentsServiceContext()
   context.useHackyAuthorsSubscriptions?.(authorIds)
@@ -268,13 +242,4 @@ export function useUpdateComment() {
       )
     },
   })
-}
-
-/** Query hook to fetch all versions (edit history) of a comment. */
-export function useCommentVersions(commentId: string | null | undefined) {
-  return useModelCommentVersions(commentId)
-}
-
-export function useCommentReplyCount({id}: {id: string}) {
-  return useModelCommentReplyCount({id})
 }

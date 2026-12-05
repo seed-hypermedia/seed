@@ -1,7 +1,7 @@
 import type {MentionThreadContext} from '@shm/shared/models/mention-ranking'
 import type {DomainResolverFn} from '@seed-hypermedia/client'
 import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
-import {HMBlockNode, HMMetadata, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {HMBlockNode, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useCommentDraftReferences, type CommentDraftReference} from '@shm/shared/comments-service-provider'
 import {blocksHaveDraftContent} from './comment-editor-draft-content'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
@@ -215,16 +215,6 @@ export function useCommentEditor(
   return {
     editor,
   }
-}
-
-export interface CommentEditorProps {
-  draft: Array<HMBlockNode>
-  onSubmit: (content: Array<HMBlockNode>) => Promise<void>
-  onDelete: (draftKey: string) => Promise<void>
-  onMedia: () => Promise<void>
-  /** Focus the editor on mount. Renamed from `autoFocus` to avoid the `jsx-a11y/no-autofocus` rule; focus is driven imperatively via effect. */
-  focusOnMount?: boolean
-  signer?: HMMetadata
 }
 
 /**

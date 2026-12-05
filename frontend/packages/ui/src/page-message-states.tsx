@@ -5,9 +5,6 @@ import {Button} from './button'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
 
-// Re-export PageLayout from its own file for backwards compatibility
-export {PageLayout} from './page-layout'
-
 /**
  * Generic message box for page-level states (loading, errors, not found, etc.)
  * Used by document, feed, and directory pages.

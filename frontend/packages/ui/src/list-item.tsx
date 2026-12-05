@@ -1,6 +1,6 @@
 import {unpackHmId} from '@shm/shared'
 import {ArrowDownRight, ChevronDown, ChevronRight} from 'lucide-react'
-import {ComponentProps, ReactNode, useState} from 'react'
+import {ReactNode} from 'react'
 import {Button, ButtonProps} from './button'
 import {DraftBadge} from './draft-badge'
 import {useHighlighter} from './highlight-context'
@@ -129,22 +129,5 @@ export function SmallListItem({
         </>
       ) : null}
     </Button>
-  )
-}
-
-export function SmallListGroupItem({
-  items,
-  defaultExpanded,
-  ...props
-}: {
-  items: ReactNode[]
-  defaultExpanded?: boolean
-} & ComponentProps<typeof SmallListItem>) {
-  const [isCollapsed, setIsCollapsed] = useState(defaultExpanded ? false : true)
-  return (
-    <>
-      <SmallListItem {...props} isCollapsed={items.length ? isCollapsed : null} onSetCollapsed={setIsCollapsed} />
-      {isCollapsed ? null : items}
-    </>
   )
 }
