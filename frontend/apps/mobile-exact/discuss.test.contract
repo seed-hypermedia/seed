@@ -47,7 +47,7 @@ test "discuss: composing without an identity prompts to create one"
   expect tree has "me-word-1"
 
 test "discuss: post a comment and replies on dev.hyper.media with a throwaway key"
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -61,7 +61,7 @@ test "discuss: post a comment and replies on dev.hyper.media with a throwaway ke
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   expect tree has "discussion-add"

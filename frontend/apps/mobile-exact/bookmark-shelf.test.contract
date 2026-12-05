@@ -4,7 +4,8 @@ test "Start and All bookmarks show the same visible new-comment count"
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -34,7 +35,8 @@ test "Opening a changed bookmark clears its count on both shelves"
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -83,7 +85,7 @@ test "owner switching and relaunch never copy another owner's bookmark"
   clock data
   back
   clock settle
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -98,7 +100,7 @@ test "owner switching and relaunch never copy another owner's bookmark"
   clock settle
   clock data
   expect text "bookmark-tile-0-title" == "Latest fixture"
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -109,7 +111,7 @@ test "owner switching and relaunch never copy another owner's bookmark"
   clock data
   clock settle
   expect text "me-current-name" == "alice"
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   expect text "bookmark-tile-0-title" == "Seed documentation"
@@ -127,7 +129,7 @@ test "owner switching and relaunch never copy another owner's bookmark"
   clock settle
   clock data
   expect text "bookmark-tile-0-title" == "Bookmark discussion fixture"
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -138,17 +140,17 @@ test "owner switching and relaunch never copy another owner's bookmark"
   clock data
   clock settle
   expect text "me-current-name" == "bob"
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   expect text "bookmark-tile-0-title" == "Seed documentation"
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-id-alice"
   clock settle
   clock data
   expect text "me-current-name" == "alice"
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   expect text "bookmark-tile-0-title" == "Bookmark discussion fixture"

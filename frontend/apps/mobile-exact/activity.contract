@@ -50,10 +50,14 @@ component ActivityScreen
     settings: action
     markAll: action
     openRow: action
+    // Seed Browser: the inbox is opened from the bell and closes back to the browser.
+    close: action
   view
     column navigationKey=eid navigationScroll=`activity-list-${eid}` position="absolute" inset=0 display="flex" flex-direction="column"
       header display="flex" align-items="center"
-        text title role="heading" aria-level=1 flex=1
+        button press=close testId="activity-done"
+          text "Done"
+        text title role="heading" aria-level=1 flex=1 testId="activity-title"
         if hasIdentity
           button press=settings aria-label="Email notifications" testId="activity-settings"
             image "symbol:settings"
@@ -62,9 +66,9 @@ component ActivityScreen
       if not hasIdentity or (ready and not page.available)
         scroll id=`activity-list-${eid}` flex=1 min-height=0
           column testId="activity-placeholder" padding=24
-            EmptyState(title="No identity selected", message="Choose or create an identity in Me to see its replies and mentions.", symbol="symbol:person")
+            EmptyState(title="No identity selected", message="Choose or create one in Identity to see its replies and mentions.", symbol="symbol:person")
               button press=openMe buttonStyle="bordered" testId="activity-open-me"
-                text "Open Me"
+                text "Open Identity"
       else if ready and page.available and page.days.length == 0 and error == "" and saveError == ""
         scroll id=`activity-list-${eid}` flex=1 min-height=0 refresh=retry
           column padding=24 testId="activity-empty"
@@ -134,7 +138,7 @@ component ActivityEmailScreen
           section
             text "Choose an identity to set up email notifications."
             button press=openMe testId="activity-email-me"
-              text "Open Me"
+              text "Open Identity"
         else
           if loadError != ""
             section

@@ -1,0 +1,81 @@
+// Seed Browser step 4: no tab bar. Identity (formerly Me), Inbox (formerly Activity) and Agents open over the browser
+// and close with Done, and the Identity sheet reaches everything the Me tab did.
+test "identity sheet: a fresh install is read only with No identity chosen"
+  clock data
+  clock settle
+  expect state currentAccount == ""
+  tap "trail-identity"
+  clock settle
+  expect text "me-title" == "Identity"
+  expect tree has "me-none-current"
+  expect tree has "me-create"
+  expect tree has "me-import"
+  expect tree has "me-server"
+  expect tree has "me-vault"
+  tap "me-done"
+  clock settle
+  expect text "start-title" == "New tab"
+
+test "identity sheet: switching to No identity makes the browser read only without leaving the page"
+  clock data
+  clock settle
+  tap "trail-identity"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect tree has "me-current"
+  expect tree missing "me-none-current"
+  tap "me-done"
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "trail-identity"
+  clock settle
+  tap "me-none"
+  clock settle
+  expect state currentAccount == ""
+  expect tree has "me-none-current"
+  expect tree missing "me-current"
+  tap "me-done"
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect state currentAccount == ""
+
+test "identity sheet: Inbox and Agents open from it, and Done goes back to the page"
+  clock data
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "trail-identity"
+  clock settle
+  tap "me-inbox"
+  clock settle
+  expect tree has "activity-placeholder"
+  expect text "activity-title" == "Inbox"
+  tap "activity-done"
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "trail-identity"
+  clock settle
+  tap "me-agents"
+  clock settle
+  expect tree has "agents-placeholder"
+  tap "agents-done"
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect enabled "trail-back"

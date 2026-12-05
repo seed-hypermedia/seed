@@ -161,9 +161,13 @@ component AgentsScreen
     account: string
     retry: action
     follow: action
+    // Seed Browser: Agents is opened from Ask and the identity sheet and closes back to the browser.
+    close: action
   view
     column navigationKey=eid navigationScroll=`agents-${eid}` position="absolute" inset=0
       header display="flex" align-items="center" gap=8
+        button press=close testId="agents-done"
+          text "Done"
         text "Agents" role="heading" aria-level=1 flex=1
         button press=follow("/agents/new")
           disabled=(account == "")
@@ -193,11 +197,11 @@ component AgentsScreen
           section
             column gap=2 padding-top=4 padding-bottom=4 testId="agents-no-identity"
               text "Choose an identity" font="-exact-headline"
-              text "Agent servers accept signed requests. Choose or create an identity in Me to start a conversation." font="-exact-subheadline"
+              text "Agent servers accept signed requests. Choose or create one in Identity to start a conversation." font="-exact-subheadline"
                 color="-exact-secondary-label"
             button press=follow("/me") testId="agents-identity"
               image "symbol:person"
-              text "Open Me" flex=1
+              text "Open Identity" flex=1
         else if loading and not ready
           section
             text "Loading agents…" color="-exact-secondary-label" testId="agents-loading"

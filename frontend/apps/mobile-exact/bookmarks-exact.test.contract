@@ -5,7 +5,8 @@ test "a fixed block is saved, reopened exactly and removed"
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -48,7 +49,8 @@ test "a fixed text range is saved, reopened exactly and removed"
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -102,7 +104,7 @@ test "a nested reply bookmark selects that reply and posts under it"
   clock data
   clock settle
   expect state server == "http://localhost:4790"
-  tap "tab-read"
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"
@@ -147,7 +149,8 @@ test "a discussion view bookmark reopens the native discussion"
   type "me-server-input" "http://localhost:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"

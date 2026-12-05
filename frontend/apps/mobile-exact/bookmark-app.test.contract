@@ -4,7 +4,8 @@ test "a saved app Pages address shows its native page list after reopen and Retr
   type "me-server-input" "http://127.0.0.1:4790"
   tap "me-server-connect"
   clock data
-  tap "tab-read"
+  back
+  tap "me-done"
   clock settle
   clock data
   tap "open-site"

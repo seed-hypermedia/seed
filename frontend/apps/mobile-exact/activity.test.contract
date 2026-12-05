@@ -1,7 +1,7 @@
 // All identities are throwaway fixture seeds. Writes go only to the local combined server.
 test "activity: no identity offers Me"
   fail fetch "https://hyper.media/hm/api/notify"
-  tap "tab-activity"
+  tap "start-inbox"
   clock settle
   expect tree has "activity-open-me"
   expect tree missing "activity-settings"
@@ -13,7 +13,7 @@ test "activity: grouped days, unread dots, mark all read and push a document"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -30,7 +30,8 @@ test "activity: grouped days, unread dots, mark all read and push a document"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   expect text "activity-day-2026-01-01" == "Today"
@@ -48,7 +49,8 @@ test "activity: grouped days, unread dots, mark all read and push a document"
   clock settle
   expect state nav.tab == "read"
   expect text "doc-title" == "Hypermedia"
-  tap "tab-activity"
+  tap "trail-identity"
+  tap "me-inbox"
   clock data
   clock settle
   expect text "activity-unread-count" == "1 unread"
@@ -63,7 +65,7 @@ test "activity: email validation, pending, poll verified, change and turn off"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -80,7 +82,8 @@ test "activity: email validation, pending, poll verified, change and turn off"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   tap "activity-settings"
@@ -113,7 +116,7 @@ test "activity: expired verification can be resent"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000,"scenario":"expired"} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -130,7 +133,8 @@ test "activity: expired verification can be resent"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   tap "activity-settings"
@@ -144,7 +148,7 @@ test "activity: service errors retry to an empty inbox"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000,"scenario":"failure"} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -161,7 +165,8 @@ test "activity: service errors retry to an empty inbox"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   expect text "activity-error" == "Notification service is temporarily unavailable."
@@ -175,7 +180,7 @@ test "activity: switching identities scopes the inbox and email draft"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -192,7 +197,8 @@ test "activity: switching identities scopes the inbox and email draft"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   tap "activity-mark-all"
@@ -203,7 +209,10 @@ test "activity: switching identities scopes the inbox and email draft"
   tap "activity-email-save"
   clock data
   expect text "activity-email-status" == "Pending verification: first@example.com"
-  tap "tab-me"
+  back
+  clock settle
+  tap "activity-done"
+  tap "trail-identity"
   clock settle
   tap "me-import"
   clock settle
@@ -212,8 +221,11 @@ test "activity: switching identities scopes the inbox and email draft"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
+  clock settle
+  tap "activity-settings"
   clock settle
   expect text "activity-email-status" == "No email configured"
   expect text "activity-email-input" == ""
@@ -227,7 +239,7 @@ test "activity: a minute on the inbox signs one request"
   fail fetch "https://hyper.media/hm/api/notify"
   epoch "2026-01-01T12:00:00Z"
   request POST "/activity/reset" {"now":1767268800000} as fixture
-  tap "tab-me"
+  tap "trail-identity"
   clock settle
   tap "me-server"
   clock settle
@@ -243,7 +255,8 @@ test "activity: a minute on the inbox signs one request"
   tap "me-import-save"
   clock data
   clock settle
-  tap "tab-activity"
+  tap "me-done"
+  tap "start-inbox"
   clock data
   clock settle
   expect text "activity-unread-count" == "2 unread"
@@ -263,13 +276,13 @@ test "activity: a minute on the inbox signs one request"
   clock settle
   request POST "/activity/posts" {"min":1,"max":1,"reset":true} as fixture
   expect tree missing "activity-error"
-  tap "tab-read"
+  tap "activity-done"
   clock settle
   request POST "/activity/time" {"now":1767268920000} as fixture
   clock +60000
   clock data
   request POST "/activity/posts" {"max":0} as fixture
-  tap "tab-activity"
+  tap "start-inbox"
   clock data
   clock settle
   request POST "/activity/posts" {"min":1,"max":1} as fixture
