@@ -11,13 +11,11 @@ import {reportError} from '@/errors'
 import {grpcClient} from '@/grpc-client'
 import {useSelectedAccountId} from '@/selected-account'
 import {client} from '@/trpc'
-import {Timestamp, toPlainMessage} from '@bufbuild/protobuf'
 import {Code, ConnectError} from '@connectrpc/connect'
 import {createRedirectRef, createVersionRef, followToDocument, type SeedClient} from '@seed-hypermedia/client'
 import {EditorBlock} from '@seed-hypermedia/client/editor-types'
 import {
   HMAnnotation,
-  HMBlock,
   HMBlockNode,
   HMDocument,
   HMPublishBlobsInput,
@@ -26,7 +24,6 @@ import {
   HMDraftContent,
   HMDraftMeta,
   HMListedDraft,
-  HMResourceFetchResult,
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -35,10 +32,10 @@ import {getCommentTargetId, getParentPaths, UniversalClient, useUniversalClient}
 import {ResourceVisibility} from '@shm/shared/client/.generated/documents/v3alpha/documents_pb'
 import {AnnounceBlobsProgress} from '@shm/shared/client/.generated/p2p/v1alpha/syncing_pb'
 import {BIG_INT, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
-import {extractRefs, getAnnotations} from '@shm/shared/content'
+import {getAnnotations} from '@shm/shared/content'
 import {prepareHMDocument} from '@shm/shared/document-utils'
 import {retargetQueryBlockIncludesForPublish} from '@shm/shared/models/document-machine'
-import {prepareHMDocumentInfo, useResource, useResources} from '@shm/shared/models/entity'
+import {prepareHMDocumentInfo, useResource} from '@shm/shared/models/entity'
 import {invalidateAfterPublish} from '@shm/shared/models/post-publish-cache'
 import {invalidateQueries, queryClient} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
@@ -56,17 +53,14 @@ import {buildInlineDraftWrite} from '@shm/shared/utils/inline-draft'
 export {filterChildDrafts}
 import {hmId, hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {entityQueryPathToHmIdPath, hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
-import {DocNavigationItem} from '@shm/ui/navigation'
 import {freezeSchemaDraft} from '@shm/ui/schema/schema-document'
 import {getAgentServerHealth} from '@shm/ui/agents/client'
 import {resolveAppServerUrl} from '@shm/ui/apps/running'
 import {PushResourceStatus} from '@shm/ui/push-toast'
-import {useMutation, UseMutationOptions, useQuery, UseQueryOptions} from '@tanstack/react-query'
-import {findParentNode} from '@tiptap/core'
+import {useMutation, UseMutationOptions, useQuery} from '@tanstack/react-query'
 import {nanoid} from 'nanoid'
-import {useEffect, useMemo} from 'react'
+import {useMemo} from 'react'
 import {hmBlockSchema} from '../editor'
-import {pathNameify} from '../utils/path'
 import {computeNewDraftParams, resolvePublishPath} from '../utils/publish-utils'
 import {useNavigate} from '../utils/useNavigate'
 import {useBroadcastWindowEvent} from '../utils/window-events'
@@ -84,16 +78,6 @@ import {
   getMovedChildPath,
   isChildDocumentPath,
 } from './document-relocation'
-
-/**
- * Extended draft type returned by app-drafts.ts listAccount/list endpoints.
- * These endpoints compute locationId/editId from the raw uid+path fields.
- *
- * Re-exported from `@shm/shared/draft-breadcrumb-context` so platform
- * providers and shared UI agree on the shape.
- */
-import type {HMListedDraftWithLocation} from '@shm/shared/draft-breadcrumb-context'
-export type {HMListedDraftWithLocation}
 
 export function useDraftList() {
   return useQuery({
@@ -205,58 +189,6 @@ export function useUpdateDraftMetadata() {
       invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT])
     },
   })
-}
-
-export type EmbedsContent = HMResourceFetchResult[]
-
-export function useDocumentEmbeds(
-  doc: HMDocument | undefined | null,
-  enabled?: boolean,
-  opts?: {skipCards: boolean},
-): EmbedsContent {
-  // todo: query for comments here as well
-  const docRefs = useMemo(() => {
-    return extractRefs(doc?.content || [], opts?.skipCards)
-  }, [doc, enabled])
-  const entities = useResources(docRefs.map((r) => r.refId))
-  return entities
-    .map((entity) => {
-      return entity.data
-    })
-    .filter((e) => !!e)
-}
-
-// TODO: Duplicate (apps/site/server/routers/_app.ts#~187)
-export function sortDocuments(a?: Timestamp, b?: Timestamp) {
-  let dateA = a ? a.toDate().getTime() : 0
-  let dateB = b ? b.toDate().getTime() : 1
-
-  return dateB - dateA
-}
-
-export function getDefaultShortname(docTitle: string | undefined, docId: string) {
-  const unpackedId = unpackHmId(docId)
-  const idShortname = unpackedId ? unpackedId.uid.slice(0, 5).toLowerCase() : ''
-  const kebabName = docTitle ? pathNameify(docTitle) : idShortname
-  const shortName = kebabName.length > 40 ? kebabName.substring(0, 40) : kebabName
-  return shortName
-}
-
-function useDraftDiagnosis() {
-  const appendDraft = useMutation({
-    mutationFn: (input: {draftId: string; event: unknown}) => client.diagnosis.appendDraftLog.mutate(input),
-  })
-  const completeDraft = useMutation({
-    mutationFn: (input: {draftId: string; event: unknown}) => client.diagnosis.completeDraftLog.mutate(input),
-  })
-  return {
-    append(draftId: string, event: unknown) {
-      return appendDraft.mutateAsync({draftId, event})
-    },
-    complete(draftId: string, event: unknown) {
-      return completeDraft.mutateAsync({draftId, event})
-    },
-  }
 }
 
 type PublishDraftInput = {
@@ -601,144 +533,6 @@ export function usePublishResource(
   })
 }
 
-export function useDocumentRead(id: UnpackedHypermediaId | undefined | false) {
-  useEffect(() => {
-    if (!id) return
-    grpcClient.documents
-      .updateDocumentReadStatus({
-        account: id.uid,
-        path: hmIdPathToEntityQueryPath(id.path),
-        isRead: true,
-      })
-      .then(() => {
-        invalidateQueries([queryKeys.LIST_ACCOUNTS])
-      })
-      .catch((error) => {
-        console.error('Error updating document read status', error)
-      })
-  }, [id])
-}
-
-export function useMarkAsRead() {
-  return async (ids: UnpackedHypermediaId[]) => {
-    await Promise.all(
-      ids.map(async (id) => {
-        const path = hmIdPathToEntityQueryPath(id.path)
-        await grpcClient.documents.updateDocumentReadStatus({
-          account: id.uid,
-          path,
-          isRecursive: true,
-          isRead: true,
-        })
-        invalidateQueries([queryKeys.LIST_ACCOUNTS])
-      }),
-    )
-  }
-}
-
-export type EditorDraftState = {
-  id: string
-  children: Array<HMBlock>
-  name: string
-  changes: DraftChangesState
-  webUrl: string
-  updatedAt: any
-}
-
-type DraftChangesState = {
-  moves: MoveBlockAction[]
-  changed: Set<string>
-  deleted: Set<string>
-  webUrl?: string
-}
-
-type MoveBlockAction = {
-  blockId: string
-  leftSibling: string
-  parent: string
-}
-
-export function queryDraft({
-  draftId,
-  diagnosis,
-  ...options
-}: {
-  draftId?: string
-  diagnosis?: ReturnType<typeof useDraftDiagnosis>
-} & UseQueryOptions<HMDocument | null>): UseQueryOptions<HMDocument | null> {
-  return {
-    enabled: !!draftId,
-    queryKey: [queryKeys.DRAFT, draftId],
-    useErrorBoundary: false,
-    queryFn: async () => {
-      try {
-        let serverDraft = null
-        // const doc = serverDraft
-        const doc = serverDraft ? toPlainMessage(serverDraft) : null
-
-        diagnosis?.append(draftId!, {
-          key: 'getDraft',
-          value: doc,
-        })
-
-        return doc
-      } catch (error) {
-        diagnosis?.append(draftId!, {
-          key: 'getDraftError',
-          value: JSON.stringify(error),
-        })
-        return null
-      }
-    },
-    ...options,
-  }
-}
-
-export const findBlock = findParentNode((node) => node.type.name === 'blockContainer')
-
-export function useDocTextContent(doc?: HMDocument | null) {
-  return useMemo(() => {
-    let res = ''
-    function extractContent(blocks: Array<HMBlockNode>) {
-      blocks.forEach((bn) => {
-        if (res.length < 300) {
-          res += extractBlockText(bn)
-        }
-      })
-
-      return res
-    }
-
-    function extractBlockText({block, children}: HMBlockNode) {
-      let content = ''
-      if (!block) return content
-      // @ts-expect-error
-      if (block.text) content += block.text
-
-      if (children?.length) {
-        let nc = extractContent(children)
-        content += nc
-      }
-
-      return content
-    }
-
-    if (doc?.content?.length) {
-      res = extractContent(doc.content)
-    }
-
-    return res
-  }, [doc])
-}
-
-export type BlocksMap = Record<string, BlocksMapItem>
-
-export type BlocksMapItem = {
-  parent: string
-  left: string
-  block: HMBlock
-}
-
 export async function pushResource(
   universalClient: UniversalClient,
   gwUrl: string,
@@ -1030,11 +824,6 @@ export function usePushResource() {
     pushResource(universalClient, gwUrl, id, onlyPushToHost, onStatusChange)
 }
 
-// Auto-link helpers moved to ./auto-link-parent.ts so tests can import them
-// without pulling in the editor bundle via documents.ts.
-export {autoLinkParentAfterPublish, documentContainsLinkToChild, documentHasSelfQuery} from './auto-link-parent'
-export type {AutoLinkParentResult} from './auto-link-parent'
-
 export function useListSite(id?: UnpackedHypermediaId) {
   return useQuery({
     queryKey: [queryKeys.DOC_LIST_DIRECTORY, id?.uid, 'ALL'],
@@ -1075,18 +864,6 @@ function observeBlocks(
     if (block.children) {
       observeBlocks(editor, block.children, onChange)
     }
-  })
-}
-
-export function useListProfileDocuments() {
-  return useQuery({
-    queryFn: async () => {
-      const res = await grpcClient.documents.listRootDocuments({
-        pageSize: BIG_INT,
-      })
-      return res.documents.map(toPlainMessage)
-    },
-    queryKey: [queryKeys.LIST_ROOT_DOCUMENTS],
   })
 }
 
@@ -1202,72 +979,6 @@ export function useCreateDraft(
     }
     navigate({key: 'document', id: plan.routeId})
   }
-}
-
-export function useForkDocument() {
-  const push = usePushResource()
-  const universalClient = useUniversalClient()
-  return useMutation({
-    mutationFn: async ({
-      from,
-      to,
-      signingAccountId,
-      origin,
-    }: {
-      from: UnpackedHypermediaId
-      to: UnpackedHypermediaId
-      signingAccountId: string
-      origin?: DocumentCardActionOrigin
-    }) => {
-      if (!universalClient.getSigner) throw new Error('Signing not available')
-      // Follows redirects so a republished path can be forked: the fork points at the content
-      // the path currently re-publishes. The fresh generation lets the fork supersede any
-      // redirect Ref already sitting at the destination path.
-      const {document: doc} = await followToDocument(universalClient as unknown as SeedClient, from)
-      const signer = universalClient.getSigner(signingAccountId)
-      const refInput = await createVersionRef(
-        {
-          space: to.uid,
-          path: hmIdPathToEntityQueryPath(to.path),
-          genesis: doc.generationInfo?.genesis ?? doc.genesis,
-          version: doc.version,
-          generation: Date.now(),
-        },
-        signer,
-      )
-
-      let pendingJobId: string | undefined
-      if (to.path?.length) {
-        const parentId = hmId(to.uid, {path: to.path.slice(0, -1)})
-        const parent = await universalClient.request('Resource', parentId)
-        if (parent.type !== 'document' || !parent.document.version || parent.document.visibility === 'PRIVATE')
-          throw new Error('Destination parent must be published and public')
-        const queued = await client.documentCardCleanup.enqueue
-          .mutate({
-            operation: 'add',
-            parentDocumentId: parentId.id,
-            targetDocumentId: to.id,
-            signingAccountUid: signingAccountId,
-            awaitingPrimary: {
-              documentId: to.id,
-              expectedType: 'document',
-              expectedVersion: doc.version,
-              expectedGenesis: doc.genesis,
-            },
-          })
-          .catch((error) => {
-            console.error('Could not persist fork parent maintenance', error)
-            toast.error('Parent maintenance could not be saved; please review the fork parent manually.')
-          })
-        pendingJobId = queued?.jobId
-      }
-      await universalClient.publish(refInput)
-      if (pendingJobId) await client.documentCardCleanup.release.mutate({jobId: pendingJobId}).catch(console.error)
-
-      push(from)
-      push(to)
-    },
-  })
 }
 
 type PlannedMove = {
@@ -1817,48 +1528,4 @@ export function useRepublishDocument() {
       invalidateQueries([queryKeys.LIST_ROOT_DOCUMENTS])
     },
   })
-}
-
-export function getDraftEditId(
-  draftData?: {
-    destinationUid: string | undefined
-    destinationPath: string[] | undefined
-    isNewChild: boolean | undefined
-  } | null,
-): UnpackedHypermediaId | undefined {
-  if (!draftData) return undefined
-  if (draftData.isNewChild) {
-    return undefined
-  } else if (!draftData.destinationUid) {
-    return undefined
-  } else {
-    return hmId(draftData.destinationUid, {
-      path: draftData.destinationPath,
-    })
-  }
-}
-
-export function useSiteNavigationItems(
-  siteHomeEntity: HMResourceFetchResult | undefined | null,
-): DocNavigationItem[] | null {
-  if (!siteHomeEntity) return null
-  const navNode = siteHomeEntity.document?.detachedBlocks?.navigation
-  const navItems: DocNavigationItem[] = navNode
-    ? navNode.children
-        ?.map((itemBlock) => {
-          if (itemBlock.block.type !== 'Link') return null
-          const id = unpackHmId(itemBlock.block.link)
-          return {
-            key: itemBlock.block.id,
-            id: id || undefined,
-            webUrl: id ? undefined : itemBlock.block.link,
-            isPublished: true,
-            metadata: {
-              name: itemBlock.block.text || '?',
-            },
-          } satisfies DocNavigationItem
-        })
-        .filter((b) => !!b) || []
-    : []
-  return navItems
 }

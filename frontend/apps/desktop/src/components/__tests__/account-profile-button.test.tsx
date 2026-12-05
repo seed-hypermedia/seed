@@ -42,7 +42,6 @@ vi.mock('@/app-context', () => ({useIPC: () => ({invoke: vi.fn()})}))
 vi.mock('@/telemetry', () => ({reportTelemetry: vi.fn(), TelemetryStage: {}, telemetryKeyForRoute: vi.fn()}))
 vi.mock('@shm/ui/highlight-context', () => ({useHighlighter: () => () => ({})}))
 vi.mock('@shm/ui/account-avatar', () => ({AccountAvatar: () => null}))
-vi.mock('../onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 
 vi.mock('@/models/drafts', () => ({}))
 vi.mock('@/models/notification-inbox', () => ({}))

@@ -1,9 +1,7 @@
 import {Attribute, Node} from '@tiptap/core'
 import {TagParseRule} from '@tiptap/pm/model'
-import {BlockNoteDOMAttributes, BlockNoteEditor} from '../../..'
-import {mergeCSSClasses} from '../../../shared/utils'
-import styles from '../nodes/Block.module.css'
-import {BlockConfig, BlockSchema, BlockSpec, PropSchema, TipTapNode, TipTapNodeConfig} from './blockTypes'
+import {BlockNoteDOMAttributes} from '../../..'
+import {BlockConfig, BlockSchema, PropSchema, TipTapNode, TipTapNodeConfig} from './blockTypes'
 
 export function camelToDataKebab(str: string): string {
   return 'data-' + str.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase()
@@ -103,118 +101,6 @@ export function render<
     : {
         dom: blockContent,
       }
-}
-
-// A function to create custom block for API consumers
-// we want to hide the tiptap node from API consumers and provide a simpler API surface instead
-export function createBlockSpec<
-  BType extends string,
-  PSchema extends PropSchema,
-  ContainsInlineContent extends boolean,
-  BSchema extends BlockSchema,
-  BParseRules extends TagParseRule[],
->(blockConfig: BlockConfig<BType, PSchema, ContainsInlineContent, BSchema, BParseRules>): BlockSpec<BType, PSchema> {
-  const node = createTipTapBlock<
-    BType,
-    {
-      editor: BlockNoteEditor<BSchema>
-      domAttributes?: BlockNoteDOMAttributes
-    }
-  >({
-    name: blockConfig.type,
-    content: blockConfig.containsInlineContent ? 'inline*' : '',
-    selectable: blockConfig.selectable !== undefined ? blockConfig.selectable : blockConfig.containsInlineContent,
-
-    addAttributes() {
-      return propsToAttributes(blockConfig)
-    },
-
-    parseHTML() {
-      return parse(blockConfig)
-    },
-
-    renderHTML({HTMLAttributes}) {
-      return render(blockConfig, HTMLAttributes)
-    },
-
-    addNodeView() {
-      return ({HTMLAttributes, getPos}) => {
-        // Gets BlockNote editor instance
-        const editor = this.options.editor! as BlockNoteEditor<BSchema & {[k in BType]: BlockSpec<BType, PSchema>}>
-        // Gets position of the node
-        if (typeof getPos === 'boolean') {
-          throw new Error('Cannot find node position as getPos is a boolean, not a function.')
-        }
-        const pos = getPos()
-        // Gets TipTap editor instance
-        const tipTapEditor = editor._tiptapEditor
-        // Gets parent blockNode node
-        const blockNode = tipTapEditor.state.doc.resolve(pos!).node()
-        // Gets block identifier
-        const blockIdentifier = blockNode.attrs.id
-
-        // Get the block
-        const block = editor.getBlock(blockIdentifier)!
-        if (block.type !== blockConfig.type) {
-          throw new Error('Block type does not match')
-        }
-
-        // Render elements
-        const rendered = blockConfig.render(block as any, editor)
-
-        // Apply blockContent attributes directly to rendered.dom
-        const dom = rendered.dom
-        const blockContentDOMAttributes = this.options.domAttributes?.blockContent || {}
-        for (const [attribute, value] of Object.entries(blockContentDOMAttributes)) {
-          if (attribute !== 'class') {
-            dom.setAttribute(attribute, value)
-          }
-        }
-        dom.className = mergeCSSClasses(
-          dom.className,
-          // @ts-ignore
-          styles.blockContent,
-          blockContentDOMAttributes.class,
-        )
-        dom.setAttribute('data-content-type', blockConfig.type)
-        for (const [attribute, value] of Object.entries(HTMLAttributes)) {
-          dom.setAttribute(attribute, value)
-        }
-
-        // Add HTML attributes to contentDOM
-        if ('contentDOM' in rendered) {
-          const inlineContentDOMAttributes = this.options.domAttributes?.inlineContent || {}
-          // Add custom HTML attributes
-          for (const [attribute, value] of Object.entries(inlineContentDOMAttributes)) {
-            if (attribute !== 'class') {
-              rendered.contentDOM.setAttribute(attribute, value)
-            }
-          }
-          // Merge existing classes with inlineContent & custom classes
-          rendered.contentDOM.className = mergeCSSClasses(
-            rendered.contentDOM.className,
-            // @ts-ignore
-            styles.inlineContent,
-            inlineContentDOMAttributes.class,
-          )
-        }
-
-        return 'contentDOM' in rendered
-          ? {
-              dom,
-              contentDOM: rendered.contentDOM,
-            }
-          : {
-              dom,
-            }
-      }
-    },
-  })
-
-  return {
-    node: node as TipTapNode<BType>,
-    propSchema: blockConfig.propSchema,
-  }
 }
 
 export function createTipTapBlock<

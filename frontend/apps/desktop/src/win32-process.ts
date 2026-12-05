@@ -28,15 +28,6 @@ export function killProcessTree(pid: number): Promise<void> {
   })
 }
 
-export function killProcess(pid: number): Promise<void> {
-  return killProcessTree(pid)
-}
-
-export async function killProcessAndWait(pid: number, waitMs: number = 2000): Promise<void> {
-  await killProcessTree(pid)
-  await new Promise((resolve) => setTimeout(resolve, waitMs))
-}
-
 export async function forceKillChildProcess(child: ChildProcess): Promise<void> {
   if (!child.pid) {
     log.warn('[WIN32-PROCESS] Child process has no PID, cannot force kill')

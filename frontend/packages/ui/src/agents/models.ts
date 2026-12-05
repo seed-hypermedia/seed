@@ -13,7 +13,6 @@ import {
   type AgentDefinition,
   type AgentInfo,
   type AgentMessageBlock,
-  type AgentToolInput,
   type AgentRunActivity,
   type AgentRunUsage,
   type AgentTriggerInfo,
@@ -55,7 +54,7 @@ import * as cbor from '@shm/shared/cbor'
 import {getQueryClient, invalidateQueries} from '@shm/shared/models/query-client'
 import {UniversalAppContext} from '@shm/shared/routing'
 import type {NavRoute} from '@shm/shared/routes'
-import {AGENTS_LOCAL_SERVER_SETTING_KEY, LOCAL_APP_ENVIRONMENT_FEATURES_SETTING_KEY} from '@shm/shared/constants'
+import {LOCAL_APP_ENVIRONMENT_FEATURES_SETTING_KEY} from '@shm/shared/constants'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 // Deep import, not the `@shm/shared` barrel: that barrel pulls in protobuf, connectrpc, cheerio,
 // katex, lowlight and react-tweet, none of which belong in a React Native bundle. This module is
@@ -490,18 +489,6 @@ export function useLocalAgentServerState() {
   })
 }
 
-/** The persisted choice about the local app environment: `'on'`, `'off'`, or null before one is made. */
-export function useLocalAgentServerSetting() {
-  return useQuery({
-    queryKey: ['agents', 'settings', AGENTS_LOCAL_SERVER_SETTING_KEY],
-    queryFn: async (): Promise<'on' | 'off' | null> => {
-      const value = await getAgentsPlatform().getSetting(AGENTS_LOCAL_SERVER_SETTING_KEY)
-      return value === 'on' || value === 'off' ? value : null
-    },
-    useErrorBoundary: false,
-  })
-}
-
 /**
  * Whether the user has decided what the local app environment runs: the stored list, or null on a
  * build that has not settled it yet (see `useLocalAgentsServerMigration` in the desktop app).
@@ -918,20 +905,6 @@ export function useAgentServerUrl() {
       return tryNormalizeAgentServerUrl(stored) || getDefaultAgentServerUrl()
     },
     useErrorBoundary: false,
-  })
-}
-
-/** Persists the app environment to use by default; the mobile app's single-server setting. */
-export function useSetAgentServerUrl() {
-  return useMutation({
-    mutationFn: async (serverUrl: string) => {
-      const normalized = normalizeAgentServerUrl(serverUrl)
-      await getAgentsPlatform().setSetting(AGENT_SERVER_URL_KEY, normalized)
-      return normalized
-    },
-    onSuccess() {
-      invalidateQueries(['agents'])
-    },
   })
 }
 
@@ -1541,24 +1514,6 @@ export function useDeleteSigningIdentity(serverUrl: string | undefined, accountU
   })
 }
 
-/** Lists configured model providers for each configured server. */
-export function useModelProviderLists(serverUrls: string[] | undefined, accountUid: string | null | undefined) {
-  return useQueries({
-    queries: (serverUrls || []).map((serverUrl) => ({
-      queryKey: ['agents', 'providers', serverUrl, accountUid],
-      queryFn: async (): Promise<ModelProviderInfo[]> => {
-        if (!accountUid) return []
-        const res = await sendAgentAction({serverUrl, accountUid, action: {_: 'ListModelProviders'}})
-        if (res._ !== 'ListModelProvidersResponse') throw new Error('Unexpected ListModelProviders response')
-        return res.providers
-      },
-      enabled: !!accountUid,
-      retry: false,
-      useErrorBoundary: false,
-    })),
-  })
-}
-
 /** Deletes a configured model provider and its API key secret. */
 export function useDeleteModelProvider(serverUrl: string | undefined, accountUid: string | null | undefined) {
   return useMutation({
@@ -1729,56 +1684,6 @@ export function useCancelProviderOAuth(serverUrl: string | undefined, accountUid
     },
     onSuccess(_res, loginId) {
       invalidateQueries(['agents', 'provider-oauth', serverUrl, accountUid, loginId])
-    },
-  })
-}
-
-/** Stores an OpenAI API key and configures the default desktop-test provider. */
-export function useSaveOpenAIProvider(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async (apiKey: string) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      if (!isSafeAgentServerSecretTarget(serverUrl)) {
-        throw new Error('Refusing to send API key to a non-local HTTP app environment. Use HTTPS for remote servers.')
-      }
-      const trimmed = apiKey.trim()
-      if (!trimmed) throw new Error('OpenAI API key is required')
-      await sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {_: 'SetSecret', name: 'openai-api-key', value: new TextEncoder().encode(trimmed)},
-      })
-      return sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {
-          _: 'SetModelProvider',
-          name: 'desktop-test',
-          provider: {type: 'openai', secretRefs: {apiKey: 'openai-api-key'}},
-        },
-      })
-    },
-    onSuccess() {
-      invalidateQueries(['agents', 'providers'])
-      invalidateQueries(['agents', 'provider-models'])
-    },
-  })
-}
-
-/** Ensures a simple provider exists for manual desktop testing. */
-export function useEnsureAgentProvider(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async () => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {
-          _: 'SetModelProvider',
-          name: 'desktop-test',
-          provider: {type: 'openai', secretRefs: {apiKey: 'openai-api-key'}, modelDefaults: {source: 'desktop'}},
-        },
-      })
     },
   })
 }
@@ -2012,26 +1917,6 @@ export function useAcceptAgentInvite(serverUrl: string | undefined, accountUid: 
   })
 }
 
-/** Declines one pending agent invitation. */
-export function useDeclineAgentInvite(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async (agentId: string) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({serverUrl, accountUid, action: {_: 'DeclineAgentInvite', agentId}})
-    },
-    async onMutate(agentId) {
-      if (!serverUrl || !accountUid) return undefined
-      return optimisticInviteRemoval(serverUrl, accountUid, agentId)
-    },
-    onError(_error, _agentId, rollback) {
-      rollback?.()
-    },
-    onSettled() {
-      invalidateQueries(['agents', 'invites'])
-    },
-  })
-}
-
 /** Deletes an existing server-hosted agent, dropping it from the cached lists immediately. */
 export function useDeleteAgent(serverUrl: string | undefined, accountUid: string | null | undefined) {
   return useMutation({
@@ -2248,63 +2133,6 @@ export function useAgentTools(
     enabled: !!serverUrl && !!accountUid && !!agentId,
     retry: false,
     useErrorBoundary: false,
-  })
-}
-
-/** Creates, edits, or atomically renames an authored tool document. */
-export function useSaveAgentTool(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async ({
-      agentId,
-      tool,
-      previousName,
-    }: {
-      agentId: string
-      tool: AgentToolInput
-      previousName?: string
-    }) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      const res = await sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {_: 'SaveAgentTool', agentId, tool, ...(previousName ? {previousName} : {})},
-      })
-      if (res._ !== 'SaveAgentToolResponse') throw new Error('Unexpected SaveAgentTool response')
-      return res
-    },
-    onSuccess() {
-      invalidateQueries(['agents', 'tools'])
-    },
-  })
-}
-
-/** Permanently deletes an authored tool document. */
-export function useDeleteAgentTool(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async ({agentId, name}: {agentId: string; name: string}) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      const res = await sendAgentAction({serverUrl, accountUid, action: {_: 'DeleteAgentTool', agentId, name}})
-      if (res._ !== 'DeleteAgentToolResponse') throw new Error('Unexpected DeleteAgentTool response')
-      return res
-    },
-    async onMutate({agentId, name}) {
-      if (!serverUrl || !accountUid) return undefined
-      return applyOptimisticUpdates([
-        {
-          queryKey: ['agents', 'tools', serverUrl, accountUid, agentId],
-          update: (old: any) => {
-            if (!old || !Array.isArray(old.tools)) return old
-            return {...old, tools: old.tools.filter((tool: {name: string}) => tool.name !== name)}
-          },
-        },
-      ])
-    },
-    onError(_error, _variables, rollback) {
-      rollback?.()
-    },
-    onSettled() {
-      invalidateQueries(['agents', 'tools'])
-    },
   })
 }
 
@@ -3306,34 +3134,6 @@ export async function uploadFileToAgentServer({
   }
 }
 
-/** Uploads one session-private attachment; the returned id is referenced from a later message. */
-export function useUploadSessionAttachment(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    mutationFn: async ({
-      sessionId,
-      name,
-      mimeType,
-      content,
-    }: {
-      sessionId: string
-      name: string
-      mimeType?: string
-      content: Uint8Array
-    }) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      const res = await sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: mimeType
-          ? {_: 'UploadSessionAttachment', sessionId, name, mimeType, content}
-          : {_: 'UploadSessionAttachment', sessionId, name, content},
-      })
-      if (res._ !== 'UploadSessionAttachmentResponse') throw new Error('Unexpected UploadSessionAttachment response')
-      return res.attachment
-    },
-  })
-}
-
 /**
  * Resolves session attachment ids to `data:` URLs for rendering attached images in the chat
  * thread. Each id is fetched once and cached; unknown ids resolve to nothing (the block keeps its
@@ -3918,26 +3718,6 @@ export function addOptimisticSessionMessage(
     }
   })
   return messages
-}
-
-/** Creates a session for an existing server-hosted agent from the desktop GUI. */
-export function useCreateAgentSession(serverUrl: string | undefined, accountUid: string | null | undefined) {
-  return useMutation({
-    // No title by default: the agent names its session, with a server-side fallback from the first
-    // user message. Sending a display placeholder as a real title defeats both.
-    mutationFn: async ({agentId, title}: {agentId: string; title?: string}) => {
-      if (!serverUrl || !accountUid) throw new Error('Select an account and app environment first')
-      return sendAgentAction({
-        serverUrl,
-        accountUid,
-        action: {_: 'CreateSession', agentId, ...(title ? {title} : {}), clientRequestId: randomUUID()},
-      })
-    },
-    onSuccess() {
-      invalidateQueries(['agents', 'sessions', serverUrl, accountUid])
-      invalidateQueries(['agents', 'detail', serverUrl, accountUid])
-    },
-  })
 }
 
 /** Creates a session on the server associated with a listed agent. */

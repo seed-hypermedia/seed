@@ -1,4 +1,4 @@
-import {setup, fromPromise, assign, type ActorRefFrom} from 'xstate'
+import {setup, fromPromise, assign} from 'xstate'
 import type {ShapeHomeCandidate} from '../utils/shape-home'
 import type {DocumentCardCleanupJob} from './document-card-cleanup-machine'
 
@@ -382,6 +382,3 @@ export function createShapeHomeHelperMachine(effects: HelperEffects) {
     },
   })
 }
-
-export type ShapeHomeAnnouncementActor = ActorRefFrom<ReturnType<typeof createShapeHomeAnnouncementMachine>>
-export type ShapeHomeHelperActor = ActorRefFrom<ReturnType<typeof createShapeHomeHelperMachine>>
