@@ -1,0 +1,94 @@
+test "shell: a new tab shows the empty address pill, the tab count and no Share"
+  clock data
+  clock settle
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  expect text "start-title" == "New tab"
+  expect tree has "trail-identity"
+  expect tree has "trail-address"
+  expect tree missing "trail-proof"
+  expect disabled "trail-share"
+  expect tree has "trail-ask"
+  expect state trail.tabs.length == 2
+
+test "shell: a Seed page puts its title and green Seed origin in the pill and enables Share"
+  clock data
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect text "trail-title" == "Documents"
+  expect text "trail-proof" == "Seed · hyper.media"
+  expect enabled "trail-share"
+  expect tree missing "share-doc"
+
+test "shell: the identity button opens Me and Read returns to the same page"
+  clock data
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  tap "trail-identity"
+  clock settle
+  expect tree has "me-list"
+  tap "tab-read"
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect enabled "trail-back"
+
+test "shell: the new tab's bell opens Activity and Ask opens Agents, each returning to the same tab"
+  clock data
+  clock settle
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock data
+  clock settle
+  tap "start-inbox"
+  clock settle
+  expect tree has "activity-placeholder"
+  tap "tab-read"
+  clock settle
+  expect text "start-title" == "New tab"
+  tap "trail-ask"
+  clock settle
+  expect tree has "agents-placeholder"
+  tap "tab-read"
+  clock settle
+  expect text "start-title" == "New tab"
+
+test "shell: row 2 folds while a Seed page scrolls down and returns on a scroll up"
+  clock data
+  clock settle
+  tap "open-site"
+  clock settle
+  type "site-url" "https://hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "doc-title" == "Documents"
+  expect tree has "trail-back"
+  tap "doc-content" wheel 0 200
+  clock settle
+  tap "doc-content" wheel 0 200
+  clock settle
+  expect state trailCompact == true
+  expect tree missing "trail-back"
+  expect tree missing "trail-share"
+  expect tree has "trail-address"
+  tap "doc-content" wheel 0 -100
+  clock settle
+  expect state trailCompact == false
+  expect tree has "trail-back"
+  expect enabled "trail-share"

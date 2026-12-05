@@ -143,9 +143,9 @@ export async function loadThread(server: string, id: string): Promise<ThreadPage
       const root = rootId === c.id ? c : await fetchComment(server, rootId)
       rows = threadRows(rootId, [root, ...(root.id === c.id ? [] : [c])], authors, base(server))
     }
-    return {id, ref, docTitle: title, docHref: docHref(ref), error: '', comments: rows}
+    return {id, ref, targetUrl: hmUrl(ref), docTitle: title, docHref: docHref(ref), error: '', comments: rows}
   } catch (e) {
-    return {id, ref: '', docTitle: '', docHref: '', error: message(e), comments: []}
+    return {id, ref: '', targetUrl: '', docTitle: '', docHref: '', error: message(e), comments: []}
   }
 }
 
