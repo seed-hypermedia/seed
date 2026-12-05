@@ -42,7 +42,7 @@ function fixture() {
 test('flat view restores exact committed context, independent cursors and outgoing Seed offset', async () => {
   const f = fixture()
   const first = await f.cmd('resume')
-  expect(first).toEqual({frameId: '', frameSrc: '', liveBack: '', liveForward: '', token: '', kind: '', url: '', server: '', title: '', y: -1, tabs: [{id: 1, label: 'New tab'}], selected: 1,
+  expect(first).toEqual({frameId: '', frameSrc: '', liveBack: '', liveForward: '', token: '', kind: '', url: '', server: '', lookup: '', title: '', y: -1, tabs: [{id: 1, label: 'New tab'}], selected: 1,
     canBack: false, canForward: false, canUndo: false, error: ''})
   expect(f.writes).toHaveLength(0)
   const a = await f.cmd('navigate', '', ...seed)
@@ -194,4 +194,25 @@ test('reload, tab switch and same-URL reentry revoke the lease even for a high l
   expect(cold.frameId).not.toBe(reentry.frameId)
   expect(cold.frameSrc).toBe(landed)
   expect((await frameEvent(f, cold, 'commit', 1, landed)).error).toBe('')
+})
+
+
+test('exact URLs, service and lookup modes survive a reload and Back to Start', async () => {
+  const f = fixture()
+  const a = await f.cmd('navigate-bookmark', '', ...seed)
+  expect(a).toMatchObject({url: seed[1], server: seed[2], lookup: 'bookmark', canBack: true})
+  expect((await f.cmd('commit', a.token, ...seed)).error).toBe('')
+  const b = await f.cmd('navigate-scoped', a.token, ...seed)
+  expect(b).toMatchObject({url: seed[1], server: seed[2], lookup: 'scoped'})
+  expect((await f.cmd('commit', b.token, ...seed)).error).toBe('')
+  f.reopen()
+  const restored = await f.cmd('resume')
+  expect(restored).toMatchObject({url: seed[1], server: seed[2], lookup: 'scoped'})
+  const back = await f.cmd('back', restored.token)
+  expect(back).toMatchObject({url: seed[1], server: seed[2], lookup: 'bookmark'})
+  const start = await f.cmd('back', back.token)
+  expect(start).toMatchObject({url: '', token: '', canBack: false, canForward: true})
+  f.reopen()
+  expect(await f.cmd('resume')).toMatchObject({url: '', canForward: true})
+  expect(await f.cmd('forward')).toMatchObject({url: seed[1], lookup: 'bookmark'})
 })

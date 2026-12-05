@@ -7,7 +7,7 @@ export const TRAIL_LIMITS = {tabs: 8, entries: 32, url: 4096, title: 256, positi
 export const TRAIL_FILE = 'app:/data/read-trails.json'
 
 /** Exact spelling is retained. A Seed lookup service is independent of the default service. */
-export type TrailTarget = {kind: 'seed' | 'web'; url: string; server: string}
+export type TrailTarget = {kind: 'seed' | 'web'; url: string; server: string; lookup?: 'bookmark' | 'scoped' | 'site'}
 /** Null position means unknown, not the top of the page. No form contents belong here. */
 export type TrailPosition = {x: number; y: number; anchor: string; focus: string}
 /** A redirect commits on the requested entry rather than creating a phantom entry. */
@@ -83,14 +83,15 @@ function webURL(value: string): boolean {
 }
 function target(value: unknown): TrailTarget | null {
   if (!record(value) || !text(value.url, TRAIL_LIMITS.url) || !text(value.server, TRAIL_LIMITS.url)) return null
-  const {kind, url, server} = value
-  if (kind === 'web') return webURL(url) && server === '' ? {kind, url, server} : null
+  const {kind, url, server, lookup} = value
+  if (kind === 'web') return lookup === undefined && webURL(url) && server === '' ? {kind, url, server} : null
   if (kind !== 'seed' || !webURL(server)) return null
   const service = new URL(server)
   if (service.origin !== server) return null // Explicit origin, not a path or credential container.
   // Address resolution/read coverage belongs to READ-14. Never reinterpret an unknown view here.
   if (!webURL(url) && !/^hm:\/\/[^/?#\s\\@]+(?:[/?#][^\s\\\u0000-\u001f\u007f]*)?$/.test(url)) return null
-  return {kind, url, server}
+  if (lookup !== undefined && lookup !== 'bookmark' && lookup !== 'scoped' && lookup !== 'site') return null
+  return lookup ? {kind, url, server, lookup} : {kind, url, server}
 }
 function position(value: unknown): TrailPosition | null {
   if (!record(value) || !text(value.anchor, TRAIL_LIMITS.position) || !text(value.focus, TRAIL_LIMITS.position))
@@ -98,7 +99,7 @@ function position(value: unknown): TrailPosition | null {
   if (![value.x, value.y].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1e9)) return null
   return {x: value.x, y: value.y, anchor: value.anchor, focus: value.focus}
 }
-const sameTarget = (a: TrailTarget, b: TrailTarget) => a.kind === b.kind && a.url === b.url && a.server === b.server
+const sameTarget = (a: TrailTarget, b: TrailTarget) => a.kind === b.kind && a.url === b.url && a.server === b.server && a.lookup === b.lookup
 function empty(): TrailSnapshot {
   return {version: 1, nextId: 2, selectedTabId: 1, tabs: [{id: 1, cursor: -1, entries: []}], closedTab: null}
 }
@@ -158,7 +159,7 @@ export function decodeTrails(bytes: ArrayBuffer | Uint8Array): {
       value.cursor >= value.entries.length
     )
       recovered = true
-    if (entries.length && cursor < 0) {
+    if (entries.length && cursor < 0 && value.cursor !== -1) {
       cursor = 0
       recovered = true
     }
@@ -357,7 +358,7 @@ export class TrailSession {
       case 'traverse': {
         if (command.delta !== -1 && command.delta !== 1) return this.result(false, 'Invalid history direction.')
         const index = tab.cursor + command.delta
-        if (index < 0 || index >= tab.entries.length) return this.result(false, 'No history in that direction.')
+        if (index < -1 || index >= tab.entries.length) return this.result(false, 'No history in that direction.')
         if (command.type === 'web-traverse') {
           const neighbor = tab.entries[index]?.committed
           if (!this.matches(command.intent) || this.phase !== 'ready' || neighbor?.kind !== 'web' || neighbor.url !== command.url)
@@ -384,6 +385,7 @@ export class TrailSession {
           !committed ||
           committed.kind !== this.intent!.target.kind ||
           committed.server !== this.intent!.target.server ||
+          committed.lookup !== this.intent!.target.lookup ||
           typeof command.title !== 'string'
         )
           return this.result(false, 'Invalid commit or renderer change.')

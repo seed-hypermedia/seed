@@ -10,13 +10,13 @@ function project(r: TrailResult) {
   const target = entry?.committed ?? entry?.requested
   return {
     token: tokenOf(r.intent),
-    kind: target?.kind ?? '', url: target?.url ?? '', server: target?.server ?? '', title: entry?.title ?? '',
+    kind: target?.kind ?? '', url: target?.url ?? '', server: target?.server ?? '', lookup: target?.lookup ?? '', title: entry?.title ?? '',
     y: entry?.position?.y ?? -1,
     tabs: r.snapshot.tabs.map(t => {
       const e = t.entries[t.cursor]
       return {id: t.id, label: e?.title || e?.committed?.url || e?.requested.url || 'New tab'}
     }),
-    selected: tab.id, canBack: tab.cursor > 0, canForward: tab.cursor + 1 < tab.entries.length,
+    selected: tab.id, canBack: tab.cursor >= 0, canForward: tab.cursor + 1 < tab.entries.length,
     canUndo: !!r.snapshot.closedTab && r.snapshot.tabs.length < TRAIL_LIMITS.tabs,
     error: r.error || r.notice || (r.durable ? '' : 'Trails could not be saved on this device.'),
   }
@@ -88,12 +88,17 @@ async function apply(session: TrailSession, [op, token, kind, url, server, title
       if (!intent || r.phase !== 'ready' || entry?.committed?.kind !== 'seed') return reject(r, 'No ready reader position.')
       // An explicit checkpoint (e.g. background), not a per-frame scroll observer.
       return checkpoint()
+    case 'navigate-bookmark':
+    case 'navigate-scoped':
+    case 'navigate-site':
     case 'navigate':
     case 'commit':
     case 'web-link': {
       if (kind !== 'seed' && kind !== 'web') return reject(r, 'Unknown trail renderer.')
-      const target = {kind, url, server} as const
-      if (op === 'navigate') {
+      const lookup = op === 'navigate-bookmark' ? 'bookmark' : op === 'navigate-scoped' ? 'scoped' :
+        op === 'navigate-site' ? 'site' : op === 'commit' ? intent?.target.lookup : undefined
+      const target = lookup ? {kind, url, server, lookup} as const : {kind, url, server} as const
+      if (op !== 'commit' && op !== 'web-link') {
         if (tabId > 0 && tabId !== selected) return reject(r, 'The originating tab is no longer selected.')
         command = {type: 'navigate', tabId: selected, target}
         break

@@ -19,7 +19,7 @@ test "a fixed block is saved, reopened exactly and removed"
   expect tree missing "block-1"
   tap "bookmark-star"
   clock data
-  back
+  tap "trail-back"
   clock settle
   tap "bookmarks-all"
   clock settle
@@ -34,9 +34,9 @@ test "a fixed block is saved, reopened exactly and removed"
   expect text "page-details-bookmark" == "Remove bookmark"
   tap "page-details-bookmark"
   clock data
-  back
+  tap "trail-back"
   clock settle
-  expect text "bookmark-row-0-example" == "Example"
+  expect tree has "start-title"
 
 // The same fixed revision with a text selector shows only the requested code points.
 test "a fixed text range is saved, reopened exactly and removed"
@@ -59,7 +59,7 @@ test "a fixed text range is saved, reopened exactly and removed"
   expect tree missing "block-1"
   tap "bookmark-star"
   clock data
-  back
+  tap "trail-back"
   clock settle
   tap "bookmarks-all"
   clock settle
@@ -74,9 +74,9 @@ test "a fixed text range is saved, reopened exactly and removed"
   expect text "page-details-bookmark" == "Remove bookmark"
   tap "page-details-bookmark"
   clock data
-  back
+  tap "trail-back"
   clock settle
-  expect text "bookmark-row-0-example" == "Example"
+  expect tree has "start-title"
 
 // The loopback server rejects a PublishBlobs request unless the signed parent is
 // the bookmarked reply (and its root is the original thread).
@@ -117,7 +117,7 @@ test "a nested reply bookmark selects that reply and posts under it"
   clock data
   back
   clock settle
-  back
+  tap "trail-back"
   clock settle
   tap "bookmarks-all"
   clock settle

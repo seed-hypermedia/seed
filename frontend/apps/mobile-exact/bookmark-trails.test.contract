@@ -1,0 +1,48 @@
+test "a bookmarked block stays exact across Start, another tab, and Back and Forward"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#wanted"
+  tap "site-url-open"
+  clock data
+  clock settle
+  expect text "code-block" == "archived block text"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect tree has "start-title"
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
+  expect text "code-block" == "archived block text"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-new"
+  clock settle
+  clock data
+  expect tree has "bookmarks-grid"
+  expect disabled "trail-forward"
+  tap "trail-tabs"
+  clock settle
+  tap "trail-select-1"
+  clock settle
+  clock data
+  expect text "code-block" == "archived block text"
+  tap "trail-back"
+  clock settle
+  clock data
+  expect tree has "start-title"
+  tap "trail-forward"
+  clock settle
+  clock data
+  expect text "code-block" == "archived block text"
+  expect tree missing "block-1"

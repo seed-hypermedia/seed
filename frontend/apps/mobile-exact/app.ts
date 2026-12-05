@@ -10,6 +10,7 @@ import {sources as discuss} from './src/discuss/sources'
 import {sources as me} from './src/me/sources'
 import {bookmarkSources} from './src/read/bookmark-reader'
 import {sources as read} from './src/read/sources'
+import {readTrailCommand} from './src/read/trail-source'
 import {sources as agentsSources} from './src/agents/sources'
 import {sources as vault} from './src/vault/sources'
 // <<< imports
@@ -20,6 +21,9 @@ export const grants = [
   'net.fetch https://dev.hyper.media', // pkg:profile live dev tests
   'net.fetch http://127.0.0.1:4790', // pkg:activity local notify test server
   'secret.keep seed-keys',
+  'secret.keep seed-read-recents',
+  'fs.read app:/data/read-trails.json',
+  'fs.write app:/data/read-trails.json',
   'net.fetch http://127.0.0.1:3058\nnet.fetch http:\nnet.websocket wss:\nnet.websocket ws:', // pkg:agents (+ local daemons)
   'secret.keep seed-vault-kek',
   'fs.read app:/data/bookmarks-v1.json',
@@ -38,6 +42,7 @@ const parts: Array<Partial<Sources>> = [
   discuss,
   me,
   read,
+  {readTrailCommand},
   bookmarkSources,
   agentsSources, // pkg:agents
   vault,
