@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
 import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import {packageDirFor, planChecks, testStepFor} from './check-changed.mjs'
+import {defaultBase, packageDirFor, planChecks, testStepFor} from './check-changed.mjs'
 
 const BASE = 'abc123'
 
@@ -160,4 +161,75 @@ test('plan dedupes steps and every rule is covered', () => {
   ]) {
     assert.ok(names.includes(want), want)
   }
+})
+
+function tmpRepo(t) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'check-changed-base-'))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const git = (...args) =>
+    execFileSync('git', ['-C', dir, '-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], {
+      encoding: 'utf8',
+      env: {...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null'},
+    }).trim()
+  git('init', '-q', '-b', 'main')
+  const commit = (name) => {
+    writeFileSync(path.join(dir, name), name)
+    git('add', name)
+    git('commit', '-qm', name)
+    return git('rev-parse', 'HEAD')
+  }
+  return {dir, git, commit}
+}
+
+test('defaultBase: branch created at origin/main tip uses merge-base', (t) => {
+  const {dir, git, commit} = tmpRepo(t)
+  const c1 = commit('a')
+  const c2 = commit('b')
+  git('update-ref', 'refs/remotes/origin/main', c2)
+  git('checkout', '-q', '-b', 'feat')
+  commit('c')
+  const base = defaultBase(dir)
+  assert.equal(base.sha, c2)
+  assert.equal(base.source, 'merge-base with origin/main')
+  assert.notEqual(base.sha, c1)
+})
+
+test('defaultBase: stacked branch uses its own start', (t) => {
+  const {dir, git, commit} = tmpRepo(t)
+  commit('a')
+  const c2 = commit('b')
+  git('update-ref', 'refs/remotes/origin/main', c2)
+  git('checkout', '-q', '-b', 'lower')
+  const c3 = commit('c')
+  git('checkout', '-q', '-b', 'stacked')
+  commit('d')
+  const base = defaultBase(dir)
+  assert.equal(base.sha, c3)
+  assert.equal(base.source, 'branch start')
+})
+
+test('defaultBase: branch start no longer ancestor of HEAD falls back to merge-base', (t) => {
+  const {dir, git, commit} = tmpRepo(t)
+  const c1 = commit('a')
+  const c2 = commit('b')
+  git('update-ref', 'refs/remotes/origin/main', c2)
+  git('checkout', '-q', '-b', 'feat')
+  commit('c')
+  git('reset', '-q', '--hard', c1)
+  commit('d')
+  const base = defaultBase(dir)
+  assert.equal(base.sha, c1)
+  assert.equal(base.source, 'merge-base with origin/main')
+})
+
+test('defaultBase: detached HEAD uses merge-base', (t) => {
+  const {dir, git, commit} = tmpRepo(t)
+  commit('a')
+  const c2 = commit('b')
+  git('update-ref', 'refs/remotes/origin/main', c2)
+  git('checkout', '-q', c2)
+  commit('c')
+  const base = defaultBase(dir)
+  assert.equal(base.sha, c2)
+  assert.equal(base.source, 'merge-base with origin/main')
 })

@@ -213,12 +213,41 @@ function git(args) {
   return execFileSync('git', ['-C', ROOT, ...args], {encoding: 'utf8'})
 }
 
-export function defaultBase() {
+export function defaultBase(root = ROOT) {
+  const gitR = (args) => execFileSync('git', ['-C', root, ...args], {encoding: 'utf8'})
+  let mb
   try {
-    return git(['merge-base', 'HEAD', 'origin/main']).trim()
+    mb = gitR(['merge-base', 'HEAD', 'origin/main']).trim()
   } catch {
-    return 'main'
+    return {sha: 'main', source: 'merge-base with origin/main'}
   }
+  // A stacked branch starts from a commit ahead of origin/main; check only
+  // its own work by basing on the commit it was created from.
+  let start = ''
+  try {
+    const branch = gitR(['symbolic-ref', '-q', '--short', 'HEAD']).trim()
+    if (branch) {
+      const entries = gitR(['reflog', 'show', '--format=%H', `refs/heads/${branch}`])
+        .trim()
+        .split('\n')
+        .filter(Boolean)
+      start = entries[entries.length - 1] ?? ''
+    }
+  } catch {
+    // detached HEAD or missing reflog
+  }
+  const isAncestor = (a, b) => {
+    try {
+      execFileSync('git', ['-C', root, 'merge-base', '--is-ancestor', a, b])
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (start && start !== mb && isAncestor(mb, start) && isAncestor(start, 'HEAD')) {
+    return {sha: start, source: 'branch start'}
+  }
+  return {sha: mb, source: 'merge-base with origin/main'}
 }
 
 export function changedFiles(base) {
@@ -231,10 +260,12 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const args = process.argv.slice(2)
   const dryRun = args.includes('--dry-run')
-  const base = args.includes('--base') ? args[args.indexOf('--base') + 1] : defaultBase()
+  const {sha: base, source} = args.includes('--base')
+    ? {sha: args[args.indexOf('--base') + 1], source: '--base'}
+    : defaultBase()
   const files = changedFiles(base)
   const steps = planChecks(files, {base})
-  console.log(`Base: ${base}\nChanged files: ${files.length}\nSteps: ${steps.length}\n`)
+  console.log(`Base: ${base} (${source})\nChanged files: ${files.length}\nSteps: ${steps.length}\n`)
   if (dryRun) {
     for (const s of steps)
       console.log(`(cd ${s.cwd} && ${s.cmd})${s.skipIfExists ? `  # skipped when ${s.skipIfExists} exists` : ''}`)
