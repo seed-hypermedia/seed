@@ -90,7 +90,8 @@ component App
   task readClock mount
     every(60000, readClockStep)
   state dirQuery = ""
-  derive readStack = nav.tabs.filter(t => t.name == "read").map(t => t.stack).flat()
+  // A warm link can push a document on Agents (or another tab), not only Read.
+  derive readStack = stack(nav)
   // Only the nearest reader context owns document loading. Covered entries stay in nav for Back,
   // but a pending request for one must not delay the active page. Activity threads reset the site.
   derive readContext = readStack.filter(e => e.name == "read" or e.name == "doc" or (e.name == "thread" and searchParam(e, "from") == "activity")).slice(-1)
