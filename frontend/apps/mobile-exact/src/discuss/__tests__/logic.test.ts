@@ -4,6 +4,7 @@ import {createComment, keyPairFromMnemonic, signerFromKeyPair} from '../../crypt
 import {
   commentMarkdown,
   paragraphContent,
+  quotedBlock,
   replyVersions,
   summarize,
   targetIdJson,
@@ -126,4 +127,57 @@ test('ids and markdown', () => {
       SERVER,
     ),
   ).toBe('**bold**\n\nx')
+})
+
+describe('quotedBlock (margin notes)', () => {
+  const UID = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno'
+  const embed = (link: string, children: any[] = []) => ({block: {type: 'Embed', id: 'e1', link}, children})
+  const para = (text: string) => ({block: {type: 'Paragraph', id: 'p1', text}, children: []})
+
+  test('a comment that embeds a block of this document quotes that block, with or without a version or range', () => {
+    const doc = ['projects', 'web-navigation-infrastructure']
+    expect(
+      quotedBlock([embed(`hm://${UID}/projects/web-navigation-infrastructure?v=bafy2&l#Dd4ExCI6`)] as any, UID, doc),
+    ).toBe('Dd4ExCI6')
+    expect(
+      quotedBlock([embed(`hm://${UID}/projects/web-navigation-infrastructure#a_b-9[3:12]`)] as any, UID, doc),
+    ).toBe('a_b-9')
+    expect(
+      quotedBlock([para('hi'), embed(`hm://${UID}/projects/web-navigation-infrastructure#x1+`)] as any, UID, doc),
+    ).toBe('x1')
+  })
+
+  test('a quote of another document, a parent path or no block at all quotes nothing here', () => {
+    const doc = ['projects', 'web-navigation-infrastructure']
+    expect(quotedBlock([embed(`hm://${UID}/projects/other#Dd4ExCI6`)] as any, UID, doc)).toBe('')
+    expect(quotedBlock([embed(`hm://${UID}/projects#Dd4ExCI6`)] as any, UID, doc)).toBe('')
+    expect(quotedBlock([embed(`hm://${UID}/projects/web-navigation-infrastructure`)] as any, UID, doc)).toBe('')
+    expect(quotedBlock([para('see #Dd4ExCI6')] as any, UID, doc)).toBe('')
+    expect(quotedBlock([] as any, UID, doc)).toBe('')
+  })
+
+  test('summarize marks each top-level thread with the block it quotes', () => {
+    const ref = `${UID}/notes`
+    const c = (id: string, content: any[], extra: object = {}) => ({
+      id: `${UID}/${id}`,
+      version: 'v',
+      author: UID,
+      targetAccount: UID,
+      targetPath: '/notes',
+      content,
+      createTime: {seconds: 1, nanos: 0},
+      ...extra,
+    })
+    const d = summarize(
+      ref,
+      ref,
+      [c('a', [embed(`hm://${UID}/notes?v=1#blk1`), para('yes')]), c('b', [para('plain')])] as any,
+      {} as any,
+      SERVER,
+    )
+    expect(d.threads.map((t) => [t.id.slice(-1), t.block]).sort()).toEqual([
+      ['a', 'blk1'],
+      ['b', ''],
+    ])
+  })
 })

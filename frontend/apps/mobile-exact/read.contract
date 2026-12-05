@@ -1,7 +1,7 @@
 use TrailBar from "./trail-browser.contract"
 use BookmarkStar, BookmarkItem, BookmarksGrid from "./bookmarks.contract"
 use Avatar, StatusLine from "./ui.contract"
-use DiscussSection, Discussion from "./discuss.contract"
+use DiscussSection, Discussion, DiscussComment from "./discuss.contract"
 
 // pkg:read — document reader, site home, directory, author. Owned by the read worker.
 // Data: app.contract's `docs`, `directory`, `authors` resources (src/read/sources.ts). Every screen is told whether it
@@ -39,6 +39,7 @@ shape DocBlock
   banner: bool
   authors: Person[]
   moreAuthors: number
+  cites: number
 
 shape Person
   uid: string
@@ -102,6 +103,10 @@ fn readWhen(at: number, date: string, now: number, utc: number): string = at == 
 // Two accounts may share a name (one person, two keys): list each name once.
 fn authorNames(ps: Person[]): string = ps.filter((p, i) => p.name != "" and ps.slice(0, i).filter(q => q.name == p.name).length == 0).map(p => p.name).join(", ")
 fn docRef(p: DocPage): string = (p.path == "" ? p.uid : `${p.uid}/${p.path}`)
+// Reading polish: who commented on a block, each name once. "Ana", "Ana and Mina", "Ana, Mina and 3 others".
+fn noteNames(ts: DiscussComment[]): string = noteNameList(ts.filter((t, i) => ts.slice(0, i).filter(q => q.author == t.author).length == 0).map(t => t.name))
+fn noteNameList(ns: string[]): string = ns.length <= 2 ? ns.join(" and ") : (ns.length == 3 ? `${ns.slice(0, 2).join(", ")} and ${ns.slice(2).join("")}` : `${ns.slice(0, 2).join(", ")} and ${ns.length - 2} ${ns.length == 3 ? "other" : "others"}`)
+fn noteFaces(ts: DiscussComment[]): Person[] = ts.filter((t, i) => ts.slice(0, i).filter(q => q.author == t.author).length == 0).slice(0, 3).map(t => Person(uid=t.author, name=t.name, avatar=t.avatar, href=t.authorHref, shortId=""))
 
 // pkg:cards — up to three overlapping author avatars and "+N" for the rest (RN DocumentCard's face pile).
 component FacePile
@@ -184,6 +189,33 @@ component DocCard
               view flex=1
             CommentCount(count=item.comments, testId=(testId == "" ? "" : `${testId}-comments`))
 
+// Reading polish: a small count under a block that other documents cite (InteractionSummary). Not a control.
+component CiteCount
+  props
+    count: number
+    testId: string
+  view
+    if count > 0
+      row align-self="flex-start" align-items="center" gap=3 padding="1px 7px" border-radius=999 background-color="brand.subtle" testId=testId aria-label=(count == 1 ? "Cited by 1 document" : `Cited by ${count} documents`)
+        image "symbol:link" color="brand" width=11 height=11 aria-label=""
+        text `${count}` font="-exact-caption2" font-weight=600 color="brand" font-variant-numeric="tabular-nums"
+
+// Reading polish: the margin note under a block that has comments: up to three faces, who commented, and Reply,
+// which opens the newest of those threads (its composer answers it).
+component MarginNote
+  props
+    threads: DiscussComment[]
+    kind: string
+    testId: string
+  view
+    if threads.length > 0
+      link href=threads.slice(0, 1).map(t => t.href).join("") display="flex" flex-direction="row" align-items="center" gap=10 padding="10px 12px" border-radius=12 background-color="-exact-secondary-background" color="-exact-label" text-decoration-line="none" testId=testId aria-label=`${noteNames(threads)} commented on this ${kind == "text" ? "paragraph" : "block"}. Reply`
+        FacePile(authors=noteFaces(threads), more=0, testId="")
+        text flex=1 min-width=0 font="-exact-footnote" color="-exact-secondary-label" testId=(testId == "" ? "" : `${testId}-text`)
+          text noteNames(threads) font-weight=600 color="-exact-label"
+          text ` commented on this ${kind == "text" ? "paragraph" : "block"}. `
+          text "Reply" color="brand" font-weight=600
+
 // One block of a document.
 component DocBlockView
   props
@@ -197,6 +229,7 @@ component DocBlockView
       column flex=1 min-width=0 gap=6 padding-left=(b.quote ? 12 : 0) border-left-style=(b.quote ? "solid" : "none") border-left-width=(b.quote ? 3 : 0) border-color="-exact-separator"
         if b.kind == "text"
           text b.md markup="markdown" font="type.reading" color="-exact-label" user-select="text"
+        CiteCount(count=b.cites, testId=tid(active, `block-cites-${index}`))
         if b.kind == "heading"
           text b.md markup="markdown" font=(b.level == 0 ? "-exact-title2" : "-exact-title3") font-weight=700 color="-exact-label" padding-top=(b.level == 0 ? 16 : 8)
         if b.kind == "table"
@@ -283,6 +316,7 @@ component DocScreen
     discussions: Discussion[]
     readNow: number
     readUtc: number
+    trailVersion: number
   props
     eid: string
     ref: string
@@ -306,6 +340,8 @@ component DocScreen
   derive loaded = page.ref == ref and page.error == "" and page.uid != ""
   derive title = (page.title != "" ? page.title : (home ? "Seed" : "Document"))
   derive commentCount = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path)) { case some(d) => d.count, case none => 0 }
+  derive blockThreads = match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.threads.filter(t => t.block != ""), case none => [] }
+  derive versionLabel = active and trailVersion > 0 ? `v${trailVersion}` : ""
   derive bookmarkComments = busyComments ? -1 : match first(discussions.filter(d => d.uid == page.uid and d.path == page.path and d.error == "")) { case some(d) => d.count, case none => -1 }
   action toggleCurrent
     toggleBookmark(page.bookmarkUrl, title, page.version, bookmarkComments, page.at)
@@ -374,16 +410,20 @@ component DocScreen
             if page.summary != ""
               // L10: the summary is the page's lead, in the label colour; the byline below is secondary, not tertiary.
               text page.summary font="-exact-callout" color="-exact-label" testId=tid(active, "doc-summary")
-            if page.authors.length > 0
-              row gap=8 align-items="center" flex-wrap="wrap"
-                row gap=0 align-items="center" flex-shrink=0
-                  for a, k in page.authors key=a.uid
-                    link href=a.href display="flex" align-items="center" justify-content="center" min-width=44 min-height=44 aria-label=a.name testId=tid(active, `doc-author-${k}`)
-                      Avatar(name=a.name, url=a.avatar, size=28)
-                column flex=1 flex-basis="8rem" min-width=0 gap=0
-                  text authorNames(page.authors) font="-exact-footnote" font-weight=600 color="-exact-label"
+            if page.authors.length > 0 or page.date != ""
+              // Reading polish: one byline, faces then "Authors · v4 · 2 hr. ago". Each face still opens its author.
+              row gap=8 align-items="center" min-height=44 testId=tid(active, "doc-byline")
+                row align-items="center" flex-shrink=0
+                  for a, k in page.authors.slice(0, 3) key=a.uid
+                    link href=a.href display="flex" align-items="center" justify-content="center" width=30 min-height=44 margin-left=(k == 0 ? 0 : -6) aria-label=a.name testId=tid(active, `doc-author-${k}`)
+                      row border-radius="50%" border-style="solid" border-width=2 border-color="-exact-background"
+                        Avatar(name=a.name, url=a.avatar, size=24)
+                row flex=1 min-width=0 gap=4 align-items="center"
+                  text authorNames(page.authors) font="-exact-footnote" color="-exact-secondary-label" line-clamp=1 flex-shrink=1 min-width=0 testId=tid(active, "doc-authors")
+                  if versionLabel != ""
+                    text `${page.authors.length > 0 ? "· " : ""}${versionLabel}` font="-exact-footnote" color="-exact-secondary-label" flex-shrink=0 testId=tid(active, "doc-version")
                   if page.date != ""
-                    text readWhen(page.at, page.date, readNow, readUtc) testId=tid(active, "doc-date") font="-exact-footnote" color="-exact-secondary-label"
+                    text `${page.authors.length > 0 or versionLabel != "" ? "· " : ""}${readWhen(page.at, page.date, readNow, readUtc)}` testId=tid(active, "doc-date") font="-exact-footnote" color="-exact-secondary-label" flex-shrink=0
             // L2: iOS draws the bar's discussion button as its symbol alone, so the count is also a line in the page.
             if commentCount > 0
               link href=`/comments/${encodeURIComponent(docRef(page))}` display="flex" flex-direction="row" align-items="center" gap=6 min-height=44 color="brand" text-decoration-line="none" testId=tid(active, "doc-comment-count")
@@ -396,6 +436,9 @@ component DocScreen
             column padding="6px 20px" max-width="40rem" width="100%" box-sizing="border-box" align-self="center"
               column contextmenu=aimBlock(b.id) contextPopover=`block-bookmark-${eid}` testId=tid(active, `bookmark-block-${i}`)
                 DocBlockView(b=b, active=active, index=i)
+              if blockThreads.filter(t => t.block == b.id).length > 0
+                column padding-top=8
+                  MarginNote(threads=blockThreads.filter(t => t.block == b.id), kind=b.kind, testId=tid(active, `block-note-${i}`))
           if page.children.length > 0
             column padding="24px 20px 0 20px" gap=4 max-width="40rem" width="100%" box-sizing="border-box" align-self="center" testId=tid(active, "doc-children")
               text "In this space" font="-exact-footnote" color="-exact-secondary-label" text-transform="uppercase"

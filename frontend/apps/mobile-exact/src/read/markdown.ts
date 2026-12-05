@@ -52,6 +52,8 @@ export type DocBlock = {
   banner: boolean
   authors: Person[]
   moreAuthors: number
+  /** How many other documents cite this block (from InteractionSummary); 0 when none or unknown. */
+  cites: number
 }
 
 export type Ctx = {
@@ -80,6 +82,7 @@ export function emptyBlock(id: string, kind: string, depth: number): DocBlock {
     banner: false,
     authors: [],
     moreAuthors: 0,
+    cites: 0,
   }
 }
 

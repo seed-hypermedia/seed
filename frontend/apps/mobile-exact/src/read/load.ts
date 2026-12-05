@@ -547,6 +547,17 @@ async function buildPage(server: string, requested: string, link: string | undef
       ),
     )
   }
+  // Reading polish: a small count on each block other documents cite. A failed summary shows no counts, never a guess.
+  // A saved block or range is a single quoted block, read without the page's interactions.
+  if (!focus)
+    work.push(
+      blockCitations(server, uid, path).then(
+        (cites) => {
+          for (const b of blocks) b.cites = cites.get(b.id) ?? 0
+        },
+        () => undefined,
+      ),
+    )
   const authorUids: string[] = Array.isArray(doc.authors) ? [...new Set<string>(doc.authors)] : []
   const [children, authors] = await Promise.all([
     focus ? Promise.resolve([]) : childItems(server, uid, path, content),
@@ -579,6 +590,26 @@ async function buildPage(server: string, requested: string, link: string | undef
     unlistedPages: [],
     shareUrl: link || `${server}/hm/${hmUrl(ref).slice(5)}`,
   }
+}
+
+/** Per-block citation counts of the latest version of `uid/path`, from the server's InteractionSummary. */
+export async function blockCitations(server: string, uid: string, path: string[]): Promise<Map<string, number>> {
+  const id = hmUrl(refOf(uid, path))
+  const summary = await api(server, 'InteractionSummary', {
+    id: {id, uid, path, version: null, blockRef: null, blockRange: null, hostname: null, scheme: null, latest: true},
+  })
+  return citationCounts(summary?.blocks)
+}
+
+/** Keeps the positive whole-number citation counts of an InteractionSummary `blocks` record. */
+export function citationCounts(blocks: unknown): Map<string, number> {
+  const out = new Map<string, number>()
+  if (!blocks || typeof blocks !== 'object') return out
+  for (const [id, v] of Object.entries(blocks as Record<string, {citations?: unknown}>)) {
+    const n = v?.citations
+    if (typeof n === 'number' && Number.isSafeInteger(n) && n > 0) out.set(id, n)
+  }
+  return out
 }
 
 function failedPage(server: string, ref: string, link: string | undefined, e: unknown): DocPage {
