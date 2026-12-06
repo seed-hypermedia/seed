@@ -1,0 +1,75 @@
+test "Open hands a bare Seed site address to the native trail"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hyper.media/protocol/documents"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Documents"
+  tap "trail-back"
+  clock settle
+  clock data
+  expect tree has "start-title"
+
+test "a pasted account address uses configured origin after visiting another gateway"
+  at "/me/server"
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "http://localhost:4790/hm/z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  expect state readLookupServer == "http://localhost:4790"
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#wanted"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect state readLookupServer == "http://127.0.0.1:4790"
+  expect text "code-block" == "archived block text"
+
+test "a saved fixed block reopens at its saved gateway after settings change"
+  at "/me/server"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#wanted"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "code-block" == "archived block text"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  tap "tab-me"
+  clock settle
+  type "me-server-input" "http://127.0.0.1:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  expect tree has "start-title"
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
+  expect state readLookupServer == "http://localhost:4790"
+  expect text "code-block" == "archived block text"
+  expect tree missing "block-1"

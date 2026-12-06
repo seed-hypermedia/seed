@@ -78,7 +78,18 @@ function existingDetail(item: Bookmark): string | null {
 }
 
 type Seen = BookmarkSnapshot & {url: string}
-type Bucket = {owner: string; items: Bookmark[]; seen: Seen[]; hidden: string[]}
+type Context = {url: string; server: string}
+type Bucket = {owner: string; items: Bookmark[]; seen: Seen[]; hidden: string[]; contexts?: Context[]}
+
+function lookupOrigin(server: unknown): server is string {
+  if (typeof server !== 'string') return false
+  try {
+    const url = new URL(server)
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === server
+  } catch {
+    return false
+  }
+}
 const FILE = 'app:/data/bookmarks-v1.json'
 async function load(storage: Storage): Promise<Bucket[]> {
   let bytes
@@ -100,6 +111,7 @@ export const bookmarkSources: Partial<Sources> = {
     const visible = bookmarkShelf(owner, bucket.items, bucket.hidden)
     return {
       ...visible,
+      contexts: (bucket.contexts ?? []).filter((c) => lookupOrigin(c.server)),
       details: bucket.items.flatMap((item) => {
         const href = existingDetail(item)
         return href ? [{url: item.url, href}] : []
@@ -127,9 +139,15 @@ export const bookmarkSources: Partial<Sources> = {
       if (op === 'remove' || (op === 'toggle' && existed)) {
         bucket.items = bucket.items.filter((b) => b.url !== url)
         bucket.seen = bucket.seen.filter((b) => b.url !== url)
+        bucket.contexts = (bucket.contexts ?? []).filter((c) => c.url !== url)
         if (bookmarkExamples.some((b) => b.url === url) && !bucket.hidden.includes(url)) bucket.hidden.push(url)
       } else if (op === 'toggle' || (op === 'ack' && existed)) {
-        if (op === 'toggle') bucket.items.unshift(item)
+        if (op === 'toggle') {
+          bucket.items.unshift(item)
+          if (url.startsWith('hm://') && lookupOrigin(server)) {
+            bucket.contexts = (bucket.contexts ?? []).filter((c) => c.url !== url).concat({url, server})
+          }
+        }
         // A directory row has no loaded discussion. Take a single metadata baseline on add;
         // never fabricate zero comments, and never delay removal on a network request.
         const query = new URL(url).searchParams

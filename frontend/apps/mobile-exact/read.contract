@@ -534,6 +534,7 @@ component AuthorScreen
 // Opening a URL is navigation, not a change to the account or the configured server.
 shape ReadOpenReply
   nativeHref: string
+  origin: string
   url: string
   error: string
 

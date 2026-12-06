@@ -46,6 +46,10 @@ shape BookmarkShelf
   seen: BookmarkSeen[]
   saved: string[]
   details: BookmarkDetail[]
+  contexts: BookmarkContext[]
+shape BookmarkContext
+  url: string
+  server: string
 shape BookmarkDetail
   url: string
   href: string
@@ -170,7 +174,8 @@ component App
   derive readLookupServer = trail.kind == "seed" ? trail.server : server
   derive readActivityContext = readStack.filter(e => e.name == "thread" and searchParam(e, "from") == "activity").length > 0
   derive readContextRef = readActivityContext ? "" : trailLaunch
-  derive readContextServer = readActivityContext ? server : readLookupServer
+  derive readDetailServer = match first(readStack.slice(-1).filter(e => e.name == "directory" or e.name == "author" or e.name == "comments" or e.name == "thread")) { case some(e) => searchParam(e, "bookmarkServer"), case none => "" }
+  derive readContextServer = readActivityContext ? server : (webOrigin(readDetailServer) == readDetailServer and readDetailServer != "" ? readDetailServer : readLookupServer)
   // Do not request covered detail routes on the visible entry's server.
   derive readVisible = readStack.slice(-1)
   derive dirUid = match first(readVisible.filter(e => e.name == "directory")) { case some(e) => e.params.uid, case none => "" }
@@ -530,7 +535,12 @@ component App
             if readSiteAsWeb
               nav = push(n, path("web-page", r.url))
             else
-              nav = r.nativeHref == "" ? push(n, path("doc", r.url)) : push(n, r.nativeHref)
+              let context = r.origin == "" ? server : r.origin
+              if r.nativeHref != ""
+                nav = push(n, r.nativeHref + "&bookmarkServer=" + encodeURIComponent(context))
+              else
+                nav = n
+                trailOpen("seed", r.url, context, "")
         case none
           readSiteError = "Could not open this link. Try again."
   action readClockStep
@@ -571,11 +581,12 @@ component App
       else
         readOpenSeedBookmark(url)
   action readOpenSeedBookmark(url: string)
+    let context = match first(readShelf.contexts.filter(c => c.url == url)) { case some(c) => c.server, case none => server }
     match first(readShelf.details.filter(d => d.url == url))
       case some(d)
-        nav = push(nav, d.href)
+        nav = push(nav, d.href + "&bookmarkServer=" + encodeURIComponent(context))
       case none
-        trailOpen("seed", url, server, "bookmark")
+        trailOpen("seed", url, context, "bookmark")
         if top(nav).name == "bookmarks"
           nav = back(nav)
   action readRemoveBookmark(url: string)

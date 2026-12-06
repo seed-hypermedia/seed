@@ -2,6 +2,7 @@ import {recentVisits, saveRecent} from './recents'
 // pkg:read — the sources app.contract's read resources ask. `epoch` is bumped by pull to refresh: a new epoch drops
 // the module caches for that server, so the next answer is fresh (the old one stays on screen while it loads).
 import type {Bookmark, BookmarkCheck} from './bookmarks'
+import {parseSeedAddress} from './address'
 import {openSite} from './open-site'
 import type {Sources} from '../../app.contract.d.ts'
 import {nativeViewHref} from './ids'
@@ -35,7 +36,13 @@ const readSources: Partial<Sources> = {
   readSaveRecent: ([kind, url, server, title], store) => saveRecent(store, kind, url, server, title),
   readOpenSite: async ([input, asWeb]) => {
     const reply = openSite(input, asWeb)
-    return {...reply, nativeHref: !asWeb && !reply.error ? nativeViewHref(reply.url) ?? '' : ''}
+    if (asWeb || reply.error) return {...reply, nativeHref: '', origin: ''}
+    const url = reply.url.startsWith('@site:')
+      ? `https://${reply.url.slice(6)}`
+      : reply.url.replace(/^[a-z]+:/i, (scheme) => scheme.toLowerCase())
+    const parsed = parseSeedAddress(url)
+    const origin = parsed.kind === 'seed' ? parsed.source.origin : parsed.kind === 'invalid' ? null : parsed.origin
+    return {url, error: '', origin: origin ?? '', nativeHref: nativeViewHref(url) ?? ''}
   },
   // WORKAROUND (Exact): the web build's server render (host/web-js/build.mjs `main-server.js`)
   // installs no reserved `exactTime` answer, so once the app has any TS source the prerender asks the data module
