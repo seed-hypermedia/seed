@@ -12,6 +12,11 @@ test "the four tabs are there and each opens"
 
 test "polish: the nav bar's discussion button opens every thread of the document"
   clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "open-discussion"
   tap "open-discussion"

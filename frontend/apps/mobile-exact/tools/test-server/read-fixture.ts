@@ -2,7 +2,8 @@ import {decode} from '../../src/crypto/cbor'
 
 // Fixed API responses for the four home-navigation cases in read.test.contract.
 // routes.ts reserves localhost for this site; it never proxies to a live server.
-const site = 'read-fixture'
+// A well-formed but unowned account id (every key byte 0x42): only this fixture serves it.
+const site = 'z6MkiuuZ37z7NE6RKUMCUHVV3sVLw4A8s5ZUZwuEgMvZED53'
 const root = `hm://${site}`
 const bookmarkUid = 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB'
 const bookmarkRef = `hm://${bookmarkUid}/bookmark-fixture`

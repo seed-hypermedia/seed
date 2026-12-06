@@ -1,5 +1,7 @@
 test "Browse rejects a Seed document link but Open still accepts the same input"
   clock data
+  clock settle
+  clock data
   tap "open-site"
   clock settle
   type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/glossary"
@@ -15,8 +17,10 @@ test "Browse rejects a Seed document link but Open still accepts the same input"
   expect tree has "block-0"
   expect tree missing "web-frame"
 
-// Start below home: popping to the default document is not a safe return.
+// The reader entry sits above Start: Back from it returns to Start, not to a default document.
 test "Browse opens ordinary web content; Back restores the originating reader entry"
+  clock data
+  clock settle
   clock data
   tap "open-site"
   clock settle
@@ -34,20 +38,23 @@ test "Browse opens ordinary web content; Back restores the originating reader en
   expect tree missing "site-url"
   expect tree has "web-frame"
   expect tree has "web-origin"
-  expect tree has "web-close"
-  expect disabled "web-forward"
-  tap "web-back"
+  expect disabled "trail-forward"
+  tap "trail-back"
   clock settle
   expect tree missing "web-frame"
   expect tree missing "site-url"
   expect text "doc-title" == "Documents"
-  back
+  tap "trail-back"
   clock settle
-  expect text "doc-title" == "Hypermedia"
+  clock data
+  expect tree has "start-title"
 
 // WKWebView commits asynchronously. Its component-local URL is not a root state
 // for `clock until state`; tools/test-browser-frame.py waits on native UI instead.
 test "Browse accepts an ordinary .html path without requiring a Seed document"
+  clock data
+  clock settle
+  clock data
   tap "open-site"
   clock settle
   type "site-url" "https://example.org/index.html"

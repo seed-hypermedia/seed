@@ -4,6 +4,11 @@
 
 test "the site home loads with its title and blocks"
   clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "doc-content"
   expect tree has "block-0"
@@ -23,6 +28,9 @@ test "a child document pushes and Back returns home"
   tap "tab-read"
   clock settle
   clock data
+  type "app" "/d/z6MkiuuZ37z7NE6RKUMCUHVV3sVLw4A8s5ZUZwuEgMvZED53"
+  clock settle
+  clock data
   expect tree has "child-0"
   tap "child-0"
   clock settle
@@ -30,8 +38,9 @@ test "a child document pushes and Back returns home"
   expect tree has "doc-title"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "child-0"
 
@@ -43,6 +52,9 @@ test "the directory opens, search filters, and a row opens its document"
   clock data
   expect state server == "http://localhost:4790"
   tap "tab-read"
+  clock settle
+  clock data
+  type "app" "/d/z6MkiuuZ37z7NE6RKUMCUHVV3sVLw4A8s5ZUZwuEgMvZED53"
   clock settle
   clock data
   tap "open-directory"
@@ -64,11 +76,17 @@ test "the directory opens, search filters, and a row opens its document"
   expect tree missing "directory-list"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
-  back
+  tap "trail-back"
   clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
 
 test "an author chip opens the author's profile"
+  clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
   clock data
   tap "doc-author-0"
   clock settle
@@ -82,6 +100,8 @@ test "an author chip opens the author's profile"
 test "an embed renders as a card and a query lists documents"
   at "/d/z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
   clock data
+  clock settle
+  clock data
   expect tree has "doc-title"
   expect tree has "embed-card"
   expect tree has "embed-title"
@@ -92,6 +112,8 @@ test "an embed renders as a card and a query lists documents"
 // title and author face pile; the embed carries its face pile; plain rows (the home's children) name their authors.
 test "a Card query renders a card grid with face piles"
   at "/d/z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4"
+  clock data
+  clock settle
   clock data
   expect tree has "query-cards"
   expect tree has "query-grid"
@@ -120,6 +142,9 @@ test "document rows name their authors"
   tap "tab-read"
   clock settle
   clock data
+  type "app" "/d/z6MkiuuZ37z7NE6RKUMCUHVV3sVLw4A8s5ZUZwuEgMvZED53"
+  clock settle
+  clock data
   expect tree has "child-0"
   expect tree has "child-0-authors"
 
@@ -131,6 +156,9 @@ test "a failed load shows Retry and recovers"
   clock data
   expect state server == "http://localhost:4790"
   tap "tab-read"
+  clock settle
+  clock data
+  type "app" "/d/z6MkiuuZ37z7NE6RKUMCUHVV3sVLw4A8s5ZUZwuEgMvZED53"
   clock settle
   clock data
   expect tree has "child-0"
@@ -148,7 +176,7 @@ test "a failed load shows Retry and recovers"
 
 // pkg:gaps — deep links. app.json `protocol_handlers` maps `hm://…` to `/d/<the whole URL, encoded>`; the web has no
 // custom scheme, so these deliver that location (what iOS's handler produces) on every host.
-test "a plain hm deep link opens its document in Read, over the home"
+test "a plain hm deep link opens its document in Read, and Back returns to Start"
   clock data
   type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fglossary"
   clock settle
@@ -156,19 +184,29 @@ test "a plain hm deep link opens its document in Read, over the home"
   expect text "doc-title" == "Glossary"
   expect tree has "block-0"
   expect tree missing "doc-error"
-  back
+  tap "trail-back"
   clock settle
-  expect text "doc-title" == "Hypermedia"
+  clock data
+  expect tree has "start-title"
+  expect tree missing "doc-title"
 
+// The fixture serves bookmark-fixture at its latest version and at one archived version, never at the version
+// below, so the only way to show blocks is to open latest instead of the pinned address.
 test "a pinned range deep link retains its exact address on Retry instead of opening latest"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
   clock data
-  type "app" "/d/hm%3A%2F%2Fz6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno%2Fi%2Fmobile-every-seed-address%3Fv%3Dbafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su%23Qrxw_QGI%5B0%3A6%5D"
+  expect state server == "http://localhost:4790"
+  type "app" "/d/hm%3A%2F%2Fz6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB%2Fbookmark-fixture%3Fv%3Dbafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%23wanted%5B0%3A6%5D"
   clock settle
   clock data
-  expect text "doc-error" == "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]"
+  expect text "doc-error" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#wanted[0:6]"
   tap "retry"
   clock data
-  expect text "doc-error" == "hm://z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]"
+  expect text "doc-error" == "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture?v=bafyreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa#wanted[0:6]"
+  expect tree missing "code-block"
   expect tree missing "block-0"
   expect tree has "share-doc"
 
@@ -188,5 +226,10 @@ test "a deep link that is not a document says so"
   expect tree has "doc-error"
 
 test "a document's date shows (absolute when it is newer than the test clock)"
+  clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
   clock data
   expect tree has "doc-date"

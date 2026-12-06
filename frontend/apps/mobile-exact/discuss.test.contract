@@ -3,6 +3,11 @@
 
 test "discuss: a document with comments shows the summary"
   clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
   expect text "doc-title" == "Hypermedia"
   expect tree has "discussion"
   expect tree has "discussion-count"
@@ -29,6 +34,11 @@ test "discuss: a thread shows its root and replies"
 
 test "discuss: a thread row from the summary opens the thread"
   clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
   tap "thread-0"
   clock settle
   clock data
@@ -36,6 +46,11 @@ test "discuss: a thread row from the summary opens the thread"
   expect tree missing "thread-loading"
 
 test "discuss: composing without an identity prompts to create one"
+  clock data
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
   clock data
   tap "discussion-add"
   clock settle
@@ -62,6 +77,12 @@ test "discuss: post a comment and replies on dev.hyper.media with a throwaway ke
   clock data
   clock settle
   tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "https://dev.hyper.media"
+  tap "site-url-open"
   clock settle
   clock data
   expect tree has "discussion-add"
