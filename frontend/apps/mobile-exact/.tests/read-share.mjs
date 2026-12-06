@@ -10,6 +10,7 @@ const {open, textOf} = await import(resolve(exact, 'scripts/agent.mjs'))
 const path = 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno/i/mobile-every-seed-address'
 const suffix = '?v=bafyreihz35ovqpimzth2l2pbqzclhnvlvsqsnia2ntedawqsmutyi6b2su#Qrxw_QGI[0:6]'
 // An idle clock can precede the pushed page's first render. Require both observations from one tree.
+// The pinned version renders its range, so a generic network failure (which shows doc-error) never passes.
 async function shareButtonFor(session, address) {
   const deadline = performance.now() + 10_000
   let observed = ''
@@ -17,16 +18,13 @@ async function shareButtonFor(session, address) {
     await session.clock('settle')
     const {nodes} = await session.tree()
     const error = await session.find('doc-error', false, false, nodes)
+    const title = await session.find('doc-title', false, false, nodes)
     const button = await session.find('share-doc', false, false, nodes)
-    observed = error ? textOf(nodes, error) : '<address not rendered>'
-    if (observed === address && button) {
-      // A generic network failure can echo the same address. Require the local range fallback.
-      await session.find('This reader cannot display the requested range focus.', true, true, nodes)
-      return button.id
-    }
+    observed = error ? `error: ${textOf(nodes, error)}` : title ? `title: ${textOf(nodes, title)}` : '<not rendered>'
+    if (!error && title && button) return button.id
     await Bun.sleep(100)
   } while (performance.now() < deadline)
-  assert.fail(`Timed out waiting for Share on ${address}; last address: ${observed}`)
+  assert.fail(`Timed out waiting for the rendered range and Share on ${address}; last: ${observed}`)
 }
 
 for (const [field, prefix] of [
@@ -50,7 +48,7 @@ for (const [field, prefix] of [
     const {text, url} = shares[0].device.args
     assert.deepEqual({text, url}, {text: null, url: null, [field]: address})
     await session.tap(`@${shares[0].ticket}`, {choice: 'shared'})
-    console.log(`PASS iOS: range fallback and Share ${field}=${address}`)
+    console.log(`PASS iOS: pinned range renders and Share ${field}=${address}`)
   } finally {
     await session.close()
   }
