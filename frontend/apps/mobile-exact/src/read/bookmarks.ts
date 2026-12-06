@@ -18,6 +18,10 @@ export const bookmarkExamples: readonly Bookmark[] = [
 
 /** Normalize at the save boundary. Keep the escaped path, query and fragment, not just the lookup ref. */
 export function canonicalBookmarkUrl(input: string, site?: BookmarkSite): string | null {
+  return bookmarkAddress(input, site, true)
+}
+
+function bookmarkAddress(input: string, site: BookmarkSite | undefined, resolveSeedLinks: boolean): string | null {
   const value = input.trim()
   const authority = /^(?:hm|https):\/\/([^/?#]+)/i.exec(value)?.[1]
   if (!authority || authority.includes('@') || /[\s\\\x00-\x1f\x7f]/.test(value)) return null
@@ -26,6 +30,7 @@ export function canonicalBookmarkUrl(input: string, site?: BookmarkSite): string
     if (url.username || url.password) return null
     let address: string
     if (url.protocol === 'hm:') address = url.href
+    else if (!resolveSeedLinks) return url.href
     else if (url.pathname.startsWith('/hm/') && refFromUrl(url.href)) {
       address = `hm://${url.href.slice(url.origin.length + 4)}`
     } else if (site?.origin === url.origin && siteUrlParts(url.href)) {
@@ -44,13 +49,14 @@ export function canonicalBookmarkUrl(input: string, site?: BookmarkSite): string
 }
 
 /** Construct a storage record, picking only desktop fields. Incomplete comment snapshots cannot be saved. */
-export function bookmarkRecord(input: Bookmark, site?: BookmarkSite): Bookmark | null {
-  const url = canonicalBookmarkUrl(input.url, site)
+export function bookmarkRecord(input: Bookmark): Bookmark | null {
+  // The reader has already chosen Seed or ordinary web. A web path cannot change that choice.
+  const url = bookmarkAddress(input.url, undefined, false)
   if (!url) return null
   const record: Bookmark = {url}
   if (input.title !== undefined) record.title = input.title.slice(0, 50).replace(/[\uD800-\uDBFF]$/, '')
   if (input.commentId !== undefined || input.targetUrl !== undefined || input.authorAccountId !== undefined) {
-    const targetUrl = input.targetUrl && canonicalBookmarkUrl(input.targetUrl, site)
+    const targetUrl = input.targetUrl && canonicalBookmarkUrl(input.targetUrl)
     if (
       !record.title ||
       !input.commentId ||

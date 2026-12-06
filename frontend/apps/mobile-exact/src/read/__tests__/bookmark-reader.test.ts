@@ -10,6 +10,7 @@ const url = `${home}/page`
 
 function fixture() {
   let file: Uint8Array | undefined
+  let failNextWrite = false
   const storage = {
     fs: {
       async readFile() {
@@ -17,6 +18,10 @@ function fixture() {
         return file
       },
       async atomicWriteFile(_path: string, bytes: Uint8Array) {
+        if (failNextWrite) {
+          failNextWrite = false
+          throw new Error('Device write failed')
+        }
         file = bytes
       },
     },
@@ -26,6 +31,9 @@ function fixture() {
     write: (...args: Args<'readBookmarkWrite'>) => bookmarkSources.readBookmarkWrite!(args, store, storage),
     shelf: (owner: string) => bookmarkSources.readBookmarkShelf!([owner], store, storage),
     counts: (...args: Args<'readBookmarkCounts'>) => bookmarkSources.readBookmarkCounts!(args, store, storage),
+    failNextWrite: () => {
+      failNextWrite = true
+    },
     dump: () => JSON.parse(new TextDecoder().decode(file)),
   }
 }
@@ -211,4 +219,27 @@ test('a saved range shows only the selected code points with clipped marks at it
   } finally {
     fetch.mockRestore()
   }
+})
+
+
+test('a committed web address with a gateway-like path stays HTTPS on save, reload and remove', async () => {
+  const f = fixture()
+  const committed = `https://example.com/hm/${uid}?keep=a%2Fb#saved`
+  await f.write(server, '', 'toggle', committed, 'Web', '', 0, 0, '', '', '')
+  const shelf = await f.shelf('')
+  expect(shelf.saved).toEqual([committed])
+  expect(shelf.items[0]).toMatchObject({url: committed, kind: 'Web'})
+  expect(shelf.eligible).toEqual([])
+  await f.write(server, '', 'remove', committed, '', '', 0, 0, '', '', '')
+  expect((await f.shelf('')).saved).toEqual([])
+})
+
+test('retry after a failed atomic write saves exactly one bookmark', async () => {
+  const f = fixture()
+  const save = () => f.write(server, '', 'toggle', url, 'Page', 'v1', 0, 100, '', '', '')
+  f.failNextWrite()
+  await expect(save()).rejects.toThrow('Device write failed')
+  expect((await f.shelf('')).saved).toEqual([])
+  await save()
+  expect((await f.shelf('')).saved).toEqual([url])
 })
