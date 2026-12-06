@@ -91,8 +91,8 @@ describe('activity event processing', () => {
   })
 
   describe('getUnconditionalInvalidations', () => {
-    const expectedProfileInvalidations = [
-      [queryKeys.ACCOUNT],
+    const profileInvalidationsFor = (uid: string) => [
+      [queryKeys.ACCOUNT, uid],
       [queryKeys.LIST_ACCOUNTS],
       [queryKeys.DOCUMENT_COLLABORATORS],
       [queryKeys.SEARCH],
@@ -105,7 +105,7 @@ describe('activity event processing', () => {
     it('returns account, collaborator, and name/avatar-ripple invalidations for Profile events', async () => {
       const {getUnconditionalInvalidations} = await loadModule()
       const event = makeBlobEvent('Profile', 'hm://z6MkUser123')
-      expect(getUnconditionalInvalidations(event)).toEqual(expectedProfileInvalidations)
+      expect(getUnconditionalInvalidations(event)).toEqual(profileInvalidationsFor('z6MkUser123'))
     })
 
     it('returns empty for non-Profile non-Capability events', async () => {
@@ -123,11 +123,11 @@ describe('activity event processing', () => {
       ])
     })
 
-    it('returns the same blanket invalidations regardless of resource', async () => {
+    it('targets the account named by the resource, not the signer', async () => {
       const {getUnconditionalInvalidations} = await loadModule()
-      // Aliases make per-uid targeting unreliable, so Profile events blanket-invalidate
-      const event = makeBlobEvent('Profile', 'hm://z6MkUser?v=abc')
-      expect(getUnconditionalInvalidations(event)).toEqual(expectedProfileInvalidations)
+      // A delegated key signs the profile of the account it acts for.
+      const event = makeBlobEvent('Profile', 'hm://z6MkUser?v=abc', 'z6MkDelegatedSigner')
+      expect(getUnconditionalInvalidations(event)).toEqual(profileInvalidationsFor('z6MkUser'))
     })
   })
 
@@ -243,8 +243,9 @@ describe('activity event processing', () => {
     it('ripples profile invalidations across account, collaborators, search, and feed', async () => {
       const {processEvents} = await loadModule()
       processEvents([makeBlobEvent('Profile', 'hm://z6MkProfileUser')])
-      // Blanket [ACCOUNT] prefix catches aliases (A→B means [ACCOUNT, A] stores B's data)
-      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT])
+      // Only the changed account; each window adds that account's cached aliases itself
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT, 'z6MkProfileUser'])
+      expect(appInvalidateQueriesMock).not.toHaveBeenCalledWith([queryKeys.ACCOUNT])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.LIST_ACCOUNTS])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.DOCUMENT_COLLABORATORS])
       // Mention picker and global search show account names — invalidate so they refetch
@@ -256,16 +257,35 @@ describe('activity event processing', () => {
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ROOT_DOCUMENTS])
     })
 
-    it('blanket-invalidates account-derived queries once even for multiple Profile events', async () => {
+    it('invalidates each changed account once, however many Profile events name it', async () => {
       const {processEvents} = await loadModule()
-      processEvents([makeBlobEvent('Profile', 'hm://z6MkUserA'), makeBlobEvent('Profile', 'hm://z6MkUserB')])
-      // Single blanket invalidation covers both profiles + any aliases
-      const accountCalls = appInvalidateQueriesMock.mock.calls.filter(
-        (call) => Array.isArray(call[0]) && call[0].length === 1 && call[0][0] === queryKeys.ACCOUNT,
-      )
-      expect(accountCalls).toHaveLength(1)
+      processEvents([
+        makeBlobEvent('Profile', 'hm://z6MkUserA'),
+        makeBlobEvent('Profile', 'hm://z6MkUserB'),
+        makeBlobEvent('Profile', 'hm://z6MkUserA?v=abc'),
+      ])
+      const accountCalls = appInvalidateQueriesMock.mock.calls
+        .map((call) => call[0])
+        .filter((key) => Array.isArray(key) && key[0] === queryKeys.ACCOUNT)
+      expect(accountCalls).toEqual([
+        [queryKeys.ACCOUNT, 'z6MkUserA'],
+        [queryKeys.ACCOUNT, 'z6MkUserB'],
+      ])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.LIST_ACCOUNTS])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.DOCUMENT_COLLABORATORS])
+    })
+
+    it('falls back to one blanket account invalidation for a large batch of profiles', async () => {
+      const {processEvents, MAX_TARGETED_PROFILE_INVALIDATIONS} = await loadModule()
+      processEvents(
+        Array.from({length: MAX_TARGETED_PROFILE_INVALIDATIONS + 1}, (_, i) =>
+          makeBlobEvent('Profile', `hm://z6MkUser${i}`),
+        ),
+      )
+      const accountCalls = appInvalidateQueriesMock.mock.calls
+        .map((call) => call[0])
+        .filter((key) => Array.isArray(key) && key[0] === queryKeys.ACCOUNT)
+      expect(accountCalls).toEqual([[queryKeys.ACCOUNT]])
     })
 
     it('leaves the root-document caches alone for child Ref events', async () => {
@@ -363,8 +383,8 @@ describe('activity event processing', () => {
         makeBlobEvent('Profile', 'hm://z6MkUserC'),
         makeBlobEvent('Comment', 'hm://z6MkOwner/doc'),
       ])
-      // Profile → blanket account-derived queries
-      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT])
+      // Profile → that account, plus the lists that embed account names
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT, 'z6MkUserC'])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.LIST_ACCOUNTS])
       expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.DOCUMENT_COLLABORATORS])
       // Ref → collection caches
@@ -511,7 +531,7 @@ describe('activity event processing', () => {
 
       await vi.advanceTimersByTimeAsync(1_100)
 
-      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT])
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ACCOUNT, 'z6MkProfileUser'])
 
       unsubscribe()
       vi.useRealTimers()

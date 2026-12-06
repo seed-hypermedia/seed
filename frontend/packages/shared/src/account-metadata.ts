@@ -1,5 +1,5 @@
 import {Struct} from '@bufbuild/protobuf'
-import {HMDocumentMetadataSchema, HMMetadata, hmMetadataJsonCorrection} from '@seed-hypermedia/client/hm-types'
+import {HMMetadata} from '@seed-hypermedia/client/hm-types'
 
 type AccountMetadataInput = {
   metadata?: Struct
@@ -13,38 +13,27 @@ type AccountMetadataInput = {
   } | null
 }
 
-function parseDocumentMetadata(metadata: Struct | undefined): HMMetadata {
-  const metadataJson = (metadata?.toJson({emitDefaultValues: true, enumAsInteger: false}) || {}) as Record<
-    string,
-    unknown
-  >
-  if (metadataJson.theme === '[object Object]') {
-    metadataJson.theme = undefined
-  }
-  const parsedMetadata = HMDocumentMetadataSchema.safeParse(hmMetadataJsonCorrection(metadataJson))
-  if (!parsedMetadata.success) {
-    return {}
-  }
-  return parsedMetadata.data
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-function nonEmptyProfileField(value: string | undefined): string | undefined {
-  if (!value) {
-    return undefined
-  }
-  if (!value.trim()) {
-    return undefined
-  }
-  return value
-}
-
+/**
+ * What an account shows as its identity: the name, icon and description of its Profile.
+ *
+ * The home document is not a fallback for any of them. An account without a profile name has no
+ * name. The one thing still taken from the home document is `siteUrl`, which says where the
+ * account's site is served and is not part of the Profile.
+ */
 export function accountMetadataFromAccount(account: AccountMetadataInput): HMMetadata {
-  const metadata = parseDocumentMetadata(account.homeDocumentInfo?.metadata || account.metadata)
-
-  return {
-    ...metadata,
-    name: nonEmptyProfileField(account.profile?.name),
-    icon: nonEmptyProfileField(account.profile?.icon),
-    summary: nonEmptyProfileField(account.profile?.description),
+  const homeMetadata = (account.homeDocumentInfo?.metadata || account.metadata)?.toJson() as
+    | Record<string, unknown>
+    | undefined
+  const metadata: HMMetadata = {
+    name: nonEmpty(account.profile?.name),
+    icon: nonEmpty(account.profile?.icon),
+    summary: nonEmpty(account.profile?.description),
   }
+  const siteUrl = nonEmpty(homeMetadata?.siteUrl)
+  if (siteUrl) metadata.siteUrl = siteUrl
+  return metadata
 }

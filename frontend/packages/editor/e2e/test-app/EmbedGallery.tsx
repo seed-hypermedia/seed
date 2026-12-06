@@ -568,7 +568,7 @@ function EmbedGallery() {
                     >
                       <section data-case="Comment layout">
                         <div className="border-border bg-card rounded-lg border">
-                          <Comment comment={comment} authorMetadata={{name}} />
+                          <Comment comment={comment} />
                         </div>
                       </section>
                       <section data-case="Source document">

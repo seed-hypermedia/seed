@@ -4,7 +4,6 @@ import {DesktopDocumentActionsProvider} from '@/components/document-actions-prov
 import {JoinButton} from '@/components/join-button'
 import {SpaceHeaderTools} from '@/components/titlebar-common'
 import {useGatewayUrl} from '@/models/gateway-settings'
-import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
 import {useNavigate} from '@/utils/useNavigate'
 import {hmId, useUniversalAppContext} from '@shm/shared'
 import {CommentsProvider, isRouteEqualToCommentTarget} from '@shm/shared/comments-service-provider'
@@ -132,7 +131,6 @@ export default function DesktopFeedPage() {
   return (
     <div className="h-full max-h-full overflow-hidden rounded-lg border bg-white">
       <CommentsProvider
-        useHackyAuthorsSubscriptions={useHackyAuthorsSubscriptions}
         onReplyClick={onReplyClick}
         onReplyCountClick={onReplyCountClick}
         renderInlineEditor={renderDesktopInlineEditor}
