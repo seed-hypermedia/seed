@@ -116,7 +116,10 @@ export const bookmarkSources: Partial<Sources> = {
         const href = existingDetail(item)
         return href ? [{url: item.url, href}] : []
       }),
-      eligible: bucket.items.filter((b) => bookmarkRef(b)).map((b) => ({url: b.url, title: b.title ?? ''})),
+      // Only reader opens acknowledge a count; a native discussion or directory screen never would.
+      eligible: bucket.items
+        .filter((b) => bookmarkRef(b) && !existingDetail(b))
+        .map((b) => ({url: b.url, title: b.title ?? ''})),
       seen: bucket.seen,
       saved: bucket.items.map((b) => b.url),
     }

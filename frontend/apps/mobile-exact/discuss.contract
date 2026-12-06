@@ -221,14 +221,15 @@ component DiscussThreadScreen
   derive selectedParent = replyTo == "" ? defaultParent : replyTo
   derive exactPresent = page.comments.filter(c => c.id == id).length > 0
   derive target = match first(page.comments.filter(c => c.id == selectedParent and selectedParent != rootId)) { case some(c) => c, case none => DiscussComment(id="", href="", author="", name="", avatar="", authorHref="", at=0, md="", depth=0, replies=0, parentName="") }
+  // Cancelling a reply selects the root explicitly: "" would fall back to a bookmarked reply.
   action send
-    post(page.ref, (target.id == "" ? defaultParent : target.id))
+    post(page.ref, (target.id != "" ? target.id : (selectedParent == rootId ? rootId : defaultParent)))
   state aimed = ""
   action aim(id: string)
     aimed = id
   derive aimedComment = page.comments.filter(c => c.id == aimed)
   action clearReply
-    setReply("")
+    setReply(rootId)
   view
     column navigationKey=eid navigationScroll=`thread-${eid}` interactive-widget="resizes-content" position="absolute" inset=0 display="flex" flex-direction="column" testId=dtid(active, "comment-thread")
       header display="flex" align-items="center"

@@ -74,6 +74,17 @@ test('file retains selectors and all comment fields, checks only doc refs, and u
   expect(shelf.saved).toContain(exact)
 })
 
+// Discussion and directory bookmarks open native screens that never acknowledge a count, so a count would never clear.
+test('bookmarks that open a native discussion or directory screen are not checked for changes', async () => {
+  const f = fixture()
+  for (const address of [`${url}/:comments`, `${home}/:directory`, url]) {
+    await f.write(server, '', 'toggle', address, address, 'v1', 0, 100, '', '', '')
+  }
+  const shelf = await f.shelf('')
+  expect(shelf.details.map((b) => b.url).sort()).toEqual([`${home}/:directory`, `${url}/:comments`])
+  expect(shelf.eligible.map((b) => b.url)).toEqual([url])
+})
+
 test('check is scoped; one new comment clears after successful acknowledgement without rewriting the record', async () => {
   const f = fixture()
   await f.write(server, 'a', 'toggle', url, 'First title', 'v1', 0, 1000, '', '', '')

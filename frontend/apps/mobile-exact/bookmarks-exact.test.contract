@@ -133,6 +133,10 @@ test "a nested reply bookmark selects that reply and posts under it"
   clock data
   clock settle
   expect text "reply-composer" == ""
+  expect text "reply-to" == "Replying to Fixture writer"
+  tap "reply-cancel"
+  clock settle
+  expect tree missing "reply-to"
 
 
 test "a discussion view bookmark reopens the native discussion"
