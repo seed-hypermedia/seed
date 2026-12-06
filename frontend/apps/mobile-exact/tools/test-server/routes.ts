@@ -24,8 +24,18 @@ async function forward(req: Request, target: string): Promise<Response> {
   return new Response(await res.arrayBuffer(), {status: res.status, headers})
 }
 
+let bookmarkInfoReads = 0
+
 async function route(req: Request): Promise<Response> {
   const url = new URL(req.url)
+  if (req.method === 'POST' && url.pathname === '/bookmark-fixture/reads') {
+    const {reset, expected} = await req.json()
+    if (reset) bookmarkInfoReads = 0
+    return Response.json({actual: bookmarkInfoReads}, {status: expected === undefined || expected === bookmarkInfoReads ? 200 : 409})
+  }
+  if (url.pathname === '/api/DocumentInfo' && url.searchParams.get('id')?.endsWith('/bookmark-fixture')) {
+    console.log(`bookmark fixture DocumentInfo #${++bookmarkInfoReads}`)
+  }
   // Distinct loopback host: leave the existing 127.0.0.1 proxy and package mocks untouched.
   if (url.hostname === 'localhost') {
     if (req.method === 'GET') return readFixture(url)

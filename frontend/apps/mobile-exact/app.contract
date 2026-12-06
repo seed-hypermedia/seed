@@ -195,7 +195,8 @@ component App
   mutation readBookmarkChanged as shape BookmarkWriteReply queue refreshes readShelf
   derive readShelfReady = not pending(readShelf) and not failed(readShelf) and readShelf.owner == currentAccount
   derive readSavedUrls = readShelfReady ? readShelf.saved : []
-  derive readOnShelf = readShelfReady and (top(nav).name == "read" or top(nav).name == "bookmarks")
+  // The read stack root also hosts Seed documents and web frames, not only Start.
+  derive readOnShelf = readShelfReady and nav.tab == "read" and ((trailVisible and trail.kind == "") or top(nav).name == "bookmarks")
   resource readCounts = readBookmarkCounts(server, currentAccount, (readOnShelf ? readShelf.eligible : []), (readOnShelf ? readShelf.seen : []), readEpoch, (readOnShelf ? readShelf.items : [])) as shape BookmarkCounts else empty()
   derive readLiveCounts = readOnShelf and not pending(readCounts) and not failed(readCounts) and readCounts.server == server and readCounts.owner == currentAccount and readCounts.epoch == readEpoch
   derive readShelfItems = readShelfReady ? (readLiveCounts ? readCounts.items : readShelf.items) : []

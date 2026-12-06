@@ -1,0 +1,25 @@
+test "Bookmark changes are fetched on Start, not when saving with the shelf hidden"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  request POST "/bookmark-fixture/reads" {"reset":true}
+  tap "bookmark-star"
+  clock data
+  request POST "/bookmark-fixture/reads" {"expected":0}
+  tap "trail-back"
+  clock settle
+  clock data
+  request POST "/bookmark-fixture/reads" {"expected":1}
+  expect text "bookmark-tile-0-count" == "1 new"
