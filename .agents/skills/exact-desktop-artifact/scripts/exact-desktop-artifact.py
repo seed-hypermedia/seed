@@ -78,9 +78,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.10
-      - name: Build agents server
+      - name: Build apps server
+        working-directory: apps
         run: |
-          cd agents
           bun install --frozen-lockfile
           bun scripts/build-binary.ts --target=x86_64-unknown-linux-gnu --smoke
       - name: Set temporary version

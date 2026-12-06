@@ -17,6 +17,15 @@ class TestHarness(unittest.TestCase):
   self.assertIn("printf '%s\\n' '"+SHA+"' >",y); self.assertIn(m.artifact_name(SHA,'438'),y)
   self.assertIn('persist-credentials: false',y); self.assertIn("-name '*.rpm'",y)
 
+ def test_builds_app_server_from_current_checkout_layout(self):
+  self.assertIn(
+   '      - name: Build apps server\n'
+   '        working-directory: apps\n'
+   '        run: |\n'
+   '          bun install --frozen-lockfile\n'
+   '          bun scripts/build-binary.ts --target=x86_64-unknown-linux-gnu --smoke\n',
+   m.render(SHA,'438'))
+
  def test_rejects_untrusted_inputs(self):
   for sha,issue in [('HEAD','438'),(SHA,'438\nname: pwn'),('A'*40,'1')]:
    with self.assertRaises(ValueError): m.render(sha,issue)
