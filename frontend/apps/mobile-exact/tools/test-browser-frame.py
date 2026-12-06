@@ -3,13 +3,13 @@
 
 From mobile-exact, with agent-device on PATH and EXACT_SIM set to an exclusive simulator:
   bun exact.mjs ios --sim "$EXACT_SIM" && python3 tools/test-browser-frame.py
-Requires the default reader on launch. Covers cross-origin redirect and failed first
+Launches on Start (New tab). Covers cross-origin redirect and failed first
 and later loads (including Share while the Retry response is held before headers).
 For --https-bookmark, set EXACT_FRAME_TLS_CERT and EXACT_FRAME_TLS_KEY
 (PEM, valid for 127.0.0.1 and already trusted by the exclusive test simulator).
 The harness does not change simulator trust or make any external fixture requests.
 Uses native AX waits because Contract's `clock until state` cannot read component-local
-`committed`. Timeout, wrong final authority, disabled Share, or failed Back exits nonzero.
+`committed`. Timeout, wrong final authority, disabled Share, or a Back that does not reach Start exits nonzero.
 """
 import argparse
 import os
@@ -75,11 +75,11 @@ def require(tree, pattern):
         raise RuntimeError(f'Expected native node {pattern!r} in:\n{tree}')
 
 
-def require_reader():
+def require_start():
     # XCTest may label the navigation bar after its leading button. Check the
-    # actual document title and reader control on both AX backends instead.
+    # Start heading and its Open site control on both AX backends instead.
     tree = device('snapshot', '-i')
-    require(tree, r'\[text\] "Hypermedia"$')
+    require(tree, r'\[text\] "New tab"$')
     require(tree, r'\[button\] "Open site"$')
 
 
@@ -87,8 +87,8 @@ def require_reader():
 def reader_session():
     device('open', 'media.hyper.seed', '--foreground', '--relaunch')
     try:
-        device('wait', 'text', 'Hypermedia', '90000')
-        require_reader()
+        device('wait', 'text', 'New tab', '90000')
+        require_start()
         yield
     finally:
         device('close')
@@ -108,18 +108,20 @@ def committed(origin):
     require(tree, r'\[button\] "Share"$')
 
 
-def back_to_reader(label='Back to reader'):
-    device('press', f'role=button label="{label}"', '--settle')
-    device('wait', 'text', 'Open site', '15000')
-    require_reader()
+def back_to_start(steps=1):
+    # The web page is a trail entry above Start; a followed link adds another.
+    for _ in range(steps):
+        device('press', 'role=button label="Back"', '--settle')
+    device('wait', 'text', 'New tab', '15000')
+    require_start()
 
 
 def redirect_case():
     with fixture() as (result, _), fixture(result + '/result.html') as (launch, _):
         browse(launch + '/launch.html')
         committed(result)
-        back_to_reader()
-        print(f'PASS {launch}/launch.html → {result}; Share enabled; Back → Hypermedia')
+        back_to_start()
+        print(f'PASS {launch}/launch.html → {result}; Share enabled; Back → Start')
 
 
 def https_bookmark_case(tls):
@@ -139,15 +141,14 @@ def https_bookmark_case(tls):
         committed(result)
         device('wait', 'text', heading, '15000')
         device('press', 'role=button label="Bookmark"', '--settle')
-        back_to_reader()
+        back_to_start()
         device('press', row, '--settle')
         committed(result)
         device('wait', 'text', heading, '15000')
         if launches != ['/launch.html'] or visits != [path, path]:
             raise RuntimeError(f'Expected one launch and two exact commits; got {launches=} {visits=}')
         device('press', 'role=button label="Bookmark"', '--settle')
-        device('press', 'role=button label="Return to reader"', '--settle')
-        require_reader()
+        back_to_start()
         if label in device('snapshot', '-i'):
             raise RuntimeError('The reopened web bookmark was not removed')
         print('PASS HTTPS redirect → save exact committed query and fragment → reopen without redirect → remove')
@@ -186,12 +187,12 @@ def recovery(later=False):
                 committed(previous)
                 device('find', 'text', 'Next page', 'click', '--first')
                 retry(origin, go_online, ready)
-                back_to_reader('Return to reader')  # The guest now has history.
+                back_to_start(steps=2)  # The followed link is its own trail entry.
         else:
             browse(origin + path)
             retry(origin, go_online, ready)
-            back_to_reader()
-        print(f'PASS {"later link" if later else "first load"}: {origin}{path} dropped → Retry → same address; Share disabled until commit; returned to Hypermedia')
+            back_to_start()
+        print(f'PASS {"later link" if later else "first load"}: {origin}{path} dropped → Retry → same address; Share disabled until commit; returned to Start')
 
 
 if __name__ == '__main__':
