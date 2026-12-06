@@ -1,7 +1,5 @@
 packages:
   - 'frontend/apps/*'
-  # Exact uses its own Bun lockfile and native toolchain.
-  - '!frontend/apps/mobile-exact'
   - 'frontend/packages/*'
   - 'frontend/scripts'
   - 'apps/protocol'
