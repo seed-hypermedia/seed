@@ -195,6 +195,7 @@ component App
   state readBookmarkFilter = "All"
   state readBookmarkOpenedOwner = ""
   state readBookmarkAckEntry = ""
+  state readBookmarkOpening = false
   state readBookmarkRemovedOwner = ""
   resource readShelf = readBookmarkShelf(currentAccount) as shape BookmarkShelf else empty()
   mutation readBookmarkChanged as shape BookmarkWriteReply queue refreshes readShelf
@@ -404,18 +405,19 @@ component App
           // Seed lookup and scroll restoration are frozen for this entry intent.
           // The web surface instead uses the independently owned frameId/frameSrc.
           trailLaunch = r.lookup == "bookmark" ? `bookmark:${r.url}` : (r.lookup == "scoped" ? `@read:${r.server}|${r.url}` : (r.lookup == "site" ? `@site:${r.url}` : r.url))
-          readBookmarkAckEntry = r.lookup == "bookmark" and r.token != "" ? r.token : ""
-          readBookmarkOpenedOwner = currentAccount
+          readBookmarkAckEntry = readBookmarkOpening and r.lookup == "bookmark" and r.token != "" ? r.token : ""
           trailRestoreY = r.y
           trailLiveY = -1
           trailCommitted = ""
         if r.frameId != trail.frameId
           trailParkedFrame = ""
           trailCancelNative()
+        readBookmarkOpening = false
         trailLeaving = false
         trail = r
       case none
-        trailLiveY = trailLiveY
+        readBookmarkOpening = false
+        trailLeaving = false
   action trailCancelNative
     trailNativeBack = false
     trailNativeForward = false
@@ -586,6 +588,8 @@ component App
       case some(d)
         nav = push(nav, d.href + "&bookmarkServer=" + encodeURIComponent(context))
       case none
+        readBookmarkOpenedOwner = currentAccount
+        readBookmarkOpening = true
         trailOpen("seed", url, context, "bookmark")
         if top(nav).name == "bookmarks"
           nav = back(nav)

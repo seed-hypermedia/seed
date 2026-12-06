@@ -204,6 +204,7 @@ export class TrailSession {
     snapshot: TrailSnapshot,
     private notice: string,
     private blocked: boolean,
+    private temporary = false,
   ) {
     this.snapshot = snapshot
   }
@@ -219,7 +220,8 @@ export class TrailSession {
       return new TrailSession(
         files,
         empty(),
-        missing ? '' : 'Saved trails are unavailable. Saving is disabled; reopen to retry.',
+        missing ? '' : 'Saved trails are unavailable. New visits will not be saved; reopen the app to retry.',
+        false,
         !missing,
       )
     }
@@ -231,7 +233,7 @@ export class TrailSession {
   private result(accepted: boolean, error: string): TrailResult {
     return copy({
       accepted,
-      durable: this.durable && !this.blocked,
+      durable: this.durable && !this.blocked && !this.temporary,
       error,
       notice: this.notice,
       snapshot: this.snapshot,
@@ -421,6 +423,7 @@ export class TrailSession {
       this.phase = priorPhase
       return this.result(false, 'Trails reached the storage limit. Close a tab before adding more history.')
     }
+    if (this.temporary) return this.result(true, '')
     this.durable = false
     try {
       await this.files.atomicWriteFile(TRAIL_FILE, bytes)

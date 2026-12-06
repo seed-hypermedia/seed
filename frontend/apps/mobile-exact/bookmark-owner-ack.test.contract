@@ -1,0 +1,94 @@
+test "Forward does not acknowledge another identity’s saved address"
+  at "/me/server"
+  fail fetch "https:"
+  type "me-server-input" "http://localhost:4790"
+  tap "me-server-connect"
+  clock data
+  back
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+  type "me-import-name" "alice"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "alice"
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  tap "tab-me"
+  clock settle
+  tap "me-import"
+  clock settle
+  type "me-import-text" "{\"keyB64\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc\"}"
+  type "me-import-name" "bob"
+  clock data
+  tap "me-import-save"
+  clock data
+  clock settle
+  expect text "me-current-name" == "bob"
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "open-site"
+  clock settle
+  type "site-url" "hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB/bookmark-fixture"
+  tap "site-url-open"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  tap "bookmark-star"
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-count" == "1 new"
+  tap "tab-me"
+  clock settle
+  tap "me-id-alice"
+  clock settle
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  tap "bookmark-tile-0"
+  clock settle
+  clock data
+  clock +2
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  tap "tab-me"
+  clock settle
+  tap "me-id-bob"
+  clock settle
+  clock data
+  tap "tab-read"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-count" == "1 new"
+  tap "trail-forward"
+  clock settle
+  clock data
+  expect text "doc-title" == "Latest fixture"
+  clock +2
+  clock data
+  tap "trail-back"
+  clock settle
+  clock data
+  expect text "bookmark-tile-0-count" == "1 new"

@@ -272,6 +272,29 @@ describe('persistent independent browser trails (data model, not UI tests)', () 
     expect((await TrailSession.open(files)).view().snapshot).toEqual(saved.snapshot)
   })
 
+  test('an unreadable file allows temporary browsing without replacing saved trails', async () => {
+    const files = new MemoryFiles()
+    await visit(await TrailSession.open(files), seed('A'))
+    const before = files.data!.slice()
+    const writes = files.writes
+    const session = await TrailSession.open({
+      readFile: async () => {
+        throw new Error('temporarily unavailable')
+      },
+      atomicWriteFile: (path, data) => files.atomicWriteFile(path, data),
+    })
+    const opened = await session.dispatch({type: 'navigate', tabId: 1, target: seed('B')})
+    expect(opened.accepted).toBe(true)
+    expect(opened.durable).toBe(false)
+    expect(opened.intent?.target).toEqual(seed('B'))
+    expect(opened.notice).toContain('not be saved')
+    await session.dispatch({type: 'save'})
+    expect(files.writes).toBe(writes)
+    expect(files.data).toEqual(before)
+    const restored = await (await TrailSession.open(files)).dispatch({type: 'resume'})
+    expect(restored.intent?.target).toEqual(seed('A'))
+  })
+
   test('corrupt snapshot salvages valid tabs/entries/cursor and drops unknown fields with a notice', async () => {
     const files = new MemoryFiles()
     const session = await TrailSession.open(files)
@@ -337,7 +360,7 @@ describe('persistent independent browser trails (data model, not UI tests)', () 
     files.failRead = true
     const session = await TrailSession.open(files)
     expect(session.view().notice).toContain('unavailable')
-    expect((await session.dispatch({type: 'new-tab'})).accepted).toBe(false)
+    expect((await session.dispatch({type: 'new-tab'})).accepted).toBe(true)
     expect(files.writes).toBe(0)
   })
 })
