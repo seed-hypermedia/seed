@@ -15,6 +15,8 @@ const appPage = {id: {uid: bookmarkUid, path: ['bookmark-app', 'forecast']}, met
 const appTool = {id: {uid: bookmarkUid, path: ['bookmark-app', 'lookup']}, metadata: {type: 'hm://hyper.media/tool', name: 'Forecast tool'}}
 const discussionPath = '/bookmark-discussion'
 const discussionRef = `hm://${bookmarkUid}${discussionPath}`
+const encodedDiscussionPath = '/bookmark-discussion/with#hash'
+const encodedDiscussionRef = `hm://${bookmarkUid}/bookmark-discussion/with%23hash`
 const rootId = `${bookmarkUid}/z6A3zqSiLpTfq6`
 const replyId = `${bookmarkUid}/z6ABmJwg73c4Ty`
 const comment = (id: string, version: string, text: string) => ({
@@ -108,10 +110,10 @@ export function readFixture(url: URL): Response {
         }})
       if (id === `hm://${rootId}` || id === `hm://${replyId}`)
         return api({type: 'comment', comment: id === `hm://${rootId}` ? discussionRoot : discussionReply})
-      if (id === discussionRef)
+      if (id === discussionRef || id === encodedDiscussionRef)
         return api({type: 'document', document: {
           account: bookmarkUid,
-          path: discussionPath,
+          path: id === encodedDiscussionRef ? encodedDiscussionPath : discussionPath,
           version: discussionVersion,
           metadata: {name: 'Bookmark discussion fixture'},
           authors: [],
@@ -152,14 +154,14 @@ export function readFixture(url: URL): Response {
         return api({results: [{path: ['bookmark-fixture'], metadata: {name: 'Latest fixture'}}]})
       if (include?.space === bookmarkUid && include.path === appPath && include.mode === 'Children')
         return api({results: [appTool, appPage]})
-      if (include?.space === bookmarkUid && [discussionPath, '/bookmark-fixture'].includes(include.path) && include.mode === 'Children')
+      if (include?.space === bookmarkUid && [discussionPath, encodedDiscussionPath, '/bookmark-fixture'].includes(include.path) && include.mode === 'Children')
         return api({results: []})
       if (include?.space === site && ['Children', 'AllDescendants'].includes(include.mode))
         return api({results: include.path === '' ? rows : []})
       break
     }
     case '/api/ListComments':
-      if (JSON.parse(url.searchParams.get('targetId') ?? '{}').id === discussionRef)
+      if ([discussionRef, encodedDiscussionRef].includes(JSON.parse(url.searchParams.get('targetId') ?? '{}').id))
         return api({comments: [discussionRoot, discussionReply], authors: {[bookmarkUid]: {metadata: {name: 'Fixture writer'}}}})
       return api({comments: [], authors: {}})
   }
