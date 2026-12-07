@@ -68,7 +68,7 @@ describe('block references in rendered content', () => {
 
 describe('draft breadcrumb metadata', () => {
   const id = hmId('alice', {path: ['opaque-document-id']})
-  const draft = {id: 'draft-1', metadata: {}, visibility: 'PUBLIC', deps: [], lastUpdateTime: 0} as const
+  const draft = {id: 'draft-1', metadata: {}, visibility: 'DEFAULT', deps: [], lastUpdateTime: 0} as const
 
   it('retains the published title for a body-only draft, including ancestor breadcrumbs', () => {
     const entry = getDraftBreadcrumbEntry({
@@ -101,7 +101,7 @@ describe('draft breadcrumb metadata', () => {
 
   it('preserves a draft collection kind and allows live conversion to override it', () => {
     const input = {id, draft: {...draft, deps: [], isCollection: true}, isUnpublishedDraft: true, isLoading: false}
-    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'PUBLIC'})
+    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'DEFAULT'})
     expect(getDraftBreadcrumbEntry({...input, isCollection: false})).toMatchObject({isCollection: false})
   })
 
@@ -111,7 +111,7 @@ describe('draft breadcrumb metadata', () => {
     ).toMatchObject({isLoading: true})
   })
 
-  it.each(['PUBLIC', 'PRIVATE'] as const)('uses a friendly label for an untitled %s draft', (visibility) => {
+  it.each(['DEFAULT', 'PRIVATE'] as const)('uses a friendly label for an untitled %s draft', (visibility) => {
     expect(
       getDraftBreadcrumbEntry({
         id,
@@ -898,7 +898,7 @@ describe('getRenderedDocumentId', () => {
       content: [],
       metadata: {},
       genesis: 'genesis1',
-      visibility: 'PUBLIC' as const,
+      visibility: 'DEFAULT' as const,
       createTime: '',
       updateTime: '',
     },

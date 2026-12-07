@@ -68,6 +68,7 @@ func TestDocumentAttributesIndexOrderMatchesDocmodel(t *testing.T) {
 
 			db := storage.MakeTestDB(t)
 			idx := must.Do2(blob.OpenIndex(t.Context(), db, zap.NewNop()))
+			idx.PlaceOnPutForTests()
 			genesisRef := must.Do2(blob.NewRef(alice.Account, 0, genesis.CID, alice.Account.Principal(), "/doc", []cid.Cid{genesis.CID}, base.Add(time.Minute), blob.VisibilityDefault))
 			require.NoError(t, idx.Put(t.Context(), genesis))
 			require.NoError(t, idx.Put(t.Context(), genesisRef))

@@ -14,7 +14,10 @@ import (
 	"go.uber.org/zap"
 )
 
-func TestCanPeerAccessCIDDeniesBlobWithoutVisibility(t *testing.T) {
+// TestCanPeerAccessCIDServesOnlyOpenPlacements checks what bitswap gives out:
+// a file is served to anyone only once it's placed in an open area and a
+// claim there links it. A link alone serves nothing.
+func TestCanPeerAccessCIDServesOnlyOpenPlacements(t *testing.T) {
 	bob := coretest.NewTester("bob")
 	stranger := coretest.NewTester("alice").Device.PeerID()
 	clock := cclock.New()
@@ -27,21 +30,26 @@ func TestCanPeerAccessCIDDeniesBlobWithoutVisibility(t *testing.T) {
 	image, err := blocks.NewBlockWithCid(imageData, must.Do2(cid.V1Builder{Codec: cid.Raw, MhType: multihash.SHA2_256}.Sum(imageData)))
 	require.NoError(t, err)
 
-	require.NoError(t, idx.Put(t.Context(), image))
-	require.Equal(t, "", blobSpaces(t, db, image.Cid()))
-	require.False(t, idx.CanPeerAccessCID(stranger, image.Cid()), "a blob no visible blob links to must not be served")
+	otherData := []byte("someone else's image")
+	other, err := blocks.NewBlockWithCid(otherData, must.Do2(cid.V1Builder{Codec: cid.Raw, MhType: multihash.SHA2_256}.Sum(otherData)))
+	require.NoError(t, err)
+	require.NoError(t, idx.Put(t.Context(), other))
 
-	idx.AddAllowlist(stranger, "push", []cid.Cid{image.Cid()})
-	require.True(t, idx.CanPeerAccessCID(stranger, image.Cid()), "a push allowlist must still grant access")
-	idx.RemoveAllowlist(stranger, "push")
+	defaultArea := Area{Space: bob.Account.Principal(), Kind: AreaDefault}
+	require.NoError(t, idx.Place(t.Context(), Send{Area: defaultArea, Origin: OriginLocal}, []blocks.Block{image}))
+	require.False(t, idx.CanPeerAccessCID(stranger, image.Cid()), "a placed file no claim links isn't served")
 
 	change, err := NewChange(bob.Account, cid.Undef, nil, 0, ChangeBody{
-		Ops: []OpMap{must.Do2(NewOpSetKey("cover", "ipfs://"+image.Cid().String()))},
+		Ops: []OpMap{
+			must.Do2(NewOpSetKey("cover", "ipfs://"+image.Cid().String())),
+			must.Do2(NewOpSetKey("icon", "ipfs://"+other.Cid().String())),
+		},
 	}, clock.MustNow())
 	require.NoError(t, err)
 	ref, err := NewRef(bob.Account, 0, change.CID, bob.Account.Principal(), "/public", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
-	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
+	require.NoError(t, idx.Place(t.Context(), Send{Area: defaultArea, Origin: OriginLocal}, []blocks.Block{change, ref}))
 
-	require.True(t, idx.CanPeerAccessCID(stranger, image.Cid()), "media of a public document must be served to anyone")
+	require.True(t, idx.CanPeerAccessCID(stranger, image.Cid()), "media of a public document is served to anyone")
+	require.False(t, idx.CanPeerAccessCID(stranger, other.Cid()), "a link alone doesn't serve a file that was never sent into the area")
 }

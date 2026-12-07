@@ -88,7 +88,7 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
           // deleted instead of continuing to follow the target.
           let genesis: string
           let generation: number
-          let visibility: 'Private' | undefined
+          let visibility: 'Private' | 'Public' | undefined
           if (resource.type === 'redirect') {
             const followed = await followToDocument(universalClient as unknown as SeedClient, id)
             genesis = followed.document.genesis

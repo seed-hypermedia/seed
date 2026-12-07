@@ -54,7 +54,8 @@ type Blockstore interface {
 }
 
 type blobIndex interface {
-	PutMany(context.Context, []blocks.Block) error
+	Place(context.Context, blob.Send, []blocks.Block) error
+	HeldFiles(context.Context, []cid.Cid) ([]blocks.Block, error)
 	CheckLocalRefs(context.Context, []blocks.Block) error
 	Reindex(context.Context) error
 	ReindexInfo() blob.ReindexInfo
@@ -993,8 +994,33 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
 	}
 
-	blks := make([]blocks.Block, len(in.Blobs))
+	space, err := core.DecodePrincipal(in.Space)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "space is required and must be an account ID: %v", err)
+	}
+
+	area, err := blob.NewArea(space, in.Area)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	blks := make([]blocks.Block, 0, len(in.Blobs))
+	// A blob named by CID alone is one this node holds already, placed in the
+	// area by its hash, with the rest of its file. Apps use it to move files
+	// they uploaded into the area of the document that links them.
+	var held []cid.Cid
+
 	for i, b := range in.Blobs {
+		if b.Cid != "" && len(b.Data) == 0 {
+			c, err := cid.Decode(b.Cid)
+			if err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "failed to decode cid at index %d: %v", i, err)
+			}
+
+			held = append(held, c)
+			continue
+		}
+
 		if b.Cid != "" {
 			c, err := cid.Decode(b.Cid)
 			if err != nil {
@@ -1010,13 +1036,23 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 				return nil, status.Errorf(codes.InvalidArgument, "cid at index %d doesn't match its data", i)
 			}
 
-			blks[i], err = blocks.NewBlockWithCid(b.Data, cc)
+			blk, err := blocks.NewBlockWithCid(b.Data, cc)
 			if err != nil {
 				return nil, status.Errorf(codes.Internal, "failed to process block at index %d: %v", i, err)
 			}
+			blks = append(blks, blk)
 		} else {
-			blks[i] = ipfs.NewBlock(multicodec.DagCbor, b.Data)
+			blks = append(blks, ipfs.NewBlock(multicodec.DagCbor, b.Data))
 		}
+	}
+
+	if len(held) > 0 {
+		files, err := srv.blocks.HeldFiles(ctx, held)
+		if err != nil {
+			return nil, status.Errorf(codes.FailedPrecondition, "failed to load blobs named by CID: %v", err)
+		}
+
+		blks = append(files, blks...)
 	}
 
 	if err := srv.blocks.CheckLocalRefs(ctx, blks); err != nil {
@@ -1032,8 +1068,13 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 		tracker.Finish(nil)
 	}()
 
-	if err := srv.blocks.PutMany(ctx, blks); err != nil {
+	if err := srv.blocks.Place(ctx, blob.Send{Area: area, Origin: blob.OriginLocal}, blks); err != nil {
 		tracker.Finish(err)
+
+		if errors.Is(err, blob.ErrClaimArea) {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+
 		return nil, status.Errorf(codes.Internal, "failed to store blocks: %v", err)
 	}
 

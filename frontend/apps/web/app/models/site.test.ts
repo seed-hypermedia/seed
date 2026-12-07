@@ -34,7 +34,7 @@ function document(siteUrl = oldUrl) {
     genesis: 'home-genesis',
     generationInfo: {generation: 12n},
     metadata: {name: 'My Space', siteUrl},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as HMDocument
 }
 

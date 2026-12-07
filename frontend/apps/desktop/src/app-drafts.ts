@@ -8,7 +8,7 @@ import {
   HMListedDraftReadSchema,
   HMMetadata,
   HMNavigationItemSchema,
-  HMResourceVisibilitySchema,
+  HMDraftVisibilitySchema,
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {markdownBlockNodesToHMBlockNodes, parseMarkdown} from '@seed-hypermedia/client/markdown-to-blocks'
@@ -134,7 +134,7 @@ export async function initDrafts() {
       editPath,
       metadata: metadata || {},
       lastUpdateTime: lastUpdateTime || Date.now(),
-      visibility: visibility || 'PUBLIC',
+      visibility: HMDraftVisibilitySchema.parse(visibility || 'DEFAULT'),
       deps,
       navigation: undefined,
     } as HMListedDraft
@@ -249,7 +249,7 @@ async function rebuildFileMap() {
           id,
           metadata: fixDraftMetadata(metadata),
           lastUpdateTime: stat.mtimeMs,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           deps: [],
         } as HMListedDraft
 
@@ -322,7 +322,7 @@ async function discoverNewDrafts() {
         id,
         metadata: fixDraftMetadata(metadata),
         lastUpdateTime: stat.mtimeMs,
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         deps: [],
       } as HMListedDraft
 
@@ -475,6 +475,40 @@ async function readDraftContent(draftId: string, indexEntry: HMListedDraft): Pro
   }
 }
 
+/**
+ * Places the files every local draft links into that draft's area. Uploads
+ * used to go into no area; the daemon now serves a file only from the area of
+ * a document that links it, so files of drafts made before have to be placed
+ * where their documents will be published. See placeDraftFilesOnce.
+ */
+export async function placeDraftFiles() {
+  let failed = 0
+  for (const draft of draftIndex ?? []) {
+    const space = draft.editUid || draft.locationUid
+    if (!space) continue
+    try {
+      const content = await readDraftContent(draft.id, draft)
+      const text = JSON.stringify([draft.metadata, content?.content])
+      const cids: string[] = []
+      const pattern = /ipfs:\/\/([a-zA-Z0-9]+)/g
+      for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
+        if (!cids.includes(m[1]!)) cids.push(m[1]!)
+      }
+      if (!cids.length) continue
+      await grpcClient.daemon.storeBlobs({
+        space,
+        area: draft.visibility === 'PRIVATE' ? 'private' : 'default',
+        blobs: cids.map((cid) => ({cid, data: new Uint8Array()})),
+      })
+    } catch (e) {
+      failed++
+      console.error(`Failed to place files of draft ${draft.id}:`, e)
+    }
+  }
+  // A file this node no longer holds can't be placed; trying again won't help.
+  if (failed) console.warn(`Could not place the files of ${failed} drafts`)
+}
+
 // A single queue also protects the shared index from overlapping mutations.
 let draftMutation: Promise<unknown> = Promise.resolve()
 function serializeDraftMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -494,7 +528,7 @@ const DraftWriteSchema = z.object({
   signingAccount: z.string().optional(),
   deps: z.array(z.string().min(1)).default([]),
   navigation: z.array(HMNavigationItemSchema).optional(),
-  visibility: HMResourceVisibilitySchema,
+  visibility: HMDraftVisibilitySchema,
   cursorPosition: z.number().optional(),
   removedChildDocumentIds: z.array(z.string()).optional(),
   removedChildDraftIds: z.array(z.string()).optional(),
@@ -521,7 +555,7 @@ export function createBrowserArchiveDraft(
         signingAccount: accountUid,
         metadata: archive.metadata,
         content: hmBlocksToEditorContent(archive.blocks),
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       }),
     ),
   )

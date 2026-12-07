@@ -28,6 +28,7 @@ import (
 	"time"
 
 	blocks "github.com/ipfs/go-block-format"
+	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/stretchr/testify/require"
@@ -170,6 +171,7 @@ func TestGetStatusRemote(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
 
@@ -216,6 +218,7 @@ func TestDisconnect(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
 
@@ -306,13 +309,15 @@ func TestStoreBlobsUnavailableDuringReindex(t *testing.T) {
 
 	_, err := srv.StoreBlobs(t.Context(), &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{{Data: []byte("hello")}},
+		Space: coretest.NewTester("alice").Account.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	require.Error(t, err)
 
 	stat, ok := status.FromError(err)
 	require.True(t, ok)
 	require.Equal(t, codes.Unavailable, stat.Code())
-	require.Equal(t, 0, fake.putManyCalls)
+	require.Equal(t, 0, fake.placeCalls)
 }
 
 func TestRegister(t *testing.T) {
@@ -699,6 +704,7 @@ func newTestServer(t *testing.T, name string, opts ...vault.RemoteOption) *Serve
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	return NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
 }
@@ -834,18 +840,22 @@ func performVaultConnectRequest(t *testing.T, srv *Server, method string, body s
 }
 
 type fakeBlobIndex struct {
-	mu           sync.Mutex
-	reindexInfo  blob.ReindexInfo
-	reindexFn    func(context.Context) error
-	putManyErr   error
-	putManyCalls int
+	mu          sync.Mutex
+	reindexInfo blob.ReindexInfo
+	reindexFn   func(context.Context) error
+	placeErr    error
+	placeCalls  int
 }
 
-func (f *fakeBlobIndex) PutMany(context.Context, []blocks.Block) error {
+func (f *fakeBlobIndex) Place(context.Context, blob.Send, []blocks.Block) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.putManyCalls++
-	return f.putManyErr
+	f.placeCalls++
+	return f.placeErr
+}
+
+func (f *fakeBlobIndex) HeldFiles(context.Context, []cid.Cid) ([]blocks.Block, error) {
+	return nil, nil
 }
 
 func (f *fakeBlobIndex) CheckLocalRefs(context.Context, []blocks.Block) error {

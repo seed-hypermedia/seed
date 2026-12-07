@@ -138,6 +138,7 @@ func TestComputeAuthInfoSkipsSelfAsHost(t *testing.T) {
 
 	require.Empty(t, info.addrInfos, "we must never be our own sync peer")
 	require.Empty(t, info.peerKeys)
+	require.True(t, info.serving[space.UnsafeString()], "we serve every area of the space we host")
 }
 
 // fakeSelfHost only needs ID(); embedding the interface covers the rest, which
@@ -194,24 +195,20 @@ type fakeAuthIndex struct {
 	authorizedSpaces        map[string][]core.Principal
 }
 
-func (f *fakeAuthIndex) Put(context.Context, blocks.Block) error {
-	panic("unexpected Put call")
+func (f *fakeAuthIndex) Place(context.Context, blob.Send, []blocks.Block) error {
+	panic("unexpected Place call")
 }
 
-func (f *fakeAuthIndex) PutMany(context.Context, []blocks.Block) error {
-	panic("unexpected PutMany call")
+func (f *fakeAuthIndex) Get(context.Context, cid.Cid) (blocks.Block, error) {
+	panic("unexpected Get call")
 }
 
-func (f *fakeAuthIndex) Has(context.Context, cid.Cid) (bool, error) {
-	panic("unexpected Has call")
+func (f *fakeAuthIndex) IsOpen(context.Context, blob.Area) (bool, error) {
+	panic("unexpected IsOpen call")
 }
 
-func (f *fakeAuthIndex) ReindexInfo() blob.ReindexInfo {
-	return blob.ReindexInfo{}
-}
-
-func (f *fakeAuthIndex) GetAuthorizedSpacesForPeer(context.Context, peer.ID, []blob.IRI) ([]core.Principal, error) {
-	panic("unexpected GetAuthorizedSpacesForPeer call")
+func (f *fakeAuthIndex) IsPrivateMember(context.Context, core.Principal, core.Principal) (bool, error) {
+	panic("unexpected IsPrivateMember call")
 }
 
 func (f *fakeAuthIndex) GetSiteURL(_ context.Context, space core.Principal) (string, error) {

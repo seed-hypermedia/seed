@@ -3,6 +3,7 @@ import * as hm from '@seed-hypermedia/client'
 import {signBlob} from '@seed-hypermedia/client/signed-blob'
 import {
   HMBlockNodeSchema,
+  blobVisibility,
   HMPrepareDocumentChangeInputSchema,
   HMPublishBlobsInputSchema,
   HMRequestSchema,
@@ -439,7 +440,7 @@ export async function documentPageContent({
         docId,
         docVersion: version,
         content,
-        visibility: targetVisibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(targetVisibility),
         // On web a session key signs; the comment names the account it signs on behalf of.
         account: account ?? undefined,
       },

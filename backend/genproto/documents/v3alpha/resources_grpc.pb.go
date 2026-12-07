@@ -38,7 +38,7 @@ type ResourcesClient interface {
 	// Lists citations of a given resource across the locally-available content.
 	ListCitations(ctx context.Context, in *ListCitationsRequest, opts ...grpc.CallOption) (*ListCitationsResponse, error)
 	// Makes sure a resource (and their related blobs) are pushed to a given peer.
-	PushResourcesToPeer(ctx context.Context, in *PushResourcesToPeerRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v1alpha.AnnounceBlobsProgress], error)
+	PushResourcesToPeer(ctx context.Context, in *PushResourcesToPeerRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v1alpha.PushBlobsProgress], error)
 }
 
 type resourcesClient struct {
@@ -69,13 +69,13 @@ func (c *resourcesClient) ListCitations(ctx context.Context, in *ListCitationsRe
 	return out, nil
 }
 
-func (c *resourcesClient) PushResourcesToPeer(ctx context.Context, in *PushResourcesToPeerRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v1alpha.AnnounceBlobsProgress], error) {
+func (c *resourcesClient) PushResourcesToPeer(ctx context.Context, in *PushResourcesToPeerRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[v1alpha.PushBlobsProgress], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &Resources_ServiceDesc.Streams[0], Resources_PushResourcesToPeer_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[PushResourcesToPeerRequest, v1alpha.AnnounceBlobsProgress]{ClientStream: stream}
+	x := &grpc.GenericClientStream[PushResourcesToPeerRequest, v1alpha.PushBlobsProgress]{ClientStream: stream}
 	if err := x.ClientStream.SendMsg(in); err != nil {
 		return nil, err
 	}
@@ -86,7 +86,7 @@ func (c *resourcesClient) PushResourcesToPeer(ctx context.Context, in *PushResou
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Resources_PushResourcesToPeerClient = grpc.ServerStreamingClient[v1alpha.AnnounceBlobsProgress]
+type Resources_PushResourcesToPeerClient = grpc.ServerStreamingClient[v1alpha.PushBlobsProgress]
 
 // ResourcesServer is the server API for Resources service.
 // All implementations should embed UnimplementedResourcesServer
@@ -101,7 +101,7 @@ type ResourcesServer interface {
 	// Lists citations of a given resource across the locally-available content.
 	ListCitations(context.Context, *ListCitationsRequest) (*ListCitationsResponse, error)
 	// Makes sure a resource (and their related blobs) are pushed to a given peer.
-	PushResourcesToPeer(*PushResourcesToPeerRequest, grpc.ServerStreamingServer[v1alpha.AnnounceBlobsProgress]) error
+	PushResourcesToPeer(*PushResourcesToPeerRequest, grpc.ServerStreamingServer[v1alpha.PushBlobsProgress]) error
 }
 
 // UnimplementedResourcesServer should be embedded to have
@@ -117,7 +117,7 @@ func (UnimplementedResourcesServer) GetResource(context.Context, *GetResourceReq
 func (UnimplementedResourcesServer) ListCitations(context.Context, *ListCitationsRequest) (*ListCitationsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListCitations not implemented")
 }
-func (UnimplementedResourcesServer) PushResourcesToPeer(*PushResourcesToPeerRequest, grpc.ServerStreamingServer[v1alpha.AnnounceBlobsProgress]) error {
+func (UnimplementedResourcesServer) PushResourcesToPeer(*PushResourcesToPeerRequest, grpc.ServerStreamingServer[v1alpha.PushBlobsProgress]) error {
 	return status.Errorf(codes.Unimplemented, "method PushResourcesToPeer not implemented")
 }
 func (UnimplementedResourcesServer) testEmbeddedByValue() {}
@@ -181,11 +181,11 @@ func _Resources_PushResourcesToPeer_Handler(srv interface{}, stream grpc.ServerS
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(ResourcesServer).PushResourcesToPeer(m, &grpc.GenericServerStream[PushResourcesToPeerRequest, v1alpha.AnnounceBlobsProgress]{ServerStream: stream})
+	return srv.(ResourcesServer).PushResourcesToPeer(m, &grpc.GenericServerStream[PushResourcesToPeerRequest, v1alpha.PushBlobsProgress]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Resources_PushResourcesToPeerServer = grpc.ServerStreamingServer[v1alpha.AnnounceBlobsProgress]
+type Resources_PushResourcesToPeerServer = grpc.ServerStreamingServer[v1alpha.PushBlobsProgress]
 
 // Resources_ServiceDesc is the grpc.ServiceDesc for Resources service.
 // It's only intended for direct use with grpc.RegisterService,

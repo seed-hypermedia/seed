@@ -647,7 +647,7 @@ matched_fts AS MATERIALIZED (
   WHERE fts.raw_content MATCH ?
     AND fi.type IN (?, ?, ?, ?, ?)
     AND (? = 0
-         OR EXISTS (SELECT 1 FROM blob_visibility v WHERE v.id = fi.blob_id AND v.space = 0))
+         OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
     AND (? = 0
          OR EXISTS (
            SELECT 1
@@ -733,7 +733,7 @@ matched_fts AS MATERIALIZED (
     AND +fts.rowid IN (SELECT text FROM fts_index WHERE type IN (?, ?, ?, ?, ?) AND text IS NOT NULL)
     AND fi.type IN (?2, ?3, ?4, ?5, ?6)
     AND (? = 0
-         OR EXISTS (SELECT 1 FROM blob_visibility v WHERE v.id = fi.blob_id AND v.space = 0))
+         OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
     AND (? = 0
          OR EXISTS (
            SELECT 1
@@ -2532,10 +2532,9 @@ FROM resource_links
 JOIN structural_blobs ON structural_blobs.id = resource_links.source
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = structural_blobs.author
-LEFT JOIN public_blobs pb3 ON pb3.id = blobs.id
 WHERE resource_links.target = :target
 AND structural_blobs.type IN ('Change')
-AND (:filterPrivate = 0 OR pb3.id IS NOT NULL)
+AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
 )
 SELECT
     (SELECT iri FROM redirect_ancestors WHERE depth = 0) AS source_iri,
@@ -2559,10 +2558,9 @@ CROSS JOIN resource_links ON resource_links.target = ra.resource
 CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
-LEFT JOIN public_blobs pb ON pb.id = blobs.id
 WHERE blobs.id %s :blob_id
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR pb.id IS NOT NULL)
+AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL
@@ -2587,10 +2585,9 @@ FROM structural_blobs
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 LEFT JOIN resources ON resources.id = structural_blobs.resource
-LEFT JOIN public_blobs pb2 ON pb2.id = blobs.id
 JOIN changes ON (((changes.genesis_blob = structural_blobs.genesis_blob OR changes.id = structural_blobs.genesis_blob) AND structural_blobs.type = 'Ref') OR (changes.id = structural_blobs.id AND structural_blobs.type = 'Comment'))
 AND blobs.id %s :blob_id
-AND (:filterPrivate = 0 OR pb2.id IS NOT NULL)
+AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
 GROUP BY resources.iri, changes.link_id, target_version, target_fragment
 ORDER BY blobs.id %s
 LIMIT :page_size + 1;

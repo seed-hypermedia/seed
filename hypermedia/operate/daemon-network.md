@@ -159,7 +159,7 @@ The sync results there have these labels. For each peer: `ok`, `preempted`, `pro
 
 # Local API access
 
-The daemon also offers the peer-to-peer services `P2P` and `Syncing` on its local API, behind a `target-peer` metadata key. So a local client can run `ListSpaces` or `ReconcileBlobs` against a remote peer through your daemon. <!-- id:ceErZghv -->
+The daemon also offers the peer-to-peer services `P2P` and `Syncing` on its local API, behind a `target-peer` metadata key. So a local client can run `ListPeers` or `ReconcileArea` against a remote peer through your daemon. <!-- id:ceErZghv -->
 
 - **Default mode** accepts only callers on the same machine, and then trusts local tools. Over HTTP, the Host name must be exactly `localhost` or a loopback IP address, and the daemon checks browser metadata and exact origins.
 - **Server mode** (`-server-mode`) is for a trusted deployment network, and hosted servers run with it. Keep the daemon's API ports private, and pass only the public `/ipfs/*` routes through the proxy. Server mode does not change what other peers can see.

@@ -49,6 +49,8 @@ import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
 import {convertBlocksToMarkdown} from '@/utils/blocks-to-markdown'
 import {getPublishedResourceIdForDraftRoute} from '@/utils/draft-route'
 import {fileUpload} from '@/utils/file-upload'
+import {areaForVisibility} from '@seed-hypermedia/client/areas'
+import {setUploadArea} from '@shm/shared/upload-area'
 import {useNavigate} from '@/utils/useNavigate'
 import {useBroadcastWindowEvent, useListenAppEvent} from '@/utils/window-events'
 import {
@@ -595,7 +597,7 @@ export default function DesktopResourcePage() {
           editUid: isReservedPublicDraft ? undefined : input.editUid || undefined,
           editPath: isReservedRouteDraft ? (isReservedPrivateDraft ? currentPath : []) : input.editPath,
         }
-        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'PUBLIC')
+        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'DEFAULT')
         const anchors = resolveDraftWriteAnchors(existingDraft, {
           locationUid: defaultAnchors.locationUid,
           locationPath: defaultAnchors.locationPath,
@@ -900,6 +902,18 @@ export default function DesktopResourcePage() {
   // Hooks for options dropdown
   const resource = useResource(documentResourceId)
   const doc = resource.data?.type === 'document' ? resource.data.document : undefined
+
+  // Files uploaded while editing go into the document's area: the private
+  // area for a private document, the default area otherwise.
+  const uploadSpace = existingDraftRecord?.locationUid || docId.uid
+  const uploadPrivate =
+    doc?.visibility === 'PRIVATE' ||
+    draftData?.visibility === 'PRIVATE' ||
+    isPrivateDraftPathSegment(docId.path?.at(-1))
+  useEffect(() => {
+    setUploadArea(areaForVisibility(uploadSpace, uploadPrivate ? 'Private' : undefined))
+    return () => setUploadArea(null)
+  }, [uploadSpace, uploadPrivate])
   lastPublishedContentRef.current = useMemo(
     () => (doc?.content ? hmBlocksToEditorContent(doc.content, {childrenType: 'Group'}) : null),
     [doc],

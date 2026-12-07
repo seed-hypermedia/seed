@@ -23,7 +23,8 @@ export function EditProfileDialog({onClose, input}: {onClose: () => void; input:
   async function handleSubmit({name, imageFile}: AccountProfileFormValues) {
     let iconUri = metadata?.icon || ''
     if (imageFile) {
-      const cid = await fileUpload(imageFile, AVATAR_IMAGE_POLICY)
+      // A Profile is always public, so its picture goes into the public area.
+      const cid = await fileUpload(imageFile, AVATAR_IMAGE_POLICY, {space: accountUid, area: 'public'})
       iconUri = `ipfs://${cid}`
     }
 

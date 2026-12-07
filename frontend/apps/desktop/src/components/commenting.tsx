@@ -8,6 +8,7 @@ import {handleDragMedia} from '@/utils/media-drag'
 import {useNavigate} from '@/utils/useNavigate'
 import {createComment} from '@seed-hypermedia/client'
 import {
+  blobVisibility,
   HMBlockNode,
   HMCommentDraftSchema,
   HMComment,
@@ -168,7 +169,7 @@ function CommentBoxImpl(props: {
           replyCommentVersion: finalReplyVersion,
           rootReplyCommentVersion: finalRootVersion,
           quoting,
-          visibility: (targetDoc?.visibility === 'PRIVATE' ? 'Private' : '') as '' | 'Private',
+          visibility: blobVisibility(targetDoc?.visibility),
         }
         const commentPayload = getContent
           ? await createComment(
@@ -200,7 +201,7 @@ function CommentBoxImpl(props: {
           replyParentId: commentId || undefined,
           threadRootVersion: finalRootVersion,
           quoting,
-          visibility: targetDoc?.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+          visibility: targetDoc?.visibility ?? 'DEFAULT',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
         return {

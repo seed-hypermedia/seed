@@ -29,7 +29,7 @@ const {
     content: [{block: {id: 'text', type: 'Paragraph', text: 'A comment worth saving'}}],
     createTime: {seconds: 0, nanos: 0},
     updateTime: {seconds: 0, nanos: 0},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
 
   return {

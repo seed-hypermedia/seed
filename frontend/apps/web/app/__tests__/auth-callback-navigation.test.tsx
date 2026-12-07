@@ -53,7 +53,6 @@ vi.mock('@shm/shared/blobs', () => ({
   },
   principalFromString: (uid: string) => uid,
   createCapability: async () => ({cid: 'reverse-cap', data: new Uint8Array()}),
-  createProfileAlias: async () => ({cid: 'reverse-profile', data: new Uint8Array()}),
 }))
 vi.mock('@shm/ui/button', () => ({Button: ({children}: React.PropsWithChildren) => <button>{children}</button>}))
 vi.mock('@shm/ui/text', () => ({SizableText: ({children}: React.PropsWithChildren) => <span>{children}</span>}))

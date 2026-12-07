@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"seed/backend/core"
+	"seed/backend/util/dqb"
+	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 	"time"
 
@@ -49,10 +51,19 @@ type Profile struct {
 	// Description is a short text describing the profile.
 	Description string `refmt:"description,omitempty"`
 
-	// Account is the account ID for which the profile is defined.
-	// It's not specified if it's the same as the signer,
-	// only when an agent key modifies the profile of their "parent".
+	// Account was once set by agent keys that edited the profile of the
+	// account they act for. Only the space's own key signs its Profile now,
+	// so a Profile that sets it is refused.
 	Account core.Principal `refmt:"account,omitempty"`
+
+	// Private says the space is private: only its private members read its default
+	// area. Once any Profile of a space says so, the space stays private.
+	Private bool `refmt:"private,omitempty"`
+
+	// SiteURL names the server the space syncs with. The newest Profile that
+	// names one decides, and gives that server's domain Read over the space's
+	// areas that aren't open.
+	SiteURL string `refmt:"siteUrl,omitempty"`
 }
 
 // NewProfileAlias creates a new alias Profile blob.
@@ -73,16 +84,14 @@ func NewProfileAlias(kp *core.KeyPair, alias core.Principal, ts time.Time) (eb E
 	return encodeBlob(p)
 }
 
-// NewProfile creates a new Profile blob.
-func NewProfile(kp *core.KeyPair, name string, icon URI, description string, account core.Principal, ts time.Time) (eb Encoded[*Profile], err error) {
-	if account == nil {
-		return eb, fmt.Errorf("account cannot be nil")
-	}
+// ProfileSettings are the space-wide settings a Profile carries.
+type ProfileSettings struct {
+	Private bool
+	SiteURL string
+}
 
-	if kp.Principal().Equal(account) {
-		account = nil
-	}
-
+// NewProfile creates a new Profile blob, signed by the space's own key.
+func NewProfile(kp *core.KeyPair, name string, icon URI, description string, settings ProfileSettings, ts time.Time) (eb Encoded[*Profile], err error) {
 	p := &Profile{
 		BaseBlob: BaseBlob{
 			Type:   TypeProfile,
@@ -92,7 +101,8 @@ func NewProfile(kp *core.KeyPair, name string, icon URI, description string, acc
 		Name:        name,
 		Icon:        icon,
 		Description: description,
-		Account:     account,
+		Private:     settings.Private,
+		SiteURL:     settings.SiteURL,
 	}
 
 	if err := Sign(kp, p, &p.Sig); err != nil {
@@ -131,17 +141,19 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 		return err
 	}
 
-	owner := v.Signer
+	// Only the space's own key signs its Profile. Agent keys, such as web
+	// session keys, can't.
 	if v.Account != nil {
-		owner = v.Account
-		iri, err = NewIRI(v.Account, "")
-		if err != nil {
-			return err
+		return stashError{
+			Reason:   stashReasonBadData,
+			Metadata: stashMetadata{Details: "Profiles are signed only by the space's own key"},
 		}
 	}
 
+	owner := v.Signer
+
 	// Profile blobs have public visibility, so no visibility spaces.
-	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, owner, time.Time{}, VisibilityDefault, nil)
+	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, owner, time.Time{})
 
 	signer, err := ictx.ensurePubKey(v.Signer)
 	if err != nil {
@@ -153,33 +165,6 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 	const ftsType = "profile"
 	var ftsContent string
 	if v.Alias == nil {
-		if v.Account != nil {
-			v.Account, err = core.DecodePrincipal([]byte(v.Account))
-			if err != nil {
-				return err
-			}
-
-			subject, err := ictx.ensurePubKey(v.Account)
-			if err != nil {
-				return err
-			}
-
-			ok, err := isValidAgentKey(ictx.conn, subject, signer)
-			if err != nil {
-				return err
-			}
-
-			if !ok {
-				// The agent capability may arrive later, as for alias profiles.
-				return stashError{
-					Reason: stashReasonPermissionDenied,
-					Metadata: stashMetadata{
-						DeniedSigners: []core.Principal{v.Signer},
-					},
-				}
-			}
-		}
-
 		if v.Name == "" {
 			return fmt.Errorf("non-alias profiles must have a name")
 		}
@@ -216,6 +201,20 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 
 			meta["description"] = v.Description
 		}
+
+		if v.Private {
+			meta["private"] = "true"
+		}
+
+		if v.SiteURL != "" {
+			u, err := url.Parse(v.SiteURL)
+			if err != nil || u.Hostname() == "" {
+				return fmt.Errorf("profile siteUrl must be an absolute URL: %q", v.SiteURL)
+			}
+
+			meta["siteUrl"] = v.SiteURL
+		}
+
 		ftsContent = v.Name
 	} else {
 		v.Alias, err = core.DecodePrincipal([]byte(v.Alias))
@@ -235,8 +234,8 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 			return fmt.Errorf("profile description must be absent when alias is defined")
 		}
 
-		if v.Account != nil {
-			return fmt.Errorf("profile account ID must be absent when alias is defined")
+		if v.Private || v.SiteURL != "" {
+			return fmt.Errorf("profile settings must be absent when alias is defined")
 		}
 
 		alias, err := ictx.ensurePubKey(v.Alias)
@@ -270,6 +269,10 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 		return fmt.Errorf("failed to save structural blob: %w", err)
 	}
 
+	if err := applyProfileSettings(ictx.conn, owner, c, v); err != nil {
+		return err
+	}
+
 	//if ftsContent != "" {
 	if err := dbFTSInsertOrReplace(ictx.conn, ftsContent, ftsType, id, "", sb.CID.String(), sb.Ts, sb.GenesisBlob.Hash().String()); err != nil {
 		return fmt.Errorf("failed to insert record in fts table: %w", err)
@@ -277,3 +280,35 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 	//}
 	return nil
 }
+
+// applyProfileSettings records what a Profile says about its space, and
+// re-derives who reads the space's areas. Private is sticky, and the siteUrl
+// comes from the newest Profile that names one, ordered by timestamp and then
+// CID, so the result doesn't depend on the order Profiles arrive in.
+func applyProfileSettings(conn *sqlite.Conn, space core.Principal, c cid.Cid, v *Profile) error {
+	if !v.Private && v.SiteURL == "" {
+		return nil
+	}
+
+	if v.Private {
+		if err := sqlitex.Exec(conn, qSetSpacePrivate(), nil, space.String()); err != nil {
+			return err
+		}
+	}
+
+	if v.SiteURL != "" {
+		if err := sqlitex.Exec(conn, qSetSpaceSiteURL(), nil, space.String(), v.SiteURL, v.Ts.UnixMilli(), c.String()); err != nil {
+			return err
+		}
+	}
+
+	return applySpaceReaders(conn, space)
+}
+
+var qSetSpacePrivate = dqb.Str(`UPDATE spaces SET private = 1 WHERE id = ?1`)
+
+var qSetSpaceSiteURL = dqb.Str(`
+	UPDATE spaces SET site_url = ?2, site_url_ts = ?3, site_url_profile = ?4
+	WHERE id = ?1
+	AND (site_url_ts < ?3 OR (site_url_ts = ?3 AND site_url_profile < ?4))
+`)

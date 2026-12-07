@@ -225,6 +225,7 @@ import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-mess
 import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
@@ -2553,6 +2554,9 @@ function DocumentBody({
   // Skip the queries for anonymous pending drafts.
   const isLocalOnlyDoc = isPendingSpaceUid(docId.uid)
   const directory = useDirectory(isLocalOnlyDoc ? null : docId)
+  // A document in the default area of a private space is closed to everyone but the space's members.
+  const space = useAccount(isLocalOnlyDoc || headerVisibility !== 'DEFAULT' ? null : docId.uid)
+  const closedBySpace = headerVisibility === 'DEFAULT' && !!space.data?.isPrivate
   const interactionSummary = useInteractionSummary(isLocalOnlyDoc ? null : docId)
   const commentsPanelSummary = useInteractionSummary(
     !isLocalOnlyDoc && panelKey === 'comments' ? commentsPanelTarget.docId : null,
@@ -3288,9 +3292,10 @@ function DocumentBody({
     <DocumentTopBar
       breadcrumbs={topBarBreadcrumbs}
       status={
-        !isHomeDoc && (headerVisibility === 'PRIVATE' || versionHeadCount > 1) ? (
+        !isHomeDoc && (headerVisibility === 'PRIVATE' || closedBySpace || versionHeadCount > 1) ? (
           <>
             {headerVisibility === 'PRIVATE' ? <PrivateBadge size="sm" /> : null}
+            {closedBySpace ? <DocumentPrivacyLock uid={docId.uid} visibility={headerVisibility} inheritedOnly /> : null}
             <MergedBadge count={versionHeadCount} size="sm" />
           </>
         ) : null

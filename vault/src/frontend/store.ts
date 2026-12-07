@@ -4,6 +4,7 @@ import * as base64 from '@seed-hypermedia/client/base64'
 import * as encryption from '@seed-hypermedia/client/encryption'
 import * as keyfile from '@seed-hypermedia/client/keyfile'
 import * as blobs from '@shm/shared/blobs'
+import * as areas from '@seed-hypermedia/client/areas'
 import * as cbor from '@shm/shared/cbor'
 import * as hmauth from '@shm/shared/hmauth'
 import {normalizeNotifyServiceUrl, notifyServiceOrigin} from '@shm/shared/notify-url'
@@ -519,10 +520,11 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
     }
   }
 
-  async function uploadAvatar(avatarFile: File): Promise<string> {
+  // A Profile is always public, so its avatar goes into the account's public area with it.
+  async function uploadAvatar(principal: blobs.Principal, avatarFile: File): Promise<string> {
     const data = new Uint8Array(await avatarFile.arrayBuffer())
     const cid = CID.createV1(rawCodec, await sha256.digest(data))
-    await blockstore.put(cid, data)
+    await blockstore.put(cid, data, {space: blobs.principalToString(principal), area: 'public'})
     return `ipfs://${cid}`
   }
 
@@ -536,8 +538,8 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
     ts = Date.now(),
   ) {
     const encoded = await blobs.createProfile(signer, profile, ts)
-    await blockstore.put(encoded.cid, encoded.data)
     const principal = blobs.principalToString(signer.principal)
+    await blockstore.put(encoded.cid, encoded.data, {space: principal, area: 'public'})
     cacheProfile(principal, profile)
     return {encoded, principal}
   }
@@ -1892,7 +1894,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
         state.creatingAccount = false
 
         if (avatarFile) {
-          profileOptions.avatar = await uploadAvatar(avatarFile)
+          profileOptions.avatar = await uploadAvatar(kp.principal, avatarFile)
         }
 
         await publishProfile(kp, profileOptions, ts)
@@ -1915,10 +1917,13 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
               }
             },
             publish: async (input) => {
+              const area =
+                input.space && input.area ? {space: input.space, area: input.area} : areas.areaOfBlobs(input.blobs)
+              if (!area) throw new Error('Publishing needs an area for blobs that name none')
               const cids = await Promise.all(
                 input.blobs.map(async (blob) => {
                   const cid = blob.cid ? CID.parse(blob.cid) : CID.createV1(cborCodec, await sha256.digest(blob.data))
-                  await blockstore.put(cid, blob.data)
+                  await blockstore.put(cid, blob.data, area)
                   return cid.toString()
                 }),
               )
@@ -2006,7 +2011,9 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
       try {
         const kp = blobs.nobleKeyPairFromSeed(account.seed)
         const currentProfile = state.profiles[principal]
-        const avatar = nextProfile.avatarFile ? await uploadAvatar(nextProfile.avatarFile) : currentProfile?.avatar
+        const avatar = nextProfile.avatarFile
+          ? await uploadAvatar(kp.principal, nextProfile.avatarFile)
+          : currentProfile?.avatar
         await publishProfile(kp, {
           name: nextProfile.name,
           description: nextProfile.description,
@@ -2365,7 +2372,11 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           state.delegationRequest.clientId,
         )
 
-        await blockstore.put(encoded.cid, encoded.data)
+        // The delegation is an agent Capability, which is always public.
+        await blockstore.put(encoded.cid, encoded.data, {
+          space: blobs.principalToString(issuerKeyPair.principal),
+          area: 'public',
+        })
 
         const delegatedSession: vault.DelegatedSession = {
           clientId: state.delegationRequest.clientId,

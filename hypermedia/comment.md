@@ -19,7 +19,7 @@ A comment has these fields. The first row is the signed [blob](./blob.md) envelo
 | `replyParent` | the CID of the comment this one replies to; omitted when it equals `threadRoot` <!-- id:VnwV6eo_ --> |
 | `body` | a list of [comment blocks](./block/comment.md): a [block](./protocol/blocks.md) plus its children, to any depth <!-- id:f8Cqg5IZ --> |
 | `id` | present only on an edit or a deletion: the [TSID](./protocol/blobs.md) of the comment being replaced <!-- id:gO4Blmy5 --> |
-| `visibility` | `""` for public, `Private` for private <!-- id:ISOBhZJR --> |
+| `visibility` | the area it is in: `""` (left out) for the default area, `Private` for the private area, `Public` for the public area <!-- id:ISOBhZJR --> |
 | `capability` | deprecated and ignored; old blobs may carry it <!-- id:eJ16dkIA --> |
 
 A comment's identity is `<authority>/<tsid>`. The authority is `account` when present, and the signer otherwise. The TSID of the first version is derived from the blob's bytes. Anyone can comment on anything under their own authority. A blob that claims a different `account` is indexed only when that account granted the signer an `AGENT` [capability](./protocol/permissions.md). Older blobs without `account` always belong to the signer. A comment carries its own [visibility](./visibility.md). [Comments](./protocol/comments.md) covers threads, comments on a block or a text range, citations and mentions. <!-- id:mFFp2qQV -->
@@ -29,5 +29,5 @@ A comment's identity is `<authority>/<tsid>`. The authority is `account` when pr
 - [Comments](./protocol/comments.md): threads, block and range comments, citations and mentions. <!-- id:kbyUdjqd -->
 - [block/comment](./block/comment.md): the blocks inside a comment body. <!-- id:YTU9OIkN -->
 - [blob](./blob.md): the signed envelope. <!-- id:xc-eU6qV -->
-- [visibility](./visibility.md): public and private comments. <!-- id:P39giTPG -->
+- [visibility](./visibility.md): which area a comment is in. <!-- id:P39giTPG -->
 - [Privacy](./protocol/privacy.md): who can read a private comment. <!-- id:VZu31kY1 -->

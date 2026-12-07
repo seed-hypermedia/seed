@@ -26,7 +26,7 @@ import (
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	gonanoid "github.com/matoous/go-nanoid/v2"
+	"github.com/libp2p/go-libp2p/core/peer"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -194,13 +194,81 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 	return resp, nil
 }
 
+// relatedResources adds to the resources the ones a reader of them needs
+// along: the home documents of their spaces and of the accounts that wrote
+// in them, the documents they link to, and the documents that link to them.
+// It goes one step out, not further.
+func (srv *Server) relatedResources(ctx context.Context, resources []string) ([]string, error) {
+	in, err := json.Marshal(resources)
+	if err != nil {
+		return nil, err
+	}
+
+	out := slices.Clone(resources)
+
+	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return sqlitex.Exec(conn, qRelatedResources(), func(stmt *sqlite.Stmt) error {
+			out = append(out, stmt.ColumnText(0))
+			return nil
+		}, string(in))
+	}); err != nil {
+		return nil, err
+	}
+
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+var qRelatedResources = dqb.Str(`
+	WITH named (id, owner) AS (
+		SELECT r.id, r.owner FROM resources r WHERE r.iri IN (SELECT value FROM json_each(?1))
+	),
+	accounts (id) AS (
+		SELECT owner FROM named
+		UNION
+		SELECT sb.author
+		FROM resource_blobs rb
+		JOIN structural_blobs sb ON sb.id = rb.blob
+		WHERE rb.resource IN (SELECT id FROM named)
+	)
+	SELECT home.iri
+	FROM resources home
+	WHERE home.owner IN (SELECT id FROM accounts)
+	AND instr(substr(home.iri, 6), '/') = 0
+	UNION
+	SELECT target.iri
+	FROM resource_links rl
+	JOIN resource_blobs rb ON rb.blob = rl.source
+	JOIN resources target ON target.id = rl.target
+	WHERE rb.resource IN (SELECT id FROM named)
+	UNION
+	SELECT source.iri
+	FROM resource_links rl
+	JOIN resource_blobs rb ON rb.blob = rl.source
+	JOIN resources source ON source.id = rb.resource
+	WHERE rl.target IN (SELECT id FROM named)
+`)
+
 // PushResourcesToPeer implements the corresponding gRPC method.
-func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[p2p.AnnounceBlobsProgress]) error {
+// It pushes the resources area by area. Every peer gets what everyone reads.
+// Areas only private members read go only to the space's server, after this node
+// authenticates with the private members' keys it holds.
+// It also pushes the resources related to the ones named, see relatedResources.
+func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[p2p.PushBlobsProgress]) error {
 	ctx := stream.Context()
 
-	dkeys := make(map[syncing.DiscoveryKey]struct{}, len(req.Resources))
-	spaces := make(map[core.PrincipalUnsafeString]struct{})
-	for _, res := range req.Resources {
+	type spaceFilters struct {
+		space   core.Principal
+		filters []*p2p.Filter
+	}
+
+	resources, err := srv.relatedResources(ctx, req.Resources)
+	if err != nil {
+		return err
+	}
+
+	spaces := make(map[core.PrincipalUnsafeString]*spaceFilters)
+	for _, res := range resources {
 		u, err := url.Parse(res)
 		if err != nil {
 			return fmt.Errorf("failed to parse resource URL: %w", err)
@@ -215,15 +283,18 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 			return fmt.Errorf("failed to decode principal: %w", err)
 		}
 
-		path := u.Path
-
-		iri, err := blob.NewIRI(space, path)
+		iri, err := blob.NewIRI(space, u.Path)
 		if err != nil {
 			return fmt.Errorf("failed to create IRI: %w", err)
 		}
 
-		dkeys[syncing.DiscoveryKey{IRI: iri}] = struct{}{}
-		spaces[space.UnsafeString()] = struct{}{}
+		sf := spaces[space.UnsafeString()]
+		if sf == nil {
+			sf = &spaceFilters{space: space}
+			spaces[space.UnsafeString()] = sf
+		}
+
+		sf.filters = append(sf.filters, &p2p.Filter{Resource: string(iri)})
 	}
 
 	// We want to support connecting to plain peer IDs, so we need to convert it into multiaddr.
@@ -239,79 +310,131 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 		return fmt.Errorf("failed to parse multiaddr: %w", err)
 	}
 
-	// Determine which spaces' private blobs we can share with the target peer.
-	// We only include private blobs for spaces where the target peer is the siteURL server.
-	// For other spaces, only public blobs are included.
-	var authorizedSpaces []core.Principal
-	for x := range spaces {
-		space := x.Unwrap()
-		siteURL, err := srv.idx.GetSiteURL(ctx, space)
-		if err != nil || siteURL == "" {
-			continue
-		}
-		// Check if the target peer matches the siteURL server.
-		// We need to resolve siteURL to peer ID via HTTP.
-		resolvedInfo, err := srv.idx.ResolveSiteURL(ctx, siteURL)
-		if err != nil {
-			continue
-		}
-		if resolvedInfo.ID == info.ID {
-			authorizedSpaces = append(authorizedSpaces, space)
-		}
-	}
-
-	// Get related material with proper authorization.
-	// If authorizedSpaces is empty, only public blobs are included.
-	// If authorizedSpaces has entries, those spaces' private blobs are also included.
-	var cids []syncing.CIDWithTS
-	if err := srv.db.WithSaveTempOnly(ctx, func(conn *sqlite.Conn) (err error) {
-		cids, err = syncing.GetRelatedMaterial(conn, dkeys, true, authorizedSpaces)
-		return err
-	}); err != nil {
-		return err
-	}
-
-	// Convert CIDs to cid.Cid slice for allowlist.
-	cidList := make([]cid.Cid, len(cids))
-	for i, c := range cids {
-		cidList[i] = c.CID
-	}
-
-	requestID := gonanoid.Must(16)
-	// Allowlist the blobs for this peer during the push operation.
-	srv.idx.AddAllowlist(info.ID, requestID, cidList)
-	defer srv.idx.RemoveAllowlist(info.ID, requestID)
-
-	request := &p2p.AnnounceBlobsRequest{
-		Cids: make([]string, len(cids)),
-	}
-	for i, c := range cids {
-		request.Cids[i] = c.CID.String()
-	}
-
 	syncClient, err := srv.p2p.SyncingClient(ctx, info.ID, info.Addrs...)
 	if err != nil {
 		return fmt.Errorf("could not get p2p client: %w", err)
 	}
 
-	streamRx, err := syncClient.AnnounceBlobs(ctx, request)
-	if err != nil {
-		return fmt.Errorf("failed to start AnnounceBlobs RPC: %w", err)
+	for _, sf := range spaces {
+		authenticated := false
+		for _, kind := range []blob.AreaKind{blob.AreaPublic, blob.AreaDefault, blob.AreaPrivate} {
+			a := blob.Area{Space: sf.space, Kind: kind}
+
+			open, err := srv.idx.IsOpen(ctx, a)
+			if err != nil {
+				return err
+			}
+
+			if !open {
+				if !srv.isSpaceServer(ctx, sf.space, info.ID) {
+					continue
+				}
+
+				if !authenticated {
+					if err := srv.authenticatePrivateMembers(ctx, sf.space, info); err != nil {
+						return err
+					}
+
+					authenticated = true
+				}
+			}
+
+			var cids []cid.Cid
+
+			if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) (err error) {
+				cids, err = syncing.ListAreaBlobs(conn, a, sf.filters)
+				return err
+			}); err != nil {
+				return err
+			}
+
+			if len(cids) == 0 {
+				continue
+			}
+
+			request := &p2p.PushBlobsRequest{
+				Area: &p2p.Area{Space: a.Space.String(), Name: string(a.Kind)},
+				Cids: make([]string, len(cids)),
+			}
+			for i, c := range cids {
+				request.Cids[i] = c.String()
+			}
+
+			streamRx, err := syncClient.PushBlobs(ctx, request)
+			if err != nil {
+				return fmt.Errorf("failed to start PushBlobs RPC: %w", err)
+			}
+
+			for {
+				progIn, err := streamRx.Recv()
+				if errors.Is(err, io.EOF) {
+					break
+				}
+
+				if err != nil {
+					return err
+				}
+
+				if err := stream.Send(progIn); err != nil {
+					return err
+				}
+			}
+		}
 	}
 
-	for {
-		progIn, err := streamRx.Recv()
-		if errors.Is(err, io.EOF) {
-			_ = stream.Send(progIn) // ignore send error on termination
-			return nil
+	return nil
+}
+
+// isSpaceServer reports whether the peer is the server the space's siteUrl names.
+func (srv *Server) isSpaceServer(ctx context.Context, space core.Principal, pid peer.ID) bool {
+	siteURL, err := srv.idx.GetSiteURL(ctx, space)
+	if err != nil || siteURL == "" {
+		return false
+	}
+
+	resolved, err := srv.idx.ResolveSiteURL(ctx, siteURL)
+	if err != nil {
+		return false
+	}
+
+	return resolved.ID == pid
+}
+
+// authenticatePrivateMembers authenticates with the peer as every private member of the
+// space whose key this node holds, so the peer takes pushes to areas only
+// private members write.
+func (srv *Server) authenticatePrivateMembers(ctx context.Context, space core.Principal, info peer.AddrInfo) error {
+	keys, err := srv.keys.ListKeyPairs(ctx)
+	if err != nil {
+		return err
+	}
+
+	client, err := srv.p2p.Client(ctx, info.ID, info.Addrs...)
+	if err != nil {
+		return err
+	}
+
+	local := srv.p2p.Libp2p().Host.ID()
+	for _, kp := range keys {
+		if kp.KeyPair == nil {
+			continue
 		}
+
+		member, err := srv.idx.IsPrivateMember(ctx, space, kp.Principal())
 		if err != nil {
 			return err
 		}
-		if err := stream.Send(progIn); err != nil {
-			return err
+
+		if !member {
+			continue
+		}
+
+		if err := syncing.Authenticate(ctx, client, local, info.ID, kp.KeyPair); err != nil {
+			return fmt.Errorf("failed to authenticate as %s: %w", kp.Principal(), err)
 		}
 	}
+
+	return nil
 }
 
 // GetResource implements the corresponding gRPC method.
@@ -448,7 +571,7 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 			return nil, srv.redirectOrError(ctx, iri, heads, err)
 		}
 
-		if doc.Visibility() == blob.VisibilityPrivate {
+		if doc.Closed() {
 			if err := srv.denyPrivateDocument(ctx, acc, u.Path); err != nil {
 				return nil, err
 			}
@@ -655,7 +778,7 @@ var qCitationCommentExists = dqb.Str(`
 // tombstone checks and the Ref blob's codec/multihash/author/visibility lookups run per
 // source, not per link row) and only then joined back to the per-link rows. `changes`
 // is MATERIALIZED on purpose too: it is the plain per-link set without any view join
-// (a LEFT JOIN on the public_blobs view inside a materialized CTE made SQLite 3.45
+// (a LEFT JOIN on the old public blobs view inside a materialized CTE made SQLite 3.45
 // materialize the whole view and scan it per row), and the visibility filter lives in
 // visible_changes so that :filterPrivate keeps its position in the positional bind order
 // (:target, :filterPrivate, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
@@ -706,8 +829,7 @@ changes AS MATERIALIZED (
 visible_changes AS (
   SELECT changes.*
   FROM changes
-  LEFT JOIN public_blobs pb3 ON pb3.id = changes.id
-  WHERE (:filterPrivate = 0 OR pb3.id IS NOT NULL)
+  WHERE (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = changes.id))
 ),
 owners(change_id, node, depth) AS (
   SELECT DISTINCT id, id, 0 FROM changes
@@ -756,12 +878,11 @@ live_sources AS MATERIALIZED (
   JOIN structural_blobs sb ON sb.id = r.ref_blob
   JOIN blobs INDEXED BY blobs_metadata ON blobs.id = r.ref_blob
   JOIN public_keys ON public_keys.id = sb.author
-  LEFT JOIN public_blobs pb2 ON pb2.id = r.ref_blob
   CROSS JOIN document_generations dg
     ON dg.resource = r.resource
     AND dg.generation = (SELECT MAX(g2.generation) FROM document_generations g2 WHERE g2.resource = r.resource)
   WHERE dg.is_deleted = 0
-  AND (:filterPrivate = 0 OR pb2.id IS NOT NULL)
+  AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = r.ref_blob))
   AND NOT EXISTS (
     SELECT 1 FROM document_attributes da
     WHERE da.resource = r.resource
@@ -799,10 +920,9 @@ CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
 LEFT JOIN resources src ON src.id = structural_blobs.resource
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
-LEFT JOIN public_blobs pb ON pb.id = blobs.id
 WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR pb.id IS NOT NULL)
+AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL

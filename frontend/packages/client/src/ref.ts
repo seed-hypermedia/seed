@@ -22,7 +22,7 @@ export type CreateVersionRefInput = {
   generation: number
   /** Optional capability CID string */
   capability?: string
-  /** Optional CBOR visibility value (e.g., "Private"). Omit or leave empty for public. */
+  /** Optional CBOR visibility value: "Private" or "Public". Omit or leave empty for the default area. */
   visibility?: string
   /** Optional timestamp in Unix milliseconds. Defaults to Date.now(). */
   ts?: number
@@ -39,7 +39,7 @@ export type CreateTombstoneRefInput = {
   generation: number
   /** Optional capability CID string */
   capability?: string
-  /** Optional CBOR visibility value (e.g., "Private"). Omit or leave empty for public. */
+  /** Optional CBOR visibility value: "Private" or "Public". Omit or leave empty for the default area. */
   visibility?: string
 }
 
@@ -60,7 +60,7 @@ export type CreateRedirectRefInput = {
   republish?: boolean
   /** Optional capability CID string */
   capability?: string
-  /** Optional CBOR visibility value (e.g., "Private"). Omit or leave empty for public. */
+  /** Optional CBOR visibility value: "Private" or "Public". Omit or leave empty for the default area. */
   visibility?: string
 }
 

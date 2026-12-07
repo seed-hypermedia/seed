@@ -1,4 +1,5 @@
 import {fetchResource} from '@/models/entities'
+import {createProfile} from '@seed-hypermedia/client/blobs'
 import {useSelectedAccountId} from '@/selected-account'
 import {client} from '@/trpc'
 import {fileUpload} from '@/utils/file-upload'
@@ -62,11 +63,23 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         setBusy(false)
         return
       }
+      // A private space says so in its Profile, which only the space's own key
+      // signs. It goes out first: the default area's readers follow from it, so
+      // nothing of the space is ever served to everyone.
+      if (state.access === 'private') {
+        // Loaded here, not up front: the client pulls in the editor.
+        const {desktopUniversalClient} = await import('@/desktop-universal-client')
+        const signer = desktopUniversalClient.getSigner!(accountUid)
+        const profile = await createProfile(signer, {name: state.name, private: true}, Date.now())
+        await desktopUniversalClient.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+      }
       // Upload images to IPFS, then write a populated home draft for the identity.
+      // The home document lives in the space's default area, and so do its images.
+      const homeArea = {space: accountUid, area: 'default' as const}
       const [coverCid, logoCid, faviconCid] = await Promise.all([
-        state.cover ? fileUpload(state.cover, COVER_IMAGE_POLICY) : Promise.resolve(undefined),
-        state.logo ? fileUpload(state.logo, AVATAR_IMAGE_POLICY) : Promise.resolve(undefined),
-        state.favicon ? fileUpload(state.favicon, AVATAR_IMAGE_POLICY) : Promise.resolve(undefined),
+        state.cover ? fileUpload(state.cover, COVER_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
+        state.logo ? fileUpload(state.logo, AVATAR_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
+        state.favicon ? fileUpload(state.favicon, AVATAR_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
       ])
       const metadata = createSpaceMetadata(state, {coverCid, logoCid, faviconCid})
       await client.drafts.write.mutate({
@@ -76,7 +89,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         metadata,
         content: [],
         deps: [],
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       })
       queueSpaceSettingsTip(accountUid)
       // Open the home editor so the user can add content and publish.
@@ -109,6 +122,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
       <CreateSpaceForm
         onComplete={(state) => accountIntent.requireAccount((accountUid) => writeHomeDraft(state, accountUid))}
         accountUid={selectedAccountId}
+        allowPrivate
       />
     )
   }

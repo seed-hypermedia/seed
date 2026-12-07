@@ -57,7 +57,7 @@ const ProtocolSupportKey = "seed-support"
 const (
 	// ProtocolPrefix is the prefix for the seed protocol ID.
 	ProtocolPrefix  = "/hypermedia/"
-	protocolVersion = "0.9.2"
+	protocolVersion = "0.10.0"
 )
 
 var userAgent = "seed/<dev>"
@@ -241,7 +241,7 @@ func New(cfg config.P2P, device *core.KeyPair, ks core.KeyStore, db *sqlitex.Poo
 	clean.Add(n.libp2pEvents)
 
 	rpc := &rpcMux{Node: n}
-	syn := syncing.NewServer(n.db, n.index, n.Bitswap(), cfg.MaxInboundReconciles, cfg.InboundReconcileWait)
+	syn := syncing.NewServer(n.db, n.index, n.Bitswap(), n.SyncingClient, cfg.MaxInboundReconciles, cfg.InboundReconcileWait)
 	syn.RegisterServer(n.grpc)
 	p2p.RegisterP2PServer(n.grpc, rpc)
 	return n, nil
@@ -772,7 +772,7 @@ func ParseProtocolID(s protocol.ID) (ProtocolInfo, error) {
 	return newProtocolInfo(ProtocolPrefix, version), nil
 }
 
-var hmProtocolPattern = regexp.MustCompile(`^\/hypermedia\/\d\.\d\.\d(-\w+)?$`)
+var hmProtocolPattern = regexp.MustCompile(`^\/hypermedia\/\d+\.\d+\.\d+(-\w+)?$`)
 
 // FindHypermediaProtocol returns the main hypermedia protocol ID from the list of protocols.
 func FindHypermediaProtocol(protos []protocol.ID) (pinfo ProtocolInfo, ok bool) {

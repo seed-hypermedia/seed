@@ -89,8 +89,10 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	}
 	if err := db.ForWrite(func(conn *sqlite.Conn) error {
 		// TRUNCATE reports the frame count *after* truncating (0), so we log the
-		// pre-drain file size measured above instead.
-		return sqlitex.ExecTransient(conn, "PRAGMA wal_checkpoint(TRUNCATE);", nil)
+		// pre-drain file size measured above instead. It names main because,
+		// unqualified, it also checkpoints the temp database, which the write
+		// connection's temp table keeps locked. See OpenSQLite.
+		return sqlitex.ExecTransient(conn, "PRAGMA main.wal_checkpoint(TRUNCATE);", nil)
 	}); err != nil {
 		return nil, fmt.Errorf("failed to drain inherited WAL on startup: %w", err)
 	}

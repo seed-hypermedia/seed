@@ -154,7 +154,7 @@ import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
 import type {CollectedBlob, ContentChange, DocumentOperation, DomainResolverFn} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
-import {HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
+import {blobVisibility, HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
   HMSigner,
   HMBlockNode,
@@ -2980,7 +2980,7 @@ export class Service {
     let iconUrl = typeof metadata.icon === 'string' ? metadata.icon : undefined
     if (icon) {
       try {
-        iconUrl = await publishIconToIpfs(this.#hmServerUrl, icon)
+        iconUrl = await publishIconToIpfs(this.#hmServerUrl, accountIdFromKey, icon)
       } catch (error) {
         throw new APIError(502, `Failed to publish agent account icon to ${this.#hmServerUrl}: ${errorMessage(error)}`)
       }
@@ -4736,7 +4736,8 @@ export class Service {
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(stateDir, filePath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes)
+    // The owner uploads it to use in their documents, so it goes where those go by default.
+    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes, {space: accountId, area: 'default'})
     return {
       _: 'UploadAgentMemoryFileToIpfsResponse',
       agentId,
@@ -12519,16 +12520,24 @@ async function readIpfsObject(
   }
 }
 
-async function publishBytesToIpfs(hmServerUrl: string, data: Uint8Array): Promise<{cid: string; url: string}> {
+async function publishBytesToIpfs(
+  hmServerUrl: string,
+  data: Uint8Array,
+  area: IpfsPublishArea,
+): Promise<{cid: string; url: string}> {
   const chunked = await fileToIpfsBlobs(data)
   const client = createSeedClient(hmServerUrl)
-  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch})
+  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch, ...area})
   return {cid: chunked.cid, url: `ipfs://${chunked.cid}`}
 }
 
-/** Publishes avatar bytes as UnixFS and returns their `ipfs://` URI. */
-async function publishIconToIpfs(hmServerUrl: string, icon: api.SigningIdentityIcon): Promise<string> {
-  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data))
+/** Publishes avatar bytes as UnixFS into the account's public area, beside its Profile, and returns their `ipfs://` URI. */
+async function publishIconToIpfs(
+  hmServerUrl: string,
+  accountId: string,
+  icon: api.SigningIdentityIcon,
+): Promise<string> {
+  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data), {space: accountId, area: 'public'})
   return url
 }
 
@@ -17314,8 +17323,49 @@ const TOOLS_ARE_RESOURCES =
 const HM_WRITE_OPTIONS_HINT = 'Extra command fields belong in options.input, never as loose option keys.'
 
 /** Options of a `write ipfs://` that publishes an object given as content (see writeIpfsObject). */
-const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force', 'signer'] as const
-const IPFS_WRITE_OPTION_KEYS = ['fromPath', 'fromAttachment', ...IPFS_OBJECT_OPTION_KEYS] as const
+const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force'] as const
+const IPFS_WRITE_OPTION_KEYS = [
+  'fromPath',
+  'fromAttachment',
+  'space',
+  'area',
+  'signer',
+  ...IPFS_OBJECT_OPTION_KEYS,
+] as const
+
+/** The area of a space an `ipfs://` publish goes into. */
+type IpfsPublishArea = {space: string; area: 'public' | 'default' | 'private'}
+
+const IPFS_AREA_KINDS = ['public', 'default', 'private'] as const
+
+/**
+ * Where a `write ipfs://` stores its blobs, which decides who reads them: `options.space` (by
+ * default the signer's account, or the owner's when the agent has no identity) and `options.area` (by default `default`, where documents go by
+ * default, so a document of that space that links the blob makes it readable with the document).
+ */
+async function ipfsPublishArea(
+  context: AgentServicePiToolContext,
+  options: Record<string, unknown>,
+): Promise<IpfsPublishArea> {
+  if (options.space !== undefined && (typeof options.space !== 'string' || !options.space)) {
+    throw new APIError(400, 'write ipfs:// options.space must be an account ID')
+  }
+  const area = options.area ?? 'default'
+  if (typeof area !== 'string' || !(IPFS_AREA_KINDS as readonly string[]).includes(area)) {
+    throw new APIError(400, `write ipfs:// options.area must be one of ${IPFS_AREA_KINDS.join(', ')}`)
+  }
+  if (typeof options.space === 'string') return {space: options.space, area: area as IpfsPublishArea['area']}
+  const selector = isRecord(options.signer) ? (options.signer as {profileName?: string; publicKey?: string}) : undefined
+  // A file needs no signer: an agent without identities publishes into its owner's account.
+  if (!selector) {
+    const allowed =
+      context.definition.signingKeys || (context.definition.signingKey ? [context.definition.signingKey] : [])
+    const identities = await listWriteSigningIdentities(context.db, context.accountId, allowed)
+    if (identities.length === 0) return {space: context.accountId, area: area as IpfsPublishArea['area']}
+  }
+  const signer = await resolveWriteSigner(context, selector)
+  return {space: signer.publicKey, area: area as IpfsPublishArea['area']}
+}
 
 /**
  * Publishes a JSON object as a content-addressed DAG-CBOR blob — the typed-blob half of the
@@ -17436,7 +17486,7 @@ async function writeIpfsObject(
         dryRun: true,
       }
     }
-    await client.publish({blobs: [{cid: signed.cid, data: signed.data}]})
+    await client.publish({blobs: [{cid: signed.cid, data: signed.data}], ...(await ipfsPublishArea(context, options))})
     return {
       summary: `Signed as ${signer.profileName} and published ${what}${
         violations.length ? ` with ${violations.length} schema warning${violations.length === 1 ? '' : 's'}` : ''
@@ -17467,7 +17517,7 @@ async function writeIpfsObject(
   }
   if (dryRun)
     return {summary: `Would publish ipfs://${cid}; nothing was published.`, ...base, value: published, dryRun: true}
-  await client.publish({blobs: [{cid, data}]})
+  await client.publish({blobs: [{cid, data}], ...(await ipfsPublishArea(context, options))})
   return {
     summary: `Published object ipfs://${cid}${
       schemaRef
@@ -17618,7 +17668,7 @@ export async function executeWriteVerb(
       const {info, data} = withAttachmentErrors(() =>
         sessionAttachments.readSessionAttachment(context.stateDir, context.sessionId, fromAttachment),
       )
-      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data)
+      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data, await ipfsPublishArea(context, options))
       return {
         summary: `Published attachment ${info.name} to IPFS as ${url}.`,
         id: info.id,
@@ -17638,7 +17688,7 @@ export async function executeWriteVerb(
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(context.stateDir, fromPath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes)
+    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes, await ipfsPublishArea(context, options))
     return {
       summary: `Uploaded ~/memory/${file.path} to IPFS as ${url}.`,
       path: file.path,
@@ -18900,7 +18950,7 @@ async function writeCommentCreate(
     ? parentComment.threadRootVersion || parentComment.version || undefined
     : undefined
   const docVersion = parentComment?.targetVersion || resource.document.version
-  const visibility = (parentComment?.visibility || resource.document.visibility) === 'PRIVATE' ? 'Private' : ''
+  const visibility = blobVisibility(parentComment?.visibility || resource.document.visibility)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
       target: packHmId(id),
@@ -18967,7 +19017,7 @@ async function writeCommentUpdate(
         content: blocks,
         replyParentVersion: existing.replyParentVersion || null,
         rootReplyCommentVersion: existing.threadRootVersion || null,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -18990,7 +19040,7 @@ async function writeCommentDelete(
         targetAccount: existing.targetAccount,
         targetPath: existing.targetPath || '',
         targetVersion: existing.targetVersion,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),

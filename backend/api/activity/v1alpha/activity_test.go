@@ -751,38 +751,38 @@ func insertActivityProfileEvent(conn *sqlite.Conn, blobID int64, resourceID int6
 
 func mkBlobEvent(resource, blobType, author string, evtMillis int64, blobID int64) (*activity.Event, feedCursor) {
 	return &activity.Event{
-			Data: &activity.Event_NewBlob{NewBlob: &activity.NewBlobEvent{
-				Cid:      strconv.FormatInt(blobID, 10),
-				BlobType: blobType,
-				Author:   author,
-				Resource: resource,
-				BlobId:   blobID,
-			}},
-			Account:   author,
-			EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
-		}, feedCursor{
-			cursorValue: evtMillis,
-			blobID:      blobID,
-			kind:        feedCursorKindBlob,
-			key:         strconv.FormatInt(blobID, 10),
-		}
+		Data: &activity.Event_NewBlob{NewBlob: &activity.NewBlobEvent{
+			Cid:      strconv.FormatInt(blobID, 10),
+			BlobType: blobType,
+			Author:   author,
+			Resource: resource,
+			BlobId:   blobID,
+		}},
+		Account:   author,
+		EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
+	}, feedCursor{
+		cursorValue: evtMillis,
+		blobID:      blobID,
+		kind:        feedCursorKindBlob,
+		key:         strconv.FormatInt(blobID, 10),
+	}
 }
 
 func mkMentionEvent(target, source, sourceType, author string, evtMillis, blobID int64) (*activity.Event, feedCursor) {
 	return &activity.Event{
-			Data: &activity.Event_NewMention{NewMention: &entity_proto.Mention{
-				Source:     source,
-				SourceType: sourceType,
-				Target:     target,
-			}},
-			Account:   author,
-			EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
-		}, feedCursor{
-			cursorValue: evtMillis,
-			blobID:      blobID,
-			kind:        feedCursorKindMention,
-			key:         target + "|" + source,
-		}
+		Data: &activity.Event_NewMention{NewMention: &entity_proto.Mention{
+			Source:     source,
+			SourceType: sourceType,
+			Target:     target,
+		}},
+		Account:   author,
+		EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
+	}, feedCursor{
+		cursorValue: evtMillis,
+		blobID:      blobID,
+		kind:        feedCursorKindMention,
+		key:         target + "|" + source,
+	}
 }
 
 func TestFilterDeletedAndDedupEvents_EmptyInputs(t *testing.T) {
@@ -1166,6 +1166,7 @@ func TestDelegatedCommentEventAuthority(t *testing.T) {
 	srv := newTestServer(t, "alice")
 	idx, err := blob.OpenIndex(t.Context(), srv.db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	bob := coretest.NewTester("bob")
 	alice := coretest.NewTester("alice")
 	now := time.Now().Round(blob.ClockPrecision)

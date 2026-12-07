@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import {pageParamsFromUrl, pageParamsQuery} from './page-input'
+import type {HMVisibility} from './schema-types.generated'
 
 // Signing abstraction: each platform provides its own implementation
 export type HMSigner = {
@@ -715,23 +716,52 @@ export function countCustomMetadataFields(metadata?: HMMetadata | null): number 
   return count
 }
 
-export type HMResourceVisibility = 'PUBLIC' | 'PRIVATE'
+/**
+ * The area of its space a resource is in. `DEFAULT` is the default area, which everyone reads while the space is
+ * public and only its private members and site server read once it's private. `PRIVATE` is the private area. `PUBLIC` is the
+ * public area, which everyone reads even in a private space.
+ */
+export type HMResourceVisibility = 'DEFAULT' | 'PRIVATE' | 'PUBLIC'
 
 const visibilityMap: Record<string | number, HMResourceVisibility> = {
-  0: 'PUBLIC',
-  1: 'PUBLIC',
+  // Proto enum numbers and names. Number 1 and the UNSPECIFIED names are what older daemons used for the default area.
+  0: 'DEFAULT',
+  1: 'DEFAULT',
   2: 'PRIVATE',
-  RESOURCE_VISIBILITY_UNSPECIFIED: 'PUBLIC',
-  RESOURCE_VISIBILITY_PUBLIC: 'PUBLIC',
+  3: 'PUBLIC',
+  RESOURCE_VISIBILITY_UNSPECIFIED: 'DEFAULT',
+  RESOURCE_VISIBILITY_DEFAULT: 'DEFAULT',
   RESOURCE_VISIBILITY_PRIVATE: 'PRIVATE',
-  UNSPECIFIED: 'PUBLIC',
-  PUBLIC: 'PUBLIC',
+  RESOURCE_VISIBILITY_PUBLIC: 'PUBLIC',
+  UNSPECIFIED: 'DEFAULT',
+  DEFAULT: 'DEFAULT',
   PRIVATE: 'PRIVATE',
+  PUBLIC: 'PUBLIC',
+  // The CBOR values a Ref or a Comment blob carries.
+  '': 'DEFAULT',
+  Private: 'PRIVATE',
+  Public: 'PUBLIC',
 }
 
+/** Parses a visibility from the API, a blob or app state. Anything unknown is the default area. */
 export const HMResourceVisibilitySchema = z
   .union([z.string(), z.number()])
-  .transform((val): HMResourceVisibility => visibilityMap[val] ?? 'PUBLIC')
+  .transform((val): HMResourceVisibility => visibilityMap[val] ?? 'DEFAULT')
+
+/**
+ * Parses a stored draft's visibility. Drafts saved before the default area had a name stored it as `PUBLIC`, so
+ * drafts read `PUBLIC` as `DEFAULT`. The apps have no way to start a draft in the public area.
+ */
+export const HMDraftVisibilitySchema = z
+  .union([z.string(), z.number()])
+  .transform((val): HMResourceVisibility => (val === 'PUBLIC' ? 'DEFAULT' : visibilityMap[val] ?? 'DEFAULT'))
+
+/** The visibility value a Ref or a Comment blob carries for an area: empty for the default area. */
+export function blobVisibility(visibility: HMResourceVisibility | null | undefined): HMVisibility {
+  if (visibility === 'PRIVATE') return 'Private'
+  if (visibility === 'PUBLIC') return 'Public'
+  return ''
+}
 
 export const HMCommentSchema = z.object({
   id: z.string(),
@@ -848,6 +878,8 @@ export const HMMetadataPayloadSchema = z
     id: unpackedHmIdSchema,
     metadata: HMDocumentMetadataSchema.or(z.null()),
     hasSite: z.boolean().optional(),
+    /** Whether the account's space is private: only its members read it. */
+    isPrivate: z.boolean().optional(),
   })
   .strict()
 export type HMMetadataPayload = z.infer<typeof HMMetadataPayloadSchema>
@@ -1475,7 +1507,7 @@ const HMDraftMetaBaseSchema = z.object({
   editUid: z.string().optional(),
   editPath: z.array(z.string()).optional(),
   metadata: HMDocumentMetadataSchema,
-  visibility: HMResourceVisibilitySchema.optional().default('PUBLIC'),
+  visibility: HMDraftVisibilitySchema.optional().default('DEFAULT'),
   // deps and navigation live in the index entry for .md drafts
   // (for .json drafts they come from the content file for backwards compat)
   deps: z.array(z.string().min(1)).default([]),
@@ -2318,7 +2350,13 @@ export const HMPublishBlobsOutputSchema = z.object({
 })
 export type HMPublishBlobsOutput = z.infer<typeof HMPublishBlobsOutputSchema>
 
+export const HMAreaKindSchema = z.enum(['public', 'default', 'private'])
+
 export const HMPublishBlobsInputSchema = z.object({
+  /** The space whose area the blobs go into. Derived from the claims among the blobs when omitted. */
+  space: z.string().optional(),
+  /** The area the blobs go into. Required, with space, when no blob is a claim that names one. */
+  area: HMAreaKindSchema.optional(),
   blobs: z.array(
     z.object({
       cid: z.string().optional(),

@@ -67,31 +67,34 @@ func (x SetReconciliationRange_Mode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SetReconciliationRange_Mode.Descriptor instead.
 func (SetReconciliationRange_Mode) EnumDescriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5, 0}
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{8, 0}
 }
 
-type AnnounceBlobsRequest struct {
+// An area of a space.
+type Area struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. Cids to announce.
-	Cids          []string `protobuf:"bytes,1,rep,name=cids,proto3" json:"cids,omitempty"`
+	// Required. The space's account ID.
+	Space string `protobuf:"bytes,1,opt,name=space,proto3" json:"space,omitempty"`
+	// Required. The area's name: "public", "default" or "private".
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *AnnounceBlobsRequest) Reset() {
-	*x = AnnounceBlobsRequest{}
+func (x *Area) Reset() {
+	*x = Area{}
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *AnnounceBlobsRequest) String() string {
+func (x *Area) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*AnnounceBlobsRequest) ProtoMessage() {}
+func (*Area) ProtoMessage() {}
 
-func (x *AnnounceBlobsRequest) ProtoReflect() protoreflect.Message {
+func (x *Area) ProtoReflect() protoreflect.Message {
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -103,180 +106,112 @@ func (x *AnnounceBlobsRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use AnnounceBlobsRequest.ProtoReflect.Descriptor instead.
-func (*AnnounceBlobsRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use Area.ProtoReflect.Descriptor instead.
+func (*Area) Descriptor() ([]byte, []int) {
 	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *AnnounceBlobsRequest) GetCids() []string {
+func (x *Area) GetSpace() string {
 	if x != nil {
-		return x.Cids
+		return x.Space
+	}
+	return ""
+}
+
+func (x *Area) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type ReconcileAreaRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The area to reconcile.
+	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
+	// Optional. Narrows the set to some documents of the space and the
+	// Capabilities and Profiles of the space. Without it, the whole area is
+	// reconciled.
+	Filters []*Filter `protobuf:"bytes,2,rep,name=filters,proto3" json:"filters,omitempty"`
+	// Optional. The ranges for the sender's part of the set.
+	Ranges        []*SetReconciliationRange `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReconcileAreaRequest) Reset() {
+	*x = ReconcileAreaRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReconcileAreaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReconcileAreaRequest) ProtoMessage() {}
+
+func (x *ReconcileAreaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReconcileAreaRequest.ProtoReflect.Descriptor instead.
+func (*ReconcileAreaRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ReconcileAreaRequest) GetArea() *Area {
+	if x != nil {
+		return x.Area
 	}
 	return nil
 }
 
-type AnnounceBlobsProgress struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Total number of blobs announced by the requester.
-	BlobsAnnounced int32 `protobuf:"varint,1,opt,name=blobs_announced,json=blobsAnnounced,proto3" json:"blobs_announced,omitempty"`
-	// Total number of blobs already known by the server.
-	BlobsKnown int32 `protobuf:"varint,2,opt,name=blobs_known,json=blobsKnown,proto3" json:"blobs_known,omitempty"`
-	// Total number of blobs wanted by the server.
-	// I.e. announced - known.
-	BlobsWanted int32 `protobuf:"varint,3,opt,name=blobs_wanted,json=blobsWanted,proto3" json:"blobs_wanted,omitempty"`
-	// Total number of wanted blobs already processed.
-	// This number grows as progress advances,
-	// and when it becomes equal to blobs_wanted — we're done syncing.
-	BlobsProcessed int32 `protobuf:"varint,4,opt,name=blobs_processed,json=blobsProcessed,proto3" json:"blobs_processed,omitempty"`
-	// Total number of wanted blobs that we failed to process.
-	// They're also counted as blobs_processed.
-	BlobsFailed   int32 `protobuf:"varint,5,opt,name=blobs_failed,json=blobsFailed,proto3" json:"blobs_failed,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AnnounceBlobsProgress) Reset() {
-	*x = AnnounceBlobsProgress{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AnnounceBlobsProgress) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AnnounceBlobsProgress) ProtoMessage() {}
-
-func (x *AnnounceBlobsProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AnnounceBlobsProgress.ProtoReflect.Descriptor instead.
-func (*AnnounceBlobsProgress) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *AnnounceBlobsProgress) GetBlobsAnnounced() int32 {
-	if x != nil {
-		return x.BlobsAnnounced
-	}
-	return 0
-}
-
-func (x *AnnounceBlobsProgress) GetBlobsKnown() int32 {
-	if x != nil {
-		return x.BlobsKnown
-	}
-	return 0
-}
-
-func (x *AnnounceBlobsProgress) GetBlobsWanted() int32 {
-	if x != nil {
-		return x.BlobsWanted
-	}
-	return 0
-}
-
-func (x *AnnounceBlobsProgress) GetBlobsProcessed() int32 {
-	if x != nil {
-		return x.BlobsProcessed
-	}
-	return 0
-}
-
-func (x *AnnounceBlobsProgress) GetBlobsFailed() int32 {
-	if x != nil {
-		return x.BlobsFailed
-	}
-	return 0
-}
-
-type ReconcileBlobsRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Optional. Filters to narrow down the blobs to reconcile.
-	// If not set, all public blobs are reconciled.
-	Filters []*Filter `protobuf:"bytes,1,rep,name=filters,proto3" json:"filters,omitempty"`
-	// Optional. The ranges for the sender's part of the set.
-	Ranges        []*SetReconciliationRange `protobuf:"bytes,2,rep,name=ranges,proto3" json:"ranges,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ReconcileBlobsRequest) Reset() {
-	*x = ReconcileBlobsRequest{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ReconcileBlobsRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ReconcileBlobsRequest) ProtoMessage() {}
-
-func (x *ReconcileBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ReconcileBlobsRequest.ProtoReflect.Descriptor instead.
-func (*ReconcileBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *ReconcileBlobsRequest) GetFilters() []*Filter {
+func (x *ReconcileAreaRequest) GetFilters() []*Filter {
 	if x != nil {
 		return x.Filters
 	}
 	return nil
 }
 
-func (x *ReconcileBlobsRequest) GetRanges() []*SetReconciliationRange {
+func (x *ReconcileAreaRequest) GetRanges() []*SetReconciliationRange {
 	if x != nil {
 		return x.Ranges
 	}
 	return nil
 }
 
-type ReconcileBlobsResponse struct {
+type ReconcileAreaResponse struct {
 	state         protoimpl.MessageState    `protogen:"open.v1"`
 	Ranges        []*SetReconciliationRange `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReconcileBlobsResponse) Reset() {
-	*x = ReconcileBlobsResponse{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
+func (x *ReconcileAreaResponse) Reset() {
+	*x = ReconcileAreaResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReconcileBlobsResponse) String() string {
+func (x *ReconcileAreaResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReconcileBlobsResponse) ProtoMessage() {}
+func (*ReconcileAreaResponse) ProtoMessage() {}
 
-func (x *ReconcileBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
+func (x *ReconcileAreaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -287,22 +222,22 @@ func (x *ReconcileBlobsResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReconcileBlobsResponse.ProtoReflect.Descriptor instead.
-func (*ReconcileBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{3}
+// Deprecated: Use ReconcileAreaResponse.ProtoReflect.Descriptor instead.
+func (*ReconcileAreaResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *ReconcileBlobsResponse) GetRanges() []*SetReconciliationRange {
+func (x *ReconcileAreaResponse) GetRanges() []*SetReconciliationRange {
 	if x != nil {
 		return x.Ranges
 	}
 	return nil
 }
 
-// Filter describes which blobs to select for reconciliation.
+// Filter describes which documents of the area to reconcile.
 type Filter struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Selects only blobs related to the given resource.
+	// The document's IRI.
 	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
 	// If its recursive, then all the documents below the path are
 	// will also pass the filter. Mutually exclusive with depth_one.
@@ -310,8 +245,6 @@ type Filter struct {
 	// Optional. Blob-type allowlist. If empty (default), no type filter is applied.
 	// When non-empty, only blobs of the listed structural types
 	// (e.g. "Profile", "Ref", "Change") will be reconciled.
-	// Allows callers (e.g. avatar/name lookups) to skip pulling
-	// Capability/Comment/Contact blobs that are otherwise included.
 	Types []string `protobuf:"bytes,3,rep,name=types,proto3" json:"types,omitempty"`
 	// If set, only the direct children (depth=1) of the given resource pass the
 	// filter — their descendants are excluded. Mutually exclusive with recursive.
@@ -322,7 +255,7 @@ type Filter struct {
 
 func (x *Filter) Reset() {
 	*x = Filter{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -334,7 +267,7 @@ func (x *Filter) String() string {
 func (*Filter) ProtoMessage() {}
 
 func (x *Filter) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -347,7 +280,7 @@ func (x *Filter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Filter.ProtoReflect.Descriptor instead.
 func (*Filter) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{4}
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Filter) GetResource() string {
@@ -378,6 +311,253 @@ func (x *Filter) GetDepthOne() bool {
 	return false
 }
 
+type FetchBlobsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The area the blobs are wanted for.
+	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
+	// Required. The CIDs of the wanted blobs.
+	Cids          []string `protobuf:"bytes,2,rep,name=cids,proto3" json:"cids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchBlobsRequest) Reset() {
+	*x = FetchBlobsRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchBlobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchBlobsRequest) ProtoMessage() {}
+
+func (x *FetchBlobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchBlobsRequest.ProtoReflect.Descriptor instead.
+func (*FetchBlobsRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *FetchBlobsRequest) GetArea() *Area {
+	if x != nil {
+		return x.Area
+	}
+	return nil
+}
+
+func (x *FetchBlobsRequest) GetCids() []string {
+	if x != nil {
+		return x.Cids
+	}
+	return nil
+}
+
+type FetchBlobsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The blob's CID.
+	Cid string `protobuf:"bytes,1,opt,name=cid,proto3" json:"cid,omitempty"`
+	// The blob's bytes.
+	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchBlobsResponse) Reset() {
+	*x = FetchBlobsResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchBlobsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchBlobsResponse) ProtoMessage() {}
+
+func (x *FetchBlobsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchBlobsResponse.ProtoReflect.Descriptor instead.
+func (*FetchBlobsResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *FetchBlobsResponse) GetCid() string {
+	if x != nil {
+		return x.Cid
+	}
+	return ""
+}
+
+func (x *FetchBlobsResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type PushBlobsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. The area the blobs go into.
+	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
+	// Required. CIDs to push, claims first.
+	Cids          []string `protobuf:"bytes,2,rep,name=cids,proto3" json:"cids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBlobsRequest) Reset() {
+	*x = PushBlobsRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBlobsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBlobsRequest) ProtoMessage() {}
+
+func (x *PushBlobsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBlobsRequest.ProtoReflect.Descriptor instead.
+func (*PushBlobsRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PushBlobsRequest) GetArea() *Area {
+	if x != nil {
+		return x.Area
+	}
+	return nil
+}
+
+func (x *PushBlobsRequest) GetCids() []string {
+	if x != nil {
+		return x.Cids
+	}
+	return nil
+}
+
+type PushBlobsProgress struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Total number of blobs announced by the requester.
+	BlobsAnnounced int32 `protobuf:"varint,1,opt,name=blobs_announced,json=blobsAnnounced,proto3" json:"blobs_announced,omitempty"`
+	// Total number of blobs already known by the server.
+	BlobsKnown int32 `protobuf:"varint,2,opt,name=blobs_known,json=blobsKnown,proto3" json:"blobs_known,omitempty"`
+	// Total number of blobs wanted by the server.
+	// I.e. announced - known.
+	BlobsWanted int32 `protobuf:"varint,3,opt,name=blobs_wanted,json=blobsWanted,proto3" json:"blobs_wanted,omitempty"`
+	// Total number of wanted blobs already processed.
+	// This number grows as progress advances,
+	// and when it becomes equal to blobs_wanted — we're done syncing.
+	BlobsProcessed int32 `protobuf:"varint,4,opt,name=blobs_processed,json=blobsProcessed,proto3" json:"blobs_processed,omitempty"`
+	// Total number of wanted blobs that we failed to process.
+	// They're also counted as blobs_processed.
+	BlobsFailed   int32 `protobuf:"varint,5,opt,name=blobs_failed,json=blobsFailed,proto3" json:"blobs_failed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushBlobsProgress) Reset() {
+	*x = PushBlobsProgress{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushBlobsProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushBlobsProgress) ProtoMessage() {}
+
+func (x *PushBlobsProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushBlobsProgress.ProtoReflect.Descriptor instead.
+func (*PushBlobsProgress) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PushBlobsProgress) GetBlobsAnnounced() int32 {
+	if x != nil {
+		return x.BlobsAnnounced
+	}
+	return 0
+}
+
+func (x *PushBlobsProgress) GetBlobsKnown() int32 {
+	if x != nil {
+		return x.BlobsKnown
+	}
+	return 0
+}
+
+func (x *PushBlobsProgress) GetBlobsWanted() int32 {
+	if x != nil {
+		return x.BlobsWanted
+	}
+	return 0
+}
+
+func (x *PushBlobsProgress) GetBlobsProcessed() int32 {
+	if x != nil {
+		return x.BlobsProcessed
+	}
+	return 0
+}
+
+func (x *PushBlobsProgress) GetBlobsFailed() int32 {
+	if x != nil {
+		return x.BlobsFailed
+	}
+	return 0
+}
+
 type SetReconciliationRange struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Mode for the range.
@@ -396,7 +576,7 @@ type SetReconciliationRange struct {
 
 func (x *SetReconciliationRange) Reset() {
 	*x = SetReconciliationRange{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -408,7 +588,7 @@ func (x *SetReconciliationRange) String() string {
 func (*SetReconciliationRange) ProtoMessage() {}
 
 func (x *SetReconciliationRange) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -421,7 +601,7 @@ func (x *SetReconciliationRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReconciliationRange.ProtoReflect.Descriptor instead.
 func (*SetReconciliationRange) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5}
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *SetReconciliationRange) GetMode() SetReconciliationRange_Mode {
@@ -463,26 +643,37 @@ var File_p2p_v1alpha_syncing_proto protoreflect.FileDescriptor
 
 const file_p2p_v1alpha_syncing_proto_rawDesc = "" +
 	"\n" +
-	"\x19p2p/v1alpha/syncing.proto\x12\x14com.seed.p2p.v1alpha\"*\n" +
-	"\x14AnnounceBlobsRequest\x12\x12\n" +
-	"\x04cids\x18\x01 \x03(\tR\x04cids\"\xd0\x01\n" +
-	"\x15AnnounceBlobsProgress\x12'\n" +
-	"\x0fblobs_announced\x18\x01 \x01(\x05R\x0eblobsAnnounced\x12\x1f\n" +
-	"\vblobs_known\x18\x02 \x01(\x05R\n" +
-	"blobsKnown\x12!\n" +
-	"\fblobs_wanted\x18\x03 \x01(\x05R\vblobsWanted\x12'\n" +
-	"\x0fblobs_processed\x18\x04 \x01(\x05R\x0eblobsProcessed\x12!\n" +
-	"\fblobs_failed\x18\x05 \x01(\x05R\vblobsFailed\"\x95\x01\n" +
-	"\x15ReconcileBlobsRequest\x126\n" +
-	"\afilters\x18\x01 \x03(\v2\x1c.com.seed.p2p.v1alpha.FilterR\afilters\x12D\n" +
-	"\x06ranges\x18\x02 \x03(\v2,.com.seed.p2p.v1alpha.SetReconciliationRangeR\x06ranges\"^\n" +
-	"\x16ReconcileBlobsResponse\x12D\n" +
+	"\x19p2p/v1alpha/syncing.proto\x12\x14com.seed.p2p.v1alpha\"0\n" +
+	"\x04Area\x12\x14\n" +
+	"\x05space\x18\x01 \x01(\tR\x05space\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xc4\x01\n" +
+	"\x14ReconcileAreaRequest\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x126\n" +
+	"\afilters\x18\x02 \x03(\v2\x1c.com.seed.p2p.v1alpha.FilterR\afilters\x12D\n" +
+	"\x06ranges\x18\x03 \x03(\v2,.com.seed.p2p.v1alpha.SetReconciliationRangeR\x06ranges\"]\n" +
+	"\x15ReconcileAreaResponse\x12D\n" +
 	"\x06ranges\x18\x01 \x03(\v2,.com.seed.p2p.v1alpha.SetReconciliationRangeR\x06ranges\"u\n" +
 	"\x06Filter\x12\x1a\n" +
 	"\bresource\x18\x01 \x01(\tR\bresource\x12\x1c\n" +
 	"\trecursive\x18\x02 \x01(\bR\trecursive\x12\x14\n" +
 	"\x05types\x18\x03 \x03(\tR\x05types\x12\x1b\n" +
-	"\tdepth_one\x18\x04 \x01(\bR\bdepthOne\"\x90\x02\n" +
+	"\tdepth_one\x18\x04 \x01(\bR\bdepthOne\"W\n" +
+	"\x11FetchBlobsRequest\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x12\n" +
+	"\x04cids\x18\x02 \x03(\tR\x04cids\":\n" +
+	"\x12FetchBlobsResponse\x12\x10\n" +
+	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"V\n" +
+	"\x10PushBlobsRequest\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x12\n" +
+	"\x04cids\x18\x02 \x03(\tR\x04cids\"\xcc\x01\n" +
+	"\x11PushBlobsProgress\x12'\n" +
+	"\x0fblobs_announced\x18\x01 \x01(\x05R\x0eblobsAnnounced\x12\x1f\n" +
+	"\vblobs_known\x18\x02 \x01(\x05R\n" +
+	"blobsKnown\x12!\n" +
+	"\fblobs_wanted\x18\x03 \x01(\x05R\vblobsWanted\x12'\n" +
+	"\x0fblobs_processed\x18\x04 \x01(\x05R\x0eblobsProcessed\x12!\n" +
+	"\fblobs_failed\x18\x05 \x01(\x05R\vblobsFailed\"\x90\x02\n" +
 	"\x16SetReconciliationRange\x12E\n" +
 	"\x04mode\x18\x01 \x01(\x0e21.com.seed.p2p.v1alpha.SetReconciliationRange.ModeR\x04mode\x12'\n" +
 	"\x0fbound_timestamp\x18\x02 \x01(\x03R\x0eboundTimestamp\x12\x1f\n" +
@@ -493,10 +684,12 @@ const file_p2p_v1alpha_syncing_proto_rawDesc = "" +
 	"\x04Mode\x12\b\n" +
 	"\x04SKIP\x10\x00\x12\x0f\n" +
 	"\vFINGERPRINT\x10\x01\x12\b\n" +
-	"\x04LIST\x10\x022\xe2\x01\n" +
-	"\aSyncing\x12k\n" +
-	"\x0eReconcileBlobs\x12+.com.seed.p2p.v1alpha.ReconcileBlobsRequest\x1a,.com.seed.p2p.v1alpha.ReconcileBlobsResponse\x12j\n" +
-	"\rAnnounceBlobs\x12*.com.seed.p2p.v1alpha.AnnounceBlobsRequest\x1a+.com.seed.p2p.v1alpha.AnnounceBlobsProgress0\x01B'Z%seed/backend/genproto/p2p/v1alpha;p2pb\x06proto3"
+	"\x04LIST\x10\x022\xb6\x02\n" +
+	"\aSyncing\x12h\n" +
+	"\rReconcileArea\x12*.com.seed.p2p.v1alpha.ReconcileAreaRequest\x1a+.com.seed.p2p.v1alpha.ReconcileAreaResponse\x12a\n" +
+	"\n" +
+	"FetchBlobs\x12'.com.seed.p2p.v1alpha.FetchBlobsRequest\x1a(.com.seed.p2p.v1alpha.FetchBlobsResponse0\x01\x12^\n" +
+	"\tPushBlobs\x12&.com.seed.p2p.v1alpha.PushBlobsRequest\x1a'.com.seed.p2p.v1alpha.PushBlobsProgress0\x01B'Z%seed/backend/genproto/p2p/v1alpha;p2pb\x06proto3"
 
 var (
 	file_p2p_v1alpha_syncing_proto_rawDescOnce sync.Once
@@ -511,30 +704,38 @@ func file_p2p_v1alpha_syncing_proto_rawDescGZIP() []byte {
 }
 
 var file_p2p_v1alpha_syncing_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_p2p_v1alpha_syncing_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_p2p_v1alpha_syncing_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_p2p_v1alpha_syncing_proto_goTypes = []any{
 	(SetReconciliationRange_Mode)(0), // 0: com.seed.p2p.v1alpha.SetReconciliationRange.Mode
-	(*AnnounceBlobsRequest)(nil),     // 1: com.seed.p2p.v1alpha.AnnounceBlobsRequest
-	(*AnnounceBlobsProgress)(nil),    // 2: com.seed.p2p.v1alpha.AnnounceBlobsProgress
-	(*ReconcileBlobsRequest)(nil),    // 3: com.seed.p2p.v1alpha.ReconcileBlobsRequest
-	(*ReconcileBlobsResponse)(nil),   // 4: com.seed.p2p.v1alpha.ReconcileBlobsResponse
-	(*Filter)(nil),                   // 5: com.seed.p2p.v1alpha.Filter
-	(*SetReconciliationRange)(nil),   // 6: com.seed.p2p.v1alpha.SetReconciliationRange
+	(*Area)(nil),                     // 1: com.seed.p2p.v1alpha.Area
+	(*ReconcileAreaRequest)(nil),     // 2: com.seed.p2p.v1alpha.ReconcileAreaRequest
+	(*ReconcileAreaResponse)(nil),    // 3: com.seed.p2p.v1alpha.ReconcileAreaResponse
+	(*Filter)(nil),                   // 4: com.seed.p2p.v1alpha.Filter
+	(*FetchBlobsRequest)(nil),        // 5: com.seed.p2p.v1alpha.FetchBlobsRequest
+	(*FetchBlobsResponse)(nil),       // 6: com.seed.p2p.v1alpha.FetchBlobsResponse
+	(*PushBlobsRequest)(nil),         // 7: com.seed.p2p.v1alpha.PushBlobsRequest
+	(*PushBlobsProgress)(nil),        // 8: com.seed.p2p.v1alpha.PushBlobsProgress
+	(*SetReconciliationRange)(nil),   // 9: com.seed.p2p.v1alpha.SetReconciliationRange
 }
 var file_p2p_v1alpha_syncing_proto_depIdxs = []int32{
-	5, // 0: com.seed.p2p.v1alpha.ReconcileBlobsRequest.filters:type_name -> com.seed.p2p.v1alpha.Filter
-	6, // 1: com.seed.p2p.v1alpha.ReconcileBlobsRequest.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
-	6, // 2: com.seed.p2p.v1alpha.ReconcileBlobsResponse.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
-	0, // 3: com.seed.p2p.v1alpha.SetReconciliationRange.mode:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange.Mode
-	3, // 4: com.seed.p2p.v1alpha.Syncing.ReconcileBlobs:input_type -> com.seed.p2p.v1alpha.ReconcileBlobsRequest
-	1, // 5: com.seed.p2p.v1alpha.Syncing.AnnounceBlobs:input_type -> com.seed.p2p.v1alpha.AnnounceBlobsRequest
-	4, // 6: com.seed.p2p.v1alpha.Syncing.ReconcileBlobs:output_type -> com.seed.p2p.v1alpha.ReconcileBlobsResponse
-	2, // 7: com.seed.p2p.v1alpha.Syncing.AnnounceBlobs:output_type -> com.seed.p2p.v1alpha.AnnounceBlobsProgress
-	6, // [6:8] is the sub-list for method output_type
-	4, // [4:6] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	1,  // 0: com.seed.p2p.v1alpha.ReconcileAreaRequest.area:type_name -> com.seed.p2p.v1alpha.Area
+	4,  // 1: com.seed.p2p.v1alpha.ReconcileAreaRequest.filters:type_name -> com.seed.p2p.v1alpha.Filter
+	9,  // 2: com.seed.p2p.v1alpha.ReconcileAreaRequest.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
+	9,  // 3: com.seed.p2p.v1alpha.ReconcileAreaResponse.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
+	1,  // 4: com.seed.p2p.v1alpha.FetchBlobsRequest.area:type_name -> com.seed.p2p.v1alpha.Area
+	1,  // 5: com.seed.p2p.v1alpha.PushBlobsRequest.area:type_name -> com.seed.p2p.v1alpha.Area
+	0,  // 6: com.seed.p2p.v1alpha.SetReconciliationRange.mode:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange.Mode
+	2,  // 7: com.seed.p2p.v1alpha.Syncing.ReconcileArea:input_type -> com.seed.p2p.v1alpha.ReconcileAreaRequest
+	5,  // 8: com.seed.p2p.v1alpha.Syncing.FetchBlobs:input_type -> com.seed.p2p.v1alpha.FetchBlobsRequest
+	7,  // 9: com.seed.p2p.v1alpha.Syncing.PushBlobs:input_type -> com.seed.p2p.v1alpha.PushBlobsRequest
+	3,  // 10: com.seed.p2p.v1alpha.Syncing.ReconcileArea:output_type -> com.seed.p2p.v1alpha.ReconcileAreaResponse
+	6,  // 11: com.seed.p2p.v1alpha.Syncing.FetchBlobs:output_type -> com.seed.p2p.v1alpha.FetchBlobsResponse
+	8,  // 12: com.seed.p2p.v1alpha.Syncing.PushBlobs:output_type -> com.seed.p2p.v1alpha.PushBlobsProgress
+	10, // [10:13] is the sub-list for method output_type
+	7,  // [7:10] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_p2p_v1alpha_syncing_proto_init() }
@@ -548,7 +749,7 @@ func file_p2p_v1alpha_syncing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_p2p_v1alpha_syncing_proto_rawDesc), len(file_p2p_v1alpha_syncing_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -26,8 +26,17 @@ func TestStoreBlobsRefusesUnmarkedRefForPrivateDocument(t *testing.T) {
 	ctx := t.Context()
 	base := time.UnixMilli(1_700_000_000_000)
 
-	store := func(blks ...blocks.Block) error {
-		in := &daemon.StoreBlobsRequest{}
+	// Private Refs go into the private area, the rest into the default one.
+	areaFor := func(vis blob.Visibility) blob.AreaKind {
+		if vis == blob.VisibilityPrivate {
+			return blob.AreaPrivate
+		}
+
+		return blob.AreaDefault
+	}
+
+	store := func(area blob.AreaKind, blks ...blocks.Block) error {
+		in := &daemon.StoreBlobsRequest{Space: space.String(), Area: string(area)}
 		for _, b := range blks {
 			in.Blobs = append(in.Blobs, &daemon.Blob{Cid: b.Cid().String(), Data: b.RawData()})
 		}
@@ -43,7 +52,7 @@ func TestStoreBlobsRefusesUnmarkedRefForPrivateDocument(t *testing.T) {
 	for path, vis := range map[string]blob.Visibility{"/secret": blob.VisibilityPrivate, "/open": blob.VisibilityDefault} {
 		ref, err := blob.NewRef(alice, 1, genesis.CID, space, path, []cid.Cid{genesis.CID}, base, vis)
 		require.NoError(t, err)
-		require.NoError(t, store(genesis, ref))
+		require.NoError(t, store(areaFor(vis), genesis, ref))
 	}
 
 	visibility := func(path string) blob.Visibility {
@@ -63,15 +72,15 @@ func TestStoreBlobsRefusesUnmarkedRefForPrivateDocument(t *testing.T) {
 	}
 
 	// The edit of the private document comes without a visibility, as the desktop signed it.
-	err = store(edit, editRef("/secret", blob.VisibilityDefault))
+	err = store(blob.AreaDefault, edit, editRef("/secret", blob.VisibilityDefault))
 	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
 	require.Equal(t, blob.VisibilityPrivate, visibility("/secret"), "the refused Ref must not flip the document public")
 
 	// The same edit marked Private goes through and keeps the document private.
-	require.NoError(t, store(edit, editRef("/secret", blob.VisibilityPrivate)))
+	require.NoError(t, store(blob.AreaPrivate, edit, editRef("/secret", blob.VisibilityPrivate)))
 	require.Equal(t, blob.VisibilityPrivate, visibility("/secret"))
 
 	// Edits of public documents carry no visibility, and the guard leaves them alone.
-	require.NoError(t, store(edit, editRef("/open", blob.VisibilityDefault)))
+	require.NoError(t, store(blob.AreaDefault, edit, editRef("/open", blob.VisibilityDefault)))
 	require.Equal(t, blob.VisibilityDefault, visibility("/open"))
 }

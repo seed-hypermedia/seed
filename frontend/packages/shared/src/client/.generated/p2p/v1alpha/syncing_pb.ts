@@ -7,212 +7,156 @@ import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialM
 import { Message, proto3, protoInt64 } from "@bufbuild/protobuf";
 
 /**
- * @generated from message com.seed.p2p.v1alpha.AnnounceBlobsRequest
+ * An area of a space.
+ *
+ * @generated from message com.seed.p2p.v1alpha.Area
  */
-export class AnnounceBlobsRequest extends Message<AnnounceBlobsRequest> {
+export class Area extends Message<Area> {
   /**
-   * Required. Cids to announce.
+   * Required. The space's account ID.
    *
-   * @generated from field: repeated string cids = 1;
+   * @generated from field: string space = 1;
    */
-  cids: string[] = [];
+  space = "";
 
-  constructor(data?: PartialMessage<AnnounceBlobsRequest>) {
+  /**
+   * Required. The area's name: "public", "default" or "private".
+   *
+   * @generated from field: string name = 2;
+   */
+  name = "";
+
+  constructor(data?: PartialMessage<Area>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.AnnounceBlobsRequest";
+  static readonly typeName = "com.seed.p2p.v1alpha.Area";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "cids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 1, name: "space", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "name", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AnnounceBlobsRequest {
-    return new AnnounceBlobsRequest().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Area {
+    return new Area().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AnnounceBlobsRequest {
-    return new AnnounceBlobsRequest().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Area {
+    return new Area().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AnnounceBlobsRequest {
-    return new AnnounceBlobsRequest().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Area {
+    return new Area().fromJsonString(jsonString, options);
   }
 
-  static equals(a: AnnounceBlobsRequest | PlainMessage<AnnounceBlobsRequest> | undefined, b: AnnounceBlobsRequest | PlainMessage<AnnounceBlobsRequest> | undefined): boolean {
-    return proto3.util.equals(AnnounceBlobsRequest, a, b);
+  static equals(a: Area | PlainMessage<Area> | undefined, b: Area | PlainMessage<Area> | undefined): boolean {
+    return proto3.util.equals(Area, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.AnnounceBlobsProgress
+ * @generated from message com.seed.p2p.v1alpha.ReconcileAreaRequest
  */
-export class AnnounceBlobsProgress extends Message<AnnounceBlobsProgress> {
+export class ReconcileAreaRequest extends Message<ReconcileAreaRequest> {
   /**
-   * Total number of blobs announced by the requester.
+   * Required. The area to reconcile.
    *
-   * @generated from field: int32 blobs_announced = 1;
+   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
    */
-  blobsAnnounced = 0;
+  area?: Area;
 
   /**
-   * Total number of blobs already known by the server.
+   * Optional. Narrows the set to some documents of the space and the
+   * Capabilities and Profiles of the space. Without it, the whole area is
+   * reconciled.
    *
-   * @generated from field: int32 blobs_known = 2;
-   */
-  blobsKnown = 0;
-
-  /**
-   * Total number of blobs wanted by the server.
-   * I.e. announced - known.
-   *
-   * @generated from field: int32 blobs_wanted = 3;
-   */
-  blobsWanted = 0;
-
-  /**
-   * Total number of wanted blobs already processed.
-   * This number grows as progress advances,
-   * and when it becomes equal to blobs_wanted — we're done syncing.
-   *
-   * @generated from field: int32 blobs_processed = 4;
-   */
-  blobsProcessed = 0;
-
-  /**
-   * Total number of wanted blobs that we failed to process.
-   * They're also counted as blobs_processed.
-   *
-   * @generated from field: int32 blobs_failed = 5;
-   */
-  blobsFailed = 0;
-
-  constructor(data?: PartialMessage<AnnounceBlobsProgress>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.AnnounceBlobsProgress";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "blobs_announced", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 2, name: "blobs_known", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 3, name: "blobs_wanted", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 4, name: "blobs_processed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 5, name: "blobs_failed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AnnounceBlobsProgress {
-    return new AnnounceBlobsProgress().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AnnounceBlobsProgress {
-    return new AnnounceBlobsProgress().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AnnounceBlobsProgress {
-    return new AnnounceBlobsProgress().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: AnnounceBlobsProgress | PlainMessage<AnnounceBlobsProgress> | undefined, b: AnnounceBlobsProgress | PlainMessage<AnnounceBlobsProgress> | undefined): boolean {
-    return proto3.util.equals(AnnounceBlobsProgress, a, b);
-  }
-}
-
-/**
- * @generated from message com.seed.p2p.v1alpha.ReconcileBlobsRequest
- */
-export class ReconcileBlobsRequest extends Message<ReconcileBlobsRequest> {
-  /**
-   * Optional. Filters to narrow down the blobs to reconcile.
-   * If not set, all public blobs are reconciled.
-   *
-   * @generated from field: repeated com.seed.p2p.v1alpha.Filter filters = 1;
+   * @generated from field: repeated com.seed.p2p.v1alpha.Filter filters = 2;
    */
   filters: Filter[] = [];
 
   /**
    * Optional. The ranges for the sender's part of the set.
    *
-   * @generated from field: repeated com.seed.p2p.v1alpha.SetReconciliationRange ranges = 2;
+   * @generated from field: repeated com.seed.p2p.v1alpha.SetReconciliationRange ranges = 3;
    */
   ranges: SetReconciliationRange[] = [];
 
-  constructor(data?: PartialMessage<ReconcileBlobsRequest>) {
+  constructor(data?: PartialMessage<ReconcileAreaRequest>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileBlobsRequest";
+  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileAreaRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "filters", kind: "message", T: Filter, repeated: true },
-    { no: 2, name: "ranges", kind: "message", T: SetReconciliationRange, repeated: true },
+    { no: 1, name: "area", kind: "message", T: Area },
+    { no: 2, name: "filters", kind: "message", T: Filter, repeated: true },
+    { no: 3, name: "ranges", kind: "message", T: SetReconciliationRange, repeated: true },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileBlobsRequest {
-    return new ReconcileBlobsRequest().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileAreaRequest {
+    return new ReconcileAreaRequest().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileBlobsRequest {
-    return new ReconcileBlobsRequest().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileAreaRequest {
+    return new ReconcileAreaRequest().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileBlobsRequest {
-    return new ReconcileBlobsRequest().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileAreaRequest {
+    return new ReconcileAreaRequest().fromJsonString(jsonString, options);
   }
 
-  static equals(a: ReconcileBlobsRequest | PlainMessage<ReconcileBlobsRequest> | undefined, b: ReconcileBlobsRequest | PlainMessage<ReconcileBlobsRequest> | undefined): boolean {
-    return proto3.util.equals(ReconcileBlobsRequest, a, b);
+  static equals(a: ReconcileAreaRequest | PlainMessage<ReconcileAreaRequest> | undefined, b: ReconcileAreaRequest | PlainMessage<ReconcileAreaRequest> | undefined): boolean {
+    return proto3.util.equals(ReconcileAreaRequest, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.ReconcileBlobsResponse
+ * @generated from message com.seed.p2p.v1alpha.ReconcileAreaResponse
  */
-export class ReconcileBlobsResponse extends Message<ReconcileBlobsResponse> {
+export class ReconcileAreaResponse extends Message<ReconcileAreaResponse> {
   /**
    * @generated from field: repeated com.seed.p2p.v1alpha.SetReconciliationRange ranges = 1;
    */
   ranges: SetReconciliationRange[] = [];
 
-  constructor(data?: PartialMessage<ReconcileBlobsResponse>) {
+  constructor(data?: PartialMessage<ReconcileAreaResponse>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileBlobsResponse";
+  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileAreaResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "ranges", kind: "message", T: SetReconciliationRange, repeated: true },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileBlobsResponse {
-    return new ReconcileBlobsResponse().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileAreaResponse {
+    return new ReconcileAreaResponse().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileBlobsResponse {
-    return new ReconcileBlobsResponse().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileAreaResponse {
+    return new ReconcileAreaResponse().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileBlobsResponse {
-    return new ReconcileBlobsResponse().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileAreaResponse {
+    return new ReconcileAreaResponse().fromJsonString(jsonString, options);
   }
 
-  static equals(a: ReconcileBlobsResponse | PlainMessage<ReconcileBlobsResponse> | undefined, b: ReconcileBlobsResponse | PlainMessage<ReconcileBlobsResponse> | undefined): boolean {
-    return proto3.util.equals(ReconcileBlobsResponse, a, b);
+  static equals(a: ReconcileAreaResponse | PlainMessage<ReconcileAreaResponse> | undefined, b: ReconcileAreaResponse | PlainMessage<ReconcileAreaResponse> | undefined): boolean {
+    return proto3.util.equals(ReconcileAreaResponse, a, b);
   }
 }
 
 /**
- * Filter describes which blobs to select for reconciliation.
+ * Filter describes which documents of the area to reconcile.
  *
  * @generated from message com.seed.p2p.v1alpha.Filter
  */
 export class Filter extends Message<Filter> {
   /**
-   * Selects only blobs related to the given resource.
+   * The document's IRI.
    *
    * @generated from field: string resource = 1;
    */
@@ -230,8 +174,6 @@ export class Filter extends Message<Filter> {
    * Optional. Blob-type allowlist. If empty (default), no type filter is applied.
    * When non-empty, only blobs of the listed structural types
    * (e.g. "Profile", "Ref", "Change") will be reconciled.
-   * Allows callers (e.g. avatar/name lookups) to skip pulling
-   * Capability/Comment/Contact blobs that are otherwise included.
    *
    * @generated from field: repeated string types = 3;
    */
@@ -273,6 +215,222 @@ export class Filter extends Message<Filter> {
 
   static equals(a: Filter | PlainMessage<Filter> | undefined, b: Filter | PlainMessage<Filter> | undefined): boolean {
     return proto3.util.equals(Filter, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.FetchBlobsRequest
+ */
+export class FetchBlobsRequest extends Message<FetchBlobsRequest> {
+  /**
+   * Required. The area the blobs are wanted for.
+   *
+   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
+   */
+  area?: Area;
+
+  /**
+   * Required. The CIDs of the wanted blobs.
+   *
+   * @generated from field: repeated string cids = 2;
+   */
+  cids: string[] = [];
+
+  constructor(data?: PartialMessage<FetchBlobsRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.FetchBlobsRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "area", kind: "message", T: Area },
+    { no: 2, name: "cids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchBlobsRequest {
+    return new FetchBlobsRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchBlobsRequest {
+    return new FetchBlobsRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchBlobsRequest {
+    return new FetchBlobsRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FetchBlobsRequest | PlainMessage<FetchBlobsRequest> | undefined, b: FetchBlobsRequest | PlainMessage<FetchBlobsRequest> | undefined): boolean {
+    return proto3.util.equals(FetchBlobsRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.FetchBlobsResponse
+ */
+export class FetchBlobsResponse extends Message<FetchBlobsResponse> {
+  /**
+   * The blob's CID.
+   *
+   * @generated from field: string cid = 1;
+   */
+  cid = "";
+
+  /**
+   * The blob's bytes.
+   *
+   * @generated from field: bytes data = 2;
+   */
+  data = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<FetchBlobsResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.FetchBlobsResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "cid", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "data", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchBlobsResponse {
+    return new FetchBlobsResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchBlobsResponse {
+    return new FetchBlobsResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchBlobsResponse {
+    return new FetchBlobsResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FetchBlobsResponse | PlainMessage<FetchBlobsResponse> | undefined, b: FetchBlobsResponse | PlainMessage<FetchBlobsResponse> | undefined): boolean {
+    return proto3.util.equals(FetchBlobsResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.PushBlobsRequest
+ */
+export class PushBlobsRequest extends Message<PushBlobsRequest> {
+  /**
+   * Required. The area the blobs go into.
+   *
+   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
+   */
+  area?: Area;
+
+  /**
+   * Required. CIDs to push, claims first.
+   *
+   * @generated from field: repeated string cids = 2;
+   */
+  cids: string[] = [];
+
+  constructor(data?: PartialMessage<PushBlobsRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.PushBlobsRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "area", kind: "message", T: Area },
+    { no: 2, name: "cids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PushBlobsRequest {
+    return new PushBlobsRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PushBlobsRequest {
+    return new PushBlobsRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PushBlobsRequest {
+    return new PushBlobsRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: PushBlobsRequest | PlainMessage<PushBlobsRequest> | undefined, b: PushBlobsRequest | PlainMessage<PushBlobsRequest> | undefined): boolean {
+    return proto3.util.equals(PushBlobsRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.PushBlobsProgress
+ */
+export class PushBlobsProgress extends Message<PushBlobsProgress> {
+  /**
+   * Total number of blobs announced by the requester.
+   *
+   * @generated from field: int32 blobs_announced = 1;
+   */
+  blobsAnnounced = 0;
+
+  /**
+   * Total number of blobs already known by the server.
+   *
+   * @generated from field: int32 blobs_known = 2;
+   */
+  blobsKnown = 0;
+
+  /**
+   * Total number of blobs wanted by the server.
+   * I.e. announced - known.
+   *
+   * @generated from field: int32 blobs_wanted = 3;
+   */
+  blobsWanted = 0;
+
+  /**
+   * Total number of wanted blobs already processed.
+   * This number grows as progress advances,
+   * and when it becomes equal to blobs_wanted — we're done syncing.
+   *
+   * @generated from field: int32 blobs_processed = 4;
+   */
+  blobsProcessed = 0;
+
+  /**
+   * Total number of wanted blobs that we failed to process.
+   * They're also counted as blobs_processed.
+   *
+   * @generated from field: int32 blobs_failed = 5;
+   */
+  blobsFailed = 0;
+
+  constructor(data?: PartialMessage<PushBlobsProgress>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.PushBlobsProgress";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "blobs_announced", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 2, name: "blobs_known", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 3, name: "blobs_wanted", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 4, name: "blobs_processed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 5, name: "blobs_failed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PushBlobsProgress {
+    return new PushBlobsProgress().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PushBlobsProgress {
+    return new PushBlobsProgress().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PushBlobsProgress {
+    return new PushBlobsProgress().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: PushBlobsProgress | PlainMessage<PushBlobsProgress> | undefined, b: PushBlobsProgress | PlainMessage<PushBlobsProgress> | undefined): boolean {
+    return proto3.util.equals(PushBlobsProgress, a, b);
   }
 }
 

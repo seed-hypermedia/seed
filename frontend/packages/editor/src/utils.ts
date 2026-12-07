@@ -4,7 +4,8 @@ import {HMBlockChildrenTypeSchema} from '@seed-hypermedia/client/hm-types'
 import type {BlockSchema} from '@shm/editor/blocknote'
 import type {Block as BNBlock} from '@shm/editor/blocknote/core/extensions/Blocks/api/blockTypes'
 import {Block, BlockNode} from '@shm/shared/client/grpc-types'
-import {DAEMON_FILE_UPLOAD_URL, MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {toast} from '@shm/ui/toast'
 import {Editor} from '@tiptap/core'
 import {Node as TipTapNode} from '@tiptap/pm/model'
@@ -271,7 +272,7 @@ export async function handleDragMedia(
   formData.append('file', file)
 
   try {
-    const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+    const response = await fetch(daemonFileUploadUrl(), {
       method: 'POST',
       body: formData,
     })

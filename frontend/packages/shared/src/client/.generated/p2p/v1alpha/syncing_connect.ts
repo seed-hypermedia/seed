@@ -3,31 +3,57 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AnnounceBlobsProgress, AnnounceBlobsRequest, ReconcileBlobsRequest, ReconcileBlobsResponse } from "./syncing_pb";
+import { FetchBlobsRequest, FetchBlobsResponse, PushBlobsProgress, PushBlobsRequest, ReconcileAreaRequest, ReconcileAreaResponse } from "./syncing_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
+ * Syncing moves blobs between nodes, one area of a space at a time.
+ *
+ * Every blob a node holds sits in one or more areas, and a node gives a blob
+ * only to someone who reads an area where it's live. Every call names one
+ * area. For an area that isn't open, the caller first introduces itself with
+ * its account key through the P2P Authenticate call.
+ *
  * @generated from service com.seed.p2p.v1alpha.Syncing
  */
 export const Syncing = {
   typeName: "com.seed.p2p.v1alpha.Syncing",
   methods: {
     /**
-     * @generated from rpc com.seed.p2p.v1alpha.Syncing.ReconcileBlobs
+     * Reconciles the set of blobs the server serves in an area, or for some
+     * documents in it, with the caller's own set.
+     *
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.ReconcileArea
      */
-    reconcileBlobs: {
-      name: "ReconcileBlobs",
-      I: ReconcileBlobsRequest,
-      O: ReconcileBlobsResponse,
+    reconcileArea: {
+      name: "ReconcileArea",
+      I: ReconcileAreaRequest,
+      O: ReconcileAreaResponse,
       kind: MethodKind.Unary,
     },
     /**
-     * @generated from rpc com.seed.p2p.v1alpha.Syncing.AnnounceBlobs
+     * Gives the bytes of blobs the server serves in an area the caller reads.
+     * Blobs it doesn't serve there are left out.
+     *
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.FetchBlobs
      */
-    announceBlobs: {
-      name: "AnnounceBlobs",
-      I: AnnounceBlobsRequest,
-      O: AnnounceBlobsProgress,
+    fetchBlobs: {
+      name: "FetchBlobs",
+      I: FetchBlobsRequest,
+      O: FetchBlobsResponse,
+      kind: MethodKind.ServerStreaming,
+    },
+    /**
+     * Pushes blobs into an area of the server. The server fetches the blobs it
+     * lacks from the caller, which must serve them in the same area. Claims go
+     * first, and a claim naming another area fails the whole push.
+     *
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.PushBlobs
+     */
+    pushBlobs: {
+      name: "PushBlobs",
+      I: PushBlobsRequest,
+      O: PushBlobsProgress,
       kind: MethodKind.ServerStreaming,
     },
   }

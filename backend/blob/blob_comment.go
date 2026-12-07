@@ -331,17 +331,29 @@ func indexComment(ictx *indexingCtx, id int64, eb Encoded[*Comment]) error {
 		extraAttrs["account"] = accountID
 	}
 
-	// Comments have an explicit visibility field, which is usually inherited from the document they target.
-	// For private comments, they're owned by both the account authority and the target document's space.
-	var visibilitySpaces []core.Principal
-	if v.Visibility == VisibilityPrivate {
-		visibilitySpaces = []core.Principal{authority}
-		// Also include the target space to allow the space owner to access comments on their documents.
-		if !authority.Equal(v.Space()) {
-			visibilitySpaces = append(visibilitySpaces, v.Space())
+	// A Comment needs Read over its area. Everyone reads the public and
+	// default areas, whatever the Profile says, so anyone's Comment applies
+	// there. In the private area only private members comment, with their own keys.
+	if ictx.claimArea.Kind == AreaPrivate {
+		member := v.Signer.Equal(authority)
+		if member {
+			var err error
+
+			member, err = isPrivateMember(ictx.conn, v.Space(), v.Signer)
+			if err != nil {
+				return err
+			}
+		}
+
+		if !member {
+			return stashError{
+				Reason:   stashReasonPermissionDenied,
+				Metadata: stashMetadata{DeniedSigners: []core.Principal{v.Signer}},
+			}
 		}
 	}
-	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{}, v.Visibility, visibilitySpaces)
+
+	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{})
 	sb.ExtraAttrs = extraAttrs
 
 	if v.Visibility != VisibilityDefault {
@@ -427,7 +439,7 @@ func indexComment(ictx *indexingCtx, id int64, eb Encoded[*Comment]) error {
 
 	// If the comment we've just indexed was a reply parent of another comment we've seen before,
 	// we need to reindex those comments.
-	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.batch, ictx.hookIDs); err != nil {
+	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.batch); err != nil {
 		return err
 	}
 

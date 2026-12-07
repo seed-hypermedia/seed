@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"seed/backend/blob/keylinesqlite"
 	"seed/backend/core"
 	"seed/backend/ipfs"
+	"seed/backend/keyline"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlitegen"
 	"strconv"
@@ -698,27 +700,39 @@ func dbBlobsGet(conn *sqlite.Conn, blobsMultihash []byte, serverMode bool) (dbBl
 	return out, err
 }
 
-func dbBlobCanCallerAccess(conn *sqlite.Conn, blobID int64, caller core.Principal) (bool, error) {
-	var allowed bool
-	err := sqlitex.Exec(conn, qBlobCanCallerAccess(), func(*sqlite.Stmt) error {
-		allowed = true
+// dbBlobCanCallerAccess reports whether the caller reads an area where the
+// blob is live.
+func dbBlobCanCallerAccess(conn *sqlite.Conn, blobID int64, caller core.Principal) (ok bool, err error) {
+	// Keyline reads need a transaction.
+	release := sqlitex.Save(conn)
+	defer release(&err)
+
+	var nodes []keyline.Node
+
+	if err := sqlitex.Exec(conn, qBlobLiveAreas(), func(stmt *sqlite.Stmt) error {
+		nodes = append(nodes, keyline.Node(stmt.ColumnText(0)))
 		return nil
-	}, blobID, blobID, []byte(caller))
-	return allowed, err
+	}, blobID); err != nil {
+		return false, err
+	}
+
+	tx := keylinesqlite.Tx{Conn: conn}
+	for _, n := range nodes {
+		ok, err := tx.Allows(context.Background(), n, keyNode(caller), keyline.Read)
+		if err != nil || ok {
+			return ok, err
+		}
+	}
+
+	return false, nil
 }
 
-var qBlobCanCallerAccess = dqb.Str(`
-	SELECT 1
-	FROM blob_visibility bv
-	WHERE bv.id = ?1
-	AND bv.space = 0
-	UNION ALL
-	SELECT 1
-	FROM blob_visibility bv
-	WHERE bv.id = ?2
-	AND bv.space != 0
-	AND ` + SQLCanWriteRootByOwnerID("bv.space") + `
-	LIMIT 1
+var qBlobLiveAreas = dqb.Str(`
+	SELECT a.node
+	FROM blob_placements p
+	JOIN areas a ON a.id = p.area
+	WHERE p.blob = ?1
+	AND p.live
 `)
 
 var qBlobsGet = dqb.Str(`
@@ -728,9 +742,8 @@ var qBlobsGet = dqb.Str(`
 		blobs.codec,
 		blobs.data,
 		blobs.size,
-		public_blobs.id IS NOT NULL AS is_public
+		EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id) AS is_public
 	FROM blobs
-	LEFT JOIN public_blobs ON blobs.id = public_blobs.id
 	WHERE blobs.multihash = :blobsMultihash AND blobs.size >= 0
 	AND is_public >= :serverMode
 `)
@@ -803,9 +816,8 @@ var qBlobsListKnown = dqb.Str(`
 		blobs.id,
 		blobs.multihash,
 		blobs.codec,
-		public_blobs.id IS NOT NULL AS is_public
+		EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id) AS is_public
 	FROM blobs INDEXED BY blobs_metadata
-	LEFT JOIN public_blobs ON blobs.id = public_blobs.id
 	WHERE blobs.size >= 0
 	AND is_public >= :serverMode
 	ORDER BY blobs.id

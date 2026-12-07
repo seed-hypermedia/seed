@@ -32,7 +32,7 @@ async function fixture() {
       version: 'bafybeibowhl2ypujel2qrmcps2qy2szwv3ruyjqliqejr6jg4kil437y3e',
       page: 'bundle',
     },
-    visibility: 'PUBLIC' as const,
+    visibility: 'DEFAULT' as const,
     client: {
       getSigner: vi.fn(() => ({getPublicKey: async () => principal, sign})),
       publish,
@@ -120,7 +120,7 @@ describe('custom HTML page content and signing', () => {
 
   it('refuses account, destination, and visibility overrides without invoking the signer', async () => {
     const {options, content, sign} = await fixture()
-    for (const extra of [{account: 'other'}, {document: 'hm://other'}, {visibility: 'PUBLIC'}, {signer: 'other'}]) {
+    for (const extra of [{account: 'other'}, {document: 'hm://other'}, {visibility: 'DEFAULT'}, {signer: 'other'}]) {
       await expect(
         documentPageContent({...options, method: 'comments.create', params: {content, ...extra}}),
       ).rejects.toThrow()

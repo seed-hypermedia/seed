@@ -126,7 +126,7 @@ Two things are refused before anything is published: frontmatter whose YAML does
 
 # draft <!-- id:s6g4Q_0z -->
 
-[Drafts](../protocol/documents.md) are local files the [desktop app](../software/desktop.md) also sees. `draft create -f <file>` parses and validates input and saves it as `<slug>_<id>.md` in the `drafts/` folder of the [desktop app](../software/desktop.md)'s user data directory (`Seed`, or `Seed-local` with `--dev`; `SEED_CLI_DRAFTS_DIR` overrides, and `-o <path>` writes to a path you choose), with an entry in the app's `index.json` draft index. `--edit <hm-url>` marks it as an edit of an existing document, `--location <hm-url>` as a new child, and `--visibility PUBLIC|PRIVATE` sets its [visibility](../protocol/privacy.md). `draft get <slug>`, `draft list` and `draft rm [<slug>] [--all] [--force]` complete the set. An agent that writes drafts instead of publishing lets a person review in the app. See [Using Seed from your own agent](./agents.md). <!-- id:1AfMtS9j -->
+[Drafts](../protocol/documents.md) are local files the [desktop app](../software/desktop.md) also sees. `draft create -f <file>` parses and validates input and saves it as `<slug>_<id>.md` in the `drafts/` folder of the [desktop app](../software/desktop.md)'s user data directory (`Seed`, or `Seed-local` with `--dev`; `SEED_CLI_DRAFTS_DIR` overrides, and `-o <path>` writes to a path you choose), with an entry in the app's `index.json` draft index. `--edit <hm-url>` marks it as an edit of an existing document, `--location <hm-url>` as a new child, and `--visibility DEFAULT|PRIVATE` sets its [visibility](../protocol/privacy.md): the space's default area or its private area. `draft get <slug>`, `draft list` and `draft rm [<slug>] [--all] [--force]` complete the set. An agent that writes drafts instead of publishing lets a person review in the app. See [Using Seed from your own agent](./agents.md). <!-- id:1AfMtS9j -->
 
 # space <!-- id:VYbYjx_0 -->
 
@@ -149,11 +149,13 @@ Two things are refused before anything is published: frontmatter whose YAML does
 | --- | --- |
 | `blob get <cid>` | prints a blob as [DAG-JSON](../schema/dag-json.md) <!-- id:AO87m6qR --> |
 | `blob validate -f <file> [-s <ref>]` | checks a dag-json value against a schema (a file, `ipfs://<cid>`, a library name, or a type document's `hm://` URL) <!-- id:xnHBjwfY --> |
-| `blob create -f <file> [-s <ref>] [--no-link] [--force] [--dry-run]` | publishes a value as a [DAG-CBOR](../schema/dag-cbor.md) blob, validated and linked to its schema <!-- id:FL7NfiCU --> |
-| `blob sign -f <file> [-s <ref>] [-t <type>] [--ts <ms>] [-k] [--force] [--dry-run]` | adds the [signed envelope](../blob.md) (`signer`, `ts`, `sig`) and publishes <!-- id:mt3aTOW- --> |
+| `blob create -f <file> [-s <ref>] [--no-link] [--force] [--space <account>] [--area <area>] [-k] [--dry-run]` | publishes a value as a [DAG-CBOR](../schema/dag-cbor.md) blob, validated and linked to its schema <!-- id:FL7NfiCU --> |
+| `blob sign -f <file> [-s <ref>] [-t <type>] [--ts <ms>] [-k] [--force] [--space <account>] [--area <area>] [--dry-run]` | adds the [signed envelope](../blob.md) (`signer`, `ts`, `sig`) and publishes <!-- id:mt3aTOW- --> |
 | `blob verify <cid> [-s <ref>]` | checks the signature and the schema <!-- id:TQZAGmBj --> |
 | `schema get <ref> [--resolve]` | a schema with its CID; `--resolve` follows references and merges extensions <!-- id:zSrsps2J --> |
 | `schema validate <ref>` | is this a valid Hypermedia schema, with every property default matching its property <!-- id:rmUqkhgh --> |
+
+`blob create` and `blob sign` store the blob in an area of a space, which decides who reads it: `--space` (by default the signing key's account) and `--area` (`public`, `default` or `private`; by default `default`). Publish into the space and area of the document that will link the blob. Signing itself names no area; `--dry-run` signs without publishing.
 
 To publish a schema of your own, use `document create --schema-definition <file>`. [Hypermedia Schemas](../schema.md) and [the one-page reference](../schema/workflows.md) show the whole workflow. <!-- id:uMkNH8QA -->
 

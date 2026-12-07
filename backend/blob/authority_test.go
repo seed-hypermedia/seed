@@ -30,6 +30,7 @@ func TestAuthorityDeleteCited(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	grant, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/team", RoleWriter, "", time.UnixMilli(10))
 	require.NoError(t, err)
 	require.NoError(t, idx.Put(ctx, grant))
@@ -60,10 +61,11 @@ func TestAuthorityPowerThresholds(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(ctx, db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			clock := cclock.New()
-			aliceProfile, err := NewProfile(alice, "Alice", "", "", alice.Principal(), clock.MustNow())
+			aliceProfile, err := NewProfile(alice, "Alice", "", "", ProfileSettings{}, clock.MustNow())
 			require.NoError(t, err)
-			bobProfile, err := NewProfile(bob, "Bob", "", "", bob.Principal(), clock.MustNow())
+			bobProfile, err := NewProfile(bob, "Bob", "", "", ProfileSettings{}, clock.MustNow())
 			require.NoError(t, err)
 			require.NoError(t, idx.PutMany(ctx, []blocks.Block{aliceProfile, bobProfile}))
 			// Seed currently issues only Write/Admin grants. Supply trusted graph
@@ -119,6 +121,7 @@ func TestAuthorityAgentComposition(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, unrelated}))
 			require.Equal(t, 1, countStashedBlobs(t, db))
 			for _, cap := range order {
@@ -179,6 +182,7 @@ func TestAuthorityBlobIDsBatch(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	clock := cclock.New()
 	spaceWriter, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", clock.MustNow())
 	require.NoError(t, err)
@@ -228,6 +232,7 @@ func TestAuthorityReindex(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
@@ -311,6 +316,7 @@ func TestAuthorityBatchRollback(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	writer, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", cclock.New().MustNow())
 	require.NoError(t, err)
 	forged := *writer.Decoded
@@ -420,19 +426,22 @@ func TestAuthorityEdgesStayLinear(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	require.NoError(t, idx.PutMany(ctx, caps))
 
-	edges, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_edges")
+	edges, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_edges e JOIN keyline_nodes s ON s.id = e.subject WHERE s.name NOT LIKE 'area:%'")
 	require.NoError(t, err)
-	// Each document has edges to Bob and to Alice's space; Alice's space has
-	// one to her key, and Bob's key one to each agent.
-	require.Equal(t, 2*docs+1+agents, edges)
+	// Each document has edges to Bob and to Alice's space; each space with
+	// areas has one to its own key, and Bob's key one to each agent. The
+	// areas' own edges are a fixed few per space.
+	require.Equal(t, 2*docs+2+agents, edges)
 
-	// Root edges are implied and named after their scope, so Alice's space
-	// has one edge to her key however many documents she shares.
+	// Root edges are implied and named after their scope, so each space
+	// (Alice's, and Bob's, whose agents give it areas) has one edge to its
+	// owner's key however many documents it shares.
 	for query, want := range map[string]int{
-		"SELECT count(*) FROM keyline_delegations WHERE blob_id IS NOT NULL": docs + agents,
-		"SELECT count(*) FROM keyline_delegations WHERE blob_id IS NULL":     docs + 1,
+		"SELECT count(*) FROM keyline_delegations WHERE blob_id IS NOT NULL":                                                                       docs + agents,
+		"SELECT count(*) FROM keyline_delegations d JOIN keyline_nodes s ON s.id = d.subject WHERE d.blob_id IS NULL AND s.name NOT LIKE 'area:%'": docs + 2,
 	} {
 		got, err := sqlitex.QueryOnePool[int](ctx, db, query)
 		require.NoError(t, err)
@@ -467,8 +476,10 @@ func TestAuthorityAgents(t *testing.T) {
 		return c
 	}
 
-	// The laptop signs Alice's profile before any capability arrives.
-	profile, err := NewProfile(laptop, "Alice", "", "", alice.Principal(), clock.MustNow())
+	// The laptop signs a document in Alice's space before any capability arrives.
+	laptopChange, err := NewChange(laptop, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	laptopRef, err := NewRef(laptop, 0, laptopChange.CID, alice.Principal(), "/laptop", []cid.Cid{laptopChange.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
@@ -478,16 +489,19 @@ func TestAuthorityAgents(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
-	require.NoError(t, idx.PutMany(ctx, []blocks.Block{profile, change, ref}))
-	require.Equal(t, 1, countStashedBlobs(t, db), "a delegated profile waits for its agent capability")
-	require.Empty(t, authorityTables(t, db), "Refs, Changes and Profiles write nothing to Keyline")
+	idx.PlaceOnPutForTests()
+	require.NoError(t, idx.PutMany(ctx, []blocks.Block{laptopChange, laptopRef, change, ref}))
+	require.Equal(t, 1, countStashedBlobs(t, db), "an agent's Ref waits for its agent capability")
+	claimFacts, err := sqlitex.QueryOnePool[int](ctx, db, "SELECT count(*) FROM keyline_delegations WHERE id NOT LIKE 'area-%' AND id NOT LIKE 'space-owner:%'")
+	require.NoError(t, err)
+	require.Zero(t, claimFacts, "Refs and Changes write nothing to Keyline but the areas they're placed in")
 
 	require.NoError(t, idx.PutMany(ctx, []blocks.Block{
 		capability(alice, laptop), capability(laptop, alice),
 		capability(alice, phone), capability(phone, alice),
 		capability(phone, tablet),
 	}))
-	require.Zero(t, countStashedBlobs(t, db), "the agent capability unstashes the delegated profile")
+	require.Zero(t, countStashedBlobs(t, db), "the agent capability unstashes the agent's Ref")
 
 	for _, agent := range []*core.KeyPair{laptop, phone, tablet} {
 		allowed, err := idx.IsValidWriter(ctx, alice.Principal(), "/notes", agent.Principal())

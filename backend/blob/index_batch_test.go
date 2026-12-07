@@ -64,6 +64,7 @@ func testIndexingIsIndependentOfBatching(t *testing.T, derive DeriveDocFields) {
 	open := func(t *testing.T) (*sqlitex.Pool, *Index) {
 		db := storage.MakeTestDB(t)
 		idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))
+		idx.PlaceOnPutForTests()
 		idx.SetDeriveDocFields(derive)
 		return db, idx
 	}
@@ -101,6 +102,7 @@ func testIndexingIsIndependentOfBatching(t *testing.T, derive DeriveDocFields) {
 		db := storage.MakeTestDB(t)
 		core, logs := observer.New(zap.InfoLevel)
 		idx := must.Do2(OpenIndex(t.Context(), db, zap.New(core)))
+		idx.PlaceOnPutForTests()
 		idx.SetDeriveDocFields(derive)
 		require.NoError(t, idx.PutMany(t.Context(), corpus))
 		require.NoError(t, idx.Reindex(t.Context()))
@@ -394,7 +396,7 @@ func derivedIndexQueries() map[string]string {
 		"document_comment_stats": f(`SELECT genesis, comment_count, %s, last_comment_time FROM document_comment_stats`, f(blob, "last_comment")),
 		"spaces":                 f(`SELECT id, %s, last_comment_time, comment_count, last_change_time FROM spaces`, f(blob, "last_comment")),
 		"stashed_blobs":          f(`SELECT %s, reason, extra_attrs FROM stashed_blobs s`, f(blob, "s.id")),
-		"blob_visibility":        f(`SELECT %s, %s FROM blob_visibility bv`, f(blob, "bv.id"), f(key, "space")),
+		"blob_placements":        f(`SELECT %s, (SELECT node FROM areas WHERE id = p.area), origin, live FROM blob_placements p`, f(blob, "p.blob")),
 		"keyline_delegations": f(`SELECT id, %s, %s, %s, power, %s FROM keyline_delegations`,
 			f(node, "issuer"), f(node, "audience"), f(node, "subject"), f(blob, "blob_id")),
 		"keyline_edges": f(`SELECT %s, %s, power FROM keyline_edges`, f(node, "subject"), f(node, "audience")),
@@ -441,8 +443,7 @@ func dumpGenerations(t *testing.T, conn *sqlite.Conn) []string {
 
 	require.NoError(t, sqlitex.Exec(conn, `
 		SELECT r.iri, dg.generation || ' ' || dg.genesis || ' ' || dg.change_count || ' ' || dg.genesis_change_time || ' ' ||
-			dg.last_change_time || ' ' || dg.last_tombstone_ref_time || ' ' || dg.last_alive_ref_time || ' ' ||
-			dg.visibility || ' ' || dg.visibility_timestamp,
+			dg.last_change_time || ' ' || dg.last_tombstone_ref_time || ' ' || dg.last_alive_ref_time,
 			dg.heads, dg.changes, dg.authors
 		FROM document_generations dg JOIN resources r ON r.id = dg.resource`, func(stmt *sqlite.Stmt) error {
 		var r row
@@ -493,8 +494,7 @@ func dumpGenerations(t *testing.T, conn *sqlite.Conn) []string {
 }
 
 // A stashed blob's savepoint also undoes the blobs its unstash cascade indexed,
-// and the batch must forget them too: their effects, hook entries, write
-// samples, and write checks answered while they were in place.
+// and the batch must forget them too: their effects, write samples, and write checks answered while they were in place.
 func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 	t.Parallel()
 
@@ -510,6 +510,7 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 
 	db := storage.MakeTestDB(t)
 	idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))
+	idx.PlaceOnPutForTests()
 
 	// The reply waits for its root.
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{present, reply}))
@@ -518,7 +519,6 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 	require.NoError(t, err)
 	b := newIndexBatch(nil)
 	b.writers["memoized"] = true
-	var hookIDs []int64
 	var kinds []syncperf.KindSample
 
 	opts := indexOpts{FromNetwork: true, Kinds: &kinds}
@@ -530,19 +530,27 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 			return err
 		}
 
+		rule, err := claimRuleFor(root.CID, root.RawData())
+		if err != nil {
+			return err
+		}
+
+		if _, err := b.placeBlob(conn, id, rule.home, rule, Send{Area: rule.home, Origin: OriginLegacy}); err != nil {
+			return err
+		}
+
 		// The root indexes the reply in its cascade, then waits for the change
 		// it pins, which rolls both back.
-		if err := indexBlob(opts, conn, id, root.CID, root.RawData(), idx.bs, idx.log, b, &hookIDs); err != nil {
+		if err := indexBlob(opts, conn, id, root.CID, root.RawData(), idx.bs, idx.log, b); err != nil {
 			return err
 		}
 
 		require.Empty(t, b.indexed, "no blob was indexed")
 		require.Empty(t, b.refs)
-		require.Empty(t, hookIDs, "no blob reaches the indexed hook")
 		require.Empty(t, kinds, "no blob counts as written")
 		require.Empty(t, b.writers, "write checks may have depended on what rolled back")
 
-		return b.flush(opts, conn, idx.bs, idx.log, &hookIDs)
+		return b.flush(opts, conn, idx.bs, idx.log)
 	}))
 	release()
 

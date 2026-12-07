@@ -125,7 +125,7 @@ function site(
             createTime: '',
             updateTime: '',
             genesis: VERSION,
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             ...document,
           },
         }),

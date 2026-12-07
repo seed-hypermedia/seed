@@ -116,7 +116,7 @@ function makeDoc(
     },
     generationInfo: {genesis: 'genesis', generation: 1n},
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     isPublished: true,
   } as HMDocumentInfo & DirectoryItemWithActivity
 }

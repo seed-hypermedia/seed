@@ -55,24 +55,24 @@ Every daemon serves files on its HTTP port at `GET /ipfs/<cid>`. Every [site](./
 
 [Seed API](../build/web-api.md) lists the routes, parameters and headers.
 
-A daemon in its default mode admits only local callers. A daemon in server mode filters anonymous reads of private content; see [Integrity](./integrity.md). A site's proxy forwards uploads on `/ipfs/*` too. An upload stays private until something public links it, but it still uses disk; see [self-hosting](../operate/self-hosting.md).
+A daemon in its default mode admits only local callers. A daemon in server mode filters anonymous reads of private content; see [Integrity](./integrity.md). A site's proxy forwards uploads on `/ipfs/*` too. An upload goes into the [area](./privacy.md) it names, but nobody receives it until a document or comment there links it. It still uses disk; see [self-hosting](../operate/self-hosting.md).
 
 Public IPFS gateways such as `ipfs.io` cannot find content published only on Seed. Seed nodes do not advertise blocks to the IPFS DHT (see [Network](./network.md)). An `https://ipfs.io/ipfs/<cid>` link works only for content someone pinned there separately. <!-- id:URxNAB6R -->
 
 ## Uploading <!-- id:xXvAXmF5 -->
 
 There are two ways to get a file into the network. Both produce the same CIDs: <!-- id:14XfNxVD -->
-  1. **Ask a daemon to chunk it**: `POST /ipfs/file-upload`. The Seed app does this against its own local daemon for every drag-and-drop, paste and web-import. <!-- id:B5XWNYF7 -->
-  2. **Chunk it yourself and publish the blocks**: the SDK's `fileToIpfsBlobs` (one file) or `filesToIpfsBlobs` (several, sharing a block store) returns the root CID and every block with its CID. Hand them to `PublishBlobs` on any site. The web app, the [CLI](../build/cli.md) and [Seed Agents](../agent.md) all use this path, because none of them can reach a daemon's upload route on a hosted site. Send each block with its SHA-256 CID. If you publish a blob without an explicit CID, the daemon hashes it with BLAKE2b, and that CID does not match the links that point at it (see [Signed Blobs](./blobs.md)). <!-- id:nCiBW075 -->
+  1. **Ask a daemon to chunk it**: `POST /ipfs/file-upload?space=ACC&area=AREA`. The query names the [area](./privacy.md) of the document the file is for: `private` for a private document, `default` for others, `public` for a profile picture. A file goes only where its upload put it. The Seed app does this against its own local daemon for every drag-and-drop, paste and web-import. <!-- id:B5XWNYF7 -->
+  2. **Chunk it yourself and publish the blocks**: the SDK's `fileToIpfsBlobs` (one file) or `filesToIpfsBlobs` (several, sharing a block store) returns the root CID and every block with its CID. Hand them to `PublishBlobs` on any site, with the `space` and `area` of the document they're for. The web app, the [CLI](../build/cli.md) and [Seed Agents](../agent.md) all use this path, because none of them can reach a daemon's upload route on a hosted site. Send each block with its SHA-256 CID. If you publish a blob without an explicit CID, the daemon hashes it with BLAKE2b, and that CID does not match the links that point at it (see [Signed Blobs](./blobs.md)). <!-- id:nCiBW075 -->
 
 A single `PublishBlobs` request has a message-size limit of a few megabytes, so a large file is published in several requests. The [app environment](../software/app-environment.md) batches at 3 MiB. The daemon's own upload route accepts up to 150 MiB in one request. <!-- id:ie39jj2a -->
 
 # Worked example <!-- id:gg4WRMYO -->
 
 Alice drops `talk.pdf` (700 KiB) into a document in the Seed app. <!-- id:F7fiJgV_ -->
-  1. The app posts the bytes to `http://localhost:56001/ipfs/file-upload`. The daemon chunks them into three raw blocks and one DAG-PB root and answers `201 bafybeigd…`. <!-- id:JHq4lB9t -->
-  2. The editor inserts a `File` block with `link: "ipfs://bafybeigd…"` and the name `talk.pdf`. The four blocks sit in Alice's daemon as private, because nothing public links them. <!-- id:P3WsEsPb -->
-  3. Alice publishes. The signed [change](../change.md) links the root CID. The indexer marks the root as public, and through its `dagpb/chunk` links, the three pieces too. The publish pushes the change, the [Ref](../ref.md) and the four file blocks to Alice's [site](./sites.md). <!-- id:EvgmAJi0 -->
+  1. The app posts the bytes to `http://localhost:56001/ipfs/file-upload?space=ALICE&area=default`. The daemon chunks them into three raw blocks and one DAG-PB root, places them in the default area of Alice's space, and answers `201 bafybeigd…`. <!-- id:JHq4lB9t -->
+  2. The editor inserts a `File` block with `link: "ipfs://bafybeigd…"` and the name `talk.pdf`. The four blocks sit in Alice's daemon, served to nobody, because nothing placed in that area links them yet. <!-- id:P3WsEsPb -->
+  3. Alice publishes. The signed [change](../change.md) links the root CID. The indexer marks the root as live in the default area, and through its `dagpb/chunk` links, the three pieces too. The publish pushes the change, the [Ref](../ref.md) and the four file blocks to Alice's [site](./sites.md). <!-- id:EvgmAJi0 -->
   4. A reader's browser renders the page and requests `https://alice.example/hm/api/file/bafybeigd…?filename=talk.pdf`. The site's web app proxies to its daemon. The daemon puts the PDF back together and streams it with a public, immutable cache header. <!-- id:4BU2UZDt -->
   5. Bob's Seed app is subscribed to Alice's [space](./spaces.md). It discovers the change on its next wave. The [reconciliation](./network.md) lists the root and the pieces among the missing CIDs. Bitswap fetches the DAG-CBOR blobs first and the PDF in the bulk media tier, so Bob's page text appears before the attachment finishes. <!-- id:JW01eMUG -->
 

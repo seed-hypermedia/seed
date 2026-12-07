@@ -119,7 +119,7 @@ func indexCapability(ictx *indexingCtx, id int64, eb Encoded[*Capability]) error
 	}
 
 	// Capabilities are public by default and don't have explicit visibility field, so no visibility spaces.
-	sb := newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{}, VisibilityDefault, nil)
+	sb := newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{})
 
 	if _, err := ictx.ensurePubKey(v.Signer); err != nil {
 		return err

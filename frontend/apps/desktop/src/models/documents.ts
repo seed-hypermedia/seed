@@ -27,10 +27,11 @@ import {
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
+import {HMResourceVisibilitySchema} from '@seed-hypermedia/client/hm-types'
 import {BlockNoteEditor} from '@shm/editor/blocknote/core'
 import {getCommentTargetId, getParentPaths, UniversalClient, useUniversalClient} from '@shm/shared'
 import {ResourceVisibility} from '@shm/shared/client/.generated/documents/v3alpha/documents_pb'
-import {AnnounceBlobsProgress} from '@shm/shared/client/.generated/p2p/v1alpha/syncing_pb'
+import {PushBlobsProgress} from '@shm/shared/client/.generated/p2p/v1alpha/syncing_pb'
 import {BIG_INT, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {getAnnotations} from '@shm/shared/content'
 import {prepareHMDocument} from '@shm/shared/document-utils'
@@ -154,7 +155,7 @@ export function useCreateInlineDraft(parentId: UnpackedHypermediaId | undefined)
       const writeParams = buildInlineDraftWrite({
         parentId,
         draftId: nanoid(10),
-        visibility: visibility ?? 'PUBLIC',
+        visibility: visibility ?? 'DEFAULT',
       })
       await client.drafts.write.mutate(writeParams)
       return {draftId: writeParams.id, draftPath: writeParams.editPath}
@@ -246,8 +247,8 @@ export function usePublishResource(
           // target's content, so the publish builds on the target's DAG and mints a fresh
           // generation, which supersedes the redirect Ref at this path.
           let takesOverRedirect = false
-          // Whether the document already published at the destination is private, as this node knows it.
-          let destinationIsPrivate = false
+          // The area of the document already published at the destination, as this node knows it.
+          let destinationVisibility: HMResourceVisibility = 'DEFAULT'
           if (editId || !destinationId.path?.length) {
             try {
               const latestDoc = await grpcClient.documents.getDocument({
@@ -257,7 +258,7 @@ export function usePublishResource(
               if (latestDoc?.version) {
                 existingDocVersion = latestDoc.version
               }
-              destinationIsPrivate = latestDoc?.visibility === ResourceVisibility.PRIVATE
+              destinationVisibility = HMResourceVisibilitySchema.parse(latestDoc?.visibility ?? 0)
             } catch (err) {
               destinationIsMissing = ConnectError.from(err).code === Code.NotFound
               try {
@@ -351,10 +352,12 @@ export function usePublishResource(
           })
 
           // The app signs the Ref itself, so the server can't fill in the visibility later. A first
-          // publish takes it from the draft. An edit takes it from the published document: an edit of
-          // a private document signed without it would make the document public.
-          const isPrivate = draft.deps?.length > 0 ? destinationIsPrivate : draft.visibility === 'PRIVATE'
-          const visibility = isPrivate ? ResourceVisibility.PRIVATE : ResourceVisibility.UNSPECIFIED
+          // publish takes it from the draft. An edit takes it from the published document, so the
+          // document stays in its area: an edit of a private document signed without it would make
+          // the document public.
+          const publishedVisibility: HMResourceVisibility =
+            draft.deps?.length > 0 ? destinationVisibility : draft.visibility === 'PRIVATE' ? 'PRIVATE' : 'DEFAULT'
+          const visibility = ResourceVisibility[publishedVisibility]
 
           const docPath = hmIdPathToEntityQueryPath(resolvedDestinationId.path || [])
 
@@ -460,7 +463,7 @@ export function usePublishResource(
               generationInfo: {genesis: publication.genesis, generation: BigInt(publication.generation)},
               metadata: draft.metadata,
               content: editorBlocksToHMBlockNodes(newContent),
-              visibility: draft.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+              visibility: publishedVisibility,
               detachedBlocks: editDocument?.detachedBlocks || {},
             } as HMDocument
           }
@@ -774,7 +777,7 @@ export async function pushResource(
 
   await Promise.all(
     Array.from(peerIdsToPush).map(async (peerId, syncDebugId) => {
-      let lastProgress: AnnounceBlobsProgress | undefined = undefined
+      let lastProgress: PushBlobsProgress | undefined = undefined
       const addrs = addrsForPeer.get(peerId)
       if (!addrs) {
         updatePeerStatus(peerId, 'error', 'No addresses found for peer')

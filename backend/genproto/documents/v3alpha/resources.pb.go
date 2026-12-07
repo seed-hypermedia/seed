@@ -632,11 +632,11 @@ const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12;\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime2\xe4\x02\n" +
+	"createTime2\xe0\x02\n" +
 	"\tResources\x12c\n" +
 	"\vGetResource\x12..com.seed.documents.v3alpha.GetResourceRequest\x1a$.com.seed.documents.v3alpha.Resource\x12t\n" +
-	"\rListCitations\x120.com.seed.documents.v3alpha.ListCitationsRequest\x1a1.com.seed.documents.v3alpha.ListCitationsResponse\x12|\n" +
-	"\x13PushResourcesToPeer\x126.com.seed.documents.v3alpha.PushResourcesToPeerRequest\x1a+.com.seed.p2p.v1alpha.AnnounceBlobsProgress0\x01B3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
+	"\rListCitations\x120.com.seed.documents.v3alpha.ListCitationsRequest\x1a1.com.seed.documents.v3alpha.ListCitationsResponse\x12x\n" +
+	"\x13PushResourcesToPeer\x126.com.seed.documents.v3alpha.PushResourcesToPeerRequest\x1a'.com.seed.p2p.v1alpha.PushBlobsProgress0\x01B3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
 
 var (
 	file_documents_v3alpha_resources_proto_rawDescOnce sync.Once
@@ -652,18 +652,18 @@ func file_documents_v3alpha_resources_proto_rawDescGZIP() []byte {
 
 var file_documents_v3alpha_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_documents_v3alpha_resources_proto_goTypes = []any{
-	(*GetResourceRequest)(nil),            // 0: com.seed.documents.v3alpha.GetResourceRequest
-	(*Resource)(nil),                      // 1: com.seed.documents.v3alpha.Resource
-	(*PushResourcesToPeerRequest)(nil),    // 2: com.seed.documents.v3alpha.PushResourcesToPeerRequest
-	(*ListCitationsRequest)(nil),          // 3: com.seed.documents.v3alpha.ListCitationsRequest
-	(*ListCitationsResponse)(nil),         // 4: com.seed.documents.v3alpha.ListCitationsResponse
-	(*Citation)(nil),                      // 5: com.seed.documents.v3alpha.Citation
-	(*Citation_BlobInfo)(nil),             // 6: com.seed.documents.v3alpha.Citation.BlobInfo
-	(*Document)(nil),                      // 7: com.seed.documents.v3alpha.Document
-	(*Comment)(nil),                       // 8: com.seed.documents.v3alpha.Comment
-	(*Contact)(nil),                       // 9: com.seed.documents.v3alpha.Contact
-	(*timestamppb.Timestamp)(nil),         // 10: google.protobuf.Timestamp
-	(*v1alpha.AnnounceBlobsProgress)(nil), // 11: com.seed.p2p.v1alpha.AnnounceBlobsProgress
+	(*GetResourceRequest)(nil),         // 0: com.seed.documents.v3alpha.GetResourceRequest
+	(*Resource)(nil),                   // 1: com.seed.documents.v3alpha.Resource
+	(*PushResourcesToPeerRequest)(nil), // 2: com.seed.documents.v3alpha.PushResourcesToPeerRequest
+	(*ListCitationsRequest)(nil),       // 3: com.seed.documents.v3alpha.ListCitationsRequest
+	(*ListCitationsResponse)(nil),      // 4: com.seed.documents.v3alpha.ListCitationsResponse
+	(*Citation)(nil),                   // 5: com.seed.documents.v3alpha.Citation
+	(*Citation_BlobInfo)(nil),          // 6: com.seed.documents.v3alpha.Citation.BlobInfo
+	(*Document)(nil),                   // 7: com.seed.documents.v3alpha.Document
+	(*Comment)(nil),                    // 8: com.seed.documents.v3alpha.Comment
+	(*Contact)(nil),                    // 9: com.seed.documents.v3alpha.Contact
+	(*timestamppb.Timestamp)(nil),      // 10: google.protobuf.Timestamp
+	(*v1alpha.PushBlobsProgress)(nil),  // 11: com.seed.p2p.v1alpha.PushBlobsProgress
 }
 var file_documents_v3alpha_resources_proto_depIdxs = []int32{
 	7,  // 0: com.seed.documents.v3alpha.Resource.document:type_name -> com.seed.documents.v3alpha.Document
@@ -677,7 +677,7 @@ var file_documents_v3alpha_resources_proto_depIdxs = []int32{
 	2,  // 8: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:input_type -> com.seed.documents.v3alpha.PushResourcesToPeerRequest
 	1,  // 9: com.seed.documents.v3alpha.Resources.GetResource:output_type -> com.seed.documents.v3alpha.Resource
 	4,  // 10: com.seed.documents.v3alpha.Resources.ListCitations:output_type -> com.seed.documents.v3alpha.ListCitationsResponse
-	11, // 11: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:output_type -> com.seed.p2p.v1alpha.AnnounceBlobsProgress
+	11, // 11: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:output_type -> com.seed.p2p.v1alpha.PushBlobsProgress
 	9,  // [9:12] is the sub-list for method output_type
 	6,  // [6:9] is the sub-list for method input_type
 	6,  // [6:6] is the sub-list for extension type_name

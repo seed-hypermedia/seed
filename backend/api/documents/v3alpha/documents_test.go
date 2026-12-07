@@ -200,7 +200,7 @@ func TestDocumentChangePublishing(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
@@ -704,7 +704,7 @@ func TestDocumentChangePublishingWithTimestamp(t *testing.T) {
 		},
 		CreateTime: timestamppb.New(time.UnixMilli(0)),
 		UpdateTime: timestamppb.New(now.Round(time.Millisecond)),
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
@@ -2904,19 +2904,17 @@ func TestProfileOwnKeyOnly(t *testing.T) {
 
 	agentCap, err := blob.NewCapability(alice.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", start)
 	require.NoError(t, err)
-	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", owner, start.Add(time.Second))
+	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", blob.ProfileSettings{}, start.Add(time.Second))
 	require.NoError(t, err)
-	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", owner, start.Add(2*time.Second))
-	require.NoError(t, err)
-	byAgent, err := blob.NewProfile(agent, "Alice by agent", "", "By agent", owner, start.Add(3*time.Second))
+	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", blob.ProfileSettings{}, start.Add(2*time.Second))
 	require.NoError(t, err)
 
 	// The older blob is stored last, so storage order can't decide which one is read.
-	for _, blk := range []blocks.Block{agentCap, byAgent, newest, older} {
+	for _, blk := range []blocks.Block{agentCap, newest, older} {
 		require.NoError(t, alice.idx.Put(ctx, blk))
 	}
 
-	// The agent's newer Profile is ignored, and the older description isn't merged in.
+	// The older description isn't merged in.
 	account, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: owner.String()})
 	require.NoError(t, err)
 	require.Equal(t, "Alice", account.Profile.Name)
@@ -2990,14 +2988,12 @@ func (srv testServer) PublishDocumentChangeForTest(ctx context.Context, in *apit
 	}
 
 	visibility := doc.Visibility()
-	switch in.Visibility {
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
-		visibility = blob.VisibilityPrivate
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
-		visibility = blob.VisibilityDefault
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
-	default:
-		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
+	// The zero value keeps the document in its area, as a client editing it would.
+	if in.Visibility != documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT {
+		visibility, err = docmodel.VisibilityFromProto(in.Visibility)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "%v", err)
+		}
 	}
 
 	ref, err := doc.Ref(kp, visibility)
@@ -3026,6 +3022,8 @@ func newTestDocsAPIWithConfig(t testing.TB, name string, cfg config.Base) testSe
 	require.NoError(t, ks.StoreKey(context.Background(), "main", u.Account))
 
 	idx := must.Do2(blob.OpenIndex(context.Background(), db, logging.New("seed/index"+"/"+name, "debug")))
+
+	idx.PlaceOnPutForTests()
 	srv := NewServer(cfg, ks, idx, db, logging.New("seed/documents"+"/"+name, "debug"), nil)
 
 	return testServer{Server: srv, me: u}
@@ -3186,7 +3184,7 @@ func TestDetachedBlocks(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	require.NotNil(t, doc.DetachedBlocks, "document must have detached blocks")

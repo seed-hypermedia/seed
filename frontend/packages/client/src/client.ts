@@ -1,3 +1,4 @@
+import {areaOfBlobs, type HMArea} from './areas'
 import {z} from 'zod'
 import {
   type HMAction,
@@ -218,7 +219,7 @@ export type SeedClient = {
    * site routes to its daemon with a file-sized body limit. The daemon recomputes the hash and
    * refuses bytes that do not match the CID; a stored blob is indexed like one from `PublishBlobs`.
    */
-  putBlob(blob: {cid: string; data: Uint8Array}, options?: SeedClientRequestOptions): Promise<void>
+  putBlob(blob: {cid: string; data: Uint8Array}, area: HMArea, options?: SeedClientRequestOptions): Promise<void>
   /** The CID the daemon assigns a DAG-CBOR blob published without one (blake2b-256). */
   daemonBlobCid(data: Uint8Array): string
   publishDocument(input: PublishDocumentInput, signer: AnySigner): Promise<PublishDocumentResult>
@@ -363,8 +364,13 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
     return CID.createV1(DAG_CBOR_CODEC, Digest.create(BLAKE2B_256_CODE, blake2b(data, {dkLen: 32}))).toString()
   }
 
-  async function putBlob(blob: {cid: string; data: Uint8Array}, options?: SeedClientRequestOptions): Promise<void> {
-    const url = `${normalizedBaseUrl}/ipfs/${blob.cid}`
+  async function putBlob(
+    blob: {cid: string; data: Uint8Array},
+    area: HMArea,
+    options?: SeedClientRequestOptions,
+  ): Promise<void> {
+    const params = new URLSearchParams({space: area.space, area: area.area})
+    const url = `${normalizedBaseUrl}/ipfs/${blob.cid}?${params}`
     const defaultHeaders = await getDefaultHeaders()
     // The daemon checks the bytes against the CID, so storing the same blob again is harmless.
     const response = await send(
@@ -400,10 +406,12 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
       if (!(err instanceof SeedClientError && err.status === 413)) throw err
       // The site's API body limit is not the daemon's: deliver the blobs through its blob endpoint,
       // naming an unaddressed blob the way the daemon would have.
+      const area = input.space && input.area ? {space: input.space, area: input.area} : areaOfBlobs(input.blobs)
+      if (!area) throw err
       const cids: string[] = []
       for (const blob of input.blobs) {
         const cid = blob.cid || daemonBlobCid(blob.data)
-        await putBlob({cid, data: blob.data})
+        await putBlob({cid, data: blob.data}, area)
         cids.push(cid)
       }
       return {cids}

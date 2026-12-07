@@ -96,7 +96,7 @@ const SAMPLE_INDEX = [
     editUid: 'z6MkuBbsB1HbSNXLvJCRCrPhimY6g7tzhr4qvcYKPuSZzhno',
     editPath: ['docs', 'test-doc'],
     metadata: {name: 'Strategy Document'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     lastUpdateTime: Date.now(),
   },
 ]

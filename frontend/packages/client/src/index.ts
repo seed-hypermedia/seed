@@ -1,3 +1,5 @@
+export {areaForVisibility, areaOfBlobs, claimArea} from './areas'
+export type {HMArea, HMAreaKind} from './areas'
 export {createCapability, resolveCapability} from './capability'
 export type {CapabilityRole, CreateCapabilityInput} from './capability'
 export {

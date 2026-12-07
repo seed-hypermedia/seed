@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path"
 	"seed/backend/blob"
+	"seed/backend/core"
 	"seed/backend/ipfs"
 	"strconv"
 	"strings"
@@ -23,7 +24,7 @@ import (
 	"github.com/ipfs/boxo/ipld/merkledag"
 	unixfile "github.com/ipfs/boxo/ipld/unixfs/file"
 	uio "github.com/ipfs/boxo/ipld/unixfs/io"
-	"github.com/ipfs/go-block-format"
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	ipld "github.com/ipfs/go-ipld-format"
 	"github.com/multiformats/go-multicodec"
@@ -53,23 +54,27 @@ const (
 	sniffBytes = 3072
 )
 
-// PublicCIDChecker checks whether a CID is publicly cacheable.
-type PublicCIDChecker interface {
-	// IsPublicCID reports whether a stored blob is marked as public.
+// FileIndex is what the file manager needs from the blob index.
+type FileIndex interface {
+	// IsPublicCID reports whether a stored blob is live in an area
+	// everyone reads, so shared caches may keep it.
 	IsPublicCID(ctx context.Context, c cid.Cid) (bool, error)
+	// Place stores blobs and places them in an area.
+	Place(ctx context.Context, send blob.Send, blks []blocks.Block) error
 }
 
 // FileManager is the main object to handle ipfs files.
 type FileManager struct {
-	log              *zap.Logger
-	bs               blockstore.Blockstore
-	bsvc             blockservice.BlockService
-	dagService       ipld.DAGService
-	publicCIDChecker PublicCIDChecker
+	log        *zap.Logger
+	bs         blockstore.Blockstore
+	bsvc       blockservice.BlockService
+	dagService ipld.DAGService
+	idx        FileIndex
 }
 
 // NewFileManager creates a new fileManager instance.
-func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, bitswap exchange.Interface, publicCIDChecker PublicCIDChecker) *FileManager {
+// Uploads are placed through idx, in the area the request names.
+func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, bitswap exchange.Interface, idx FileIndex) *FileManager {
 	bsvc := blockservice.New(bs, bitswap)
 	// Don't close the blockservice, because it doesn't do anything useful.
 	// It's actually closing the exchange, which is not even its responsibility.
@@ -79,11 +84,11 @@ func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, bitswap exchange.
 	dag := merkledag.NewDAGService(bsvc)
 
 	return &FileManager{
-		log:              log,
-		bs:               bs,
-		bsvc:             bsvc,
-		dagService:       dag,
-		publicCIDChecker: publicCIDChecker,
+		log:        log,
+		bs:         bs,
+		bsvc:       bsvc,
+		dagService: dag,
+		idx:        idx,
 	}
 }
 
@@ -417,10 +422,11 @@ func isInertContentType(contentType string) bool {
 }
 
 func (fm *FileManager) cacheControlForCID(ctx context.Context, c cid.Cid) string {
-	if fm.publicCIDChecker == nil {
+	if fm.idx == nil {
 		return PrivateIPFSCacheControl
 	}
-	isPublic, err := fm.publicCIDChecker.IsPublicCID(ctx, c)
+
+	isPublic, err := fm.idx.IsPublicCID(ctx, c)
 	if err != nil {
 		fm.log.Warn("GetFile: failed to determine cache policy", zap.Error(err), zap.String("cid", c.String()))
 		return PrivateIPFSCacheControl
@@ -448,6 +454,12 @@ func (fm *FileManager) PutBlob(w http.ResponseWriter, r *http.Request) {
 	declared, err := cid.Decode(cidStr)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Invalid CID %q: %v", cidStr, err), http.StatusBadRequest)
+		return
+	}
+
+	area, err := areaFromQuery(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -480,7 +492,7 @@ func (fm *FileManager) PutBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := fm.bs.Put(r.Context(), blk); err != nil {
+	if err := fm.place(r.Context(), area, []blocks.Block{blk}); err != nil {
 		http.Error(w, fmt.Sprintf("Failed to store block: %v", err), http.StatusInternalServerError)
 		return
 	}
@@ -501,6 +513,12 @@ func (fm *FileManager) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	area, err := areaFromQuery(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	if err := r.ParseMultipartForm(MaxFileBytes); err != nil {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		fmt.Fprintf(w, "Parse body error: %s", err.Error())
@@ -515,10 +533,15 @@ func (fm *FileManager) UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	n, err := fm.addFile(f)
+	n, blks, err := fm.addFile(f)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		fmt.Fprintf(w, "Failed to add file to the IPFS blockstore: %v", err.Error())
+		return
+	}
+
+	if err := fm.place(r.Context(), area, blks); err != nil {
+		http.Error(w, "Failed to place file: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -528,7 +551,52 @@ func (fm *FileManager) UploadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // addFile chunks and adds content to the DAGService from a reader. The content
-// is stored as a UnixFS DAG (default for IPFS). It returns the root ipld.Node.
-func (fm *FileManager) addFile(r io.Reader) (ipld.Node, error) {
-	return ipfs.WriteUnixFSFile(fm.dagService, r)
+// is stored as a UnixFS DAG (default for IPFS). It returns the root ipld.Node,
+// and every block of the DAG, to place.
+func (fm *FileManager) addFile(r io.Reader) (ipld.Node, []blocks.Block, error) {
+	rec := &recordingDAG{DAGService: fm.dagService}
+	n, err := ipfs.WriteUnixFSFile(rec, r)
+	return n, rec.blks, err
+}
+
+// place places an upload in the area it's for. Uploads are files, which
+// name no area of their own, so they go wherever the uploader sends them.
+func (fm *FileManager) place(ctx context.Context, a blob.Area, blks []blocks.Block) error {
+	if fm.idx == nil {
+		return fmt.Errorf("BUG: file manager has no index to place uploads")
+	}
+
+	return fm.idx.Place(ctx, blob.Send{Area: a, Origin: blob.OriginLocal}, blks)
+}
+
+// areaFromQuery reads the area an upload is for from the space and area query
+// parameters. Every upload must name one.
+func areaFromQuery(r *http.Request) (blob.Area, error) {
+	q := r.URL.Query()
+
+	space, err := core.DecodePrincipal(q.Get("space"))
+	if err != nil {
+		return blob.Area{}, fmt.Errorf("the space query parameter is required and must be an account ID: %w", err)
+	}
+
+	return blob.NewArea(space, q.Get("area"))
+}
+
+// recordingDAG remembers the nodes written through it.
+type recordingDAG struct {
+	ipld.DAGService
+	blks []blocks.Block
+}
+
+func (d *recordingDAG) Add(ctx context.Context, n ipld.Node) error {
+	d.blks = append(d.blks, n)
+	return d.DAGService.Add(ctx, n)
+}
+
+func (d *recordingDAG) AddMany(ctx context.Context, nodes []ipld.Node) error {
+	for _, n := range nodes {
+		d.blks = append(d.blks, n)
+	}
+
+	return d.DAGService.AddMany(ctx, nodes)
 }

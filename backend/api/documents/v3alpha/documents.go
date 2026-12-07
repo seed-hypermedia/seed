@@ -30,7 +30,6 @@ import (
 	"time"
 
 	"github.com/invopop/validation"
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"go.uber.org/zap"
@@ -44,20 +43,22 @@ import (
 )
 
 const (
-	defaultPageSize                = 100
-	maxPageSize                    = 2000 // Hard cap on client-requested page sizes; clients wanting more must follow next_page_token.
-	maxPageAllocBuffer             = 400  // Arbitrary limit to prevent allocating too much memory when client requested huge page size.
-	maxQueryDocumentsPageSize      = 1000
-	maxQueryDocumentSorts          = 16
-	maxRedirectHops                = 5 // Matches MAX_REDIRECT_HOPS in frontend/packages/shared/src/redirects.ts.
-	serverModeListVisibilityFilter = `dg.visibility IS NOT 'Private'`
-	indexedAttributeString         = "s"
-	indexedAttributeBool           = "b"
-	indexedAttributeInt            = "i"
+	defaultPageSize           = 100
+	maxPageSize               = 2000 // Hard cap on client-requested page sizes; clients wanting more must follow next_page_token.
+	maxPageAllocBuffer        = 400  // Arbitrary limit to prevent allocating too much memory when client requested huge page size.
+	maxQueryDocumentsPageSize = 1000
+	maxQueryDocumentSorts     = 16
+	maxRedirectHops           = 5 // Matches MAX_REDIRECT_HOPS in frontend/packages/shared/src/redirects.ts.
+	indexedAttributeString    = "s"
+	indexedAttributeBool      = "b"
+	indexedAttributeInt       = "i"
 )
 
+// serverModeListVisibilityFilter keeps documents everyone may read.
+var serverModeListVisibilityFilter = `NOT ` + blob.SQLDocumentClosed("dg.resource")
+
 var authenticatedListVisibilityFilter = `(
-	dg.visibility IS NOT 'Private'
+	NOT ` + blob.SQLDocumentClosed("dg.resource") + `
 	OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
 )`
 
@@ -970,7 +971,7 @@ func (srv *Server) GetDocument(ctx context.Context, in *documents.GetDocumentReq
 		return nil, srv.redirectOrError(ctx, iri, heads, err)
 	}
 
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		if err := srv.denyPrivateDocument(ctx, ns, in.Path); err != nil {
 			return nil, err
 		}
@@ -1037,7 +1038,7 @@ func (srv *Server) cachedDocument(ctx context.Context, iri blob.IRI, ns core.Pri
 		return nil, false, nil //nolint:nilerr // Intentional: fall back to the slow path.
 	}
 
-	if state.Visibility == blob.VisibilityPrivate {
+	if state.Closed {
 		if err := srv.denyPrivateDocument(ctx, ns, path); err != nil {
 			return nil, false, err
 		}
@@ -1067,7 +1068,12 @@ func (srv *Server) GetDocumentInfo(ctx context.Context, in *documents.GetDocumen
 		return nil, err
 	}
 
-	if info.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+	closed, err := sqlitex.QueryOnePool[int](ctx, srv.db, qDocumentInfoClosed(), info.Account, info.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	if closed == 1 {
 		if err := srv.denyPrivateDocument(ctx, ns, in.Path); err != nil {
 			return nil, err
 		}
@@ -1113,7 +1119,13 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 			if err != nil {
 				return fmt.Errorf("failed to get document info for %s: %w", iri, err)
 			}
-			if info.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+
+			closed, err := sqlitex.QueryOne[int](conn, qDocumentInfoClosed(), info.Account, info.Path)
+			if err != nil {
+				return err
+			}
+
+			if closed == 1 {
 				acc, _, err := iri.SpacePath()
 				if err != nil {
 					return err
@@ -1277,7 +1289,7 @@ func (srv *Server) loadDocumentForChange(ctx context.Context, identity blob.IRI,
 
 	// Preparation exposes the base's genesis and dependencies. Check the loaded generation's
 	// visibility, just as GetDocument does, including pinned bases and redirect targets.
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		sourceNS, sourcePath, err := source.SpacePath()
 		if err != nil {
 			return nil, err
@@ -1828,6 +1840,13 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 		return nil, status.Errorf(codes.NotFound, "account %s is not found", id)
 	}
 
+	private, err := sqlitex.QueryOne[int](conn, qSpaceIsPrivate(), id)
+	if err != nil {
+		return nil, err
+	}
+
+	out.IsPrivate = private != 0
+
 	iri, err := blob.NewIRI(acc, "")
 	if err != nil {
 		return nil, err
@@ -1986,12 +2005,12 @@ func (srv *Server) UpdateProfile(ctx context.Context, in *documents.UpdateProfil
 		return nil, status.Errorf(codes.PermissionDenied, "only the account's own key can sign its profile: key '%s' is not account '%s'", kp.Principal(), acc)
 	}
 
-	sb, err := blob.NewProfile(kp, in.Profile.Name, blob.URI(in.Profile.Icon), in.Profile.Description, acc, cclock.New().MustNow())
+	sb, err := blob.NewProfile(kp, in.Profile.Name, blob.URI(in.Profile.Icon), in.Profile.Description, blob.ProfileSettings{}, cclock.New().MustNow())
 	if err != nil {
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, sb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, sb); err != nil {
 		return nil, fmt.Errorf("failed to save profile blob: %w", err)
 	}
 
@@ -2347,7 +2366,13 @@ func fillRepublishDisplayFields(conn *sqlite.Conn, lookup *blob.LookupCache, inf
 			}
 			return err
 		}
-		if target.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+
+		closed, err := sqlitex.QueryOne[int](conn, qDocumentInfoClosed(), target.Account, target.Path)
+		if err != nil {
+			return err
+		}
+
+		if closed == 1 {
 			return nil
 		}
 
@@ -2391,7 +2416,7 @@ func documentsQuery(liveness string) *dqb.SelectQuery {
 			// instead of dg.last_activity_time, which misses comments made on the
 			// document's previous paths.
 			"MAX(COALESCE(agg.last_comment_time, 0), dg.last_alive_ref_time) AS activity_time",
-			"dg.visibility",
+			blob.SQLDocumentVisibility("dg.resource")+" AS visibility",
 		).
 		// CROSS JOIN forces the join order: seek resources by IRI first, then probe
 		// document_generations by its (resource, ...) primary key. Left to itself, the
@@ -2765,14 +2790,19 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		}
 	}
 
-	// A Ref for a private document must stay private, or it would make the document public.
-
+	// A new Ref stays in the document's area. A Ref for a private document must stay
+	// private, or it would make the document public, so a Private Ref this node holds
+	// but hasn't applied yet counts too.
 	private, err := srv.idx.HasPrivateRef(ctx, iri)
 	if err != nil {
 		return nil, err
 	}
 
-	visibility := blob.VisibilityDefault
+	visibility, err := srv.idx.GetDocumentVisibility(ctx, ns, in.Path)
+	if err != nil {
+		return nil, err
+	}
+
 	if private {
 		visibility = blob.VisibilityPrivate
 	}
@@ -2883,7 +2913,7 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, fmt.Errorf("BUG: unhandled ref target type %T", rt)
 	}
 
-	if err := srv.idx.Put(ctx, refBlob); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, refBlob); err != nil {
 		return nil, err
 	}
 
@@ -3052,7 +3082,7 @@ func (srv *Server) CreateAlias(ctx context.Context, in *documents.CreateAliasReq
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, sb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, sb); err != nil {
 		return nil, err
 	}
 
@@ -3148,7 +3178,7 @@ func (srv *Server) ensureProfileGenesis(ctx context.Context, kp *core.KeyPair) e
 		return err
 	}
 
-	if err := srv.idx.PutMany(ctx, []blocks.Block{ebc, ebr}); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, ebc, ebr); err != nil {
 		return err
 	}
 
@@ -3196,6 +3226,7 @@ func (srv *Server) loadDocumentFrom(ctx context.Context, identity, source blob.I
 	changes, check := srv.idx.IterChanges(ctx, source, heads)
 	for ch := range changes {
 		doc.SetVisibility(ch.Visibility)
+		doc.SetClosed(ch.Closed)
 		if doc.Generation.IsSet() {
 			if doc.Generation.Value() != ch.Generation {
 				err = fmt.Errorf("BUG: IterChanges returned changes with different generations")
@@ -3446,3 +3477,11 @@ func DocumentToListItem(doc *documents.Document) *documents.DocumentInfo {
 		NavigationCards: doc.NavigationCards,
 	}
 }
+
+// qDocumentInfoClosed reports whether not everyone may read the document a
+// DocumentInfo describes, by its account and path.
+var qDocumentInfoClosed = dqb.Q(func() string {
+	return `SELECT ` + blob.SQLDocumentClosed(`(SELECT id FROM resources WHERE iri = 'hm://' || ?1 || ?2)`)
+})
+
+var qSpaceIsPrivate = dqb.Str(`SELECT COALESCE((SELECT private FROM spaces WHERE id = ?1), 0)`)

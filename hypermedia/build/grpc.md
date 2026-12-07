@@ -200,12 +200,13 @@ These are the RPCs peers exchange over libp2p. The [network page](../protocol/ne
 <!-- id:0bZ6RgYy -->
 | RPC <!-- col:-OYuAWT- --> | What it does <!-- col:m6cp8bB6 --> <!-- id:3pMeP1F2 --> |
 | --- | --- |
-| `P2P.ListBlobs` | stream the ids of every public blob, from a cursor <!-- id:4sceovOE --> |
-| `P2P.ListPeers`, `P2P.ListSpaces` | peer exchange and the spaces a node holds <!-- id:Pjt2Rchq --> |
-| `P2P.Authenticate` | prove an account key to a peer for this connection, which gives access to that account's private blobs <!-- id:8pBXxFep --> |
+| `P2P.ListBlobs` | stream the ids of every blob live in an [area](../protocol/privacy.md) everyone reads, from a cursor <!-- id:4sceovOE --> |
+| `P2P.ListPeers` | peer exchange <!-- id:Pjt2Rchq --> |
+| `P2P.Authenticate` | prove an account key to a peer for this connection, which gives access to the areas that account reads <!-- id:8pBXxFep --> |
 | `P2P.RequestInvoice` | Lightning invoice; **Unimplemented** <!-- id:MdFFiYH0 --> |
-| `Syncing.ReconcileBlobs` | range-based set reconciliation of blob sets per scope <!-- id:I83clmP7 --> |
-| `Syncing.AnnounceBlobs` | the receiving end of a push <!-- id:ywULdtiK --> |
+| `Syncing.ReconcileArea` | range-based set reconciliation of what one area of a space serves, per scope <!-- id:I83clmP7 --> |
+| `Syncing.FetchBlobs` | download blobs of an area the caller reads, for areas Bitswap doesn't serve |
+| `Syncing.PushBlobs` | the receiving end of a push into an area <!-- id:ywULdtiK --> |
 
 ## Wallets and Invoices <!-- id:n0RpN6o- -->
 

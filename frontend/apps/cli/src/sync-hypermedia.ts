@@ -183,7 +183,8 @@ async function pushTo(serverUrl: string, signer: HMSigner, account: string, dryR
     // One request per blob through the daemon's blob endpoint: a site's API may cap its request
     // bodies at a few KB (staging does, at 4 KB), and the daemon route carries file-sized bodies.
     console.log(`Publishing ${blobs.length} schema and icon blobs...`)
-    for (const blob of blobs) await client.putBlob(blob)
+    // The documents that use these blobs live in the space's default area.
+    for (const blob of blobs) await client.putBlob(blob, {space: account, area: 'default'})
     console.log('  done.\n')
   }
   const result = await importSpace({

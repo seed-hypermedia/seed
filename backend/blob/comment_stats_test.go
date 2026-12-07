@@ -101,6 +101,7 @@ func TestDeletedCommentStaysUncountedAfterRefs(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, comment, tombstone}))
 	for range 3 {
 		nextRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
@@ -147,6 +148,7 @@ func TestStashedCommentVersionsSettleLatestLive(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.PutMany(t.Context(), tt.comments))
 
 			// Comments wait in the stash until the changes they name arrive.

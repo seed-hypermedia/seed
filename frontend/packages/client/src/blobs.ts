@@ -254,9 +254,13 @@ export interface Profile extends Blob {
   readonly description?: string
   /**
    * Account principal when signed by an agent key on behalf of the account.
-   * Readers ignore such profiles: only the account's own key can set its profile.
+   * Readers refuse such profiles: only the account's own key can set its profile.
    */
   readonly account?: Principal
+  /** Makes the space private: its default area is then read only by its members. Once set, it stays. */
+  readonly private?: boolean
+  /** The URL of the site that serves the space. The newest Profile that names one wins. */
+  readonly siteUrl?: string
 }
 
 /** Create a signed and encoded Profile blob for the signer's own account. */
@@ -269,6 +273,10 @@ export async function createProfile(
     avatar?: string
     /** Short text description. */
     description?: string
+    /** Makes the space private. Once any Profile of the space says so, it stays private. */
+    private?: boolean
+    /** The URL of the site that serves the space. */
+    siteUrl?: string
   },
   ts: Timestamp,
 ): Promise<Encoded<Profile>> {
@@ -281,6 +289,14 @@ export async function createProfile(
 
   if (opts.description === undefined) {
     delete opts.description
+  }
+
+  if (!opts.private) {
+    delete opts.private
+  }
+
+  if (!opts.siteUrl) {
+    delete opts.siteUrl
   }
 
   const blob: Profile = {

@@ -40,7 +40,7 @@ The tool is [agent-ci](https://agent-ci.dev) by RedwoodJS. It uses the official 
 
 # Commands by area <!-- id:YdqhB76- -->
 
-Pick the command for the area you changed. `-p` is `--pause-on-failure`: it keeps the container running after a failure, so you can fix the problem and retry the same step. `--github-token` with no value gets the token from the `gh` [CLI](../build/cli.md). <!-- id:yS6jBnuP -->
+Pick the command for the [area](../protocol/privacy.md) you changed. `-p` is `--pause-on-failure`: it keeps the container running after a failure, so you can fix the problem and retry the same step. `--github-token` with no value gets the token from the `gh` [CLI](../build/cli.md). <!-- id:yS6jBnuP -->
 
 <!-- id:uRrqdkVb -->
 | Changed area <!-- col:RnMPmqe2 --> | Command <!-- col:zFKlxiKl --> <!-- id:XQD3lc3s --> |

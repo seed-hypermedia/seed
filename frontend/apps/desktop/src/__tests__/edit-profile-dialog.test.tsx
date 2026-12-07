@@ -191,7 +191,7 @@ describe('EditProfileDialog', () => {
     })
 
     expect(fileUploadMock).toHaveBeenCalledTimes(1)
-    expect(fileUploadMock).toHaveBeenCalledWith(imageFile, AVATAR_IMAGE_POLICY)
+    expect(fileUploadMock).toHaveBeenCalledWith(imageFile, AVATAR_IMAGE_POLICY, {space: ACCOUNT_UID, area: 'public'})
 
     expect(updateProfileMock).toHaveBeenCalledWith({
       account: ACCOUNT_UID,

@@ -52,6 +52,7 @@ type Document struct {
 	Generation maybe.Value[int64]
 
 	visibility blob.Visibility
+	closed     bool
 }
 
 // originFromCID creates a CRDT origin from the last 8 chars of the hash.
@@ -176,6 +177,19 @@ func (dm *Document) SetVisibility(bv blob.Visibility) {
 // Visibility returns the visibility of the document.
 func (dm *Document) Visibility() blob.Visibility {
 	return dm.visibility
+}
+
+// SetClosed records whether not everyone may read the document, which the
+// index knows from where its Refs sit. Like SetVisibility, it's set from the
+// outside.
+func (dm *Document) SetClosed(closed bool) {
+	dm.closed = closed
+}
+
+// Closed reports whether not everyone may read the document: it's private,
+// or it's in a private space.
+func (dm *Document) Closed() bool {
+	return dm.closed
 }
 
 // ApplyChange to the state. Can only do that before any mutations were made.
@@ -1138,15 +1152,31 @@ func annotationsToProto(in []blob.Annotation) ([]*documents.Annotation, error) {
 }
 
 // VisibilityToProto converts our internal visibility representation into a protobuf visibility.
-// It's largely the same, but we use CBOR in our permanent data, and we use protobuf in our API.
+// It's the same set of areas, but we use CBOR in our permanent data, and we use protobuf in our API.
 func VisibilityToProto(bv blob.Visibility) documents.ResourceVisibility {
 	switch bv {
 	case blob.VisibilityDefault:
-		return documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
+		return documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 	case blob.VisibilityPrivate:
 		return documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE
+	case blob.VisibilityPublic:
+		return documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
 	default:
 		panic(fmt.Errorf("BUG: unknown visibility %v", bv))
+	}
+}
+
+// VisibilityFromProto converts a protobuf visibility into our internal one.
+func VisibilityFromProto(pv documents.ResourceVisibility) (blob.Visibility, error) {
+	switch pv {
+	case documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT:
+		return blob.VisibilityDefault, nil
+	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
+		return blob.VisibilityPrivate, nil
+	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
+		return blob.VisibilityPublic, nil
+	default:
+		return "", fmt.Errorf("unknown visibility %v", pv)
 	}
 }
 

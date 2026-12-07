@@ -20,7 +20,7 @@ service Resources {
   rpc ListCitations(ListCitationsRequest) returns (ListCitationsResponse);
 
   // Makes sure a resource (and their related blobs) are pushed to a given peer.
-  rpc PushResourcesToPeer(PushResourcesToPeerRequest) returns (stream com.seed.p2p.v1alpha.AnnounceBlobsProgress);
+  rpc PushResourcesToPeer(PushResourcesToPeerRequest) returns (stream com.seed.p2p.v1alpha.PushBlobsProgress);
 }
 
 // Request to get a single resource by its IRI.

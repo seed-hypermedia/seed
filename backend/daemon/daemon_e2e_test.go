@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"seed/backend/api/apitest"
 	documentsimpl "seed/backend/api/documents/v3alpha"
+	"seed/backend/api/documents/v3alpha/docmodel"
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
@@ -32,7 +34,6 @@ import (
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
-	"seed/backend/util/sqlitedbg"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,7 +101,7 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 	if existing == nil && in.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
 		// Private creation is intentionally disabled in the public RPC. Prepare the
 		// content as public, then store the test fixture with a private Ref below.
-		prepareVisibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
+		prepareVisibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 	}
 
 	prepared, err := app.RPC.DocumentsV3.PrepareChange(ctx, &documents.PrepareChangeRequest{
@@ -124,12 +125,13 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 		generation = signedChange.Decoded.Ts.UnixMilli()
 	}
 
+	// The zero value keeps the document in its area, as a client editing it would.
 	switch in.Visibility {
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
 		visibility = blob.VisibilityPrivate
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
-		visibility = blob.VisibilityDefault
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
+		visibility = blob.VisibilityPublic
+	case documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT:
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
 	}
@@ -144,11 +146,18 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 		return nil, err
 	}
 
+	area := blob.AreaDefault
+	if visibility == blob.VisibilityPrivate {
+		area = blob.AreaPrivate
+	}
+
 	if _, err := app.RPC.Daemon.StoreBlobs(ctx, &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{
 			{Cid: signedChange.CID.String(), Data: signedChange.Data},
 			{Cid: ref.CID.String(), Data: ref.Data},
 		},
+		Space: account.String(),
+		Area:  string(area),
 	}); err != nil {
 		return nil, err
 	}
@@ -176,6 +185,8 @@ func storeTestProfileGenesis(ctx context.Context, app *App, kp *core.KeyPair) er
 			{Cid: change.CID.String(), Data: change.Data},
 			{Cid: ref.CID.String(), Data: ref.Data},
 		},
+		Space: kp.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	return err
 }
@@ -206,10 +217,11 @@ func signPreparedTestChange(unsignedBytes []byte, kp *core.KeyPair) (blob.Encode
 }
 
 func documentVisibility(v documents.ResourceVisibility) blob.Visibility {
-	if v == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
-		return blob.VisibilityPrivate
+	vis, err := docmodel.VisibilityFromProto(v)
+	if err != nil {
+		panic(err)
 	}
-	return blob.VisibilityDefault
+	return vis
 }
 
 func TestDaemonRegisterKey(t *testing.T) {
@@ -661,7 +673,7 @@ func TestDaemonUpdateProfile(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		// Derived for every document; empty because the profile links no Cards.
 		NavigationCards: &documents.NavigationCards{},
 	}
@@ -705,7 +717,7 @@ func TestDaemonUpdateProfile(t *testing.T) {
 					},
 				},
 			},
-			Visibility:      documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+			Visibility:      documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 			NavigationCards: &documents.NavigationCards{},
 		}
 
@@ -1841,6 +1853,14 @@ func TestRelatedMaterials(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of Alice's home, which the comment is on.
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: aliceIdentity.Account.Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	// Carol creates a comment on Alice's home.
@@ -1877,31 +1897,53 @@ func TestRelatedMaterials(t *testing.T) {
 	require.NoError(t, err)
 	release()
 
-	var allBlobs []syncing.CIDWithTS
-	err = alice.Storage.DB().WithSaveTempOnly(t.Context(), func(conn *sqlite.Conn) error {
-		var err error
-		allBlobs, err = syncing.GetRelatedMaterial(conn, map[syncing.DiscoveryKey]struct{}{
-			syncing.DiscoveryKey{
-				IRI:       blob.IRI("hm://" + aliceHome.Account + aliceHome.Path),
-				Recursive: true,
-			}: {},
-		}, true, nil)
-		return err
-	})
+	// Everything a node holds sits in some area it syncs: the union of the
+	// areas' sync sets covers every blob.
+	seen := make(map[cid.Cid]struct{})
+	conn, release, err = alice.Storage.DB().ReadConn(t.Context())
 	require.NoError(t, err)
+	var areas []blob.Area
+
+	require.NoError(t, sqlitex.Exec(conn, "SELECT pk.principal, a.kind FROM areas a JOIN public_keys pk ON pk.id = a.space", func(stmt *sqlite.Stmt) error {
+		a, err := blob.NewArea(core.Principal(stmt.ColumnBytes(0)), stmt.ColumnText(1))
+		if err != nil {
+			return err
+		}
+
+		areas = append(areas, a)
+		return nil
+	}))
+	for _, a := range areas {
+		cids, err := syncing.ListAreaBlobs(conn, a, nil)
+		require.NoError(t, err)
+		for _, c := range cids {
+			seen[c] = struct{}{}
+		}
+	}
+
+	release()
+
+	allBlobs := slices.Collect(maps.Keys(seen))
 
 	if blobCount != int64(len(allBlobs)) {
 		conn, release, err := alice.Storage.DB().ReadConn(t.Context())
 		require.NoError(t, err)
 		defer release()
-		sqlitedbg.Exec(conn, nil, `
-			SELECT b.id, b.codec, b.multihash, sb.type, sb.ts, sb.resource
+		require.NoError(t, sqlitex.Exec(conn, `
+			SELECT b.codec, b.multihash, COALESCE(sb.type, ''), (SELECT group_concat(a.node || ':' || p.live) FROM blob_placements p JOIN areas a ON a.id = p.area WHERE p.blob = b.id)
 			FROM blobs b
 			LEFT JOIN structural_blobs sb ON sb.id = b.id
 			ORDER BY b.id
-		`)
+		`, func(stmt *sqlite.Stmt) error {
+			c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)) //nolint:gosec
+			if _, ok := seen[c]; !ok {
+				t.Logf("in no area set: %s %s placed=%s", c, stmt.ColumnText(2), stmt.ColumnText(3))
+			}
 
-		t.Fatalf("Recursive traversal didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
+			return nil
+		}))
+
+		t.Fatalf("Areas' sync sets didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
 	}
 }
 
@@ -2291,6 +2333,15 @@ func TestPushing(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of the document Bob comments on, as the
+		// app does, so it goes wherever that document goes.
+		blks, err := bob.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, bob.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: aliceIdentity.Account.Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	bobCommentWithlinks, err := bob.RPC.DocumentsV3.CreateComment(ctx, &documents.CreateCommentRequest{
@@ -3300,6 +3351,14 @@ func TestCommentImageSync(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of the document the comment is on.
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main")).Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	// Alice creates a comment with an image link.
@@ -3780,7 +3839,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 		Account:        aliceKey.String(),
 		Path:           "/public-doc",
 		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		Changes: []*documents.DocumentChange{
 			{Op: &documents.DocumentChange_SetMetadata_{
 				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Public Document"},
@@ -3790,7 +3849,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify the public document has the correct visibility.
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, publicDoc.Visibility, "public document must have public visibility")
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, publicDoc.Visibility, "public document must have public visibility")
 
 	// Connect the peers.
 	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
@@ -3870,7 +3929,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 		}
 		if doc.Path == "/public-doc" {
 			foundPublic = true
-			require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, doc.Visibility, "public document in list must have public visibility")
+			require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, doc.Visibility, "public document in list must have public visibility")
 		}
 	}
 	require.True(t, foundPrivate, "Alice must see the private document in her document list")
@@ -3889,7 +3948,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	require.NoError(t, err)
 
 	// Don't blindly trust what API returns.
-	require.Equal(t, string(blob.VisibilityPrivate), aliceComment.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, aliceComment.Visibility)
 
 	// Inspect the actual blob data of the comment to ensure it has explicit visibility field.
 	blobCID, err := cid.Decode(aliceComment.Version)
@@ -3915,7 +3974,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.Equal(t, string(blob.VisibilityPrivate), aliceReply.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, aliceReply.Visibility)
 
 	replyBlobCID, err := cid.Decode(aliceReply.Version)
 	require.NoError(t, err)
@@ -3968,7 +4027,7 @@ func TestPrivateDocumentUpdatePreservesVisibility(t *testing.T) {
 		Path:           createdDoc.Path,
 		BaseVersion:    createdDoc.Version,
 		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED,
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		Changes: []*documents.DocumentChange{
 			{Op: &documents.DocumentChange_SetMetadata_{
 				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Updated Private Document"},
@@ -4303,7 +4362,7 @@ func pushDocuments(t *testing.T, src, dst *App, resources ...string) {
 	if len(resources) == 0 {
 		t.Fatal("no resources to push")
 	}
-	stream := testutil.NewMockedGRPCServerStream[*p2p.AnnounceBlobsProgress](t.Context())
+	stream := testutil.NewMockedGRPCServerStream[*p2p.PushBlobsProgress](t.Context())
 	errc := make(chan error, 1)
 	go func() {
 		errc <- src.RPC.DocumentsV3.PushResourcesToPeer(&documents.PushResourcesToPeerRequest{
@@ -5718,7 +5777,7 @@ func TestServerModeGetPrivateDocument(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Equal(t, string(blob.VisibilityPrivate), comment.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, comment.Visibility)
 
 	// Try to get the private comment resource via GetResource - expect PermissionDenied.
 	commentIRI := "hm://" + comment.Id
@@ -5811,7 +5870,7 @@ func TestServerModeGetRemotePublicBlob(t *testing.T) {
 		Account:        aliceKey.String(),
 		Path:           "/public-doc",
 		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		Changes: []*documents.DocumentChange{
 			{Op: &documents.DocumentChange_SetMetadata_{
 				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Public Document"},

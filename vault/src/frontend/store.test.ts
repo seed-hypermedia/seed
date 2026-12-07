@@ -1,4 +1,5 @@
 import * as base64 from '@seed-hypermedia/client/base64'
+import type {HMArea} from '@seed-hypermedia/client/areas'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
 import {Struct} from '@bufbuild/protobuf'
@@ -1994,7 +1995,7 @@ describe('delegation flow', () => {
   async function setupDelegationState(
     store: ReturnType<typeof createStore>,
     delegationUrl: URL,
-    blockstore: {put: (cid: any, data: Uint8Array) => Promise<void>},
+    blockstore: {put: (cid: any, data: Uint8Array, area: HMArea) => Promise<void>},
   ) {
     store.actions.parseDelegationFromUrl(delegationUrl)
 
@@ -2003,7 +2004,7 @@ describe('delegation flow', () => {
     const profile = await blobs.createProfile(kp, {name: 'Test'}, ts)
 
     // Pre-populate the blockstore so completeDelegation can fetch the profile blob.
-    await blockstore.put(profile.cid, profile.data)
+    await blockstore.put(profile.cid, profile.data, {space: 'z6Mkfixture', area: 'public'})
     serverAccount = new Account({
       id: blobs.principalToString(kp.principal),
       profile: new Profile({name: 'Test', version: profile.cid.toString()}),
@@ -2116,7 +2117,7 @@ describe('delegation flow', () => {
         futureField: 'keep me',
       } as blobs.Profile),
     )
-    await bs.put(edited.cid, edited.data)
+    await bs.put(edited.cid, edited.data, {space: 'z6Mkfixture', area: 'public'})
     serverAccount.profile = new Profile({name: 'New name', version: edited.cid.toString()})
 
     expect(await store.actions.completeDelegation()).toBe(true)

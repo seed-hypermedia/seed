@@ -8,10 +8,10 @@ import (
 
 	"seed/backend/blob"
 	"seed/backend/core"
+	"seed/backend/core/coretest"
 	p2p "seed/backend/genproto/p2p/v1alpha"
 	"seed/backend/storage"
 	"seed/backend/testutil"
-	"seed/backend/util/colx"
 
 	"github.com/ipfs/boxo/exchange"
 	blocks "github.com/ipfs/go-block-format"
@@ -86,7 +86,7 @@ func TestInboundReconcileLimiterReleaseFreesSlot(t *testing.T) {
 	release()
 }
 
-func TestAnnounceBlobsUnavailableDuringReindex(t *testing.T) {
+func TestPushBlobsUnavailableDuringReindex(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx := &fakeServerIndex{reindexInfo: blob.ReindexInfo{State: blob.ReindexStateInProgress}}
 	srv := &Server{
@@ -95,30 +95,46 @@ func TestAnnounceBlobsUnavailableDuringReindex(t *testing.T) {
 		bitswap: fakeBitswap{},
 		log:     zap.NewNop(),
 	}
-	stream := testutil.NewMockedGRPCServerStream[*p2p.AnnounceBlobsProgress](t.Context())
+	stream := testutil.NewMockedGRPCServerStream[*p2p.PushBlobsProgress](t.Context())
 	blk := blocks.NewBlock([]byte("hello"))
+	space := coretest.NewTester("alice").Account.Principal()
 
-	err := srv.AnnounceBlobs(&p2p.AnnounceBlobsRequest{Cids: []string{blk.Cid().String()}}, stream)
+	err := srv.PushBlobs(&p2p.PushBlobsRequest{
+		Area: &p2p.Area{Space: space.String(), Name: string(blob.AreaPublic)},
+		Cids: []string{blk.Cid().String()},
+	}, stream)
 	require.Error(t, err)
 
 	stat, ok := status.FromError(err)
 	require.True(t, ok)
 	require.Equal(t, codes.Unavailable, stat.Code())
-	require.Equal(t, 0, idx.putManyCalls)
+	require.Equal(t, 0, idx.placeCalls)
 }
 
 type fakeServerIndex struct {
-	reindexInfo  blob.ReindexInfo
-	putManyCalls int
+	reindexInfo blob.ReindexInfo
+	placeCalls  int
 }
 
-func (f *fakeServerIndex) PutMany(context.Context, []blocks.Block) error {
-	f.putManyCalls++
+func (f *fakeServerIndex) Place(context.Context, blob.Send, []blocks.Block) error {
+	f.placeCalls++
 	return nil
 }
 
-func (f *fakeServerIndex) GetAuthorizedSpacesForPeer(context.Context, peer.ID, []blob.IRI) ([]core.Principal, error) {
-	return nil, nil
+func (f *fakeServerIndex) Get(context.Context, cid.Cid) (blocks.Block, error) {
+	panic("unexpected Get call")
+}
+
+func (f *fakeServerIndex) PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeServerIndex) PeerIsPrivateMember(context.Context, peer.ID, core.Principal) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeServerIndex) IsOpen(context.Context, blob.Area) (bool, error) {
+	return true, nil
 }
 
 func (f *fakeServerIndex) ReindexInfo() blob.ReindexInfo {
@@ -133,31 +149,4 @@ func (fakeBitswap) NewSession(context.Context) exchange.Fetcher {
 
 func (fakeBitswap) FindProvidersAsync(context.Context, cid.Cid, int) <-chan peer.AddrInfo {
 	panic("unexpected provider lookup during reindex rejection test")
-}
-
-// TestServer_WarmScopeServeNeedsNoWriter proves the steady-state serve path is
-// writer-free: with the pool's only write connection held hostage, a serve of
-// an already-materialized scope must still complete (phases 1 and 3 run on
-// read connections; phase 2 is skipped for warm scopes).
-func TestServer_WarmScopeServeNeedsNoWriter(t *testing.T) {
-	t.Parallel()
-	db, base := oracleFixture(t)
-	dkey := DiscoveryKey{IRI: blob.IRI(base), Recursive: true}
-	materializeFixtureScope(t, db, dkey)
-
-	srv := &Server{db: db, log: zap.NewNop()}
-
-	// Hold the writer for the duration of the serve.
-	_, releaseWriter, err := db.WriteConn(context.Background())
-	require.NoError(t, err)
-	defer releaseWriter()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	dkeys := make(colx.HashSet[DiscoveryKey], 1)
-	dkeys.Put(dkey)
-	store, err := srv.loadStoreFromIndex(ctx, dkeys, nil)
-	require.NoError(t, err, "warm-scope serve must not need the writer connection")
-	require.NotNil(t, store)
 }

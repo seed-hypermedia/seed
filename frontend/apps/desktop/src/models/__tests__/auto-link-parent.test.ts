@@ -13,7 +13,7 @@ function createDocument(content: HMBlockNode[]): HMDocument {
     authors: [],
     content,
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: new Date(),
     updateTime: new Date(),
     genesis: 'genesis-id',

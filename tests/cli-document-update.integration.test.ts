@@ -75,7 +75,7 @@ function startSeedApi(): Promise<Server> {
       const body = Buffer.concat(chunks)
       const url = new URL(req.url ?? '/', API_URL)
       if (url.pathname.startsWith('/ipfs/')) {
-        const upstream = await fetch(`${DAEMON_URL}${url.pathname}`, {
+        const upstream = await fetch(`${DAEMON_URL}${url.pathname}${url.search}`, {
           method: req.method,
           headers: req.method === 'POST' ? {'Content-Type': 'application/octet-stream'} : undefined,
           body: req.method === 'POST' ? new Uint8Array(body) : undefined,

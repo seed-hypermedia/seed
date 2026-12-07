@@ -111,7 +111,9 @@ Write to \`ipfs://\` with exactly one source:
 {"address":"ipfs://","options":{"fromPath":"~/memory/site-assets/icon.png"}}
 \`\`\`
 
-The result includes the CID and \`ipfs://\` URL. Publishing is public and requires the agent's publish grant. File publishing has no \`dryRun\` and no signer.
+The result includes the CID and \`ipfs://\` URL. Publishing requires the agent's publish grant. File publishing has no \`dryRun\` and signs nothing.
+
+Every \`write ipfs://\` stores its blobs in an area of a space, which decides who reads them. \`options.space\` names the account (by default the signer's: the identity \`options.signer\` chooses, else yours, else your owner's when you have none) and \`options.area\` the area: \`public\`, \`default\` (the default) or \`private\`. Publish into the space and area of the document that will link the blob: the default area is where documents go unless they are made public or private.
 
 The gateway serves a file only once public Hypermedia content references it (a document image, a comment, a profile icon); an \`ipfs://\` URL on its own does not display anywhere yet. To show your user a file from memory in this chat, do not publish it — reference its memory path in markdown instead: \`![caption](~/memory/path/to/image.png)\`.
 

@@ -93,6 +93,7 @@ func TestCommentCausality(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), target))
 			toPut := make([]blocks.Block, 0, len(test))
 			for _, blob := range test {
@@ -150,6 +151,7 @@ func TestStableCommentLinksAreIndexed(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), targetChange))
 
 			toPut := make([]blocks.Block, 0, len(test))
@@ -187,6 +189,7 @@ func TestCommentTargetArrivalIndexesActivity(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			clock := cclock.New()
 			genesis, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -262,6 +265,7 @@ func TestMixedGenesisCommentIsBadData(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			clock := cclock.New()
 			first, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
@@ -303,6 +307,7 @@ func TestCommentVersionNotChangeIsBadData(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
@@ -328,6 +333,7 @@ func TestCommentStatsLatestTieBreak(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())

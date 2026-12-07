@@ -19,16 +19,32 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Syncing_ReconcileBlobs_FullMethodName = "/com.seed.p2p.v1alpha.Syncing/ReconcileBlobs"
-	Syncing_AnnounceBlobs_FullMethodName  = "/com.seed.p2p.v1alpha.Syncing/AnnounceBlobs"
+	Syncing_ReconcileArea_FullMethodName = "/com.seed.p2p.v1alpha.Syncing/ReconcileArea"
+	Syncing_FetchBlobs_FullMethodName    = "/com.seed.p2p.v1alpha.Syncing/FetchBlobs"
+	Syncing_PushBlobs_FullMethodName     = "/com.seed.p2p.v1alpha.Syncing/PushBlobs"
 )
 
 // SyncingClient is the client API for Syncing service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Syncing moves blobs between nodes, one area of a space at a time.
+//
+// Every blob a node holds sits in one or more areas, and a node gives a blob
+// only to someone who reads an area where it's live. Every call names one
+// area. For an area that isn't open, the caller first introduces itself with
+// its account key through the P2P Authenticate call.
 type SyncingClient interface {
-	ReconcileBlobs(ctx context.Context, in *ReconcileBlobsRequest, opts ...grpc.CallOption) (*ReconcileBlobsResponse, error)
-	AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AnnounceBlobsProgress], error)
+	// Reconciles the set of blobs the server serves in an area, or for some
+	// documents in it, with the caller's own set.
+	ReconcileArea(ctx context.Context, in *ReconcileAreaRequest, opts ...grpc.CallOption) (*ReconcileAreaResponse, error)
+	// Gives the bytes of blobs the server serves in an area the caller reads.
+	// Blobs it doesn't serve there are left out.
+	FetchBlobs(ctx context.Context, in *FetchBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchBlobsResponse], error)
+	// Pushes blobs into an area of the server. The server fetches the blobs it
+	// lacks from the caller, which must serve them in the same area. Claims go
+	// first, and a claim naming another area fails the whole push.
+	PushBlobs(ctx context.Context, in *PushBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PushBlobsProgress], error)
 }
 
 type syncingClient struct {
@@ -39,23 +55,23 @@ func NewSyncingClient(cc grpc.ClientConnInterface) SyncingClient {
 	return &syncingClient{cc}
 }
 
-func (c *syncingClient) ReconcileBlobs(ctx context.Context, in *ReconcileBlobsRequest, opts ...grpc.CallOption) (*ReconcileBlobsResponse, error) {
+func (c *syncingClient) ReconcileArea(ctx context.Context, in *ReconcileAreaRequest, opts ...grpc.CallOption) (*ReconcileAreaResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ReconcileBlobsResponse)
-	err := c.cc.Invoke(ctx, Syncing_ReconcileBlobs_FullMethodName, in, out, cOpts...)
+	out := new(ReconcileAreaResponse)
+	err := c.cc.Invoke(ctx, Syncing_ReconcileArea_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *syncingClient) AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AnnounceBlobsProgress], error) {
+func (c *syncingClient) FetchBlobs(ctx context.Context, in *FetchBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchBlobsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[0], Syncing_AnnounceBlobs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[0], Syncing_FetchBlobs_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[AnnounceBlobsRequest, AnnounceBlobsProgress]{ClientStream: stream}
+	x := &grpc.GenericClientStream[FetchBlobsRequest, FetchBlobsResponse]{ClientStream: stream}
 	if err := x.ClientStream.SendMsg(in); err != nil {
 		return nil, err
 	}
@@ -66,14 +82,48 @@ func (c *syncingClient) AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequ
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Syncing_AnnounceBlobsClient = grpc.ServerStreamingClient[AnnounceBlobsProgress]
+type Syncing_FetchBlobsClient = grpc.ServerStreamingClient[FetchBlobsResponse]
+
+func (c *syncingClient) PushBlobs(ctx context.Context, in *PushBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PushBlobsProgress], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[1], Syncing_PushBlobs_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PushBlobsRequest, PushBlobsProgress]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Syncing_PushBlobsClient = grpc.ServerStreamingClient[PushBlobsProgress]
 
 // SyncingServer is the server API for Syncing service.
 // All implementations should embed UnimplementedSyncingServer
 // for forward compatibility.
+//
+// Syncing moves blobs between nodes, one area of a space at a time.
+//
+// Every blob a node holds sits in one or more areas, and a node gives a blob
+// only to someone who reads an area where it's live. Every call names one
+// area. For an area that isn't open, the caller first introduces itself with
+// its account key through the P2P Authenticate call.
 type SyncingServer interface {
-	ReconcileBlobs(context.Context, *ReconcileBlobsRequest) (*ReconcileBlobsResponse, error)
-	AnnounceBlobs(*AnnounceBlobsRequest, grpc.ServerStreamingServer[AnnounceBlobsProgress]) error
+	// Reconciles the set of blobs the server serves in an area, or for some
+	// documents in it, with the caller's own set.
+	ReconcileArea(context.Context, *ReconcileAreaRequest) (*ReconcileAreaResponse, error)
+	// Gives the bytes of blobs the server serves in an area the caller reads.
+	// Blobs it doesn't serve there are left out.
+	FetchBlobs(*FetchBlobsRequest, grpc.ServerStreamingServer[FetchBlobsResponse]) error
+	// Pushes blobs into an area of the server. The server fetches the blobs it
+	// lacks from the caller, which must serve them in the same area. Claims go
+	// first, and a claim naming another area fails the whole push.
+	PushBlobs(*PushBlobsRequest, grpc.ServerStreamingServer[PushBlobsProgress]) error
 }
 
 // UnimplementedSyncingServer should be embedded to have
@@ -83,11 +133,14 @@ type SyncingServer interface {
 // pointer dereference when methods are called.
 type UnimplementedSyncingServer struct{}
 
-func (UnimplementedSyncingServer) ReconcileBlobs(context.Context, *ReconcileBlobsRequest) (*ReconcileBlobsResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ReconcileBlobs not implemented")
+func (UnimplementedSyncingServer) ReconcileArea(context.Context, *ReconcileAreaRequest) (*ReconcileAreaResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReconcileArea not implemented")
 }
-func (UnimplementedSyncingServer) AnnounceBlobs(*AnnounceBlobsRequest, grpc.ServerStreamingServer[AnnounceBlobsProgress]) error {
-	return status.Errorf(codes.Unimplemented, "method AnnounceBlobs not implemented")
+func (UnimplementedSyncingServer) FetchBlobs(*FetchBlobsRequest, grpc.ServerStreamingServer[FetchBlobsResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method FetchBlobs not implemented")
+}
+func (UnimplementedSyncingServer) PushBlobs(*PushBlobsRequest, grpc.ServerStreamingServer[PushBlobsProgress]) error {
+	return status.Errorf(codes.Unimplemented, "method PushBlobs not implemented")
 }
 func (UnimplementedSyncingServer) testEmbeddedByValue() {}
 
@@ -109,34 +162,45 @@ func RegisterSyncingServer(s grpc.ServiceRegistrar, srv SyncingServer) {
 	s.RegisterService(&Syncing_ServiceDesc, srv)
 }
 
-func _Syncing_ReconcileBlobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReconcileBlobsRequest)
+func _Syncing_ReconcileArea_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReconcileAreaRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(SyncingServer).ReconcileBlobs(ctx, in)
+		return srv.(SyncingServer).ReconcileArea(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Syncing_ReconcileBlobs_FullMethodName,
+		FullMethod: Syncing_ReconcileArea_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SyncingServer).ReconcileBlobs(ctx, req.(*ReconcileBlobsRequest))
+		return srv.(SyncingServer).ReconcileArea(ctx, req.(*ReconcileAreaRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Syncing_AnnounceBlobs_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(AnnounceBlobsRequest)
+func _Syncing_FetchBlobs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(FetchBlobsRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(SyncingServer).AnnounceBlobs(m, &grpc.GenericServerStream[AnnounceBlobsRequest, AnnounceBlobsProgress]{ServerStream: stream})
+	return srv.(SyncingServer).FetchBlobs(m, &grpc.GenericServerStream[FetchBlobsRequest, FetchBlobsResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Syncing_AnnounceBlobsServer = grpc.ServerStreamingServer[AnnounceBlobsProgress]
+type Syncing_FetchBlobsServer = grpc.ServerStreamingServer[FetchBlobsResponse]
+
+func _Syncing_PushBlobs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(PushBlobsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(SyncingServer).PushBlobs(m, &grpc.GenericServerStream[PushBlobsRequest, PushBlobsProgress]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Syncing_PushBlobsServer = grpc.ServerStreamingServer[PushBlobsProgress]
 
 // Syncing_ServiceDesc is the grpc.ServiceDesc for Syncing service.
 // It's only intended for direct use with grpc.RegisterService,
@@ -146,14 +210,19 @@ var Syncing_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*SyncingServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "ReconcileBlobs",
-			Handler:    _Syncing_ReconcileBlobs_Handler,
+			MethodName: "ReconcileArea",
+			Handler:    _Syncing_ReconcileArea_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
-			StreamName:    "AnnounceBlobs",
-			Handler:       _Syncing_AnnounceBlobs_Handler,
+			StreamName:    "FetchBlobs",
+			Handler:       _Syncing_FetchBlobs_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "PushBlobs",
+			Handler:       _Syncing_PushBlobs_Handler,
 			ServerStreams: true,
 		},
 	},

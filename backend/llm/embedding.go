@@ -921,9 +921,8 @@ FROM (
 	  AND k = ?
 ) m
 JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = m.fts_id
-LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
 WHERE fi.type IN (?, ?, ?, ?, ?)
-  AND (? = 0 OR pb.id IS NOT NULL)
+  AND (? = 0 OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
 ORDER BY m.distance
 `)
 
@@ -942,23 +941,21 @@ WITH allowed AS MATERIALIZED (
     SELECT fi.id, fi.text FROM fts_index fi
     JOIN structural_blobs sb ON sb.id = fi.blob_id
     JOIN resources r ON r.id = sb.resource
-    LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
-    WHERE fi.text IS NOT NULL
+        WHERE fi.text IS NOT NULL
       AND fi.type IN (?4, ?5, ?6, ?7, ?8)
       AND r.iri GLOB ?9
       AND (?10 = 0 OR (r.iri GLOB 'hm://*' AND r.iri NOT GLOB 'hm://*/*'))
-      AND (?11 = 0 OR pb.id IS NOT NULL)
+      AND (?11 = 0 OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
     UNION
     SELECT fi.id, fi.text FROM fts_index fi
     JOIN blob_links bl ON bl.target = fi.blob_id AND bl.type = 'ref/head'
     JOIN structural_blobs sb ON sb.id = bl.source
     JOIN resources r ON r.id = sb.resource
-    LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
-    WHERE fi.text IS NOT NULL
+        WHERE fi.text IS NOT NULL
       AND fi.type IN (?4, ?5, ?6, ?7, ?8)
       AND r.iri GLOB ?9
       AND (?10 = 0 OR (r.iri GLOB 'hm://*' AND r.iri NOT GLOB 'hm://*/*'))
-      AND (?11 = 0 OR pb.id IS NOT NULL)
+      AND (?11 = 0 OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
 )
 SELECT
 	a.id,

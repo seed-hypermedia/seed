@@ -131,7 +131,7 @@ export function mergeDraftDocuments(
         path,
         metadata: draft.metadata,
         isCollection: draft.isCollection ?? false,
-        visibility: draft.visibility ?? 'PUBLIC',
+        visibility: draft.visibility ?? 'DEFAULT',
         updateTime,
       } as HMDocumentInfo,
     ]

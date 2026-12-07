@@ -98,7 +98,7 @@ func (srv *Server) CreateComment(ctx context.Context, in *documents.CreateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -628,7 +628,7 @@ func commentToProto(lookup *blob.LookupCache, c cid.Cid, cmt *blob.Comment, tsid
 		CreateTime:    timestamppb.New(createTime),
 		Version:       c.String(),
 		UpdateTime:    timestamppb.New(cmt.Ts),
-		Visibility:    string(cmt.Visibility),
+		Visibility:    docmodel.VisibilityToProto(cmt.Visibility),
 	}
 
 	// Handle deleted attribute
@@ -815,7 +815,7 @@ func (srv *Server) UpdateComment(ctx context.Context, in *documents.UpdateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -882,7 +882,7 @@ func (srv *Server) DeleteComment(ctx context.Context, in *documents.DeleteCommen
 		return nil, status.Errorf(codes.Internal, "failed to delete comment: %v", err)
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to store comment deletion: %v", err)
 	}
 

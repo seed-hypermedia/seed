@@ -243,13 +243,13 @@ export function useWebCreateDocumentMenuItem({
           key: 'new-document',
           label: 'Document',
           icon: <FilePlus2 className="size-4" />,
-          onClick: () => createDraft('PUBLIC'),
+          onClick: () => createDraft('DEFAULT'),
         },
         {
           key: 'new-collection',
           label: 'Collection',
           icon: <Grid3X3 className="size-4" />,
-          onClick: () => createDraft('PUBLIC', true),
+          onClick: () => createDraft('DEFAULT', true),
         },
         ...(createAgent.open
           ? [
@@ -452,7 +452,7 @@ function WebActorCreateButton({
           client,
           locationId: request.destination,
           signingAccountId,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: {...seed?.metadata, ...request.metadata},
           content: seed ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))]) : undefined,
           capabilityCid,

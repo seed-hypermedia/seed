@@ -65,7 +65,7 @@ export function WebQueryBlockDraftSlot({targetId, children}: QueryBlockDraftSlot
         client,
         locationId: targetId,
         signingAccountId,
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       })
         .then(({draftId}) => {
           console.log('[web-create-doc] queryBlock onCreateDraft', {

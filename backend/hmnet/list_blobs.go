@@ -77,8 +77,8 @@ var qListBlobs = dqb.Str(`
 		blobs.codec,
 		blobs.multihash
 	FROM blobs INDEXED BY blobs_metadata
-	JOIN public_blobs pb ON pb.id = blobs.id
 	WHERE blobs.size >= 0
+	AND EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id)
 	AND blobs.id > ?;
 `)
 

@@ -9,6 +9,9 @@ import (
 	"seed/backend/core"
 	"seed/backend/ipfs"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	docspb "seed/backend/genproto/documents/v3alpha"
 	p2p "seed/backend/genproto/p2p/v1alpha"
 	"seed/backend/hmnet/syncing/rbsr"
@@ -135,16 +138,6 @@ var (
 		Name: "seed_sync_tier_run_total",
 		Help: "Peer tiers a discovery wave actually had to run.",
 	}, []string{"tier"})
-
-	// MRBSRIndexStaleMarks counts blobs whose membership edges the incremental
-	// oracle could not mirror, forcing a coarse stale-mark of every maintained
-	// scope. Expected to sit at zero; any increment means MaintainRBSRIndex and
-	// collectBlobs have drifted apart and re-materialization is carrying the
-	// difference.
-	MRBSRIndexStaleMarks = promauto.NewCounter(prometheus.CounterOpts{
-		Name: "seed_rbsr_index_stale_marks_total",
-		Help: "Incrementally indexed blobs that forced a full scope stale-mark.",
-	})
 
 	// MDiscoverExhaustiveWaves counts the rate-limited full-width probes that
 	// bypass quiet-narrowing and the tier short-circuit. Expected steady state:
@@ -472,19 +465,14 @@ type ResourceAPI interface {
 // Index is the subset of the larger indexed storage
 // necessary for the syncing service.
 type Index interface {
-	Put(context.Context, blocks.Block) error
-	PutMany(context.Context, []blocks.Block) error
-	// Has must be a multihash-keyed lookup so the syncing pre-flight filter
-	// can drop CIDs whose bytes we already have under a different codec —
-	// see the preflight_has phase in syncResources.
-	Has(context.Context, cid.Cid) (bool, error)
-	GetAuthorizedSpacesForPeer(ctx context.Context, peerID peer.ID, requestedResources []blob.IRI) ([]core.Principal, error)
+	// Place stores blobs fetched for an area and places them there.
+	Place(context.Context, blob.Send, []blocks.Block) error
+	Get(context.Context, cid.Cid) (blocks.Block, error)
+	IsOpen(context.Context, blob.Area) (bool, error)
+	IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error)
 	GetSiteURL(ctx context.Context, space core.Principal) (string, error)
 	ResolveSiteURL(ctx context.Context, siteURL string) (peer.AddrInfo, error)
 	GetSpacesByAccount(ctx context.Context, accounts []core.Principal) (map[core.PrincipalUnsafeString][]core.Principal, error)
-	// ReindexInfo lets the shadow-verify trickle pause while the derived
-	// tables are being torn down and rebuilt by a full reindex.
-	ReindexInfo() blob.ReindexInfo
 }
 
 type protocolChecker struct {
@@ -554,6 +542,9 @@ type authInfo struct {
 	// that the keypair has access to.
 	peerKeys  map[peer.ID][]*core.KeyPair
 	addrInfos map[peer.ID]peer.AddrInfo
+	// serving holds the spaces whose siteUrl resolves to this node. The
+	// server reads all of a space's areas, so it pulls them all.
+	serving map[core.PrincipalUnsafeString]bool
 }
 
 const peerRoutingConcurrency = 3 // how many concurrent requests for peer routing.
@@ -615,62 +606,7 @@ func (s *Service) Run(ctx context.Context) error {
 		return err
 	}
 
-	go s.runShadowVerify(ctx)
-
 	return s.scheduler.run(ctx)
-}
-
-// runShadowVerify drives the trickle sweep over the maintained RBSR index: each
-// tick verifies one page of scopes against a fresh collectBlobs computation and
-// heals any divergence in place (see shadow_verify.go for the design). Timer,
-// not Ticker: a tick can run long on drifted pages; re-arming after each tick
-// prevents runs from stacking.
-func (s *Service) runShadowVerify(ctx context.Context) {
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-
-	var cursor int64
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-
-		// While a reindex is tearing down / rebuilding the derived tables the
-		// serve path falls back to legacy anyway; verifying would only fight
-		// the reindexer for the writer. Skip the tick.
-		if st := s.index.ReindexInfo().State; st == blob.ReindexStatePending || st == blob.ReindexStateInProgress {
-			timer.Reset(shadowVerifyTick)
-			continue
-		}
-
-		next, stats, err := shadowVerifySweep(ctx, s.db, s.log, cursor, shadowVerifyBatch, time.Now())
-		cursor = next
-		switch {
-		case err != nil:
-			if ctx.Err() == nil {
-				s.log.Warn("ShadowVerifyFailed", zap.Error(err))
-			}
-		case stats.drifted > 0 || stats.failed > 0:
-			s.log.Warn("ShadowVerifyDrift",
-				zap.Int("checked", stats.checked),
-				zap.Int("drifted", stats.drifted),
-				zap.Int("healed", stats.healed),
-				zap.Int("failed", stats.failed),
-				zap.Int("skipped", stats.skipped),
-				zap.Int("stale", stats.stale),
-				zap.Int("evicted", stats.evicted))
-		default:
-			s.log.Debug("ShadowVerifyClean",
-				zap.Int("checked", stats.checked),
-				zap.Int("healed", stats.healed),
-				zap.Int("skipped", stats.skipped),
-				zap.Int("stale", stats.stale))
-		}
-
-		timer.Reset(shadowVerifyTick)
-	}
 }
 
 // loadSubscriptionsOnStart loads all existing subscriptions from the database
@@ -1092,6 +1028,8 @@ type persistJob struct {
 	blocks []blocks.Block
 	wg     *sync.WaitGroup
 	pid    peer.ID
+	// area is the area the peer served the batch in, where it gets placed.
+	area blob.Area
 	// site is the space whose sync pulled this batch, used to attribute media
 	// bytes that carry no space of their own. Empty when the batch spans more
 	// than one space.
@@ -1123,7 +1061,7 @@ func startPersistFeeder(persistCtx context.Context, idx Index, log *zap.Logger) 
 		for job := range pf.ch {
 			putmanyStart := time.Now()
 			leaveStage := syncperf.Default.EnterStage(syncperf.StageTransfer, job.site)
-			perr := idx.PutMany(blob.ContextWithSyncSite(persistCtx, job.site), job.blocks)
+			perr := idx.Place(blob.ContextWithSyncSite(persistCtx, job.site), blob.Send{Area: job.area, Origin: blob.OriginFetched, Peer: job.pid}, job.blocks)
 			leaveStage()
 			MSyncPeerPhaseSeconds.WithLabelValues("putmany").Observe(time.Since(putmanyStart).Seconds())
 			if perr != nil {
@@ -1144,9 +1082,9 @@ func startPersistFeeder(persistCtx context.Context, idx Index, log *zap.Logger) 
 // submit queues a batch and registers it on wg (the caller's per-tier barrier).
 // It blocks while the queue is full; the feeder drains continuously, so this is
 // backpressure, not a deadlock.
-func (pf *persistFeeder) submit(wg *sync.WaitGroup, pid peer.ID, site string, batch []blocks.Block) {
+func (pf *persistFeeder) submit(wg *sync.WaitGroup, pid peer.ID, a blob.Area, site string, batch []blocks.Block) {
 	wg.Add(1)
-	pf.ch <- persistJob{blocks: batch, wg: wg, pid: pid, site: site}
+	pf.ch <- persistJob{blocks: batch, wg: wg, pid: pid, area: a, site: site}
 }
 
 // globalPersistFeeder returns the daemon-wide persist feeder, starting it on first
@@ -1159,7 +1097,7 @@ func (s *Service) globalPersistFeeder() *persistFeeder {
 	return s.persistFeeder
 }
 
-func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap, store *authorizedStore, prog *Progress, auth *authInfo, blobTypes []string, quickDrain bool) (res SyncResult) {
+func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap, prog *Progress, auth *authInfo, blobTypes []string, quickDrain bool) (res SyncResult) {
 	res.Peers = make([]peer.ID, len(subsMap))
 	res.Errs = make([]error, len(subsMap))
 
@@ -1192,6 +1130,9 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 	// blockstore's key): the first goroutine to claim a block persists it, the
 	// rest skip — each block is written exactly once per discovery task.
 	var claimedBlocks sync.Map
+
+	// Each area's local set is built once per wave and shared by every peer.
+	stores := newAreaStores(s.db)
 
 	// Daemon-wide single-writer persist feeder, shared across every concurrent
 	// discovery so block writes never contend on the SQLite write connection.
@@ -1248,7 +1189,8 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 				defer completed.Add(1)
 				var err error
 				s.log.Debug("Syncing with peer", zap.String("PID", p.pid.String()))
-				if xerr := s.syncWithPeer(tierCtx, p.pid, p.eids, store, prog, auth, blobTypes, bswap, &claimedBlocks, pf); xerr != nil {
+
+				if xerr := s.syncWithPeer(tierCtx, p.pid, p.eids, stores, prog, auth, blobTypes, bswap, &claimedBlocks, pf); xerr != nil {
 					s.log.Debug("Could not sync with content", zap.String("PID", p.pid.String()), zap.Error(xerr))
 					err = fmt.Errorf("failed to sync objects: %w", xerr)
 				}
@@ -1356,7 +1298,7 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 	return res
 }
 
-func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string]entityScope, store *authorizedStore, prog *Progress, auth *authInfo, blobTypes []string, bswap exchange.Fetcher, claimedBlocks *sync.Map, pf *persistFeeder) (err error) {
+func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string]entityScope, stores *areaStores, prog *Progress, auth *authInfo, blobTypes []string, bswap exchange.Fetcher, claimedBlocks *sync.Map, pf *persistFeeder) (err error) {
 	// lastPhase tracks the most recent phase we entered. On error it's used to
 	// classify the failure into an outcome counter label.
 	lastPhase := "dial"
@@ -1416,18 +1358,100 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	s.peerBackoff.Succeed(pid)
 	lastPhase = "auth"
 
-	// Get authorized spaces for the remote peer and filter the store accordingly.
-	requestedIRIs := make([]blob.IRI, 0, len(eids))
-	for eid := range eids {
-		requestedIRIs = append(requestedIRIs, blob.IRI(eid))
-	}
-	authorizedSpaces, err := s.index.GetAuthorizedSpacesForPeer(ctx, pid, requestedIRIs)
-	if err != nil {
-		return err
-	}
-	filteredStore := store.WithFilter(authorizedSpaces)
+	// A space syncs area by area. The peer answers for each area only what
+	// it serves there, to readers of the area.
+	filters := make([]*p2p.Filter, 0, len(eids))
+	skipBulk := false
+	spaces := make(map[core.PrincipalUnsafeString]core.Principal)
+	for eid, sc := range eids {
+		filters = append(filters, &p2p.Filter{Resource: eid, Recursive: sc.Recursive, DepthOne: sc.DepthOne, Types: blobTypes})
+		if sc.StructureOnly {
+			skipBulk = true
+		}
 
-	return syncResources(ctx, pid, c, s.index, s.classifyMediaTiers, bswap, s.log, eids, blobTypes, filteredStore, prog, claimedBlocks, &s.inflight, &lastPhase, connCachedBefore, pf)
+		space, _, err := blob.IRI(eid).SpacePath()
+		if err != nil {
+			return err
+		}
+
+		spaces[space.UnsafeString()] = space
+	}
+
+	var synced int
+
+	for _, space := range spaces {
+		for _, kind := range syncAreaKinds {
+			a := blob.Area{Space: space, Kind: kind}
+
+			open, pull, err := s.shouldPull(ctx, a, auth)
+			if err != nil {
+				return err
+			}
+
+			if !pull {
+				continue
+			}
+
+			store, err := stores.get(ctx, a, filters)
+			if err != nil {
+				return err
+			}
+
+			err = syncResources(ctx, pid, c, s.db, s.index, s.classifyMediaTiers, bswap, s.rbsrClient, s.log, a, open, filters, skipBulk, store, prog, claimedBlocks, &s.inflight, &lastPhase, connCachedBefore && synced == 0, pf)
+			if status.Code(err) == codes.PermissionDenied {
+				// The peer won't tell us about this area. Others may.
+				continue
+			}
+
+			if err != nil {
+				return err
+			}
+
+			synced++
+		}
+	}
+
+	return nil
+}
+
+// shouldPull reports whether this node should pull an area, and whether
+// everyone reads it. Everyone pulls open areas. Only private members pull the others,
+// and the space's server, which is the one asking for them on their behalf.
+func (s *Service) shouldPull(ctx context.Context, a blob.Area, auth *authInfo) (open, pull bool, err error) {
+	open, err = s.index.IsOpen(ctx, a)
+	if err != nil || open {
+		return open, open, err
+	}
+
+	if auth != nil && auth.serving[a.Space.UnsafeString()] {
+		return false, true, nil
+	}
+
+	if s.keyStore == nil {
+		return false, false, nil
+	}
+
+	keys, err := s.keyStore.ListKeyPairs(ctx)
+	if err != nil {
+		return false, false, err
+	}
+
+	for _, kp := range keys {
+		if kp.KeyPair == nil {
+			continue
+		}
+
+		ok, err := s.index.IsPrivateMember(ctx, a.Space, kp.Principal())
+		if err != nil {
+			return false, false, err
+		}
+
+		if ok {
+			return false, true, nil
+		}
+	}
+
+	return false, false, nil
 }
 
 // classifySyncOutcome maps a (phase, err) pair to a counter label.
@@ -1465,12 +1489,16 @@ func syncResources(
 	ctx context.Context,
 	pid peer.ID,
 	c p2p.SyncingClient,
+	db *sqlitex.Pool,
 	idx Index,
 	classifyMedia mediaTierFunc,
 	sess exchange.Fetcher,
+	dial netDialFunc,
 	log *zap.Logger,
-	eids map[string]entityScope,
-	blobTypes []string,
+	area blob.Area,
+	open bool,
+	filters []*p2p.Filter,
+	skipBulk bool,
 	store rbsr.Store,
 	prog *Progress,
 	claimedBlocks *sync.Map,
@@ -1481,15 +1509,10 @@ func syncResources(
 ) (err error) {
 	ctx = blob.ContextWithUnreadsTracking(ctx)
 
-	if len(eids) == 0 {
-		return fmt.Errorf("syncEntities: must specify entities to sync")
-	}
-
 	// The space this peer-sync is pulling for. Used to attribute media bytes,
 	// which carry no space of their own, and to break the stage timings down
-	// per space. Empty when the scope spans more than one space, in which case
-	// both stay unattributed rather than being credited to an arbitrary one.
-	syncSite := commonSpace(eids)
+	// per space.
+	syncSite := area.Space.String()
 
 	mSyncsInFlight.Inc()
 	defer func() {
@@ -1501,6 +1524,7 @@ func syncResources(
 	}()
 	log = log.With(
 		zap.String("peer", pid.String()),
+		zap.Stringer("area", area),
 	)
 	if _, ok := ctx.Deadline(); !ok {
 		return fmt.Errorf("BUG: syncEntity must have timeout")
@@ -1514,15 +1538,6 @@ func syncResources(
 	msg, err := ne.Initiate()
 	if err != nil {
 		return err
-	}
-
-	filters := make([]*p2p.Filter, 0, len(eids))
-	skipBulk := false
-	for eid, sc := range eids {
-		filters = append(filters, &p2p.Filter{Resource: eid, Recursive: sc.Recursive, DepthOne: sc.DepthOne, Types: blobTypes})
-		if sc.StructureOnly {
-			skipBulk = true
-		}
 	}
 
 	var (
@@ -1559,7 +1574,8 @@ func syncResources(
 		rpcStart := time.Now()
 		leaveStage := syncperf.Default.EnterStage(syncperf.StageExchange, syncSite)
 		roundCtx, roundCancel := context.WithTimeout(ctx, reconcileRoundTimeout)
-		res, rerr := c.ReconcileBlobs(roundCtx, &p2p.ReconcileBlobsRequest{
+		res, rerr := c.ReconcileArea(roundCtx, &p2p.ReconcileAreaRequest{
+			Area:    areaToProto(area),
 			Ranges:  msg,
 			Filters: filters,
 		})
@@ -1604,35 +1620,46 @@ func syncResources(
 		return nil
 	}
 
-	// Pre-flight Has filter. RBSR identifies items by full CID
-	// (codec + multihash); the blockstore is keyed by multihash. Same
-	// content tagged under different codecs across nodes (raw=85 vs
-	// dag-pb=112 is the typical case) shows up as "they have, we don't"
-	// in the diff. Without this filter the spurious wants pay full
-	// network cost and get dropped at putBlock with the `exists`
-	// outcome. We mirror what blockservice.GetBlock does upstream of
-	// bitswap in the standard IPFS stack — bitswap.Session.GetBlocks
-	// itself does NOT consult the local blockstore, so the filter has
-	// to live here.
+	// Pre-flight placement filter. Blobs already placed in the area need
+	// nothing. A blob we serve openly can be placed by its hash alone, since
+	// anyone could read it anyway. Everything else is fetched from the peer,
+	// even when we hold its bytes in another area: the peer proves it holds
+	// the blob before we serve it to the area's readers.
 	*phase = "preflight_has"
 	preflightStart := time.Now()
 	filtered := allWants[:0]
 	var preflightSkipped int
+	var known []blocks.Block
+
 	for _, wc := range allWants {
-		has, herr := idx.Has(ctx, wc)
+		placed, openly, herr := localPlacement(ctx, db, area, wc)
 		if herr != nil {
-			// Don't silently drop on lookup error — better to fetch and
-			// have putBlock bounce a duplicate than to skip a block we
-			// genuinely need.
 			filtered = append(filtered, wc)
 			continue
 		}
-		if has {
+
+		if placed {
 			preflightSkipped++
 			continue
 		}
+
+		if openly {
+			if blk, gerr := idx.Get(ctx, wc); gerr == nil {
+				known = append(known, blk)
+				continue
+			}
+		}
+
 		filtered = append(filtered, wc)
 	}
+
+	if len(known) > 0 {
+		var wg sync.WaitGroup
+
+		pf.submit(&wg, pid, area, syncSite, known)
+		wg.Wait()
+	}
+
 	allWants = filtered
 	preflightDur := time.Since(preflightStart)
 	MSyncPeerPhaseSeconds.WithLabelValues("preflight_has").Observe(preflightDur.Seconds())
@@ -1704,23 +1731,25 @@ func syncResources(
 		//      persisted by its owner or re-driven next discovery cycle.
 		claimed := make([]cid.Cid, 0, len(wants))
 		for _, w := range wants {
-			if has, herr := idx.Has(ctx, w); herr == nil && has {
+			if placed, _, herr := localPlacement(ctx, db, area, w); herr == nil && placed {
 				continue
 			}
-			if _, dup := inflight.LoadOrStore(string(w.Hash()), struct{}{}); !dup {
+
+			if _, dup := inflight.LoadOrStore(claimKey(w, area), struct{}{}); !dup {
 				claimed = append(claimed, w)
 			}
 		}
 		defer func() {
 			for _, w := range claimed {
-				inflight.Delete(string(w.Hash()))
+				inflight.Delete(claimKey(w, area))
 			}
 		}()
 		if len(claimed) == 0 {
 			return true
 		}
 		wants = claimed
-		ch, gerr := sess.GetBlocks(ctx, wants)
+
+		ch, gerr := getBlocks(ctx, sess, dial, pid, area, open, wants)
 		if gerr != nil {
 			bitswapOutcome = "ctx_done"
 			return false
@@ -1736,7 +1765,7 @@ func syncResources(
 			if len(batch) == 0 {
 				return
 			}
-			pf.submit(&persistWG, pid, syncSite, batch)
+			pf.submit(&persistWG, pid, area, syncSite, batch)
 			batch = make([]blocks.Block, 0, persistBatchSize)
 		}
 
@@ -1760,7 +1789,8 @@ func syncResources(
 				}
 				t.Reset(idleTimeout)
 				idleStrikes = 0
-				if _, dup := claimedBlocks.LoadOrStore(string(blk.Cid().Hash()), struct{}{}); dup {
+
+				if _, dup := claimedBlocks.LoadOrStore(claimKey(blk.Cid(), area), struct{}{}); dup {
 					// Another peer goroutine already claimed this block for this
 					// task and owns its single PutMany. A block did arrive (real
 					// progress) so reset the idle timer, but skip re-persisting:
@@ -1900,6 +1930,54 @@ func syncResources(
 		prog.BlobsFailed.Add(int32(int64(len(allWants)) - downloadedTotal)) //nolint:gosec
 	}
 	return nil
+}
+
+// claimKey identifies a blob wanted in an area, for the dedup of fetches
+// across peers and discoveries. A blob wanted in two areas is fetched for each,
+// because each area's peer has to prove it holds the blob there.
+func claimKey(c cid.Cid, a blob.Area) string {
+	return string(c.Hash()) + "@" + string(a.Node())
+}
+
+// localPlacement reports whether this node has placed the blob in the area,
+// and whether it serves the blob openly.
+func localPlacement(ctx context.Context, db *sqlitex.Pool, a blob.Area, c cid.Cid) (placed, openly bool, err error) {
+	err = db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		var err error
+
+		placed, err = placedIn(conn, a, c)
+		if err != nil || placed {
+			return err
+		}
+
+		openly, err = liveOpenly(conn, c)
+		return err
+	})
+	return placed, openly, err
+}
+
+// getBlocks fetches blobs an area's peer served. Open blobs come over bitswap,
+// which gives only what everyone reads. The rest the peer gives only to the
+// area's readers, over FetchBlobs.
+func getBlocks(ctx context.Context, sess exchange.Fetcher, dial netDialFunc, pid peer.ID, a blob.Area, open bool, wants []cid.Cid) (<-chan blocks.Block, error) {
+	if open {
+		return sess.GetBlocks(ctx, wants)
+	}
+
+	ch := make(chan blocks.Block)
+	go func() {
+		defer close(ch)
+		_ = fetchFromPeer(ctx, dial, pid, a, wants, func(blk blocks.Block) error {
+			select {
+			case ch <- blk:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+	}()
+
+	return ch, nil
 }
 
 // mediaSlot bounds how many peer-syncs may fetch bulk media at once,
@@ -2052,6 +2130,7 @@ func (s *Service) computeAuthInfo(ctx context.Context, eids map[string]entitySco
 	info := &authInfo{
 		peerKeys:  make(map[peer.ID][]*core.KeyPair),
 		addrInfos: make(map[peer.ID]peer.AddrInfo),
+		serving:   make(map[core.PrincipalUnsafeString]bool),
 	}
 
 	// Collect unique spaces from entities being synced.
@@ -2092,6 +2171,7 @@ func (s *Service) computeAuthInfo(ctx context.Context, eids map[string]entitySco
 		// sample away — so a site daemon would stop syncing its own space and
 		// never see anyone else's contributions to it.
 		if addrInfo.ID == self {
+			info.serving[key] = true
 			continue
 		}
 
@@ -2159,11 +2239,16 @@ func (s *Service) authenticateWithPeer(ctx context.Context, pinfo peer.AddrInfo,
 		return err
 	}
 
-	localPeerID := s.host.ID()
+	return Authenticate(ctx, client, s.host.ID(), pinfo.ID, kp)
+}
+
+// Authenticate proves to a remote peer that this node acts for the key, so
+// the peer treats it as that account, e.g. as a member of a space.
+func Authenticate(ctx context.Context, client p2p.P2PClient, local, remote peer.ID, kp *core.KeyPair) error {
 	now := time.Now().Round(blob.ClockPrecision)
 
 	// Create ephemeral capability for authentication.
-	cpb, err := blob.NewEphemeralCapability(localPeerID, kp.Principal(), pinfo.ID, now, nil)
+	cpb, err := blob.NewEphemeralCapability(local, kp.Principal(), remote, now, nil)
 	if err != nil {
 		return err
 	}

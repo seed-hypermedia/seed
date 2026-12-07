@@ -3,7 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { AuthenticateRequest, AuthenticateResponse, Blob, ListBlobsRequest, ListPeersRequest, ListPeersResponse, ListSpacesRequest, ListSpacesResponse, RequestInvoiceRequest, RequestInvoiceResponse } from "./p2p_pb";
+import { AuthenticateRequest, AuthenticateResponse, Blob, ListBlobsRequest, ListPeersRequest, ListPeersResponse, RequestInvoiceRequest, RequestInvoiceResponse } from "./p2p_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
@@ -39,17 +39,6 @@ export const P2P = {
       name: "ListPeers",
       I: ListPeersRequest,
       O: ListPeersResponse,
-      kind: MethodKind.Unary,
-    },
-    /**
-     * Lists spaces that this peer can provide information about.
-     *
-     * @generated from rpc com.seed.p2p.v1alpha.P2P.ListSpaces
-     */
-    listSpaces: {
-      name: "ListSpaces",
-      I: ListSpacesRequest,
-      O: ListSpacesResponse,
       kind: MethodKind.Unary,
     },
     /**

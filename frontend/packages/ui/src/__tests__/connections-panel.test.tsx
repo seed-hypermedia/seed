@@ -20,7 +20,7 @@ const state = vi.hoisted(() => ({
 vi.mock('@shm/shared/models/entity', () => ({
   useDirectory: () => ({
     data: state.hasChild
-      ? [{id: hmId('target', {path: ['child']}), metadata: {name: 'Child note'}, visibility: 'PUBLIC'}]
+      ? [{id: hmId('target', {path: ['child']}), metadata: {name: 'Child note'}, visibility: 'DEFAULT'}]
       : [],
   }),
   useCitations: () => ({
