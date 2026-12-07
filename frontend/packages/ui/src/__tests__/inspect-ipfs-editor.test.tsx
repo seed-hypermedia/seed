@@ -250,7 +250,11 @@ describe('InspectIpfsPage as the blob editor', () => {
     expect(op.case).toBe('setMetadata')
     expect(op.value.key).toBe('schemaDefinition')
     expect(op.value.value).toBe(`ipfs://${published[0]!.cid}`)
-    // …and we land back on the document.
-    expect(nav.push).toHaveBeenCalledWith({key: 'document', id: expect.objectContaining({uid: 'z6MkOwner'})})
+    // …and we land back on the document's Attributes tab with the edited field highlighted.
+    expect(nav.push).toHaveBeenCalledWith({
+      key: 'metadata',
+      id: expect.objectContaining({uid: 'z6MkOwner'}),
+      attribute: 'schemaDefinition',
+    })
   })
 })

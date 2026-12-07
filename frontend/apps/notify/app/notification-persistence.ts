@@ -23,6 +23,8 @@ export function notificationToPayload(notif: Notification, eventId: string, even
         uid: notif.targetId.uid,
         path: notif.targetId.path ?? null,
         name: notif.targetMeta?.name ?? null,
+        version: notif.targetId.version ?? null,
+        blockRef: notif.targetId.blockRef ?? null,
       },
       commentId: notif.comment?.id ?? null,
       sourceId: null,

@@ -51,6 +51,7 @@ import {
   viewTermToRouteKey,
   ViewRouteKey,
   extractAgentDocumentView,
+  decodeAttributeKey,
   type DocumentRoute,
 } from '@shm/shared'
 import {parseAllDocumentsSearchParams} from '@shm/shared/utils/all-documents-view'
@@ -84,6 +85,7 @@ type ExtendedSitePayload = SiteDocumentPayload & {
   openComment?: string | null
   commentVersion?: string | null
   accountUid?: string | null
+  attributeKey?: string | null
   inspectTab?: InspectTab | null
 }
 
@@ -153,6 +155,17 @@ function extractViewTermFromPath(pathParts: string[]): {
   if (pathParts.length === 0) return {path: [], viewTerm: null}
   const agentView = extractAgentDocumentView(pathParts)
   if (agentView) return {...agentView, viewTerm: null}
+
+  // Check for :attributes/<key> (and legacy :metadata/<key>). Everything after
+  // the view term belongs to the exact attribute key, so slash-containing keys
+  // survive both percent-encoded and unencoded spellings.
+  const attributeTermIndex = pathParts.findIndex((part) => part === ':attributes' || part === ':metadata')
+  if (attributeTermIndex !== -1 && attributeTermIndex < pathParts.length - 1) {
+    return {
+      path: pathParts.slice(0, attributeTermIndex),
+      viewTerm: 'metadata',
+    }
+  }
 
   // Check for :comments/UID/TSID pattern (3 segments from end)
   if (pathParts.length >= 3) {
@@ -337,6 +350,13 @@ export function clientLoader({request, serverLoader}: ClientLoaderFunctionArgs) 
 
 export const ErrorBoundary = DocumentLoadErrorBoundary
 
+/** Decodes the attribute suffix from the raw request path exactly once. */
+function extractAttributeKeyFromRawPath(pathParts: string[]): string | null {
+  const attributeTermIndex = pathParts.findIndex((part) => part === ':attributes' || part === ':metadata')
+  if (attributeTermIndex === -1 || attributeTermIndex === pathParts.length - 1) return null
+  return decodeAttributeKey(pathParts.slice(attributeTermIndex + 1).join('/'))
+}
+
 async function loadRoute({params, request}: {params: Params; request: Request}) {
   const parsedRequest = parseRequest(request)
   const ctx = createInstrumentationContext(parsedRequest.url.pathname, request.method)
@@ -466,6 +486,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
   // target document resolves as not found.
   let isCommentPermalink = false
   let accountUid: string | null = null
+  const attributeKey = extractAttributeKeyFromRawPath(pathParts)
   let agentView: DocumentRoute['agentView']
   let appView: DocumentRoute['appView']
   let toolCallId: string | undefined
@@ -562,6 +583,7 @@ async function loadRoute({params, request}: {params: Params; request: Request}) 
     openComment,
     commentVersion: isCommentPermalink ? version : null,
     accountUid,
+    attributeKey,
     isInspect,
     inspectTab: isInspect ? getInspectTab(inspectTab) : null,
     instrumentationCtx: ctx,
@@ -655,6 +677,7 @@ export default function UnifiedDocumentPage() {
     siteData.accountUid,
     siteData.commentVersion,
     siteData.replyCommentId,
+    siteData.attributeKey,
   )
   const initialRouteWithExploreParams =
     initialRoute.key === 'explore'

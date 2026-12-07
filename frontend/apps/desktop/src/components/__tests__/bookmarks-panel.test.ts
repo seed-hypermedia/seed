@@ -154,6 +154,20 @@ describe('comments icons', () => {
   })
 })
 
+describe('attribute bookmarks', () => {
+  it('routes back to the Attributes tab with the exact attribute target', () => {
+    expect(
+      bookmarkRoute({
+        key: 'document',
+        id: {id: 'hm://space/doc', uid: 'space', path: ['doc']},
+        url: 'hm://space/doc/:attributes/delivery%20date',
+        viewTerm: ':attributes',
+        attribute: 'delivery date',
+      } as any),
+    ).toMatchObject({key: 'metadata', id: {uid: 'space', path: ['doc']}, attribute: 'delivery date'})
+  })
+})
+
 describe('comment bookmarks', () => {
   it('routes directly to the bookmarked comment', () => {
     expect(

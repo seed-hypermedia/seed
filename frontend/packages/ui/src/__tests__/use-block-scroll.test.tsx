@@ -145,6 +145,42 @@ describe('useBlockScroll', () => {
     expect(scrollCalls).toEqual([])
   })
 
+  it('waits for a nested scroll container to become scrollable', async () => {
+    class ResizeObserverMock {
+      static instances: ResizeObserverMock[] = []
+      observedElements: Element[] = []
+
+      constructor(private callback: ResizeObserverCallback) {
+        ResizeObserverMock.instances.push(this)
+      }
+
+      observe(element: Element) {
+        this.observedElements.push(element)
+      }
+      unobserve() {}
+      disconnect() {}
+      trigger() {
+        this.callback([], this as unknown as ResizeObserver)
+      }
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock)
+    Object.defineProperty(scrollContainer, 'scrollHeight', {value: 800, configurable: true})
+    Object.defineProperty(scrollContainer, 'clientHeight', {value: 800, configurable: true})
+
+    function Harness() {
+      useBlockScroll('block-1')
+      return null
+    }
+    act(() => root.render(<Harness />))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(scrollCalls).toEqual([])
+    expect(ResizeObserverMock.instances[0]?.observedElements).toContain(scrollContainer)
+
+    Object.defineProperty(scrollContainer, 'scrollHeight', {value: 5000, configurable: true})
+    act(() => ResizeObserverMock.instances[0]?.trigger())
+    await vi.waitFor(() => expect(scrollCalls).toEqual([{top: 1284, behavior: 'smooth'}]))
+  })
+
   it('clears the pinned document top bar when the document itself scrolls', () => {
     // Mobile web: no scrolling ancestor, and the top bar is pinned over the page.
     const looseBlock = document.createElement('div')

@@ -10,6 +10,7 @@ import (
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/ipfs"
+	"seed/backend/storage"
 	"seed/backend/util/dqb"
 	"seed/backend/util/maybe"
 	"seed/backend/util/must"
@@ -276,7 +277,13 @@ func (idx *Index) applyIndexedHook(ids []int64) {
 			// serve path (see rbsr_index.go) treats materialized = 0 as cold
 			// and rebuilds the scope from collectBlobs.
 			if merr := idx.db.WithTx(context.Background(), func(conn *sqlite.Conn) error {
-				return sqlitex.Exec(conn, `UPDATE rbsr_scope SET materialized = 0 WHERE materialized = 1;`, nil)
+				if err := sqlitex.Exec(conn, `UPDATE rbsr_scope SET materialized = 0 WHERE materialized = 1;`, nil); err != nil {
+					return err
+				}
+
+				storage.RecordScopesMarkedStale(storage.ScopesStaleHookFailed, conn.Changes())
+
+				return nil
 			}); merr != nil && !errors.Is(merr, sqlitex.ErrPoolClosed) {
 				idx.log.Error("IndexedHookStaleMarkFailed", zap.Error(merr))
 			}

@@ -60,6 +60,20 @@ export const VIEW_TERMS = [
 ] as const
 export type ViewTerm = (typeof VIEW_TERMS)[number]
 
+/** Encodes one exact metadata attribute key for the `/:attributes/<key>` URL suffix. */
+export function encodeAttributeKey(key: string): string {
+  return encodeURIComponent(key)
+}
+
+/** Decodes the exact metadata attribute key carried by a `/:attributes/<key>` URL suffix. */
+export function decodeAttributeKey(key: string): string {
+  try {
+    return decodeURIComponent(key)
+  } catch {
+    return key
+  }
+}
+
 /** Parses agent views without confusing space settings with a mounted document's settings. */
 export function extractAgentDocumentView(parts: string[]): {
   path: string[]
@@ -232,6 +246,7 @@ export function extractViewTermFromUrl(url: string): {
   activityFilter?: string
   feedTab?: string
   commentId?: string
+  attributeKey?: string
   accountUid?: string
   settingsTab?: string
   settingsDomain?: string
@@ -287,6 +302,20 @@ export function extractViewTermFromUrl(url: string): {
       }
     } catch {
       return {url: inspectCleanUrl, isInspect, viewTerm: null}
+    }
+  }
+
+  // Check for :attributes/<key> (and the legacy :metadata/<key>) before the bare
+  // view-term match. The remainder of the path is the exact metadata key; keys
+  // containing `/` are normally percent-encoded, but joining the remainder also
+  // accepts the unencoded form because no route exists below an attribute.
+  const attributeMatch = inspectCleanUrl.match(/\/\:(attributes|metadata)\/([^?#]+?)(?=[?#]|$)/)
+  if (attributeMatch) {
+    return {
+      url: inspectCleanUrl.replace(attributeMatch[0], ''),
+      isInspect,
+      viewTerm: `:${attributeMatch[1]}` as ViewTerm,
+      attributeKey: decodeAttributeKey(attributeMatch[2]!),
     }
   }
 
@@ -882,6 +911,9 @@ export function routeToUrl(
       viewTermPath = `:comments/${route.openComment}`
       commentPermalinkVersion = {version: route.openCommentVersion || null, latest: null}
     }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTermPath = `:attributes/${encodeAttributeKey(route.attribute)}`
+    }
     const effectivePanelParam = route.key === 'all-documents' ? null : panelParam
     const webUrl = createWebHMUrl(route.id.uid, {
       ...route.id,
@@ -1010,6 +1042,9 @@ export function routeToHmUrl(route: NavRoute): string | null {
       viewTermPath = `:comments/${route.openComment}`
       versionQuery = {version: route.openCommentVersion || null}
     }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTermPath = `:attributes/${encodeAttributeKey(route.attribute)}`
+    }
 
     let url = packBaseId(route.id.uid, route.id.path)
     url += `/${viewTermPath}`
@@ -1078,7 +1113,8 @@ export function bookmarkUrlFromRoute(route: NavRoute): string | null {
     route.key === 'metadata'
   ) {
     const term = route.key === 'metadata' ? 'attributes' : route.key
-    const base = `${packBaseId(route.id.uid, route.id.path)}/:${term}`
+    const attribute = route.key === 'metadata' && route.attribute ? `/${encodeAttributeKey(route.attribute)}` : ''
+    const base = `${packBaseId(route.id.uid, route.id.path)}/:${term}${attribute}`
     if (route.key === 'all-documents') {
       const query = allDocumentsQueryString(route)
       return query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base

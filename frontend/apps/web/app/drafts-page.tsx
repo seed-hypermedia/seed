@@ -30,7 +30,7 @@ export function DraftsPage() {
       initialRoute={{key: 'drafts'}}
     >
       <WebSidebarLayout siteHomeId={originHomeId}>
-        <GeneralPageSurface className="min-h-dvh items-center">
+        <GeneralPageSurface className="min-h-(--web-main-frame-content-height) items-center">
           <WebSiteHeader
             homeMetadata={homeMetadata}
             originHomeId={originHomeId}

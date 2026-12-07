@@ -34,7 +34,7 @@ export function SiteSettingsEmailsScreen({payload}: {payload: SiteSettingsEmails
   return (
     <WebSiteProvider origin={origin} originHomeId={originHomeId} siteHost={siteHost} dehydratedState={dehydratedState}>
       <WebSidebarLayout siteHomeId={originHomeId}>
-        <GeneralPageSurface className="min-h-screen items-center">
+        <GeneralPageSurface className="min-h-(--web-main-frame-content-height) items-center">
           <WebSiteHeader
             homeMetadata={homeMetadata}
             originHomeId={originHomeId}

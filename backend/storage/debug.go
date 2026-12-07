@@ -48,7 +48,10 @@ type databaseState struct {
 	HasScopes   bool
 	Scopes      int64
 	StaleScopes int64
-	Checkpoint      checkpointStats
+	// ScopeMarks is how often every scope was marked stale at once since the
+	// daemon started, by reason.
+	ScopeMarks []ScopeMark
+	Checkpoint checkpointStats
 	// Err is set when the state could only be read in part.
 	Err string
 }
@@ -121,6 +124,7 @@ func (c *walCheckpointer) state(path string, startupWALBytes int64) databaseStat
 		st.HasScopes = true
 		st.Scopes = n
 		st.StaleScopes, _ = one("SELECT COUNT(*) FROM rbsr_scope WHERE materialized = 0;")
+		st.ScopeMarks = staleScopeMarks.list()
 	}
 
 	return st
@@ -135,6 +139,14 @@ func (st databaseState) status() string {
 
 	if st.HasScopes {
 		fmt.Fprintf(&b, ", sync scopes %d of which stale %d", st.Scopes, st.StaleScopes)
+
+		var times int64
+
+		for _, mark := range st.ScopeMarks {
+			times += mark.Times
+		}
+
+		fmt.Fprintf(&b, ", all marked stale %d times", times)
 	}
 
 	if st.Err != "" {
@@ -183,7 +195,19 @@ var databaseSectionTpl = template.Must(template.New("database").Funcs(template.F
 <thead><tr><th class="num">sync scopes</th><th class="num">stale</th></tr></thead>
 <tbody><tr><td class="num">{{.Scopes}}</td><td class="num{{if .StaleScopes}} note{{end}}">{{.StaleScopes}}</td></tr></tbody>
 </table>
-<div class="subtitle">A sync scope is the stored set of blobs behind one resource that the daemon syncs. A <em>stale</em> scope has to be rebuilt from scratch the next time it is used, inside a write transaction. Indexing a Capability blob, a failed index update and some migrations mark every scope stale at once.</div>
+<div class="subtitle">A sync scope is the stored set of blobs behind one resource that the daemon syncs. A <em>stale</em> scope is rebuilt from scratch the next time it is used, inside a write transaction. Nothing rebuilds it before that.</div>
+{{if .ScopeMarks}}
+<table>
+<thead><tr><th>every scope was marked stale because</th><th class="num">times</th><th class="num">scopes marked</th><th>last</th></tr></thead>
+<tbody>
+{{range .ScopeMarks}}<tr><td>{{.Reason}}</td><td class="num">{{.Times}}</td><td class="num">{{.Scopes}}</td><td>{{ago .LastAt}}</td></tr>
+{{end}}
+</tbody>
+</table>
+<div class="subtitle">Counted since the daemon started. <em>Scopes marked</em> adds up the scopes that were not stale yet each time. A migration can also mark every scope stale; it runs before the daemon serves and is not counted here.</div>
+{{else}}
+<div class="subtitle">Nothing has marked every scope stale since the daemon started. Indexing a Capability blob, a failed index update and some migrations do.</div>
+{{end}}
 {{end}}
 {{if .Tables}}
 <table>

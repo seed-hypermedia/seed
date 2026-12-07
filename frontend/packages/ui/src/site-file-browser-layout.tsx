@@ -1,6 +1,6 @@
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {getRouteKey, useNavigate, useNavRouteOrNull} from '@shm/shared/utils/navigation'
-import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useRef, useState, type CSSProperties, type ReactNode} from 'react'
 import {Group, Panel} from 'react-resizable-panels'
 import {Dialog, DialogContent, DialogTitle} from './components/dialog'
 import {focusExploreSearch} from './explore-search-focus'
@@ -9,6 +9,7 @@ import type {SiteFileBrowserProps} from './site-file-browser'
 import {SiteSidebar, SiteSidebarDocuments} from './site-sidebar'
 import {SiteSidebarPortal, SiteSidebarProvider, usePersistedSidebarOpen, useSiteSidebar} from './site-sidebar-context'
 import {useMedia} from './use-media'
+import {cn} from './utils'
 
 /** Page-owned browser data; desktop renders it in the existing application sidebar. */
 export interface SiteFileBrowserLayoutProps
@@ -71,6 +72,36 @@ function useCollapseOnArrival(
   }, [spaceUid, showDocumentBrowser, sidebar])
 }
 
+const webMainContentFrameStyle = {
+  '--web-main-frame-content-height': 'calc(100dvh - 1rem - 2px)',
+} as CSSProperties
+
+const webMainContentFrameInnerStyles = 'relative rounded-lg border bg-white dark:bg-black'
+
+/** The rounded chrome around the web reading surface, matching the desktop page frame. */
+function WebMainContentFrameInner({children, fixedHeight}: {children: ReactNode; fixedHeight?: boolean}) {
+  return (
+    <div
+      className={cn(
+        webMainContentFrameInnerStyles,
+        fixedHeight ? 'h-full max-h-full overflow-hidden' : 'min-h-[calc(100dvh-1rem)] overflow-x-hidden',
+      )}
+      style={webMainContentFrameStyle}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** Gives the main web surface an inset frame while preserving the mobile document scroll. */
+function WebMainContentFrame({children}: {children: ReactNode}) {
+  return (
+    <div className="bg-panel-background min-h-dvh p-2">
+      <WebMainContentFrameInner>{children}</WebMainContentFrameInner>
+    </div>
+  )
+}
+
 function WebSiteSidebarLayout({
   children,
   mobileOpen,
@@ -130,7 +161,7 @@ function WebSiteSidebarLayout({
     <SiteSidebarProvider open={isMobile ? mobileOpen : open} setOpen={updateOpen}>
       {!hydrated || isMobile ? (
         <>
-          {children}
+          <WebMainContentFrame>{children}</WebMainContentFrame>
           {hydrated && (
             <Dialog open={mobileOpen} onOpenChange={onMobileOpenChange}>
               <DialogContent
@@ -171,8 +202,12 @@ function WebSiteSidebarLayout({
             {sidebar}
           </AnimatedPanel>
           <PanelSeparator open={open} />
-          <Panel id="site-main-content" minSize="60%">
-            {children}
+          <Panel
+            id="site-main-content"
+            minSize="60%"
+            className={cn('bg-panel-background py-2 pr-2', open ? 'pl-0' : 'pl-2')}
+          >
+            <WebMainContentFrameInner fixedHeight>{children}</WebMainContentFrameInner>
           </Panel>
         </Group>
       )}

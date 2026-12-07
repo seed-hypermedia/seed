@@ -163,6 +163,26 @@ describe('omnibar url resolution', () => {
     )
   })
 
+  it('applies attribute view terms with exact keys to direct and resolved routes', async () => {
+    await expect(resolveOmnibarUrlToRoute('hm://uid1/path/:attributes/delivery%20date')).resolves.toMatchObject({
+      key: 'metadata',
+      id: unpackHmId('hm://uid1/path'),
+      attribute: 'delivery date',
+    })
+
+    resolveHypermediaUrlMock.mockResolvedValue({
+      hmId: unpackHmId('hm://uid1/path'),
+      panel: null,
+    })
+    await expect(
+      resolveOmnibarUrlToRoute('https://example.com/doc/:attributes/delivery%20date'),
+    ).resolves.toMatchObject({
+      key: 'metadata',
+      id: unpackHmId('hm://uid1/path'),
+      attribute: 'delivery date',
+    })
+  })
+
   it('applies view terms to the resolved route', async () => {
     resolveHypermediaUrlMock.mockResolvedValue({
       hmId: unpackHmId('hm://uid1/path'),

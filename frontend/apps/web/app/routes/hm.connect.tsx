@@ -53,7 +53,7 @@ export default function ConnectPage() {
   return (
     <WebSiteProvider origin={origin} originHomeId={originHomeId} siteHost={siteHost} dehydratedState={dehydratedState}>
       <WebSidebarLayout siteHomeId={originHomeId}>
-        <div className="flex min-h-screen flex-1 flex-col items-center">
+        <div className="flex min-h-(--web-main-frame-content-height) flex-1 flex-col items-center">
           <WebSiteHeader
             homeMetadata={homeMetadata}
             originHomeId={originHomeId}
