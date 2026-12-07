@@ -2012,6 +2012,7 @@ export class Service {
           envelope.action.sessionId,
           envelope.action.verb,
           envelope.action.input,
+          {accountId: verified.accountId, signerId: verified.signerId},
           envelope.action.continueAgent,
         )
       case 'MessageSession':
@@ -6123,6 +6124,7 @@ export class Service {
     sessionId: string,
     verb: string,
     input: unknown,
+    origin: {accountId: string; signerId: string},
     continueAgent = true,
   ): Promise<api.InvokeSessionToolResponse> {
     if (typeof continueAgent !== 'boolean') throw new APIError(400, 'continueAgent must be a boolean')
@@ -6191,7 +6193,7 @@ export class Service {
       accountId,
       session.agentId,
       sessionId,
-      {type: 'tool_call', id: toolCallId, name: verb, input, actor: 'user'},
+      {type: 'tool_call', id: toolCallId, name: verb, input, actor: 'user', meta: origin},
       Date.now(),
     )
     let output: Record<string, unknown> | undefined
@@ -6222,6 +6224,7 @@ export class Service {
         name: verb,
         ...(error !== undefined ? {error} : {output: safeOutput}),
         actor: 'user',
+        meta: origin,
       },
       Date.now(),
     )
