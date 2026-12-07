@@ -4,7 +4,7 @@ import (
 	context "context"
 	"encoding/json"
 	"fmt"
-	"seed/backend/api/entities/v1alpha"
+	entities "seed/backend/api/entities/v1alpha"
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
@@ -751,38 +751,38 @@ func insertActivityProfileEvent(conn *sqlite.Conn, blobID int64, resourceID int6
 
 func mkBlobEvent(resource, blobType, author string, evtMillis int64, blobID int64) (*activity.Event, feedCursor) {
 	return &activity.Event{
-		Data: &activity.Event_NewBlob{NewBlob: &activity.NewBlobEvent{
-			Cid:      strconv.FormatInt(blobID, 10),
-			BlobType: blobType,
-			Author:   author,
-			Resource: resource,
-			BlobId:   blobID,
-		}},
-		Account:   author,
-		EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
-	}, feedCursor{
-		cursorValue: evtMillis,
-		blobID:      blobID,
-		kind:        feedCursorKindBlob,
-		key:         strconv.FormatInt(blobID, 10),
-	}
+			Data: &activity.Event_NewBlob{NewBlob: &activity.NewBlobEvent{
+				Cid:      strconv.FormatInt(blobID, 10),
+				BlobType: blobType,
+				Author:   author,
+				Resource: resource,
+				BlobId:   blobID,
+			}},
+			Account:   author,
+			EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
+		}, feedCursor{
+			cursorValue: evtMillis,
+			blobID:      blobID,
+			kind:        feedCursorKindBlob,
+			key:         strconv.FormatInt(blobID, 10),
+		}
 }
 
 func mkMentionEvent(target, source, sourceType, author string, evtMillis, blobID int64) (*activity.Event, feedCursor) {
 	return &activity.Event{
-		Data: &activity.Event_NewMention{NewMention: &entity_proto.Mention{
-			Source:     source,
-			SourceType: sourceType,
-			Target:     target,
-		}},
-		Account:   author,
-		EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
-	}, feedCursor{
-		cursorValue: evtMillis,
-		blobID:      blobID,
-		kind:        feedCursorKindMention,
-		key:         target + "|" + source,
-	}
+			Data: &activity.Event_NewMention{NewMention: &entity_proto.Mention{
+				Source:     source,
+				SourceType: sourceType,
+				Target:     target,
+			}},
+			Account:   author,
+			EventTime: timestamppb.New(time.UnixMilli(evtMillis)),
+		}, feedCursor{
+			cursorValue: evtMillis,
+			blobID:      blobID,
+			kind:        feedCursorKindMention,
+			key:         target + "|" + source,
+		}
 }
 
 func TestFilterDeletedAndDedupEvents_EmptyInputs(t *testing.T) {
@@ -1176,7 +1176,7 @@ func TestDelegatedCommentEventAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, idx.Put(t.Context(), target))
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice.Account.Principal(), "", []cid.Cid{target.CID}, cid.Undef, cid.Undef,
-		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityPublic, now)
+		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityDefault, now)
 	require.NoError(t, err)
 	require.NoError(t, idx.Put(t.Context(), comment))
 	events, err := srv.ListEvents(t.Context(), &activity.ListEventsRequest{FilterEventType: []string{"Comment"}, FilterAuthors: []string{bob.Account.Principal().String()}})

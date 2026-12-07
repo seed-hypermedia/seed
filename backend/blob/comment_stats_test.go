@@ -90,12 +90,12 @@ func TestDeletedCommentStaysUncountedAfterRefs(t *testing.T) {
 	clock := cclock.New()
 	change, err := NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	comment, err := NewComment(alice.Account, "", alice.Account.Principal(), alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
-		[]CommentBlock{{Block: Block{Type: "paragraph", Text: "hello"}}}, VisibilityPublic, clock.MustNow())
+		[]CommentBlock{{Block: Block{Type: "paragraph", Text: "hello"}}}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
-	tombstone, err := NewComment(alice.Account, comment.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef, nil, VisibilityPublic, clock.MustNow())
+	tombstone, err := NewComment(alice.Account, comment.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef, nil, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	db := storage.MakeTestDB(t)
@@ -103,7 +103,7 @@ func TestDeletedCommentStaysUncountedAfterRefs(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, comment, tombstone}))
 	for range 3 {
-		nextRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+		nextRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 		require.NoError(t, err)
 		require.NoError(t, idx.Put(t.Context(), nextRef))
 	}
@@ -118,18 +118,18 @@ func TestStashedCommentVersionsSettleLatestLive(t *testing.T) {
 	clock := cclock.New()
 	change, err := NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	body := []CommentBlock{{Block: Block{Type: "paragraph", Text: "hello"}}}
 
 	version := []cid.Cid{change.CID}
-	original, err := NewComment(alice.Account, "", alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+	original, err := NewComment(alice.Account, "", alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
-	edit, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+	edit, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
-	deleted, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, nil, VisibilityPublic, clock.MustNow())
+	deleted, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, nil, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
-	restored, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+	restored, err := NewComment(alice.Account, original.TSID(), alice.Account.Principal(), alice.Account.Principal(), "/doc", version, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	for _, tt := range []struct {

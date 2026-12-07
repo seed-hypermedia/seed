@@ -28,7 +28,7 @@ func TestReindexRebuildsDerivedTables(t *testing.T) {
 		NewOpMoveBlocks("", []string{"b1"}, nil),
 		NewOpReplaceBlock(Block{ID_Good: "b1", Type: "paragraph", Text: "quokka"}),
 	}}, clock.MustNow()))
-	ref := must.Do2(NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic))
+	ref := must.Do2(NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault))
 
 	db := storage.MakeTestDB(t)
 	idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))

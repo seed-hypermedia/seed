@@ -157,7 +157,7 @@ func indexContact(ictx *indexingCtx, id int64, eb Encoded[*Contact]) error {
 	}
 
 	// Contact blobs have public visibility, so no visibility spaces.
-	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, account, time.Time{}, VisibilityPublic, nil)
+	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, account, time.Time{}, VisibilityDefault, nil)
 
 	extraAttrs := map[string]any{
 		"tsid": eb.TSID(),

@@ -105,7 +105,7 @@ func createDocOnGenesis(t *testing.T, svc testServices, kp *core.KeyPair, path s
 
 func (d *testDoc) publishRef(t *testing.T, clock *testClock) {
 	t.Helper()
-	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.svc.idx.Put(context.Background(), ref))
 }
@@ -163,11 +163,11 @@ func TestCommentDeletionTieBreak(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, target))
 	version := []cid.Cid{target.CID}
-	seed, err := blob.NewComment(account, "", account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts.Add(-time.Second))
+	seed, err := blob.NewComment(account, "", account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts.Add(-time.Second))
 	require.NoError(t, err)
-	live, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts)
+	live, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts)
 	require.NoError(t, err)
-	deleted, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, ts)
+	deleted, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, nil, blob.VisibilityDefault, ts)
 	require.NoError(t, err)
 	winner, loser := blocks.Block(live), blocks.Block(deleted)
 	wantDeleted := false
@@ -245,15 +245,15 @@ func TestSearchEntitiesRecreatedPathStaleGenesis(t *testing.T) {
 	// Generation 1: a document at /lighthouse, then its tombstone.
 	old, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "Old lighthouse")}}, clock.next())
 	require.NoError(t, err)
-	oldRef, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", []cid.Cid{old.CID}, clock.next(), blob.VisibilityPublic)
+	oldRef, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", []cid.Cid{old.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
-	tombstone, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", nil, clock.next(), blob.VisibilityPublic)
+	tombstone, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", nil, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 
 	// Generation 2: a new document at the same path with its own genesis.
 	fresh, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "New lighthouse")}}, clock.next())
 	require.NoError(t, err)
-	freshRef, err := blob.NewRef(kp, 2, fresh.CID, kp.Principal(), "/lighthouse", []cid.Cid{fresh.CID}, clock.next(), blob.VisibilityPublic)
+	freshRef, err := blob.NewRef(kp, 2, fresh.CID, kp.Principal(), "/lighthouse", []cid.Cid{fresh.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 
 	// Index the old generation's Refs last, the order a sync can deliver them
@@ -308,7 +308,7 @@ func TestSearchEntitiesRepublishResolvesTarget(t *testing.T) {
 	takeover, err := blob.NewChange(bob, guide.genesis, []cid.Cid{guide.head}, guide.depth+1, blob.ChangeBody{OpCount: 2, Ops: blockOps("b2", "Sardine ledger")}, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, takeover))
-	takeoverRef, err := blob.NewRef(bob, 2, guide.genesis, bob.Principal(), "/mirror", []cid.Cid{takeover.CID}, clock.next(), blob.VisibilityPublic)
+	takeoverRef, err := blob.NewRef(bob, 2, guide.genesis, bob.Principal(), "/mirror", []cid.Cid{takeover.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, takeoverRef))
 
@@ -504,7 +504,7 @@ func TestSearchEntitiesAccountNameListedOnce(t *testing.T) {
 	require.NoError(t, err)
 	home, err := blob.NewChange(kp, genesis.CID, []cid.Cid{genesis.CID}, 1, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "Lunaticoin")}}, clock.next())
 	require.NoError(t, err)
-	homeRef, err := blob.NewRef(kp, 1, genesis.CID, kp.Principal(), "", []cid.Cid{home.CID}, clock.next(), blob.VisibilityPublic)
+	homeRef, err := blob.NewRef(kp, 1, genesis.CID, kp.Principal(), "", []cid.Cid{home.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	for _, b := range []blocks.Block{genesis, home, homeRef} {
 		require.NoError(t, svc.idx.Put(ctx, b))
@@ -531,7 +531,7 @@ func TestSearchDelegatedCommentAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(t.Context(), capability))
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
-		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegatedsearchneedle"}}}, blob.VisibilityPublic, clock.next())
+		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegatedsearchneedle"}}}, blob.VisibilityDefault, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(t.Context(), comment))
 	expected := blob.RecordID{Authority: bob.Account.Principal(), TSID: comment.TSID()}.IRI().String()
@@ -565,7 +565,7 @@ func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
 				}
 
 				comment, err := blob.NewComment(signer, "", author.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
-					[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Citation"}}}, blob.VisibilityPublic, clock.next())
+					[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Citation"}}}, blob.VisibilityDefault, clock.next())
 				require.NoError(t, err)
 				require.NoError(t, svc.idx.Put(t.Context(), comment))
 				var score int

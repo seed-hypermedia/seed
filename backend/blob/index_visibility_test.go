@@ -302,7 +302,7 @@ func TestLinkToUnindexedChangeDoesNotLeakVisibility(t *testing.T) {
 		}, clock.MustNow())
 		require.NoError(t, err)
 
-		publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+		publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityDefault)
 		require.NoError(t, err)
 
 		for name, order := range map[string][]blocks.Block{
@@ -342,7 +342,7 @@ func TestRawMediaTakesVisibilityWhenStored(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	t.Run("no visibility before it's stored", func(t *testing.T) {
@@ -417,7 +417,7 @@ func TestObjectTakesVisibilityFromItsDocument(t *testing.T) {
 		return []blocks.Block{change, ref}
 	}
 
-	public := document(t, bob, VisibilityPublic)
+	public := document(t, bob, VisibilityDefault)
 	private := document(t, alice, VisibilityPrivate)
 
 	for name, order := range map[string][]blocks.Block{
@@ -488,7 +488,7 @@ func TestSignedBlobOfUnknownTypeTakesNoVisibility(t *testing.T) {
 		}, clock.MustNow())
 		require.NoError(t, err)
 
-		publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+		publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/public", []cid.Cid{public.CID}, clock.MustNow(), VisibilityDefault)
 		require.NoError(t, err)
 
 		for orderName, order := range map[string][]blocks.Block{
@@ -613,7 +613,7 @@ func TestObjectPassesVisibilityToItsLinks(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/tool", []cid.Cid{public.CID}, clock.MustNow(), VisibilityPublic)
+	publicRef, err := NewRef(bob.Account, 0, public.CID, bob.Account.Principal(), "/tool", []cid.Cid{public.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	for name, order := range map[string][]blocks.Block{

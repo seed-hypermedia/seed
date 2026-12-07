@@ -86,7 +86,7 @@ func (srv *Server) CreateComment(ctx context.Context, in *documents.CreateCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, space, in.TargetPath)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	if err := srv.checkCommentTarget(ctx, versionHeads); err != nil {
@@ -803,7 +803,7 @@ func (srv *Server) UpdateComment(ctx context.Context, in *documents.UpdateCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, space, comment.TargetPath)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	if err := srv.checkCommentTarget(ctx, versionHeads); err != nil {
@@ -874,7 +874,7 @@ func (srv *Server) DeleteComment(ctx context.Context, in *documents.DeleteCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, originalComment.Comment.Space(), originalComment.Comment.Path)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	eb, err := blob.NewComment(kp, rid.TSID, rid.Authority, originalComment.Comment.Space(), originalComment.Comment.Path, originalComment.Comment.Version, cid.Undef, cid.Undef, nil, visibility, clock.MustNow())

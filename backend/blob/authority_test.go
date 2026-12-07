@@ -107,7 +107,7 @@ func TestAuthorityAgentComposition(t *testing.T) {
 	require.NoError(t, err)
 	change, err := NewChange(dave, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(dave, 0, change.CID, alice.Principal(), "/team/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(dave, 0, change.CID, alice.Principal(), "/team/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	for _, order := range [][]blocks.Block{
@@ -285,7 +285,7 @@ func TestAuthorityReindex(t *testing.T) {
 	}))
 	pendingChange, err := NewChange(carol, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	pendingRef, err := NewRef(carol, 0, pendingChange.CID, alice.Principal(), "/literal%2Fsegment/child", []cid.Cid{pendingChange.CID}, clock.MustNow(), VisibilityPublic)
+	pendingRef, err := NewRef(carol, 0, pendingChange.CID, alice.Principal(), "/literal%2Fsegment/child", []cid.Cid{pendingChange.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(ctx, []blocks.Block{pendingChange, pendingRef}))
 	require.Equal(t, 1, countStashedBlobs(t, db))
@@ -472,7 +472,7 @@ func TestAuthorityAgents(t *testing.T) {
 	require.NoError(t, err)
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/notes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/notes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	db := storage.MakeTestDB(t)

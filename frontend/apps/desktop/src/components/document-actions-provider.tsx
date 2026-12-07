@@ -317,7 +317,9 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
           baseVersion: latestDocument.version,
           changes,
           capability,
-          visibility: ResourceVisibility.UNSPECIFIED,
+          // A restore is an edit: a private document's Ref must stay private.
+          visibility:
+            latestDocument.visibility === 'PRIVATE' ? ResourceVisibility.PRIVATE : ResourceVisibility.UNSPECIFIED,
           genesis: latestDocument.genesis,
           generation: getRestoreVersionGeneration(latestDocument),
         })

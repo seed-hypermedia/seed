@@ -80,7 +80,7 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 
 	var (
 		generation int64
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	)
 	existing, err := app.RPC.DocumentsV3.GetDocument(docCtx, &documents.GetDocumentRequest{
 		Account: in.Account,
@@ -128,7 +128,7 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
 		visibility = blob.VisibilityPrivate
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
@@ -166,7 +166,7 @@ func storeTestProfileGenesis(ctx context.Context, app *App, kp *core.KeyPair) er
 		return err
 	}
 
-	ref, err := blob.NewRef(kp, 0, change.CID, kp.Principal(), "", []cid.Cid{change.CID}, blob.ZeroUnixTime(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(kp, 0, change.CID, kp.Principal(), "", []cid.Cid{change.CID}, blob.ZeroUnixTime(), blob.VisibilityDefault)
 	if err != nil {
 		return err
 	}
@@ -209,7 +209,7 @@ func documentVisibility(v documents.ResourceVisibility) blob.Visibility {
 	if v == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
 		return blob.VisibilityPrivate
 	}
-	return blob.VisibilityPublic
+	return blob.VisibilityDefault
 }
 
 func TestDaemonRegisterKey(t *testing.T) {
@@ -4029,7 +4029,9 @@ func TestPrivateDocumentUpdatePreservesVisibility(t *testing.T) {
 	require.Error(t, err, "Bob must not be able to retrieve Alice's private document after discovery")
 }
 
-func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
+// A private document stays private: an edit signed without Private is refused by the local store
+// call, because it would make the document public and expose its history.
+func TestPrivateDocumentExplicitPublicUpdateIsRefused(t *testing.T) {
 	// Private document creation is disabled for users (0f897c776); this test exercises
 	// what happens to private documents that exist, so it opts back in.
 	documentsimpl.EnablePrivateDocumentCreationForTests()
@@ -4037,7 +4039,6 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 
 	ctx := t.Context()
 	alice := makeTestApp(t, "alice", makeTestConfig(t), true)
-	bob := makeTestApp(t, "bob", makeTestConfig(t), true)
 	aliceKey := must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main"))
 
 	createdDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
@@ -4054,7 +4055,7 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, createdDoc.Visibility)
 
-	updatedDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
+	_, err = createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
 		Account:        aliceKey.String(),
 		Path:           createdDoc.Path,
 		BaseVersion:    createdDoc.Version,
@@ -4066,50 +4067,15 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 			}},
 		},
 	})
-	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, updatedDoc.Visibility)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
 
 	gotDocument, err := alice.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: updatedDoc.Account,
-		Path:    updatedDoc.Path,
+		Account: createdDoc.Account,
+		Path:    createdDoc.Path,
 	})
 	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, gotDocument.Visibility)
-
-	gotResource, err := alice.RPC.DocumentsV3.GetResource(ctx, &documents.GetResourceRequest{
-		Iri: "hm://" + updatedDoc.Account + updatedDoc.Path,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, gotResource.GetDocument())
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, gotResource.GetDocument().Visibility)
-
-	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
-
-	for n := range 100 {
-		resp, err := bob.RPC.Entities.DiscoverEntity(ctx, &entities.DiscoverEntityRequest{
-			Account:   aliceKey.String(),
-			Path:      updatedDoc.Path,
-			Recursive: false,
-		})
-		require.NoError(t, err)
-
-		if resp.State == entities.DiscoveryTaskState_DISCOVERY_TASK_COMPLETED {
-			break
-		}
-
-		if n == 99 {
-			t.Fatal("discovery retries exhausted")
-		}
-
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	bobDoc, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: updatedDoc.Account,
-		Path:    updatedDoc.Path,
-	})
-	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, bobDoc.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, gotDocument.Visibility)
+	require.Equal(t, createdDoc.Version, gotDocument.Version, "the refused edit must not apply")
 }
 
 func TestPrivateDocumentsSync(t *testing.T) {

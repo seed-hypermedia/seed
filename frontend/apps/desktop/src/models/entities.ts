@@ -16,6 +16,7 @@ import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {StateStream, writeableStateStream} from '@shm/shared/utils/stream'
 import {useMutation, UseMutationOptions} from '@tanstack/react-query'
 import {resolveWriteCapabilityId, useMoveDocument, usePushResource} from './documents'
+import {refVisibilityFor} from './document-visibility'
 import {moveChildrenAndDelete, type MoveChildrenAndDeleteInput} from './move-children-and-delete'
 
 type DeleteEntitiesInput = {
@@ -87,6 +88,7 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
           // deleted instead of continuing to follow the target.
           let genesis: string
           let generation: number
+          let visibility: 'Private' | undefined
           if (resource.type === 'redirect') {
             const followed = await followToDocument(universalClient as unknown as SeedClient, id)
             genesis = followed.document.genesis
@@ -95,6 +97,8 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
             const doc = resource.document
             genesis = doc.genesis
             generation = doc.generationInfo ? Number(doc.generationInfo.generation) : 0
+            // Deleting a private document must not make it public.
+            visibility = refVisibilityFor(doc)
           }
           const refInput = await createTombstoneRef(
             {
@@ -103,6 +107,7 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
               genesis,
               generation,
               capability: capabilityId,
+              visibility,
             },
             signer,
           )

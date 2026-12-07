@@ -2742,11 +2742,39 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, err
 	}
 
+	iri, err := blob.NewIRI(ns, in.Path)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid path: %v", err)
+	}
+
+	latestRefTime, latestGeneration, err := srv.latestRefAtPath(ctx, iri)
+	if err != nil {
+		return nil, err
+	}
+
 	var ts time.Time
 	if in.Timestamp != nil {
 		ts = in.Timestamp.AsTime().Round(blob.ClockPrecision)
 	} else {
+		// A Ref only replaces the Refs it orders after. A fresh clock can return the same
+		// millisecond as a Ref signed just before, or an earlier one than a Ref from a device
+		// whose clock runs ahead, and then a delete or a move would silently do nothing.
 		ts = cclock.New().MustNow()
+		if next := latestRefTime.Add(blob.ClockPrecision); ts.Before(next) {
+			ts = next
+		}
+	}
+
+	// A Ref for a private document must stay private, or it would make the document public.
+
+	private, err := srv.idx.HasPrivateRef(ctx, iri)
+	if err != nil {
+		return nil, err
+	}
+
+	visibility := blob.VisibilityDefault
+	if private {
+		visibility = blob.VisibilityPrivate
 	}
 
 	var refBlob blob.Encoded[*blob.Ref]
@@ -2778,7 +2806,7 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			}
 		}
 
-		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, heads, ts, blob.VisibilityPublic)
+		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, heads, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
@@ -2797,12 +2825,16 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			return nil, status.Errorf(codes.InvalidArgument, "failed to parse genesis: %v", err)
 		}
 
-		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, nil, ts, blob.VisibilityPublic)
+		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, nil, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
 
 	case *documents.RefTarget_Redirect_:
+		if visibility == blob.VisibilityPrivate {
+			return nil, status.Errorf(codes.FailedPrecondition, "private documents can't be redirected")
+		}
+
 		var targetSpace core.Principal
 		if rt.Redirect.Account == "" {
 			targetSpace = ns
@@ -2813,9 +2845,10 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			}
 		}
 
+		// A redirect starts a generation of its own, which must be above every generation at the
+		// path to become the current one.
 		if in.Generation == 0 {
-			clock := cclock.New()
-			in.Generation = clock.MustNow().UnixMilli()
+			in.Generation = max(ts.UnixMilli(), latestGeneration+1)
 		}
 
 		if _, err := blob.NewIRI(targetSpace, rt.Redirect.Path); err != nil {
@@ -2856,6 +2889,36 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 
 	return refToProto(refBlob.CID, refBlob.Decoded)
 }
+
+// latestRefAtPath returns the timestamp of the newest Ref this node has indexed for the resource,
+// and the highest generation the resource has. Both are zero for a resource the node doesn't know.
+func (srv *Server) latestRefAtPath(ctx context.Context, iri blob.IRI) (ts time.Time, generation int64, err error) {
+	conn, release, err := srv.db.ReadConn(ctx)
+	if err != nil {
+		return ts, 0, err
+	}
+	defer release()
+
+	var tsMillis int64
+
+	if err := sqlitex.Exec(conn, qLatestRefAtPath(), func(stmt *sqlite.Stmt) error {
+		tsMillis = stmt.ColumnInt64(0)
+		generation = stmt.ColumnInt64(1)
+		return nil
+	}, iri); err != nil {
+		return ts, 0, err
+	}
+
+	return time.UnixMilli(tsMillis), generation, nil
+}
+
+var qLatestRefAtPath = dqb.Str(`
+	SELECT
+		COALESCE((SELECT MAX(sb.ts) FROM structural_blobs sb WHERE sb.resource = r.id AND sb.type = 'Ref'), 0),
+		COALESCE((SELECT MAX(dg.generation) FROM document_generations dg WHERE dg.resource = r.id), 0)
+	FROM resources r
+	WHERE r.iri = :iri
+`)
 
 // GetRef implements Documents API v3.
 func (srv *Server) GetRef(ctx context.Context, in *documents.GetRefRequest) (*documents.Ref, error) {
@@ -3080,7 +3143,7 @@ func (srv *Server) ensureProfileGenesis(ctx context.Context, kp *core.KeyPair) e
 		return err
 	}
 
-	ebr, err := blob.NewRef(kp, 0, ebc.CID, space, path, []cid.Cid{ebc.CID}, blob.ZeroUnixTime(), blob.VisibilityPublic)
+	ebr, err := blob.NewRef(kp, 0, ebc.CID, space, path, []cid.Cid{ebc.CID}, blob.ZeroUnixTime(), blob.VisibilityDefault)
 	if err != nil {
 		return err
 	}

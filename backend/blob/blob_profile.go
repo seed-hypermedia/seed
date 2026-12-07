@@ -141,7 +141,7 @@ func indexProfile(ictx *indexingCtx, id int64, eb Encoded[*Profile]) error {
 	}
 
 	// Profile blobs have public visibility, so no visibility spaces.
-	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, owner, time.Time{}, VisibilityPublic, nil)
+	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, owner, time.Time{}, VisibilityDefault, nil)
 
 	signer, err := ictx.ensurePubKey(v.Signer)
 	if err != nil {

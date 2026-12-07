@@ -55,6 +55,7 @@ type Blockstore interface {
 
 type blobIndex interface {
 	PutMany(context.Context, []blocks.Block) error
+	CheckLocalRefs(context.Context, []blocks.Block) error
 	Reindex(context.Context) error
 	ReindexInfo() blob.ReindexInfo
 }
@@ -1016,6 +1017,14 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 		} else {
 			blks[i] = ipfs.NewBlock(multicodec.DagCbor, b.Data)
 		}
+	}
+
+	if err := srv.blocks.CheckLocalRefs(ctx, blks); err != nil {
+		if errors.Is(err, blob.ErrUnmarkedPrivateRef) {
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+
+		return nil, status.Errorf(codes.Internal, "failed to check Refs: %v", err)
 	}
 
 	tracker := longrunning.Start(srv.log, "StoreBlobsWrite", 30*time.Second, zap.Int("blobCount", len(blks)))

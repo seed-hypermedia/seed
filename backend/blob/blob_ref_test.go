@@ -44,7 +44,7 @@ func TestRefCausality(t *testing.T) {
 	time.Sleep(time.Millisecond)
 
 	// Create a Ref pointing to c2.
-	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	blobs := colx.SlicePermutations([]struct {
@@ -112,7 +112,7 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 	require.NoError(t, err)
 
 	refTime := clock.MustNow()
-	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPublic)
+	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityDefault)
 	require.NoError(t, err)
 	privateRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPrivate)
 	require.NoError(t, err)

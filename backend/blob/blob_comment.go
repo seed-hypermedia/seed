@@ -344,7 +344,7 @@ func indexComment(ictx *indexingCtx, id int64, eb Encoded[*Comment]) error {
 	sb := newStructuralBlob(c, v.Type, v.Signer, v.Ts, iri, cid.Undef, v.Space(), time.Time{}, v.Visibility, visibilitySpaces)
 	sb.ExtraAttrs = extraAttrs
 
-	if v.Visibility != VisibilityPublic {
+	if v.Visibility != VisibilityDefault {
 		extraAttrs["visibility"] = v.Visibility
 	}
 

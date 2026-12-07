@@ -246,6 +246,8 @@ export function usePublishResource(
           // target's content, so the publish builds on the target's DAG and mints a fresh
           // generation, which supersedes the redirect Ref at this path.
           let takesOverRedirect = false
+          // Whether the document already published at the destination is private, as this node knows it.
+          let destinationIsPrivate = false
           if (editId || !destinationId.path?.length) {
             try {
               const latestDoc = await grpcClient.documents.getDocument({
@@ -255,6 +257,7 @@ export function usePublishResource(
               if (latestDoc?.version) {
                 existingDocVersion = latestDoc.version
               }
+              destinationIsPrivate = latestDoc?.visibility === ResourceVisibility.PRIVATE
             } catch (err) {
               destinationIsMissing = ConnectError.from(err).code === Code.NotFound
               try {
@@ -347,18 +350,11 @@ export function usePublishResource(
             invalidateQueries([queryKeys.RECENT_SIGNERS])
           })
 
-          let visibility = ResourceVisibility.UNSPECIFIED
-
-          // We only care to set the visibility if it's private.
-          if (draft.visibility === 'PRIVATE') {
-            visibility = ResourceVisibility.PRIVATE
-          }
-
-          // We must only specify the visibility if this is a first publish.
-          // For subsequent publishes we set it to unspecified, to let the server decide.
-          if (draft.deps?.length > 0) {
-            visibility = ResourceVisibility.UNSPECIFIED
-          }
+          // The app signs the Ref itself, so the server can't fill in the visibility later. A first
+          // publish takes it from the draft. An edit takes it from the published document: an edit of
+          // a private document signed without it would make the document public.
+          const isPrivate = draft.deps?.length > 0 ? destinationIsPrivate : draft.visibility === 'PRIVATE'
+          const visibility = isPrivate ? ResourceVisibility.PRIVATE : ResourceVisibility.UNSPECIFIED
 
           const docPath = hmIdPathToEntityQueryPath(resolvedDestinationId.path || [])
 

@@ -131,7 +131,7 @@ func TestPrivateDocSecurity_ServerModeRequiresRootCapabilityForPrivateRead(t *te
 	require.NoError(t, publicDoc.SetMetadata("title", "Public replacement"))
 	publicChange, err := publicDoc.SignChange(alice.me.Account)
 	require.NoError(t, err)
-	publicRef, err := publicDoc.Ref(alice.me.Account, blob.VisibilityPublic)
+	publicRef, err := publicDoc.Ref(alice.me.Account, blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.Put(ctx, publicChange))
 	require.NoError(t, alice.idx.Put(ctx, publicRef))
@@ -328,24 +328,15 @@ func TestPrivateDocSecurity_GetDocumentChangeLeaksBlob(t *testing.T) {
 // before the DAG JSON handler calls blockstore.Get().
 // See TestMakeBlobDAGJSONHandler_ServerMode in backend/daemon/http_test.go.
 
-// VULN-5: CreateRef always creates refs with VisibilityPublic.
-// When CreateRef is called for a path that currently holds a private document,
-// the Ref blob is created with blob.VisibilityPublic (hardcoded in documents.go).
-// This means if someone creates a Ref to update a private document,
-// the Ref itself becomes public, leaking that the document path exists.
-//
-// WARNING: this is NOT a regression test. It asserts nothing and ends in a t.Log, so it passes
-// whether or not the vulnerability exists. VULN-5 is still open. Do not read a green CI run here as
-// coverage. See .agents/skills/security-audit/resources/audit-log.md.
-func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
+// VULN-5: CreateRef used to sign every Ref as public. A Ref for a path that holds a private
+// document made the document public and exposed its history.
+func TestPrivateDocSecurity_CreateRefKeepsPrivateDocumentsPrivate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	// Use a default-mode server so we can create the Ref, then check from ServerMode.
 	alice := newTestDocsAPI(t, "alice")
 	account := alice.me.Account.PublicKey.String()
 
-	// Create a private document.
 	privateDoc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
 		SigningKeyName: "main",
 		Account:        account,
@@ -359,7 +350,13 @@ func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Create a Ref for the private document.
+	isPrivate := func() bool {
+		vis, err := alice.idx.GetDocumentVisibility(ctx, alice.me.Account.Principal(), "/secret")
+		require.NoError(t, err)
+		return vis == blob.VisibilityPrivate
+	}
+
+	// A version Ref for the private document comes out private.
 	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
 		Account:        account,
 		Path:           "/secret",
@@ -368,23 +365,27 @@ func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
 			Target: &documents.RefTarget_Version_{
 				Version: &documents.RefTarget_Version{
 					Version: privateDoc.Version,
-					Genesis: privateDoc.Version,
+					Genesis: privateDoc.Genesis,
 				},
 			},
 		},
 	})
 	require.NoError(t, err)
+	require.True(t, isPrivate())
 
-	// Now create a ServerMode view of the same database.
-	// The Ref was created with VisibilityPublic, so the document info
-	// might now be exposed via listings on a gateway.
-	alicePub := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
-	_ = alicePub
-
-	// This test documents the issue. The fix would be for CreateRef to inherit
-	// the visibility from the existing document at that path.
-	// Currently, blob.NewRef is always called with blob.VisibilityPublic in CreateRef.
-	t.Log("VULN-5: CreateRef always hardcodes VisibilityPublic — Ref blobs for private docs should inherit private visibility")
+	// Private documents don't move, so a redirect from one is refused.
+	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
+		Account:        account,
+		Path:           "/secret",
+		SigningKeyName: "main",
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Redirect_{
+				Redirect: &documents.RefTarget_Redirect{Path: "/elsewhere"},
+			},
+		},
+	})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
+	require.True(t, isPrivate())
 }
 
 // VULN-6a: GetCommentReplyCount leaks reply count for private comments.

@@ -59,7 +59,7 @@ func newAuthorityFixture(t *testing.T, withCaps bool) authorityFixture {
 		f.caps = append(f.caps, capability)
 	}
 
-	f.putDocument(t, f.owner, "/parent/child", blob.VisibilityPublic)
+	f.putDocument(t, f.owner, "/parent/child", blob.VisibilityDefault)
 	f.private = f.putDocument(t, bob, "/private", blob.VisibilityPrivate)
 	profile, err := blob.NewProfile(carol, "Carol", "", "", carol.Principal(), f.clock.MustNow())
 	require.NoError(t, err)
@@ -125,7 +125,7 @@ func TestMaintainRBSRIndex_AuthorityForwardTarget(t *testing.T) {
 	f := newAuthorityFixture(t, true)
 	david := coretest.NewTester("david").Account
 	landing := blob.IRI("hm://" + david.Principal().String() + "/landing")
-	landingBlobs := f.putDocument(t, david, "/landing", blob.VisibilityPublic)
+	landingBlobs := f.putDocument(t, david, "/landing", blob.VisibilityDefault)
 	keys := []DiscoveryKey{
 		{IRI: landing},
 		{IRI: landing, Recursive: true},
@@ -138,7 +138,7 @@ func TestMaintainRBSRIndex_AuthorityForwardTarget(t *testing.T) {
 		require.NotContains(t, itemSetForScope(t, f.db, scopeIDs[key]), f.id(t, f.caps[0]))
 	}
 
-	ref, err := blob.NewRef(david, 0, landingBlobs[0].Cid(), david.Principal(), "/landing", []cid.Cid{landingBlobs[0].Cid()}, f.clock.MustNow(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(david, 0, landingBlobs[0].Cid(), david.Principal(), "/landing", []cid.Cid{landingBlobs[0].Cid()}, f.clock.MustNow(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, f.idx.Put(t.Context(), ref))
 	refID := f.id(t, ref)
@@ -209,7 +209,7 @@ func TestMaintainRBSRIndex_AuthorityExistingForwardTarget(t *testing.T) {
 	f.idx.SetIndexedHook(MaintainRBSRIndex)
 	// Ordinary maintenance must not expand anchors of existing authority-only
 	// members either. Neither account root is independently selected yet.
-	f.putDocument(t, f.owner, "/parent/child", blob.VisibilityPublic)
+	f.putDocument(t, f.owner, "/parent/child", blob.VisibilityDefault)
 	require.NoError(t, f.idx.WaitIndexedHook(t.Context()))
 	for _, key := range keys {
 		got := itemSetForScope(t, f.db, scopeIDs[key])
@@ -226,7 +226,7 @@ func TestMaintainRBSRIndex_AuthorityExistingForwardTarget(t *testing.T) {
 		blob.NewOpReplaceBlock(blob.Block{ID_Good: "file", Type: "File", Link: "ipfs://" + f.caps[1].Cid().String()}),
 	}}, f.clock.MustNow())
 	require.NoError(t, err)
-	ref, err := blob.NewRef(f.owner, 0, change.CID, f.owner.Principal(), "/parent/child", []cid.Cid{change.CID}, f.clock.MustNow(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(f.owner, 0, change.CID, f.owner.Principal(), "/parent/child", []cid.Cid{change.CID}, f.clock.MustNow(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, f.idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 	require.NoError(t, f.idx.WaitIndexedHook(t.Context()))
@@ -278,7 +278,7 @@ func TestCollectBlobs_AuthoritySelectedResources(t *testing.T) {
 			f := newAuthorityFixture(t, true)
 			david := coretest.NewTester("david").Account
 			landing := blob.IRI("hm://" + david.Principal().String() + "/landing")
-			landingBlobs := f.putDocument(t, david, "/landing", blob.VisibilityPublic)
+			landingBlobs := f.putDocument(t, david, "/landing", blob.VisibilityDefault)
 			landingChange, landingRef := f.id(t, landingBlobs[0]), f.id(t, landingBlobs[1])
 			require.NoError(t, f.db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
 				switch edge {
@@ -398,7 +398,7 @@ func TestMaintainRBSRIndex_AuthorityDependencies(t *testing.T) {
 					}
 				}
 			} else {
-				f.putDocument(t, f.owner, "/parent/child/new", blob.VisibilityPublic)
+				f.putDocument(t, f.owner, "/parent/child/new", blob.VisibilityDefault)
 				require.NoError(t, f.idx.WaitIndexedHook(t.Context()))
 			}
 
@@ -438,13 +438,13 @@ func TestCommentOnlyDiscoveryIncludesDelegationProof(t *testing.T) {
 
 	change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	agent, err := blob.NewCapability(bob.Account, bob.Device.Principal(), bob.Account.Principal(), "", blob.RoleAgent, "", clock.MustNow())
 	require.NoError(t, err)
 	// Bob's session key comments on Alice's document on behalf of Bob.
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
-		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityPublic, clock.MustNow())
+		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, agent, comment}))
 

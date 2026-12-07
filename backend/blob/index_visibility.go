@@ -15,7 +15,7 @@ type Visibility string
 
 // Blob visibility values.
 const (
-	VisibilityPublic  Visibility = "" // Empty string because all blobs were public by default when we started.
+	VisibilityDefault Visibility = "" // Empty string because all blobs were public by default when we started.
 	VisibilityPrivate Visibility = "Private"
 )
 

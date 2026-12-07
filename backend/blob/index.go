@@ -1814,7 +1814,7 @@ func (idx *indexingCtx) SaveBlob(sb structuralBlob) error {
 
 	// Record blob visibility.
 	switch {
-	case sb.Visibility == VisibilityPublic:
+	case sb.Visibility == VisibilityDefault:
 		if err := recordBlobVisibility(idx.conn, idx.blobID, 0); err != nil {
 			return fmt.Errorf("failed to record blob visibility: %w", err)
 		}
@@ -2457,22 +2457,22 @@ var qGetSiteURL = dqb.Str(`
 `)
 
 // GetDocumentVisibility returns the visibility of a document from the latest generation's metadata.
-// Returns VisibilityPublic if the document is not found or has no explicit visibility.
+// Returns VisibilityDefault if the document is not found or has no explicit visibility.
 func (idx *Index) GetDocumentVisibility(ctx context.Context, space core.Principal, path string) (Visibility, error) {
 	conn, release, err := idx.db.ReadConn(ctx)
 	if err != nil {
-		return VisibilityPublic, err
+		return VisibilityDefault, err
 	}
 	defer release()
 
 	iri, err := NewIRI(space, path)
 	if err != nil {
-		return VisibilityPublic, err
+		return VisibilityDefault, err
 	}
 
 	vis, err := sqlitex.QueryOne[string](conn, qGetDocumentVisibility(), iri)
 	if err != nil {
-		return VisibilityPublic, err
+		return VisibilityDefault, err
 	}
 
 	return Visibility(vis), nil

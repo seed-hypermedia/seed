@@ -2994,7 +2994,7 @@ func (srv testServer) PublishDocumentChangeForTest(ctx context.Context, in *apit
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
 		visibility = blob.VisibilityPrivate
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
@@ -3572,7 +3572,7 @@ func TestPrepareChangeAndSubmit(t *testing.T) {
 		"/prepare-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -3701,7 +3701,7 @@ func TestPrepareChangeTakesOverRedirect(t *testing.T) {
 		"/mirror",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
@@ -4109,7 +4109,7 @@ func TestPrepareChangeStampsAfterDependencies(t *testing.T) {
 	require.NoError(t, err)
 
 	ref, err := blob.NewRef(alice.me.Account, doc.GenerationInfo.Generation, genesis, alice.me.Account.Principal(),
-		"/clock", []cid.Cid{parent.CID}, time.Now().Round(blob.ClockPrecision), blob.VisibilityPublic)
+		"/clock", []cid.Cid{parent.CID}, time.Now().Round(blob.ClockPrecision), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{parent, ref}))
 
@@ -4190,7 +4190,7 @@ func TestPrepareChangeTakesOverCrossSpaceRepublish(t *testing.T) {
 		"/mirror",
 		[]cid.Cid{signed.CID},
 		clock.MustNow(),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signed, ref}))
@@ -4281,7 +4281,7 @@ func TestPrepareChangeBlockReordering(t *testing.T) {
 		"/reorder-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4378,7 +4378,7 @@ func TestPrepareChangeRelistedLevelAndClearedMap(t *testing.T) {
 		"/relist-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4495,7 +4495,7 @@ func TestPrepareChangeParentsAndChildrenInOneRequest(t *testing.T) {
 			path,
 			[]cid.Cid{signedChange.CID},
 			time.Now().Round(blob.ClockPrecision),
-			blob.VisibilityPublic,
+			blob.VisibilityDefault,
 		)
 		require.NoError(t, err)
 		require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
@@ -4603,7 +4603,7 @@ func TestPrepareChangeMetadataUpdate(t *testing.T) {
 		"/metadata-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4970,7 +4970,7 @@ func TestHomeGenesisBootstrap(t *testing.T) {
 		require.NotEqual(t, genesis.CID.String(), sdkGenesisCID.String(), "precondition: daemon and SDK address the same bytes differently")
 
 		// A client-signed home Ref at generation 1, as the SDK's publishDocument writes.
-		ref, err := blob.NewRef(kp, 1, sdkGenesisCID, space, "", []cid.Cid{sdkGenesisCID}, time.Now().UTC().Round(blob.ClockPrecision), blob.VisibilityPublic)
+		ref, err := blob.NewRef(kp, 1, sdkGenesisCID, space, "", []cid.Cid{sdkGenesisCID}, time.Now().UTC().Round(blob.ClockPrecision), blob.VisibilityDefault)
 		require.NoError(t, err)
 		require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{sdkGenesis, ref}))
 

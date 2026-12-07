@@ -39,7 +39,7 @@ func TestCanPeerAccessCIDDeniesBlobWithoutVisibility(t *testing.T) {
 		Ops: []OpMap{must.Do2(NewOpSetKey("cover", "ipfs://"+image.Cid().String()))},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(bob.Account, 0, change.CID, bob.Account.Principal(), "/public", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bob.Account, 0, change.CID, bob.Account.Principal(), "/public", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 

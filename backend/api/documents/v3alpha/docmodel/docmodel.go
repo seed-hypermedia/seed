@@ -1141,7 +1141,7 @@ func annotationsToProto(in []blob.Annotation) ([]*documents.Annotation, error) {
 // It's largely the same, but we use CBOR in our permanent data, and we use protobuf in our API.
 func VisibilityToProto(bv blob.Visibility) documents.ResourceVisibility {
 	switch bv {
-	case blob.VisibilityPublic:
+	case blob.VisibilityDefault:
 		return documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
 	case blob.VisibilityPrivate:
 		return documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE

@@ -97,3 +97,27 @@ describe('ref generation encoding', () => {
     expect(decoded['generation']).toBeUndefined()
   })
 })
+
+describe('ref visibility encoding', () => {
+  const base = {space: TEST_ACCOUNT_UID, path: '/secret', genesis: TEST_GENESIS_CID, generation: 1}
+
+  it('marks every kind of Ref Private when asked', async () => {
+    const refs = await Promise.all([
+      createVersionRef({...base, version: TEST_VERSION_CID, visibility: 'Private'}, makeSigner()),
+      createTombstoneRef({...base, visibility: 'Private'}, makeSigner()),
+      createRedirectRef({...base, targetPath: '/elsewhere', visibility: 'Private'}, makeSigner()),
+    ])
+
+    for (const ref of refs) {
+      const decoded = cborDecode(ref.blobs[0]!.data) as Record<string, unknown>
+      expect(decoded['visibility']).toBe('Private')
+    }
+  })
+
+  it('omits visibility when none is given', async () => {
+    const result = await createTombstoneRef(base, makeSigner())
+
+    const decoded = cborDecode(result.blobs[0]!.data) as Record<string, unknown>
+    expect(decoded).not.toHaveProperty('visibility')
+  })
+})

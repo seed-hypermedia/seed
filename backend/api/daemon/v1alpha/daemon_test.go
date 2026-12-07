@@ -848,6 +848,10 @@ func (f *fakeBlobIndex) PutMany(context.Context, []blocks.Block) error {
 	return f.putManyErr
 }
 
+func (f *fakeBlobIndex) CheckLocalRefs(context.Context, []blocks.Block) error {
+	return nil
+}
+
 func (f *fakeBlobIndex) Reindex(ctx context.Context) error {
 	if f.reindexFn != nil {
 		return f.reindexFn(ctx)

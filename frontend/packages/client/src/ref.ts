@@ -39,6 +39,8 @@ export type CreateTombstoneRefInput = {
   generation: number
   /** Optional capability CID string */
   capability?: string
+  /** Optional CBOR visibility value (e.g., "Private"). Omit or leave empty for public. */
+  visibility?: string
 }
 
 export type CreateRedirectRefInput = {
@@ -58,6 +60,8 @@ export type CreateRedirectRefInput = {
   republish?: boolean
   /** Optional capability CID string */
   capability?: string
+  /** Optional CBOR visibility value (e.g., "Private"). Omit or leave empty for public. */
+  visibility?: string
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -170,6 +174,7 @@ export async function createTombstoneRef(
     genesis: input.genesis,
     generation: input.generation,
     capability: input.capability,
+    visibility: input.visibility,
   })
 
   // Tombstone: empty heads
@@ -198,6 +203,7 @@ export async function createRedirectRef(
     genesis: input.genesis,
     generation: input.generation,
     capability: input.capability,
+    visibility: input.visibility,
   })
 
   // Redirect refs have no heads

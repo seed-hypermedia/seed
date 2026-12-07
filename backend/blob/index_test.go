@@ -38,7 +38,7 @@ func TestIndexIgnoresNonScalarDocumentAttributes(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -83,7 +83,7 @@ func TestIndexChangeIndexesMetadataReferences(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -150,7 +150,7 @@ func TestIndexChangeIndexesEachBlockOncePerChange(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{first, second, ref}))
 
@@ -307,7 +307,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	subdocChange, err := NewChange(bobSession, cid.Undef, nil, 0, ChangeBody{
@@ -317,7 +317,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityPublic)
+	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -370,7 +370,7 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -412,7 +412,7 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{

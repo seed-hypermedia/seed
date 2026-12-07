@@ -287,7 +287,7 @@ func TestDelegatedCommentSync(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, idx.Put(ctx, target))
 			comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice, "", []cid.Cid{target.CID}, cid.Undef, cid.Undef,
-				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityPublic, now)
+				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityDefault, now)
 			require.NoError(t, err)
 			scopes := []DiscoveryKey{
 				{IRI: blob.IRI("hm://" + alice.String()), Recursive: true},
@@ -380,7 +380,7 @@ func TestDelegatedCommentAccountMaterial(t *testing.T) {
 				change, err := blob.NewChange(material.signer, cid.Undef, nil, 0, blob.ChangeBody{}, now)
 				require.NoError(t, err)
 				require.NoError(t, idx.Put(ctx, change))
-				ref, err := blob.NewRef(material.signer, 1, change.CID, material.owner, "", []cid.Cid{change.CID}, now, blob.VisibilityPublic)
+				ref, err := blob.NewRef(material.signer, 1, change.CID, material.owner, "", []cid.Cid{change.CID}, now, blob.VisibilityDefault)
 				require.NoError(t, err)
 				require.NoError(t, idx.Put(ctx, ref))
 
@@ -395,7 +395,7 @@ func TestDelegatedCommentAccountMaterial(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, idx.Put(ctx, target))
 			comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice.Account.Principal(), "/doc", []cid.Cid{target.CID}, cid.Undef, cid.Undef,
-				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityPublic, now)
+				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityDefault, now)
 			require.NoError(t, err)
 			require.NoError(t, idx.Put(ctx, comment))
 			for _, scope := range []DiscoveryKey{
