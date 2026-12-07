@@ -49,19 +49,22 @@ func openSQLite(uri string, flags sqlite.OpenFlags, poolSize int, writePrelude, 
 		return nil, err
 	}
 
-	if err := pool.ForWrite(func(conn *sqlite.Conn) error {
-		if err := registerSQLiteFunctions(conn); err != nil {
-			return err
-		}
-		for _, stmt := range writePrelude {
-			if err := sqlitex.ExecTransient(conn, stmt, nil); err != nil {
+	// A read-only pool has no write connection to prepare.
+	if flags&sqlite.SQLITE_OPEN_READONLY == 0 {
+		if err := pool.ForWrite(func(conn *sqlite.Conn) error {
+			if err := registerSQLiteFunctions(conn); err != nil {
 				return err
 			}
-		}
+			for _, stmt := range writePrelude {
+				if err := sqlitex.ExecTransient(conn, stmt, nil); err != nil {
+					return err
+				}
+			}
 
-		return nil
-	}); err != nil {
-		return nil, err
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := pool.ForEachRead(func(conn *sqlite.Conn) error {
