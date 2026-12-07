@@ -28,7 +28,6 @@ import {Button} from './button'
 import {Input} from './components/input'
 import {DocumentListItem} from './document-list-item'
 import {DraftBadge} from './draft-badge'
-import {getSiteNavDirectory} from './navigation'
 import {MenuItemType} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {Spinner} from './spinner'
@@ -137,8 +136,6 @@ function DirectoryNoResults({searchQuery}: {searchQuery: string}) {
     </div>
   )
 }
-
-export type DirectoryItem = ReturnType<typeof getSiteNavDirectory>[number]
 
 export function DirectoryEmpty({canCreate}: {canCreate?: boolean}) {
   return (
@@ -271,23 +268,6 @@ function createPinMenuItems(resolved: ResolvedPin, actions: DocumentActionsConte
     })
   }
   return items
-}
-
-/** Hook to fetch directory data with drafts */
-export function useDirectoryData(docId: UnpackedHypermediaId) {
-  const {directory, drafts, isInitialLoading} = useDirectoryWithDrafts(docId, {
-    mode: 'Children',
-  })
-  const canSeePrivate = useCanSeePrivateDocs(docId)
-
-  const directoryItems = getSiteNavDirectory({
-    id: docId,
-    directory,
-    drafts,
-    includePrivate: canSeePrivate,
-  })
-
-  return {directoryItems, isInitialLoading}
 }
 
 /** Directory item with activity data */

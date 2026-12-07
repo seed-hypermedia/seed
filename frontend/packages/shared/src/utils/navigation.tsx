@@ -4,7 +4,6 @@ import {createContext, useCallback, useContext} from 'react'
 import {defaultRoute, type NavRoute} from '../routes'
 import {UniversalAppContext} from '../routing'
 import {useStream, useStreamSelector} from '../use-stream'
-import {hmId} from './entity-id-url'
 import type {StateStream} from './stream'
 
 if (typeof global !== 'undefined') {
@@ -197,21 +196,6 @@ export function useNavRouteOrNull(): NavRoute | null {
     return state.routes[state.routeIndex] ?? null
   })
   return nav ? navRoute : null
-}
-
-export function useRouteDocId(): UnpackedHypermediaId | null {
-  const route = useNavRoute()
-  if (route.key === 'document' || route.key === 'inspect') {
-    return route.id
-  }
-  if (route.key === 'draft') {
-    if (route.editUid) {
-      return hmId(route.editUid, {
-        path: route.editPath,
-      })
-    }
-  }
-  return null
 }
 
 /**

@@ -1,27 +1,8 @@
 import {HMMetadata} from '@seed-hypermedia/client/hm-types'
 import {getDocumentContentWidth} from '@shm/shared/utils/document-layout'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {forwardRef, useMemo, useRef, useState} from 'react'
-import {ScrollArea} from './components/scroll-area'
+import {useMemo, useRef, useState} from 'react'
 import {useMedia} from './use-media'
-
-export const MainWrapper = forwardRef<any, {noScroll?: boolean; children?: React.ReactNode}>(function MainWrapper(
-  {children, noScroll = false, ...props},
-  ref,
-) {
-  return (
-    <div ref={ref} className="content-wrapper flex flex-1 flex-col" {...props}>
-      {noScroll ? (
-        children
-      ) : (
-        // TODO: we cannot remove this ID here because the SlashMenu is referencing this!
-        <ScrollArea id="scroll-page-wrapper">{children}</ScrollArea>
-      )}
-    </div>
-  )
-})
-
-export type LayoutMode = 'mobile' | 'tablet' | 'desktop'
 export type BreakpointConfig = {
   mobileBreakpoint: number
   tabletBreakpoint: number

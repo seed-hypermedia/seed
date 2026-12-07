@@ -4,7 +4,6 @@ import {client} from '@/trpc'
 import {createTombstoneRef, followToDocument, type SeedClient} from '@seed-hypermedia/client'
 import {DiscoveryState, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {BIG_INT} from '@shm/shared/constants'
-import {createQueryResolver} from '@shm/shared/models/directory'
 import {prepareHMDocumentInfo} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
@@ -165,9 +164,6 @@ export function useMoveChildrenAndDeleteDocument(opts?: UseMutationOptions<void,
 
 // Use shared resource fetcher
 export const fetchResource = createResourceFetcher(grpcClient)
-
-export const fetchQuery = createQueryResolver(grpcClient)
-
 // Discovery state streams - managed locally but updated via tRPC subscriptions
 const discoveryStreams = new Map<
   string,
@@ -217,23 +213,7 @@ export function getAggregatedDiscoveryStream() {
 }
 
 // Active discoveries list - subscribe to main process
-const [writeActiveDiscoveries, activeDiscoveriesStream] = writeableStateStream<DiscoveryState[]>([])
-
 let activeDiscoveriesSubscription: {unsubscribe: () => void} | null = null
-
-function ensureActiveDiscoveriesSubscription() {
-  if (activeDiscoveriesSubscription) return
-  activeDiscoveriesSubscription = client.sync.activeDiscoveries.subscribe(undefined, {
-    onData: (discoveries) => {
-      writeActiveDiscoveries(discoveries)
-    },
-  })
-}
-
-export function getActiveDiscoveriesStream() {
-  ensureActiveDiscoveriesSubscription()
-  return activeDiscoveriesStream
-}
 
 /** Clean up all renderer-side subscriptions. Call on window unload to prevent leaks. */
 export function cleanupAllEntitySubscriptions() {

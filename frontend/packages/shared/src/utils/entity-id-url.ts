@@ -1400,13 +1400,6 @@ export function getVersionHeads(version: string | null | undefined): string[] {
   return version.split('.').filter(Boolean)
 }
 
-export function hmIdMatches(a: UnpackedHypermediaId, b: UnpackedHypermediaId) {
-  return (
-    // @ts-expect-error
-    a.type === b.type && a.uid === b.uid && a.version == b.version && pathMatches(a.path, b.path)
-  )
-}
-
 export function pathMatches(a: string[] | null, b: string[] | null | undefined) {
   // Handle cases where either value is null/undefined and the other is empty array
   if (!a && (!b || b.length === 0)) return true
@@ -1436,12 +1429,4 @@ export function latestId(id: UnpackedHypermediaId): UnpackedHypermediaId {
     latest: true,
     version: null,
   }
-}
-
-export function getParent(id: UnpackedHypermediaId | null | undefined): UnpackedHypermediaId | null {
-  if (!id) return null
-  const parentPath = id.path?.slice(0, -1) || []
-  return hmId(id.uid, {
-    path: parentPath,
-  })
 }

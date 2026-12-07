@@ -1,1 +1,1 @@
-export {SizableText, Text, type SizableTextProps, type TextProps} from './components/text'
+export {SizableText, Text} from './components/text'

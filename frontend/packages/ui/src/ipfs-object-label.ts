@@ -14,10 +14,6 @@ const DAG_CBOR_CODE = 0x71
 
 export type IpfsObjectKind = 'file' | 'object' | 'schema' | 'instance'
 
-export function shortCid(cid: string): string {
-  return cid.length > 18 ? `${cid.slice(0, 9)}…${cid.slice(-6)}` : cid
-}
-
 /** The name of a schema: its bundled page's name; a legacy root `name` on the blob; else the fallback. */
 function schemaName(schema: Record<string, any> | undefined, fallback: string, cid?: string): string {
   const slug = cid ? nameForCid(cid) : undefined

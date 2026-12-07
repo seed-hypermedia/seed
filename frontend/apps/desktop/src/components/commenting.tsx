@@ -10,9 +10,7 @@ import {createComment} from '@seed-hypermedia/client'
 import {
   HMBlockNode,
   HMCommentDraftSchema,
-  HMCommentGroup,
   HMComment,
-  HMListDiscussionsOutput,
   HMMetadataPayload,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -23,7 +21,6 @@ import {BlockNode} from '@shm/shared/client/.generated/documents/v3alpha/documen
 import type {InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {hasBlockContent} from '@shm/shared/content'
 import {getMentionThreadContext, useDocumentComments} from '@shm/shared/models/comments'
-import {useContacts} from '@shm/shared/models/contacts'
 import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import type {CommentComposerInput} from '@shm/shared/models/comment-composer-machine'
@@ -39,21 +36,6 @@ import {Tooltip} from '@shm/ui/tooltip'
 import {Check, SendHorizonal, X} from 'lucide-react'
 import React, {memo, ReactNode, useCallback, useEffect, useMemo, useRef} from 'react'
 import {useContactSubscribeIntent, useDesktopAccountIntent} from './desktop-intents'
-
-export function useCommentGroupAuthors(commentGroups: HMCommentGroup[]): HMListDiscussionsOutput['authors'] {
-  const commentGroupAuthors = new Set<string>()
-  commentGroups.forEach((commentGroup) => {
-    commentGroup.comments.forEach((comment) => {
-      commentGroupAuthors.add(comment.author)
-    })
-  })
-  const commentGroupAuthorsList = Array.from(commentGroupAuthors)
-  const authorEntities = useContacts(commentGroupAuthorsList)
-  return Object.fromEntries(
-    commentGroupAuthorsList.map((uid, index) => [uid, authorEntities[index].data]).filter(([k, v]) => !!v),
-  )
-}
-
 export const CommentBox = memo(CommentBoxImpl)
 function CommentBoxImpl(props: {
   /** Use the compact panel-footer editor. */

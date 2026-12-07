@@ -23,9 +23,6 @@ export const AbsorbResponseSchema = z.discriminatedUnion('status', [
     status: z.literal('pending'),
   }),
 ])
-/** Hosting API AbsorbResponse contract, shared with the desktop hosting flow. */
-export type AbsorbResponse = z.infer<typeof AbsorbResponseSchema>
-
 /** Hosting API CodeStartResponseSchema contract, shared with the desktop hosting flow. */
 export const CodeStartResponseSchema = z.object({
   status: z.literal('code-sent'),
@@ -51,25 +48,11 @@ export const CreateSiteResponseSchema = z.object({
   registrationSecret: z.string(),
   setupUrl: z.string(),
 })
-/** Hosting API CreateSiteResponse contract, shared with the desktop hosting flow. */
-export type CreateSiteResponse = z.infer<typeof CreateSiteResponseSchema>
-
-/** Hosting API CreateSiteDomainRequestSchema contract, shared with the desktop hosting flow. */
-export const CreateSiteDomainRequestSchema = z.object({
-  hostname: z.string(),
-  currentSiteUrl: z.string(),
-})
-/** Hosting API CreateSiteDomainRequest contract, shared with the desktop hosting flow. */
-export type CreateSiteDomainRequest = z.infer<typeof CreateSiteDomainRequestSchema>
-
 /** Hosting API CreateSiteDomainResponseSchema contract, shared with the desktop hosting flow. */
 export const CreateSiteDomainResponseSchema = z.object({
   hostname: z.string(),
   domainId: z.string(),
 })
-/** Hosting API CreateSiteDomainResponse contract, shared with the desktop hosting flow. */
-export type CreateSiteDomainResponse = z.infer<typeof CreateSiteDomainResponseSchema>
-
 /** Hosting API HostInfoResponseSchema contract, shared with the desktop hosting flow. */
 export const HostInfoResponseSchema = z.object({
   serviceErrorMessage: z.string().optional(),

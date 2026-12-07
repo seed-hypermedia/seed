@@ -1,13 +1,5 @@
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {
-  getDocumentTitle,
-  packReferenceUrl,
-  SearchResult,
-  unpackHmId,
-  useRouteLinkHref,
-  useSearch,
-  useUniversalAppContext,
-} from '@shm/shared'
+import {getDocumentTitle, packReferenceUrl, SearchResult, unpackHmId, useRouteLinkHref, useSearch} from '@shm/shared'
 import {ContentTypeFilter, SearchType} from '@shm/shared/client/.generated/entities/v1alpha/entities_pb'
 import {useResource} from '@shm/shared/models/entity'
 import {formatPathSegment} from '@shm/shared/models/mention-ranking'
@@ -17,15 +9,10 @@ import {ScrollArea} from './components/scroll-area'
 import {Search} from './icons'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
-import {usePopoverState} from './use-popover-state'
-
-import {IS_WEB} from '@shm/shared/constants'
 import {useDebounce} from '@shm/shared/utils/use-debounce'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
 import {Input} from './components/input'
-import {Popover, PopoverContent, PopoverTrigger} from './components/popover'
 import {HMIcon} from './hm-icon'
-import {Separator} from './separator'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
@@ -193,189 +180,6 @@ export function MobileSearch({
           </ScrollArea>
         </div>
       ) : null}
-    </div>
-  )
-}
-
-export function HeaderSearch({siteHomeId}: {siteHomeId: UnpackedHypermediaId | null}) {
-  const popoverState = usePopoverState()
-  const [searchValue, setSearchValue] = useState('')
-  const trimmedSearchValue = searchValue.trim()
-  const debouncedSearchValue = useDebounce(trimmedSearchValue, SEARCH_DEBOUNCE_MS)
-  const isDebouncing = trimmedSearchValue.length > 0 && debouncedSearchValue !== trimmedSearchValue
-  const searchResults = useSiteSearch(debouncedSearchValue, siteHomeId)
-  const isLoading = isDebouncing || searchResults.isFetching
-  const resultEntities = isDebouncing ? [] : searchResults.entities
-  const [focusedIndex, setFocusedIndex] = useState(0)
-  const universalAppContext = useUniversalAppContext()
-
-  // Clear search when popover closes
-  useEffect(() => {
-    if (!popoverState.open) {
-      setSearchValue('')
-      setFocusedIndex(0)
-    }
-  }, [popoverState.open])
-
-  // Listen for Command+K / Ctrl+K keyboard shortcut
-  useEffect(() => {
-    if (!IS_WEB) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input, textarea, or contenteditable
-      const target = e.target as HTMLElement
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
-        return
-      }
-
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault()
-        popoverState.onOpenChange(true)
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [popoverState])
-
-  const searchItems: SearchResult[] = toSearchResults(resultEntities)
-
-  useEffect(() => {
-    if (focusedIndex >= searchItems.length) setFocusedIndex(0)
-  }, [focusedIndex, searchItems])
-
-  return (
-    <div className="hidden flex-col sm:flex">
-      <Popover
-        {...popoverState}
-        onOpenChange={(open) => {
-          popoverState.onOpenChange(open)
-        }}
-      >
-        <Tooltip content="Search">
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className={cn(
-                'h-8 rounded-full border-1 border-transparent p-0',
-                popoverState.open && 'dark:bg-muted bg-black/5',
-              )}
-            >
-              <Search className="size-4" />
-            </Button>
-          </PopoverTrigger>
-        </Tooltip>
-        <PopoverContent align="end" side="bottom" className="p-0">
-          <div className="flex h-[calc(100vh-100px)] max-h-[600px] flex-col">
-            <div className="relative flex items-center gap-2 self-stretch p-2">
-              <Search className="absolute top-1/2 left-4 z-30 size-4 -translate-y-1/2" />
-              {isLoading ? (
-                <Spinner className="text-muted-foreground absolute top-1/2 right-4 z-30 size-4 -translate-y-1/2" />
-              ) : null}
-              <Input
-                value={searchValue}
-                className="h-8 flex-1 pr-8 pl-8"
-                onChange={(e) => {
-                  setSearchValue(e.target.value)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault()
-                    popoverState.onOpenChange(false)
-                  }
-
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-
-                    if (!universalAppContext || isLoading) {
-                      return
-                    }
-
-                    const selectedEntity = resultEntities[focusedIndex]
-
-                    if (!selectedEntity) {
-                      return
-                    }
-
-                    universalAppContext.openRoute?.({
-                      key: 'document',
-                      id: selectedEntity.id,
-                    })
-
-                    popoverState.onOpenChange(false)
-                  }
-
-                  if (e.key === 'ArrowUp') {
-                    e.preventDefault()
-                    if (!searchItems.length) return
-                    setFocusedIndex((prev) => (prev - 1 + searchItems.length) % searchItems.length)
-                  }
-
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault()
-                    if (!searchItems.length) return
-                    setFocusedIndex((prev) => (prev + 1) % searchItems.length)
-                  }
-                }}
-              />
-            </div>
-            <div className="min-h-0 w-full max-w-2xl flex-1">
-              <ScrollArea>
-                <div className="flex flex-col">
-                  {searchItems.length > 0 ? (
-                    searchItems.map((item: SearchResult, index: number) => {
-                      return (
-                        <Fragment key={item.key}>
-                          <div
-                            ref={
-                              focusedIndex === index
-                                ? (el) => {
-                                    if (el) {
-                                      const container = el.closest('[data-radix-scroll-area-viewport]')
-                                      if (container) {
-                                        const containerRect = container.getBoundingClientRect()
-                                        const elementRect = el.getBoundingClientRect()
-
-                                        if (elementRect.bottom > containerRect.bottom) {
-                                          container.scrollTop += elementRect.bottom - containerRect.bottom
-                                        } else if (elementRect.top < containerRect.top) {
-                                          container.scrollTop -= containerRect.top - elementRect.top
-                                        }
-                                      }
-                                    }
-                                  }
-                                : undefined
-                            }
-                          >
-                            <SearchResultItem
-                              item={item}
-                              siteHomeId={siteHomeId}
-                              selected={focusedIndex === index}
-                              // onSelect={() => {
-                              //   popoverState.onOpenChange(false)
-                              // }}
-                            />
-                          </div>
-                          {index === searchItems.length - 1 ? undefined : <Separator />}
-                        </Fragment>
-                      )
-                    })
-                  ) : (
-                    <SearchStatusMessage
-                      query={trimmedSearchValue}
-                      isLoading={isLoading}
-                      isError={searchResults.isError}
-                      hasResults={searchItems.length > 0}
-                    />
-                  )}
-                </div>
-              </ScrollArea>
-            </div>
-          </div>
-        </PopoverContent>
-      </Popover>
     </div>
   )
 }
