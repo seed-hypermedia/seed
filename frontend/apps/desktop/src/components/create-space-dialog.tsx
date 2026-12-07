@@ -16,7 +16,7 @@ import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {nanoid} from 'nanoid'
 import {useCallback, useState, type ReactNode} from 'react'
-import {useCreateAccountDialog} from './create-account'
+import {useCreateIdentityDialog} from './desktop-auth-dialog'
 import {useDesktopAccountIntent} from './desktop-intents'
 
 // Imperative opener for the "Create a space" panel.
@@ -50,7 +50,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
   const selectedAccountId = useSelectedAccountId()
   const home = useResource(selectedAccountId ? hmId(selectedAccountId) : undefined)
   const accountIntent = useDesktopAccountIntent()
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const [busy, setBusy] = useState(false)
 
   async function writeHomeDraft(state: CreateSpaceFormState, accountUid: string) {
@@ -95,7 +95,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
   } else if (selectedAccountId && (homeType === 'document' || homeType === 'redirect')) {
     body = (
       <SpaceExists
-        onUseDifferentAccount={() => createAccountDialog.open({})}
+        onUseDifferentAccount={createIdentityDialog.open}
         onGoToSpace={() => {
           navigate({key: 'document', id: hmId(selectedAccountId)})
           onClose()
@@ -115,7 +115,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
     <>
       {body}
       {accountIntent.content}
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
     </>
   )
 }

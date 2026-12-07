@@ -1,13 +1,14 @@
 import {Button} from '@/frontend/components/ui/button'
 import {Card, CardContent} from '@/frontend/components/ui/card'
-import * as navigation from '@/frontend/navigation'
+import {useActions, useAppState} from '@/frontend/store'
 import {Check} from 'lucide-react'
 
 /**
  * Success screen shown after the account is secured with a password.
  */
 export function IdentitySecuredView() {
-  const navigate = navigation.useHashNavigate()
+  const {vaultConnectionInProgress} = useAppState()
+  const actions = useActions()
 
   return (
     <Card>
@@ -21,7 +22,7 @@ export function IdentitySecuredView() {
             Your password has been set and your recovery words have been generated.
           </p>
         </div>
-        <Button className="w-full" onClick={() => navigate('/profile/create')}>
+        <Button className="w-full" loading={vaultConnectionInProgress} onClick={actions.continueAfterSecuring}>
           Continue
         </Button>
       </CardContent>

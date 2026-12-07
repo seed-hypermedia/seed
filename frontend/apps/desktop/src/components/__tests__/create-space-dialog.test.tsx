@@ -25,8 +25,8 @@ vi.mock('@shm/shared/models/entity', () => ({useResource: () => state.home}))
 vi.mock('../desktop-intents', () => ({
   useDesktopAccountIntent: () => ({content: null, requireAccount: state.requireAccount}),
 }))
-vi.mock('../create-account', () => ({
-  useCreateAccountDialog: () => ({open: state.openCreateAccount, content: null}),
+vi.mock('../desktop-auth-dialog', () => ({
+  useCreateIdentityDialog: () => ({open: state.openCreateAccount, content: null}),
 }))
 vi.mock('@shm/ui/create-space-form', () => ({
   CreateSpaceForm: ({onComplete}: {onComplete: (formState: unknown) => void}) => (

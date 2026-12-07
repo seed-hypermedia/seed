@@ -49,6 +49,7 @@ export interface SessionInfo {
 type VaultConnectionRequest = {
   connectToken: string
   siteName?: string
+  hasLocalAccounts?: true
   pendingCredential?: {
     credentialId: string
     secret: string
@@ -369,10 +370,12 @@ function parseVaultConnectionRequest(urlLike: URL | string): VaultConnectionRequ
   }
 
   const siteName = (params.get('siteName') ?? '').trim().slice(0, 100)
+  const hasLocalAccounts = params.get('localAccounts') === '1'
 
   return {
     connectToken,
     ...(siteName ? {siteName} : {}),
+    ...(hasLocalAccounts ? {hasLocalAccounts: true as const} : {}),
   }
 }
 
@@ -1247,7 +1250,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
 
         state.decryptedDEK = dek
         await actions.loadVaultData()
-        navigator.go('/profile/create')
+        await actions.continueAfterSecuring()
         await actions.checkSession()
       } catch (e) {
         console.error('Passkey registration error:', e)
@@ -2221,6 +2224,21 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
         state.error = getErrorMessage(e, 'Invalid vault connection request')
         state.vaultConnectionRequest = null
       }
+    },
+
+    /**
+     * Continue sign-up once the new identity is secured: create a profile, or, when the desktop
+     * app connecting brings its own identities, connect it right away.
+     */
+    async continueAfterSecuring() {
+      if (state.vaultConnectionRequest?.hasLocalAccounts && !state.delegationRequest) {
+        const didConnect = await actions.completeVaultConnection()
+        if (!didConnect) {
+          navigator.go('/connect')
+        }
+        return
+      }
+      navigator.go('/profile/create')
     },
 
     /** Complete Vault Connect by reusing or registering a daemon credential. Returns true on success. */

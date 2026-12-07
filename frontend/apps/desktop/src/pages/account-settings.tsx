@@ -1,6 +1,5 @@
 import {useAppContext} from '@/app-context'
-import {useCreateAccountDialog} from '@/components/create-account'
-import {useDesktopAuthDialog} from '@/components/desktop-auth-dialog'
+import {useCreateIdentityDialog, useDesktopAuthDialog} from '@/components/desktop-auth-dialog'
 import {useEditProfileDialog} from '@/components/edit-profile-dialog'
 import {
   useChangeVaultEmailStart,
@@ -84,7 +83,7 @@ export default function AccountSettingsPage() {
   const myAccountIds = useMyAccountIds()
   const accountIds = myAccountIds.data || []
   const accountQueries = useAccounts(accountIds)
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const editProfileDialog = useEditProfileDialog()
   const {pickKeyImportFile, pickKeyExportFile} = useAppContext()
   const importKey = useImportKey()
@@ -184,7 +183,7 @@ export default function AccountSettingsPage() {
         vaultEmail={isRemoteConnected ? vaultEmail.data?.trim() || undefined : undefined}
         onSelectVault={() => replace({key: 'account-settings', view: 'vault'})}
         onSelectAccount={selectAccount}
-        onAddAccount={() => createAccountDialog.open({})}
+        onAddAccount={() => createIdentityDialog.open()}
         onImportKey={() => setImportOpen(true)}
       >
         {isVaultSelected ? (
@@ -197,7 +196,7 @@ export default function AccountSettingsPage() {
           </div>
         )}
       </AccountSettingsLayout>
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
       {editProfileDialog.content}
       <ImportKeyDialog
         open={importOpen}
@@ -350,6 +349,7 @@ function VaultSettings() {
     // is responsible for merging this device's local identities into the remote
     // vault as part of completing the connection (see vault.finishConnection).
     authDialog.open({
+      connectOnly: true,
       onReady: () => {
         setSelectedMode('remote')
         toast.success('Connected to remote vault')

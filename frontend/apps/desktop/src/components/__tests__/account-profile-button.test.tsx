@@ -23,8 +23,7 @@ vi.mock('@/models/daemon', () => ({
 vi.mock('@/models/experiments', () => ({useExperiments: () => ({data: {}})}))
 vi.mock('@/utils/navigation-container', () => ({queryDevtoolsOpen: undefined, RouteDialog: () => null}))
 vi.mock('@shm/ui/universal-dialog', () => ({useAppDialog: () => ({})}))
-vi.mock('../create-account', () => ({useCreateAccountDialog: () => ({})}))
-vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({})}))
+vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({}), useCreateIdentityDialog: () => ({})}))
 vi.mock('@/selected-account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/selected-account')>()),
   useSelectedAccountId: () => 'account-1',

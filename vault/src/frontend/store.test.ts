@@ -2411,6 +2411,46 @@ describe('vault connection flow', () => {
     expect(state.error).toContain('Invalid vault connection fragment')
   })
 
+  function createSignedUpStore() {
+    const putVaultConnect = mock(async () => ({success: true, expireTime: Date.now() + 120_000}))
+    const store = createStore(
+      createMockClient({
+        addSecretCredential: async () => ({success: true, credentialId: 'secret-credential'}),
+        putVaultConnect,
+      }),
+      createMockBlockstore(),
+    )
+    const navigate = mock()
+    store.navigator.setNavigate(navigate)
+    store.state.decryptedDEK = new Uint8Array(64).fill(9)
+    store.state.session = {authenticated: true, relyingPartyOrigin: 'https://example.com', userId: 'user-123'}
+    return {...store, navigate, putVaultConnect}
+  }
+
+  test('connects the desktop app right after sign-up when it brings its own identities', async () => {
+    const {state, actions, navigate, putVaultConnect} = createSignedUpStore()
+    actions.parseVaultConnectionFromUrl(
+      `https://example.com/vault/connect#token=${encodeURIComponent(connectToken)}&localAccounts=1`,
+    )
+    expect(state.vaultConnectionRequest).toEqual({connectToken, hasLocalAccounts: true})
+
+    await actions.continueAfterSecuring()
+
+    expect(putVaultConnect).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith('/connect/success')
+    expect(navigate).not.toHaveBeenCalledWith('/profile/create')
+  })
+
+  test('asks for a profile after sign-up when the desktop app has no identities of its own', async () => {
+    const {actions, navigate, putVaultConnect} = createSignedUpStore()
+    actions.parseVaultConnectionFromUrl(`https://example.com/vault/connect#token=${encodeURIComponent(connectToken)}`)
+
+    await actions.continueAfterSecuring()
+
+    expect(putVaultConnect).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('/profile/create')
+  })
+
   test('keeps pending request when mailbox post fails', async () => {
     const addSecretCredential = mock(async () => ({success: true, credentialId: 'secret-credential'}))
     const putVaultConnect = mock(async () => {

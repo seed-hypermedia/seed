@@ -26,7 +26,7 @@ export function buildVaultConnectionURL(
   vaultUrl: string,
   connectToken: string,
   callbackBase: string,
-  siteName?: string,
+  {siteName, hasLocalAccounts}: {siteName?: string; hasLocalAccounts?: boolean} = {},
 ): string {
   const vaultOrigin = normalizeVaultOriginURL(vaultUrl, 'vault URL')
   normalizeVaultOriginURL(callbackBase, 'callback URL')
@@ -34,6 +34,7 @@ export function buildVaultConnectionURL(
   connectionURL.pathname = connectionURL.pathname ? `${connectionURL.pathname}/connect` : '/connect'
   const fragmentParams = new URLSearchParams({token: connectToken})
   if (siteName) fragmentParams.set('siteName', siteName)
+  if (hasLocalAccounts) fragmentParams.set('localAccounts', '1')
   connectionURL.hash = fragmentParams.toString()
   return connectionURL.toString()
 }

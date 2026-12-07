@@ -107,8 +107,7 @@ import {BookmarkButton} from './bookmarking'
 import {useBookmarksPanel} from './bookmarks-panel'
 import {useCreateSpaceDialog} from './create-space-dialog'
 import {CopyReferenceButton} from './copy-reference-button'
-import {useCreateAccountDialog} from './create-account'
-import {useDesktopAuthDialog} from './desktop-auth-dialog'
+import {useCreateIdentityDialog, useDesktopAuthDialog} from './desktop-auth-dialog'
 import {usePublishSite} from './publish-site'
 import {SearchInput, SearchInputHandle} from './search-input'
 import {ShapeHomeAccountTag, useShapeHomeNeedsShaping} from './shape-home-account-tag'
@@ -212,7 +211,7 @@ export function AccountProfileButton() {
     () => (route.key === 'inspect' || route.key === 'inspect-ipfs' ? null : createInspectNavRouteFromRoute(route)),
     [route],
   )
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const authDialog = useDesktopAuthDialog()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const logout = useLogout({
@@ -405,7 +404,7 @@ export function AccountProfileButton() {
             <DropdownMenuItem
               onSelect={() => {
                 setMenuOpen(false)
-                createAccountDialog.open({})
+                createIdentityDialog.open()
               }}
             >
               <Plus className="size-4" />
@@ -512,7 +511,7 @@ export function AccountProfileButton() {
         onLogOut={() => logout.mutate()}
       />
       {authDialog.content}
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
       {createSpaceDialog.content}
       {routeDialog.content}
     </>
