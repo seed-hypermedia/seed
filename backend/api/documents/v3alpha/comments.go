@@ -388,7 +388,7 @@ var qIterCommentsServerMode = dqb.Str(targetGenesisCTE + `
 	JOIN structural_blobs sb ON sb.id = l.blob_id
 	JOIN blobs b ON b.id = l.blob_id
 	WHERE l.genesis IN (SELECT genesis FROM target_genesis)
-	AND sb.extra_attrs->>'visibility' IS NOT 'Private'
+	AND EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 	ORDER BY l.ts, l.hash
 `)
 
@@ -433,7 +433,7 @@ var qIterCommentsByAuthorServerMode = dqb.Str(`
 	JOIN blobs b ON b.id = sb.id
 	WHERE sb.rn = 1
 	AND sb.extra_attrs->>'deleted' IS NULL
-	AND sb.extra_attrs->>'visibility' IS NOT 'Private'
+	AND EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 	AND sb.id < :afterID
 	ORDER BY sb.id DESC
 	LIMIT :limit
@@ -459,7 +459,7 @@ var qIterCommentsByAuthorAuthenticated = dqb.Str(`
 	WHERE sb.rn = 1
 	AND sb.extra_attrs->>'deleted' IS NULL
 	AND (
-		sb.extra_attrs->>'visibility' IS NOT 'Private'
+		EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 		OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
 	)
 	AND sb.id < :afterID

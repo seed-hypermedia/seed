@@ -14,10 +14,10 @@ This page describes what the [daemon](../software/daemon.md) does. The [Seed des
 | Area <!-- col:sXtenxBO --> | Who reads it <!-- col:AM-xyQOk --> <!-- id:SSO2_ONf --> |
 | --- | --- |
 | `public` | everyone, always. It holds the space's [profiles](../profile.md), its AGENT [capabilities](../capability.md) and its account's [contacts](./contacts.md). |
-| `default` | everyone while the space is public. The members and the site server once it is private. It holds the space's documents, comments and writer capabilities. |
-| `members` | the members and the site server. It holds the space's private documents and comments. |
+| `default` | everyone while the space is public. The private members and the site server once it is private. It holds the space's documents, comments and writer capabilities. |
+| `private` | the private members and the site server. It holds the space's private documents and comments. |
 
-The **members** of a space are its own key and every account named by a WRITER capability for the whole space. A capability for a path writes there but makes no member. AGENT keys, such as web [session keys](../build/sign-in.md), are never members. There are no reader-only members and no revocations, so adding a member is permanent. The **site server** is the one the space's `siteUrl` names. It reads every area but writes nothing.
+The **private members** of a space are its own key and every account named by a WRITER capability for the whole space. A capability for a path writes there but makes no private member. AGENT keys, such as web [session keys](../build/sign-in.md), are never private members. They are a different set from the members who joined a site with a contact. There are no reader-only private members and no revocations, so adding one is permanent. The **site server** is the one the space's `siteUrl` names. It reads every area but writes nothing.
 
 A space is private once any of its profiles says `private: true`, and then it stays private. A space with no profile is public. [Profile](../profile.md) describes both settings.
 
@@ -26,16 +26,16 @@ A space is private once any of its profiles says `private: true`, and then it st
 Each blob a node holds is **placed** in one or more areas. A placement says where a blob is, never who reads it. Blobs get placed by whoever sends them: the app that publishes them names the area, and a peer that syncs them names the area they came from. A blob placed nowhere is held but served to nobody.
 
 The blobs that say something about a space, called **claims**, are placed where they name, whatever area they're sent with:
-  - A [Ref](../ref.md) with [visibility](../visibility.md) `Private` goes in its space's members area, and any other Ref in the default area. A send that names another area fails.
-  - A comment goes in the area of the document it's on, or the members area when it is private.
-  - A WRITER capability goes in its space's default area, with a copy in the members area of the account it names, so that account's other devices find the spaces it belongs to. That copy grants nothing there.
+  - A [Ref](../ref.md) with [visibility](../visibility.md) `Private` goes in its space's private area, and any other Ref in the default area. A send that names another area fails.
+  - A comment goes in the area of the document it's on, or the private area when it is private.
+  - A WRITER capability goes in its space's default area, with a copy in the private area of the account it names, so that account's other devices find the spaces it belongs to. That copy grants nothing there.
   - Profiles, AGENT capabilities and contacts go in a public area. They are public wherever they're placed.
 
 [Changes](../change.md) and [files](./files.md) name no area. They go where the send that carries them puts them. When the app publishes a Ref, the daemon also places the Ref's whole history in the Ref's area, with the files of that space it already holds.
 
-A blob is **served** in an area when a claim placed there reaches it through links, with every step placed in that same area. A Ref waits until its whole history is placed in its area. So the same Changes can sit in the members area as a private draft, and later in the default area through a public Ref.
+A blob is **live** in an area when a claim placed there reaches it through links, with every step placed in that same area. A Ref waits until its whole history is placed in its area. So the same Changes can sit in the private area as a private draft, and later in the default area through a public Ref.
 
-A document is in an area through its applied Refs. It is private once any of them sits in the members area, and stays private, whatever later Refs say: nothing un-places a Ref. Otherwise it is in the default area once any of them sits there, and in the public area when all of them do. The API reports this as the document's `visibility`: `DEFAULT`, `PRIVATE` or `PUBLIC`, and the same for comments. A document in a private space's default area is not a private document. It can have children that aren't private, and comments on it go in the default area. Only members and the site server read it, because they alone read the area. The daemon refuses anyone else any document with an applied Ref in an area not everyone reads.
+A document is in an area through its applied Refs. It is private once any of them sits in the private area, and stays private, whatever later Refs say: nothing un-places a Ref. Otherwise it is in the default area once any of them sits there, and in the public area when all of them do. The API reports this as the document's `visibility`: `DEFAULT`, `PRIVATE` or `PUBLIC`, and the same for comments. A document in a private space's default area is not a private document. It can have children that aren't private, and comments on it go in the default area. Only private members and the site server read it, because they alone read the area. The daemon refuses anyone else any document with an applied Ref in an area not everyone reads.
 
 ## Private documents cannot be created in the app <!-- id:0nwqhatV -->
 
@@ -52,7 +52,9 @@ The daemon's own `CreateRef` RPC writes version Refs and tombstone Refs in the a
 
 The daemon filters by area only in server mode (`-server-mode` or `SEED_SERVER_MODE=true`). Hosted [sites](./sites.md) and gateways run in server mode. In default mode the daemon accepts only callers on the same computer and trusts them, so they can read every blob. [Integrity](./integrity.md) describes both modes. <!-- id:ofQB_uNE -->
 
-On a server-mode node, anything served in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. That is a member's key. AGENT keys read nothing beyond the open areas, and the [Seed web app](../software/web.md) signs with session keys, so it has no access to private documents, nor to a private space's default area. <!-- id:cckJb-G0 -->
+On a server-mode node, anything live in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. That is a private member's key. AGENT keys read nothing beyond the open areas, and the [Seed web app](../software/web.md) signs with session keys, so it has no access to private documents, nor to a private space's default area. <!-- id:cckJb-G0 -->
+
+Search, mentions, citations, comment listings and the activity feed apply the same rule to each item they return. This is late-binding security trimming, also called ACL-aware search. The index holds no access data. Each query checks every candidate against the areas the caller reads at that moment. So one response can mix open items with private items from every space the caller is a private member of. A new capability, a revoked one, or a space turned private takes effect on the next query, with no reindexing. Each query trims before it takes its page or its nearest matches, so private items never leave a page short.
 
 ## How peers are gated <!-- id:COGK2cRq -->
 
@@ -60,7 +62,7 @@ A [peer](./network.md) proves it holds an account by signing a short-lived capab
 
 A peer speaks for the site server only if its peer ID matches the one this node got itself by looking up the space's current `siteUrl`, whichever side opened the connection. So a missing or stale lookup withholds data and never leaks it. A new `siteUrl` replaces the old server's access, and nothing needs revoking. <!-- id:VG44C2tX -->
 
-Sync goes area by area. A node serves an area to a peer that reads it: anyone for an open area, a member or the site server for the others. It refuses to reconcile an area the peer doesn't read, so a peer with no access never learns that the area holds anything. Blobs of an open area travel over Bitswap; the others over the `FetchBlobs` RPC, which checks the area again. A node accepts a push into an area that isn't open only from a member, and pushes such an area only to the space's site server. <!-- id:JDJJ5Hwi -->
+Sync goes area by area. A node serves an area to a peer that reads it: anyone for an open area, a private member or the site server for the others. It refuses to reconcile an area the peer doesn't read, so a peer with no access never learns that the area holds anything. Blobs of an open area travel over Bitswap; the others over the `FetchBlobs` RPC, which checks the area again. A node accepts a push into an area that isn't open only from a private member, and pushes such an area only to the space's site server. <!-- id:JDJJ5Hwi -->
 
 The site server is trusted because the space's profile says so. A space owner who points `siteUrl` at a hostile host gives that host the space's private blobs. This is by design: a private space needs a server. [Integrity](./integrity.md) lists this among the trusted parts. <!-- id:zESXNcTP -->
 

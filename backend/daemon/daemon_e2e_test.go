@@ -104,7 +104,7 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 		prepareVisibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 	}
 
-	prepared, err := app.RPC.DocumentsV3.PrepareChange(ctx, &documents.PrepareChangeRequest{
+	prepared, err := app.RPC.DocumentsV3.PrepareChange(docCtx, &documents.PrepareChangeRequest{
 		Account:     in.Account,
 		Path:        in.Path,
 		BaseVersion: in.BaseVersion,

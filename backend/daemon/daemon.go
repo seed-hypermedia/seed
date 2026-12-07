@@ -222,6 +222,7 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 		return nil, err
 	}
 	activitySrv := activity.NewServer(a.Storage.DB(), logging.New("seed/activity", cfg.LogLevel), &a.clean, a.Syncing)
+	activitySrv.SetServerMode(cfg.Base.ServerMode)
 
 	embedder, err := initLLM(ctx, cfg.LLM, a.Storage.DB(), logging.New("seed/llm", cfg.LogLevel), a.taskMgr, a.Index)
 	if err != nil {

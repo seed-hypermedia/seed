@@ -18,6 +18,7 @@ import (
 	"seed/backend/hlc"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/llm"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/dqb"
 	"seed/backend/util/errutil"
@@ -86,60 +87,18 @@ func isValidIriFilter(s string) bool {
 	return validIriFilterRe.MatchString(s)
 }
 
-func (srv *Server) shouldFilterPrivateForIRIGlob(ctx context.Context, iriGlob string) (bool, error) {
+// readableAreas returns what the caller may see, to bind for blob.SQLBlobReadable.
+func (srv *Server) readableAreas(ctx context.Context) (areas any, err error) {
 	if !srv.cfg.ServerMode {
-		return false, nil
+		return nil, nil
 	}
 
-	iriRaw := strings.TrimSuffix(iriGlob, "*")
-	return srv.shouldFilterPrivateForEntity(ctx, strings.TrimSuffix(iriRaw, "/"))
-}
+	err = srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err = blob.ReadableAreas(ctx, conn, true)
+		return err
+	})
 
-func (srv *Server) shouldFilterPrivateForEntity(ctx context.Context, entityID string) (bool, error) {
-	if !srv.cfg.ServerMode {
-		return false, nil
-	}
-
-	caller, ok := blob.GetAuthenticatedCaller(ctx)
-	if !ok {
-		return true, nil
-	}
-
-	account, _, ok := entityAccountPath(entityID)
-	if !ok {
-		return true, nil
-	}
-
-	allowed := false
-	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		ok, err := blob.CanWriteRootInDB(conn, account, caller)
-		if err != nil {
-			return err
-		}
-		allowed = ok
-		return nil
-	}); err != nil {
-		return true, err
-	}
-
-	return !allowed, nil
-}
-
-func entityAccountPath(entityID string) (core.Principal, string, bool) {
-	const prefix = "hm://"
-	if !strings.HasPrefix(entityID, prefix) {
-		return nil, "", false
-	}
-	rest := strings.TrimPrefix(entityID, prefix)
-	accountRaw, path, _ := strings.Cut(rest, "/")
-	account, err := core.DecodePrincipal(accountRaw)
-	if err != nil {
-		return nil, "", false
-	}
-	if path != "" {
-		path = "/" + strings.Trim(path, "/")
-	}
-	return account, path, true
+	return areas, err
 }
 
 const (
@@ -631,9 +590,9 @@ WHERE (f.type = 'profile' OR COALESCE(resolved.is_deleted, document_generations.
 // the inner top-N is the outer top-N modulo the few outer-only filters (IRI
 // resolution + GLOB).
 //
-// Args: query, type1, type2, type3, type4, type5, filterPrivate, rootDocumentsOnly,
+// Args: query, type1, type2, type3, type4, type5, readable areas, rootDocumentsOnly,
 // oversample.
-const keywordSearchHead = `
+var keywordSearchHead = `
 WITH RECURSIVE
 matched_fts AS MATERIALIZED (
   SELECT
@@ -646,8 +605,7 @@ matched_fts AS MATERIALIZED (
   JOIN blobs ON blobs.id = fi.blob_id AND blobs.size > 0
   WHERE fts.raw_content MATCH ?
     AND fi.type IN (?, ?, ?, ?, ?)
-    AND (? = 0
-         OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
+    AND ` + sqlaccess.BlobReadable("fi.blob_id", "?7") + `
     AND (? = 0
          OR EXISTS (
            SELECT 1
@@ -718,7 +676,7 @@ matched_fts AS MATERIALIZED (
 // costs more than it saves, so those searches keep keywordSearchHead.
 //
 // Args: same as keywordSearchHead.
-const keywordSearchNamesHead = `
+var keywordSearchNamesHead = `
 WITH RECURSIVE
 matched_fts AS MATERIALIZED (
   SELECT
@@ -732,8 +690,7 @@ matched_fts AS MATERIALIZED (
   WHERE fts.raw_content MATCH ?
     AND +fts.rowid IN (SELECT text FROM fts_index WHERE type IN (?, ?, ?, ?, ?) AND text IS NOT NULL)
     AND fi.type IN (?2, ?3, ?4, ?5, ?6)
-    AND (? = 0
-         OR EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = fi.blob_id))
+    AND ` + sqlaccess.BlobReadable("fi.blob_id", "?7") + `
     AND (? = 0
          OR EXISTS (
            SELECT 1
@@ -922,7 +879,7 @@ const keywordSearchMinOversample = 200
 
 // keywordSearch performs minimal FTS search returning SearchResultMap.
 // This is a standalone function (not Server method) used for hybrid search.
-func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[string]bool, iriGlob string, filterPrivate, rootDocumentsOnly bool) (llm.SearchResultMap, error) {
+func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[string]bool, iriGlob string, readable any, rootDocumentsOnly bool) (llm.SearchResultMap, error) {
 	results := make(llm.SearchResultMap)
 	var entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile interface{}
 	supportedType := false
@@ -987,7 +944,7 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 
 		if err := sqlitex.Exec(conn, q(), cb,
 			query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
-			filterPrivate, rootDocumentsOnly, oversample, rootDocumentsOnly, limit); err != nil {
+			readable, rootDocumentsOnly, oversample, rootDocumentsOnly, limit); err != nil {
 			return nil, fmt.Errorf("keyword search failed: %w", err)
 		}
 
@@ -1001,7 +958,7 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 
 	if err := sqlitex.Exec(conn, q(), cb,
 		query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
-		filterPrivate, rootDocumentsOnly, oversample, rootDocumentsOnly, iriGlob, limit); err != nil {
+		readable, rootDocumentsOnly, oversample, rootDocumentsOnly, iriGlob, limit); err != nil {
 		return nil, fmt.Errorf("keyword search failed: %w", err)
 	}
 
@@ -1557,7 +1514,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		iriGlob = "hm://*"
 	}
 
-	filterPrivate, err := srv.shouldFilterPrivateForIRIGlob(ctx, iriGlob)
+	readable, err := srv.readableAreas(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1592,13 +1549,13 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			semanticResults, semanticErr = srv.embedder.SemanticSearch(ctx, query, resultsLmit*3, contentTypes, iriGlob, semanticThreshold, filterPrivate, rootDocumentsOnly)
+			semanticResults, semanticErr = srv.embedder.SemanticSearch(ctx, query, resultsLmit*3, contentTypes, iriGlob, semanticThreshold, readable, rootDocumentsOnly)
 		}()
 		go func() {
 			defer wg.Done()
 			keywordErr = srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 				var err error
-				keywordResults, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit*3, contentTypes, iriGlob, filterPrivate, rootDocumentsOnly)
+				keywordResults, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit*3, contentTypes, iriGlob, readable, rootDocumentsOnly)
 				return err
 			})
 		}()
@@ -1623,7 +1580,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		// is no keyword leg to fall back to.
 		var err error
 
-		winners, err = srv.embedder.SemanticSearch(ctx, query, resultsLmit*2, contentTypes, iriGlob, semanticThreshold, filterPrivate, rootDocumentsOnly)
+		winners, err = srv.embedder.SemanticSearch(ctx, query, resultsLmit*2, contentTypes, iriGlob, semanticThreshold, readable, rootDocumentsOnly)
 		if err != nil {
 			return nil, fmt.Errorf("semantic search failed: %w", err)
 		}
@@ -1632,7 +1589,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		// Keyword only search:
 		err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 			var err error
-			winners, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit, contentTypes, iriGlob, filterPrivate, rootDocumentsOnly)
+			winners, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit, contentTypes, iriGlob, readable, rootDocumentsOnly)
 			return err
 		})
 		if err != nil {
@@ -2345,7 +2302,7 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 	var genesisBlobIDs []string
 	var deletedList []string
 
-	filterPrivate, err := srv.shouldFilterPrivateForEntity(ctx, in.Id)
+	readable, err := srv.readableAreas(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -2431,7 +2388,7 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			})
 
 			return nil
-		}, eid, filterPrivate, cursor.BlobID, in.PageSize); err != nil {
+		}, eid, readable, cursor.BlobID, in.PageSize); err != nil {
 			return err
 		}
 
@@ -2483,7 +2440,7 @@ var qEntitiesLookupID = dqb.Str(`
 	LIMIT 1
 `)
 
-const qListMentionsTpl = `
+var qListMentionsTpl = `
 WITH RECURSIVE
 latest_document_generations AS (
   SELECT
@@ -2534,7 +2491,7 @@ JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = structural_blobs.author
 WHERE resource_links.target = :target
 AND structural_blobs.type IN ('Change')
-AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 )
 SELECT
     (SELECT iri FROM redirect_ancestors WHERE depth = 0) AS source_iri,
@@ -2560,7 +2517,7 @@ JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 WHERE blobs.id %s :blob_id
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL
@@ -2587,7 +2544,7 @@ JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'ac
 LEFT JOIN resources ON resources.id = structural_blobs.resource
 JOIN changes ON (((changes.genesis_blob = structural_blobs.genesis_blob OR changes.id = structural_blobs.genesis_blob) AND structural_blobs.type = 'Ref') OR (changes.id = structural_blobs.id AND structural_blobs.type = 'Comment'))
 AND blobs.id %s :blob_id
-AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY resources.iri, changes.link_id, target_version, target_fragment
 ORDER BY blobs.id %s
 LIMIT :page_size + 1;

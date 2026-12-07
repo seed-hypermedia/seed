@@ -17,6 +17,7 @@ import (
 	"seed/backend/hlc"
 	"seed/backend/hmnet/netutil"
 	"seed/backend/hmnet/syncing"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/dqb"
 	"seed/backend/util/errutil"
 	"seed/backend/util/sqlite"
@@ -75,14 +76,14 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 
 	srv.clampPageSize("ListCitations", &in.PageSize, 10)
 
-	filterPrivate, err := srv.shouldFilterPrivate(ctx, targetAccount, targetURL.Path)
-	if err != nil {
-		return nil, err
-	}
-
 	resp := &documents.ListCitationsResponse{}
 	var deletedList []string
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		readable, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return err
+		}
+
 		var eid int64
 		if err := sqlitex.Exec(conn, qResourceLookupID(), func(stmt *sqlite.Stmt) error {
 			eid = stmt.ColumnInt64(0)
@@ -162,7 +163,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 			})
 
 			return nil
-		}, eid, filterPrivate, cursor.BlobID, cursor.LinkID, in.PageSize); err != nil {
+		}, eid, readable, cursor.BlobID, cursor.LinkID, in.PageSize); err != nil {
 			return err
 		}
 
@@ -780,12 +781,12 @@ var qCitationCommentExists = dqb.Str(`
 // is MATERIALIZED on purpose too: it is the plain per-link set without any view join
 // (a LEFT JOIN on the old public blobs view inside a materialized CTE made SQLite 3.45
 // materialize the whole view and scan it per row), and the visibility filter lives in
-// visible_changes so that :filterPrivate keeps its position in the positional bind order
-// (:target, :filterPrivate, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
+// visible_changes so that :readable_areas keeps its position in the positional bind order
+// (:target, :readable_areas, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
 // database under the vendored SQLite 3.45 with cached prepared statements: 195ms ->
 // 2.1ms on the heaviest target, 2.3ms -> 1.9ms on a document with 142 self-links,
 // faster on every other target tried.
-const qListCitationsTpl = `
+var qListCitationsTpl = `
 WITH RECURSIVE
 redirected AS MATERIALIZED (
   SELECT
@@ -829,7 +830,7 @@ changes AS MATERIALIZED (
 visible_changes AS (
   SELECT changes.*
   FROM changes
-  WHERE (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = changes.id))
+  WHERE ` + sqlaccess.BlobReadable("changes.id", ":readable_areas") + `
 ),
 owners(change_id, node, depth) AS (
   SELECT DISTINCT id, id, 0 FROM changes
@@ -882,7 +883,7 @@ live_sources AS MATERIALIZED (
     ON dg.resource = r.resource
     AND dg.generation = (SELECT MAX(g2.generation) FROM document_generations g2 WHERE g2.resource = r.resource)
   WHERE dg.is_deleted = 0
-  AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = r.ref_blob))
+  AND ` + sqlaccess.BlobReadable("r.ref_blob", ":readable_areas") + `
   AND NOT EXISTS (
     SELECT 1 FROM document_attributes da
     WHERE da.resource = r.resource
@@ -922,7 +923,7 @@ JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id))
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL
