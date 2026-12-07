@@ -78,7 +78,7 @@ function EmptySpaceBackdrop() {
       </div>
       <div className="md:pr-[440px]">
         <div className="mx-auto flex max-w-2xl flex-col px-8 pt-16">
-          <div className="text-4xl font-bold">Your space</div>
+          <div className="text-muted-foreground text-5xl font-bold">Introduce your space here</div>
           <div className="text-muted-foreground mt-2 text-xl">Add a summary of what your space is about</div>
           <div className="mt-4 mb-8 flex flex-wrap gap-2">
             {[

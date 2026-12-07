@@ -342,6 +342,31 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(container.querySelector('.pb-2')).toBeNull()
   })
 
+  it('titles a home with its space introduction, and with the space name until there is one', () => {
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'My Space', intro: 'Notes from the garden'}}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+      />,
+    )
+    expect(container.textContent).toContain('Notes from the garden')
+    expect(container.textContent).not.toContain('My Space')
+
+    renderWithProvider(
+      <DocumentHeader
+        docId={hmId('site')}
+        docMetadata={{name: 'My Space', intro: ''}}
+        authors={[]}
+        updateTime={null}
+        showByline={false}
+      />,
+    )
+    expect(container.textContent).toContain('My Space')
+  })
+
   it('keeps the mobile metadata action available without the home byline', () => {
     const onAdd = vi.fn()
     renderWithProvider(

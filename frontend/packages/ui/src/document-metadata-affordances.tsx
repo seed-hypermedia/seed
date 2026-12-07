@@ -1,6 +1,6 @@
 import type {HMMetadata} from '@seed-hypermedia/client/hm-types'
 import {FileText, ImagePlus, Plus, Smile} from 'lucide-react'
-import {forwardRef, useCallback, useEffect, useRef, useState} from 'react'
+import {forwardRef, useCallback, useEffect, useId, useRef, useState} from 'react'
 import {Button} from './button'
 import {ImagePickerPopover} from './image-picker'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY, processImage} from './image-processing'
@@ -26,6 +26,7 @@ export type DocumentMetadataAffordanceButtonsProps = {
 
 export type EditableDocumentMetadataFieldsProps = {
   name: string
+  intro?: string
   summary: string
   metadata?: Pick<HMMetadata, 'icon' | 'cover' | 'summary'> | null
   onMetadata: (values: Partial<HMMetadata>) => void
@@ -34,7 +35,6 @@ export type EditableDocumentMetadataFieldsProps = {
   className?: string
   titleClassName?: string
   summaryClassName?: string
-  /** Use the space introduction placeholders and larger home typography. */
   isHomeDocument?: boolean
   /** Keep an empty summary editable until the home's first publication. */
   showEmptySummary?: boolean
@@ -232,9 +232,14 @@ export function DocumentMetadataAffordanceButtons({
   )
 }
 
+/** Home intro and summary lengths. */
+export const HOME_INTRO_MAX_LENGTH = 40
+export const HOME_SUMMARY_MAX_LENGTH = 60
+
 /** Editable title/summary fields with subtle metadata add buttons. */
 export function EditableDocumentMetadataFields({
   name,
+  intro,
   summary,
   metadata,
   onMetadata,
@@ -256,6 +261,9 @@ export function EditableDocumentMetadataFields({
   const [hovered, setHovered] = useState(false)
   const [summaryFocused, setSummaryFocused] = useState(false)
   const summaryText = summary ?? ''
+  const titleText = isHomeDocument ? intro ?? '' : name
+  const titleCounterId = useId()
+  const summaryCounterId = useId()
   const showSummaryInput = showEmptySummary || !!summaryText || summaryRequested || summaryFocused
   const showAffordances = hovered || summaryRequested
 
@@ -272,7 +280,7 @@ export function EditableDocumentMetadataFields({
 
   useEffect(() => {
     if (titleRef.current) resizeTextarea(titleRef.current)
-  }, [name])
+  }, [titleText])
 
   useEffect(() => {
     const resizeTextareas = () => {
@@ -335,64 +343,28 @@ export function EditableDocumentMetadataFields({
         hideSummaryButton={showEmptySummary || (summaryFocused && !summaryRequested && !summaryText)}
         alwaysVisibleOnMobile
       />
-      <textarea
-        ref={titleRef}
-        rows={1}
-        aria-label="Document title"
-        className={cn(
-          'w-full resize-none border-none border-transparent bg-transparent text-2xl font-bold shadow-none ring-0 ring-transparent outline-none focus:ring-0 max-md:leading-tight md:text-4xl',
-          isHomeDocument && 'text-3xl md:text-5xl lg:text-6xl',
-          titleClassName,
-        )}
-        value={name}
-        onFocus={onBeginEdit}
-        onInput={(event) => {
-          resizeTextarea(event.currentTarget)
-          onMetadata({name: event.currentTarget.value})
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            onCancelEdit?.()
-            event.currentTarget.blur()
-            return
-          }
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            requestSummary()
-          }
-        }}
-        placeholder={isHomeDocument ? 'Name your space' : 'Document Title'}
-      />
-      {showSummaryInput ? (
+      <FieldWithCounter
+        id={titleCounterId}
+        length={titleText.length}
+        maxLength={isHomeDocument ? HOME_INTRO_MAX_LENGTH : undefined}
+      >
         <textarea
-          ref={summaryRef}
+          ref={titleRef}
           rows={1}
-          aria-label="Document summary"
+          aria-label="Document title"
+          aria-describedby={isHomeDocument ? titleCounterId : undefined}
+          maxLength={isHomeDocument ? HOME_INTRO_MAX_LENGTH : undefined}
           className={cn(
-            'text-muted-foreground w-full resize-none border-none border-transparent bg-transparent font-sans text-xl font-normal shadow-none ring-0 ring-transparent outline-none focus:ring-0',
-            isHomeDocument && 'text-2xl',
-            summaryClassName,
+            'w-full resize-none border-none border-transparent bg-transparent text-2xl font-bold shadow-none ring-0 ring-transparent outline-none focus:ring-0 max-md:leading-tight md:text-4xl',
+            isHomeDocument && 'text-3xl md:text-5xl lg:text-6xl',
+            titleClassName,
           )}
-          value={summaryText}
-          onFocus={() => {
-            setSummaryFocused(true)
-            onBeginEdit()
-          }}
+          value={titleText}
+          onFocus={onBeginEdit}
           onInput={(event) => {
-            const nextSummary = event.currentTarget.value.replace(/\n/g, '')
             resizeTextarea(event.currentTarget)
-            onMetadata({summary: nextSummary})
-          }}
-          onBlur={(event) => {
-            const relatedTarget = event.relatedTarget
-            if (
-              relatedTarget instanceof Element &&
-              relatedTarget.closest('[role="menu"], [data-radix-menu-content], [data-radix-popover-content]')
-            ) {
-              return
-            }
-            onSummaryRequestedChange(false)
-            setSummaryFocused(false)
+            const value = event.currentTarget.value
+            onMetadata(isHomeDocument ? {intro: value} : {name: value})
           }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
@@ -402,12 +374,95 @@ export function EditableDocumentMetadataFields({
             }
             if (event.key === 'Enter') {
               event.preventDefault()
-              onSummaryEnter?.()
+              requestSummary()
             }
           }}
-          placeholder={isHomeDocument ? 'Add a summary of what your space is about' : 'Document Summary'}
+          placeholder={isHomeDocument ? 'Introduce your space here' : 'Document Title'}
         />
+      </FieldWithCounter>
+      {showSummaryInput ? (
+        <FieldWithCounter
+          id={summaryCounterId}
+          length={summaryText.length}
+          maxLength={isHomeDocument ? HOME_SUMMARY_MAX_LENGTH : undefined}
+        >
+          <textarea
+            ref={summaryRef}
+            rows={1}
+            aria-label="Document summary"
+            aria-describedby={isHomeDocument ? summaryCounterId : undefined}
+            maxLength={isHomeDocument ? HOME_SUMMARY_MAX_LENGTH : undefined}
+            className={cn(
+              'text-muted-foreground w-full resize-none border-none border-transparent bg-transparent font-sans text-xl font-normal shadow-none ring-0 ring-transparent outline-none focus:ring-0',
+              isHomeDocument && 'text-2xl',
+              summaryClassName,
+            )}
+            value={summaryText}
+            onFocus={() => {
+              setSummaryFocused(true)
+              onBeginEdit()
+            }}
+            onInput={(event) => {
+              const nextSummary = event.currentTarget.value.replace(/\n/g, '')
+              resizeTextarea(event.currentTarget)
+              onMetadata({summary: nextSummary})
+            }}
+            onBlur={(event) => {
+              const relatedTarget = event.relatedTarget
+              if (
+                relatedTarget instanceof Element &&
+                relatedTarget.closest('[role="menu"], [data-radix-menu-content], [data-radix-popover-content]')
+              ) {
+                return
+              }
+              onSummaryRequestedChange(false)
+              setSummaryFocused(false)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                onCancelEdit?.()
+                event.currentTarget.blur()
+                return
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                onSummaryEnter?.()
+              }
+            }}
+            placeholder={isHomeDocument ? 'Add a summary of what your space is about' : 'Document Summary'}
+          />
+        </FieldWithCounter>
       ) : null}
+    </div>
+  )
+}
+
+/** A text field with a limit counter beside it. */
+function FieldWithCounter({
+  id,
+  length,
+  maxLength,
+  children,
+}: {
+  id: string
+  length: number
+  maxLength?: number
+  children: React.ReactNode
+}) {
+  if (maxLength === undefined) return <>{children}</>
+  return (
+    <div className="flex items-start gap-4">
+      <div className="min-w-0 flex-1">{children}</div>
+      <span
+        id={id}
+        className={cn(
+          'shrink-0 pt-2 text-sm tabular-nums',
+          // A value saved elsewhere, or before the limit, can be longer.
+          length > maxLength ? 'text-destructive' : 'text-muted-foreground',
+        )}
+      >
+        {length}/{maxLength}
+      </span>
     </div>
   )
 }

@@ -63,6 +63,8 @@ export function DesktopSpaceOnboardingBlock({
         metadata: seed?.metadata,
         initialContent: seed ? editorBlocksToHMBlockNodes(seed.content) : undefined,
       })
+      // Edit Home first: entering editing reloads its saved content, and a change made outside editing is not saved.
+      send({type: 'edit.start'})
       appendDraftCardEmbed(getEditor, draftId)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not create document')

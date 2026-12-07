@@ -275,7 +275,7 @@ describe('EditableDocumentMetadataFields', () => {
     await renderFields({name: '', isHomeDocument: true, showEmptySummary: true, fileUpload: vi.fn()})
     const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
     const summary = container.querySelector<HTMLTextAreaElement>('[aria-label="Document summary"]')!
-    expect(title.placeholder).toBe('Name your space')
+    expect(title.placeholder).toBe('Introduce your space here')
     expect(summary).not.toBeNull()
     expect(summary.placeholder).toBe('Add a summary of what your space is about')
     expect(buttonWithText('Add Summary')).toBeNull()
@@ -288,6 +288,45 @@ describe('EditableDocumentMetadataFields', () => {
     expect(buttonWithText('Add Summary')).not.toBeNull()
     click(buttonWithText('Add Summary'))
     expect(container.querySelector('[aria-label="Document summary"]')).not.toBeNull()
+  })
+
+  it('edits the space introduction, not the space name, as the home title', async () => {
+    const {onMetadata} = await renderFields({
+      name: 'My Space',
+      intro: 'Hello',
+      isHomeDocument: true,
+      showEmptySummary: true,
+    })
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    expect(title.value).toBe('Hello')
+
+    act(() => {
+      title.value = 'Hello there'
+      title.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(onMetadata).toHaveBeenLastCalledWith({intro: 'Hello there'})
+  })
+
+  it('limits the home introduction to 40 and the summary to 60, with counters', async () => {
+    await renderFields({name: 'My Space', intro: 'Hello', summary: '', isHomeDocument: true, showEmptySummary: true})
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    const summary = container.querySelector<HTMLTextAreaElement>('[aria-label="Document summary"]')!
+    expect(title.maxLength).toBe(40)
+    expect(summary.maxLength).toBe(60)
+    expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('5/40')
+    expect(document.getElementById(summary.getAttribute('aria-describedby')!)?.textContent).toBe('0/60')
+  })
+
+  it('leaves ordinary document titles and summaries unlimited', async () => {
+    const {onMetadata} = await renderFields({name: 'Notes', summary: 'About notes'})
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    expect(title.maxLength).toBe(-1)
+    expect(title.hasAttribute('aria-describedby')).toBe(false)
+    act(() => {
+      title.value = 'More notes'
+      title.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(onMetadata).toHaveBeenLastCalledWith({name: 'More notes'})
   })
 
   it('preserves ordinary document placeholders and optional summary', async () => {

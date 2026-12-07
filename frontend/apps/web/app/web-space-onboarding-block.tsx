@@ -3,6 +3,7 @@ import {useDraftActions} from '@shm/editor/draft-actions-context'
 import {hmId, useUniversalClient} from '@shm/shared'
 import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {createDefaultCollectionQueryBlock} from '@shm/shared/models/document-machine'
+import {useDocumentSend} from '@shm/shared/models/use-document-machine'
 import {useNavigate} from '@shm/shared/utils/navigation'
 import {SpaceOnboardingBlock} from '@shm/ui/space-onboarding-block'
 import {toast} from '@shm/ui/toast'
@@ -57,6 +58,7 @@ export function WebSpaceOnboardingBlock({
   const draftActions = useDraftActions()
   const importInputRef = useRef<HTMLInputElement>(null)
   const onCreateInlineDraft = draftActions?.onCreateInlineDraft
+  const send = useDocumentSend()
 
   useEffect(() => {
     if (homeDraftId || !editorReady || !onCreateInlineDraft) return
@@ -70,12 +72,14 @@ export function WebSpaceOnboardingBlock({
           metadata: seed?.metadata,
           initialContent: seed ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))]) : undefined,
         })
+        // Edit Home first: entering editing reloads its saved content, and a change made outside editing is not saved.
+        send({type: 'edit.start'})
         appendWebDraftCardEmbed(getEditor, draftId)
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not create document')
       }
     })()
-  }, [homeDraftId, editorReady, onCreateInlineDraft, uid, getEditor])
+  }, [homeDraftId, editorReady, onCreateInlineDraft, uid, getEditor, send])
 
   if (!homeDraftId) return null
   return (

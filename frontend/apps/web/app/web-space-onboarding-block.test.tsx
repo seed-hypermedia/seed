@@ -9,12 +9,14 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 const publishSpaceDraft = vi.hoisted(() => vi.fn())
 const onCreateInlineDraft = vi.hoisted(() => vi.fn())
 const appendWebDraftCardEmbed = vi.hoisted(() => vi.fn())
+const sendToDocument = vi.hoisted(() => vi.fn())
 const draftActions = vi.hoisted(() => ({current: null as null | {onCreateInlineDraft?: typeof onCreateInlineDraft}}))
 
 vi.mock('./web-create-space-dialog', () => ({usePublishSpaceDraft: () => publishSpaceDraft}))
 vi.mock('./web-utils', () => ({appendWebDraftCardEmbed}))
 vi.mock('./document-edit/web-create-draft', () => ({createWebDocumentDraftFromMarkdownFile: vi.fn()}))
 vi.mock('@shm/editor/draft-actions-context', () => ({useDraftActions: () => draftActions.current}))
+vi.mock('@shm/shared/models/use-document-machine', () => ({useDocumentSend: () => sendToDocument}))
 vi.mock('@shm/shared/utils/navigation', () => ({useNavigate: () => vi.fn()}))
 vi.mock('@shm/shared', async () => ({
   ...(await vi.importActual<typeof import('@shm/shared')>('@shm/shared')),
@@ -81,6 +83,12 @@ describe('WebSpaceOnboardingBlock', () => {
     expect(parentId.id).toBe('hm://space')
     expect(options.initialContent[0].block.type).toBe('Query')
     expect(appendWebDraftCardEmbed).toHaveBeenCalledWith(getEditor, 'child-draft')
+    // Home is edited before the card goes in, so the card is saved with Home's draft instead of being
+    // replaced by Home's saved content when editing starts.
+    expect(sendToDocument).toHaveBeenCalledWith({type: 'edit.start'})
+    expect(sendToDocument.mock.invocationCallOrder[0]).toBeLessThan(
+      appendWebDraftCardEmbed.mock.invocationCallOrder[0]!,
+    )
     expect(container.textContent).toBe('')
   })
 

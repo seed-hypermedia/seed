@@ -3875,6 +3875,7 @@ function EditableDocumentHeader({
   // Use machine context metadata if it has been changed, otherwise fall back to document metadata
   const name = ctx.metadata?.name ?? docMetadata?.name ?? ''
   const summary = ctx.metadata?.summary ?? docMetadata?.summary ?? ''
+  const intro = ctx.metadata?.intro ?? docMetadata?.intro ?? ''
   const metadata = {...(docMetadata || {}), ...ctx.metadata}
 
   return (
@@ -3928,6 +3929,7 @@ function EditableDocumentHeader({
     >
       <EditableDocumentMetadataFields
         name={name}
+        intro={intro}
         summary={summary}
         metadata={metadata}
         fileUpload={fileUpload}
