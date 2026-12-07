@@ -224,6 +224,7 @@ export type UnsignedAgentAction =
   | ListMcpServers
   | SetMcpServer
   | RunApp
+  | UpdateAppPrivateConfig
   | StopApp
   | GetAppRun
   | CheckAppRun
@@ -432,6 +433,15 @@ export type RunApp = {
   _: 'RunApp'
   appId: string
   privateConfig?: Record<string, unknown>
+}
+
+/** Merges private config into an existing run (including a mounted agent), never starting one.
+ * Space writers only. Answers AppRunResponse with key names, never values; 409 if not running.
+ */
+export type UpdateAppPrivateConfig = {
+  _: 'UpdateAppPrivateConfig'
+  appId: string
+  privateConfig: Record<string, unknown>
 }
 
 /** Stops an app running on this server and forgets its private config. Writers of the app's space. */
@@ -2224,7 +2234,7 @@ export type AppRunInfo = {
   updatedAt: number
 }
 
-/** Response for `RunApp`, `StopApp` and `GetAppRun`: the app's run on this server, or null. */
+/** Response for `RunApp`, `UpdateAppPrivateConfig`, `StopApp` and `GetAppRun`: the app's run on this server, or null. */
 export type AppRunResponse = {
   _: 'AppRunResponse'
   run: AppRunInfo | null
