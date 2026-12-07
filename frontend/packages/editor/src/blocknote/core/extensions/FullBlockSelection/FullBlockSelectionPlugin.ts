@@ -1,3 +1,4 @@
+import {Node} from 'prosemirror-model'
 import {
   AllSelection,
   EditorState,
@@ -9,14 +10,12 @@ import {
   TextSelection,
 } from 'prosemirror-state'
 import {Decoration, DecorationSet, EditorView} from 'prosemirror-view'
-import {Node} from 'prosemirror-model'
 
 import type {BlockNoteEditor} from '../../BlockNoteEditor'
 import {EventEmitter} from '../../shared/EventEmitter'
 import type {BlockSchema} from '../Blocks/api/blockTypes'
-import {getBlockInfoWithManualOffset} from '../Blocks/helpers/getBlockInfoFromPos'
-import {MultipleNodeSelection} from '../SideMenu/MultipleNodeSelection'
 import {selectableNodeTypes} from '../Blocks/api/selectable-node-types'
+import {getBlockInfoWithManualOffset} from '../Blocks/helpers/getBlockInfoFromPos'
 
 import './full-block-selection.css'
 
@@ -62,17 +61,6 @@ function detectFullySelectedBlocks(state: EditorState): string[] {
 
   if (selection.empty) return fullySelected
 
-  // MultipleNodeSelection: each node in the selection is a fully-selected block.
-  if (selection instanceof MultipleNodeSelection) {
-    for (const node of selection.nodes) {
-      if (node.type.name === 'blockNode' || node.type.isInGroup('blockNodeChild')) {
-        const id = node.attrs['id'] as string | undefined
-        if (id) fullySelected.push(id)
-      }
-    }
-    return fullySelected
-  }
-
   // NodeSelection: the selected node itself (or its parent block) is fully selected.
   if (selection instanceof NodeSelection) {
     const node = selection.node
@@ -96,9 +84,10 @@ function detectFullySelectedBlocks(state: EditorState): string[] {
 
   // TextSelection: check each block in the selection range.
   if (selection instanceof TextSelection) {
-    const {from, to} = selection
+    const {from, to, $from, $to} = selection
 
-    if (selectionSpansOutsideHeadingContent(state, from, to)) {
+    const isTextRange = $from.parent.inlineContent && $to.parent.inlineContent
+    if (isTextRange && selectionSpansOutsideHeadingContent(state, from, to)) {
       return fullySelected
     }
 
