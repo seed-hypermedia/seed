@@ -19071,7 +19071,7 @@ async function publishDocumentCreate(
   )
     throw new APIError(
       400,
-      `Make apps, tools, pages and triggers under your document ${agentId} (for example ${agentId}/<name>), not in your signing identity's own space hm://${account}: nobody browses it.`,
+      `Make apps, tools, pages and triggers under your document ${agentId} (for example ${agentId}/<name>), not in your signing identity's own space hm://${account}: nobody browses it, unless your instructions name paths there to work on.`,
     )
   await ensureParentDocumentExists(client, account, path)
   // A tool or page written under an app joins the app: its card embed is added to the app in the
@@ -22492,9 +22492,9 @@ export function agentWriteScopePrompt(scope: AgentWriteScope, documentId: string
   const own = ownKey ? `hm://${ownKey}` : "your own key's space"
   const space = `hm://${unpackHmId(documentId)?.uid ?? ''}`
   if (scope === 'space')
-    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space. Do not publish into ${own}: nobody browses it.`
+    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on.`
   if (scope === 'document')
-    return `You can write your document ${documentId} and anything under it, and nothing else in ${space}. Put everything you make there (for example ${documentId}/<name>) and embed it in your document as a card, so your user finds it. Do not publish into ${own}: nobody browses it. To write elsewhere in ${space}, ask your user to give you write access to the whole space from your People tab.`
+    return `You can write your document ${documentId} and anything under it, and nothing else in ${space}. Put everything you make there (for example ${documentId}/<name>) and embed it in your document as a card, so your user finds it. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on. To write elsewhere in ${space}, ask your user to give you write access to the whole space from your People tab.`
   return `You have no write access in ${space}. You can publish only into ${own}, which your user will not find unless you link it. Before making something your user should see, ask them to give you write access from your People tab (your document, or the whole space).`
 }
 
