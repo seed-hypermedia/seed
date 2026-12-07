@@ -62,7 +62,7 @@ func mayBeCapability(codec multicodec.Code, data []byte) bool {
 // Blocks are processed in batches to avoid holding the SQLite write lock
 // for too long, which would block other writers (e.g. document publish).
 func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
-	return idx.putMany(ctx, blks, false)
+	return idx.putMany(ctx, blks, false, nil)
 }
 
 // PutManyAtomic stores at most one batch and rolls it back if any supplied
@@ -71,10 +71,12 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 // An indexed ref can still lose to another generation: callers must also
 // enforce the expected resource states before offering a conditional write.
 func (idx *Index) PutManyAtomic(ctx context.Context, blks []blocks.Block) error {
-	return idx.putMany(ctx, blks, true)
+	return idx.putMany(ctx, blks, true, nil)
 }
 
-func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool) error {
+const atomicPublicationLimit = 100
+
+func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool, conditions []ResourceCondition) error {
 	// Chunk size caps how long a single write transaction holds the RESERVED
 	// SQLite lock, and amortizes the per-tx overhead (BEGIN/COMMIT, WriteConn
 	// acquire, and the coalesced visibility-propagation pass) across more blobs.
@@ -85,7 +87,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool)
 	// ~1.5ms/blob, so 100/tx holds the lock ~150ms — fewer commits, far less
 	// per-tx overhead, and no contention to starve. Other PutMany callers (publish,
 	// device-link, push) pass only a handful of blobs, so they're unaffected.
-	const batchSize = 100
+	const batchSize = atomicPublicationLimit
 	if atomic && len(blks) > batchSize {
 		return fmt.Errorf("atomic publication has %d blocks; limit is %d", len(blks), batchSize)
 	}
@@ -134,6 +136,9 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool)
 			opts.Kinds = &kinds
 		}
 		err = sqlitex.WithTx(conn, func() error {
+			if err := checkResourceConditions(conn, conditions, false); err != nil {
+				return err
+			}
 			// Capabilities go first, so the batch's authority is in place
 			// before other blobs are authorized against it.
 			// Capabilities depend on no other blob, and the rest keep their order.
@@ -211,7 +216,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool)
 					}
 				}
 			}
-			return nil
+			return checkResourceConditions(conn, conditions, true)
 		})
 		release()
 		if err != nil {

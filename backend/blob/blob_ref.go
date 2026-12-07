@@ -839,6 +839,10 @@ var qReadDocumentRedirect = dqb.Str(`
 	AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect');
 `)
 
+func (dg *documentGeneration) isDeleted() bool {
+	return dg.LastTombstoneRefTime > dg.LastAliveRefTime
+}
+
 func (dg *documentGeneration) fromRow(row *sqlite.Stmt) error {
 	dg.shouldUpdate = true
 

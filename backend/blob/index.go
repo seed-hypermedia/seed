@@ -639,14 +639,8 @@ func (idx *Index) ResolveLatest(ctx context.Context, resource IRI) (DocumentStat
 	return out, nil
 }
 
-// resolveLatestGeneration loads a resource's most recent generation row and
-// applies the two conditions that make a document unreadable: a redirect, and a
-// tombstone. Both surface as FailedPrecondition, and the redirect carries the
-// details the client needs to follow it.
-//
-// found is false when the resource has no generations at all, which callers
-// treat as an empty document rather than an error.
-func (idx *Index) resolveLatestGeneration(conn *sqlite.Conn, resource IRI) (dg documentGeneration, found bool, err error) {
+// readLatestGeneration returns the generation even if it is a redirect or tombstone.
+func readLatestGeneration(conn *sqlite.Conn, resource IRI) (dg documentGeneration, found bool, err error) {
 	q := dqb.Select(
 		"dg.resource",
 		"dg.genesis_change_time",
@@ -682,8 +676,20 @@ func (idx *Index) resolveLatestGeneration(conn *sqlite.Conn, resource IRI) (dg d
 		return dg, false, err
 	}
 
-	if !found {
-		return dg, false, nil
+	return dg, found, nil
+}
+
+// resolveLatestGeneration loads a resource's most recent generation row and
+// applies the two conditions that make a document unreadable: a redirect, and a
+// tombstone. Both surface as FailedPrecondition, and the redirect carries the
+// details the client needs to follow it.
+//
+// found is false when the resource has no generations at all, which callers
+// treat as an empty document rather than an error.
+func (idx *Index) resolveLatestGeneration(conn *sqlite.Conn, resource IRI) (dg documentGeneration, found bool, err error) {
+	dg, found, err = readLatestGeneration(conn, resource)
+	if err != nil || !found {
+		return dg, found, err
 	}
 
 	// Check for redirects.
@@ -694,7 +700,7 @@ func (idx *Index) resolveLatestGeneration(conn *sqlite.Conn, resource IRI) (dg d
 
 	// Check if it's a tombstone (deleted document).
 	// A document is deleted when last_tombstone_ref_time > last_alive_ref_time
-	isDeleted := dg.LastTombstoneRefTime > dg.LastAliveRefTime
+	isDeleted := dg.isDeleted()
 
 	// Handle redirects
 	if hasRedirect {
