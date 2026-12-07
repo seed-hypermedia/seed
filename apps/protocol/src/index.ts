@@ -2538,6 +2538,8 @@ export type ListAgentToolsResponse = {
   _: 'ListAgentToolsResponse'
   agentId: string
   tools: AgentToolInfo[]
+  /** Reference contract for Publish. The write verb is not a callable tool document. */
+  publishContract?: {description: string; input: Record<string, unknown>; output?: Record<string, unknown>}
 }
 
 /** Successful response for `SaveAgentTool`. */
