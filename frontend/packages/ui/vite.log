@@ -1,0 +1,7 @@
+
+  VITE v6.4.5  ready in 198 ms
+
+  ➜  Local:   http://localhost:5181/
+  ➜  Network: use --host to expose
+undefined
+[ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL] Command was killed with SIGTERM (Termination): vite --config e2e/vite.config.ts

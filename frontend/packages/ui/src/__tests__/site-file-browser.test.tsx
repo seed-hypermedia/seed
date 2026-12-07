@@ -343,6 +343,18 @@ describe('SiteFileBrowser', () => {
     expect(container.textContent).not.toContain('Could not load page.')
   })
 
+  it('opens the Drafts section when the active document is an unpublished draft', () => {
+    const draftId = hmId('site', {path: ['unlinked', '-draft-1']})
+    setDirectory({
+      directory: [],
+      drafts: [
+        {id: 'draft-1', locationId: hmId('site', {path: ['unlinked']}), editId: draftId, metadata: {name: 'New draft'}},
+      ],
+    })
+    render(draftId)
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
+  })
+
   it('keeps unlinked unpublished drafts accessible without creating path-tree entries', () => {
     setDirectory({
       directory: [],
@@ -357,6 +369,8 @@ describe('SiteFileBrowser', () => {
       ],
     })
     render()
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')).toBeNull()
+    click('Drafts')
     expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
     expect(container.textContent).toContain('Untitled Document')
     expect(container.textContent).not.toContain('-draft-2')
@@ -622,7 +636,7 @@ describe('SiteFileBrowser', () => {
   it('renders the All documents entry with a count', () => {
     setDirectory({directory: [makeDoc(['a'], 'A'), makeDoc(['b'], 'B')], drafts: []})
     render()
-    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('All documents'))
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
     expect(entry).toBeTruthy()
     expect(entry?.getAttribute('href')).toContain(':all-documents')
     expect(entry?.textContent).toContain('2')
@@ -648,7 +662,7 @@ describe('SiteFileBrowser', () => {
       ],
     })
     render()
-    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('All documents'))
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
     // Count = 2 published (A, B) + 1 new draft (draft-new) = 3
     // Home excluded; draft-edit (editing published A) excluded because it's not a placeholder path
     expect(entry?.textContent).toContain('3')
@@ -658,7 +672,7 @@ describe('SiteFileBrowser', () => {
     useNavRouteOrNullMock.mockReturnValue({key: 'all-documents', id: hmId('site')} as never)
     render()
     const allDocumentsEntry = Array.from(container.querySelectorAll('a')).find(
-      (a) => a.textContent?.includes('All documents'),
+      (a) => a.textContent?.includes('Library'),
     )
     expect(allDocumentsEntry?.getAttribute('aria-current')).toBe('page')
     const homeEntry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Home')

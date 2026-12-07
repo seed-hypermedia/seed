@@ -2709,7 +2709,7 @@ function DocumentBody({
       collaborators: 'People',
       directory: 'Sub documents',
       activity: 'Activity',
-      'all-documents': 'All documents',
+      'all-documents': 'Library',
       metadata: 'Attributes',
     }
     if (activeView !== 'content' && activeView !== 'all-documents' && panelLabels[activeView]) {
@@ -3257,7 +3257,7 @@ function DocumentBody({
     activeView === 'explore'
       ? [...spaceBreadcrumbs, {label: 'Explore'}]
       : activeView === 'all-documents'
-        ? [{label: 'All documents'}]
+        ? [{label: 'Library'}]
         : spaceBreadcrumbs
   const documentTopBar = (
     <DocumentTopBar

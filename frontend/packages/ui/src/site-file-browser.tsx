@@ -26,7 +26,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react'
-import {useEffect, useMemo, useRef, useState, type ComponentProps} from 'react'
+import {useEffect, useId, useMemo, useRef, useState, type ComponentProps} from 'react'
 import {Button} from './button'
 import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
@@ -142,6 +142,13 @@ export function SiteFileBrowser({
   }
 
   const homeId = latestId(hmId(siteId.uid))
+  // Drafts start collapsed, and open when the active document is one of them.
+  const activeIsDraft = !!activeDocumentId && unpublishedDraftIds.has(activeDocumentId.id)
+  const [draftsExpanded, setDraftsExpanded] = useState(activeIsDraft)
+  useEffect(() => {
+    if (activeIsDraft) setDraftsExpanded(true)
+  }, [activeIsDraft])
+  const draftsListId = useId()
   const route = useNavRouteOrNull()
   const isAllDocumentsRoute = route?.key === 'all-documents'
   const isHomeActive = !isAllDocumentsRoute && activeDocumentId?.id === homeId.id
@@ -260,7 +267,7 @@ export function SiteFileBrowser({
               className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2"
             >
               <Layers className="size-4 shrink-0" />
-              <span className="truncate">All documents</span>
+              <span className="truncate">Library</span>
               {allDocumentsCount !== null && (
                 <span className="text-muted-foreground ml-auto shrink-0 text-xs">{allDocumentsCount}</span>
               )}
@@ -332,26 +339,41 @@ export function SiteFileBrowser({
                 <CardNavigationBranch key={homeId.id} id={homeId} ancestors={[]} {...navigation} />
               </div>
               {unpublishedDraftIds.size > 0 && (
-                <div role="list" aria-label="Unpublished drafts" className="mt-3 border-t pt-2">
-                  <p className="text-muted-foreground px-5 py-1 text-xs">Drafts</p>
-                  {documents
-                    .filter((doc) => unpublishedDraftIds.has(doc.id.id))
-                    .map((doc) => (
-                      <div key={doc.id.id} role="listitem">
-                        <DocumentLink
-                          documentId={doc.id}
-                          onAfterNavigate={onAfterNavigate}
-                          aria-current={doc.id.id === activeDocumentId?.id ? 'page' : undefined}
-                          className={cn(
-                            'hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2',
-                            doc.id.id === activeDocumentId?.id && 'bg-accent text-accent-foreground',
-                          )}
-                        >
-                          <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />
-                          <span className="truncate">{titleOf(doc)}</span>
-                        </DocumentLink>
-                      </div>
-                    ))}
+                <div className="mt-3 border-t pt-2">
+                  <button
+                    type="button"
+                    aria-expanded={draftsExpanded}
+                    aria-controls={draftsListId}
+                    className="text-muted-foreground hover:bg-accent/60 focus-visible:ring-ring flex h-7 w-full items-center gap-1 rounded-md pr-2 text-left text-xs outline-none focus-visible:ring-2"
+                    onClick={() => setDraftsExpanded(!draftsExpanded)}
+                  >
+                    <span className="flex w-5 shrink-0 items-center justify-center">
+                      {draftsExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                    </span>
+                    Drafts
+                  </button>
+                  {draftsExpanded && (
+                    <div role="list" id={draftsListId} aria-label="Unpublished drafts">
+                      {documents
+                        .filter((doc) => unpublishedDraftIds.has(doc.id.id))
+                        .map((doc) => (
+                          <div key={doc.id.id} role="listitem">
+                            <DocumentLink
+                              documentId={doc.id}
+                              onAfterNavigate={onAfterNavigate}
+                              aria-current={doc.id.id === activeDocumentId?.id ? 'page' : undefined}
+                              className={cn(
+                                'hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2',
+                                doc.id.id === activeDocumentId?.id && 'bg-accent text-accent-foreground',
+                              )}
+                            >
+                              <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />
+                              <span className="truncate">{titleOf(doc)}</span>
+                            </DocumentLink>
+                          </div>
+                        ))}
+                    </div>
+                  )}
                 </div>
               )}
             </>

@@ -108,7 +108,7 @@ export function getWindowTitle(route: NavRoute, activeName?: string): string {
     case 'directory':
       return `${activeName} – Sub-documents`
     case 'all-documents':
-      return 'All documents'
+      return 'Library'
     case 'collaborators':
       return `${activeName} – Collaborators`
     case 'metadata':

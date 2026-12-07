@@ -140,7 +140,7 @@ describe('AllDocumentsPage', () => {
   it('renders the page title and description with the space name', () => {
     useDirectoryMock.mockReturnValue({data: [], isLoading: false})
     render()
-    expect(container.textContent).toContain('All documents')
+    expect(container.textContent).toContain('Library')
     expect(container.textContent).toContain('Everything in Test Space')
   })
 
