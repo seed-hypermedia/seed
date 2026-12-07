@@ -42,6 +42,7 @@ import {
 } from './blocknote/core/extensions/CitationFragmentHighlight/CitationFragmentHighlightPlugin'
 import {insertOrUpdateBlock} from './blocknote/core/extensions/SlashMenu/defaultSlashMenuItems'
 import {useDraftActions} from './draft-actions-context'
+import {GifPickerPositioner} from './gif-picker'
 import {FragmentActionsContext, type FragmentActions} from './fragment-actions-context'
 import {HMFormattingToolbar} from './hm-formatting-toolbar'
 import {HypermediaLinkPreview} from './hm-link-preview'
@@ -729,6 +730,7 @@ export function DocumentEditor({
               <FormattingToolbarPositioner editor={editor} formattingToolbar={hmFormattingToolbar} />
               <SideMenuPositioner editor={editor} />
               <SlashMenuPositioner editor={editor} />
+              <GifPickerPositioner editor={editor} />
               <LinkMenuPositioner editor={editor} />
               <MentionMenuPositioner
                 editor={editor}

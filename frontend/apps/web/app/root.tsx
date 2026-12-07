@@ -18,6 +18,7 @@ import {
   SEED_AGENT_SERVER_URL,
   SEED_HOST_URL,
   SEED_ASSET_HOST,
+  GIPHY_API_KEY,
   SITE_BASE_URL,
   WEB_IDENTITY_ENABLED,
   WEB_IDENTITY_ORIGIN,
@@ -135,6 +136,7 @@ export function Layout({children}: {children: React.ReactNode}) {
               WEB_IS_GATEWAY,
               ENABLE_EMAIL_NOTIFICATIONS,
               SEED_ASSET_HOST,
+              GIPHY_API_KEY,
               NOTIFY_SERVICE_HOST,
               // Empty (not absent) so the client keeps "no app environment" instead of its default.
               SEED_AGENT_SERVER_URL: SEED_AGENT_SERVER_URL ?? '',
