@@ -3,6 +3,7 @@ package blob
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"seed/backend/ipfs"
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
@@ -61,6 +62,19 @@ func mayBeCapability(codec multicodec.Code, data []byte) bool {
 // Blocks are processed in batches to avoid holding the SQLite write lock
 // for too long, which would block other writers (e.g. document publish).
 func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
+	return idx.putMany(ctx, blks, false)
+}
+
+// PutManyAtomic stores at most one batch and rolls it back if any supplied
+// structural blob is still stashed at the end. Unlike PutMany it is suitable
+// as a building block for user-initiated multi-resource mutations, not sync.
+// An indexed ref can still lose to another generation: callers must also
+// enforce the expected resource states before offering a conditional write.
+func (idx *Index) PutManyAtomic(ctx context.Context, blks []blocks.Block) error {
+	return idx.putMany(ctx, blks, true)
+}
+
+func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, atomic bool) error {
 	// Chunk size caps how long a single write transaction holds the RESERVED
 	// SQLite lock, and amortizes the per-tx overhead (BEGIN/COMMIT, WriteConn
 	// acquire, and the coalesced visibility-propagation pass) across more blobs.
@@ -72,6 +86,9 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 	// per-tx overhead, and no contention to starve. Other PutMany callers (publish,
 	// device-link, push) pass only a handful of blobs, so they're unaffected.
 	const batchSize = 100
+	if atomic && len(blks) > batchSize {
+		return fmt.Errorf("atomic publication has %d blocks; limit is %d", len(blks), batchSize)
+	}
 
 	fromNetwork := networkOrigin(ctx)
 	// Raw media never reaches the indexer, so it can't learn its space the way
@@ -174,6 +191,26 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 				}
 			}
 
+			if atomic {
+				for _, blk := range batch {
+					codec, hash := ipfs.DecodeCID(blk.Cid())
+					if !isIndexable(multicodec.Code(codec)) {
+						continue
+					}
+					// Check after both passes so a dependency supplied in this
+					// batch can clear a temporary stash. Include already stored
+					// inputs, which would otherwise bypass indexBlob entirely.
+					stashed, err := sqlitex.QueryOne[int](conn, `SELECT EXISTS (
+						SELECT 1 FROM blobs b JOIN stashed_blobs s ON s.id = b.id WHERE b.multihash = ?
+					)`, []byte(hash))
+					if err != nil {
+						return err
+					}
+					if stashed != 0 {
+						return fmt.Errorf("atomic publication could not index %s", blk.Cid())
+					}
+				}
+			}
 			return nil
 		})
 		release()
