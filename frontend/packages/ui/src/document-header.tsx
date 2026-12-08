@@ -6,6 +6,7 @@ import {
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {abbreviateUid, getProfileName, getSpaceName, useRouteLink} from '@shm/shared'
+import {IS_DESKTOP} from '@shm/shared/constants'
 import {useAccount} from '@shm/shared/models/entity'
 import type {NavRoute} from '@shm/shared/routes'
 import {useTx} from '@shm/shared/translation'
@@ -520,7 +521,8 @@ function BreadcrumbLink({
   isCurrent: boolean
   menuDepth?: number
 }) {
-  const route: NavRoute = crumb.draftId ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
+  const route: NavRoute =
+    crumb.draftId && IS_DESKTOP ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
   const linkProps = useRouteLink(route)
   const title = crumb.metadata?.name
   const fallbackName = crumb.fallbackName || crumb.id.path?.at(-1) || crumb.id.uid.slice(0, 8)
