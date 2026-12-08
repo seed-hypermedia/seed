@@ -30,6 +30,7 @@ export async function loadAccount(client: GRPCClient, uid: string): Promise<HMAc
       id: hmId(uid, {version: grpcAccount.homeDocumentInfo?.version}),
       metadata: accountMetadataFromAccount(grpcAccount),
       ...(grpcAccount.isPrivate ? {isPrivate: true} : {}),
+      ...(grpcAccount.profile?.version ? {profileVersion: grpcAccount.profile.version} : {}),
     } satisfies HMAccountPayload
   } catch (e) {
     const err = getErrorMessage(e)

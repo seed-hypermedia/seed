@@ -3726,7 +3726,12 @@ describe('api service', () => {
     const originalFetch = globalThis.fetch
     try {
       const publishedBodies: Uint8Array[] = []
-      globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        // Profile updates read the current Profile first; this identity has none yet.
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
         return Response.json(serialize({cids: ['profile-cid']}))
       }) as never
@@ -6421,6 +6426,10 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        // Profile updates read the current Profile first; the identity has none yet.
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))

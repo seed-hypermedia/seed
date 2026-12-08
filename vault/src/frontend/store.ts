@@ -528,19 +528,24 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
     return `ipfs://${cid}`
   }
 
+  /**
+   * Publish a Profile that replaces `previous`, the account's current one, with `changes` applied.
+   * Every field of `previous` the changes leave alone is carried over, including unknown ones.
+   */
   async function publishProfile(
     signer: blobs.NobleKeyPair,
-    profile: {
-      name: string
-      avatar?: string
-      description?: string
-    },
+    changes: blobs.ProfileChanges,
+    previous?: blobs.Profile,
     ts = Date.now(),
   ) {
-    const encoded = await blobs.createProfile(signer, profile, ts)
+    const encoded = await blobs.updateProfile(signer, previous, changes, ts)
     const principal = blobs.principalToString(signer.principal)
     await blockstore.put(encoded.cid, encoded.data, {space: principal, area: 'public'})
-    cacheProfile(principal, profile)
+    cacheProfile(principal, {
+      name: encoded.decoded.name!,
+      avatar: encoded.decoded.avatar,
+      description: encoded.decoded.description,
+    })
     return {encoded, principal}
   }
 
@@ -1897,7 +1902,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           profileOptions.avatar = await uploadAvatar(kp.principal, avatarFile)
         }
 
-        await publishProfile(kp, profileOptions, ts)
+        await publishProfile(kp, profileOptions, undefined, ts)
         // Vault runs in the browser but does not use the web app's query cache.
         // Import the pure shared publisher directly so account creation keeps the
         // auto-join behavior without pulling React Query and other broader shared
@@ -2010,15 +2015,23 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
 
       try {
         const kp = blobs.nobleKeyPairFromSeed(account.seed)
-        const currentProfile = state.profiles[principal]
+        // The new Profile replaces the current one, so start from it as signed, with every field.
+        const previous = (await loadSignedProfile(kp.principal))?.decoded
         const avatar = nextProfile.avatarFile
           ? await uploadAvatar(kp.principal, nextProfile.avatarFile)
-          : currentProfile?.avatar
-        await publishProfile(kp, {
-          name: nextProfile.name,
-          description: nextProfile.description,
-          avatar,
-        })
+          : // Servers too old to give the signed Profile only let us keep the avatar we display.
+            previous
+            ? undefined
+            : state.profiles[principal]?.avatar
+        await publishProfile(
+          kp,
+          {
+            name: nextProfile.name,
+            description: nextProfile.description || null,
+            ...(avatar ? {avatar} : {}),
+          },
+          previous,
+        )
         return true
       } catch (e) {
         console.error('Failed to update profile:', e)

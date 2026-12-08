@@ -880,6 +880,8 @@ export const HMMetadataPayloadSchema = z
     hasSite: z.boolean().optional(),
     /** Whether the account's space is private: only its members read it. */
     isPrivate: z.boolean().optional(),
+    /** CID of the account's newest Profile blob signed by its own key, when it has one. */
+    profileVersion: z.string().optional(),
   })
   .strict()
 export type HMMetadataPayload = z.infer<typeof HMMetadataPayloadSchema>

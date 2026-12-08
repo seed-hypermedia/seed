@@ -1,4 +1,5 @@
-import {grpcClient} from '@/grpc-client'
+import {updateProfile} from '@seed-hypermedia/client/blobs'
+import {loadProfile} from '@seed-hypermedia/client/profile'
 import {fileUpload} from '@/utils/file-upload'
 import {queryKeys} from '@shm/shared'
 import {useAccount} from '@shm/shared/models/entity'
@@ -21,22 +22,24 @@ export function EditProfileDialog({onClose, input}: {onClose: () => void; input:
   const metadata = account.data?.metadata ?? undefined
 
   async function handleSubmit({name, imageFile}: AccountProfileFormValues) {
-    let iconUri = metadata?.icon || ''
+    let avatar: string | undefined
     if (imageFile) {
       // A Profile is always public, so its picture goes into the public area.
       const cid = await fileUpload(imageFile, AVATAR_IMAGE_POLICY, {space: accountUid, area: 'public'})
-      iconUri = `ipfs://${cid}`
+      avatar = `ipfs://${cid}`
     }
 
-    await grpcClient.documents.updateProfile({
-      account: accountUid,
-      profile: {
-        name,
-        icon: iconUri,
-        description: metadata?.summary ?? '',
-      },
-      signingKeyName: accountUid,
-    })
+    // Loaded here, not up front: the client pulls in the editor.
+    const {desktopUniversalClient} = await import('@/desktop-universal-client')
+    // The new Profile replaces the current one, so it carries over every field the form doesn't edit.
+    const previous = await loadProfile(desktopUniversalClient, accountUid)
+    const profile = await updateProfile(
+      desktopUniversalClient.getSigner!(accountUid),
+      previous,
+      {name, ...(avatar ? {avatar} : {})},
+      Date.now(),
+    )
+    await desktopUniversalClient.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 
     invalidateQueries([queryKeys.ACCOUNT, accountUid])
     invalidateQueries([queryKeys.LIST_ACCOUNTS])

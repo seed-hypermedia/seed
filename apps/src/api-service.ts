@@ -81,6 +81,7 @@ import {
 import {runWorkflowInWorker} from '@/workflow-worker-host'
 import {executeWebRead, executeWebSearch, type WebToolsConfig} from '@/web-tools'
 import * as blobs from '@shm/shared/blobs'
+import * as profiles from '@seed-hypermedia/client/profile'
 import {extractViewTermFromUrl, hmId} from '@shm/shared/utils/entity-id-url'
 import {
   blocksToMarkdown,
@@ -12363,14 +12364,20 @@ type SessionTriggerRow = {
   prompt: string
 }
 
+/**
+ * Publishes a Profile for the signing identity with a new name and, when given, a new avatar.
+ * The new Profile replaces the current one, so it carries over every other field of it.
+ */
 async function publishSigningIdentityProfile(
   hmServerUrl: string,
   keyPair: blobs.NobleKeyPair,
   name: string,
   avatar?: string,
 ): Promise<void> {
-  const profile = await blobs.createProfile(keyPair, {name, avatar}, Date.now())
-  await createSeedClient(hmServerUrl).publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+  const client = createSeedClient(hmServerUrl)
+  const previous = await profiles.loadProfile(client, blobs.principalToString(keyPair.principal))
+  const profile = await blobs.updateProfile(keyPair, previous, {name, ...(avatar ? {avatar} : {})}, Date.now())
+  await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 }
 
 /** Reads a published blob's raw bytes from the IPFS gateway; null when the gateway does not have it. */
@@ -18802,12 +18809,20 @@ async function writeProfileUpdate(
   signer: ResolvedAgentSigner,
   request: ReturnType<typeof normalizeWriteToolRequest>,
 ): Promise<Record<string, unknown>> {
-  const name = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES) || signer.profileName
+  const givenName = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES)
   const description = normalizeOptionalBoundedString(request.input.description, 'Profile description', MAX_PROMPT_BYTES)
   const avatar = normalizeOptionalBoundedString(request.input.icon ?? request.input.avatar, 'Profile avatar', 2048)
+  // The new Profile replaces the current one, so it carries over every field not given here.
+  const previous = await profiles.loadProfile(client, signer.publicKey)
+  const name = givenName || previous?.name || signer.profileName
   if (request.dryRun)
     return writeToolResult(request.command, signer, {profile: {name, publicKey: signer.publicKey}, dryRun: true})
-  const profile = await blobs.createProfile(signer.keyPair, {name, description, avatar}, Date.now())
+  const profile = await blobs.updateProfile(
+    signer.keyPair,
+    previous,
+    {name, ...(description ? {description} : {}), ...(avatar ? {avatar} : {})},
+    Date.now(),
+  )
   const published = await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
   const now = Date.now()
   const row = stmt<{metadata_cbor: Uint8Array | null}, [string, string]>(

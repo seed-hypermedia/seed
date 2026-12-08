@@ -1,5 +1,6 @@
 import {fetchResource} from '@/models/entities'
-import {createProfile} from '@seed-hypermedia/client/blobs'
+import {updateProfile} from '@seed-hypermedia/client/blobs'
+import {loadProfile} from '@seed-hypermedia/client/profile'
 import {useSelectedAccountId} from '@/selected-account'
 import {client} from '@/trpc'
 import {fileUpload} from '@/utils/file-upload'
@@ -70,7 +71,16 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         // Loaded here, not up front: the client pulls in the editor.
         const {desktopUniversalClient} = await import('@/desktop-universal-client')
         const signer = desktopUniversalClient.getSigner!(accountUid)
-        const profile = await createProfile(signer, {name: state.name, private: true}, Date.now())
+        // The new Profile replaces the account's current one, so it keeps every field
+        // and only adds privacy: the space's name lives in its home document, not here.
+        const previous = await loadProfile(desktopUniversalClient, accountUid)
+        const profile = await updateProfile(
+          signer,
+          previous,
+          // An account without a Profile yet still needs a name; the space's is the only one at hand.
+          {private: true, ...(previous ? {} : {name: state.name})},
+          Date.now(),
+        )
         await desktopUniversalClient.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
       }
       // Upload images to IPFS, then write a populated home draft for the identity.
