@@ -576,6 +576,8 @@ export const HMDocumentMetadataSchema = z
   .object({
     name: z.string().optional(),
     summary: z.string().optional(),
+    /** Space intro on a home document. */
+    intro: z.string().optional(),
     icon: z.string().optional(),
     thumbnail: z.string().optional(), // DEPRECATED
     cover: z.string().optional(),

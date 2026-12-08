@@ -6,6 +6,7 @@ import {
   applyDocumentCardCleanupToBlockNodes,
   getDirectChildrenLosingReferences,
   getRemovedChildReferenceTargets,
+  insertDraftCardEmbed,
   planDeletedDocumentCardEmbedCleanup,
   planDocumentCardAppend,
   planDocumentCardMoveOperations,
@@ -809,6 +810,48 @@ describe('draft-card editor block helpers', () => {
         'new-card',
       ).addedBlockIds,
     ).toEqual([])
+  })
+})
+
+describe('insertDraftCardEmbed', () => {
+  /** A minimal editor whose blocks change the way BlockNote's insertBlocks changes them. */
+  function editorWith(blocks: Array<{id?: string; type: string; content?: unknown[]; props?: any}>) {
+    const editor = {
+      topLevelBlocks: blocks,
+      insertBlocks(newBlocks: any[], reference: {id?: string}, placement: 'before' | 'after') {
+        const index = editor.topLevelBlocks.findIndex((block) => block.id === reference.id)
+        const at = index === -1 ? 0 : placement === 'after' ? index + 1 : index
+        editor.topLevelBlocks = [
+          ...editor.topLevelBlocks.slice(0, at),
+          ...newBlocks,
+          ...editor.topLevelBlocks.slice(at),
+        ]
+      },
+    }
+    return editor
+  }
+  const order = (editor: ReturnType<typeof editorWith>) =>
+    editor.topLevelBlocks.map((block) => block.props?.draftId ?? block.id)
+
+  it('puts the card first in an empty document, above its empty line', () => {
+    const editor = editorWith([{id: 'empty', type: 'paragraph', content: []}])
+    insertDraftCardEmbed(editor, 'draft-1')
+    expect(order(editor)).toEqual(['draft-1', 'empty'])
+  })
+
+  it('adds the card after the last written block', () => {
+    const editor = editorWith([{id: 'text', type: 'paragraph', content: [{type: 'text', text: 'Hi'}]}])
+    insertDraftCardEmbed(editor, 'draft-1')
+    expect(order(editor)).toEqual(['text', 'draft-1'])
+  })
+
+  it('keeps a trailing empty line below the card', () => {
+    const editor = editorWith([
+      {id: 'text', type: 'paragraph', content: [{type: 'text', text: 'Hi'}]},
+      {id: 'empty', type: 'paragraph', content: []},
+    ])
+    insertDraftCardEmbed(editor, 'draft-1')
+    expect(order(editor)).toEqual(['text', 'draft-1', 'empty'])
   })
 })
 

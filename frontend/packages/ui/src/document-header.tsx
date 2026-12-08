@@ -198,7 +198,7 @@ export function DocumentHeader({
                   weight="bold"
                   {...highlighter(docId)}
                 >
-                  {isHomeDocument ? getSpaceName(docMetadata) : docMetadata?.name}
+                  {isHomeDocument ? docMetadata?.intro || getSpaceName(docMetadata) : docMetadata?.name}
                 </SizableText>
                 {titleAccessory}
               </div>

@@ -6,6 +6,7 @@ import {invalidateQueries, getQueryClient} from '@shm/shared/models/query-client
 import type {NavRoute} from '@shm/shared/routes'
 import {applyOptimisticComment, buildOptimisticComment, getCommentSubmissionRoute} from '@shm/shared/optimistic-comment'
 import {hmId, routeToUrl} from '@shm/shared/utils/entity-id-url'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {toast} from '@shm/ui/toast'
 import {getCurrentAccountUidWithDelegation, getCurrentSigner} from './auth'
 import {clearPendingIntent, getPendingIntent, getStoredLocalKeys} from './local-db'
@@ -231,6 +232,7 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
       )
       await discardSpaceHomeDraft(intent.draftId)
       await clearPendingIntent()
+      queueSpaceSettingsTip(accountUid)
       return {type: 'publish-draft', spaceUrl: `/hm/${accountUid}`}
     } catch (e) {
       console.error('Failed to process publish-draft intent:', e)

@@ -6,7 +6,9 @@ import {hmId} from '@shm/shared/utils/entity-id-url'
 import {DomainPublishingInvitation} from '../components/domain-publishing-invitation'
 import {
   domainPublishingInvitation,
+  holdDomainPublishingInvitation,
   inviteToPublishDomain,
+  releaseDomainPublishingInvitation,
   setDomainPublishingInvitation,
 } from '../models/domain-publishing-invitation'
 
@@ -71,6 +73,27 @@ describe('first space publication invitation', () => {
     click('Not now')
     expect(openPublish).not.toHaveBeenCalled()
     act(() => inviteToPublishDomain(id))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it("holds an automatic first publish's invitation until the owner publishes Home", () => {
+    const id = hmId('onboarding-space')
+    render()
+    holdDomainPublishingInvitation(id.uid)
+    act(() => inviteToPublishDomain(id))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    act(() => releaseDomainPublishingInvitation(id.uid))
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Your space is published')
+    click('Not now')
+    // Shown once: later publishes of Home do not bring it back.
+    act(() => releaseDomainPublishingInvitation(id.uid))
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('shows nothing on a publish of Home when no invitation was held back', () => {
+    render()
+    act(() => releaseDomainPublishingInvitation('plain-space'))
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 

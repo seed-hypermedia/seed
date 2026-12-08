@@ -40,7 +40,7 @@ import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {useImportDialog, useImporting} from './import-doc-button'
 import {client} from '@/trpc'
-import {appendDraftCardToEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
+import {appendDraftCardToEditorBlocks, insertDraftCardEmbed} from '@shm/shared/utils/document-card-cleanup'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 
@@ -240,17 +240,10 @@ function useCreateAgentAtLocation(
  * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
  * published-preview / metadata state on an editable published doc).
  */
-function appendDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+export function appendDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
   const editor = getEditor()
   if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
-    const blocks = editor.topLevelBlocks
-    const lastBlock = blocks[blocks.length - 1]
-    const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}} as any
-    if (lastBlock) {
-      editor.insertBlocks([embedBlock], lastBlock, 'after')
-    } else {
-      editor.insertBlocks([embedBlock], blocks[0] ?? {id: ''}, 'before')
-    }
+    insertDraftCardEmbed(editor, draftId)
     return
   }
   if (!parentDraftId) return
