@@ -18009,13 +18009,17 @@ function formatDurationForHumans(ms: number): string {
  * with the contract, exactly like a builtin), then proxies the call to the server that owns the
  * tool over this run's lazily-opened connection. Server-reported errors and transport failures are
  * thrown, so they land on the log as `tool_result.error` the model can react to. Image content
- * rides to vision models as inline parts; the durable event keeps only the count.
+ * rides to vision models as inline parts, and every image, like every `{name, mimeType, data}`
+ * file in the structured result, is kept as this session's attachment (or under `saveTo`), the
+ * same as a tool resource's files: a screenshot can then be embedded or published after the turn
+ * in which the model saw it.
  */
 async function executeMcpTool(
   context: AgentServicePiToolContext,
   row: toolDocs.ToolDocumentRow,
   rawInput: unknown,
   toolCallId: string | undefined,
+  saveTo?: string,
 ): Promise<Record<string, unknown>> {
   const doc = row.doc
   const toolInput = isRecord(rawInput) ? rawInput : {}
@@ -18055,6 +18059,16 @@ async function executeMcpTool(
     throw new APIError(400, `Tool ${doc.name} reported an error: ${result.text || 'no details were given'}`)
   }
   const durationMs = Date.now() - startedAt
+  const imageFiles = result.images.map((image, index) => ({
+    name: `${remoteName}-${index + 1}.${image.mimeType.split('/')[1]?.split('+')[0] || 'bin'}`,
+    mimeType: image.mimeType,
+    data: image.data,
+  }))
+  const files = storeCallOutputFiles(context, saveTo, toolCallId ?? nodeCrypto.randomUUID(), {
+    images: imageFiles,
+    structured: result.structured,
+  })
+  const stored = files.result as {images: unknown[]; structured: unknown}
   // The row reads the call's own argument when one is short enough to name what happened
   // ("read_wiki_structure · facebook/react"); a promoted row, already labeled with the tool,
   // shows just the argument. Duration stays in the details and the event meta.
@@ -18063,8 +18077,9 @@ async function executeMcpTool(
     summary: argument ? `${remoteName} · ${argument}` : `Ran ${remoteName} on the ${server} MCP server`,
     ...(argument ? {argument} : {}),
     ...(result.text ? {text: result.text} : {}),
-    ...(result.structured !== undefined ? {result: result.structured} : {}),
+    ...(stored.structured !== undefined ? {result: stored.structured} : {}),
     ...(result.images.length ? {images: result.images.length} : {}),
+    ...(files.stored ? {files: stored.images, filesAt: files.where} : {}),
     durationMs,
   }
   if (result.images.length && context.modelAcceptsImages) {
@@ -18297,7 +18312,15 @@ export async function executeCallVerb(
       ? toolDocs.getToolDocument(context.db, context.accountId, context.agentId, toolName)
       : undefined
     if (document?.enabled && document.doc.kind === 'mcp') {
-      return executeMcpTool(context, document, input.input, toolCallId)
+      if (input.saveTo !== undefined && (typeof input.saveTo !== 'string' || !input.saveTo.trim()))
+        throw new APIError(400, 'call saveTo must be a memory folder (~/memory/…)')
+      return executeMcpTool(
+        context,
+        document,
+        input.input,
+        toolCallId,
+        typeof input.saveTo === 'string' ? input.saveTo.trim() : undefined,
+      )
     }
     return {
       ...toolsListing(context),

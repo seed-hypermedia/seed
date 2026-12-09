@@ -1,5 +1,6 @@
 import {Database} from 'bun:sqlite'
 import {describe, expect, mock, test} from 'bun:test'
+import * as nodeCrypto from 'node:crypto'
 import * as apisvc from '@/api-service'
 import * as auth from '@/auth'
 import * as cbor from '@/cbor'
@@ -13554,6 +13555,91 @@ describe('mcp servers', () => {
     } finally {
       cleanup()
       await mcpServer.close()
+    }
+  })
+
+  test('images and files a remote tool returns become session attachments the agent can read later', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const log = Buffer.from('build ok\n')
+    const originalFetch = globalThis.fetch
+    const mcpServer = await startTestMcpServer({
+      tools: (server) => {
+        ;(server.tool as any)('snap', 'Screenshot and log.', {} as any, async () => ({
+          content: [
+            {type: 'text', text: 'captured'},
+            {type: 'image', data: png.toString('base64'), mimeType: 'image/png'},
+          ],
+          structuredContent: {log: {name: 'build.log', mimeType: 'text/plain', data: log.toString('base64')}},
+        }))
+      },
+    })
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {})
+      const send = async (action: Parameters<typeof apisvc.createSignedEnvelope>[1]['action']) =>
+        svc.message(await apisvc.createSignedEnvelope(account, {action}))
+      await send({_: 'SetSecret', name: 'openai-key', value: enc('sk-test')})
+      await send({
+        _: 'SetModelProvider',
+        name: 'openai',
+        provider: {type: 'openai', secretRefs: {apiKey: 'openai-key'}},
+      })
+      await send({_: 'SetMcpServer', name: 'ws', config: {url: mcpServer.url, transport: 'http'}})
+      // The palette call queues a turn; the model just acknowledges it.
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url instanceof Request ? url.url : url).startsWith(mcpServer.url)) return originalFetch(url, init)
+        return openAIStreamResponse([
+          {id: 'chat-1', choices: [{delta: {content: 'Noted.'}}]},
+          {id: 'chat-1', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+      const created = await send({
+        _: 'CreateAgent',
+        definition: {
+          name: 'Agent',
+          systemPrompt: 'p',
+          modelProvider: 'openai',
+          model: 'gpt-test',
+          tools: [],
+          mcpServers: ['ws'],
+        },
+      })
+      if (created._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const session = await send({_: 'CreateSession', agentId: created.agentId})
+      if (session._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+      const invoked = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'call',
+        input: {tool: 'ws__snap', input: {}},
+      })
+      if (invoked._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${invoked._}`)
+      expect(invoked.error).toBeUndefined()
+      const sha = (bytes: Buffer) => nodeCrypto.createHash('sha256').update(bytes).digest('hex')
+      expect(invoked.output).toMatchObject({
+        text: 'captured',
+        images: 1,
+        files: [
+          {name: 'snap-1.png', mimeType: 'image/png', size: png.byteLength, attachment: `attachment:${sha(png)}`},
+        ],
+        result: {log: {name: 'build.log', size: log.byteLength, attachment: `attachment:${sha(log)}`}},
+      })
+      // No bytes in the durable result: the files live on as attachments, readable after the turn.
+      expect(JSON.stringify(invoked.output)).not.toContain(png.toString('base64'))
+      await svc.awaitQueueIdle()
+      const read = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'read',
+        input: {address: `attachment:${sha(log)}`},
+      })
+      if (read._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${read._}`)
+      expect(JSON.stringify(read.output)).toContain('build ok')
+    } finally {
+      globalThis.fetch = originalFetch
+      await mcpServer.close()
+      cleanup()
     }
   })
 
