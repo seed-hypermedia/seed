@@ -1182,7 +1182,7 @@ function getPanelTitle(panelKey: string | null): string {
 /** Renders a resource with a document-scoped queue for comment references. */
 export function ResourcePage(props: ResourcePageProps) {
   return (
-    <CommentDraftReferenceProvider key={props.docId.id}>
+    <CommentDraftReferenceProvider documentId={props.docId.id}>
       <ResourcePageContent {...props} />
     </CommentDraftReferenceProvider>
   )
@@ -3366,7 +3366,7 @@ function DocumentBody({
   )
 
   const mainPageContent = documentPage ? (
-    <div data-document-page-main className="flex min-h-0 flex-1 flex-col">
+    <div data-document-page-main className="relative flex min-h-0 flex-1 flex-col">
       {documentConversionDialog}
       {isPage && appTabs ? (
         <div className="shrink-0 px-5 py-1">
