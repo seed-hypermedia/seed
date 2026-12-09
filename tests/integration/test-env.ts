@@ -67,14 +67,14 @@ export type TestEnv = {
 // Default ports for integration tests (avoid common dev ports)
 const DEFAULT_WEB_PORT = 3399
 const DEFAULT_DAEMON_HTTP_PORT = 59001
-const DEFAULT_DAEMON_GRPC_PORT = 59002
-const DEFAULT_DAEMON_P2P_PORT = 59003
 
 export async function setupTestEnv(config: TestEnvConfig = {}): Promise<TestEnv> {
   const webPort = config.webPort ?? DEFAULT_WEB_PORT
   const daemonHttpPort = config.daemonHttpPort ?? DEFAULT_DAEMON_HTTP_PORT
-  const daemonGrpcPort = config.daemonGrpcPort ?? DEFAULT_DAEMON_GRPC_PORT
-  const daemonP2pPort = config.daemonP2pPort ?? DEFAULT_DAEMON_P2P_PORT
+  // The web fixture only needs the HTTP port. Let the OS assign the other
+  // two ports to avoid collisions with ephemeral client sockets on CI.
+  const daemonGrpcPort = config.daemonGrpcPort ?? 0
+  const daemonP2pPort = config.daemonP2pPort ?? 0
 
   const daemonDataDir = mkdtempSync(path.join(tmpdir(), 'seed-integration-daemon-'))
   const webDataDir = mkdtempSync(path.join(tmpdir(), 'seed-integration-web-'))
@@ -99,8 +99,8 @@ export async function setupTestEnv(config: TestEnvConfig = {}): Promise<TestEnv>
   console.log('[Cleanup] Checking for lingering processes on test ports...')
   killProcessOnPort(webPort)
   killProcessOnPort(daemonHttpPort)
-  killProcessOnPort(daemonGrpcPort)
-  killProcessOnPort(daemonP2pPort)
+  if (daemonGrpcPort !== 0) killProcessOnPort(daemonGrpcPort)
+  if (daemonP2pPort !== 0) killProcessOnPort(daemonP2pPort)
 
   // 1. Build web app (unless skipped)
   if (!config.skipBuild) {
