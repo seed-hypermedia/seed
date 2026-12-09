@@ -826,6 +826,17 @@ export default async function (_input: unknown, ctx: any) {
 
       // An agent that links the old address keeps its tool.
       expect((await call(stranger, {preferHost: agentUrl})).output).toEqual({ran: 'new'})
+      // What a caller reads names the new address, so that is the address it calls next. The host
+      // whose card still names the old one has the tool at both: an agent, and an app named outright.
+      const atNewAddress = await call(stranger, {toolId: newUrl, preferHost: agentUrl})
+      expect(atNewAddress).toMatchObject({appId: agentUrl, toolId: newUrl, output: {ran: 'new'}})
+      expect(await call(stranger, {toolId: newUrl, appId: latestApp})).toMatchObject({
+        appId: latestApp,
+        toolId: newUrl,
+        output: {ran: 'new'},
+      })
+      // A host that pinned the old address has that version, and not the tool at its new address.
+      await expect(call(stranger, {toolId: newUrl, appId: pinnedApp})).rejects.toThrow('is not a tool of this app')
       // So does an app's listing of its tools, under the address its card names.
       expect((await appRunning.describeRunningApp(deps, latestApp))?.tools).toMatchObject([
         {id: oldUrl, name: 'datalab'},
