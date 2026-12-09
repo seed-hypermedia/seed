@@ -8,7 +8,13 @@
 
 import {QueryClient} from '@tanstack/react-query'
 import {describe, expect, it} from 'vitest'
-import type {HMBlockNode, HMComment, HMListCommentsOutput, HMMetadataPayload} from '@seed-hypermedia/client/hm-types'
+import type {
+  HMBlockNode,
+  HMComment,
+  HMListCommentsOutput,
+  HMListDiscussionsOutput,
+  HMMetadataPayload,
+} from '@seed-hypermedia/client/hm-types'
 import type {NavRoute} from '../routes'
 import {queryKeys} from '../models/query-keys'
 import {hmId} from '../utils/entity-id-url'
@@ -149,6 +155,41 @@ describe('applyOptimisticComment', () => {
     const published = {...pending, version: 'published-cid'}
     applyOptimisticComment(qc, docId, published, authorMetadata)
     expect(qc.getQueryData<HMListCommentsOutput>([queryKeys.DOCUMENT_COMMENTS, docId])?.comments).toEqual([published])
+  })
+
+  it('starts a discussion in the root list for a root comment, and takes it back on rollback', () => {
+    const qc = createQueryClient()
+    const rootListKey = [queryKeys.DOCUMENT_DISCUSSION, docId, undefined]
+    const threadKey = [queryKeys.DOCUMENT_DISCUSSION, docId, 'existing/comment']
+    const empty: HMListDiscussionsOutput = {discussions: [], authors: {}}
+    qc.setQueryData(rootListKey, empty)
+    qc.setQueryData(threadKey, empty)
+
+    const pending = makeComment({version: 'optimistic-pending'})
+    const rollback = applyOptimisticComment(qc, docId, pending, authorMetadata)
+    expect(qc.getQueryData<HMListDiscussionsOutput>(rootListKey)?.discussions).toEqual([
+      {id: pending.id, type: 'commentGroup', comments: [pending], moreCommentsCount: 0},
+    ])
+    expect(qc.getQueryData<HMListDiscussionsOutput>(rootListKey)?.authors[pending.author]).toEqual(authorMetadata)
+    expect(qc.getQueryData(threadKey)).toEqual(empty)
+
+    const published = {...pending, version: 'published-cid'}
+    applyOptimisticComment(qc, docId, published, authorMetadata)
+    expect(qc.getQueryData<HMListDiscussionsOutput>(rootListKey)?.discussions.map((g) => g.comments)).toEqual([
+      [published],
+    ])
+
+    rollback()
+    expect(qc.getQueryData(rootListKey)).toEqual(empty)
+  })
+
+  it('leaves the root list alone for a reply', () => {
+    const qc = createQueryClient()
+    const rootListKey = [queryKeys.DOCUMENT_DISCUSSION, docId, undefined]
+    const empty: HMListDiscussionsOutput = {discussions: [], authors: {}}
+    qc.setQueryData(rootListKey, empty)
+    applyOptimisticComment(qc, docId, makeComment({replyParent: 'existing/comment'}), authorMetadata)
+    expect(qc.getQueryData(rootListKey)).toEqual(empty)
   })
 
   it('appends a comment to the DOCUMENT_COMMENTS cache', () => {
