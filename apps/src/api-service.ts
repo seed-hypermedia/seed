@@ -6321,7 +6321,9 @@ export class Service {
       budget?: runs.RunBudget
     } = {},
   ): Promise<api.MessageSessionResponse> {
-    const messages = normalizeMessageContent(rawContent)
+    // A trigger message is built by this server from a feed event, which can carry a whole document.
+    // The size limit guards what clients submit; applying it here dropped the firing instead.
+    const messages = normalizeMessageContent(rawContent, {limitText: opts.origin !== 'trigger'})
     const session = stmt<SessionRow, [string, string]>(
       this.#db,
       `SELECT id, account_id, agent_id, title, status, parent_session_id, run_id, plan_cbor, model_override_cbor, description, message_at, message_from, thoroughness,
@@ -13112,32 +13114,13 @@ type TriggerAutomationFailure = {
   code?: string
 }
 
-/** Feed events larger than this lose their document body in trigger_context. */
-const TRIGGER_ACTIVITY_MAX_BYTES = 32 * 1024
-
 /**
- * The activity as trigger_context carries it.
+ * Builds the message a trigger firing sends to its session: prompt, reply hint, context and instructions.
  *
- * A doc-update feed event holds the whole updated document, so a trigger watching a long document
- * built a prompt over MAX_MESSAGE_TEXT_BYTES and the firing was dropped with "Message content is
- * too large". Above the budget the document body is left out with a note; the agent reads the
- * document by its id instead. Smaller events pass through unchanged.
+ * The context carries the feed event whole. A doc-update event holds the entire updated document, so
+ * this message can be far larger than anything a person sends; trigger messages are exempt from
+ * MAX_MESSAGE_TEXT_BYTES for that reason (see normalizeMessageContent).
  */
-function triggerContextActivity(event: activityTriggers.ActivityFeedEvent): activityTriggers.ActivityFeedEvent {
-  const document = event.document
-  if (!isRecord(document) || !('content' in document)) return event
-  if (new TextEncoder().encode(safeJSONStringify(event)).byteLength <= TRIGGER_ACTIVITY_MAX_BYTES) return event
-  const {content: _content, ...rest} = document
-  return {
-    ...event,
-    document: {
-      ...rest,
-      contentOmitted: 'The document body is too large for this message. Read the document (activity.docId.id) for it.',
-    },
-  }
-}
-
-/** Builds the message a trigger firing sends to its session: prompt, reply hint, context and instructions. */
 export async function triggerPromptMessage(
   trigger: api.AgentTriggerInfo,
   firingId: string,
@@ -13173,7 +13156,7 @@ export async function triggerPromptMessage(
             firingId,
             activityKey: activityTriggers.activityEventKey(event),
             activitySummary: activityTriggers.activitySummary(event),
-            activity: triggerContextActivity(event),
+            activity: event,
             ...(failure ? {automationFailure: failure} : {}),
           },
           2,
@@ -22679,7 +22662,10 @@ function normalizeContextLines(raw: unknown): string[] {
   })
 }
 
-function normalizeMessageContent(content: api.MessageSession['content']): Array<{
+function normalizeMessageContent(
+  content: api.MessageSession['content'],
+  {limitText}: {limitText: boolean},
+): Array<{
   text: string
   blocks?: api.AgentMessageBlock[]
   contextLines?: string[]
@@ -22729,6 +22715,7 @@ function normalizeMessageContent(content: api.MessageSession['content']): Array<
   if (messages.length === 0) throw new APIError(400, 'Message content is required')
   if (messages.some((message) => !message.text)) throw new APIError(400, 'Message content is required')
   if (
+    limitText &&
     new TextEncoder().encode(messages.map((message) => message.text).join('\n')).byteLength > MAX_MESSAGE_TEXT_BYTES
   ) {
     throw new APIError(400, 'Message content is too large')
