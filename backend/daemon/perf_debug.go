@@ -20,6 +20,7 @@ import (
 	"seed/backend/util/sqlite/sqlitex"
 
 	"github.com/shirou/gopsutil/v4/cpu"
+	"github.com/shirou/gopsutil/v4/load"
 	"github.com/shirou/gopsutil/v4/mem"
 	"github.com/shirou/gopsutil/v4/process"
 	"go.uber.org/zap"
@@ -355,6 +356,14 @@ type usage struct {
 	// machineBusy and machineTotal are summed over every CPU.
 	machineBusy  time.Duration
 	machineTotal time.Duration
+	// cores is the same for each CPU by itself, in the order the operating
+	// system numbers them. The average over all of them hides a machine
+	// where some CPUs are full and the others idle.
+	cores []coreTime
+	// load is the number of threads that were running or waiting for a CPU,
+	// averaged over the last minute; loadErr says it could not be read.
+	load    float64
+	loadErr error
 	// err says a reading could not be taken; the report then says so.
 	err error
 
@@ -373,6 +382,44 @@ type usage struct {
 	sys osReading
 }
 
+// coreTime is how long one CPU has been busy, out of total.
+type coreTime struct {
+	busy  time.Duration
+	total time.Duration
+}
+
+// cpuTime splits the times of one CPU, or of all of them summed.
+func cpuTime(t cpu.TimesStat) coreTime {
+	seconds := func(v float64) time.Duration { return time.Duration(v * float64(time.Second)) }
+
+	idle := t.Idle + t.Iowait
+	total := t.User + t.System + t.Nice + t.Irq + t.Softirq + t.Steal + idle
+
+	return coreTime{busy: seconds(total - idle), total: seconds(total)}
+}
+
+// coresBetween writes how busy each CPU was between two readings, as
+// percentages in the order the operating system numbers the CPUs. It is
+// empty when the two readings do not cover the same CPUs.
+func coresBetween(before, after []coreTime) string {
+	if len(after) == 0 || len(before) != len(after) {
+		return ""
+	}
+
+	parts := make([]string, len(after))
+
+	for i := range after {
+		total := after[i].total - before[i].total
+		if total <= 0 {
+			return ""
+		}
+
+		parts[i] = fmt.Sprintf("%.0f", 100*float64(after[i].busy-before[i].busy)/float64(total))
+	}
+
+	return strings.Join(parts, " ")
+}
+
 // resourceUsage holds the counters that say whether the process is waiting
 // for the disk: pages it had to read back from disk, and block reads and
 // writes done on its behalf.
@@ -386,6 +433,12 @@ func readUsage() usage {
 	u := usage{at: time.Now()}
 	u.res, u.resErr = readResourceUsage()
 	u.sys = readOS()
+
+	if avg, err := load.Avg(); err != nil {
+		u.loadErr = err
+	} else {
+		u.load = avg.Load1
+	}
 
 	if vm, err := mem.VirtualMemory(); err != nil {
 		u.memErr = err
@@ -419,10 +472,17 @@ func readUsage() usage {
 		return u
 	}
 
-	idle := mt[0].Idle + mt[0].Iowait
-	total := mt[0].User + mt[0].System + mt[0].Nice + mt[0].Irq + mt[0].Softirq + mt[0].Steal + idle
-	u.machineBusy = seconds(total - idle)
-	u.machineTotal = seconds(total)
+	all := cpuTime(mt[0])
+	u.machineBusy, u.machineTotal = all.busy, all.total
+
+	// Left empty when it cannot be read; the report then has the average only.
+	if each, err := cpu.Times(true); err == nil {
+		u.cores = make([]coreTime, len(each))
+		for i, t := range each {
+			u.cores[i] = cpuTime(t)
+		}
+	}
+
 	return u
 }
 
@@ -463,6 +523,14 @@ func processReport(ep sqlitex.PerfDebugEvent, before, after usage, profileErr er
 
 		if total := after.machineTotal - before.machineTotal; total > 0 {
 			fmt.Fprintf(&b, "  whole machine: %.0f %% busy across all CPUs\n", 100*float64(after.machineBusy-before.machineBusy)/float64(total))
+		}
+
+		if each := coresBetween(before.cores, after.cores); each != "" {
+			fmt.Fprintf(&b, "  each CPU, %% busy: %s\n", each)
+		}
+
+		if after.loadErr == nil {
+			fmt.Fprintf(&b, "  threads running or waiting for a CPU, average of the last minute: %.1f on %d CPUs\n", after.load, runtime.NumCPU())
 		}
 	}
 

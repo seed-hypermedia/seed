@@ -57,7 +57,15 @@ When the daemon is slow and uses little CPU, `process.txt` tells the possible ca
 | The daemon read a lot from disk, and the disk needed many milliseconds for each read | The disk is slow or busy. The volume line says whether it is an external or network disk; swap and compression figures say whether the machine is busy moving memory to disk. |
 | The daemon read a lot from disk, and the disk was fast for each read | The amount read is the problem: the database file does not fit in the memory the machine has left. |
 | The disk was fast for each read, and the statements on the debug page still needed milliseconds for each page they read | The operating system holds the daemon's reads back. On macOS the disk priority and background lines say so. |
-| The daemon's threads waited for a CPU for a time close to the length of the capture, or longer | The daemon does not get to run. The process list says who uses the CPUs; on macOS the scheduling class lines say whether the daemon runs in a low class. |
+| The daemon's threads waited for a CPU for a time close to the length of the capture, or longer | The daemon does not get to run. The lines below say why. |
+
+When the daemon does not get to run, three lines of `process.txt` say which case it is:
+
+- **Each CPU, % busy.** The CPUs are listed in the order the operating system numbers them. On a Mac with Apple silicon the efficiency cores normally come first, and the cores line gives how many there are of each kind.
+- **Threads running or waiting for a CPU.** A number well above the number of CPUs means the whole machine has more work than CPUs; the process list says whose.
+- **On macOS, the CPU time the daemon spent on performance cores.** If it is a small part of the daemon's CPU time while the efficiency cores are full and the performance cores are not, macOS keeps the daemon on the slow cores. The scheduling class lines say whether it runs in a low class.
+
+If the CPUs were idle and the daemon still did not run, the cause is not the CPU; look at the goroutine dumps again.
 
 The counters of the operating system are complete on macOS and partial on Linux, where the daemon reports its own disk reads and the pressure figures of the kernel. Windows has none of them.
 
