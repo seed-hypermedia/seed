@@ -5,6 +5,7 @@ import {
   HMBlockNode,
   HMComment,
   HMListCommentsOutput,
+  HMListDiscussionsOutput,
   HMMetadataPayload,
   HMPublishBlobsInput,
   packHmId,
@@ -146,6 +147,29 @@ export function applyOptimisticComment(
     return {comments, authors}
   })
   rollbacks.push(() => qc.setQueryData(commentsKey, prevComments))
+
+  // A root comment also starts a discussion in the document's root list, which reads its own cache.
+  if (!comment.replyParent) {
+    const cachedRootLists = qc.getQueriesData<HMListDiscussionsOutput>({
+      queryKey: [queryKeys.DOCUMENT_DISCUSSION],
+      predicate: ({queryKey}) => (queryKey[1] as UnpackedHypermediaId | undefined)?.id === targetId.id && !queryKey[2],
+    })
+    for (const [listKey, prevList] of cachedRootLists) {
+      if (!prevList) continue
+      qc.setQueryData<HMListDiscussionsOutput>(listKey, (old) => {
+        const discussions = [
+          ...(old?.discussions.filter((group) => group.id !== comment.id) || []),
+          {id: comment.id, type: 'commentGroup' as const, comments: [comment], moreCommentsCount: 0},
+        ]
+        const authors = {...(old?.authors || {})}
+        if (authorMetadata && comment.author) {
+          authors[comment.author] = authorMetadata
+        }
+        return {discussions, authors}
+      })
+      rollbacks.push(() => qc.setQueryData(listKey, prevList))
+    }
+  }
 
   // Also update BLOCK_DISCUSSIONS cache when quoting a specific block
   if (quotingTarget) {

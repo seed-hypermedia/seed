@@ -51,7 +51,7 @@ export function useCommentComposer(key: string, input: CommentComposerInput): Co
         loadDraft: () => effects.current.loadDraft(),
         saveDraft: (content) => effects.current.saveDraft(content),
         removeDraft: () => effects.current.removeDraft(),
-        publish: (request) => effects.current.publish(request),
+        show: (request) => effects.current.show(request),
       },
     })
     const created: RegistryEntry = {actor, refs: 0, released: false, effects}

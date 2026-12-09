@@ -153,7 +153,7 @@ function CommentBoxImpl(props: {
         invalidateQueries([queryKeys.COMMENT_DRAFTS_LIST])
         invalidateQueries(commentDraftQueryKey)
       },
-      publish: async ({content, accountUid}) => {
+      show: async ({content, accountUid}) => {
         if (!getSigner) throw new Error('getSigner not available')
         const targetDoc = targetEntity.data?.type === 'document' ? targetEntity.data.document : undefined
         const signer = getSigner(accountUid)
@@ -203,33 +203,32 @@ function CommentBoxImpl(props: {
           visibility: targetDoc?.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
-        let response
-        try {
-          response = await publish(commentPayload)
-          if (!response.cids[0]) throw new Error('Failed to publish comment blob')
-        } catch (err) {
-          rollback()
-          throw err
+        return {
+          rollback,
+          send: async () => {
+            const response = await publish(commentPayload)
+            if (!response.cids[0]) throw new Error('Failed to publish comment blob')
+            const publishedComment = {...optimisticComment, version: response.cids[0]}
+            applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
+            invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
+            invalidateQueries([queryKeys.DOCUMENT_DISCUSSION, docId.uid, ...(docId.path || [])])
+            invalidateQueries([queryKeys.LIST_ACCOUNTS])
+            invalidateQueries([queryKeys.DOC_CITATIONS])
+            invalidateQueries([queryKeys.SEARCH])
+            invalidateQueries([queryKeys.DOCUMENT_ACTIVITY])
+            invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
+            invalidateQueries([queryKeys.DOCUMENT_COMMENTS])
+            if (publishedComment.replyParent) invalidateQueries([queryKeys.COMMENT_REPLY_COUNT], {refetchType: 'all'})
+            invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY])
+            invalidateQueries([queryKeys.BLOCK_DISCUSSIONS])
+            invalidateQueries([queryKeys.ACTIVITY_FEED])
+            pushAfterAction({id: docId, trigger: 'publish'})
+            client.recentSigners.writeRecentSigner.mutate(accountUid).then(() => {
+              invalidateQueries([queryKeys.RECENT_SIGNERS])
+            })
+            return publishedComment
+          },
         }
-        const publishedComment = {...optimisticComment, version: response.cids[0]!}
-        applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
-        invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_DISCUSSION, docId.uid, ...(docId.path || [])])
-        invalidateQueries([queryKeys.LIST_ACCOUNTS])
-        invalidateQueries([queryKeys.DOC_CITATIONS])
-        invalidateQueries([queryKeys.SEARCH])
-        invalidateQueries([queryKeys.DOCUMENT_ACTIVITY])
-        invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
-        invalidateQueries([queryKeys.DOCUMENT_COMMENTS])
-        if (publishedComment.replyParent) invalidateQueries([queryKeys.COMMENT_REPLY_COUNT], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY])
-        invalidateQueries([queryKeys.BLOCK_DISCUSSIONS])
-        invalidateQueries([queryKeys.ACTIVITY_FEED])
-        pushAfterAction({id: docId, trigger: 'publish'})
-        client.recentSigners.writeRecentSigner.mutate(accountUid).then(() => {
-          invalidateQueries([queryKeys.RECENT_SIGNERS])
-        })
-        return publishedComment
       },
     }),
     [
@@ -267,6 +266,9 @@ function CommentBoxImpl(props: {
     const subscriptions = [
       actor.on('editor.cleared', () => {
         submitHandleRef.current?.reset()
+      }),
+      actor.on('editor.restored', (event) => {
+        submitHandleRef.current?.setContent(event.content.blocks)
       }),
       actor.on('published', (event) => {
         const {navigate, route, navigation, onCommentSubmitted} = latestRef.current

@@ -188,7 +188,7 @@ export default function WebCommenting({
       removeDraft: async () => {
         removeWebCommentDraft(draftKey)
       },
-      publish: async ({content, accountUid}) => {
+      show: async ({content, accountUid}) => {
         if (!getSigner) throw new Error('getSigner not available')
         if (!docVersion) throw new Error('Missing document version')
         const signer = getSigner(accountUid)
@@ -238,19 +238,18 @@ export default function WebCommenting({
           visibility: 'PUBLIC',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
-        let response
-        try {
-          response = await publishBlobs(commentPayload)
-          if (!response.cids[0]) throw new Error('Failed to publish comment blob')
-        } catch (err) {
-          rollback()
-          throw err
+        return {
+          rollback,
+          send: async () => {
+            const response = await publishBlobs(commentPayload)
+            if (!response.cids[0]) throw new Error('Failed to publish comment blob')
+            const publishedComment = {...optimisticComment, version: response.cids[0]}
+            applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
+            invalidateAfterCommentPublish(queryClient, {targetId: docId, comment: publishedComment})
+            latestRef.current.onSuccess?.({response, commentPayload, id: recordId})
+            return publishedComment
+          },
         }
-        const publishedComment = {...optimisticComment, version: response.cids[0]!}
-        applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
-        invalidateAfterCommentPublish(queryClient, {targetId: docId, comment: publishedComment})
-        latestRef.current.onSuccess?.({response, commentPayload, id: recordId})
-        return publishedComment
       },
     }),
     [
@@ -276,6 +275,9 @@ export default function WebCommenting({
     const subscriptions = [
       actor.on('editor.cleared', () => {
         submitHandleRef.current?.reset()
+      }),
+      actor.on('editor.restored', (event) => {
+        submitHandleRef.current?.setContent(injectMediaRefs(event.content))
       }),
       actor.on('published', (event) => {
         const {navNavigate, route, navigation, onCommentSubmitted, draftId} = latestRef.current
