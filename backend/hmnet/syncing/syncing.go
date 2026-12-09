@@ -470,6 +470,7 @@ type Index interface {
 	Get(context.Context, cid.Cid) (blocks.Block, error)
 	IsOpen(context.Context, blob.Area) (bool, error)
 	IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error)
+	PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error)
 	GetSiteURL(ctx context.Context, space core.Principal) (string, error)
 	ResolveSiteURL(ctx context.Context, siteURL string) (peer.AddrInfo, error)
 	GetSpacesByAccount(ctx context.Context, accounts []core.Principal) (map[core.PrincipalUnsafeString][]core.Principal, error)
@@ -1390,6 +1391,19 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 
 			if !pull {
 				continue
+			}
+
+			// The first reconcile message already describes what we hold in
+			// the area, so a closed area goes only to peers that read it.
+			if !open {
+				ok, err := s.index.PeerCanRead(ctx, pid, a)
+				if err != nil {
+					return err
+				}
+
+				if !ok {
+					continue
+				}
 			}
 
 			store, err := stores.get(ctx, a, filters)

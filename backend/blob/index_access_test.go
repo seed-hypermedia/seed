@@ -6,6 +6,7 @@ import (
 	"seed/backend/util/cclock"
 	"seed/backend/util/must"
 	"testing"
+	"time"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -13,6 +14,38 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
+
+// A node that knows a space knows who reads each of its areas, including one
+// nothing is placed in yet. Otherwise a member could never pull a private area
+// for the first time: no peer would be known to read it.
+func TestPeerCanReadAreaNothingIsPlacedInYet(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	self := coretest.NewTester("bob").Device.PeerID()
+	member := coretest.NewTester("carol").Device.PeerID()
+	stranger := coretest.NewTester("david").Device.PeerID()
+	clock := cclock.New()
+
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	// We hold only Alice's home document, so her private area is empty here.
+	change, err := NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
+	require.NoError(t, err)
+	require.NoError(t, idx.Place(t.Context(), Send{Area: Area{Space: alice.Account.Principal(), Kind: AreaDefault}, Origin: OriginLocal}, []blocks.Block{change, ref}))
+
+	now := time.Now().Round(ClockPrecision)
+	token, err := NewEphemeralCapability(member, alice.Account.Principal(), self, now, nil)
+	require.NoError(t, err)
+	require.NoError(t, Sign(alice.Account, token, &token.Sig))
+	require.NoError(t, idx.AuthenticatePeer(member, alice.Account.Principal(), self, now, token.Sig))
+
+	private := Area{Space: alice.Account.Principal(), Kind: AreaPrivate}
+	require.True(t, must.Do2(idx.PeerCanRead(t.Context(), member, private)), "a peer speaking for the owner reads the empty private area")
+	require.False(t, must.Do2(idx.PeerCanRead(t.Context(), stranger, private)), "a stranger doesn't")
+}
 
 // TestCanPeerAccessCIDServesOnlyOpenPlacements checks what bitswap gives out:
 // a file is served to anyone only once it's placed in an open area and a

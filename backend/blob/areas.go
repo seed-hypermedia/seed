@@ -271,7 +271,7 @@ func canRead(conn *sqlite.Conn, a Area, principals ...keyline.Node) (bool, error
 	// A space this node knows nothing of yet has no readers recorded. With no
 	// Profile it's public, so its public and default areas are open. Nothing
 	// is placed there yet, so this reveals nothing.
-	known, err := sqlitex.QueryOne[int](conn, qAreaKnown(), string(a.Node()))
+	known, err := sqlitex.QueryOne[int](conn, qSpaceKnown(), []byte(a.Space))
 	if err != nil {
 		return false, err
 	}
@@ -291,7 +291,15 @@ func canRead(conn *sqlite.Conn, a Area, principals ...keyline.Node) (bool, error
 	return false, nil
 }
 
-var qAreaKnown = dqb.Str(`SELECT EXISTS (SELECT 1 FROM areas WHERE node = ?1)`)
+// Any area of a space makes it known: creating one records the readers of all
+// three, so Keyline answers even for an area nothing is placed in yet.
+var qSpaceKnown = dqb.Str(`
+	SELECT EXISTS (
+		SELECT 1
+		FROM areas
+		WHERE space = (SELECT id FROM public_keys WHERE principal = ?1)
+	)
+`)
 
 // CanRead reports whether any of the principals, or everyone, reads the area.
 func (idx *Index) CanRead(ctx context.Context, a Area, principals ...keyline.Node) (bool, error) {
