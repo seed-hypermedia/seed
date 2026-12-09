@@ -19,7 +19,7 @@ const preamble = `All Seed resource operations use the write verb. The common sh
 }
 \`\`\`
 
-The address identifies the signed account and, for document operations, usually the document. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
+The address identifies the signed account and, for document operations, usually the document. The web address of a document on a Seed site (\`https://<site>/<path>\`) works as the address: the write happens at its hm:// address, in the space of that site, and the result's \`id\` names it. When the user gave a web address, pass it as it is and never rebuild its path under another account. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
 
 /** Detailed Seed write guides, loaded progressively through reads of ~/tools/write/<resource>. */
 export const writeGuideRegistry = {

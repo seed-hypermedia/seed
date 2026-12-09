@@ -37,6 +37,7 @@ The targets:
   - **`~/triggers/<name>`**: creates or edits a trigger stored on the server (`writeTriggerAddress`). See [the rules below](#triggers-stored-on-the-server). <!-- id:KRN56YOI -->
   - **`ipfs://`**: publishes a file or an object, and returns its `ipfs://<cid>`. See [the rules below](#ipfs-writes). Needs the publish grant. Anything published is public. <!-- id:xqte77_C -->
   - **`hm://<account>/<path>`**: publishes signed Hypermedia content in the space of an [account](../protocol/identity.md). Needs the publish grant. See [Hypermedia writes](#hypermedia-writes). <!-- id:gj2w4grI -->
+  - **`https://<site>/<path>`**: the web address of a document on a Seed site. The write happens at the `hm://` address it stands for, in the space of that site, and the result names that address. The document does not have to exist yet. `hm://<domain>/<path>` works the same way. An address that is on no Seed site is refused, and nothing is written.
 
 # Triggers stored on the server
 

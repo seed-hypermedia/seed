@@ -152,7 +152,7 @@ import {withTimeout} from '@/poll-loop'
 import {describeMissingDocument, discoverMissingDocument} from '@/document-discovery'
 import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
-import type {CollectedBlob, ContentChange, DocumentOperation} from '@seed-hypermedia/client'
+import type {CollectedBlob, ContentChange, DocumentOperation, DomainResolverFn} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
 import {HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
@@ -15618,6 +15618,43 @@ function withPageResult(
   }
 }
 
+/** Asks an HM server which account a site's domain is registered to, to resolve the site's web addresses. */
+function domainAccountResolver(serverUrl: string): DomainResolverFn {
+  return async (hostname) => {
+    const domain = await createSeedClient(serverUrl, {fetch: fetchWithReadDeadline}).request('GetDomain', {
+      domain: hostname,
+    })
+    return domain.registeredAccountUid
+  }
+}
+
+/** Whether a write address names a document by its site: a web address, or `hm://<domain>/<path>`. */
+function isSiteAddress(address: string): boolean {
+  if (address.startsWith('https://') || address.startsWith('http://')) return true
+  return address.startsWith('hm://') && !!unpackHmId(address)?.uid.includes('.')
+}
+
+/**
+ * The hm:// address a site address stands for, resolved the way `read` resolves it. The document
+ * does not have to exist: the site's domain names the account, and the path is the address's own.
+ *
+ * An address that is not on a Seed site is refused. The caller must not put the work in another
+ * space because this one could not be worked out.
+ */
+async function hmAddressOfSiteAddress(serverUrl: string, address: string): Promise<string> {
+  try {
+    const {id} = await resolveIdWithClient(address, {serverUrl, domainResolver: domainAccountResolver(serverUrl)})
+    return packHmId(id)
+  } catch (error) {
+    throw new APIError(
+      400,
+      `write cannot tell which space ${address} is in (${errorMessage(
+        error,
+      )}). Nothing was written. Give the hm:// address of the destination, and do not write to another space instead.`,
+    )
+  }
+}
+
 function parseHmAddress(address: string): {account: string; path: string} | null {
   const match = /^hm:\/\/([^/?#]+)(\/[^?#]*)?/.exec(address)
   if (!match) return null
@@ -17438,8 +17475,11 @@ export async function executeWriteVerb(
   raw: unknown,
 ): Promise<Record<string, unknown>> {
   const input = isRecord(raw) ? raw : {}
-  const address = typeof input.address === 'string' ? input.address.trim() : ''
-  if (!address) throw new APIError(400, 'write requires an address')
+  const given = typeof input.address === 'string' ? input.address.trim() : ''
+  if (!given) throw new APIError(400, 'write requires an address')
+  // A web address names a document on a Seed site. The verb works on the hm:// address it stands
+  // for, so the access check and the publication land in the space the address is in.
+  const address = isSiteAddress(given) ? await hmAddressOfSiteAddress(context.hmServerUrl, given) : given
   const options = isRecord(input.options) ? input.options : {}
   const content = typeof input.content === 'string' ? input.content : undefined
   // Strict, top-level, and rehearsal-only: a mistyped dryRun must never silently publish. It is a
@@ -17887,7 +17927,7 @@ export async function executeWriteVerb(
 
   throw new APIError(
     400,
-    `Unrecognized write address: ${address}. Supported: ~/memory/…, ipfs://, hm://<account>/<path>.`,
+    `Unrecognized write address: ${address}. Supported: ~/memory/…, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.`,
   )
 }
 
@@ -21984,12 +22024,7 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
   const defaultServerUrl = optionsToServerUrl({server, dev})
   const resolved = await resolveIdWithClient(requestedId, {
     serverUrl: defaultServerUrl,
-    domainResolver: async (hostname) => {
-      const domain = await createSeedClient(defaultServerUrl, {fetch: fetchWithReadDeadline}).request('GetDomain', {
-        domain: hostname,
-      })
-      return domain.registeredAccountUid
-    },
+    domainResolver: domainAccountResolver(defaultServerUrl),
   })
   // Every read-path request carries a deadline: a wedged HM server must fail this tool call, not
   // hang the session's run forever with a tool_call that never gets its tool_result.
@@ -22492,7 +22527,7 @@ export function agentWriteScopePrompt(scope: AgentWriteScope, documentId: string
   const own = ownKey ? `hm://${ownKey}` : "your own key's space"
   const space = `hm://${unpackHmId(documentId)?.uid ?? ''}`
   if (scope === 'space')
-    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on.`
+    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space, unless they name another place. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on.`
   if (scope === 'document')
     return `You can write your document ${documentId} and anything under it, and nothing else in ${space}. Put everything you make there (for example ${documentId}/<name>) and embed it in your document as a card, so your user finds it. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on. To write elsewhere in ${space}, ask your user to give you write access to the whole space from your People tab.`
   return `You have no write access in ${space}. You can publish only into ${own}, which your user will not find unless you link it. Before making something your user should see, ask them to give you write access from your People tab (your document, or the whole space).`
