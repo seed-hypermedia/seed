@@ -6321,7 +6321,9 @@ export class Service {
       budget?: runs.RunBudget
     } = {},
   ): Promise<api.MessageSessionResponse> {
-    const messages = normalizeMessageContent(rawContent)
+    // A trigger message is built by this server from a feed event, which can carry a whole document.
+    // The size limit guards what clients submit; applying it here dropped the firing instead.
+    const messages = normalizeMessageContent(rawContent, {limitText: opts.origin !== 'trigger'})
     const session = stmt<SessionRow, [string, string]>(
       this.#db,
       `SELECT id, account_id, agent_id, title, status, parent_session_id, run_id, plan_cbor, model_override_cbor, description, message_at, message_from, thoroughness,
@@ -13112,6 +13114,13 @@ type TriggerAutomationFailure = {
   code?: string
 }
 
+/**
+ * Builds the message a trigger firing sends to its session: prompt, reply hint, context and instructions.
+ *
+ * The context carries the feed event whole. A doc-update event holds the entire updated document, so
+ * this message can be far larger than anything a person sends; trigger messages are exempt from
+ * MAX_MESSAGE_TEXT_BYTES for that reason (see normalizeMessageContent).
+ */
 export async function triggerPromptMessage(
   trigger: api.AgentTriggerInfo,
   firingId: string,
@@ -22711,7 +22720,10 @@ function normalizeContextLines(raw: unknown): string[] {
   })
 }
 
-function normalizeMessageContent(content: api.MessageSession['content']): Array<{
+function normalizeMessageContent(
+  content: api.MessageSession['content'],
+  {limitText}: {limitText: boolean},
+): Array<{
   text: string
   blocks?: api.AgentMessageBlock[]
   contextLines?: string[]
@@ -22761,6 +22773,7 @@ function normalizeMessageContent(content: api.MessageSession['content']): Array<
   if (messages.length === 0) throw new APIError(400, 'Message content is required')
   if (messages.some((message) => !message.text)) throw new APIError(400, 'Message content is required')
   if (
+    limitText &&
     new TextEncoder().encode(messages.map((message) => message.text).join('\n')).byteLength > MAX_MESSAGE_TEXT_BYTES
   ) {
     throw new APIError(400, 'Message content is too large')
