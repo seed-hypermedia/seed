@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import {afterEach, describe, expect, it} from 'vitest'
+// BlockNoteEditor must load before the HM schema, which depends on it through a cycle.
+import {BlockNoteEditor} from '../../BlockNoteEditor'
+import type {PartialBlock} from '../../Blocks/api/blockTypes'
+import {hmBlockSchema} from '../../../../schema'
+import {unpackHmId} from '@shm/shared/utils/entity-id-url'
+import {StateStream} from '@shm/shared/utils/stream'
+import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {getLinkMenuItems} from './defaultLinkMenuItems'
+
+const editors: BlockNoteEditor<any>[] = []
+afterEach(() => {
+  for (const editor of editors) editor._tiptapEditor.destroy()
+  editors.length = 0
+})
+
+function createEditor(): BlockNoteEditor<any> {
+  const emptyParagraph: PartialBlock<any> = {id: 'p-empty', type: 'paragraph', content: undefined}
+  const editor = new BlockNoteEditor({initialContent: [emptyParagraph], blockSchema: hmBlockSchema})
+  editors.push(editor)
+  return editor
+}
+
+const gwUrl: StateStream<string> = {get: () => 'https://hyper.media'} as any
+
+function embedUrlAfterExecute(
+  hmId: UnpackedHypermediaId,
+  sourceUrl: string,
+  itemKey: string,
+  latestVersion?: string | null,
+): string {
+  const editor = createEditor()
+  editor.setTextCursorPosition('p-empty')
+  const items = getLinkMenuItems({
+    isLoading: false,
+    hmId,
+    sourceUrl,
+    title: 'Doc',
+    type: 'Document',
+    gwUrl,
+    ...(latestVersion !== undefined ? ({latestVersion} as any) : {}),
+  } as any)
+  const item = items.find((i) => i.key === itemKey)
+  if (!item) throw new Error(`no menu item with key ${itemKey}`)
+  item.execute(editor, sourceUrl)
+  const embedBlock = editor.topLevelBlocks.find((b: any) => b.type === 'embed')
+  if (!embedBlock) throw new Error('no embed block was inserted')
+  return (embedBlock as any).props.url
+}
+
+describe('getLinkMenuItems embed url versioning', () => {
+  it('hm:// paste flow: card/embed/embed-link have no ?v when the link is latest', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/restaurant-ontology')!
+    const sourceUrl = 'hm://z6Mkuid/restaurant-ontology'
+    // The real pasteHandler passes the fetched current version as latestVersion.
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed-link', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
+  })
+
+  it('site URL flow: card has no v= when the link resolved via x-hypermedia-version with latest=true', () => {
+    const base = unpackHmId('hm://z6Mkuid/restaurant-ontology')!
+    const hmId: UnpackedHypermediaId = {
+      ...base,
+      version: 'bafy-header',
+      latest: true,
+      hostname: 'https://pizza.hyper.media',
+    }
+    const sourceUrl = 'https://pizza.hyper.media/restaurant-ontology'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-header')).toBe('hm://z6Mkuid/restaurant-ontology')
+  })
+
+  it('explicitly pinned: card keeps ?v=bafy-pinned', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned')!
+    const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned')
+  })
+
+  it('block ref pinned: embed keeps ?v=bafy-pinned#blk1', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned#blk1')!
+    const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned#blk1'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned#blk1')
+  })
+})

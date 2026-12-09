@@ -29,7 +29,6 @@ export function getLinkMenuItems({
   title,
   type,
   gwUrl,
-  latestVersion,
 }: {
   isLoading: boolean // true is spinner needs to be shown
   hmId?: UnpackedHypermediaId | null // if the link is an embeddable link
@@ -39,12 +38,11 @@ export function getLinkMenuItems({
   title?: string | null // resource title if any
   type?: 'Document' | 'Comment' | null // resource type if any
   gwUrl: StateStream<string>
-  latestVersion?: string | null // resource latest version
 }) {
   let linkMenuItems: LinkMenuItem[] = []
-  // Embeds always store a version. The link's own version wins,
-  // otherwise the resolved latest version.
-  const embedHmId = hmId ? {...hmId, version: hmId.version ?? latestVersion ?? null, latest: false} : hmId
+  // Embeds follow the latest version unless the link pins one (an explicit
+  // `?v=` without `l`, or a block ref resolved to a version).
+  const embedHmId = hmId?.latest ? {...hmId, version: null} : hmId
 
   if (sourceUrl && !isHypermediaScheme(sourceUrl)) {
     linkMenuItems = [
