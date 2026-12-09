@@ -31,6 +31,7 @@ import {columnIdPlugin} from './table-cell-columnid-plugin'
 import {tablePasteCleanupPlugin} from './table-paste-cleanup'
 import {createTable} from './utilities/createTable'
 import {deleteFullySelectedTable} from './utilities/deleteFullySelectedTable'
+import {nestTableOnTab} from './utilities/nestTableOnTab'
 
 export interface TableOptions {
   HTMLAttributes: Record<string, any>
@@ -305,6 +306,10 @@ export const Table = Node.create<TableOptions>({
   addKeyboardShortcuts() {
     return {
       Tab: () => {
+        if (this.editor.commands.command(({state, dispatch}) => nestTableOnTab(state, dispatch))) {
+          return true
+        }
+
         if (this.editor.commands.goToNextCell()) {
           return true
         }
@@ -315,7 +320,9 @@ export const Table = Node.create<TableOptions>({
 
         return this.editor.chain().addRowAfter().goToNextCell().run()
       },
-      'Shift-Tab': () => this.editor.commands.goToPreviousCell(),
+      // With cells selected, fall through to the block-level Shift-Tab so it lifts the table, as Tab nests it.
+      'Shift-Tab': () =>
+        !(this.editor.state.selection instanceof CellSelection) && this.editor.commands.goToPreviousCell(),
       // Move the cursor to the cell directly below. If  in the last row,
       // add a row first and then move into it.
       Enter: () => {
