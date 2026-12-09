@@ -288,6 +288,19 @@ export const Daemon = {
       kind: MethodKind.Unary,
     },
     /**
+     * Publishes a signed genesis Change and its public child Ref only if no
+     * Ref already occupies that address on this daemon. Replaying the exact
+     * indexed Ref succeeds without writing anything. Never fall back to StoreBlobs.
+     *
+     * @generated from rpc com.seed.daemon.v1alpha.Daemon.StoreNewDocument
+     */
+    storeNewDocument: {
+      name: "StoreNewDocument",
+      I: StoreBlobsRequest,
+      O: StoreBlobsResponse,
+      kind: MethodKind.Unary,
+    },
+    /**
      * Sign arbitrary data with an existing signing key.
      *
      * @generated from rpc com.seed.daemon.v1alpha.Daemon.SignData

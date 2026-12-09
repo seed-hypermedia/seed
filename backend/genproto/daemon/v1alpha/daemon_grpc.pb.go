@@ -44,6 +44,7 @@ const (
 	Daemon_DeleteKey_FullMethodName                  = "/com.seed.daemon.v1alpha.Daemon/DeleteKey"
 	Daemon_DeleteAllKeys_FullMethodName              = "/com.seed.daemon.v1alpha.Daemon/DeleteAllKeys"
 	Daemon_StoreBlobs_FullMethodName                 = "/com.seed.daemon.v1alpha.Daemon/StoreBlobs"
+	Daemon_StoreNewDocument_FullMethodName           = "/com.seed.daemon.v1alpha.Daemon/StoreNewDocument"
 	Daemon_SignData_FullMethodName                   = "/com.seed.daemon.v1alpha.Daemon/SignData"
 	Daemon_GetDomain_FullMethodName                  = "/com.seed.daemon.v1alpha.Daemon/GetDomain"
 	Daemon_ListDomains_FullMethodName                = "/com.seed.daemon.v1alpha.Daemon/ListDomains"
@@ -115,6 +116,10 @@ type DaemonClient interface {
 	// Receives raw blobs to be stored.
 	// The request may fail if blobs can't be recognized by the daemon.
 	StoreBlobs(ctx context.Context, in *StoreBlobsRequest, opts ...grpc.CallOption) (*StoreBlobsResponse, error)
+	// Publishes a signed genesis Change and its public child Ref only if no
+	// Ref already occupies that address on this daemon. Replaying the exact
+	// indexed Ref succeeds without writing anything. Never fall back to StoreBlobs.
+	StoreNewDocument(ctx context.Context, in *StoreBlobsRequest, opts ...grpc.CallOption) (*StoreBlobsResponse, error)
 	// Sign arbitrary data with an existing signing key.
 	SignData(ctx context.Context, in *SignDataRequest, opts ...grpc.CallOption) (*SignDataResponse, error)
 	// Gets cached information about a domain.
@@ -377,6 +382,16 @@ func (c *daemonClient) StoreBlobs(ctx context.Context, in *StoreBlobsRequest, op
 	return out, nil
 }
 
+func (c *daemonClient) StoreNewDocument(ctx context.Context, in *StoreBlobsRequest, opts ...grpc.CallOption) (*StoreBlobsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StoreBlobsResponse)
+	err := c.cc.Invoke(ctx, Daemon_StoreNewDocument_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *daemonClient) SignData(ctx context.Context, in *SignDataRequest, opts ...grpc.CallOption) (*SignDataResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SignDataResponse)
@@ -500,6 +515,10 @@ type DaemonServer interface {
 	// Receives raw blobs to be stored.
 	// The request may fail if blobs can't be recognized by the daemon.
 	StoreBlobs(context.Context, *StoreBlobsRequest) (*StoreBlobsResponse, error)
+	// Publishes a signed genesis Change and its public child Ref only if no
+	// Ref already occupies that address on this daemon. Replaying the exact
+	// indexed Ref succeeds without writing anything. Never fall back to StoreBlobs.
+	StoreNewDocument(context.Context, *StoreBlobsRequest) (*StoreBlobsResponse, error)
 	// Sign arbitrary data with an existing signing key.
 	SignData(context.Context, *SignDataRequest) (*SignDataResponse, error)
 	// Gets cached information about a domain.
@@ -592,6 +611,9 @@ func (UnimplementedDaemonServer) DeleteAllKeys(context.Context, *DeleteAllKeysRe
 }
 func (UnimplementedDaemonServer) StoreBlobs(context.Context, *StoreBlobsRequest) (*StoreBlobsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method StoreBlobs not implemented")
+}
+func (UnimplementedDaemonServer) StoreNewDocument(context.Context, *StoreBlobsRequest) (*StoreBlobsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method StoreNewDocument not implemented")
 }
 func (UnimplementedDaemonServer) SignData(context.Context, *SignDataRequest) (*SignDataResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method SignData not implemented")
@@ -1063,6 +1085,24 @@ func _Daemon_StoreBlobs_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Daemon_StoreNewDocument_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StoreBlobsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).StoreNewDocument(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_StoreNewDocument_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).StoreNewDocument(ctx, req.(*StoreBlobsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Daemon_SignData_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SignDataRequest)
 	if err := dec(in); err != nil {
@@ -1273,6 +1313,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StoreBlobs",
 			Handler:    _Daemon_StoreBlobs_Handler,
+		},
+		{
+			MethodName: "StoreNewDocument",
+			Handler:    _Daemon_StoreNewDocument_Handler,
 		},
 		{
 			MethodName: "SignData",
