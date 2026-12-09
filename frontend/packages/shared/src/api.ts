@@ -23,7 +23,7 @@ import {InteractionSummary} from './api-interaction-summary'
 import {ListAccounts} from './api-list-accounts'
 import {ListCommentsByAuthor} from './api-list-comments-by-author'
 import {PrepareDocumentChange} from './api-prepare-document-change'
-import {PublishBlobs} from './api-publish-blobs'
+import {PublishBlobs, PublishNewDocument} from './api-publish-blobs'
 import {ListDocumentAttributeNames, ListDocumentAttributeValues, QueryDocuments} from './api-query-documents'
 import {Query} from './api-query'
 import {QueryBlock} from './api-query-block'
@@ -71,6 +71,7 @@ export const APIQueries = {
 export const APIActions = {
   BatchDocumentInfo,
   PublishBlobs,
+  PublishNewDocument,
   PrepareDocumentChange,
   QueryDocuments,
   ListDocumentAttributeNames,

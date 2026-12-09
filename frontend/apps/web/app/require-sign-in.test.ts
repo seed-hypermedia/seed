@@ -60,6 +60,7 @@ describe('isOpenPath', () => {
     '/ipfs/bafy',
     '/api/Resource',
     '/api/PublishBlobs',
+    '/api/PublishNewDocument',
     '/doc.md',
   ])('closes GET %s', (path) => {
     expect(isOpenPath(path)).toBe(false)
@@ -69,6 +70,8 @@ describe('isOpenPath', () => {
     expect(isOpenPath('/api/PublishBlobs', 'POST')).toBe(true)
     expect(isOpenPath('/api/PublishBlobs', 'post')).toBe(true)
     expect(isOpenPath('/api/PublishBlobs', 'GET')).toBe(false)
+    expect(isOpenPath('/api/PublishNewDocument', 'POST')).toBe(false)
+    expect(isOpenPath('/api/PublishNewDocument', 'GET')).toBe(false)
     expect(isOpenPath('/api/Account', 'GET')).toBe(true)
     expect(isOpenPath('/api/Account', 'HEAD')).toBe(true)
     expect(isOpenPath('/api/Account', 'POST')).toBe(false)
