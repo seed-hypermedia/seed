@@ -5,7 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {SiteSidebarProvider} from '../site-sidebar-context'
-import {SiteHeader} from '../site-header'
+import {SiteHeader, SiteHeaderMenu} from '../site-header'
 import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {React?: typeof React}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
@@ -185,5 +185,30 @@ describe('SiteHeader home draft metadata', () => {
     expect(icon?.getAttribute('data-icon')).toBe('ipfs://new')
     expect(container.textContent).toContain('New name')
     expect(container.textContent).not.toContain('Old')
+  })
+})
+
+describe('SiteHeaderMenu external links', () => {
+  it('marks a link that opens another website, and no document link', () => {
+    act(() => {
+      root.render(
+        <TooltipProvider>
+          <SiteHeaderMenu
+            siteHomeId={SITE_HOME_ID}
+            docId={SITE_HOME_ID}
+            items={[
+              {key: 'team', id: hmId('site', {path: ['team']}), metadata: {name: 'Team'}},
+              {key: 'facebook', webUrl: 'https://facebook.com', metadata: {name: 'Facebook'}},
+            ]}
+          />
+        </TooltipProvider>,
+      )
+    })
+
+    // Each link renders twice: once to measure, once to show.
+    const linkRow = (name: string) =>
+      Array.from(container.querySelectorAll('a')).find((a) => a.textContent === name)!.parentElement!
+    expect(linkRow('Facebook').querySelector('.lucide-arrow-up-right')).not.toBeNull()
+    expect(linkRow('Team').querySelector('.lucide-arrow-up-right')).toBeNull()
   })
 })

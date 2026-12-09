@@ -54,7 +54,7 @@ export function WebSpaceSettingsButton({siteUid}: {siteUid: string}) {
   )
 }
 
-/** The top bar's Add or edit links button, offered to the same owners as Space Settings. */
+/** The top bar's link controls (Add link, or the pencil for Top bar links), offered to the same owners as Space Settings. */
 export function WebHeaderAddLink({siteUid}: {siteUid: string}) {
   const canManage = useCanOpenSpaceSettings(siteUid)
   const home = useSpaceHome(siteUid)
