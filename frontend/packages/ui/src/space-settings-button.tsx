@@ -39,6 +39,7 @@ export function SpaceSettingsButton({
         <span className="inline-flex">
           <Tooltip content="Space settings" asChild>
             <Button
+              variant="ghost"
               size="icon"
               className={cn('relative size-8 rounded-full p-0', isActive && 'dark:bg-muted bg-black/5', className)}
               aria-label="Space settings"
