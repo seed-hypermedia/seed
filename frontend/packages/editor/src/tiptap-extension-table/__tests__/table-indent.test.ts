@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import {CellSelection} from '@tiptap/pm/tables'
 import {describe, expect, it} from 'vitest'
 import {BlockNoteEditor} from '../../blocknote/core/BlockNoteEditor'
 import type {PartialBlock} from '../../blocknote/core/extensions/Blocks/api/blockTypes'
@@ -48,6 +49,18 @@ function placeCursorInCell(editor: BlockNoteEditor<any>, cellId: string, offset 
   editor._tiptapEditor.commands.setTextSelection(pos)
 }
 
+/** Selects the cells from anchorId to headId as a CellSelection. */
+function selectCells(editor: BlockNoteEditor<any>, anchorId: string, headId: string) {
+  const cellPos: Record<string, number> = {}
+  const {doc} = editor._tiptapEditor.state
+  doc.descendants((node, nodePos) => {
+    if (node.type.name === 'tableCell') cellPos[node.attrs.id] = nodePos
+    return true
+  })
+  const view = editor._tiptapEditor.view
+  view.dispatch(view.state.tr.setSelection(CellSelection.create(doc, cellPos[anchorId]!, cellPos[headId]!)))
+}
+
 function pressTab(editor: BlockNoteEditor<any>) {
   const view = editor._tiptapEditor.view
   const event = new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true})
@@ -83,6 +96,38 @@ describe('Tab on a table', () => {
 
     expect(editor.topLevelBlocks.map((b: any) => b.id)).toEqual(['above', 'table'])
     expect(cursorText(editor)).toBe('B')
+  })
+
+  it.each([
+    ['all cells', 'c0', 'c1'],
+    ['a single cell that is not the first', 'c1', 'c1'],
+  ])('nests the table with %s selected and keeps the cells selected', (_label, anchorId, headId) => {
+    const editor = createEditor([
+      paragraph('list', 'List', {props: {childrenType: 'Ordered'}, children: [paragraph('item', 'Item'), table]}),
+    ])
+    selectCells(editor, anchorId, headId)
+
+    pressTab(editor)
+
+    const [list] = editor.topLevelBlocks as any[]
+    expect(list.children.map((b: any) => b.id)).toEqual(['item'])
+    const [item] = list.children
+    expect(item.props.childrenType).toBe('Group')
+    expect(item.children.map((b: any) => b.type)).toEqual(['table'])
+    const selection = editor._tiptapEditor.state.selection
+    expect(selection).toBeInstanceOf(CellSelection)
+    const selectedIds: string[] = []
+    ;(selection as CellSelection).forEachCell((node) => selectedIds.push(node.attrs.id))
+    expect(selectedIds).toEqual(anchorId === headId ? [anchorId] : [anchorId, headId])
+  })
+
+  it('does not nest the table with cells selected when there is no block above to nest under', () => {
+    const editor = createEditor([table])
+    selectCells(editor, 'c0', 'c1')
+
+    pressTab(editor)
+
+    expect(editor.topLevelBlocks[0]!.type).toBe('table')
   })
 
   it('moves to the next cell when there is no block above to nest under', () => {
