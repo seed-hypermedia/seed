@@ -49,3 +49,25 @@ it('keeps the sidebar and viewport while resetting only another document’s pen
   act(() => queue!.appendReference({documentId: 'site/two', link: 'hm://site/two'}))
   expect(queue!.references).toEqual([{documentId: 'site/two', link: 'hm://site/two'}])
 })
+
+it('discards unconsumed references when leaving and returning to a document', () => {
+  act(() => root.render(<Page documentId="site/one" />))
+  const sidebar = container.querySelector('aside')!
+  const oldQueue = queue!
+  act(() => oldQueue.appendReference({documentId: 'site/one', link: 'hm://site/old'}))
+  expect(queue!.references).toHaveLength(1)
+
+  act(() => root.render(<Page documentId="site/two" />))
+  expect(queue!.references).toEqual([])
+  act(() => root.render(<Page documentId="site/one" />))
+  expect(queue!.references).toEqual([])
+  expect(container.querySelector('aside')).toBe(sidebar)
+
+  const fresh = {documentId: 'site/one', link: 'hm://site/new'}
+  act(() => queue!.appendReference(fresh))
+  act(() => oldQueue.consumeReference(fresh))
+  act(() => oldQueue.appendReference({documentId: 'site/one', link: 'hm://site/late'}))
+  expect(queue!.references).toEqual([fresh])
+  act(() => queue!.consumeReference(fresh))
+  expect(queue!.references).toEqual([])
+})

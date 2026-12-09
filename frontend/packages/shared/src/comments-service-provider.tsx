@@ -26,32 +26,33 @@ const CommentDraftReferencesContext = createContext<{
 
 /** Keeps reference requests available until the matching comment editor is ready. */
 export function CommentDraftReferenceProvider({children, documentId}: PropsWithChildren<{documentId?: string}>) {
-  // A route change must clear draft references without keying the provider: a keyed provider
-  // remounts the entire ResourcePage subtree, including the space sidebar and its scroll viewport.
-  const [pending, setPending] = useState<{documentId?: string; references: CommentDraftReference[]}>(() => ({
-    documentId,
-    references: [],
+  // Reset during render so children never see an old queue, even on A → B → A.
+  // The visit scope also prevents a callback from a previous page from touching this queue.
+  const [pending, setPending] = useState(() => ({
+    scope: {documentId},
+    references: [] as CommentDraftReference[],
   }))
-  const references = pending.documentId === documentId ? pending.references : []
+  if (pending.scope.documentId !== documentId) {
+    setPending({scope: {documentId}, references: []})
+  }
+  const {scope, references} = pending
   const appendReference = useCallback(
     (reference: CommentDraftReference) => {
-      setPending((previous) => ({
-        documentId,
-        references: [...(previous.documentId === documentId ? previous.references : []), reference],
-      }))
+      setPending((previous) =>
+        previous.scope === scope ? {...previous, references: [...previous.references, reference]} : previous,
+      )
     },
-    [documentId],
+    [scope],
   )
   const consumeReference = useCallback(
     (reference: CommentDraftReference) => {
-      setPending((previous) => ({
-        documentId,
-        references: (previous.documentId === documentId ? previous.references : []).filter(
-          (item) => item !== reference,
-        ),
-      }))
+      setPending((previous) =>
+        previous.scope === scope
+          ? {...previous, references: previous.references.filter((item) => item !== reference)}
+          : previous,
+      )
     },
-    [documentId],
+    [scope],
   )
   const value = useMemo(
     () => ({references, appendReference, consumeReference}),
