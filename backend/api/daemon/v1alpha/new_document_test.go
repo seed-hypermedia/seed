@@ -15,7 +15,7 @@ import (
 )
 
 func TestStoreNewDocument(t *testing.T) {
-	srv := newTestServer(t, "store-new-document")
+	srv := newTestServer(t, "alice")
 	alice := coretest.NewTester("alice").Account
 	ctx := t.Context()
 	at := time.Now().Round(blob.ClockPrecision)
