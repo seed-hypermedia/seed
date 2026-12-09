@@ -29,12 +29,24 @@ vi.mock('@shm/shared/utils/navigation', () => ({
   useNavRoute: () => ({key: 'document'}),
 }))
 
+const platform = vi.hoisted(() => ({desktop: false}))
+vi.mock('@shm/shared/constants', async () => {
+  const actual = await vi.importActual<typeof import('@shm/shared/constants')>('@shm/shared/constants')
+  return {
+    ...actual,
+    get IS_DESKTOP() {
+      return platform.desktop
+    },
+  }
+})
+
 import {Breadcrumbs, DocumentHeader, type BreadcrumbEntry} from '../document-header'
 
 let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  platform.desktop = false
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -89,7 +101,8 @@ describe('DocumentHeader Breadcrumbs', () => {
     expect(openRoute).toHaveBeenCalledWith({key: 'document', id: parentId}, undefined)
   })
 
-  it('links draft ancestor breadcrumbs to the draft route', () => {
+  it('links draft ancestor breadcrumbs to the draft route on desktop', () => {
+    platform.desktop = true
     const homeId = hmId('site')
     const draftSectionId = hmId('site', {path: ['-draft-1']})
     const {openRoute} = renderBreadcrumbs([
@@ -111,6 +124,45 @@ describe('DocumentHeader Breadcrumbs', () => {
     })
 
     expect(openRoute).toHaveBeenCalledWith({key: 'draft', id: 'draft-1'}, undefined)
+  })
+
+  it.each([
+    {
+      name: 'published parent with a draft',
+      crumb: {
+        id: hmId('site', {path: ['parent']}),
+        metadata: {name: 'Parent'},
+        draftId: 'draft-1',
+      },
+      expectedHref: '/hm/site/parent',
+      expectedRouteId: hmId('site', {path: ['parent']}),
+    },
+    {
+      name: 'unpublished placeholder',
+      crumb: {
+        id: hmId('site', {path: ['-draft-1']}),
+        metadata: {name: 'Draft Section'},
+        draftId: 'draft-1',
+        isUnpublishedDraft: true,
+      },
+      expectedHref: '/hm/site/-draft-1',
+      expectedRouteId: hmId('site', {path: ['-draft-1']}),
+    },
+  ])('links draft ancestor breadcrumbs to their document on web ($name)', ({crumb, expectedHref, expectedRouteId}) => {
+    const homeId = hmId('site')
+    const {openRoute} = renderBreadcrumbs([{id: homeId, metadata: {name: 'Home'}}, crumb, {label: 'Comments'}])
+
+    const link = Array.from(container.querySelectorAll('a')).find(
+      (anchor) => anchor.textContent === crumb.metadata.name,
+    )
+    expect(link).toBeTruthy()
+    expect(link?.getAttribute('href')).toBe(expectedHref)
+
+    act(() => {
+      link?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}))
+    })
+
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: expectedRouteId}, undefined)
   })
 
   it('does not link the current draft breadcrumb', () => {
