@@ -326,9 +326,9 @@ export function TriggerSourceFields({
               ? MessageSquare
               : TRIGGER_TYPE_ICONS[condition.source.type]
           return (
-            <div key={condition.id} className="flex items-center gap-3 py-1 pl-3 pr-1">
+            <div key={condition.id} className="flex items-center gap-3 py-1 pr-1 pl-3">
               <Icon className="text-muted-foreground size-4 shrink-0" />
-              <span className="min-w-0 flex-1 break-words py-1.5 text-sm">
+              <span className="min-w-0 flex-1 py-1.5 text-sm break-words">
                 <TriggerSourceSummary source={condition.source} />
               </span>
               <Button
@@ -1190,7 +1190,7 @@ export function TriggerContextView({
           route={triggerRoute}
           onNavigate={navigate}
           title="Open this trigger"
-          className="min-w-0 break-words font-medium"
+          className="min-w-0 font-medium break-words"
         >
           {context.triggerName}
         </ContextLink>
@@ -1227,7 +1227,7 @@ export function TriggerContextView({
       ) : null}
       {context.prompt ? (
         <TriggerDisclosure label="Trigger prompt">
-          <p className="bg-background/60 text-foreground whitespace-pre-wrap break-words rounded-md border p-2 text-xs">
+          <p className="bg-background/60 text-foreground rounded-md border p-2 text-xs break-words whitespace-pre-wrap">
             {context.prompt}
           </p>
         </TriggerDisclosure>
@@ -1236,20 +1236,20 @@ export function TriggerContextView({
         <dl className="mb-2 grid min-w-0 gap-2">
           <div>
             <dt className="text-muted-foreground">Activity key</dt>
-            <dd className="break-all font-mono">{context.activityKey}</dd>
+            <dd className="font-mono break-all">{context.activityKey}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Firing ID</dt>
-            <dd className="break-all font-mono">{context.firingId}</dd>
+            <dd className="font-mono break-all">{context.firingId}</dd>
           </div>
         </dl>
-        <pre className="bg-background/60 text-foreground max-h-72 overflow-auto whitespace-pre-wrap rounded-md border p-2 text-xs">
+        <pre className="bg-background/60 text-foreground max-h-72 overflow-auto rounded-md border p-2 text-xs whitespace-pre-wrap">
           {JSON.stringify(context.activity, null, 2)}
         </pre>
       </TriggerDisclosure>
       {instructions ? (
         <TriggerDisclosure label="Trigger instructions">
-          <p className="bg-background/60 text-foreground whitespace-pre-wrap break-words rounded-md border p-2 text-xs">
+          <p className="bg-background/60 text-foreground rounded-md border p-2 text-xs break-words whitespace-pre-wrap">
             {instructions}
           </p>
         </TriggerDisclosure>
@@ -1273,14 +1273,14 @@ function WebhookActivityPreview({activity}: {activity: Record<string, unknown>})
     <div className="bg-background/60 flex min-w-0 flex-col gap-1.5 rounded-md border p-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground shrink-0">{github.kind}</span>
-        {github.title ? <span className="text-foreground min-w-0 break-words font-medium">{github.title}</span> : null}
+        {github.title ? <span className="text-foreground min-w-0 font-medium break-words">{github.title}</span> : null}
         {github.author ? <span className="text-muted-foreground shrink-0">by {github.author}</span> : null}
         {github.url ? (
           <button
             type="button"
             title="Open on GitHub"
             onClick={(event) => openUrl(github.url!, event.metaKey || event.shiftKey)}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-auto flex shrink-0 items-center gap-1 rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-auto flex shrink-0 items-center gap-1 rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none"
           >
             <ExternalLink className="size-3" />
             GitHub
@@ -1288,7 +1288,7 @@ function WebhookActivityPreview({activity}: {activity: Record<string, unknown>})
         ) : null}
       </div>
       {github.body ? (
-        <p className="text-foreground max-h-60 overflow-y-auto whitespace-pre-wrap break-words text-xs">
+        <p className="text-foreground max-h-60 overflow-y-auto text-xs break-words whitespace-pre-wrap">
           {github.body}
         </p>
       ) : null}
@@ -1352,7 +1352,7 @@ function ContextLink({
       type="button"
       title={title}
       onClick={() => onNavigate(route)}
-      className={`hover:text-foreground focus-visible:ring-ring rounded-sm text-left hover:underline focus-visible:outline-none focus-visible:ring-2 active:opacity-70 ${
+      className={`hover:text-foreground focus-visible:ring-ring rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:outline-none active:opacity-70 ${
         className ?? ''
       }`}
     >
@@ -1370,7 +1370,7 @@ function TriggerDisclosure({label, children}: {label: string; children: React.Re
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 active:opacity-70"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none active:opacity-70"
       >
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         {label}

@@ -623,7 +623,7 @@ export function SessionModelBadge({
           )
         })}
         {reasoningSupported ? (
-          <div className="border-border mt-1 border-t px-2 pb-1 pt-2">
+          <div className="border-border mt-1 border-t px-2 pt-2 pb-1">
             <ReasoningSlider
               providerType={effectiveProviderType}
               model={effective.model}
@@ -635,7 +635,7 @@ export function SessionModelBadge({
         {/* How deep and wide this session's runs may delegate. Shows the preset in effect (the
             session's own, else the agent's); a click pins the session to that preset from the next
             turn on — runs already in flight keep the budget they started with. */}
-        <div className="border-border mt-1 border-t px-2 pb-1 pt-2">
+        <div className="border-border mt-1 border-t px-2 pt-2 pb-1">
           <ThoroughnessPicker
             compact
             value={thoroughness ?? definition.thoroughness ?? 'normal'}

@@ -3520,7 +3520,7 @@ function DocumentBody({
       {/* Document tools scroll with the page and are hidden when showActivity is false,
           except on a mounted agent document, whose views live behind these tabs. */}
       {expandedPanel ? (
-        <div className="pb-2 pt-4">
+        <div className="pt-4 pb-2">
           <PageLayout contentMaxWidth={contentMaxWidth} contentClassName="px-4">
             <div className="border-border flex items-center justify-between gap-2 border-b pb-4">
               <Text weight="semibold" size="lg">
@@ -4923,7 +4923,7 @@ export function DocumentCollection({
   }
 
   return (
-    <div className="w-full px-5 pb-8 pt-4">
+    <div className="w-full px-5 pt-4 pb-8">
       <div className="border-border bg-background overflow-hidden rounded-xl border">
         {DraftSlot ? <DraftSlot targetId={docId}>{renderContent}</DraftSlot> : renderContent(null)}
       </div>
@@ -4985,7 +4985,7 @@ function CollectionViewControls({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-72 max-w-[calc(100vw-2rem)] p-0" aria-labelledby={`${id}-title`}>
-              <h3 id={`${id}-title`} className="px-4 pb-3 pt-4 text-sm font-medium">
+              <h3 id={`${id}-title`} className="px-4 pt-4 pb-3 text-sm font-medium">
                 {label} view
               </h3>
               <CollectionQuerySettings id={id} style={style} props={props} canEdit={canEdit} onChange={onChange} />

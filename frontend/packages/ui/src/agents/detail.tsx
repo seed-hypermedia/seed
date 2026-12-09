@@ -591,7 +591,7 @@ export function AgentDetailPage({
           // The memory browser is a two-pane file explorer: reading width limits do not apply,
           // so it takes the whole window. The side padding moves inside the header's own
           // 4xl cap (and onto the browser) so the header's box matches the other tabs exactly.
-          className={`min-h-0 flex-1 gap-4 pb-0 pt-4 ${tab === 'memory' ? 'px-0' : 'max-w-4xl'}`}
+          className={`min-h-0 flex-1 gap-4 pt-4 pb-0 ${tab === 'memory' ? 'px-0' : 'max-w-4xl'}`}
         >
           {agent.isLoading ? (
             <div className="flex flex-1 items-center justify-center py-12">
@@ -1049,7 +1049,7 @@ function AgentCollaboratorsTab({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-auto rounded-bl-none rounded-tl-none"
+                  className="h-auto rounded-tl-none rounded-bl-none"
                   onClick={() => void handleInvite()}
                   disabled={invite.isLoading || addDocWriters.isLoading}
                   aria-label="Send collaborator invitation"
@@ -1342,7 +1342,7 @@ function AgentCollaboratorRow({
           {getProfileName(metadata)}
         </SizableText>
         {member.status === 'pending' ? (
-          <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+          <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
             Pending
           </span>
         ) : null}
@@ -1463,7 +1463,7 @@ function ToolInfoDialog({input, onClose}: {input: {toolName: string}; onClose: (
         <SizableText size="sm" weight="bold">
           Input schema
         </SizableText>
-        <pre className="bg-muted overflow-x-auto whitespace-pre rounded-lg p-3 text-xs">
+        <pre className="bg-muted overflow-x-auto rounded-lg p-3 text-xs whitespace-pre">
           {JSON.stringify(meta.inputSchema, null, 2)}
         </pre>
       </div>
@@ -1472,7 +1472,7 @@ function ToolInfoDialog({input, onClose}: {input: {toolName: string}; onClose: (
           <SizableText size="sm" weight="bold">
             Output schema
           </SizableText>
-          <pre className="bg-muted overflow-x-auto whitespace-pre rounded-lg p-3 text-xs">
+          <pre className="bg-muted overflow-x-auto rounded-lg p-3 text-xs whitespace-pre">
             {JSON.stringify(meta.outputSchema, null, 2)}
           </pre>
         </div>
@@ -1545,7 +1545,7 @@ function AuthorIdentityChip({
 
   if (!profileRoute) {
     return (
-      <div className="flex min-w-0 items-center gap-1.5 py-0.5 pl-0.5 pr-2" title={displayName}>
+      <div className="flex min-w-0 items-center gap-1.5 py-0.5 pr-2 pl-0.5" title={displayName}>
         {content}
       </div>
     )
@@ -1680,7 +1680,7 @@ function AgentPermissionsPage({
                     {group.title}
                   </SizableText>
                   {!groupAvailable ? (
-                    <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+                    <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
                       {setupAction ? 'Setup required' : 'Unavailable'}
                     </span>
                   ) : null}
@@ -1843,7 +1843,7 @@ function AgentIdentitiesPage({
                 />
               </div>
               {identity.name === primaryKey ? (
-                <span className="bg-primary/10 text-primary shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+                <span className="bg-primary/10 text-primary shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
                   Primary
                 </span>
               ) : canManageIdentities ? (
@@ -2164,7 +2164,7 @@ function AgentTriggersTab({
                     <SizableText size="sm" weight="bold">
                       {isHeadlessContinuation(continuation) ? 'Recovery prompt' : 'Prompt'}
                     </SizableText>
-                    <pre className="border-border bg-muted/40 min-h-40 whitespace-pre-wrap break-words rounded-lg border p-3 text-sm">
+                    <pre className="border-border bg-muted/40 min-h-40 rounded-lg border p-3 text-sm break-words whitespace-pre-wrap">
                       {promptBlocksToMarkdown(prompt) || 'No prompt configured.'}
                     </pre>
                   </div>
@@ -2200,7 +2200,7 @@ function AgentTriggersTab({
 
   const stored = triggers.filter((item) => !item.documentId)
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-4 pr-1">
+    <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 pb-4">
       {isLoading ? <SizableText color="muted">Loading triggers…</SizableText> : null}
       {!isLoading && !triggers.length ? (
         <div className="border-border flex flex-col gap-2 rounded-xl border border-dashed p-6">
@@ -2231,7 +2231,7 @@ function AgentTriggersTab({
             <SizableText weight="bold">
               {item.name}
               {!item.documentId ? (
-                <span className="bg-muted text-muted-foreground ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">
+                <span className="bg-muted text-muted-foreground ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
                   On the server
                 </span>
               ) : null}
@@ -2398,7 +2398,7 @@ function WebhookEndpointSection({
         <SizableText size="sm" weight="bold">
           Webhook URL
         </SizableText>
-        <SizableText size="sm" className="break-all font-mono">
+        <SizableText size="sm" className="font-mono break-all">
           {getAgentWebhookUrl(serverUrl, triggerId)}/&lt;secret&gt;
         </SizableText>
         <SizableText size="xs" color="muted">
