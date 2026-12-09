@@ -558,6 +558,37 @@ describe('SessionRunCard (pinned)', () => {
     )
     expect(container.textContent).toBe('')
   })
+
+  it('hides a finished todo list with a failed step — the transcript holds it', () => {
+    mockState.runs = [makeRun({id: 'root-1', status: 'succeeded'})]
+    render(
+      <SessionRunCard
+        {...baseProps}
+        sessionPlan={{
+          ownerRunId: 'root-1',
+          settledAt: 1500,
+          steps: [
+            {id: 's1', label: 'Reviewed the feed', status: 'done'},
+            {id: 's2', label: 'Find a source', status: 'failed'},
+            {id: 's3', label: 'Publish', status: 'skipped'},
+          ],
+        }}
+      />,
+    )
+    expect(container.textContent).toBe('')
+  })
+
+  it('lets go of a todo list once the transcript holds the run that owns it', () => {
+    mockState.runs = [makeRun({id: 'root-1', status: 'succeeded'})]
+    render(
+      <SessionRunCard
+        {...baseProps}
+        frozenRunIds={new Set(['root-1'])}
+        sessionPlan={{ownerRunId: 'root-1', steps: [{id: 's1', label: 'Left hanging', status: 'running'}]}}
+      />,
+    )
+    expect(container.textContent).toBe('')
+  })
 })
 
 describe('RunRecordCard (in the chat bubble)', () => {
