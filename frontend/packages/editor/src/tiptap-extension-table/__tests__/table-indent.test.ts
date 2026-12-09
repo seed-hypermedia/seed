@@ -61,11 +61,35 @@ function selectCells(editor: BlockNoteEditor<any>, anchorId: string, headId: str
   view.dispatch(view.state.tr.setSelection(CellSelection.create(doc, cellPos[anchorId]!, cellPos[headId]!)))
 }
 
-function pressTab(editor: BlockNoteEditor<any>) {
+function pressTab(editor: BlockNoteEditor<any>, shiftKey = false) {
   const view = editor._tiptapEditor.view
-  const event = new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true})
+  const event = new KeyboardEvent('keydown', {key: 'Tab', shiftKey, bubbles: true, cancelable: true})
   view.someProp('handleKeyDown', (handler) => handler(view, event))
 }
+
+/** Presses Shift-Tab and waits for the lift, which the block-level handler applies on the next tick. */
+async function pressShiftTab(editor: BlockNoteEditor<any>) {
+  pressTab(editor, true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function selectedCellIds(editor: BlockNoteEditor<any>) {
+  const selection = editor._tiptapEditor.state.selection
+  expect(selection).toBeInstanceOf(CellSelection)
+  const ids: string[] = []
+  ;(selection as CellSelection).forEachCell((node) => ids.push(node.attrs.id))
+  return ids
+}
+
+const nestedTableDoc = () => [
+  paragraph('list', 'List', {
+    props: {childrenType: 'Ordered'},
+    children: [
+      paragraph('item', 'Item', {props: {childrenType: 'Group'}, children: [table]}),
+      paragraph('next', 'Next'),
+    ],
+  }),
+]
 
 function cursorText(editor: BlockNoteEditor<any>) {
   return editor._tiptapEditor.state.selection.$from.parent.textContent
@@ -128,6 +152,35 @@ describe('Tab on a table', () => {
     pressTab(editor)
 
     expect(editor.topLevelBlocks[0]!.type).toBe('table')
+  })
+
+  it.each([
+    ['all cells', 'c0', 'c1'],
+    ['a single cell that is not the first', 'c1', 'c1'],
+  ])(
+    'Shift-Tab with %s selected lifts the table out of the block above and keeps the cells selected',
+    async (_label, anchorId, headId) => {
+      const editor = createEditor(nestedTableDoc())
+      selectCells(editor, anchorId, headId)
+
+      await pressShiftTab(editor)
+
+      const [list] = editor.topLevelBlocks as any[]
+      expect(list.children.map((b: any) => b.id)).toEqual(['item', 'table', 'next'])
+      expect(list.children[0].children).toEqual([])
+      expect(selectedCellIds(editor)).toEqual(anchorId === headId ? [anchorId] : [anchorId, headId])
+    },
+  )
+
+  it('Shift-Tab with a collapsed cursor in a later cell still moves to the previous cell', async () => {
+    const editor = createEditor(nestedTableDoc())
+    placeCursorInCell(editor, 'c1')
+
+    await pressShiftTab(editor)
+
+    const [list] = editor.topLevelBlocks as any[]
+    expect(list.children[0].children.map((b: any) => b.id)).toEqual(['table'])
+    expect(cursorText(editor)).toBe('A')
   })
 
   it('moves to the next cell when there is no block above to nest under', () => {

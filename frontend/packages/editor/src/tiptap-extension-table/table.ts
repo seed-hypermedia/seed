@@ -320,7 +320,9 @@ export const Table = Node.create<TableOptions>({
 
         return this.editor.chain().addRowAfter().goToNextCell().run()
       },
-      'Shift-Tab': () => this.editor.commands.goToPreviousCell(),
+      // With cells selected, fall through to the block-level Shift-Tab so it lifts the table, as Tab nests it.
+      'Shift-Tab': () =>
+        !(this.editor.state.selection instanceof CellSelection) && this.editor.commands.goToPreviousCell(),
       // Move the cursor to the cell directly below. If  in the last row,
       // add a row first and then move into it.
       Enter: () => {
