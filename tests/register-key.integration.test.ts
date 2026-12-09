@@ -24,21 +24,21 @@ describe('registerKey integration test', () => {
   beforeAll(async () => {
     dataDir = mkdtempSync(path.join(tmpdir(), 'seed-register-key-test-'))
 
-    // Set up daemon with test ports
+    // Let the OS choose ports; this fixture only connects over HTTP.
     const daemonConfig: DaemonConfig = {
-      httpPort: 59201,
-      grpcPort: 59202,
-      p2pPort: 59203,
+      httpPort: 0,
+      grpcPort: 0,
+      p2pPort: 0,
       dataDir,
     }
 
     console.log('Starting daemon for integration test...')
     daemon = await spawnDaemon(daemonConfig)
-    await daemon.waitForReady()
+    const httpPort = await daemon.waitForReady()
 
     // Create gRPC client
     const transport = createGrpcWebTransport({
-      baseUrl: `http://localhost:${daemonConfig.httpPort}`,
+      baseUrl: `http://localhost:${httpPort}`,
       httpVersion: '1.1',
     })
     daemonClient = createPromiseClient(Daemon, transport)
