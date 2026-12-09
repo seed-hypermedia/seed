@@ -28,4 +28,12 @@ func TestReadUsage(t *testing.T) {
 	require.NotEmpty(t, after.DiskPriority)
 	require.True(t, after.HasMachine)
 	require.NotEmpty(t, after.MemoryPressure)
+	require.True(t, after.HasThreads)
+	require.Positive(t, after.Threads)
+
+	if after.HasPerformanceTime {
+		require.Positive(t, after.PerformanceCores)
+		require.Positive(t, after.EfficiencyCores)
+		require.LessOrEqual(t, after.PerformanceCPUTime, after.CPUTime, "performance-core time is part of the CPU time")
+	}
 }

@@ -205,6 +205,24 @@ func TestWatchPerfDebugOff(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist, "nothing is created while detection is off")
 }
 
+// TestCoresBetween checks each CPU gets its own figure, so a machine with some
+// CPUs full and the others idle does not read as half busy.
+func TestCoresBetween(t *testing.T) {
+	before := []coreTime{{busy: time.Second, total: 10 * time.Second}, {busy: 2 * time.Second, total: 10 * time.Second}}
+	after := []coreTime{{busy: 11 * time.Second, total: 20 * time.Second}, {busy: 3 * time.Second, total: 20 * time.Second}}
+
+	require.Equal(t, "100 10", coresBetween(before, after))
+	require.Empty(t, coresBetween(nil, after), "a reading that has no CPUs gives no line")
+	require.Empty(t, coresBetween(before[:1], after), "readings of different CPUs are not compared")
+	require.Empty(t, coresBetween(after, after), "no time passed")
+
+	rep := processReport(sqlitex.PerfDebugEvent{},
+		usage{at: time.Unix(0, 0), cores: before, machineTotal: 20 * time.Second},
+		usage{at: time.Unix(10, 0), cores: after, machineTotal: 40 * time.Second, load: 12.5}, nil)
+	require.Contains(t, rep, "each CPU, % busy: 100 10\n")
+	require.Contains(t, rep, "average of the last minute: 12.5 on")
+}
+
 func TestOSBetween(t *testing.T) {
 	before := osReading{counters: []osCounter{
 		{name: "read from disk", value: 1 << 20, unit: unitBytes},

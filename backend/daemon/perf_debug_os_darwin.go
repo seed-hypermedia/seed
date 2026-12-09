@@ -3,6 +3,8 @@
 package daemon
 
 import (
+	"fmt"
+
 	"seed/backend/util/darwinmetrics"
 )
 
@@ -25,6 +27,22 @@ func readOS() osReading {
 			"disk priority of this process: " + u.DiskPriority,
 			"this process runs as a background process: " + u.Background,
 		},
+	}
+
+	if u.HasPerformanceTime {
+		r.counters = append(r.counters, osCounter{
+			name:  "this process used performance cores for",
+			value: uint64(u.PerformanceCPUTime), //nolint:gosec // Not negative.
+			unit:  unitDuration,
+		})
+	}
+
+	if u.HasCoreKinds {
+		r.facts = append(r.facts, fmt.Sprintf("cores of the machine: %d performance, %d efficiency", u.PerformanceCores, u.EfficiencyCores))
+	}
+
+	if u.HasThreads {
+		r.facts = append(r.facts, fmt.Sprintf("threads of this process: %d, of which running at this moment: %d", u.Threads, u.ThreadsRunning))
 	}
 
 	for _, q := range u.QoS {
