@@ -2,6 +2,7 @@ import type {JsonObject} from '@bufbuild/protobuf'
 import {describe, expect, it, vi} from 'vitest'
 import {encode as cborEncode, decode as cborDecode} from '@ipld/dag-cbor'
 import {deserialize} from 'superjson'
+import {Code, ConnectError} from '@connectrpc/connect'
 import {Block, DocumentChange} from '../client/.generated/documents/v3alpha/documents_pb'
 import {documentChangesToPlain} from '../utils/document-changes'
 import {HMPrepareDocumentChangeInputSchema} from '@seed-hypermedia/client/hm-types'
@@ -41,6 +42,63 @@ describe('handleApiAction', () => {
     const result = await handleApiAction('PublishBlobs', cborEncode(payload), grpcClient, vi.fn())
 
     expect(result.status).not.toBe(200)
+    expect(storeBlobs).not.toHaveBeenCalled()
+  })
+
+  it('publishes new documents only via StoreNewDocument with the PublishBlobs wire shape', async () => {
+    const storeNewDocument = vi.fn().mockResolvedValue({cids: ['bafynew']})
+    const storeBlobs = vi.fn()
+    const grpcClient = {daemon: {storeNewDocument, storeBlobs}} as any
+    const payload = {blobs: [{cid: 'bafyold', data: new Uint8Array([1, 2, 3])}]}
+
+    const result = await handleApiAction('PublishNewDocument', cborEncode(payload), grpcClient, vi.fn())
+
+    expect(result.status).toBe(200)
+    expect(deserialize(JSON.parse(result.body))).toEqual({cids: ['bafynew']})
+    expect(storeNewDocument).toHaveBeenCalledExactlyOnceWith(payload)
+    expect(storeBlobs).not.toHaveBeenCalled()
+  })
+
+  it('rejects malformed create-only bytes before calling either store RPC', async () => {
+    const storeNewDocument = vi.fn()
+    const storeBlobs = vi.fn()
+    const result = await handleApiAction(
+      'PublishNewDocument',
+      cborEncode({blobs: [{cid: 'bad', data: 'not-bytes'}]}),
+      {daemon: {storeNewDocument, storeBlobs}} as any,
+      vi.fn(),
+    )
+    expect(result.status).toBe(400)
+    expect(storeNewDocument).not.toHaveBeenCalled()
+    expect(storeBlobs).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [Code.AlreadyExists, 409],
+    [Code.Unimplemented, 501],
+  ])('maps create-only gRPC code %s to HTTP %s without fallback', async (code, status) => {
+    const storeNewDocument = vi.fn().mockRejectedValue(new ConnectError('address occupied or unsupported', code))
+    const storeBlobs = vi.fn()
+    const result = await handleApiAction(
+      'PublishNewDocument',
+      cborEncode({blobs: [{data: new Uint8Array([1])}]}),
+      {daemon: {storeNewDocument, storeBlobs}} as any,
+      vi.fn(),
+    )
+    expect(result.status).toBe(status)
+    expect(JSON.parse(result.body).error).toContain('address occupied or unsupported')
+    expect(storeBlobs).not.toHaveBeenCalled()
+  })
+
+  it('reports an absent StoreNewDocument RPC as unsupported, never storing blobs', async () => {
+    const storeBlobs = vi.fn()
+    const result = await handleApiAction(
+      'PublishNewDocument',
+      cborEncode({blobs: [{data: new Uint8Array([1])}]}),
+      {daemon: {storeBlobs}} as any,
+      vi.fn(),
+    )
+    expect(result.status).toBe(501)
     expect(storeBlobs).not.toHaveBeenCalled()
   })
 
@@ -302,6 +360,13 @@ describe('handleApiRequest schema introspection', () => {
           path: '/api/PublishBlobs',
           schemaUrl: '/api/schema?key=PublishBlobs',
         }),
+        expect.objectContaining({
+          key: 'PublishNewDocument',
+          kind: 'action',
+          method: 'POST',
+          path: '/api/PublishNewDocument',
+          schemaUrl: '/api/schema?key=PublishNewDocument',
+        }),
       ]),
     )
   })
@@ -335,14 +400,14 @@ describe('handleApiRequest schema introspection', () => {
     const queryDaemon = vi.fn()
 
     const result = await handleApiRequest(
-      new URL('http://localhost/api/schema?key=PublishBlobs'),
+      new URL('http://localhost/api/schema?key=PublishNewDocument'),
       grpcClient,
       queryDaemon,
     )
 
     expect(result.status).toBe(200)
     const body = JSON.parse(result.body)
-    const dataSchema = body.inputSchema.definitions.PublishBlobsInput.properties.blobs.items.properties.data
+    const dataSchema = body.inputSchema.definitions.PublishNewDocumentInput.properties.blobs.items.properties.data
 
     expect(dataSchema['x-js-type']).toBe('Uint8Array')
     expect(dataSchema.oneOf).toEqual(

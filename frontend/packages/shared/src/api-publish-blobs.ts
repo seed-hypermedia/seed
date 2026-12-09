@@ -2,6 +2,8 @@ import {HMRequestImplementation} from './api-types'
 import {HMPublishBlobsInput, HMPublishBlobsRequest} from '@seed-hypermedia/client/hm-types'
 import {areaOfBlobs} from '@seed-hypermedia/client/areas'
 import type {GRPCClient} from './grpc-client'
+import {Code, ConnectError} from '@connectrpc/connect'
+import type {HMPublishNewDocumentRequest} from '@seed-hypermedia/client/hm-types'
 
 function normalizeBytes(data: Uint8Array): Uint8Array<ArrayBuffer> {
   const normalized = new Uint8Array(data.byteLength)
@@ -30,6 +32,22 @@ export async function storeBlobsInArea(grpcClient: GRPCClient, input: HMPublishB
 export const PublishBlobs: HMRequestImplementation<HMPublishBlobsRequest> = {
   async getData(grpcClient, input) {
     const result = await storeBlobsInArea(grpcClient, input)
+    return {cids: result.cids}
+  },
+}
+
+/** Create-only ingress. Never fall back to StoreBlobs or per-blob /ipfs uploads. */
+export const PublishNewDocument: HMRequestImplementation<HMPublishNewDocumentRequest> = {
+  async getData(grpcClient, input) {
+    if (typeof grpcClient.daemon.storeNewDocument !== 'function') {
+      throw new ConnectError('StoreNewDocument RPC is unavailable', Code.Unimplemented)
+    }
+    const result = await grpcClient.daemon.storeNewDocument({
+      blobs: input.blobs.map((b) => ({
+        cid: b.cid || '',
+        data: normalizeBytes(b.data),
+      })),
+    })
     return {cids: result.cids}
   },
 }
