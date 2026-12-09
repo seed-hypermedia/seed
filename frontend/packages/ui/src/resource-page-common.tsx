@@ -128,6 +128,7 @@ import {
   routeToUrl,
 } from '@shm/shared/utils/entity-id-url'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
+import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {getReservedLazyDraftBreadcrumbName} from '@shm/shared/utils/reserved-draft-ids'
 import {useDebounce} from '@shm/shared/utils/use-debounce'
@@ -633,6 +634,20 @@ export function orderDocumentMenuItems(items: MenuItemType[]): MenuItemType[] {
 /** Returns a stable key for the exact document resource being viewed, including version state. */
 export function getDocumentResourceRouteKey(id: UnpackedHypermediaId): string {
   return `${id.id}@${id.version ?? ''}@${id.latest ? 'latest' : ''}`
+}
+
+/**
+ * The discussion route for a comment, rooted on its target document's space.
+ * The target is unversioned so the current discussion opens, as notification routes do.
+ */
+export function getCommentDiscussionRoute(comment: HMComment): NavRoute {
+  return {
+    key: 'comments',
+    id: hmId(comment.targetAccount, {
+      path: entityQueryPathToHmIdPath(comment.targetPath || ''),
+    }),
+    openComment: comment.id,
+  }
 }
 
 /** Returns true when the route should warn that it is pinned to an older document version. */
@@ -1305,6 +1320,13 @@ function ResourcePageContent({
     subscribed: true,
     recursive: true,
   })
+
+  // A comment's id (hm://<author>/<tsid>) names the author's account, not the space of the
+  // document it discusses. Re-root the route so the sidebar, header and URL follow that space.
+  useEffect(() => {
+    if (!comment) return
+    replaceRoute(getCommentDiscussionRoute(comment))
+  }, [comment?.id])
 
   // Transient (non-fatal) resource state surfaced as a banner under the site header
   // while the document keeps rendering. Only meaningful after the doc has loaded at
