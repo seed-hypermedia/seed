@@ -54,6 +54,7 @@ type Blockstore interface {
 }
 
 type blobIndex interface {
+	PutNewDocument(context.Context, []blocks.Block) error
 	Place(context.Context, blob.Send, []blocks.Block) error
 	HeldFiles(context.Context, []cid.Cid) ([]blocks.Block, error)
 	CheckLocalRefs(context.Context, []blocks.Block) error
@@ -1021,29 +1022,11 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 			continue
 		}
 
-		if b.Cid != "" {
-			c, err := cid.Decode(b.Cid)
-			if err != nil {
-				return nil, status.Errorf(codes.InvalidArgument, "failed to decode cid at index %d: %v", i, err)
-			}
-
-			cc, err := c.Prefix().Sum(b.Data)
-			if err != nil {
-				return nil, status.Errorf(codes.Internal, "failed to hash data at index %d: %v", i, err)
-			}
-
-			if !c.Equals(cc) {
-				return nil, status.Errorf(codes.InvalidArgument, "cid at index %d doesn't match its data", i)
-			}
-
-			blk, err := blocks.NewBlockWithCid(b.Data, cc)
-			if err != nil {
-				return nil, status.Errorf(codes.Internal, "failed to process block at index %d: %v", i, err)
-			}
-			blks = append(blks, blk)
-		} else {
-			blks = append(blks, ipfs.NewBlock(multicodec.DagCbor, b.Data))
+		blk, err := decodeStoreBlob(i, b)
+		if err != nil {
+			return nil, err
 		}
+		blks = append(blks, blk)
 	}
 
 	if len(held) > 0 {
@@ -1087,6 +1070,62 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 	}
 
 	return resp, nil
+}
+
+// StoreNewDocument implements create-only publication from an inline signed genesis pair.
+func (srv *Server) StoreNewDocument(ctx context.Context, in *daemon.StoreBlobsRequest) (*daemon.StoreBlobsResponse, error) {
+	if len(in.GetBlobs()) != 2 || in.GetSpace() != "" || in.GetArea() != "" {
+		return nil, status.Error(codes.InvalidArgument, "expected one genesis Change and one public Ref, without a placement override")
+	}
+	if srv.blocks.ReindexInfo().State == blob.ReindexStateInProgress {
+		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
+	}
+	blks := make([]blocks.Block, 0, 2)
+	cids := make([]string, 0, 2)
+	for i, b := range in.Blobs {
+		if len(b.GetData()) == 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "missing inline blob data at index %d", i)
+		}
+		blk, err := decodeStoreBlob(i, b)
+		if err != nil {
+			return nil, err
+		}
+		blks = append(blks, blk)
+		cids = append(cids, blk.Cid().String())
+	}
+	if err := srv.blocks.PutNewDocument(ctx, blks); err != nil {
+		if _, ok := status.FromError(err); ok {
+			return nil, err
+		}
+		return nil, status.Errorf(codes.Internal, "failed to create document: %v", err)
+	}
+	return &daemon.StoreBlobsResponse{Cids: cids}, nil
+}
+
+func decodeStoreBlob(i int, b *daemon.Blob) (blocks.Block, error) {
+	if b.Cid != "" {
+		c, err := cid.Decode(b.Cid)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "failed to decode cid at index %d: %v", i, err)
+		}
+
+		cc, err := c.Prefix().Sum(b.Data)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to hash data at index %d: %v", i, err)
+		}
+
+		if !c.Equals(cc) {
+			return nil, status.Errorf(codes.InvalidArgument, "cid at index %d doesn't match its data", i)
+		}
+
+		blk, err := blocks.NewBlockWithCid(b.Data, cc)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to process block at index %d: %v", i, err)
+		}
+		return blk, nil
+	} else {
+		return ipfs.NewBlock(multicodec.DagCbor, b.Data), nil
+	}
 }
 
 // SignData implements the corresponding gRPC method.

@@ -90,6 +90,11 @@ service Daemon {
   // The request may fail if blobs can't be recognized by the daemon.
   rpc StoreBlobs(StoreBlobsRequest) returns (StoreBlobsResponse);
 
+  // Publishes a signed genesis Change and its public child Ref only if no
+  // Ref already occupies that address on this daemon. Replaying the exact
+  // indexed Ref succeeds without writing anything. Never fall back to StoreBlobs.
+  rpc StoreNewDocument(StoreBlobsRequest) returns (StoreBlobsResponse);
+
   // Sign arbitrary data with an existing signing key.
   rpc SignData(SignDataRequest) returns (SignDataResponse);
 

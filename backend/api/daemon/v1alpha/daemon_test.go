@@ -847,6 +847,10 @@ type fakeBlobIndex struct {
 	placeCalls  int
 }
 
+func (f *fakeBlobIndex) PutNewDocument(ctx context.Context, blks []blocks.Block) error {
+	return f.Place(ctx, blob.Send{}, blks)
+}
+
 func (f *fakeBlobIndex) Place(context.Context, blob.Send, []blocks.Block) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -99,6 +99,18 @@ describe('/api gate under SEED_REQUIRE_SIGN_IN', () => {
     expect((await get('PublishBlobs')).status).toBe(401)
   })
 
+  it('requires a web session for the new create-only API, unlike sign-in bootstrap', async () => {
+    expect((await post('PublishNewDocument')).status).toBe(401)
+    expect(mocks.handleApiAction).not.toHaveBeenCalled()
+    expect((await post('PublishNewDocument', {Cookie: sessionCookie()})).status).toBe(200)
+    expect(mocks.handleApiAction).toHaveBeenCalledWith(
+      'PublishNewDocument',
+      expect.anything(),
+      expect.anything(),
+      expect.any(Function),
+    )
+  })
+
   it('stays open when the gate is off', async () => {
     delete process.env.SEED_REQUIRE_SIGN_IN
     expect((await get('Resource')).status).toBe(200)

@@ -143,25 +143,18 @@ type RedirectTarget struct {
 }
 
 func init() {
+	registerIndexer(TypeRef, decodeRef, indexRef)
+}
 
-	registerIndexer(TypeRef,
-		func(c cid.Cid, data []byte) (eb Encoded[*Ref], err error) {
-			v := &Ref{}
-			if err := cbornode.DecodeInto(data, v); err != nil {
-				return eb, err
-			}
-
-			if err := Verify(v.Signer, v, v.Sig); err != nil {
-				return eb, err
-			}
-
-			eb.CID = c
-			eb.Data = data
-			eb.Decoded = v
-			return eb, nil
-		},
-		indexRef,
-	)
+func decodeRef(c cid.Cid, data []byte) (eb Encoded[*Ref], err error) {
+	v := &Ref{}
+	if err := cbornode.DecodeInto(data, v); err != nil {
+		return eb, err
+	}
+	if err := Verify(v.Signer, v, v.Sig); err != nil {
+		return eb, err
+	}
+	return Encoded[*Ref]{CID: c, Data: data, Decoded: v}, nil
 }
 
 func indexRef(ictx *indexingCtx, _ int64, eb Encoded[*Ref]) error {
