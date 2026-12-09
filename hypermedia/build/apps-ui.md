@@ -7,7 +7,7 @@ summary: This guide shows how another web app displays Seed Agents with the same
 The interface covers:
 
 - the list of agents;
-- each agent with its sessions, [triggers](../trigger.md), memory, [tools](../agent/tools.md), [MCP servers](../agent/mcp.md), collaborators and settings (its instructions are its document);
+- each agent with its sessions, [triggers](../trigger.md), memory, [tools](../agent/tools.md), [MCP servers](../agent/mcp.md), collaborators and settings (its instructions are its [document](../protocol/documents.md));
 - each session with its tool calls, [plans](../agent/plan.md), sub-sessions and [runs](../agent/runs.md).
 
 The package includes Seed's components, its editor for [blocks](../protocol/blocks.md) and the types of the [agents protocol](./signed-api.md). Your app brings only React 18 or 19. The package is browser code. If your app renders pages on the server, load the package only in the browser. <!-- id:vY_NQv2J -->

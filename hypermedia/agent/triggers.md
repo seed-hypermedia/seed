@@ -72,7 +72,7 @@ For `tool`, `input` defaults to the trigger event itself. When you give an `inpu
 
 `onFailure` is only for an agent's tool trigger. Its one value is `session`: when the call fails, a session with the agent starts. The trigger's body is its message, with an `automationFailure` block and an instruction to `read run:<id>` and recover. Without `onFailure`, the server records the error on the firing and the trigger. <!-- id:Sh0R1Ar4 -->
 
-Code that a trigger runs is a tool resource. A check that decides whether there is work, a cooldown, or a call to a builtin or MCP tool goes in a tool under the agent, and the trigger calls that tool. Such a tool can start the agent itself when it finds work (`ctx.agent.start`, see [tool](../tool.md#starting-the-agent)).
+Code that a trigger runs is a [tool resource](./call.md). A check that decides whether there is work, a cooldown, or a call to a builtin or MCP tool goes in a tool under the agent, and the trigger calls that tool. Such a tool can start the agent itself when it finds work (`ctx.agent.start`, see [tool](../tool.md#starting-the-agent)).
 
 ## The document form
 
