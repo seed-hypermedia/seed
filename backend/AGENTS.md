@@ -11,6 +11,8 @@
   - `golangci-lint run --new-from-merge-base origin/main ./backend/...`
 - Run the entire set of tests. Don't bother going bottom-up — Go caches test results efficiently.
 - Use `go install ./backend/...` when you just need a compile-only check.
+- Never run `go vet` on its own. `golangci-lint` already runs `govet` with the repo's settings, and plain `go vet`
+  reports checks the repo has turned off. Use only `golangci-lint` for static checks.
 - Follow common Go-specific naming conventions, and avoid stutter in naming.
 - Write idiomatic Go code. Pay extra attention to this when working in multiple languages at the same time. Avoid
   non-idomatic patterns that might be fine in other languages like TypeScript, and others. Especially avoid Java-isms.
