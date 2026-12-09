@@ -61,11 +61,12 @@ The owner of a space can change its settings in a browser. While you view a spac
 - The entry in the account menu shows in desktop and mobile browsers. It is hidden when you view someone else's space.
 - A change is signed with the session key of the signed-in owner. This also works when the owner manages the space through the origin of another site.
 
-On any page of a space, its owner can add a link to the top bar without opening the settings:
+On any page of a space, its owner can edit the top bar links without opening the settings:
 
-- **Add or edit links** shows after the links while the pointer is over them. On a touch screen it always shows. In the phone menu it is below the links.
-- The new link goes at the end, and the app publishes it at once. The bar holds up to six links. When the bar is full, the dialog only offers **Manage links**.
-- **Manage links**, in the same dialog, opens the Navigation settings. There you edit, reorder and remove links.
+- The control comes after the links. In the phone menu it is below the links.
+- On a bar with no links it is **Add link**, which always shows. The link points to a document or to a web address, and its name holds up to 20 characters. Under the name the dialog says what the link opens: the document's title, or the web address in a new tab. The app publishes the link at once.
+- Once the bar has links it is a pencil, which shows while the pointer is over the top bar, and always on a touch screen. It opens **Top bar links**. Home always comes first. There you rename, reorder and remove links, and add new ones, up to six. **Done** publishes all the changes together. Closing with unsaved changes asks before discarding them.
+- A link to a web address opens in a new tab and shows an arrow after its name.
 
 # Routes <!-- id:g-s8UcQL -->
 

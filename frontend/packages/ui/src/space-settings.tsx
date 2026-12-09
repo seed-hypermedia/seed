@@ -319,8 +319,16 @@ function SettingHint({label, hint}: {label: string; hint: string}) {
   )
 }
 
-/** Asks before throwing away unsaved settings. Open while `onDiscard` is set. */
-export function DiscardChangesDialog({onDiscard, onCancel}: {onDiscard: (() => void) | null; onCancel: () => void}) {
+/** Asks before throwing away unsaved settings. Open while `onDiscard` is set. `description` says what will be lost. */
+export function DiscardChangesDialog({
+  onDiscard,
+  onCancel,
+  description = 'Your changes to these settings will be lost.',
+}: {
+  onDiscard: (() => void) | null
+  onCancel: () => void
+  description?: string
+}) {
   return (
     <AlertDialog
       open={!!onDiscard}
@@ -331,7 +339,7 @@ export function DiscardChangesDialog({onDiscard, onCancel}: {onDiscard: (() => v
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>You have unsaved changes. Discard?</AlertDialogTitle>
-          <AlertDialogDescription>Your changes to these settings will be lost.</AlertDialogDescription>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Keep editing</AlertDialogCancel>
