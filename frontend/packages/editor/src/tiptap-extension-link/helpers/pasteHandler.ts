@@ -299,6 +299,7 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
                 hmId: unpackHmId(resolvedHmUrl),
                 title: title || undefined,
                 type,
+                latestVersion: version,
               })
             })
             .catch(() => {
@@ -330,10 +331,12 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
               if (linkMetaResult?.hmId) {
                 const fullHmUrl = packHmId(linkMetaResult.hmId)
 
-                // If title is missing (e.g. domain store resolution), fetch it.
+                // If title or version is missing (e.g. domain store
+                // resolution), fetch the resource for them.
                 let title = linkMetaResult.title
                 let type: 'Comment' | 'Document' = linkMetaResult.type === 'Comment' ? 'Comment' : 'Document'
-                if (!title && options.universalClient) {
+                let latestVersion = linkMetaResult.hmId.version ?? null
+                if ((!title || !latestVersion) && options.universalClient) {
                   try {
                     const fetched = await fetchResourceTitle(
                       linkMetaResult.hmId,
@@ -342,6 +345,7 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
                     )
                     title = title || fetched.title
                     type = fetched.type || type
+                    latestVersion = latestVersion ?? fetched.version
                   } catch {
                     // The link is still a Hypermedia link without its title.
                   }
@@ -359,6 +363,7 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
                       title,
                       type,
                       gwUrl: options.gwUrl,
+                      latestVersion,
                     }),
                   }),
                 )
@@ -429,6 +434,7 @@ export function pasteHandler(options: PasteHandlerOptions): Plugin {
       hmId: UnpackedHypermediaId | null
       title?: string
       type?: 'Comment' | 'Document'
+      latestVersion?: string | null
     },
   ) {
     view.dispatch(

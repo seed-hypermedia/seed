@@ -39,8 +39,8 @@ function embedUrlAfterExecute(
     title: 'Doc',
     type: 'Document',
     gwUrl,
-    ...(latestVersion !== undefined ? ({latestVersion} as any) : {}),
-  } as any)
+    latestVersion,
+  })
   const item = items.find((i) => i.key === itemKey)
   if (!item) throw new Error(`no menu item with key ${itemKey}`)
   item.execute(editor, sourceUrl)
@@ -80,6 +80,25 @@ describe('getLinkMenuItems embed url versioning', () => {
   it('block ref pinned: embed keeps ?v=bafy-pinned#blk1', () => {
     const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned#blk1')!
     const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned#blk1'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned#blk1')
+  })
+
+  it('domain-resolver site URL block ref: embed pins to resolved latest version', () => {
+    const base = unpackHmId('hm://z6Mkuid/doc#blk1')!
+    const hmId: UnpackedHypermediaId = {...base, version: null, latest: false, hostname: 'https://site.example'}
+    const sourceUrl = 'https://site.example/doc#blk1'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-latest#blk1')
+  })
+
+  it('gateway/unversioned hm block ref: embed pins to resolved latest version', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/doc#blk1')!
+    const sourceUrl = 'hm://z6Mkuid/doc#blk1'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-latest#blk1')
+  })
+
+  it('latest-flagged pinned block ref: embed keeps the pinned version', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned&l#blk1')!
+    const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned&l#blk1'
     expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned#blk1')
   })
 })
