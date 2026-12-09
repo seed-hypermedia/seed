@@ -60,6 +60,12 @@ type perfDebugRecorder struct {
 	writeSQLite func(io.Writer) error
 	// status returns the one-line state that goes into each timeline line.
 	status func() string
+	// lists and state are the programs of the operating system whose
+	// output a capture keeps, see startSystemSnapshot. probeFor is how long
+	// each thread of the scheduling test tries to use the CPU.
+	lists    []systemCommand
+	state    []systemCommand
+	probeFor time.Duration
 
 	followEvery time.Duration
 	followSteps int
@@ -87,6 +93,9 @@ func newPerfDebugRecorder(dataDir string, log *zap.Logger) *perfDebugRecorder {
 		log:         log,
 		writeSQLite: sqlitex.WriteDebugPage,
 		status:      sqlitex.DebugStatus,
+		lists:       processListCommands(os.Getpid()),
+		state:       systemStateCommands(),
+		probeFor:    perfDebugProbe,
 		followEvery: perfDebugFollowEvery,
 		followSteps: perfDebugFollowSteps,
 		followFlush: perfDebugFollowFlush,
@@ -113,6 +122,7 @@ func (r *perfDebugRecorder) capture(ctx context.Context, ep sqlitex.PerfDebugEve
 
 	before := readUsage()
 	machineBefore := readMachine()
+	system := startSystemSnapshot(ctx, r.lists, r.state)
 
 	var profile bytes.Buffer
 
@@ -161,7 +171,13 @@ dumps:
 		}
 	}
 
-	report := processReport(ep, before, after, profileErr) + machineReport(before, after, machineBefore, machineAfter, r.dir)
+	// After the readings above, so that the test below is not in them.
+	busiest := system.finish(ctx, files)
+	scheduling, probes := schedulingReport(r.probeFor)
+
+	report := processReport(ep, before, after, profileErr) +
+		machineReport(before, after, machineBefore, machineAfter, r.dir) +
+		schedulingSections(busiest, scheduling, probes, r.probeFor)
 	files["process.txt"] = []byte(report)
 
 	page, err := r.renderSQLite()
@@ -598,6 +614,34 @@ func machineReport(before, after usage, machineBefore, machineAfter machineReadi
 	return b.String()
 }
 
+// schedulingSections is the part of process.txt that says why the daemon
+// does not get a CPU: who else used them, of every user of the machine, how
+// the operating system treats the daemon, and what a thread of the daemon
+// gets when it asks for a CPU in each class. A section with nothing in it
+// is left out, which is every one of them where the platform has no such
+// thing.
+func schedulingSections(busiest, scheduling, probes []string, probeFor time.Duration) string {
+	var b strings.Builder
+
+	section := func(title string, lines []string) {
+		if len(lines) == 0 {
+			return
+		}
+
+		fmt.Fprintf(&b, "\n%s:\n", title)
+
+		for _, l := range lines {
+			fmt.Fprintf(&b, "  %s\n", l)
+		}
+	}
+
+	section("processes of every user by CPU over the same time, from the process list, 100 % being one CPU", busiest)
+	section("how the operating system treats this process", scheduling)
+	section(fmt.Sprintf("what one thread of this process got when it tried to use a CPU for %s, one class after the other", probeFor), probes)
+
+	return b.String()
+}
+
 // usageBetween describes the load between two readings on one line.
 func usageBetween(before, after usage) string {
 	var b strings.Builder
@@ -613,8 +657,13 @@ func usageBetween(before, after usage) string {
 		if total := after.machineTotal - before.machineTotal; total > 0 {
 			fmt.Fprintf(&b, ", machine %.0f %% busy", 100*float64(after.machineBusy-before.machineBusy)/float64(total))
 		}
+
+		if each := coresBetween(before.cores, after.cores); each != "" {
+			fmt.Fprintf(&b, ", each CPU %s", each)
+		}
 	}
 
+	b.WriteString(osTimeline(before.sys, after.sys))
 	fmt.Fprintf(&b, ", %s, %s", diskBetween(before, after), memoryAt(after))
 
 	return b.String()

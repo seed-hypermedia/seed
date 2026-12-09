@@ -289,3 +289,21 @@ func TestDisksBetween(t *testing.T) {
 	require.Equal(t, []string{"disk0: 200 reads, 8.0 MiB, 30.00 ms each; 0 writes"}, disksBetween(before, after))
 	require.Equal(t, []string{"no disk did anything"}, disksBetween(before, before))
 }
+
+func TestOSTimeline(t *testing.T) {
+	reading := func(cpu, waited, read uint64) osReading {
+		return osReading{counters: []osCounter{
+			{name: "this process read from disk", value: read, unit: unitBytes},
+			{name: "this process used the CPU for", value: cpu, unit: unitDuration, timeline: "used the CPU for"},
+			{name: "its threads waited for a CPU for", value: waited, unit: unitDuration, timeline: "waited for a CPU for"},
+		}}
+	}
+
+	before := reading(uint64(time.Second), uint64(time.Minute), 10)
+	after := reading(uint64(3*time.Second), uint64(8*time.Minute), 20)
+	require.Equal(t, ", used the CPU for 2s, waited for a CPU for 7m0s", osTimeline(before, after),
+		"only the counters that have a name for the timeline")
+
+	require.Empty(t, osTimeline(osReading{err: errors.New("no")}, after))
+	require.Empty(t, osTimeline(osReading{}, osReading{}))
+}

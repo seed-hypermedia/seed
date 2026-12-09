@@ -32,6 +32,9 @@ type osCounter struct {
 	unit  counterUnit
 	// skipZero leaves the counter out when nothing was counted.
 	skipZero bool
+	// timeline is the short name the counter has in a line of the
+	// timeline. A counter without one is not in the timeline.
+	timeline string
 }
 
 // osReading is what the operating system says about the things that make a
@@ -87,6 +90,33 @@ func osBetween(before, after osReading) []string {
 	}
 
 	return append(lines, after.facts...)
+}
+
+// osTimeline writes the counters that have a place in the timeline, for the
+// time between two readings, as the end of a line. It is empty when there
+// are none.
+func osTimeline(before, after osReading) string {
+	if before.err != nil || after.err != nil {
+		return ""
+	}
+
+	earlier := make(map[string]uint64, len(before.counters))
+	for _, c := range before.counters {
+		earlier[c.name] = c.value
+	}
+
+	var b strings.Builder
+
+	for _, c := range after.counters {
+		prev, ok := earlier[c.name]
+		if c.timeline == "" || c.unit != unitDuration || !ok || c.value < prev {
+			continue
+		}
+
+		fmt.Fprintf(&b, ", %s %s", c.timeline, time.Duration(c.value-prev).Round(time.Millisecond)) //nolint:gosec // A difference of two times.
+	}
+
+	return b.String()
 }
 
 // machineReading is what every process and every disk of the machine has
