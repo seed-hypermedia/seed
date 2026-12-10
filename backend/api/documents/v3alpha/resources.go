@@ -166,7 +166,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 			return err
 		}
 
-		return nil
+		return resolveCommentSourceDocuments(conn, resp.Citations)
 	}); err != nil {
 		return nil, err
 	}
@@ -587,6 +587,44 @@ type citationsCursor struct {
 	LinkID int64 `json:"l"`
 }
 
+// resolveCommentSourceDocuments rewrites the SourceDocument of comment citations to the
+// current location of the document each comment was written against.
+//
+// The query reports the IRI recorded in the comment blob, which is the path the target
+// document had when the comment was created. If that document was moved since, the
+// recorded path now redirects, and clients that look up the comment there (to render a
+// preview, or the citing discussion) would be sent to a redirected document.
+func resolveCommentSourceDocuments(conn *sqlite.Conn, citations []*documents.Citation) error {
+	var iris []string
+
+	seen := make(map[string]struct{})
+	for _, c := range citations {
+		if c.SourceType != "Comment" || c.SourceDocument == "" {
+			continue
+		}
+
+		if _, ok := seen[c.SourceDocument]; ok {
+			continue
+		}
+
+		seen[c.SourceDocument] = struct{}{}
+		iris = append(iris, c.SourceDocument)
+	}
+
+	moved, err := blob.ResolveRedirects(conn, iris)
+	if err != nil {
+		return fmt.Errorf("failed to resolve comment source documents: %w", err)
+	}
+
+	for _, c := range citations {
+		if current, ok := moved[c.SourceDocument]; ok && c.SourceType == "Comment" {
+			c.SourceDocument = current
+		}
+	}
+
+	return nil
+}
+
 func (cc *citationsCursor) FromString(s string) error {
 	data, err := base64.RawURLEncoding.DecodeString(s)
 	if err != nil {
@@ -773,9 +811,7 @@ SELECT
     -- The comment's own target document, not the requested resource. A Comment blob's
     -- structural_blobs.resource is set to its target IRI at index time (blob_comment.go:
     -- iri = NewIRI(v.Space(), v.Path)), so this is the document the comment was written on.
-    -- Known limitation: it is the location at write time, so a document that has since
-    -- moved reports its old path here; that path still resolves through the document's
-    -- redirect, and it is strictly better than the requested IRI the old select returned.
+    -- The API resolves these write-time addresses through subsequent document moves.
     -- A LEFT JOIN keeps a row whose resource is somehow null as a citation with an empty
     -- source document (the frontend tolerates that via sourceDocument || source).
     src.iri AS source_iri,
