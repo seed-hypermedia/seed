@@ -202,6 +202,13 @@
         "runId": "string"
       }
     },
+    "ExportHostSigningKey": {
+      "fields": {
+        "_": "\"ExportHostSigningKey\"",
+        "account": "string",
+        "hostId": "string"
+      }
+    },
     "GetAgent": {
       "fields": {
         "_": "\"GetAgent\"",
@@ -224,6 +231,12 @@
       "fields": {
         "_": "\"GetAppToolCall\"",
         "callId": "string"
+      }
+    },
+    "GetHostConfig": {
+      "fields": {
+        "_": "\"GetHostConfig\"",
+        "hostId": "string"
       }
     },
     "GetProviderOAuthStatus": {
@@ -418,6 +431,12 @@
         "path": "string"
       }
     },
+    "ReadHostPrivateConfig": {
+      "fields": {
+        "_": "\"ReadHostPrivateConfig\"",
+        "hostId": "string"
+      }
+    },
     "ReadSessionAttachment": {
       "fields": {
         "_": "\"ReadSessionAttachment\"",
@@ -493,6 +512,13 @@
         "_": "\"SetAgentPublicRead\"",
         "agentId": "string",
         "publicRead": "boolean"
+      }
+    },
+    "SetHostPrivateConfig": {
+      "fields": {
+        "_": "\"SetHostPrivateConfig\"",
+        "hostId": "string",
+        "privateConfig": "Record<string, unknown>"
       }
     },
     "SetMcpServer": {
@@ -806,6 +832,14 @@
         "runId": "string"
       }
     },
+    "ExportHostSigningKeyResponse": {
+      "fields": {
+        "_": "\"ExportHostSigningKeyResponse\"",
+        "account": "string",
+        "label?": "string",
+        "seed": "Uint8Array<ArrayBufferLike>"
+      }
+    },
     "GetAgentResponse": {
       "fields": {
         "_": "\"GetAgentResponse\"",
@@ -852,6 +886,19 @@
         "session": "SessionInfo",
         "systemPromptMarkdown": "string",
         "triggerContext?": "AgentSessionTriggerContext"
+      }
+    },
+    "HostConfigResponse": {
+      "fields": {
+        "_": "\"HostConfigResponse\"",
+        "config": "HostConfigInfo"
+      }
+    },
+    "HostPrivateConfigResponse": {
+      "fields": {
+        "_": "\"HostPrivateConfigResponse\"",
+        "hostId": "string",
+        "privateConfig": "Record<string, unknown>"
       }
     },
     "ImportSigningIdentityResponse": {
@@ -1523,8 +1570,10 @@
         "id": "string",
         "input": "unknown",
         "output?": "unknown",
+        "sessions?": "{at: number; sessionId: string}[]",
         "toolId": "string",
-        "toolVersion?": "string"
+        "toolVersion?": "string",
+        "writes?": "AppToolWrite[]"
       }
     },
     "AppToolTestInfo": {
@@ -1533,6 +1582,14 @@
         "error?": "string",
         "logs?": "string",
         "output?": "unknown"
+      }
+    },
+    "AppToolWrite": {
+      "fields": {
+        "as": "string",
+        "at": "number",
+        "id": "string",
+        "version": "string"
       }
     },
     "BrowserCommand": {
@@ -1561,6 +1618,16 @@
             "sessionId": "string"
           }
         }
+      }
+    },
+    "HostConfigInfo": {
+      "fields": {
+        "agentSigning?": "{keys: {account: string; label?: string}[]; primary?: string}",
+        "hostId": "string",
+        "privateConfigKeys": "string[]",
+        "signingKeys?": "Record<string, string>",
+        "updatedAt?": "number",
+        "updatedBy?": "string"
       }
     },
     "JsonSchema": {

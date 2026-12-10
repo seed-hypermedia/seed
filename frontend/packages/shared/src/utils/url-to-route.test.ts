@@ -52,7 +52,7 @@ describe('hypermediaUrlToRoute', () => {
     },
   )
 
-  test.each(['permissions', 'identities', 'mcp'] as const)(
+  test.each(['permissions', 'config', 'mcp'] as const)(
     'the %s page lives under settings: /:settings/<page> round trips',
     (view) => {
       const id = hmId('alice', {path: ['team', 'helper']})
@@ -74,6 +74,16 @@ describe('hypermediaUrlToRoute', () => {
     expect(routeToHmUrl({key: 'document', id, agentView: 'session', agentSessionId: 's/1'})).toBe(
       'hm://alice/team/helper/:session/s%2F1',
     )
+  })
+
+  test('the old /:settings/identities links open the config page', () => {
+    const id = hmId('alice', {path: ['team', 'helper']})
+    expect(hypermediaUrlToRoute('hm://alice/team/helper/:settings/identities')).toMatchObject({
+      key: 'document',
+      id: {id: id.id},
+      agentView: 'config',
+    })
+    expect(routeToHmUrl({key: 'document', id, agentView: 'identities'})).toBe('hm://alice/team/helper/:settings/config')
   })
 
   test('the old /:tools links open the permissions page', () => {

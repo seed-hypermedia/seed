@@ -227,6 +227,10 @@ export type UnsignedAgentAction =
   | RunApp
   | StopApp
   | GetAppRun
+  | GetHostConfig
+  | ReadHostPrivateConfig
+  | ExportHostSigningKey
+  | SetHostPrivateConfig
   | CheckAppRun
   | CallAppTool
   | TestAppTool
@@ -427,12 +431,54 @@ export type ListProviderModels = {
 /**
  * Runs an app document (`hm://hyper.media/app`) on this server, or updates a running app's private
  * config. The signer must be able to write the app's space. `privateConfig` replaces the stored
- * values; omit it to keep them. Private config is kept encrypted and never returned.
+ * values; omit it to keep them. Private config is kept encrypted; writers of the space read it with `ReadHostPrivateConfig`.
  */
 export type RunApp = {
   _: 'RunApp'
   appId: string
   privateConfig?: Record<string, unknown>
+}
+
+/**
+ * A host's config on this server (an app's or an agent's): which private config fields are set,
+ * not their values (see `ReadHostPrivateConfig`). Public config is part of the host document (`publicConfig`).
+ */
+export type GetHostConfig = {
+  _: 'GetHostConfig'
+  hostId: string
+}
+
+/**
+ * Changes a host's private config on this server: each value replaces that field, a null removes
+ * it, and fields not named keep their values. Checked against the host's `privateConfigSchema`.
+ * The host must run here (an app need not be started), and the signer must be able to write its
+ * space. Values are kept encrypted; `ReadHostPrivateConfig` reads them back.
+ */
+export type SetHostPrivateConfig = {
+  _: 'SetHostPrivateConfig'
+  hostId: string
+  privateConfig: Record<string, unknown>
+}
+
+/**
+ * Reads a host's private config with its values. For whoever could have written them: the signer
+ * must be able to write the host's space. An agent's `signing` field comes back in the shape it is
+ * set with. A signing-key field holds the key's account, not the key (see `ExportHostSigningKey`).
+ */
+export type ReadHostPrivateConfig = {
+  _: 'ReadHostPrivateConfig'
+  hostId: string
+}
+
+/**
+ * Exports a signing key the host signs with (`account` is the key's `z6Mk…`), so its account can
+ * be kept or moved elsewhere. The signer must be able to write the host's space. The key stays on
+ * the server and the host keeps signing with it.
+ */
+export type ExportHostSigningKey = {
+  _: 'ExportHostSigningKey'
+  hostId: string
+  account: string
 }
 
 /** Stops an app running on this server and forgets its private config. Writers of the app's space. */
@@ -458,9 +504,9 @@ export type CheckAppRun = {
 }
 
 /**
- * Calls a tool running on this server with its latest code. Anyone may call. `appId` names the
- * tool's host: the app or agent that lists it, or the tool's own id for a tool that stands on its
- * own.
+ * Calls a tool running on this server with its latest code. The host's writers may call, and any
+ * signed account when the tool sets `callableBy: "viewers"`. `appId` names the tool's host: the app
+ * or agent that lists it, or the tool's own id for a tool that stands on its own.
  */
 export type CallAppTool = {
   _: 'CallAppTool'
@@ -2219,10 +2265,54 @@ export type AppRunInfo = {
   appId: string
   spaceUid: string
   startedBy: string
-  /** Names of the private config fields that are set; the values never leave the server. */
+  /** Names of the private config fields that are set; `ReadHostPrivateConfig` reads their values. */
   privateConfigKeys: string[]
   createdAt: number
   updatedAt: number
+}
+
+/** A host's config on this server, without the private values. */
+export type HostConfigInfo = {
+  hostId: string
+  /** Names of the private config fields that are set; `ReadHostPrivateConfig` reads their values. */
+  privateConfigKeys: string[]
+  /** Who last changed the private config, and when; absent when it was never set. */
+  updatedBy?: string
+  updatedAt?: number
+  /**
+   * The account (`z6Mk…`) each signing-key field of the private config names: who the host's
+   * tools publish as. Public; a key itself leaves the server only through `ExportHostSigningKey`.
+   */
+  signingKeys?: Record<string, string>
+  /**
+   * An agent's signing keys: its built-in `signing` private config field, the accounts it
+   * publishes as (`primary` unless a write names another). Absent for apps, which name their keys
+   * with signing-key fields. Set with `SetHostPrivateConfig` and
+   * `privateConfig: {signing: {keys: {<account>: true}, primary: <account>}}` (or `signing: null`),
+   * by the agent's owner, from the keys the owner holds on this server.
+   */
+  agentSigning?: {keys: {account: string; label?: string}[]; primary?: string}
+}
+
+/** Response for `GetHostConfig` and `SetHostPrivateConfig`. */
+export type HostConfigResponse = {
+  _: 'HostConfigResponse'
+  config: HostConfigInfo
+}
+
+/** Response for `ReadHostPrivateConfig`: the stored values. */
+export type HostPrivateConfigResponse = {
+  _: 'HostPrivateConfigResponse'
+  hostId: string
+  privateConfig: Record<string, unknown>
+}
+
+/** Response for `ExportHostSigningKey`: the key's 32-byte seed, which is the account itself. */
+export type ExportHostSigningKeyResponse = {
+  _: 'ExportHostSigningKeyResponse'
+  account: string
+  seed: Uint8Array
+  label?: string
 }
 
 /** Response for `RunApp`, `StopApp` and `GetAppRun`: the app's run on this server, or null. */
@@ -2278,7 +2368,31 @@ export type AppToolCallInfo = {
   output?: unknown
   error?: string
   durationMs?: number
+  /** What the tool published through `ctx.seed`, each signed by one of the host's keys. */
+  writes?: AppToolWrite[]
+  /** Sessions the tool started with its agent through `ctx.agent.start`. */
+  sessions?: {sessionId: string; at: number}[]
   createdAt: number
+}
+
+/** A call as unsigned readers see it: when, how long, and whether it worked; nothing it carried. */
+export type AppToolCallSummary = {
+  id: string
+  toolId: string
+  ok: boolean
+  durationMs?: number
+  createdAt: number
+}
+
+/** One document a tool published during a call. */
+export type AppToolWrite = {
+  /** The document's hm:// address. */
+  id: string
+  /** The version the publish made. */
+  version: string
+  /** The account (`z6Mk…`) whose key signed it: one the host's private config names. */
+  as: string
+  at: number
 }
 
 /** What a test run of unpublished tool code gave: its output or its error, and what the code printed. */
@@ -2810,6 +2924,9 @@ export type AgentResponse =
   | ListProviderModelsResponse
   | ListSigningIdentitiesResponse
   | AppRunResponse
+  | HostConfigResponse
+  | HostPrivateConfigResponse
+  | ExportHostSigningKeyResponse
   | AppRunCheckResponse
   | AppToolCallResponse
   | AppToolTestResponse

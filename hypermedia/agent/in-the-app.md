@@ -32,7 +32,7 @@ The panel sends what is on your screen along with each message, as explained in 
 
 There is no list of servers to manage. You choose a server at the moment you put something on it. The Create Agent and New app dialogs show it (**Runs on**) with a **Change** link, and the Move dialog asks for a destination. Each offers the servers the app already knows (its local one, the ones used before, the ones the space's mount documents name, the built-in default) and **Another server…**, which takes any URL. The app remembers a server when you create something on it or move something to it. It forgets a server when you press **Stop checking this server** in the assistant panel, which is shown beside a server that does not answer. [Which servers a client talks to](./mounting.md) has the rules.
 
-A server's **Model providers** and **Server accounts** dialogs open from the Settings tab of an agent that runs on it. Only the owner sees them.
+A server's **Model providers** dialog opens from the Settings tab of an agent that runs on it. Only the owner sees it. There is no list of the server's keys: a key belongs to the one app, agent or tool it was made for, and is managed on that host's own page.
 
 On desktop, General settings has a **Local app environment** switch that runs or stops the bundled server. It is on by default. Under it, three checks say what that server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked at first, so a fresh install runs [tools](../tool.md) on your computer and offers no local server for a new app or agent. Check Agents to run agents there. Changing a check restarts the server. The switch and the checks are disabled while the app is attached to a development server, which runs what it was started with. See [environments](../operate/environments.md).
 
@@ -80,9 +80,9 @@ Five toggle rows configure the [grant](./grants.md) set. The verbs are not grant
 
 A toggle saves when you change it. The server's health response says what is available: `web_search` is greyed out when no search backend is set up, and `execute` when the server reports that it cannot run code. When you can fix the cause on your computer, the row says how. Each row's info button opens the exact description and schemas the model sees. The `query` and `attributes` [callables](./callables.md) have no toggle, because they are always on (`attributes` reads a document's [attributes](../metadata.md)). With Publish enabled, the row says which identities the agent authors as and links to the identities page. <!-- id:U5HeS5l- -->
 
-## Settings: Authorship identities <!-- id:XKd1IVKy -->
+## Settings: Private config <!-- id:XKd1IVKy -->
 
-This page lists the [signing identities](./identity.md) the agent may sign and publish as, one row each with its profile icon and name, plus **Grant** and **New Account**. While publishing is off, a notice links back to Permissions, because the agent does not use its identities until publishing is on. Only the owner can manage identities. Writers see the list and nothing else.
+This page holds what the agent's server keeps for it, the same [host config](../build/signed-api-apps.md#host-config) an app has. **Signing keys** lists the [accounts](./identity.md) the agent publishes as, one row each with its icon, name, a Primary badge, and what that key can write in the space, with **Add access** for the space's owner. The owner adds a key by generating one for this agent or importing an exported [key file](../build/keys.md) (keys the server already holds are not offered, and importing your own account key asks you to confirm), makes another one primary, renames one, or deletes one. A key belongs to this agent alone: it cannot be given to another agent or app, and deleting it removes it from the server for good. Writers see the list and nothing else. Below are the agent's own private config fields and public config, when its document describes them with `privateConfigSchema` and `publicConfigSchema`. An agent without a document keeps the older Signing keys page.
 
 ## Settings: MCP servers
 

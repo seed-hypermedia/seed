@@ -39,7 +39,7 @@ const noSchemaNav = () => {}
  * Discard Changes drops them. Someone who can edit the tool can run a draft before publishing it.
  *
  * A tool declares the config it needs. Inside an app or an agent (the host's tabs stay above it,
- * Tools selected) the host supplies the values and runs the tool for every caller. A tool in
+ * Tools selected) the host supplies the values and runs the tool for the callers it allows. A tool in
  * neither is its author's to try: its page takes the values the author runs it with. Moving or
  * copying it into an app or an agent is how anyone else gets to use it.
  */

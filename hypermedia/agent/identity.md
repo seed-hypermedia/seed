@@ -50,7 +50,7 @@ The server refuses a write to a space where the signer has no access. It refuses
 
 # Managing identities
 
-In the app, an agent's **Settings > Authorship identities** page lists the identities the agent may sign as. **Grant** adds an identity the server already holds, and **New Account** makes a new one. The **Server accounts** dialog, opened from Settings, lists every identity the account keeps on that server.
+An agent's identities are its built-in `signing` private config field (see [host config](../build/signed-api-apps.md#host-config)). In the app, **Settings > Private config** lists them under Signing keys, with what each can write. **Generate a key** makes a new one for this agent, and **Import a key file** brings in an exported one; keys the server already holds are not offered for reuse. A key belongs to one agent, app or tool: the server refuses to give a second host a key that already signs for another. Taking a key off the agent deletes it from the server for good.
 
 Only the owner can manage identities, and the server enforces it. A collaborator sees only the identities granted to the shared agent, and a writer cannot change the granted set. See [sharing an agent](./sharing.md).
 
@@ -66,8 +66,8 @@ No general action deletes a secret. A provider's API key is removed with its pro
 
 Signing keys, provider API keys, sign-in credentials and MCP header values are all **secrets** of an account.
 
-- A secret is written once (`SetSecret` and the actions above) and never read back. Every response carries only metadata.
-- An account never sees another account's secrets.
+- A secret is written once (`SetSecret` and the actions above) and never read back. Every response carries only metadata. The one exception is a host's own config: whoever can write an app, agent or tool can read its private config and export its signing keys ([host config](../build/signed-api-apps.md)).
+- An account never sees another account's secrets, except a signing key attached to a host it can write, which it can export.
 - The server encrypts secrets with AES-256-GCM under a 32-byte key that it generates, with a fresh 12-byte nonce for every write.
 - That key is stored in the same SQLite database as the secrets. This keeps secrets out of the API and the logs. It does not protect against someone who has the whole database.
 - There is no key rotation, no secret versioning, and no storage of the key in an operating-system keychain or a key management service.
