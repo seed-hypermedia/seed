@@ -188,6 +188,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      # The integration suites listen on fixed ports between 58100 and 59435, inside Linux's default
+      # ephemeral range (32768-60999). An outgoing connection (the daemons dial many peers) could take
+      # one as its source port first and the next daemon failed with "bind: address already in use".
+      - name: Keep fixed test ports out of the ephemeral port range
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="32768 49151"
       - name: Checkout code
         uses: actions/checkout@v4
         with:
