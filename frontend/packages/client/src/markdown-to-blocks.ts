@@ -360,7 +360,7 @@ function findLastIndex<T>(arr: T[], pred: (item: T) => boolean): number {
   return -1
 }
 
-const BARE_URL = /https?:\/\/(?:\\[!-/:-@[-`{-~]|[^\s<>`\\])+/iy
+const BARE_URL = /^https?:\/\/(?:\\[!-/:-@[-`{-~]|[^\s<>`\\])+/i
 const BARE_URL_CLOSERS: Record<string, string> = {')': '(', ']': '['}
 
 /**
@@ -370,8 +370,8 @@ const BARE_URL_CLOSERS: Record<string, string> = {')': '(', ']': '['}
  * links `https://a.b/c`. Returns the URL and the index in `s` just past it.
  */
 function readBareUrl(s: string, from: number): {url: string; end: number} | null {
-  BARE_URL.lastIndex = from
-  const match = BARE_URL.exec(s)
+  if (s.slice(from, from + 4).toLowerCase() !== 'http') return null
+  const match = BARE_URL.exec(s.slice(from))
   if (!match) return null
   // One entry per URL character, with the index in `s` just past it.
   const chars: {ch: string; end: number}[] = []
