@@ -12,6 +12,7 @@ import {serialize} from 'superjson'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import * as zlib from 'node:zlib'
 import {z} from 'zod/v3'
 import {
   AGENTS_PROTOCOL_HEADER,
@@ -3296,6 +3297,81 @@ describe('api service', () => {
       refreshOk = false
       await expect(send()).rejects.toThrow(/sign in with ChatGPT again/)
       expect(await providerStatus()).toBe('needs-login')
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('Codex subscription requests carry the system prompt as a cacheable developer message', async () => {
+    // gpt-6.2 models never serve `instructions` from the prompt cache, so the prompt rides in `input`.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {subscriptionAuth: true})
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetSecret',
+            name: 'openai-subscription-oauth',
+            value: new TextEncoder().encode(
+              JSON.stringify({access: fakeCodexToken('access'), refresh: 'refresh-1', expires: Date.now() + 3600_000}),
+            ),
+            metadata: {provider: 'openai', kind: 'provider-oauth'},
+          },
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'ChatGPT',
+            provider: {type: 'openai', authMode: 'subscription', secretRefs: {oauth: 'openai-subscription-oauth'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {
+              name: 'Agent',
+              systemPrompt: 'Distinctive agent prompt',
+              modelProvider: 'ChatGPT',
+              model: 'gpt-6.2-sol',
+            },
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdSession = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'CreateSession', agentId: createdAgent.agentId}}),
+      )
+      if (createdSession._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+
+      const bodies: Record<string, unknown>[] = []
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
+        const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
+        const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? zlib.zstdDecompressSync(raw) : raw)))
+        return codexStreamResponse([{text: 'Hello'}])
+      }) as unknown as typeof fetch
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'MessageSession', sessionId: createdSession.sessionId, content: [{type: 'text', text: 'Hi'}]},
+        }),
+      )
+
+      expect(bodies).toHaveLength(1)
+      const body = bodies[0]!
+      expect(body.instructions).toBe(apisvc.CODEX_PLACEHOLDER_INSTRUCTIONS)
+      const [first] = body.input as Array<{role?: string; content?: unknown}>
+      expect(first?.role).toBe('developer')
+      expect(String(first?.content)).toContain('Distinctive agent prompt')
     } finally {
       globalThis.fetch = originalFetch
       sqlite.closeDatabase(db)
