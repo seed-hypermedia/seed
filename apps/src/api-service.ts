@@ -14484,7 +14484,8 @@ function withProviderRequestHooks(streams: piAi.ProviderStreams, hooks: Provider
       ...options,
       onPayload: async (payload: unknown, model: piAi.Model<piAi.Api>) => {
         const next = (await options?.onPayload?.(payload, model)) ?? payload
-        return hooks.onPayload ? hooks.onPayload(next) : next
+        const hookedPayload = hooks.onPayload ? hooks.onPayload(next) : next
+        return model.api === 'openai-codex-responses' ? codexInstructionsAsInput(hookedPayload) : hookedPayload
       },
     }) as T
   const observed = (inner: piAi.AssistantMessageEventStream): piAi.AssistantMessageEventStream => {
@@ -21877,6 +21878,31 @@ export function applyReasoningEffort(
     if (!include.includes('reasoning.encrypted_content')) next.include = [...include, 'reasoning.encrypted_content']
   }
   return next
+}
+
+/** The `instructions` the ChatGPT Codex backend receives once the real system prompt rides in `input`. */
+export const CODEX_PLACEHOLDER_INSTRUCTIONS = 'Follow the developer message at the start of the input.'
+
+/**
+ * Moves a Codex Responses request's system prompt from `instructions` into a leading developer
+ * message of `input`, leaving a short constant in `instructions` (the backend requires the field).
+ *
+ * The ChatGPT Codex backend never serves `instructions` from its prompt cache for the gpt-6.2
+ * models (gpt-6.2-sol, gpt-6.2-astra): every request pays the whole system prompt as uncached
+ * input, while the conversation after it still hits the cache. Measured 2026-12-10 with the same
+ * request on both models: a ~3k-token system prompt left 3,212 uncached tokens on the third
+ * request for gpt-6.2-sol against 151 for gpt-6-sol; with the prompt moved into `input`,
+ * gpt-6.2-sol paid 149. For Ion that was ~7k uncached tokens on every request (~196M a week).
+ * As a developer message the prompt is part of the cached prefix on every Codex model.
+ */
+export function codexInstructionsAsInput(payload: unknown): unknown {
+  if (!isRecord(payload) || typeof payload.instructions !== 'string' || !Array.isArray(payload.input)) return payload
+  if (payload.instructions === CODEX_PLACEHOLDER_INSTRUCTIONS) return payload
+  return {
+    ...payload,
+    instructions: CODEX_PLACEHOLDER_INSTRUCTIONS,
+    input: [{role: 'developer', content: payload.instructions}, ...payload.input],
+  }
 }
 
 /**
