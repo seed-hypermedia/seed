@@ -186,8 +186,6 @@ services:
       # Trust the vault (same origin as the site) to prevalidate emails.
       - 'NOTIFY_TRUSTED_PREVALIDATORS=${SEED_SITE_HOSTNAME}'
       - 'NOTIFY_SENTRY_DSN='
-      # Defaults to a Seed team address otherwise.
-      - 'SEED_DEV_ADMIN_EMAIL=${SEED_CONTACT_EMAIL}'
 
   seed-agents:
     container_name: seed-agents
