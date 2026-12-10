@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {
   installAppSessionGuards,
   installWindowGuards,
+  embedGestureWindow,
   openAppExternalLink,
   recentInputWindow,
 } from '../app-window-security'
@@ -158,6 +159,59 @@ describe('window-open referrer gating', () => {
     inactive.handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('opens an X post from a tweet embed right after a real press, though the click activation is spent', async () => {
+    // Real Electron 44: window.open in the X iframe consumes the activation, so the isolated-world
+    // check is false, and `input-event` never sees the press; `before-mouse-event` does.
+    const {contents, handler} = openHandler(false)
+    contents.emit('before-mouse-event', {}, {type: 'mouseDown'})
+    contents.emit('before-mouse-event', {}, {type: 'mouseUp'})
+    handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    await vi.waitFor(() => expect(shell.openExternal).toHaveBeenCalledWith(url))
+    // One press opens one link: an embed script cannot reuse it.
+    handler({url, disposition: 'foreground-tab', referrer: {url: 'https://platform.twitter.com/'}})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(shell.openExternal).toHaveBeenCalledTimes(1)
+  })
+
+  it('routes a pressed tweet link into the app when the web browser is enabled', async () => {
+    const openInApp = vi.fn().mockReturnValue(true)
+    const {contents, handler} = openHandler(false, {...policy, openInApp})
+    contents.emit('before-mouse-event', {}, {type: 'mouseDown'})
+    handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+    await vi.waitFor(() => expect(openInApp).toHaveBeenCalledWith(url, expect.anything()))
+    expect(shell.openExternal).not.toHaveBeenCalled()
+  })
+
+  it('refuses embed links after a stale press, to another provider, or without any press', async () => {
+    const now = vi.spyOn(Date, 'now')
+    try {
+      now.mockReturnValue(1_000_000)
+      const stale = openHandler(false)
+      stale.contents.emit('before-mouse-event', {}, {type: 'mouseDown'})
+      now.mockReturnValue(1_000_000 + embedGestureWindow + 1)
+      stale.handler({url, disposition: 'foreground-tab', referrer: {url: ''}})
+      now.mockRestore()
+
+      const foreign = openHandler(true)
+      foreign.contents.emit('before-mouse-event', {}, {type: 'mouseDown'})
+      foreign.handler({url: 'https://evil.example/', disposition: 'foreground-tab', referrer: {url: ''}})
+      foreign.handler({
+        url: 'https://evil.example/',
+        disposition: 'foreground-tab',
+        referrer: {url: 'https://platform.twitter.com/'},
+      })
+
+      const moves = openHandler(false)
+      moves.contents.emit('before-mouse-event', {}, {type: 'mouseMove'})
+      moves.handler({url, disposition: 'foreground-tab', referrer: {url: 'https://platform.twitter.com/'}})
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(shell.openExternal).not.toHaveBeenCalled()
+    } finally {
+      now.mockRestore()
+    }
   })
 
   it('opens a no-referrer link from a focused app main frame', async () => {
