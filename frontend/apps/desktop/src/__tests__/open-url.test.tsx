@@ -24,6 +24,11 @@ vi.mock('../models/experiments', () => ({
   readWebBrowserEnabled: async () => mockState.browserEnabled,
 }))
 
+vi.mock('../grpc-client', () => ({
+  domainResolver: async (host: string) =>
+    host === 'pizza.hyper.media' ? {registeredAccountUid: 'z6Mksite', isGateway: false} : null,
+}))
+
 vi.mock('../utils/useNavigate', () => ({
   useNavigate: (mode?: string) => (mode === 'spawn' ? mockState.spawnNavigate : mockState.pushNavigate),
 }))
@@ -63,10 +68,12 @@ describe('useOpenUrl', () => {
     mockState.spawnNavigate.mockReset()
     mockState.latestOpenUrl = null
     mockState.browserEnabled = false
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.unstubAllGlobals()
   })
 
   it('opens websites externally unless the user opts in', async () => {
@@ -190,4 +197,33 @@ describe('useOpenUrl', () => {
       cleanupRendered(root, container)
     },
   )
+
+  it('opens Seed site links in-app instead of the system browser', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'))
+    await act(async () => {})
+    expect(mockState.pushNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
+
+  it('opens Seed site links in a new app window when requested', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+', true))
+    await act(async () => {})
+    expect(mockState.spawnNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
 })

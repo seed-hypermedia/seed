@@ -1,5 +1,7 @@
 import {useAppContext} from '@/app-context'
+import {domainResolver} from '@/grpc-client'
 import {readWebBrowserEnabled} from '@/models/experiments'
+import {resolveOmnibarNavigation} from '@/omnibar-url'
 import {useNavigate} from '@/utils/useNavigate'
 import {type AppWindowEvent} from '@/utils/window-events'
 import {isHttpUrl} from '@shm/shared/utils/navigation'
@@ -28,9 +30,13 @@ export function useOpenUrl() {
           push(appRoute)
         }
       } else if (isHttpUrl(url)) {
-        void readWebBrowserEnabled().then((browserEnabled) => {
-          if (browserEnabled) (newWindow ? spawn : push)({key: 'web', url})
-          else externalOpen(url)
+        void resolveOmnibarNavigation(url, {
+          domainResolver,
+          isWebBrowserEnabled: readWebBrowserEnabled,
+        }).then((target) => {
+          if (!target) return
+          if ('externalUrl' in target) externalOpen(target.externalUrl)
+          else (newWindow ? spawn : push)(target.route)
         })
       } else {
         toast.error(`Failed to resolve route for "${url}"`)

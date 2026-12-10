@@ -39,7 +39,10 @@ vi.mock('../ipc', () => ({
   },
 }))
 vi.mock('../trpc', () => ({client: {}}))
-vi.mock('../grpc-client', () => ({domainResolver: {}}))
+vi.mock('../grpc-client', () => ({
+  domainResolver: async (host: string) =>
+    host === 'pizza.hyper.media' ? {registeredAccountUid: 'z6Mksite', isGateway: false} : null,
+}))
 vi.mock('../desktop-universal-client', () => ({desktopUniversalClient: {}}))
 vi.mock('../telemetry', () => ({
   reportTelemetry: vi.fn(),
@@ -82,6 +85,7 @@ describe('web links with the integrated browser toggle', () => {
     mocks.browserEnabled = false
     mocks.externalOpen.mockReset()
     mocks.invoke.mockClear()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -119,6 +123,7 @@ describe('web links with the integrated browser toggle', () => {
     coordinator.actor.stop()
     act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
   })
 
   it('opens websites in the system browser and never creates a web route while the toggle is off', async () => {
@@ -163,6 +168,37 @@ describe('web links with the integrated browser toggle', () => {
   it('still opens Hypermedia addresses natively with the toggle off', async () => {
     await act(async () => mocks.openUrl?.('hm://uid1/docs/page'))
     expect(shown().route).toEqual({key: 'document', id: unpackHmId('hm://uid1/docs/page')})
+    expect(mocks.externalOpen).not.toHaveBeenCalled()
+  })
+
+  it('opens links to a Seed site in the app with the toggle off', async () => {
+    await act(async () => mocks.openUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'))
+    await act(async () => {})
+    expect(shown().route).toMatchObject({
+      key: 'document',
+      id: expect.objectContaining({
+        uid: 'z6Mksite',
+        path: ['resources', 'doc'],
+        version: 'bafyv',
+        blockRef: 'blk1',
+      }),
+    })
+    expect(mocks.externalOpen).not.toHaveBeenCalled()
+  })
+
+  it('opens Seed site links in a new app window when requested', async () => {
+    await act(async () => mocks.openUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+', true))
+    await act(async () => {})
+    expect(mocks.invoke).toHaveBeenCalledWith('plugin:window|open', expect.any(Object))
+    expect(mocks.externalOpen).not.toHaveBeenCalled()
+  })
+
+  it('opens Seed site links natively even with the integrated browser toggle on', async () => {
+    mocks.browserEnabled = true
+    await act(async () => mocks.openUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'))
+    await act(async () => {})
+    expect(shown().route).toMatchObject({key: 'document'})
+    expect(shown().route).not.toEqual({key: 'web', url: 'https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'})
     expect(mocks.externalOpen).not.toHaveBeenCalled()
   })
 })

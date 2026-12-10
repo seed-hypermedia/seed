@@ -3,6 +3,7 @@ import {desktopUniversalClient} from '@/desktop-universal-client'
 import {domainResolver} from '@/grpc-client'
 import {type BrowserLocation} from '@/browser-navigation'
 import {ipc} from '@/ipc'
+import {resolveOmnibarNavigation} from '@/omnibar-url'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
 import {useGatewayUrl} from '@/models/gateway-settings'
 import {reportTelemetry, TelemetryStage, telemetryKeyForRoute} from '@/telemetry'
@@ -119,6 +120,16 @@ function reportRouteLinkClick(route: NavRoute) {
   reportTelemetry(telemetryKeyForRoute(route), TelemetryStage.LinkClick)
 }
 
+function openRouteInNewWindow(route: NavRoute) {
+  reportRouteLinkClick(route)
+  const currentState = navigation.state.get()
+  ipc.invoke('plugin:window|open', {
+    path: encodeRouteToPath(route),
+    selectedIdentity: currentState.selectedIdentity,
+    accessoryWidth: currentState.accessoryWidth,
+  })
+}
+
 export function NavigationContainer({children}: {children: ReactNode}) {
   const committedState = useStream(navState)
   useEffect(() => {
@@ -170,14 +181,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
         const route = hypermediaUrlToRoute(url)
         if (route) {
           if (newWindow) {
-            reportRouteLinkClick(route)
-            const path = encodeRouteToPath(route)
-            const currentState = navigation.state.get()
-            ipc.invoke('plugin:window|open', {
-              path,
-              selectedIdentity: currentState.selectedIdentity,
-              accessoryWidth: currentState.accessoryWidth,
-            })
+            openRouteInNewWindow(route)
           } else {
             navigation.dispatch({type: 'push', route})
           }
@@ -185,22 +189,14 @@ export function NavigationContainer({children}: {children: ReactNode}) {
         }
         if (isHttpUrl(url)) {
           // The main process decides, so the answer is never a stale cache from before a toggle.
-          void readWebBrowserEnabled().then((browserEnabled) => {
-            if (!browserEnabled) {
-              externalOpen(url)
-              return
-            }
-            const route: NavRoute = {key: 'web', url}
-            if (newWindow) {
-              const state = navigation.state.get()
-              ipc.invoke('plugin:window|open', {
-                path: encodeRouteToPath(route),
-                selectedIdentity: state.selectedIdentity,
-                accessoryWidth: state.accessoryWidth,
-              })
-            } else {
-              navigation.dispatch({type: 'push', route})
-            }
+          void resolveOmnibarNavigation(url, {
+            domainResolver,
+            isWebBrowserEnabled: readWebBrowserEnabled,
+          }).then((target) => {
+            if (!target) return
+            if ('externalUrl' in target) externalOpen(target.externalUrl)
+            else if (newWindow) openRouteInNewWindow(target.route)
+            else navigation.dispatch({type: 'push', route: target.route})
           })
           return
         }
