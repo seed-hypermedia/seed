@@ -111,8 +111,14 @@ type OpenSpan = {type: string; start: number; family?: string; link?: string; at
  * autolinks (hm:// → Embed, else Link) and backslash escapes. Markers are
  * matched with a stack, so well-nested output from the emitter parses
  * exactly; mis-nested hand-written input degrades gracefully.
+ *
+ * A bare `http://` or `https://` URL in running text becomes a Link over
+ * itself, so a pasted URL is always clickable. It stays plain text inside a
+ * code span, or with its colon escaped (`https\://…`). `bareUrls: false`
+ * turns this off, for text that is already the label of a link.
  */
-export function parseInlineFormatting(raw: string): InlineParseResult {
+export function parseInlineFormatting(raw: string, options: {bareUrls?: boolean} = {}): InlineParseResult {
+  const bareUrls = options.bareUrls !== false
   const annotations: Annotation[] = []
   const stack: OpenSpan[] = []
   let text = ''
@@ -275,9 +281,21 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
     if (ch === '!' && raw[i + 1] === '[') {
       const link = readLink(raw, i + 1)
       if (link) {
-        const parsed = parseInlineFormatting(link.label)
+        const parsed = parseInlineFormatting(link.label, {bareUrls: false})
         appendParsed(parsed)
         i = link.end
+        continue
+      }
+    }
+
+    // Bare URL: https://… written straight into the text.
+    if (bareUrls && (ch === 'h' || ch === 'H') && !/[A-Za-z0-9]/.test(raw[i - 1] ?? '')) {
+      const bare = readBareUrl(raw, i)
+      if (bare) {
+        const start = text.length
+        text += bare.url
+        annotations.push({type: 'Link', starts: [start], ends: [text.length], link: bare.url})
+        i = bare.end
         continue
       }
     }
@@ -304,7 +322,7 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
           i = link.end
           continue
         }
-        const parsed = parseInlineFormatting(link.label)
+        const parsed = parseInlineFormatting(link.label, {bareUrls: false})
         const start = text.length
         appendParsed(parsed)
         if (text.length > start) {
@@ -340,6 +358,41 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
 function findLastIndex<T>(arr: T[], pred: (item: T) => boolean): number {
   for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i]!)) return i
   return -1
+}
+
+const BARE_URL = /^https?:\/\/(?:\\[!-/:-@[-`{-~]|[^\s<>`\\])+/i
+const BARE_URL_CLOSERS: Record<string, string> = {')': '(', ']': '['}
+
+/**
+ * Read a bare `http(s)://` URL starting at `from`. It runs to the next whitespace, `<`, `>` or
+ * backtick; backslash escapes inside it are decoded. Punctuation at its end belongs to the
+ * sentence, not the URL, and so does a closing bracket the URL never opened: `(see https://a.b/c).`
+ * links `https://a.b/c`. Returns the URL and the index in `s` just past it.
+ */
+function readBareUrl(s: string, from: number): {url: string; end: number} | null {
+  if (s.slice(from, from + 4).toLowerCase() !== 'http') return null
+  const match = BARE_URL.exec(s.slice(from))
+  if (!match) return null
+  // One entry per URL character, with the index in `s` just past it.
+  const chars: {ch: string; end: number}[] = []
+  for (let i = from; i < from + match[0].length; i++) {
+    if (s[i] === '\\') i++
+    chars.push({ch: s[i]!, end: i + 1})
+  }
+  for (;;) {
+    const last = chars[chars.length - 1]
+    if (!last) return null
+    const opener = BARE_URL_CLOSERS[last.ch]
+    if (opener) {
+      let depth = 0
+      for (const c of chars) depth += c.ch === opener ? 1 : c.ch === last.ch ? -1 : 0
+      if (depth >= 0) break
+    } else if (!/[?!.,:;*_~'"]/.test(last.ch)) break
+    chars.pop()
+  }
+  const url = chars.map((c) => c.ch).join('')
+  if (!/^https?:\/\/[^/?#]*[A-Za-z0-9]/i.test(url)) return null
+  return {url, end: chars[chars.length - 1]!.end}
 }
 
 /** Find the next run of exactly `n` backticks at or after `from`. */
@@ -597,7 +650,7 @@ function createMathNode(text: string, comment?: BlockComment): BlockNode {
 }
 
 function createImageNode(alt: string, url: string, comment?: BlockComment): BlockNode {
-  const {text, annotations} = parseInlineFormatting(alt)
+  const {text, annotations} = parseInlineFormatting(alt, {bareUrls: false})
   const block = baseBlock('Image', comment, text, annotations)
   block.link = url
   return makeBlockNode(block)
@@ -614,7 +667,7 @@ function createTypedNode(visible: string, comment: BlockComment): BlockNode {
   if (linkOnly) {
     block.link = linkOnly[1]!
   } else if (labeled && labeled.end === v.length) {
-    const {text, annotations} = parseInlineFormatting(labeled.label)
+    const {text, annotations} = parseInlineFormatting(labeled.label, {bareUrls: false})
     block.text = text
     block.annotations = annotations
     block.link = labeled.url
