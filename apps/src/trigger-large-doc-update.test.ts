@@ -47,16 +47,12 @@ async function harness() {
 describe('messages larger than the client limit', () => {
   test('a trigger fires on a document update too long for a client message', async () => {
     const h = await harness()
-    const result = await h.send({
-      _: 'CreateAgentTrigger',
-      agentId: h.agentId,
-      trigger: {
-        name: 'Story events',
-        source: {type: 'site-update', resourcePrefix: SITE, eventTypes: ['doc-update']},
-        prompt: 'Queue work for the changed story.',
-      },
+    // Stored directly: clients no longer create triggers on the server, they publish trigger documents.
+    const result = apisvc.storeAgentTrigger(h.db, h.accountId, h.agentId, {
+      name: 'Story events',
+      source: {type: 'site-update', resourcePrefix: SITE, eventTypes: ['doc-update']},
+      prompt: 'Queue work for the changed story.',
     })
-    if (result._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
 
     // A doc-update feed event carries the whole updated document.
     const marker = 'the-last-paragraph-of-the-story'

@@ -77,11 +77,8 @@ describe('protocol compatibility rules', () => {
     delete removed.types.AgentTriggerSource!.variants!.schedule
     const added = structuredClone(current)
     added.types.AgentTriggerSource!.variants!.pigeon = {fields: {type: '"pigeon"', loft: 'string'}}
-    // The source is written (CreateAgentTrigger) and read (AgentTriggerInfo).
-    expect(breaking(current, removed)).toEqual([
-      'types.AgentTriggerSource.<schedule> [reads]',
-      'types.AgentTriggerSource.<schedule> [writes]',
-    ])
+    // Clients only read the source (AgentTriggerInfo): triggers are written as documents.
+    expect(breaking(current, removed)).toEqual(['types.AgentTriggerSource.<schedule> [reads]'])
     expect(breaking(current, added)).toEqual(['types.AgentTriggerSource.<pigeon> [reads]'])
   })
 

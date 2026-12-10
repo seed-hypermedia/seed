@@ -164,7 +164,7 @@ import {ActivityContent, ActivityHeader} from './activity-panel'
 import {ActivityPanelPortal} from './activity-panel-layout'
 import {AgentDocumentView} from './agent-document-view'
 import {AgentHomeComposer} from './agents/home-composer'
-import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
+import {AgentHomeIntro} from './agents/home-intro'
 import {AllDocumentsPage} from './all-documents-page'
 import {AppDocumentView} from './apps/app-view'
 import {agentResourceTabs, appResourceKind, appResourceTabs} from './apps/tabs'
@@ -3642,10 +3642,7 @@ function DocumentBody({
         ) : (
           <>
             {isAgentDocument && activeView === 'content' ? (
-              <>
-                <AgentHomeIntro document={document} canEdit={!!canEditCurrentRoute} />
-                <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
-              </>
+              <AgentHomeIntro document={document} canEdit={!!canEditCurrentRoute} />
             ) : null}
             {renderDocumentBody(showSidebars)}
             {isAgentDocument && activeView === 'content' ? (

@@ -60,11 +60,11 @@ Agents used to exist without a document. Such an agent lives on its server under
 
 The app finishes the move for each one. When an owner opens the desktop or web app, it looks for agents of theirs that have no document, on the servers it talks to. For each one it publishes a document in the owner's own space, at a path made from the agent's name, and tells the server the agent lives there (`MountAgent`). Nobody is asked. The owner finds the agent in their space, and can move or rename the document afterwards like any other.
 
-The server changes every reference in one transaction. It keeps the memory directory, the sessions and the triggers, and it keeps answering to the old id as a second name. Instructions kept as blocks become the body of the document. Instructions kept as plain text stay in the agent's definition, which the server still reads when the document has none.
+The server changes every reference in one transaction. It keeps the memory directory, the sessions and the triggers, and it keeps answering to the old id as a second name. The agent's stored instructions become the body of the document, whether they were kept as blocks or as plain text. From then on the document is the only place they live.
 
 The move waits until the agent is idle and its memory uploads have finished. If it cannot be done yet, the app tries again every few minutes, and the assistant panel says which agent is waiting and why. The document published for it is remembered, so a retry never publishes a second one.
 
-Until it has a document, such an agent is dormant. Its owner can read it and its sessions, and the app can mount it. The server refuses to start a session with it or to take a message for one (409). An owner who never opens the app again keeps their agent's data on the server, untouched. Triggers of a dormant agent are not stopped.
+Until it has a document, such an agent is dormant. Its owner can read it and its sessions, and the app can mount it. The server refuses to start a session with it or to take a message for one (409). An owner who never opens the app again keeps their agent's data on the server, untouched. A dormant agent's triggers were deleted when the server retired triggers that are not documents (see [triggers from before documents](../trigger.md#triggers-from-before-documents)).
 
 An agent cannot be taken out of its document, and cannot be moved to another server.
 
@@ -134,7 +134,7 @@ A mounted agent's screens are views of its document. Each has an address: a `:` 
 | `<document>/:memory` | the memory browser |
 | `<document>/:access` | People |
 | `<document>/:settings` | Settings |
-| `<document>/:settings/prompt`, `/permissions`, `/config`, `/mcp` | the pages under Settings |
+| `<document>/:settings/permissions`, `/config`, `/mcp` | the pages under Settings; `/prompt`, from older links, opens Settings |
 
 `/:tools` opens the permissions page. On the root of a space, `/:settings` opens the space's settings, not an agent's. Links that share a session or a message open Seed's web UI, never the app environment.
 

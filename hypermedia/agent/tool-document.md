@@ -47,9 +47,9 @@ The stored type keeps the `lambda` kind and its `source` and `runtime` fields so
 After every turn's input comes a short `<space>` tag built by `buildSpaceIndex()`. It tells the model what it has. It holds: <!-- id:hv-y1xqA -->
   - one line for each enabled tool document (`- name — summary`). Remote tools are marked `(<server> MCP)`. An MCP server with more than six tools becomes one line, `- <server>__* — N tools …`. <!-- id:fUDEa-rz -->
   - a one-line summary of the top level of memory. <!-- id:MeTMOILl -->
-  - a triggers line. It names the active [triggers](../trigger.md), and it mentions `read ~/triggers/` and `write ~/triggers/<name>` even when no trigger exists. So an agent asked "do this every morning" knows it can create the automation. <!-- id:M-5n-zT_ -->
+  - a triggers line. It names the active [triggers](../trigger.md), and it mentions `read ~/triggers/` even when no trigger exists, and that triggers are documents. So an agent asked "do this every morning" knows it can create the automation. <!-- id:M-5n-zT_ -->
 
-The index is cached per [account](../protocol/identity.md), agent, [callable](./callables.md) set and reader level. A tool write or a trigger write clears the cache. The memory line is refreshed away from the prompt path, so a slow walk of memory uses the last result and does not delay the turn. When the index is larger than `SPACE_INDEX_BUDGET_BYTES` (2048), the tool lines become a count. So the index stays correct and small. <!-- id:DWzJqLum -->
+The index is cached per [account](../protocol/identity.md), agent, [callable](./callables.md) set and reader level. A tool write or a change to the agent's triggers clears the cache. The memory line is refreshed away from the prompt path, so a slow walk of memory uses the last result and does not delay the turn. When the index is larger than `SPACE_INDEX_BUDGET_BYTES` (2048), the tool lines become a count. So the index stays correct and small. <!-- id:DWzJqLum -->
 
 The agent always knows what it _could_ open, without paying for every contract first. <!-- id:G7Mcolvq -->
 

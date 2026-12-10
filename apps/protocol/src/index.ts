@@ -68,7 +68,11 @@ export function seedAssistantSystemPrompt(options: SeedAssistantPromptOptions = 
 /** Definition used when creating a server-hosted Seed agent. */
 export type AgentDefinition = {
   name: string
-  systemPrompt: string | AgentPromptBlock[]
+  /**
+   * The instructions of an agent that has no document. An agent that is a document has none here:
+   * its document is its instructions.
+   */
+  systemPrompt?: string | AgentPromptBlock[]
   modelProvider: string
   model: string
   /**
@@ -250,10 +254,6 @@ export type UnsignedAgentAction =
   | ListHostTriggers
   | RunTriggerNow
   | GetAgentTrigger
-  | CreateAgentTrigger
-  | UpdateAgentTrigger
-  | CombineAgentTriggers
-  | DeleteAgentTrigger
   | ListAgentMemory
   | ListAgentMemoryDir
   | ListAgentTools
@@ -742,41 +742,7 @@ export type GetAgentTrigger = {
   triggerId: string
 }
 
-/** Creates an activity trigger for an agent. */
-export type CreateAgentTrigger = {
-  _: 'CreateAgentTrigger'
-  agentId: string
-  trigger: AgentTriggerInput
-  clientRequestId?: string
-}
-
-/** Updates an existing activity trigger. */
-export type UpdateAgentTrigger = {
-  _: 'UpdateAgentTrigger'
-  triggerId: string
-  patch: AgentTriggerPatch
-  /** Rejects a stale edit instead of replacing another editor's changes. */
-  expectedUpdatedAt?: number
-}
-
-/** Combines activity conditions into the surviving trigger, retaining both histories. */
-export type CombineAgentTriggers = {
-  _: 'CombineAgentTriggers'
-  triggerId: string
-  otherTriggerId: string
-  expectedUpdatedAt: number
-  otherExpectedUpdatedAt: number
-  /** Keeps the survivor's action unless explicitly selecting the other's. */
-  useOtherAction?: boolean
-}
-
-/** Deletes an activity trigger. */
-export type DeleteAgentTrigger = {
-  _: 'DeleteAgentTrigger'
-  triggerId: string
-}
-
-/** Input used to create an activity trigger. */
+/** A trigger as the server stores it for its engine: what a trigger document projects to. */
 export type AgentTriggerInput = {
   name: string
   enabled?: boolean
@@ -788,15 +754,6 @@ export type AgentTriggerInput = {
    */
   prompt?: string | AgentPromptBlock[]
   /** Defaults to starting a new thread. */
-  continuation?: TriggerContinuation
-}
-
-/** Patch used to edit an activity trigger. */
-export type AgentTriggerPatch = {
-  name?: string
-  enabled?: boolean
-  source?: AgentTriggerSource
-  prompt?: string | AgentPromptBlock[]
   continuation?: TriggerContinuation
 }
 
@@ -2558,34 +2515,10 @@ export type GetAgentTriggerResponse = {
   webhookSecret?: string
 }
 
-/** Successful response for `CreateAgentTrigger`. */
-export type CreateAgentTriggerResponse = {
-  _: 'CreateAgentTriggerResponse'
-  trigger: AgentTriggerInfo
-  /**
-   * Plaintext webhook secret returned when a webhook trigger is created. It is the last path
-   * segment of the delivery URL, or may be sent as `Authorization: Bearer <secret>` instead.
-   * `GetAgentTrigger` returns it again to accounts that can edit the agent.
-   */
-  webhookSecret?: string
-}
-
-/** Successful response for `UpdateAgentTrigger`. */
-export type UpdateAgentTriggerResponse = {
-  _: 'UpdateAgentTriggerResponse'
-  trigger: AgentTriggerInfo
-}
-
 /** Successful response for `DeleteAgent`. */
 export type DeleteAgentResponse = {
   _: 'DeleteAgentResponse'
   agentId: string
-}
-
-/** Successful response for `DeleteAgentTrigger`. */
-export type DeleteAgentTriggerResponse = {
-  _: 'DeleteAgentTriggerResponse'
-  triggerId: string
 }
 
 /** Successful response for `ListAgentMemory`. */
@@ -2952,9 +2885,6 @@ export type AgentResponse =
   | ListHostTriggersResponse
   | RunTriggerNowResponse
   | GetAgentTriggerResponse
-  | CreateAgentTriggerResponse
-  | UpdateAgentTriggerResponse
-  | DeleteAgentTriggerResponse
   | ListAgentMemoryResponse
   | ListAgentMemoryDirResponse
   | ListAgentToolsResponse

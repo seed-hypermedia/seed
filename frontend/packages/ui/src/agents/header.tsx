@@ -41,7 +41,7 @@ export type AgentPageTab =
   | 'triggers'
   | 'memory'
   | 'tools' // older links; opens the permissions page
-  | 'prompt'
+  | 'prompt' // older links; opens Settings (an agent's instructions are its document)
   | 'permissions'
   | 'config'
   | 'identities' // older links; opens the config page

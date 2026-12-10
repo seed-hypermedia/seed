@@ -78,7 +78,7 @@ The model starts with five verbs and two session verbs. Promotion can add tools 
 - [interactive queue](./runs.md#the-dispatch-queue): the queue for turns a person is watching. Its runs are claimed before background runs and get 1 attempt.
 - [background queue](./runs.md#the-dispatch-queue): the queue for runs nobody is watching, such as a trigger's. A background agent run gets 3 attempts. See also the [run queue](../operate/run-queue.md) page.
 - [park](./park.md): to pause a run so that it holds no resources while it waits for children, a timer, or an event. <!-- id:yYu22gIQ -->
-- [wake source](./wake-source.md): whatever ends a park: children finishing, a timer, a signal (from a person or from a trigger's `wake`), or an activity event. <!-- id:3WjoeEZL -->
+- [wake source](./wake-source.md): whatever ends a park: children finishing, a timer, a signal (`SignalRun`), or an activity event. <!-- id:3WjoeEZL -->
 - [continueAsNew](./continue-as-new.md): a long-running script finishing into a fresh successor run with a clean journal. <!-- id:RIJrxpyc -->
 - [obligation](./obligations.md): what a turn still owes when it tries to end: a typed result it has not returned, or unfinished plan steps. What is left when the run ends is reported as `unmetObligations`. <!-- id:XeXutUqR -->
 - [obligation reminder](./prompt.md#messages-the-server-writes): the message the server writes when a turn tries to end with an open obligation. It lists everything the turn still owes.
@@ -113,9 +113,9 @@ The model starts with five verbs and two session verbs. Promotion can add tools 
 
 - [trigger](../trigger.md): a standing rule that binds a source to what a firing does. The nine sources are `document-comment`, `user-mention`, `comment-reply`, `document-author-comment`, `site-update`, `activity` (a list of those as conditions), `schedule`, `webhook` and `run-completed`; see [triggers](./triggers.md). <!-- id:Y2MmLcGs -->
 - [trigger source](./triggers.md#sources): the part of a trigger that says when it fires.
-- [trigger stored on the server](../trigger.md#triggers-kept-only-on-the-server): a trigger that is only a row on an agent's server, at `~/triggers/<name>`, with no document. An app has none.
+- [trigger document](../trigger.md): a document typed `hm://hyper.media/trigger` under an app or an agent. Every trigger is one. Triggers that agents once kept only on their server were published as documents or retired (see [triggers from before documents](../trigger.md#triggers-from-before-documents)).
 - [firing](./firing.md): one time a trigger fires. Each event fires a trigger exactly once, and chains of run-completed firings stop at eight hops. <!-- id:ixEodPl5 -->
-- [continuation of a trigger](./triggers.md#continuations): the part of a trigger that says what a firing does: start a new thread (`newThread`), wake a parked run (`wake`), or run a `tool` or a `script` with no model. Do not confuse it with [session continuation](./session-continuation.md), which carries a conversation into a successor session. <!-- id:fdvIUBGI -->
+- [continuation of a trigger](./triggers.md#continuations): the part of a trigger that says what a firing does: start a session with the agent (`newThread`), or call one `tool` of the trigger's host with no model. Do not confuse it with [session continuation](./session-continuation.md), which carries a conversation into a successor session. <!-- id:fdvIUBGI -->
 - [webhook](./webhooks.md): a trigger source that fires when something POSTs JSON to the trigger's delivery URL.
 - [condition](./triggers.md#sources): one alternative inside an `activity` trigger, `{id, source}`. The trigger fires once when any condition matches, and the firing records `matchedConditions`. <!-- id:ErE_yblL -->
 - [claim](./firing.md): the `trigger_event_claims` row inserted for `(account, trigger, firing key)` before an activity firing is created. It is what makes a firing happen exactly once. <!-- id:Z-spRZex -->

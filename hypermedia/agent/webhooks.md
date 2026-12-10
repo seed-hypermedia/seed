@@ -4,7 +4,7 @@ summary: A webhook trigger fires when a sender POSTs JSON to its delivery URL wi
 ---
 A **webhook** lets a program outside Hypermedia start a [trigger](../trigger.md) by sending an HTTP request. For example, a form service can POST each new answer to a webhook URL, and the trigger then calls a [tool](../tool.md) with that answer or starts an [agent](../agent.md) [session](./session.md).
 
-A webhook is one of the [sources](./triggers.md) of a trigger. This page covers the delivery URL, the secret, the responses, how repeats are detected, and how the posted body reaches the action. Some rules differ between a trigger document and a trigger stored on the server. Each such rule says which form it is about.
+A webhook is one of the [sources](./triggers.md) of a trigger. This page covers the delivery URL, the secret, the responses, how repeats are detected, and how the posted body reaches the action.
 
 # Delivering
 
@@ -38,10 +38,7 @@ The secret is shown to accounts that can edit the host:
 - `ListHostTriggers` returns it to writers of the host's space.
 - An agent that reads its own webhook trigger at `~/triggers/<name>` gets the delivery URL.
 
-How to get a new secret depends on the form of the trigger:
-
-- A trigger stored on the server cannot change between a webhook source and any other source. So make a new trigger.
-- For a trigger document, publish a version with another source, then a version with `webhook` again. The server makes a new secret.
+To get a new secret, publish a version of the trigger document with another source, then a version with `webhook` again. The server makes a new secret.
 
 # Deduplication
 
@@ -56,10 +53,10 @@ A sender can mark a delivery with an `Idempotency-Key` header, so that a repeat 
 
 The event of a webhook firing carries the posted JSON as `payload`. In a trigger's input template, the server replaces the string `"$event.payload"` with it, and `"$event.payload.<path>"` with one value inside it.
 
-- A trigger document that names a `tool` calls that tool with the template as input. The call needs no model.
+- A trigger that names a `tool` calls that tool with the template as input. The call needs no model.
 - A trigger that starts a session shows the event to the model in its `<trigger_context>` [block](../protocol/blocks.md).
 
-A common pattern uses a trigger document. An agent publishes a tool under its own document. Then it publishes a trigger document beside the tool, with `options.trigger: {source: {type: 'webhook'}, tool: '<the tool's hm:// URL>', input: {payload: '$event.payload'}}`. From then on, deliveries run the tool's code directly, with no model. A failed call is recorded on the firing. A trigger document has no `onFailure`, so no session starts when the code fails. <!-- id:7kDY3C-p -->
+A common pattern uses a trigger document. An agent publishes a tool under its own document. Then it publishes a trigger document beside the tool, with `options.trigger: {source: {type: 'webhook'}, tool: '<the tool's hm:// URL>', input: {payload: '$event.payload'}}`. From then on, deliveries run the tool's code directly, with no model. A failed call is recorded on the firing. To have the agent look into a failure, add `onFailure: 'session'` and write what it should do in the trigger's body. <!-- id:7kDY3C-p -->
 
 The posted body becomes tool input, and the server records it in the tool's call record, which the host's writers can read. A sender should not post secrets to such a webhook. See [tool](../tool.md).
 

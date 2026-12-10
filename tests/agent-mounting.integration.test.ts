@@ -456,12 +456,8 @@ describe('agent mounting', () => {
     })
     await page.goto(`${env!.web.baseUrl}/new-local-helper`)
     await page.getByText('Domain guide content loaded', {exact: true}).first().waitFor()
-    // The prompt page of a mounted agent points at its document.
+    // An old link to the prompt page opens Settings: an agent's instructions are its document.
     await page.goto(`${env!.web.baseUrl}/new-local-helper/:settings/prompt`)
-    await page.getByText('This agent’s system prompt is its document', {exact: false}).waitFor()
-    // The prompt page is a subpage of Settings: a back button, and Settings stays the lit tab.
-    await page.getByRole('button', {name: 'Back to agent settings', exact: true}).click()
-    await page.waitForURL(`${env!.web.baseUrl}/new-local-helper/:settings`)
     // Settings has no Instructions row for a mounted agent: its instructions are its document, on Home.
     await page.getByText('Permissions', {exact: true}).first().waitFor()
     expect(await page.getByRole('button', {name: 'Open Home', exact: true}).count()).toBe(0)
