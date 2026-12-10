@@ -936,15 +936,21 @@ export function getDocumentSyncIsPlaceholderData({
   return !!resourceIsPreviousData && resourceFetchId !== null && !hasUnpublishedDraft
 }
 
-/** Returns the published document ID to use for citation queries, or null when citations cannot exist yet. */
+/**
+ * Returns the published document ID to use for citation queries, or null when citations cannot exist yet.
+ * A republished address renders another document's content, and the daemon only reports comment citations
+ * for the document that is not itself redirected, so citations are queried for the document that was loaded.
+ */
 export function getCitationsTargetId({
   docId,
-  documentVersion,
+  document,
 }: {
   docId: UnpackedHypermediaId
-  documentVersion?: string | null
+  document: Pick<HMDocument, 'account' | 'path' | 'version'>
 }) {
-  if (!documentVersion || isPendingSpaceUid(docId.uid)) return null
+  if (!document.version || isPendingSpaceUid(docId.uid)) return null
+  const contentId = document.account ? hmId(document.account, {path: entityQueryPathToHmIdPath(document.path)}) : null
+  if (contentId && contentId.id !== docId.id) return contentId
   return {...docId, blockRef: null, blockRange: null}
 }
 
@@ -2563,8 +2569,8 @@ function DocumentBody({
     [collaborators.data, isHomeDoc],
   )
   const citationsTargetId = useMemo(
-    () => getCitationsTargetId({docId, documentVersion: document.version}),
-    [docId, document.version],
+    () => getCitationsTargetId({docId, document}),
+    [docId, document.account, document.path, document.version],
   )
   const citations = useCitations(citationsTargetId)
   const connectionCount = useMemo(
