@@ -528,7 +528,7 @@ func (ks *Vault) GetKey(_ context.Context, name string) (*core.KeyPair, error) {
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 
-	_, state, err := ks.loadStateLocked()
+	state, err := ks.viewStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +596,7 @@ func (ks *Vault) ListKeys(_ context.Context) ([]core.NamedKey, error) {
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 
-	_, state, err := ks.loadStateLocked()
+	state, err := ks.viewStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -622,7 +622,7 @@ func (ks *Vault) ListKeyPairs(_ context.Context) ([]core.NamedKeyPair, error) {
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 
-	_, state, err := ks.loadStateLocked()
+	state, err := ks.viewStateLocked()
 	if err != nil {
 		return nil, err
 	}
@@ -1099,11 +1099,11 @@ func (ks *Vault) GetVaultNotificationServerURL() (string, error) {
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 
-	snapshot, err := ks.loadSnapshotLocked()
+	state, err := ks.viewStateLocked()
 	if err != nil {
 		return "", err
 	}
-	return snapshot.State.NotificationServerURL, nil
+	return state.NotificationServerURL, nil
 }
 
 // SetVaultNotificationServerURL stores the notification server URL in the vault
@@ -1162,13 +1162,16 @@ func (ks *Vault) loadSnapshotLocked() (vaultSnapshot, error) {
 	return snapshot, nil
 }
 
-func (ks *Vault) loadStateLocked() (*Envelope, State, error) {
-	snapshot, err := ks.loadSnapshotLocked()
+// viewStateLocked returns the vault state for reading only. The state is
+// shared with other readers and must not be modified: code that changes the
+// vault loads a snapshot of its own with loadSnapshotLocked.
+func (ks *Vault) viewStateLocked() (State, error) {
+	snapshot, err := ks.store.ViewSnapshot()
 	if err != nil {
-		return nil, State{}, err
+		return State{}, fmt.Errorf("failed to load vault state: %w", err)
 	}
 
-	return snapshot.Envelope, snapshot.State, nil
+	return snapshot.State, nil
 }
 
 func (ks *Vault) saveSnapshotLocked(snapshot vaultSnapshot) error {
