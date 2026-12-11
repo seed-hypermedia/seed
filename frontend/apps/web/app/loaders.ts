@@ -641,6 +641,11 @@ export async function loadResource(
   if (resource.type === 'tombstone') {
     throw new Error(RESOURCE_DELETED_MESSAGE)
   }
+  if (resource.type === 'contact') {
+    // The generic Resource API can serve the record; this route renders documents.
+    throw new Error('Unable to get resource with kind: contact')
+  }
+
   // resource.type === 'document'
   const document = resource.document
   // The route keeps the address it was asked for: a republish's own address presents the

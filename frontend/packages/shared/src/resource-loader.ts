@@ -1,3 +1,4 @@
+import {prepareHMContact} from './contact-utils'
 import {prepareHMComment, prepareHMDocument} from './document-utils'
 import {GRPCClient} from './grpc-client'
 import {
@@ -33,6 +34,17 @@ export function createResourceFetcher(grpcClient: GRPCClient) {
           id,
           comment,
         }
+      } else if (resource.kind.case === 'contact' && resource.version) {
+        // Older daemons omit the CID. Keep their existing unsupported-kind response below.
+        const {value: contact} = resource.kind
+        const {version} = resource
+        if (id.version && !id.latest && version !== id.version) {
+          throw new Error('Contact response did not identify the selected revision')
+        }
+        if (contact.account !== id.uid || contact.id !== [id.uid, ...(id.path || [])].join('/')) {
+          throw new Error('Contact response did not identify the requested record')
+        }
+        return {type: 'contact', id, contact: prepareHMContact(contact), version}
       } else if (resource.kind.case === 'document') {
         const document = prepareHMDocument(resource.kind.value)
         return {
@@ -96,7 +108,7 @@ export class HMRedirectCycleError extends HMError {
 
 /**
  * Creates a resource resolver that follows redirects.
- * Returns document or comment (never redirect).
+ * Returns a resolved resource (never redirect).
  * Throws HMNotFoundError if resource not found.
  * Throws HMRedirectCycleError on a cyclic or over-long redirect chain — redirects are
  * daemon-served data, so the walk must be bounded or a cycle spins it forever.
