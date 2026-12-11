@@ -1,15 +1,5 @@
 import {GRPCClient} from './grpc-client'
-import {HMMetadataPayload, HMRequest, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-
-export type ListAPIResponse = {
-  documents: HMMetadataPayload[]
-  invalidDocuments: {
-    id: UnpackedHypermediaId
-    error: any
-    metadata: any
-  }[]
-}
-
+import {HMRequest} from '@seed-hypermedia/client/hm-types'
 export type HMRequestParams<Request extends HMRequest> = {
   inputToParams: (input: Request['input']) => Record<string, string>
   paramsToInput: (params: Record<string, string>) => Request['input']

@@ -3,17 +3,14 @@ import {logoutHosting} from './host-session'
 import {client} from '@/trpc'
 import {Code, ConnectError} from '@connectrpc/connect'
 import {
-  GenMnemonicResponse,
   GetVaultStatusResponse,
   Info,
   RegisterKeyRequest,
   StartVaultConnectionResponse,
 } from '@shm/shared/client/.generated/daemon/v1alpha/daemon_pb'
 import {GRPCClient} from '@shm/shared/grpc-client'
-import {useResources} from '@shm/shared/models/entity'
 import {invalidateQueries, refetchQueriesByKey, setQueriesDataByKey} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
-import {hmId} from '@shm/shared/utils/entity-id-url'
 import {FetchQueryOptions, useMutation, UseMutationOptions, useQuery, UseQueryOptions} from '@tanstack/react-query'
 import {useEffect, useRef, useState} from 'react'
 
@@ -340,19 +337,6 @@ export function useSetVaultNotificationServer(opts?: UseMutationOptions<void, un
   })
 }
 
-export function useMnemonics(opts?: UseQueryOptions<GenMnemonicResponse['mnemonic']>) {
-  return useQuery({
-    queryKey: [queryKeys.GENERATE_MNEMONIC],
-    queryFn: async () => {
-      const data = await grpcClient.daemon.genMnemonic({})
-      return data.mnemonic
-    },
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    ...opts,
-  })
-}
-
 export function useMyAccountIds() {
   return useQuery({
     queryKey: [queryKeys.LOCAL_ACCOUNT_ID_LIST],
@@ -373,11 +357,6 @@ export function useMyAccountIds() {
       }
     },
   })
-}
-
-export function useMyAccounts() {
-  const {data = []} = useMyAccountIds()
-  return useResources(data?.map((k) => hmId(k)))
 }
 
 /**

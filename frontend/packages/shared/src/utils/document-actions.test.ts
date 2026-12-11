@@ -58,8 +58,8 @@ describe('move target validation', () => {
   it('excludes private documents as destination parents', () => {
     expect(canUseDocumentAsDestinationParent({visibility: 'PRIVATE', version: 'v1'})).toBe(false)
     expect(canUseDocumentAsDestinationParent(undefined)).toBe(false)
-    expect(canUseDocumentAsDestinationParent({visibility: 'PUBLIC'})).toBe(false)
-    expect(canUseDocumentAsDestinationParent({visibility: 'PUBLIC', version: 'v1'})).toBe(true)
+    expect(canUseDocumentAsDestinationParent({visibility: 'DEFAULT'})).toBe(false)
+    expect(canUseDocumentAsDestinationParent({visibility: 'DEFAULT', version: 'v1'})).toBe(true)
   })
 })
 

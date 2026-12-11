@@ -200,7 +200,7 @@ func TestDocumentChangePublishing(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
@@ -704,7 +704,7 @@ func TestDocumentChangePublishingWithTimestamp(t *testing.T) {
 		},
 		CreateTime: timestamppb.New(time.UnixMilli(0)),
 		UpdateTime: timestamppb.New(now.Round(time.Millisecond)),
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	want.NavigationCards = &documents.NavigationCards{} // Hydrate derives it for every document.
@@ -2904,19 +2904,17 @@ func TestProfileOwnKeyOnly(t *testing.T) {
 
 	agentCap, err := blob.NewCapability(alice.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", start)
 	require.NoError(t, err)
-	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", owner, start.Add(time.Second))
+	older, err := blob.NewProfile(alice.me.Account, "Old Alice", "", "Old description", blob.ProfileSettings{}, start.Add(time.Second))
 	require.NoError(t, err)
-	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", owner, start.Add(2*time.Second))
-	require.NoError(t, err)
-	byAgent, err := blob.NewProfile(agent, "Alice by agent", "", "By agent", owner, start.Add(3*time.Second))
+	newest, err := blob.NewProfile(alice.me.Account, "Alice", "", "", blob.ProfileSettings{}, start.Add(2*time.Second))
 	require.NoError(t, err)
 
 	// The older blob is stored last, so storage order can't decide which one is read.
-	for _, blk := range []blocks.Block{agentCap, byAgent, newest, older} {
+	for _, blk := range []blocks.Block{agentCap, newest, older} {
 		require.NoError(t, alice.idx.Put(ctx, blk))
 	}
 
-	// The agent's newer Profile is ignored, and the older description isn't merged in.
+	// The older description isn't merged in.
 	account, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: owner.String()})
 	require.NoError(t, err)
 	require.Equal(t, "Alice", account.Profile.Name)
@@ -2990,14 +2988,12 @@ func (srv testServer) PublishDocumentChangeForTest(ctx context.Context, in *apit
 	}
 
 	visibility := doc.Visibility()
-	switch in.Visibility {
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
-		visibility = blob.VisibilityPrivate
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
-		visibility = blob.VisibilityPublic
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
-	default:
-		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
+	// The zero value keeps the document in its area, as a client editing it would.
+	if in.Visibility != documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT {
+		visibility, err = docmodel.VisibilityFromProto(in.Visibility)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "%v", err)
+		}
 	}
 
 	ref, err := doc.Ref(kp, visibility)
@@ -3026,6 +3022,8 @@ func newTestDocsAPIWithConfig(t testing.TB, name string, cfg config.Base) testSe
 	require.NoError(t, ks.StoreKey(context.Background(), "main", u.Account))
 
 	idx := must.Do2(blob.OpenIndex(context.Background(), db, logging.New("seed/index"+"/"+name, "debug")))
+
+	idx.PlaceOnPutForTests()
 	srv := NewServer(cfg, ks, idx, db, logging.New("seed/documents"+"/"+name, "debug"), nil)
 
 	return testServer{Server: srv, me: u}
@@ -3186,7 +3184,7 @@ func TestDetachedBlocks(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 	}
 
 	require.NotNil(t, doc.DetachedBlocks, "document must have detached blocks")
@@ -3572,7 +3570,7 @@ func TestPrepareChangeAndSubmit(t *testing.T) {
 		"/prepare-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -3701,7 +3699,7 @@ func TestPrepareChangeTakesOverRedirect(t *testing.T) {
 		"/mirror",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
@@ -4109,7 +4107,7 @@ func TestPrepareChangeStampsAfterDependencies(t *testing.T) {
 	require.NoError(t, err)
 
 	ref, err := blob.NewRef(alice.me.Account, doc.GenerationInfo.Generation, genesis, alice.me.Account.Principal(),
-		"/clock", []cid.Cid{parent.CID}, time.Now().Round(blob.ClockPrecision), blob.VisibilityPublic)
+		"/clock", []cid.Cid{parent.CID}, time.Now().Round(blob.ClockPrecision), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{parent, ref}))
 
@@ -4190,7 +4188,7 @@ func TestPrepareChangeTakesOverCrossSpaceRepublish(t *testing.T) {
 		"/mirror",
 		[]cid.Cid{signed.CID},
 		clock.MustNow(),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signed, ref}))
@@ -4281,7 +4279,7 @@ func TestPrepareChangeBlockReordering(t *testing.T) {
 		"/reorder-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4378,7 +4376,7 @@ func TestPrepareChangeRelistedLevelAndClearedMap(t *testing.T) {
 		"/relist-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4495,7 +4493,7 @@ func TestPrepareChangeParentsAndChildrenInOneRequest(t *testing.T) {
 			path,
 			[]cid.Cid{signedChange.CID},
 			time.Now().Round(blob.ClockPrecision),
-			blob.VisibilityPublic,
+			blob.VisibilityDefault,
 		)
 		require.NoError(t, err)
 		require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{signedChange, ref}))
@@ -4603,7 +4601,7 @@ func TestPrepareChangeMetadataUpdate(t *testing.T) {
 		"/metadata-test",
 		[]cid.Cid{signedChange.CID},
 		time.Now().Round(blob.ClockPrecision),
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 	)
 	require.NoError(t, err)
 
@@ -4970,7 +4968,7 @@ func TestHomeGenesisBootstrap(t *testing.T) {
 		require.NotEqual(t, genesis.CID.String(), sdkGenesisCID.String(), "precondition: daemon and SDK address the same bytes differently")
 
 		// A client-signed home Ref at generation 1, as the SDK's publishDocument writes.
-		ref, err := blob.NewRef(kp, 1, sdkGenesisCID, space, "", []cid.Cid{sdkGenesisCID}, time.Now().UTC().Round(blob.ClockPrecision), blob.VisibilityPublic)
+		ref, err := blob.NewRef(kp, 1, sdkGenesisCID, space, "", []cid.Cid{sdkGenesisCID}, time.Now().UTC().Round(blob.ClockPrecision), blob.VisibilityDefault)
 		require.NoError(t, err)
 		require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{sdkGenesis, ref}))
 

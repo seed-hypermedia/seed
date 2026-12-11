@@ -5,7 +5,12 @@
 import type {Command} from 'commander'
 import {readFileSync} from 'fs'
 import {commentRecordIdFromBlob, createComment, deleteComment, updateComment} from '@seed-hypermedia/client'
-import type {HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  blobVisibility,
+  type HMBlockNode,
+  type HMComment,
+  type UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {unpackHmId, packHmId} from '@shm/shared/utils/entity-id-url'
 import {getClient, getOutputFormat, isPretty} from '../index'
 import {formatOutput, printError, printSuccess} from '../output'
@@ -13,6 +18,7 @@ import {keyOptions, resolveSigningKey} from '../utils/keys'
 import {resolveIdWithClient} from '../utils/resolve-id'
 import {createSignerFromKey} from '../utils/signer'
 import {textToBlocks as parseCommentMarkdown} from './comment-blocks'
+import {replyVersions} from './comment-reply'
 import {assertValidMermaid} from '@seed-hypermedia/client'
 import {loadMermaidParser} from '@seed-hypermedia/client/mermaid-parser'
 
@@ -123,19 +129,7 @@ export function registerCommentCommands(program: Command) {
           ]
         }
 
-        let replyParent: string | undefined
-        let threadRoot: string | undefined
-
-        if (options.reply) {
-          const parentComment = await client.request('Comment', options.reply)
-          const parentVersion = parentComment.version || parentComment.id
-          if (parentVersion) replyParent = parentVersion
-          if (parentComment.threadRoot) {
-            threadRoot = parentComment.threadRoot
-          } else if (parentComment.version) {
-            threadRoot = parentComment.version
-          }
-        }
+        const reply = options.reply ? replyVersions(await client.request('Comment', options.reply)) : undefined
 
         const signer = createSignerFromKey(key)
 
@@ -149,9 +143,9 @@ export function registerCommentCommands(program: Command) {
             } as UnpackedHypermediaId,
             docVersion: doc.version,
             blobs: [],
-            replyCommentVersion: replyParent || undefined,
-            rootReplyCommentVersion: threadRoot || undefined,
-            visibility: doc.visibility === 'PRIVATE' ? 'Private' : '',
+            replyCommentVersion: reply?.replyCommentVersion,
+            rootReplyCommentVersion: reply?.rootReplyCommentVersion,
+            visibility: blobVisibility(doc.visibility),
           },
           signer,
         )
@@ -207,7 +201,7 @@ export function registerCommentCommands(program: Command) {
               content: updatedContent,
               replyParentVersion: existing.replyParentVersion || null,
               rootReplyCommentVersion: existing.threadRootVersion || null,
-              visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+              visibility: blobVisibility(existing.visibility),
             },
             signer,
           ),
@@ -246,7 +240,7 @@ export function registerCommentCommands(program: Command) {
               targetAccount: existing.targetAccount,
               targetPath: existing.targetPath || '',
               targetVersion: existing.targetVersion,
-              visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+              visibility: blobVisibility(existing.visibility),
             },
             signer,
           ),

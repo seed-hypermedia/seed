@@ -16,6 +16,7 @@ vi.mock('@shm/shared/models/interaction-summary', () => ({
 
 vi.mock('@shm/shared/models/entity', () => ({
   useResource: () => ({data: null}),
+  useAccount: () => ({data: null}),
 }))
 
 vi.mock('@shm/shared/utils/navigation', () => ({
@@ -69,7 +70,7 @@ function renderDocumentCard({
         },
       ],
       version: 'version-1',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     },
   } as any
 

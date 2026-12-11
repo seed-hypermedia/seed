@@ -77,6 +77,7 @@ import {cn} from './utils'
 const INITIAL_LIST_CHUNK_SIZE = 25
 const LIST_CHUNK_SIZE = 25
 const LIST_CHUNK_ROOT_MARGIN = '800px 0px'
+const CITATIONS_COLUMN_ID = 'citations'
 
 type QueryTableState = {
   sorting: SortingState
@@ -203,25 +204,6 @@ export function QueryBlockContent({
     [items, availableFilterOptions],
   )
 
-  const citationSummaries = useInteractionSummaries(items.map((item) => item.id))
-  const citationCounts = useMemo(() => {
-    const map: Record<string, number> = {}
-    items.forEach((item, index) => {
-      const summary = citationSummaries[index]
-      map[item.id.id] = summary?.data?.citations ?? 0
-    })
-    return map
-  }, [items, citationSummaries])
-
-  const context: QueryTableValueContext = useMemo(
-    () => ({
-      accountsMetadata,
-      interactionSummaries,
-      citationCounts,
-    }),
-    [accountsMetadata, citationCounts, interactionSummaries],
-  )
-
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<QueryTableFilter[]>([])
   const effectiveSearch = viewerSearch ?? search
@@ -233,6 +215,38 @@ export function QueryBlockContent({
     createQueryTableState(descriptors, tableConfig, tableSorting),
   )
   const {sorting, columnOrder, columnVisibility, columnSizing} = tableState
+
+  // A backlink count costs one request per document, and each one enumerates every citation of its
+  // target. Asking for all of them on every render put hundreds of requests in flight for a large
+  // collection, enough for the proxy to reject the page's other requests. So they load only while
+  // something reads them: the Backlinks column, a sort on it, or a filter on it.
+  const usesCitationCounts =
+    columnVisibility[CITATIONS_COLUMN_ID] !== false ||
+    sorting.some((sort) => sort.id === CITATIONS_COLUMN_ID) ||
+    effectiveFilters.some((filter) => filter.columnId === CITATIONS_COLUMN_ID)
+  const citationIds = useMemo(
+    () => (usesCitationCounts ? items.map((item) => item.id) : []),
+    [usesCitationCounts, items],
+  )
+  const citationSummaries = useInteractionSummaries(citationIds)
+  const citationCounts = useMemo(() => {
+    const map: Record<string, number> = {}
+    if (!usesCitationCounts) return map
+    items.forEach((item, index) => {
+      const summary = citationSummaries[index]
+      map[item.id.id] = summary?.data?.citations ?? 0
+    })
+    return map
+  }, [usesCitationCounts, items, citationSummaries])
+
+  const context: QueryTableValueContext = useMemo(
+    () => ({
+      accountsMetadata,
+      interactionSummaries,
+      citationCounts,
+    }),
+    [accountsMetadata, citationCounts, interactionSummaries],
+  )
 
   const tableConfigKey = useMemo(() => JSON.stringify(tableConfig), [tableConfig])
   useEffect(() => {

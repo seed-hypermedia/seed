@@ -29,7 +29,7 @@ function child(uid: string, path: string[], overrides: Partial<HMDocumentInfo> =
     } as any,
     generationInfo: {genesis: 'g', generation: 0n} as any,
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...overrides,
   } as HMDocumentInfo
 }

@@ -42,7 +42,7 @@ const universalClient = {
           path: input.path?.length ? `/${input.path.join('/')}` : '',
           authors: [],
           genesis: 'g1',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: {name: input.path?.length ? 'Some Page' : "Alice's Space"},
         },
       }

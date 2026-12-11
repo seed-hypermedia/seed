@@ -1,4 +1,3 @@
-import appError from '@/errors'
 import {grpcClient} from '@/grpc-client'
 import {PlainMessage, toPlainMessage} from '@bufbuild/protobuf'
 import {ConnectError} from '@connectrpc/connect'
@@ -7,69 +6,6 @@ import {BIG_INT} from '@shm/shared/constants'
 import {GRPCClient} from '@shm/shared/grpc-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {FetchQueryOptions, UseQueryOptions, useQuery} from '@tanstack/react-query'
-import {useEffect, useRef, useState} from 'react'
-import {useGatewayUrl} from './gateway-settings'
-
-export function useIsOnline() {
-  const [isOnline, setIsOnline] = useState(navigator.onLine)
-  useEffect(() => {
-    function setOnline() {
-      setIsOnline(true)
-    }
-    function setOffline() {
-      setIsOnline(false)
-    }
-    window.addEventListener('online', setOnline)
-    window.addEventListener('offline', setOffline)
-    return () => {
-      window.removeEventListener('online', setOnline)
-      window.removeEventListener('offline', setOffline)
-    }
-  }, [])
-  return isOnline
-}
-
-async function checkGatewayConnected(gwUrl: string): Promise<0 | 1 | 2> {
-  return await fetch(`${gwUrl}/hm/api/config`)
-    .then(async (res) => {
-      if (res.status === 200) return 2
-      return 0
-    })
-    .catch((e) => {
-      if (e.message.match('Failed to fetch')) return 1
-      throw e
-    })
-}
-
-export function useIsGatewayConnected() {
-  const [isConnected, setIsConnected] = useState<0 | 1 | 2 | null>(null)
-  const promise = useRef<Promise<unknown> | boolean>(true) // true is ready to start, false is stopped, promise is in progress
-  const gwUrl = useGatewayUrl()
-  useEffect(() => {
-    if (!promise.current) promise.current = true
-    function start() {
-      if (!gwUrl.data) return
-      if (promise.current === false) return
-      promise.current = checkGatewayConnected(gwUrl.data)
-        .then((status) => setIsConnected(status))
-        .then(() => {
-          return new Promise<void>((resolve) => setTimeout(() => resolve(), 2_000))
-        })
-        .catch((error) => {
-          appError('Unexpected checkGatewayConnected Error', {error})
-        })
-        .finally(() => {
-          start()
-        })
-    }
-    start()
-    return () => {
-      promise.current = false
-    }
-  }, [gwUrl.data])
-  return isConnected
-}
-
 export type HMPeerInfo = PlainMessage<PeerInfo>
 
 /** Returns tracked domains grouped by the peer ID they resolve to. */

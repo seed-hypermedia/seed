@@ -1,19 +1,36 @@
 package syncing
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
+	"sync"
 	"testing"
+	"time"
 
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core"
+	"seed/backend/core/coretest"
+	p2p "seed/backend/genproto/p2p/v1alpha"
+	"seed/backend/keyline"
+	"seed/backend/storage"
+	"seed/backend/util/cclock"
 
+	"github.com/ipfs/boxo/ipld/merkledag"
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/host"
+	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/peerstore"
+	"github.com/libp2p/go-libp2p/p2p/host/peerstore/pstoremem"
+	"github.com/multiformats/go-multiaddr"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
 )
 
 func TestComputeAuthInfoUsesListKeyPairs(t *testing.T) {
@@ -138,16 +155,141 @@ func TestComputeAuthInfoSkipsSelfAsHost(t *testing.T) {
 
 	require.Empty(t, info.addrInfos, "we must never be our own sync peer")
 	require.Empty(t, info.peerKeys)
+	require.True(t, info.serving[space.UnsafeString()], "we serve every area of the space we host")
 }
 
-// fakeSelfHost only needs ID(); embedding the interface covers the rest, which
-// computeAuthInfo never touches.
+// A pull opens a closed area only with peers that read it, because the first
+// reconcile message already describes what we hold there. A stranger is asked
+// only about the open areas; a peer that introduced itself with a reader's key
+// is asked about the private area too.
+func TestPullAsksAboutClosedAreasOnlyPeersThatReadThem(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	self := coretest.NewTester("bob").Device.PeerID()
+	stranger := coretest.NewTester("carol").Device.PeerID()
+	member := coretest.NewTester("david").Device.PeerID()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	// We hold Alice's space: her home document and a private one.
+	idx.PlaceOnPutForTests()
+	clock := cclock.New()
+	for _, doc := range []struct {
+		path       string
+		visibility blob.Visibility
+	}{
+		{"", blob.VisibilityDefault},
+		{"/secret", blob.VisibilityPrivate},
+	} {
+		change, err := blob.NewChange(alice.Account, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+		require.NoError(t, err)
+		ref, err := blob.NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), doc.path, []cid.Cid{change.CID}, clock.MustNow(), doc.visibility)
+		require.NoError(t, err)
+		require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
+	}
+
+	// The member peer introduces itself to us with Alice's key.
+	now := time.Now().Round(blob.ClockPrecision)
+	token, err := blob.NewEphemeralCapability(member, alice.Account.Principal(), self, now, nil)
+	require.NoError(t, err)
+	require.NoError(t, blob.Sign(alice.Account, token, &token.Sig))
+	require.NoError(t, idx.AuthenticatePeer(member, alice.Account.Principal(), self, now, token.Sig))
+
+	client := &recordingSyncingClient{asked: make(map[peer.ID][]blob.AreaKind)}
+	svc := &Service{
+		cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
+		log:         zap.NewNop(),
+		db:          db,
+		index:       idx,
+		host:        &fakeSelfHost{id: self},
+		keyStore:    &fakeAuthKeyStore{keyPairs: []core.NamedKeyPair{{Name: "main", KeyPair: alice.Account}}},
+		peerBackoff: newPeerBackoff(),
+		rbsrClient: func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			return client.forPeer(pid), nil
+		},
+	}
+
+	eids := map[string]entityScope{"hm://" + alice.Account.Principal().String(): {Recursive: true}}
+	for _, pid := range []peer.ID{stranger, member} {
+		require.NoError(t, svc.syncWithPeer(t.Context(), pid, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+	}
+
+	require.NotEmpty(t, client.asked[stranger], "the stranger is still asked about the open areas")
+	require.NotContains(t, client.asked[stranger], blob.AreaPrivate, "a stranger must learn nothing about the private area")
+	require.Contains(t, client.asked[member], blob.AreaPrivate, "a peer speaking for a member is asked about the private area")
+}
+
+// recordingSyncingClient records which areas each peer is asked about, and
+// answers as a peer that lets the caller read none of them.
+type recordingSyncingClient struct {
+	mu    sync.Mutex
+	asked map[peer.ID][]blob.AreaKind
+}
+
+func (r *recordingSyncingClient) forPeer(pid peer.ID) p2p.SyncingClient {
+	return recordingPeerClient{r: r, pid: pid}
+}
+
+type recordingPeerClient struct {
+	p2p.SyncingClient
+	r   *recordingSyncingClient
+	pid peer.ID
+}
+
+func (c recordingPeerClient) Summarize(_ context.Context, in *p2p.SummarizeRequest, _ ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	out := &p2p.SummarizeResponse{}
+	for _, check := range in.Checks {
+		c.record(check.Range.Area)
+		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
+	}
+
+	return out, nil
+}
+
+func (c recordingPeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	for _, r := range in.Ranges {
+		c.record(r.Area)
+	}
+
+	return emptyFetch{}, nil
+}
+
+// emptyFetch is a Fetch stream with nothing in it.
+type emptyFetch struct {
+	grpc.ClientStream
+}
+
+func (emptyFetch) Recv() (*p2p.FetchResponse, error) { return nil, io.EOF }
+
+func (c recordingPeerClient) record(area *p2p.Area) {
+	a, err := areaFromProto(area)
+	if err != nil {
+		panic(err)
+	}
+
+	c.r.mu.Lock()
+	c.r.asked[c.pid] = append(c.r.asked[c.pid], a.Kind)
+	c.r.mu.Unlock()
+}
+
+// fakeSelfHost only needs ID() and Network().LocalPeer(); embedding the
+// interfaces covers the rest, which these tests never touch.
 type fakeSelfHost struct {
 	host.Host
 	id peer.ID
 }
 
 func (f *fakeSelfHost) ID() peer.ID { return f.id }
+
+func (f *fakeSelfHost) Network() network.Network { return fakeSelfNetwork{id: f.id} }
+
+type fakeSelfNetwork struct {
+	network.Network
+	id peer.ID
+}
+
+func (n fakeSelfNetwork) LocalPeer() peer.ID { return n.id }
 
 type fakeAuthKeyStore struct {
 	listKeyPairsCalls int
@@ -194,24 +336,28 @@ type fakeAuthIndex struct {
 	authorizedSpaces        map[string][]core.Principal
 }
 
-func (f *fakeAuthIndex) Put(context.Context, blocks.Block) error {
-	panic("unexpected Put call")
+func (f *fakeAuthIndex) Place(context.Context, blob.Send, []blocks.Block) error {
+	panic("unexpected Place call")
 }
 
-func (f *fakeAuthIndex) PutMany(context.Context, []blocks.Block) error {
-	panic("unexpected PutMany call")
+func (f *fakeAuthIndex) Get(context.Context, cid.Cid) (blocks.Block, error) {
+	panic("unexpected Get call")
 }
 
-func (f *fakeAuthIndex) Has(context.Context, cid.Cid) (bool, error) {
-	panic("unexpected Has call")
+func (f *fakeAuthIndex) IsOpen(context.Context, blob.Area) (bool, error) {
+	panic("unexpected IsOpen call")
 }
 
-func (f *fakeAuthIndex) ReindexInfo() blob.ReindexInfo {
-	return blob.ReindexInfo{}
+func (f *fakeAuthIndex) CanRead(context.Context, blob.Area, ...keyline.Node) (bool, error) {
+	panic("unexpected CanRead call")
 }
 
-func (f *fakeAuthIndex) GetAuthorizedSpacesForPeer(context.Context, peer.ID, []blob.IRI) ([]core.Principal, error) {
-	panic("unexpected GetAuthorizedSpacesForPeer call")
+func (f *fakeAuthIndex) IsPrivateMember(context.Context, core.Principal, core.Principal) (bool, error) {
+	panic("unexpected IsPrivateMember call")
+}
+
+func (f *fakeAuthIndex) PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error) {
+	panic("unexpected PeerCanRead call")
 }
 
 func (f *fakeAuthIndex) GetSiteURL(_ context.Context, space core.Principal) (string, error) {
@@ -238,3 +384,354 @@ func (f *fakeAuthIndex) GetSpacesByAccount(_ context.Context, accounts []core.Pr
 func (f *fakeAuthIndex) FindProvidersAsync(context.Context, cid.Cid, int) <-chan peer.AddrInfo {
 	panic("unexpected FindProvidersAsync call")
 }
+
+// TestPullStopsAskingAboutAreasThatClose checks that the requester asks again
+// whether it pulls an area each round. Here the peer sends a Profile that
+// makes the space private, which closes its default area to that peer, so
+// the requester must stop sending what it holds there.
+func TestPullStopsAskingAboutAreasThatClose(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	self := coretest.NewTester("bob").Device.PeerID()
+	stranger := coretest.NewTester("carol").Device.PeerID()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	// We hold Alice's home document, in her default area, open for now.
+	idx.PlaceOnPutForTests()
+	clock := cclock.New()
+	change, err := blob.NewChange(alice.Account, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
+
+	profile, err := blob.NewProfile(alice.Account, "Alice", "", "", blob.ProfileSettings{Private: true}, clock.MustNow())
+	require.NoError(t, err)
+
+	peerClient := &closingPeerClient{profile: profile}
+	svc := &Service{
+		cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
+		log:         zap.NewNop(),
+		db:          db,
+		index:       idx,
+		host:        &fakeSelfHost{id: self},
+		keyStore:    &fakeAuthKeyStore{keyPairs: []core.NamedKeyPair{{Name: "main", KeyPair: alice.Account}}},
+		peerBackoff: newPeerBackoff(),
+		rbsrClient: func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			return peerClient, nil
+		},
+	}
+
+	pf := startPersistFeeder(t.Context(), idx, zap.NewNop())
+	eids := map[string]entityScope{"hm://" + alice.Account.Principal().String(): {}}
+	require.NoError(t, svc.syncWithPeer(t.Context(), stranger, eids, &Progress{}, nil, nil, &sync.Map{}, pf))
+
+	open, err := idx.IsOpen(t.Context(), blob.Area{Space: alice.Account.Principal(), Kind: blob.AreaDefault})
+	require.NoError(t, err)
+	require.False(t, open, "the Profile must have closed the default area")
+	require.Equal(t, 1, peerClient.defaultChecks, "after the area closed, the peer must not be asked about it again")
+}
+
+// closingPeerClient answers a sync as a peer whose public area holds a
+// Profile, and whose default area never matches the requester's.
+type closingPeerClient struct {
+	p2p.SyncingClient
+	profile       blocks.Block
+	defaultChecks int
+}
+
+func (c *closingPeerClient) Summarize(_ context.Context, in *p2p.SummarizeRequest, _ ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	out := &p2p.SummarizeResponse{}
+	for _, check := range in.Checks {
+		sum := &p2p.Summary{Status: p2p.Summary_DENIED}
+
+		if check.Range.Area.Name == string(blob.AreaDefault) {
+			c.defaultChecks++
+			sum = &p2p.Summary{Status: p2p.Summary_OK, Buckets: []*p2p.Bucket{{Count: 5, Fingerprint: []byte("never equal")}}}
+		}
+
+		out.Summaries = append(out.Summaries, sum)
+	}
+
+	return out, nil
+}
+
+func (c *closingPeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	for _, r := range in.Ranges {
+		if r.Area.Name == string(blob.AreaPublic) {
+			return &oneBlockFetch{blk: c.profile}, nil
+		}
+	}
+
+	return emptyFetch{}, nil
+}
+
+// oneBlockFetch is a Fetch stream with one block.
+type oneBlockFetch struct {
+	grpc.ClientStream
+	blk  blocks.Block
+	sent bool
+}
+
+func (f *oneBlockFetch) Recv() (*p2p.FetchResponse, error) {
+	if f.sent {
+		return nil, io.EOF
+	}
+
+	f.sent = true
+
+	return &p2p.FetchResponse{Cid: f.blk.Cid().Bytes(), Data: f.blk.RawData()}, nil
+}
+
+// TestFetchMissingAsksAgainForWhatDidntCome checks that when a peer stops a
+// Fetch early, at its byte limit, the requester asks again for the rest.
+func TestFetchMissingAsksAgainForWhatDidntCome(t *testing.T) {
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	area := blob.Area{Space: coretest.NewTester("alice").Account.Principal(), Kind: blob.AreaDefault}
+
+	peerClient := &stingyPeerClient{blocks: make(map[cid.Cid]blocks.Block)}
+	var cids []cid.Cid
+
+	for _, text := range []string{"one", "two", "three"} {
+		blk := merkledag.NewRawNode([]byte(text))
+		peerClient.blocks[blk.Cid()] = blk
+		cids = append(cids, blk.Cid())
+	}
+
+	rq := &requester{
+		s:       &Service{db: db, index: idx, log: zap.NewNop()},
+		c:       peerClient,
+		pf:      startPersistFeeder(t.Context(), idx, zap.NewNop()),
+		prog:    &Progress{},
+		claimed: &sync.Map{},
+		log:     zap.NewNop(),
+	}
+
+	require.NoError(t, rq.fetchMissing(t.Context(), area, cids))
+
+	for _, c := range cids {
+		placed, _, err := localPlacement(t.Context(), db, area, c)
+		require.NoError(t, err)
+		require.True(t, placed, "every block the peer has must arrive")
+	}
+
+	require.Equal(t, 3, peerClient.calls)
+}
+
+// stingyPeerClient sends one of the blocks asked for per Fetch, as a peer
+// does when it stops at its limit.
+type stingyPeerClient struct {
+	p2p.SyncingClient
+	blocks map[cid.Cid]blocks.Block
+	calls  int
+}
+
+func (c *stingyPeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	c.calls++
+
+	for _, b := range in.Blocks {
+		id, err := cid.Cast(b.Cid)
+		if err != nil {
+			return nil, err
+		}
+
+		if blk, ok := c.blocks[id]; ok {
+			return &oneBlockFetch{blk: blk}, nil
+		}
+	}
+
+	return emptyFetch{}, nil
+}
+
+// TestFollowUpsAskOnlyAboutAreasStillOpen checks that a follow-up doesn't ask
+// a peer for what writes in an area miss once the area closed to that peer.
+// Here the space turns private while the sync with a stranger runs, because
+// another peer of the same wave delivered its Profile and a Ref whose Change
+// hasn't arrived. The stranger must not learn the Change's CID.
+func TestFollowUpsAskOnlyAboutAreasStillOpen(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	self := coretest.NewTester("bob").Device.PeerID()
+	stranger := coretest.NewTester("carol").Device.PeerID()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	clock := cclock.New()
+
+	profile, err := blob.NewProfile(alice.Account, "Alice", "", "", blob.ProfileSettings{Private: true}, clock.MustNow())
+	require.NoError(t, err)
+	change, err := blob.NewChange(alice.Account, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+	require.NoError(t, err)
+
+	space := alice.Account.Principal()
+	public := blob.Area{Space: space, Kind: blob.AreaPublic}
+	def := blob.Area{Space: space, Kind: blob.AreaDefault}
+
+	client := &wavePeerClient{}
+	client.onFirstFetch = func() {
+		// A reader peer of the same wave delivers the Profile and a Ref
+		// whose Change hasn't arrived yet.
+		require.NoError(t, idx.Place(t.Context(), blob.Send{Area: public, Origin: blob.OriginFetched}, []blocks.Block{profile}))
+		require.NoError(t, idx.Place(t.Context(), blob.Send{Area: def, Origin: blob.OriginFetched}, []blocks.Block{ref}))
+	}
+
+	svc := &Service{
+		cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
+		log:         zap.NewNop(),
+		db:          db,
+		index:       idx,
+		host:        &fakeSelfHost{id: self},
+		keyStore:    &fakeAuthKeyStore{keyPairs: []core.NamedKeyPair{{Name: "main", KeyPair: alice.Account}}},
+		peerBackoff: newPeerBackoff(),
+		rbsrClient: func(_ context.Context, _ peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			return client, nil
+		},
+	}
+
+	eids := map[string]entityScope{"hm://" + space.String(): {Recursive: true}}
+	require.NoError(t, svc.syncWithPeer(t.Context(), stranger, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+
+	canRead, err := idx.PeerCanRead(t.Context(), stranger, def)
+	require.NoError(t, err)
+	require.False(t, canRead, "the stranger doesn't read the default area")
+
+	var leaked int
+
+	for _, b := range client.blocks {
+		if b.Area.Name == string(blob.AreaDefault) && bytes.Equal(b.Cid, change.CID.Bytes()) {
+			leaked++
+		}
+	}
+
+	require.Zero(t, leaked, "a peer that doesn't read a closed area must not learn the CIDs its writes name")
+}
+
+// wavePeerClient denies every check, records what it's asked to fetch, and
+// runs onFirstFetch on the first Fetch, as if another peer synced meanwhile.
+type wavePeerClient struct {
+	p2p.SyncingClient
+	mu           sync.Mutex
+	once         sync.Once
+	onFirstFetch func()
+	blocks       []*p2p.Block
+}
+
+func (c *wavePeerClient) Summarize(_ context.Context, in *p2p.SummarizeRequest, _ ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	out := &p2p.SummarizeResponse{}
+	for range in.Checks {
+		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
+	}
+
+	return out, nil
+}
+
+func (c *wavePeerClient) Fetch(_ context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	c.mu.Lock()
+	c.blocks = append(c.blocks, in.Blocks...)
+	c.mu.Unlock()
+	c.once.Do(c.onFirstFetch)
+	return emptyFetch{}, nil
+}
+
+// siteIndex resolves every site URL to one server.
+type siteIndex struct {
+	*blob.Index
+	server peer.ID
+}
+
+func (s siteIndex) ResolveSiteURL(context.Context, string) (peer.AddrInfo, error) {
+	return peer.AddrInfo{ID: s.server}, nil
+}
+
+// peerstoreHost is a fakeSelfHost with a peerstore.
+type peerstoreHost struct {
+	*fakeSelfHost
+	ps peerstore.Peerstore
+}
+
+func (h *peerstoreHost) Peerstore() peerstore.Peerstore { return h.ps }
+
+// TestFetchBlockAsksForClosedAreasOnlyForReaders checks that in server mode a
+// caller gets a missing block of a closed area fetched only when it reads the
+// area, so an anonymous /ipfs request can't make the node fetch private files.
+func TestFetchBlockAsksForClosedAreasOnlyForReaders(t *testing.T) {
+	alice := coretest.NewTester("alice")
+	self := coretest.NewTester("bob").Device.PeerID()
+	server := coretest.NewTester("carol").Device.PeerID()
+
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	space := alice.Account.Principal()
+	clock := cclock.New()
+
+	profile, err := blob.NewProfile(alice.Account, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: "https://alice.example"}, clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: blob.Area{Space: space, Kind: blob.AreaPublic}, Origin: blob.OriginLocal}, []blocks.Block{profile}))
+
+	// A private document links an image this node lacks.
+	img := merkledag.NewRawNode([]byte("a private image"))
+
+	ts := clock.MustNow()
+	change, err := blob.NewChange(alice.Account, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{
+		blob.NewOpReplaceBlock(blob.Block{ID_Good: "img", Type: "Image", Link: "ipfs://" + img.Cid().String()}),
+	}}, ts)
+	require.NoError(t, err)
+	ref, err := blob.NewRef(alice.Account, ts.UnixMilli(), change.CID, space, "/a", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityPrivate)
+	require.NoError(t, err)
+	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: blob.Area{Space: space, Kind: blob.AreaPrivate}, Origin: blob.OriginLocal}, []blocks.Block{change, ref}))
+
+	ps, err := pstoremem.NewPeerstore()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ps.Close() })
+
+	var asked []peer.ID
+
+	svc := &Service{
+		log:   zap.NewNop(),
+		db:    db,
+		index: siteIndex{Index: idx, server: server},
+		host:  &peerstoreHost{fakeSelfHost: &fakeSelfHost{id: self}, ps: ps},
+		rbsrClient: func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			asked = append(asked, pid)
+			return &stingyPeerClient{blocks: map[cid.Cid]blocks.Block{img.Cid(): img}}, nil
+		},
+	}
+
+	anonymous := blob.WithServerMode(t.Context())
+	_, err = svc.FetchBlock(anonymous, img.Cid())
+	require.Error(t, err)
+	require.Empty(t, asked, "an anonymous caller must not make the node fetch a private block")
+
+	member := blob.WithAuthenticatedCaller(blob.WithServerMode(t.Context()), space)
+	blk, err := svc.FetchBlock(member, img.Cid())
+	require.NoError(t, err)
+	require.Equal(t, img.RawData(), blk.RawData())
+	require.Equal(t, []peer.ID{server}, asked)
+}
+
+// PeerCanRead lets the server read every area.
+func (s siteIndex) PeerCanRead(_ context.Context, pid peer.ID, _ blob.Area) (bool, error) {
+	return pid == s.server, nil
+}
+
+// Network is a network with no connected peers.
+func (h *peerstoreHost) Network() network.Network { return peerlessNetwork{h.fakeSelfHost.Network()} }
+
+type peerlessNetwork struct {
+	network.Network
+}
+
+func (peerlessNetwork) Peers() []peer.ID { return nil }

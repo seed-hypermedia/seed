@@ -54,7 +54,7 @@ func TestDocumentAttributesIndexOrderMatchesDocmodel(t *testing.T) {
 					Value: values[rng.IntN(len(values))],
 				}})},
 			}, at))
-			ref := must.Do2(blob.NewRef(alice.Account, 0, genesis.CID, alice.Account.Principal(), "/doc", []cid.Cid{ch.CID}, base.Add(time.Hour).Add(time.Duration(i)*time.Second), blob.VisibilityPublic))
+			ref := must.Do2(blob.NewRef(alice.Account, 0, genesis.CID, alice.Account.Principal(), "/doc", []cid.Cid{ch.CID}, base.Add(time.Hour).Add(time.Duration(i)*time.Second), blob.VisibilityDefault))
 			changes = append(changes, ch)
 			writes = append(writes, []blocks.Block{ch, ref})
 		}
@@ -68,7 +68,8 @@ func TestDocumentAttributesIndexOrderMatchesDocmodel(t *testing.T) {
 
 			db := storage.MakeTestDB(t)
 			idx := must.Do2(blob.OpenIndex(t.Context(), db, zap.NewNop()))
-			genesisRef := must.Do2(blob.NewRef(alice.Account, 0, genesis.CID, alice.Account.Principal(), "/doc", []cid.Cid{genesis.CID}, base.Add(time.Minute), blob.VisibilityPublic))
+			idx.PlaceOnPutForTests()
+			genesisRef := must.Do2(blob.NewRef(alice.Account, 0, genesis.CID, alice.Account.Principal(), "/doc", []cid.Cid{genesis.CID}, base.Add(time.Minute), blob.VisibilityDefault))
 			require.NoError(t, idx.Put(t.Context(), genesis))
 			require.NoError(t, idx.Put(t.Context(), genesisRef))
 			for _, pair := range order {

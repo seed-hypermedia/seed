@@ -24,7 +24,7 @@ const documentResponse = (id: ReturnType<typeof hmId>) => ({
     content: [],
     metadata: {},
     genesis: 'genesis1',
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: '',
     updateTime: '',
   },

@@ -6,7 +6,7 @@ import {hmId} from '@shm/shared/utils/entity-id-url'
 import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
-import {AddExistingToolDialog, UseToolInHostDialog} from '../apps/use-tool-dialogs'
+import {AddExistingToolDialog, UseToolInHostDialog, accountOfSite, siteAddressOf} from '../apps/use-tool-dialogs'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   resources: new Map<string, unknown>(),
   // The config the picked tool declares.
   declared: {publicFields: [] as {name: string}[], privateFields: [] as {name: string}[]},
+  // The account each Seed site's domain is registered to.
+  sites: {} as Record<string, string>,
 }))
 
 vi.mock('@shm/shared', async (importOriginal) => ({
@@ -46,7 +48,10 @@ vi.mock('@shm/shared/models/search', () => ({
 vi.mock('@shm/shared/utils/navigation', () => ({useNavigate: () => mocks.navigate}))
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
-  useQuery: ({enabled}: {enabled: boolean}) => ({data: enabled ? mocks.declared : undefined}),
+  useQuery: ({enabled, queryKey}: {enabled: boolean; queryKey: unknown[]}) =>
+    queryKey[0] === 'site-domain-account'
+      ? {data: enabled ? mocks.sites[queryKey[1] as string] ?? null : undefined, isLoading: false}
+      : {data: enabled ? mocks.declared : undefined},
 }))
 vi.mock('../apps/app-settings', () => ({toolConfigFields: vi.fn()}))
 vi.mock('../apps/publish', () => ({useAppsPublisher: () => ({update: mocks.update, copyInto: mocks.copyInto})}))
@@ -116,6 +121,7 @@ beforeEach(() => {
     [convertId.id, read({name: 'convert', type: TOOL}, 'bafyconv')],
   ])
   mocks.declared = {publicFields: [], privateFields: []}
+  mocks.sites = {'tools.example': 'bob'}
   mocks.copyInto.mockResolvedValue(hmId('alice', {path: ['weather', 'convert']}))
 })
 afterEach(() => {
@@ -306,6 +312,30 @@ describe('AddExistingToolDialog', () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe('Nothing is published at that link.')
   })
 
+  it('takes the web address of a tool on a Seed site, and links the tool by its hm:// address', async () => {
+    render(<AddExistingToolDialog input={{host}} onClose={vi.fn()} />)
+    type('https://tools.example/tools/convert')
+    expect(names()).toEqual(['convert'])
+    // The same address without its scheme, as it is read off a page.
+    type('tools.example/tools/convert')
+    expect(names()).toEqual(['convert'])
+    act(() => option('convert').click())
+    act(() => radio('latest').click())
+    await confirm('Link tool')
+    expect(published()).toContain(convertId.id)
+    expect(published()).not.toContain('tools.example')
+
+    type('https://tools.example/guide')
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('That link is not a tool.')
+    type('https://tools.example/nowhere')
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Nothing is published at that link.')
+    // An address on a domain that is no Seed site is not searched for as a name.
+    mocks.search = [{type: 'document', id: farId}]
+    type('https://elsewhere.example/tools/convert')
+    expect(names()).toEqual([])
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('That address is not on a Seed site.')
+  })
+
   it('names the settings and secrets the tool declares, and goes to the host’s settings once it is added', async () => {
     mocks.declared = {publicFields: [{name: 'mode'}], privateFields: [{name: 'datalabApiKey'}]}
     render(<AddExistingToolDialog input={{host}} onClose={vi.fn()} />)
@@ -394,5 +424,45 @@ describe('UseToolInHostDialog', () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       'You have no apps or agents yet. Create one from New, then come back.',
     )
+  })
+})
+
+describe('siteAddressOf', () => {
+  it('reads the domain, path and version of a document on a site, in each way it is written', () => {
+    const convert = {domain: 'tools.example', path: ['tools', 'convert'], version: null}
+    expect(siteAddressOf('https://tools.example/tools/convert')).toEqual(convert)
+    expect(siteAddressOf('tools.example/tools/convert')).toEqual(convert)
+    expect(siteAddressOf('hm://tools.example/tools/convert')).toEqual(convert)
+    expect(siteAddressOf('https://tools.example/tools/convert?v=bafyconv')).toEqual({...convert, version: 'bafyconv'})
+  })
+
+  it('takes nothing else for a site address', () => {
+    // A name, a sentence, a site's home, and an address that names an account by its key.
+    expect(siteAddressOf('convert')).toBeNull()
+    expect(siteAddressOf('pdf to markdown, e.g. convert/pdf')).toBeNull()
+    expect(siteAddressOf('v1.2/convert')).toBeNull()
+    expect(siteAddressOf('https://tools.example/')).toBeNull()
+    expect(siteAddressOf('hm://bob/tools/convert')).toBeNull()
+  })
+})
+
+describe('accountOfSite', () => {
+  const domainRecord = (registeredAccountUid: string | null) => ({registeredAccountUid})
+
+  it('answers from what the node already knows about the domain', async () => {
+    const request = vi.fn(async () => domainRecord('bob'))
+    expect(await accountOfSite({request} as never, 'tools.example')).toBe('bob')
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('GetDomain', {domain: 'tools.example'})
+  })
+
+  it('checks a domain the node never visited, and says when it is no Seed site', async () => {
+    const request = vi.fn(async (_key: string, input: {domain: string; forceCheck?: boolean}) => {
+      if (!input.forceCheck) throw new Error('domain not found')
+      return domainRecord(input.domain === 'tools.example' ? 'bob' : null)
+    })
+    expect(await accountOfSite({request} as never, 'tools.example')).toBe('bob')
+    expect(request).toHaveBeenLastCalledWith('GetDomain', {domain: 'tools.example', forceCheck: true})
+    expect(await accountOfSite({request} as never, 'elsewhere.example')).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import {HMBlockNode, HMPrepareDocumentChangeInput} from '@seed-hypermedia/client/hm-types'
 import {hmId, hmIdPathToEntityQueryPath, packHmId, unpackHmId} from '@shm/shared'
-import {DAEMON_FILE_UPLOAD_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {htmlToBlocks} from '@shm/shared/html-to-blocks'
 import * as cheerio from 'cheerio'
 import {app, dialog} from 'electron'
@@ -28,7 +28,7 @@ export async function uploadFile(file: Blob | string) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+  const response = await fetch(daemonFileUploadUrl(), {
     method: 'POST',
     body: formData,
   })

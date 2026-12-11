@@ -4,7 +4,7 @@ import {useIsSiteOwner} from '@shm/shared/models/capabilities'
 import {useResource} from '@shm/shared/models/entity'
 import {HeaderAddLink} from '@shm/ui/space-settings-navigation'
 
-/** The top bar's Add or edit links button, offered to the space's owner, who publishes the home document. */
+/** The top bar's link controls (Add link, or the pencil for Top bar links), offered to the space's owner, who publishes the home document. */
 export function EditNavHeaderPane({homeId}: {homeId: UnpackedHypermediaId}) {
   const {isSiteOwner} = useIsSiteOwner(homeId.uid)
   const homeResource = useResource(homeId, {subscribed: true})

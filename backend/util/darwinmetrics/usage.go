@@ -37,6 +37,19 @@ package darwinmetrics
 //     int io_policy;
 //     int background;
 //
+//     // CPU time on performance cores, and how many cores of each kind the
+//     // machine has. Only machines with two kinds of cores have these.
+//     int have_core_kinds;
+//     int have_performance_time;
+//     uint64_t performance_time;
+//     int performance_cores;
+//     int efficiency_cores;
+//
+//     // Threads of this process, and how many of them are running.
+//     int have_threads;
+//     int threads;
+//     int threads_running;
+//
 //     // The whole machine, in pages.
 //     uint64_t vm_pageins;
 //     uint64_t vm_pageouts;
@@ -64,6 +77,37 @@ package darwinmetrics
 //         out->qos_legacy = info.ri_cpu_time_qos_legacy;
 //         out->qos_user_initiated = info.ri_cpu_time_qos_user_initiated;
 //         out->qos_user_interactive = info.ri_cpu_time_qos_user_interactive;
+//     }
+//
+// #ifdef RUSAGE_INFO_V6
+//     // Older systems do not know this version; the call then fails and the
+//     // figure is left out.
+//     struct rusage_info_v6 info6;
+//     if (proc_pid_rusage(getpid(), RUSAGE_INFO_V6, (rusage_info_t *)&info6) == 0) {
+//         out->have_performance_time = 1;
+//         out->performance_time = info6.ri_user_ptime + info6.ri_system_ptime;
+//     }
+// #endif
+//
+//     // Level 0 is the fastest kind of core. Intel machines have one level.
+//     int levels = 0;
+//     size_t levels_size = sizeof(levels);
+//     if (sysctlbyname("hw.nperflevels", &levels, &levels_size, NULL, 0) == 0 && levels > 1) {
+//         int fast = 0, slow = 0;
+//         size_t fast_size = sizeof(fast), slow_size = sizeof(slow);
+//         if (sysctlbyname("hw.perflevel0.logicalcpu", &fast, &fast_size, NULL, 0) == 0 &&
+//             sysctlbyname("hw.perflevel1.logicalcpu", &slow, &slow_size, NULL, 0) == 0) {
+//             out->have_core_kinds = 1;
+//             out->performance_cores = fast;
+//             out->efficiency_cores = slow;
+//         }
+//     }
+//
+//     struct proc_taskinfo tinfo;
+//     if (proc_pidinfo(getpid(), PROC_PIDTASKINFO, 0, &tinfo, sizeof(tinfo)) == (int)sizeof(tinfo)) {
+//         out->have_threads = 1;
+//         out->threads = tinfo.pti_threadnum;
+//         out->threads_running = tinfo.pti_numrunning;
 //     }
 //
 //     mach_timebase_info_data_t tb;
@@ -135,6 +179,22 @@ type Usage struct {
 	// process, which lowers its CPU, disk and network priority.
 	Background string
 
+	// HasCoreKinds says the machine has performance and efficiency cores,
+	// and PerformanceCores and EfficiencyCores how many of each.
+	HasCoreKinds     bool
+	PerformanceCores int
+	EfficiencyCores  int
+	// HasPerformanceTime says PerformanceCPUTime could be read, which is
+	// the part of CPUTime the process spent on performance cores. A process
+	// macOS keeps on the efficiency cores has almost none.
+	HasPerformanceTime bool
+	PerformanceCPUTime time.Duration
+	// HasThreads says Threads and ThreadsRunning could be read: the threads
+	// the process has, and those among them running at this moment.
+	HasThreads     bool
+	Threads        int
+	ThreadsRunning int
+
 	// HasMachine says the machine counters below could be read.
 	HasMachine bool
 	// MachinePageIns and MachinePageOuts count pages read from and written
@@ -192,6 +252,24 @@ func ReadUsage() (Usage, error) {
 		},
 		DiskPriority: diskPriorityName(int(raw.io_policy)),
 		Background:   backgroundName(int(raw.background)),
+	}
+
+	if raw.have_core_kinds != 0 {
+		u.HasCoreKinds = true
+		u.PerformanceCores = int(raw.performance_cores)
+		u.EfficiencyCores = int(raw.efficiency_cores)
+
+		// Without two kinds of cores the split says nothing.
+		if raw.have_performance_time != 0 {
+			u.HasPerformanceTime = true
+			u.PerformanceCPUTime = mach(raw.performance_time)
+		}
+	}
+
+	if raw.have_threads != 0 {
+		u.HasThreads = true
+		u.Threads = int(raw.threads)
+		u.ThreadsRunning = int(raw.threads_running)
 	}
 
 	if raw.have_machine != 0 {

@@ -1,5 +1,6 @@
 import {grpcClient} from '@/grpc-client'
 import {ipc} from '@/ipc'
+import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useUnreadNotificationsBySpace} from '@/models/notification-inbox'
@@ -55,6 +56,15 @@ export function AppSidebar() {
     ipc.send('windowSidebarSpace', {spaceUid: reportedSpaceUid})
   }, [reportedSpaceUid])
   const navigate = useNavigate()
+  const replace = useNavigate('replace')
+  // The onboarding page is the fallback route; when a signed-in window's sidebar
+  // already shows an existing space, show that space's home instead.
+  const onboardingSpaceUid = route.key === 'onboarding' && selectedAccountId ? sidebarSpaceUid : null
+  const onboardingSpaceHome = useResource(onboardingSpaceUid ? hmId(onboardingSpaceUid) : undefined)
+  const onboardingSpaceExists = onboardingSpaceHome.data?.type === 'document'
+  useEffect(() => {
+    if (onboardingSpaceUid && onboardingSpaceExists) replace({key: 'document', id: hmId(onboardingSpaceUid)})
+  }, [onboardingSpaceUid, onboardingSpaceExists, replace])
   const sidebar = useSiteSidebar()
   return (
     <GenericSidebarContainer>

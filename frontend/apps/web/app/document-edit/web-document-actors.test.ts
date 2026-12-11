@@ -78,7 +78,7 @@ function makeBaselineDoc(content: HMBlockNode[] = [], overrides: Partial<HMDocum
     metadata: {},
     content,
     detachedBlocks: {navigation: null} as any,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...overrides,
   } as unknown as HMDocument
 }
@@ -264,7 +264,7 @@ describe('publishWebDocument', () => {
       label: 'new public home',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: true,
@@ -273,7 +273,7 @@ describe('publishWebDocument', () => {
       label: 'new home from placeholder',
       path: [`-${draftId}`],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: true,
@@ -282,7 +282,7 @@ describe('publishWebDocument', () => {
       label: 'existing home',
       path: [],
       initial: 'document',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: false,
@@ -300,7 +300,7 @@ describe('publishWebDocument', () => {
       label: 'previous publication baseline',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: ['older-head'],
       siteUrl: undefined,
       invited: false,
@@ -309,7 +309,7 @@ describe('publishWebDocument', () => {
       label: 'already chosen domain',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: 'https://existing.example',
       invited: false,
@@ -323,7 +323,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {name: 'New space', ...(scenario.siteUrl ? {siteUrl: scenario.siteUrl} : {})},
       deps: scenario.deps,
-      visibility: scenario.visibility as 'PUBLIC' | 'PRIVATE',
+      visibility: scenario.visibility as 'DEFAULT' | 'PRIVATE',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -365,7 +365,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {name: 'Draft'},
       deps: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -395,7 +395,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {},
       deps: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -736,7 +736,7 @@ describe('publishWebDocument', () => {
       locationPath: [],
       editUid: OWNER,
       editPath: [`-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -792,7 +792,7 @@ describe('publishWebDocument', () => {
       locationPath: ['parent'],
       editUid: OWNER,
       editPath: ['parent', `-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -846,7 +846,7 @@ describe('publishWebDocument', () => {
       locationPath: ['parent'],
       editUid: OWNER,
       editPath: ['parent', `-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -964,7 +964,7 @@ describe('publishWebDocument', () => {
       locationPath: [],
       editUid: OWNER,
       editPath: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 

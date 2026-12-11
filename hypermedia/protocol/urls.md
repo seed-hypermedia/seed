@@ -59,7 +59,7 @@ A path segment that begins with `:` after the document path selects a view of th
 | `/:comments` | the discussion | `/:comments/<uid>/<tsid>` opens one comment; `?panel=comments/<uid>/<tsid>` opens it in the side panel instead <!-- id:JBzA6ClQ --> |
 | `/:activity` | the activity feed | `/:activity/comments`, `/versions`, `/citations` filter it <!-- id:H0vhpJEl --> |
 | `/:collaborators` | who may [write](./permissions.md) here | <!-- id:3LQrMFfp --> |
-| `/:attributes` | the metadata as attributes | `/:metadata` is accepted for old links <!-- id:Yg_h-f9E --> |
+| `/:attributes` | the metadata as attributes | `/:attributes/<key>` scrolls to and highlights the exact top-level key, percent-encoded when it contains `/` or other reserved characters; `/:metadata` is accepted for old links <!-- id:Yg_h-f9E --> |
 | `/:schema` | the [schema](../schema.md) this document defines | <!-- id:OV2cqeHD --> |
 | `/:profile` | the account's [profile](../profile.md) | also accepted by daemon discovery <!-- id:bToA9-Py --> |
 | `/:membership`, `/:followers`, `/:following` | [contact](./contacts.md) views of a space | optionally `/:followers/<uid>` <!-- id:kZTvciM8 --> |

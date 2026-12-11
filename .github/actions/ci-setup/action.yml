@@ -65,37 +65,37 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        fingerprint=$(
-          {
-            set -e
-            git -C backend/util/llama-go rev-parse HEAD
-            git -C backend/util/llama-go/llama.cpp rev-parse HEAD
-            git hash-object "$GITHUB_ACTION_PATH/action.yml"
-            echo "${ImageOS:-}"
-            cmake --version
-            case "$RUNNER_OS" in
-              Windows)
-                export PATH="/c/mingw64/bin:$PATH"
-                echo "$VULKAN_SDK"
-                gcc --version
-                g++ --version
-                gcc -march=native -Q --help=target
-                ;;
-              macOS)
-                cc --version
-                c++ --version
-                xcrun --show-sdk-version
-                sysctl -n machdep.cpu.brand_string
-                sysctl -a | awk '/^machdep\.cpu\..*features:|^hw\.optional\./' | LC_ALL=C sort
-                ;;
-              Linux)
-                gcc-12 --version
-                g++-12 --version
-                dpkg-query -W libc6-dev libstdc++-12-dev libvulkan-dev glslc libshaderc1
-                ;;
-            esac
-          } | git hash-object --stdin
-        )
+        # macOS Bash 3.2 cannot parse this case statement inside a command substitution.
+        fingerprint_inputs() {
+          set -e
+          git -C backend/util/llama-go rev-parse HEAD
+          git -C backend/util/llama-go/llama.cpp rev-parse HEAD
+          git hash-object "$GITHUB_ACTION_PATH/action.yml"
+          echo "${ImageOS:-}"
+          cmake --version
+          case "$RUNNER_OS" in
+            Windows)
+              export PATH="/c/mingw64/bin:$PATH"
+              echo "$VULKAN_SDK"
+              gcc --version
+              g++ --version
+              gcc -march=native -Q --help=target
+              ;;
+            macOS)
+              cc --version
+              c++ --version
+              xcrun --show-sdk-version
+              sysctl -n machdep.cpu.brand_string
+              sysctl -a | awk '/^machdep\.cpu\..*features:|^hw\.optional\./' | LC_ALL=C sort
+              ;;
+            Linux)
+              gcc-12 --version
+              g++-12 --version
+              dpkg-query -W libc6-dev libstdc++-12-dev libvulkan-dev glslc libshaderc1
+              ;;
+          esac
+        }
+        fingerprint=$(fingerprint_inputs | git hash-object --stdin)
         echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
     - name: Restore llama.cpp link libraries

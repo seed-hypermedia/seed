@@ -410,12 +410,6 @@ export const TOOLCHAIN_PIN_EXCEPTIONS = [
     pin: '24',
     reason: 'npm trusted publishing needs npm >= 11.5, bundled with Node 24',
   },
-  {
-    file: '.github/workflows/seed-exact.yml',
-    tool: 'bun',
-    pin: '1.4.2',
-    reason: 'the external exact app pins its own Bun, separate from the repo toolchain',
-  },
 ]
 
 function checkPin(out, file, line, tool, pin, mise) {

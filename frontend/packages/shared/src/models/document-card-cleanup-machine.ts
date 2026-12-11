@@ -174,23 +174,6 @@ type CoordinatorContext = {
   lastNow: number
 }
 
-function defaultEffects(): CleanupCoordinatorEffects {
-  const fail = async () => {
-    throw new Error('Document card cleanup machine effects were not provided')
-  }
-  return {
-    now: () => Date.now(),
-    getParentDocumentId: () => null,
-    scheduleCleanup: () => {},
-    loadParentDraft: fail,
-    loadParentDocument: fail,
-    cleanupParentDraft: fail as CleanupJobEffects['cleanupParentDraft'],
-    planPublishedParent: () => ({changes: [], removedBlockIds: []}),
-    publishParentUpdate: fail as CleanupJobEffects['publishParentUpdate'],
-    invalidateParent: () => {},
-  }
-}
-
 /** Creates an empty queue for an installation with no saved jobs. */
 export function emptyDocumentCardCleanupStore(): DocumentCardCleanupStore {
   return {schemaVersion: 2, coordinatorState: 'idle', jobs: []}
@@ -1001,11 +984,6 @@ export function createDocumentCardCleanupCoordinatorMachine(effects: CleanupCoor
     },
   })
 }
-
-/** Unconfigured job machine for visualization; running apps supply platform effects. */
-export const documentCardCleanupJobMachine = createDocumentCardCleanupJobMachine(defaultEffects())
-/** Unconfigured coordinator for visualization; running apps supply platform effects. */
-export const documentCardCleanupCoordinatorMachine = createDocumentCardCleanupCoordinatorMachine(defaultEffects())
 
 /** Selects serializable queue state without persisting in-flight promise actors. */
 export function getPublicDocumentCardCleanupSnapshot(snapshot: {

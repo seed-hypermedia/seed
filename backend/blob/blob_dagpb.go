@@ -38,7 +38,7 @@ func indexDagPB(ictx *indexingCtx, _ int64, eb Encoded[datamodel.Node]) (err err
 
 	// DagPB nodes, which are basically media files and other kinds of attachments, are considered private in the beginning,
 	// until they are included in some public document, public profile, or any other public "parent" / "container" resource.
-	sb := newSimpleStructuralBlob(c, TypeDagPB, VisibilityPrivate)
+	sb := newSimpleStructuralBlob(c, TypeDagPB)
 
 	if err := traversal.WalkLocal(v, func(_ traversal.Progress, n ipld.Node) error {
 		pblink, ok := n.(dagpb.PBLink)

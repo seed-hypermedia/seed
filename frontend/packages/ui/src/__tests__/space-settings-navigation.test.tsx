@@ -8,11 +8,18 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 // The publish call, which each platform supplies, and the search that needs a backend.
 const mutateAsync = vi.hoisted(() => vi.fn())
-const navigate = vi.hoisted(() => vi.fn())
-vi.mock('../hm-doc-url-input', () => ({HMDocURLInput: () => null}))
-vi.mock('@shm/shared/utils/navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@shm/shared/utils/navigation')>()),
-  useNavigate: () => navigate,
+// Picking a document needs search; a button stands in that picks the Team document.
+vi.mock('../hm-doc-url-input', () => ({
+  HMDocURLInput: ({onUpdate}: {onUpdate: (link: string, title?: string) => void}) => (
+    <button type="button" onClick={() => onUpdate('hm://space/team', 'Team')}>
+      Pick Team
+    </button>
+  ),
+}))
+// Every linked document is titled "Team".
+vi.mock('@shm/shared/models/entity', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@shm/shared/models/entity')>()),
+  useResource: () => ({data: {type: 'document', document: {metadata: {name: 'Team'}}}}),
 }))
 
 import {
@@ -147,7 +154,8 @@ describe('SpaceSettingsNavigation', () => {
         handle.dispatchEvent(event)
       })
     }
-    const floatingCopy = () => container.querySelector<HTMLElement>('[data-nav-item-id="a"][aria-hidden="true"]')
+    // The floating copy goes on the body, outside the tab.
+    const floatingCopy = () => document.querySelector<HTMLElement>('[data-nav-item-id="a"][aria-hidden="true"]')
 
     pointer('pointerdown', 10, 20)
     expect(floatingCopy()?.textContent).toContain('Link a')
@@ -176,7 +184,7 @@ describe('SpaceSettingsNavigation', () => {
         handle.dispatchEvent(event)
       })
     }
-    const floatingCopies = () => container.querySelectorAll('[aria-hidden="true"][data-nav-item-id]')
+    const floatingCopies = () => document.querySelectorAll('[aria-hidden="true"][data-nav-item-id]')
 
     pointer(firstHandle, 'pointerdown', 1)
     pointer(secondHandle, 'pointerdown', 2)
@@ -207,7 +215,7 @@ describe('SpaceSettingsNavigation', () => {
     pointer('pointerdown')
     pointer('pointercancel')
 
-    expect(container.querySelector('[aria-hidden="true"][data-nav-item-id]')).toBeNull()
+    expect(document.querySelector('[aria-hidden="true"][data-nav-item-id]')).toBeNull()
     expect(button('Save').disabled).toBe(true)
   })
 
@@ -334,8 +342,8 @@ describe('Add link dialog', () => {
   })
 })
 
-describe('Header add-link button', () => {
-  function renderHeaderButton(home: HMDocument, placement: 'header' | 'menu' = 'header') {
+describe('Top bar links control', () => {
+  function renderControl(home: HMDocument, placement: 'header' | 'menu' = 'header') {
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -348,58 +356,187 @@ describe('Header add-link button', () => {
         </TooltipProvider>,
       )
     })
-    act(() => button('Add or edit links').click())
   }
-  // The dialog renders in a portal, outside the button's container.
+  // Dialogs render in a portal, outside the control's container. The last match is in the topmost dialog.
   function dialogButton(label: string) {
-    return Array.from(document.body.querySelectorAll('button')).find((el) => el.textContent?.trim() === label)!
+    return Array.from(document.querySelectorAll('[role="dialog"] button, [role="alertdialog"] button'))
+      .filter((el) => el.textContent?.trim() === label || el.getAttribute('aria-label') === label)
+      .at(-1) as HTMLButtonElement
+  }
+  function dialogTitles() {
+    return Array.from(document.querySelectorAll('[role="dialog"] h2, [role="alertdialog"] h2')).map(
+      (h) => h.textContent,
+    )
   }
   function type(input: HTMLInputElement, value: string) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
     input.dispatchEvent(new Event('input', {bubbles: true}))
   }
-
-  beforeEach(() => navigate.mockReset())
-
-  it('publishes a new link straight away, after the existing ones', async () => {
-    renderHeaderButton(homeWithLinks([navLink('a')]))
-
+  function addExternalLink(url: string, name: string) {
     act(() => document.querySelector<HTMLButtonElement>('button[role="radio"][value="external"]')!.click())
-    act(() => type(document.querySelector<HTMLInputElement>('input[aria-label="URL"]')!, 'example.com'))
-    act(() => type(document.querySelector<HTMLInputElement>('#nav-link-name')!, 'Example'))
+    act(() => type(document.querySelector<HTMLInputElement>('input[aria-label="URL"]')!, url))
+    act(() => type(document.querySelector<HTMLInputElement>('#nav-link-name')!, name))
+  }
+  function publishedIds() {
+    return mutateAsync.mock.calls[0]![0].navigation.map((item: HMNavigationItem) => item.id)
+  }
+
+  it('offers Add link on an empty bar, and publishes the new link straight away', async () => {
+    renderControl(homeWithLinks([]))
+
+    act(() => button('Add link').click())
+    addExternalLink('example.com', 'Example')
     await act(async () => dialogButton('Add link').click())
 
     expect(mutateAsync).toHaveBeenCalledTimes(1)
     expect(mutateAsync.mock.calls[0]![0].navigation).toEqual([
-      navLink('a'),
       expect.objectContaining({text: 'Example', link: 'https://example.com'}),
     ])
     expect(document.querySelector('[role="dialog"]')).toBeNull()
   })
 
-  it('offers only the way to make room once the top bar is full', () => {
-    renderHeaderButton(homeWithLinks(Array.from({length: MAX_NAV_LINKS}, (_, i) => navLink(String(i)))))
+  it('starts a new link at a document, and says where each kind of link opens', () => {
+    renderControl(homeWithLinks([]))
+    act(() => button('Add link').click())
 
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('The top bar is full')
-    expect(document.body.textContent).toContain(`The top bar can hold up to ${MAX_NAV_LINKS} links`)
-    expect(document.querySelector('[role="dialog"] input, [role="dialog"] [role="radio"]')).toBeNull()
-    expect(dialogButton('Add link')).toBeUndefined()
-    expect(dialogButton('Manage links')).toBeDefined()
+    expect(document.querySelector('button[role="radio"][value="document"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(document.body.textContent).toContain('Pick a document above')
+    act(() => dialogButton('Pick Team').click())
+    expect(document.body.textContent).toContain('Opens Team')
+
+    act(() => document.querySelector<HTMLButtonElement>('button[role="radio"][value="external"]')!.click())
+    expect(document.body.textContent).toContain('Opens in a new tab')
+
+    addExternalLink('example.com', 'Example')
+    expect(document.body.textContent).toContain('Opens https://example.com in a new tab')
+    expect(document.body.textContent).toContain('7/20')
+    expect(document.querySelector<HTMLInputElement>('#nav-link-name')!.maxLength).toBe(20)
   })
 
-  it('appears as a list item in the phone menu and opens the same dialog', () => {
-    renderHeaderButton(homeWithLinks([navLink('a')]), 'menu')
+  it('always shows Add link, while the pencil waits for the pointer on desktop', () => {
+    renderControl(homeWithLinks([]))
+    expect(button('Add link')!.className).not.toContain('opacity-0')
+    act(() => root.unmount())
+    container.remove()
 
-    expect(button('Add or edit links').className).toContain('w-full')
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Add link to the top bar')
+    renderControl(homeWithLinks([navLink('a')]))
+    const pencil = button('Edit top bar links')!
+    expect(pencil.className).toContain('opacity-0')
+    expect(pencil.className).toContain('group-hover/nav:opacity-100')
+    expect(pencil.className).toContain('[@media(hover:none)]:opacity-100')
   })
 
-  it('sends the owner to the Navigation settings to edit links', () => {
-    renderHeaderButton(homeWithLinks([navLink('a')]))
+  it('becomes a pencil once the bar has links, opening the links with Home first', () => {
+    renderControl(homeWithLinks([navLink('a'), {id: 'b', type: 'Link', text: 'Web', link: 'https://alberti.studio'}]))
 
-    act(() => dialogButton('Manage links').click())
+    expect(button('Add link')).toBeUndefined()
+    act(() => button('Edit top bar links').click())
 
-    expect(navigate).toHaveBeenCalledWith({key: 'site-settings', id: hmId('space'), tab: 'navigation'})
+    expect(dialogTitles()).toEqual(['Top bar links'])
+    const dialog = document.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Always first')
+    expect(dialog.textContent).toContain('Team · Document')
+    expect(dialog.querySelector('a[href="https://alberti.studio"]')?.getAttribute('target')).toBe('_blank')
+  })
+
+  it('says the bar is empty once every link is removed', () => {
+    renderControl(homeWithLinks([navLink('a')]))
+    act(() => button('Edit top bar links').click())
+    expect(document.body.textContent).not.toContain('No links yet')
+
+    act(() => dialogButton('Remove Link a').click())
+
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+      'No links yet. Add the few places members visit most.',
+    )
+  })
+
+  it('publishes renames, moves and removals together on Done', async () => {
+    renderControl(homeWithLinks([navLink('a'), navLink('b'), navLink('c')]))
+    act(() => button('Edit top bar links').click())
+
+    act(() => dialogButton('Move Link c up').click())
+    act(() => dialogButton('Remove Link a').click())
+    act(() => type(document.querySelector<HTMLInputElement>('input[aria-label="Name of Link b"]')!, ' About '))
+    expect(mutateAsync).not.toHaveBeenCalled()
+
+    await act(async () => dialogButton('Done').click())
+
+    expect(mutateAsync).toHaveBeenCalledTimes(1)
+    expect(publishedIds()).toEqual(['c', 'b'])
+    expect(mutateAsync.mock.calls[0]![0].navigation[1].text).toBe('About')
     expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('closes on Done without publishing when nothing changed', async () => {
+    renderControl(homeWithLinks([navLink('a')]))
+    act(() => button('Edit top bar links').click())
+
+    await act(async () => dialogButton('Done').click())
+
+    expect(mutateAsync).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('keeps Done off while a link has no name', () => {
+    renderControl(homeWithLinks([navLink('a')]))
+    act(() => button('Edit top bar links').click())
+
+    act(() => type(document.querySelector<HTMLInputElement>('input[aria-label="Name of Link a"]')!, '  '))
+
+    expect(dialogButton('Done').disabled).toBe(true)
+  })
+
+  it('asks before closing with unsaved changes, and discards them only when told', () => {
+    renderControl(homeWithLinks([navLink('a'), navLink('b')]))
+    act(() => button('Edit top bar links').click())
+    act(() => dialogButton('Remove Link a').click())
+
+    act(() => dialogButton('Close').click())
+    expect(document.body.textContent).toContain('Your changes to the top bar links will be lost.')
+
+    act(() => dialogButton('Keep editing').click())
+    expect(dialogTitles()).toEqual(['Top bar links'])
+
+    act(() => dialogButton('Close').click())
+    act(() => dialogButton('Discard').click())
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    expect(mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('adds a link to the list, published with the rest on Done', async () => {
+    renderControl(homeWithLinks([navLink('a')]))
+    act(() => button('Edit top bar links').click())
+
+    act(() => dialogButton('Add link').click())
+    addExternalLink('example.com', 'Example')
+    act(() => dialogButton('Add link').click())
+
+    expect(mutateAsync).not.toHaveBeenCalled()
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Name of Example"]')).not.toBeNull()
+
+    await act(async () => dialogButton('Done').click())
+    expect(mutateAsync.mock.calls[0]![0].navigation).toEqual([
+      navLink('a'),
+      expect.objectContaining({text: 'Example', link: 'https://example.com'}),
+    ])
+  })
+
+  it('stops adding links once the top bar is full', () => {
+    renderControl(homeWithLinks(Array.from({length: MAX_NAV_LINKS}, (_, i) => navLink(String(i)))))
+    act(() => button('Edit top bar links').click())
+
+    expect(dialogButton('Add link').disabled).toBe(true)
+  })
+
+  it('appears in the phone menu as Add link, then as Edit links', () => {
+    renderControl(homeWithLinks([]), 'menu')
+    expect(button('Add link').className).toContain('w-full')
+    act(() => root.unmount())
+    container.remove()
+
+    renderControl(homeWithLinks([navLink('a')]), 'menu')
+    act(() => button('Edit links').click())
+    expect(dialogTitles()).toEqual(['Top bar links'])
   })
 })

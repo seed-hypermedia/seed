@@ -4,7 +4,7 @@ import (
 	context "context"
 	"encoding/json"
 	"fmt"
-	"seed/backend/api/entities/v1alpha"
+	entities "seed/backend/api/entities/v1alpha"
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
@@ -1166,6 +1166,7 @@ func TestDelegatedCommentEventAuthority(t *testing.T) {
 	srv := newTestServer(t, "alice")
 	idx, err := blob.OpenIndex(t.Context(), srv.db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 	bob := coretest.NewTester("bob")
 	alice := coretest.NewTester("alice")
 	now := time.Now().Round(blob.ClockPrecision)
@@ -1176,7 +1177,7 @@ func TestDelegatedCommentEventAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, idx.Put(t.Context(), target))
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice.Account.Principal(), "", []cid.Cid{target.CID}, cid.Undef, cid.Undef,
-		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityPublic, now)
+		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegated"}}}, blob.VisibilityDefault, now)
 	require.NoError(t, err)
 	require.NoError(t, idx.Put(t.Context(), comment))
 	events, err := srv.ListEvents(t.Context(), &activity.ListEventsRequest{FilterEventType: []string{"Comment"}, FilterAuthors: []string{bob.Account.Principal().String()}})

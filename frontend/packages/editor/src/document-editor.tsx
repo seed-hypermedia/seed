@@ -5,6 +5,7 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {hypermediaUrlToHref, RenderResourceProvider, useOpenUrl, useUniversalAppContext} from '@shm/shared'
 import type {DocumentContentProps} from '@shm/shared/document-content-props'
+import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import type {EditCursorPosition} from '@shm/shared/models/document-machine'
 import {useEditorHandlersRef} from '@shm/shared/models/editor-handlers-context'
 import {
@@ -18,7 +19,7 @@ import {getRemovedChildReferenceTargets, hmLinkTargetsDocument} from '@shm/share
 import {useImageUrl} from '@shm/ui/get-file-url'
 import {Extension} from '@tiptap/core'
 import {Plugin, PluginKey, NodeSelection as PMNodeSelection, TextSelection} from 'prosemirror-state'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react'
 import {
   BlockHoverActionsPositioner,
   BlockNoteEditor,
@@ -135,6 +136,10 @@ function removeDeletedDocumentEmbedsFromEditorBlocks(
     removedBlockIds: actualRemovedBlockIds,
   }
 }
+
+// Home is where members land, so its empty editor names the kinds of content it can hold.
+const HOME_EDITOR_PLACEHOLDER = 'Write, or press + / type / to add images, videos, a document or an embed'
+const homeEditorStyle = {'--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER)} as CSSProperties
 
 export function DocumentEditor({
   blocks,
@@ -709,6 +714,8 @@ export function DocumentEditor({
   // tree on every parent render. An inline arrow here was causing
   // HMFormattingToolbar to mount/unmount continuously, wiping its panel
   // state
+  // The web Home draft lives at a draft path, so the override says it is home.
+  const isHome = useIsHomeDraftOverride() ?? !resourceId.path?.length
   const hmFormattingToolbar = useCallback(
     (p: FormattingToolbarProps<any>) => <HMFormattingToolbar {...p} docId={resourceId} />,
     [resourceId],
@@ -720,6 +727,7 @@ export function DocumentEditor({
         <BlockNoteView
           editor={editor}
           className="hm-prose draft-editor"
+          style={isHome ? homeEditorStyle : undefined}
           data-highlight-resource={resourceId.id}
           data-publish-shortcut="allow"
         >

@@ -2,17 +2,7 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to
 import {EditorToggledStyle, HMBlockChildrenType, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {Button} from '@shm/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@shm/ui/components/popover'
-import {
-  Code,
-  Emphasis,
-  HeadingIcon,
-  OrderedList,
-  Strikethrough,
-  Strong,
-  Type,
-  Underline,
-  UnorderedList,
-} from '@shm/ui/icons'
+import {Code, Emphasis, Strikethrough, Strong, Type, Underline, UnorderedList} from '@shm/ui/icons'
 import {Tooltip} from '@shm/ui/tooltip'
 import {usePopoverState} from '@shm/ui/use-popover-state'
 import {cn} from '@shm/ui/utils'
@@ -183,29 +173,6 @@ const toggleStyles = [
     name: 'Code (Mod+E)',
     icon: <Code className="size-4" />,
     style: 'code' as EditorToggledStyle,
-  },
-]
-
-export const blockDropdownItems: BlockTypeDropdownItem[] = [
-  {
-    name: 'Paragraph',
-    type: 'paragraph',
-    icon: Type,
-  },
-  {
-    name: 'Heading',
-    type: 'heading',
-    icon: <HeadingIcon className="size-4" />,
-  },
-  {
-    name: 'Bullet List',
-    type: 'bulletListItem',
-    icon: <UnorderedList className="size-4" />,
-  },
-  {
-    name: 'Numbered List',
-    type: 'numberedListItem',
-    icon: <OrderedList className="size-4" />,
   },
 ]
 

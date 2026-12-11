@@ -35,6 +35,8 @@ var tableSpecs = []TableSpec{
 	{Name: T_Peers, Kind: TableKindPermanent},
 	{Name: T_Wallets, Kind: TableKindPermanent},
 	{Name: T_Domains, Kind: TableKindPermanent},
+	{Name: T_Areas, Kind: TableKindPermanent},
+	{Name: T_BlobPlacements, Kind: TableKindPermanent},
 
 	{Name: T_BlobLinks, Kind: TableKindDerived},
 	{Name: T_ResourceLinks, Kind: TableKindDerived},
@@ -57,15 +59,14 @@ var tableSpecs = []TableSpec{
 	{Name: T_Fts, Kind: TableKindDerived},
 	{Name: T_FtsIndex, Kind: TableKindDerived},
 	{Name: T_FtsTexts, Kind: TableKindDerived},
-	{Name: T_BlobVisibility, Kind: TableKindDerived},
+	{Name: T_SyncIndexes, Kind: TableKindDerived},
+	{Name: T_SyncItems, Kind: TableKindDerived},
 	// The maintained RBSR index is derived: drop it on reindex and let it
 	// re-materialize lazily on the next reconcile.
-	{Name: T_RbsrItem, Kind: TableKindDerived},
-	{Name: T_RbsrScope, Kind: TableKindDerived},
 
 	// Views and SQLite virtual-table backing tables are not part of reindexing.
 	{Name: T_BlobLinksWithTypes, Kind: TableKindIgnored},
-	{Name: T_PublicBlobs, Kind: TableKindIgnored},
+	{Name: T_OpenPlacements, Kind: TableKindIgnored},
 	{Name: T_EmbeddingsChunks, Kind: TableKindIgnored},
 	{Name: T_EmbeddingsInfo, Kind: TableKindIgnored},
 	{Name: T_EmbeddingsMetadatachunks00, Kind: TableKindIgnored},

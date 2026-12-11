@@ -5,6 +5,7 @@ import (
 	"seed/backend/hmnet/netutil"
 	"testing"
 
+	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,4 +26,13 @@ func TestAddrs(t *testing.T) {
 	require.Equal(t, want, info.String())
 
 	require.Equal(t, addrs, AddrInfoToStrings(info))
+}
+
+func TestParseProtocolIDMultiDigitVersion(t *testing.T) {
+	pinfo, err := ParseProtocolID("/hypermedia/0.10.0")
+	require.NoError(t, err)
+	require.Equal(t, "0.10.0", pinfo.Version)
+
+	_, ok := FindHypermediaProtocol([]protocol.ID{"/ipfs/id/1.0.0", "/hypermedia/0.10.0-testnet"})
+	require.True(t, ok)
 }

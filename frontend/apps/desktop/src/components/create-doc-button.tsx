@@ -27,16 +27,8 @@ import {CreateAppDialog, CreateToolDialog, CreateTriggerDialog} from '@shm/ui/ap
 import type {AppRef} from '@shm/ui/apps/publish'
 import {appResourceKind} from '@shm/ui/apps/tabs'
 import {useAgentServerOptions} from '@shm/ui/agents/models'
-import {Button} from '@shm/ui/button'
 import {DocumentCreateButton} from '@shm/ui/document-create-button'
 import {toast} from '@shm/ui/toast'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@shm/ui/components/dropdown-menu'
 import {Add} from '@shm/ui/icons'
 import {MenuItemType} from '@shm/ui/options-dropdown'
 import {emptyStructSchema} from '@shm/ui/schema/schema-editor'
@@ -48,7 +40,7 @@ import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {useImportDialog, useImporting} from './import-doc-button'
 import {client} from '@/trpc'
-import {appendDraftCardToEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
+import {appendDraftCardToEditorBlocks, insertDraftCardEmbed} from '@shm/shared/utils/document-card-cleanup'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 
@@ -241,44 +233,6 @@ function useCreateAgentAtLocation(
   return {open, content: dialog.content}
 }
 
-function CreateDocumentButtonContent({locationId}: {locationId: UnpackedHypermediaId}) {
-  const {menuItem, content} = useCreateDocumentMenuItem({locationId})
-
-  if (!menuItem) return null
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="default" size="sm" className="justify-center">
-            <Add className="size-4" />
-            <span className="truncate">New</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          {menuItem.children?.map((item) => (
-            <div key={item.key}>
-              {item.key === 'import' ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem onClick={(event) => item.onClick?.(event as any)}>
-                {item.icon}
-                {item.label}
-              </DropdownMenuItem>
-            </div>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {content}
-    </>
-  )
-}
-
-/** Renders the standalone document creation dropdown used outside the document top bar. */
-export function CreateDocumentButton({locationId}: {locationId?: UnpackedHypermediaId}) {
-  if (!locationId) return null
-
-  return <CreateDocumentButtonContent locationId={locationId} />
-}
-
 /**
  * Append a draft Card embed for `draftId` to the current doc's editor content.
  * Inserts through the live editor when mounted so autosave persists it; falls
@@ -286,17 +240,10 @@ export function CreateDocumentButton({locationId}: {locationId?: UnpackedHyperme
  * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
  * published-preview / metadata state on an editable published doc).
  */
-function appendDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+export function appendDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
   const editor = getEditor()
   if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
-    const blocks = editor.topLevelBlocks
-    const lastBlock = blocks[blocks.length - 1]
-    const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}} as any
-    if (lastBlock) {
-      editor.insertBlocks([embedBlock], lastBlock, 'after')
-    } else {
-      editor.insertBlocks([embedBlock], blocks[0] ?? {id: ''}, 'before')
-    }
+    insertDraftCardEmbed(editor, draftId)
     return
   }
   if (!parentDraftId) return

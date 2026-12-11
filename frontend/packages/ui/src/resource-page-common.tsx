@@ -1,21 +1,5 @@
-import {ErrorBoundary} from 'react-error-boundary'
-import {ActivityPanelPortal} from './activity-panel-layout'
-import {AppDocumentView} from './apps/app-view'
-import {appResourceKind, agentResourceTabs, appResourceTabs} from './apps/tabs'
 import {parentDocumentId} from '@seed-hypermedia/client/apps'
-import {AgentHomeComposer} from './agents/home-composer'
-import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
-import {ToolCallView} from './apps/tool-call-view'
-import {ToolDocumentView} from './apps/tool-view'
-import {TriggerDocumentView} from './apps/trigger-view'
-import {ConnectionsPanel} from './connections-panel'
-import {PanelHeader} from './panel-header'
-import {groupDocumentConnections} from '@shm/shared/connections'
-import {useQueryClient} from '@tanstack/react-query'
-import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
-import {queryDocumentComments} from '@shm/shared/models/queries'
 import type {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
-import {AgentDocumentView} from './agent-document-view'
 import {
   BlockRange,
   countCustomMetadataFields,
@@ -44,24 +28,26 @@ import {
   getSpaceName,
   hmId,
   NavRoute,
-  ProfileTab,
   packHmId,
+  ProfileTab,
   replaceRouteDocumentId,
-  UNKNOWN_PROFILE_NAME,
   routeToHref,
+  UNKNOWN_PROFILE_NAME,
   unpackHmId,
   useUniversalAppContext,
   deriveDocumentType,
   getCollectionQueryBlockFromContent,
 } from '@shm/shared'
+import {commentThreadSelection, getCommentThread} from '@shm/shared/comments'
 import {
-  CommentsProvider,
   CommentDraftReferenceProvider,
-  useCommentDraftReferences,
+  CommentsProvider,
   isRouteEqualToCommentTarget,
+  useCommentDraftReferences,
   useCommentsServiceContext,
   useHackyAuthorsSubscriptions,
 } from '@shm/shared/comments-service-provider'
+import {groupDocumentConnections} from '@shm/shared/connections'
 import {IS_DESKTOP, NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
 import {blockToPlainText} from '@shm/shared/content-to-text'
 import type {
@@ -89,7 +75,7 @@ import {
 import {useExploreResults} from '@shm/shared/models/explore'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useInteractionSummary} from '@shm/shared/models/interaction-summary'
-import {queryQueryBlock} from '@shm/shared/models/queries'
+import {queryDocumentComments, queryQueryBlock} from '@shm/shared/models/queries'
 import {sortTermToDocumentSort} from '@shm/shared/models/query-block-sort'
 import {getQueryBlockInput} from '@shm/shared/query-block-input'
 import {ATTRIBUTE_BINDING_KEYS, type BindingSchemaKey} from '@shm/shared/models/schema-draft'
@@ -129,10 +115,8 @@ import {QueryBlockDraftSlotData, useQueryBlockDrafts} from '@shm/shared/query-bl
 import {getExpandedDocumentPanel, getRoutePanel} from '@shm/shared/routes'
 import {useOpenUrl, useUniversalClient} from '@shm/shared/routing'
 import {readSpaceSettings, resolveDocumentDisplay} from '@shm/shared/space-settings'
-import {DocumentPageView, documentPageCid} from './document-page'
-import {usePublishError} from './editing-toolbar'
-import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {allDocumentsRouteFromState, allDocumentsStateFromRoute} from '@shm/shared/utils/all-documents-view'
+import {getBreadcrumbDocumentIds, isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {
   activityFilterToSlug,
   activitySlugToFilter,
@@ -144,38 +128,49 @@ import {
   routeToUrl,
 } from '@shm/shared/utils/entity-id-url'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
+import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {getReservedLazyDraftBreadcrumbName} from '@shm/shared/utils/reserved-draft-ids'
 import {useDebounce} from '@shm/shared/utils/use-debounce'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {useQuery} from '@tanstack/react-query'
+import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {
   ArrowUp,
-  ChevronDown,
   Braces,
+  ChevronDown,
   FileText,
   Grid3X3,
   Info,
-  MessagesSquare,
-  Minimize2,
-  ShieldCheck,
-  SlidersHorizontal,
-  Users,
   LayoutGrid,
   List as ListIcon,
+  MessagesSquare,
+  Minimize2,
   Pencil,
   Plus,
   Quote,
   Search,
   Settings,
+  ShieldCheck,
+  SlidersHorizontal,
   Table as TableIcon,
   Trash,
+  Users,
 } from 'lucide-react'
 import {lazy, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
+import {ErrorBoundary} from 'react-error-boundary'
 import {AccountPage} from './account-page'
 import {ActivityContent, ActivityHeader} from './activity-panel'
+import {ActivityPanelPortal} from './activity-panel-layout'
+import {AgentDocumentView} from './agent-document-view'
+import {AgentHomeComposer} from './agents/home-composer'
+import {AgentHomeIntro, AgentPromptMigration} from './agents/prompt-migration'
 import {AllDocumentsPage} from './all-documents-page'
+import {AppDocumentView} from './apps/app-view'
+import {agentResourceTabs, appResourceKind, appResourceTabs} from './apps/tabs'
+import {ToolCallView} from './apps/tool-call-view'
+import {ToolDocumentView} from './apps/tool-view'
+import {TriggerDocumentView} from './apps/trigger-view'
 import {Button} from './button'
 import {ChildDeletionPublishDialog} from './child-deletion-publish-dialog'
 import {CollaboratorsPage, getRenderedCollaboratorsCount} from './collaborators-page'
@@ -190,24 +185,27 @@ import {
   AlertDialogTitle,
 } from './components/alert-dialog'
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from './components/dialog'
-import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
-import {ScrollArea} from './components/scroll-area'
 import {Input} from './components/input'
 import {Label} from './components/label'
+import {Popover, PopoverAnchor, PopoverContent, PopoverTrigger} from './components/popover'
+import {ScrollArea} from './components/scroll-area'
 import {Switch} from './components/switch'
+import {ConnectionsPanel} from './connections-panel'
+import {PageNotFoundOrCreateSpace} from './create-space-context'
 import {DirectoryPageContent} from './directory-page'
 import {CommentsFooterContext, DiscussionsPageContent} from './discussions-page'
 import {DocumentCover} from './document-cover'
 import {AuthorPayload, BreadcrumbEntry, DocumentHeader} from './document-header'
 import {DocumentMetadataAffordanceButtons, EditableDocumentMetadataFields} from './document-metadata-affordances'
 import {DocumentMetadataView} from './document-metadata-view'
+import {documentPageCid, DocumentPageView} from './document-page'
 import {DocumentTools} from './document-tools'
 import {DocumentTopBar} from './document-top-bar'
 import {DocumentVersionsPanel, isDocumentVersionsPanelRoute} from './document-versions-panel'
+import {usePublishError} from './editing-toolbar'
 import {ExplorePage} from './explore-page'
 import {Feed, type DraftVersionEntry} from './feed'
 import {FeedFilters} from './feed-filters'
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {HMEntityField, HMEntityLink} from './hm-entity-field'
 import {HMIcon} from './hm-icon'
 import {
@@ -224,16 +222,22 @@ import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHea
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
-import {PageNotFoundOrCreateSpace} from './create-space-context'
+import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
 import {HM_SCHEMAS, missingPropertyDefaults, nameForCid, nameToUrl} from './schema/engine'
 import {DepLists, SchemaNavContext, SchemaView} from './schema/explorer'
 import {libraryPageUrl, SchemaBrowserPage} from './schema/schema-browser'
-import {schemaDefinitionCid, SchemaDocumentHeaderActions, useSchemaMenuItems} from './schema/schema-document'
+import {
+  SCHEMA_DEFINITION_KEY,
+  schemaDefinitionCid,
+  SchemaDocumentHeaderActions,
+  useSchemaMenuItems,
+} from './schema/schema-document'
 import {emptyStructSchema, SchemaEditor} from './schema/schema-editor'
 import {useSchemaRegistry} from './schema/schema-registry-cid'
 import {
@@ -243,6 +247,7 @@ import {
   useParentDraftChildAttributesSchema,
   useResolvedSchema,
 } from './schema/schema-resolve'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select-dropdown'
 import {SiteFileBrowserLayout} from './site-file-browser-layout'
 import {EditNavPanePlacementContext, SiteHeader} from './site-header'
 import {useSpaceHome, useSpaceSettings} from './space-settings'
@@ -630,6 +635,20 @@ export function orderDocumentMenuItems(items: MenuItemType[]): MenuItemType[] {
 /** Returns a stable key for the exact document resource being viewed, including version state. */
 export function getDocumentResourceRouteKey(id: UnpackedHypermediaId): string {
   return `${id.id}@${id.version ?? ''}@${id.latest ? 'latest' : ''}`
+}
+
+/**
+ * The discussion route for a comment, rooted on its target document's space.
+ * The target is unversioned so the current discussion opens, as notification routes do.
+ */
+export function getCommentDiscussionRoute(comment: HMComment): NavRoute {
+  return {
+    key: 'comments',
+    id: hmId(comment.targetAccount, {
+      path: entityQueryPathToHmIdPath(comment.targetPath || ''),
+    }),
+    openComment: comment.id,
+  }
 }
 
 /** Returns true when the route should warn that it is pinned to an older document version. */
@@ -1164,7 +1183,7 @@ function getPanelTitle(panelKey: string | null): string {
 /** Renders a resource with a document-scoped queue for comment references. */
 export function ResourcePage(props: ResourcePageProps) {
   return (
-    <CommentDraftReferenceProvider key={props.docId.id}>
+    <CommentDraftReferenceProvider documentId={props.docId.id}>
       <ResourcePageContent {...props} />
     </CommentDraftReferenceProvider>
   )
@@ -1302,6 +1321,13 @@ function ResourcePageContent({
     subscribed: true,
     recursive: true,
   })
+
+  // A comment's id (hm://<author>/<tsid>) names the author's account, not the space of the
+  // document it discusses. Re-root the route so the sidebar, header and URL follow that space.
+  useEffect(() => {
+    if (!comment) return
+    replaceRoute(getCommentDiscussionRoute(comment))
+  }, [comment?.id])
 
   // Transient (non-fatal) resource state surfaced as a banner under the site header
   // while the document keeps rendering. Only meaningful after the doc has loaded at
@@ -1783,17 +1809,18 @@ export function computeHeaderData(siteHomeDocument: HMDocument | null): HeaderDa
         .filter((item): item is DocNavigationItem => item !== null && isValidSiteHeaderItem(item)) ?? []
     : []
 
-  const isCenterLayout =
-    siteHomeDocument?.metadata?.theme?.headerLayout === 'Center' ||
-    siteHomeDocument?.metadata?.layout === 'Seed/Experimental/Newspaper'
-
   return {
     items: homeNavigationItems,
     homeNavigationItems,
     directoryItems: [],
-    isCenterLayout,
+    isCenterLayout: isCenterHeaderLayout(siteHomeDocument?.metadata),
     siteHomeDocument,
   }
+}
+
+/** Whether a space's home metadata asks for the centred layout. */
+function isCenterHeaderLayout(metadata: HMMetadata | null | undefined): boolean {
+  return metadata?.theme?.headerLayout === 'Center' || metadata?.layout === 'Seed/Experimental/Newspaper'
 }
 
 function getLiveHeaderNavigationItems(
@@ -1924,7 +1951,11 @@ export function PageShell({
           'dark:bg-background flex max-h-full flex-col bg-white',
           // On desktop: fill viewport height for element scrolling (use dvh for mobile browsers)
           // On mobile: natural height for document scrolling
-          isMobile ? 'min-h-dvh has-[[data-all-documents-page]]:h-dvh has-[[data-document-page-main]]:h-dvh' : 'h-dvh',
+          IS_DESKTOP
+            ? 'h-dvh'
+            : isMobile
+              ? 'min-h-(--web-main-frame-content-height) has-[[data-all-documents-page]]:h-(--web-main-frame-content-height) has-[[data-document-page-main]]:h-(--web-main-frame-content-height)'
+              : 'h-(--web-main-frame-content-height)',
         )}
       >
         <SiteHeader
@@ -2002,12 +2033,16 @@ export function PageWrapper({
   const isHomeDoc = homeDraftOverride ?? !docId.path?.length
   const liveItems = liveNavigationItems ?? (isHomeDoc ? getLiveHeaderNavigationItems(machineNav) : undefined)
   const liveMetadata = liveHomeMetadata ?? (isHomeDoc ? machineMetadata : undefined)
+  // The home being edited, such as a new space's draft that is not published
+  // yet, lays out the header by its own metadata.
+  const liveHeaderData =
+    isHomeDoc && machineMetadata ? {...headerData, isCenterLayout: isCenterHeaderLayout(machineMetadata)} : headerData
 
   return (
     <PageShell
       siteHomeId={siteHomeId}
       docId={docId}
-      headerData={headerData}
+      headerData={liveHeaderData}
       document={document}
       rightActions={rightActions}
       editNavPane={editNavPane}
@@ -2519,6 +2554,9 @@ function DocumentBody({
   // Skip the queries for anonymous pending drafts.
   const isLocalOnlyDoc = isPendingSpaceUid(docId.uid)
   const directory = useDirectory(isLocalOnlyDoc ? null : docId)
+  // A document in the default area of a private space is closed to everyone but the space's members.
+  const space = useAccount(isLocalOnlyDoc || headerVisibility !== 'DEFAULT' ? null : docId.uid)
+  const closedBySpace = headerVisibility === 'DEFAULT' && !!space.data?.isPrivate
   const interactionSummary = useInteractionSummary(isLocalOnlyDoc ? null : docId)
   const commentsPanelSummary = useInteractionSummary(
     !isLocalOnlyDoc && panelKey === 'comments' ? commentsPanelTarget.docId : null,
@@ -2700,7 +2738,7 @@ function DocumentBody({
       collaborators: 'People',
       directory: 'Sub documents',
       activity: 'Activity',
-      'all-documents': 'All documents',
+      'all-documents': 'Library',
       metadata: 'Attributes',
     }
     if (activeView !== 'content' && activeView !== 'all-documents' && panelLabels[activeView]) {
@@ -3248,15 +3286,16 @@ function DocumentBody({
     activeView === 'explore'
       ? [...spaceBreadcrumbs, {label: 'Explore'}]
       : activeView === 'all-documents'
-        ? [{label: 'All documents'}]
+        ? [{label: 'Library'}]
         : spaceBreadcrumbs
   const documentTopBar = (
     <DocumentTopBar
       breadcrumbs={topBarBreadcrumbs}
       status={
-        !isHomeDoc && (headerVisibility === 'PRIVATE' || versionHeadCount > 1) ? (
+        !isHomeDoc && (headerVisibility === 'PRIVATE' || closedBySpace || versionHeadCount > 1) ? (
           <>
             {headerVisibility === 'PRIVATE' ? <PrivateBadge size="sm" /> : null}
+            {closedBySpace ? <DocumentPrivacyLock uid={docId.uid} visibility={headerVisibility} inheritedOnly /> : null}
             <MergedBadge count={versionHeadCount} size="sm" />
           </>
         ) : null
@@ -3316,6 +3355,7 @@ function DocumentBody({
           siteUrl={siteUrl}
           inlineCards={inlineCards}
           inlineInsert={inlineInsert}
+          contentTopInsert={activeView === 'content' ? contentTopInsert : undefined}
           DocumentContentComponent={DocumentContentComponent}
           onEditorReady={handleEditorReadyWrapped}
           existingDraftContent={effectiveContent}
@@ -3331,7 +3371,7 @@ function DocumentBody({
   )
 
   const mainPageContent = documentPage ? (
-    <div data-document-page-main className="flex min-h-0 flex-1 flex-col">
+    <div data-document-page-main className="relative flex min-h-0 flex-1 flex-col">
       {documentConversionDialog}
       {isPage && appTabs ? (
         <div className="shrink-0 px-5 py-1">
@@ -3612,7 +3652,6 @@ function DocumentBody({
                 <AgentPromptMigration docId={docId} document={document} canEdit={!!canEditCurrentRoute} />
               </>
             ) : null}
-            {activeView === 'content' && contentTopInsert ? contentTopInsert : null}
             {renderDocumentBody(showSidebars)}
             {isAgentDocument && activeView === 'content' ? (
               <AgentHomeComposer docId={docId} document={document} />
@@ -3863,6 +3902,7 @@ function EditableDocumentHeader({
   // Use machine context metadata if it has been changed, otherwise fall back to document metadata
   const name = ctx.metadata?.name ?? docMetadata?.name ?? ''
   const summary = ctx.metadata?.summary ?? docMetadata?.summary ?? ''
+  const intro = ctx.metadata?.intro ?? docMetadata?.intro ?? ''
   const metadata = {...(docMetadata || {}), ...ctx.metadata}
 
   return (
@@ -3916,6 +3956,7 @@ function EditableDocumentHeader({
     >
       <EditableDocumentMetadataFields
         name={name}
+        intro={intro}
         summary={summary}
         metadata={metadata}
         fileUpload={fileUpload}
@@ -4329,6 +4370,7 @@ function BindingSchemaSection({
     bindingKey === 'attributesSchema' && !draft && !ref && (inheritedIsDraft || effective.source === 'inherited')
   const parentId = docId.path?.length ? hmId(docId.uid, {path: docId.path.slice(0, -1)}) : null
   const focused = route.key === 'metadata' && route.focus === bindingKey
+  const attributeHighlighted = route.key === 'metadata' && route.attribute === bindingKey
   const label = bindingKey === 'attributesSchema' ? 'Attributes schema' : 'Children attributes schema'
   const blurb =
     bindingKey === 'attributesSchema'
@@ -4362,8 +4404,8 @@ function BindingSchemaSection({
   }, [draft, ref])
   const sectionRef = useRef<HTMLElement>(null)
   useEffect(() => {
-    if (focused) sectionRef.current?.scrollIntoView({block: 'start'})
-  }, [focused])
+    if (focused || attributeHighlighted) sectionRef.current?.scrollIntoView({block: 'start'})
+  }, [focused, attributeHighlighted])
 
   const header = (
     <div className="flex flex-col gap-0.5">
@@ -4386,7 +4428,11 @@ function BindingSchemaSection({
     return (
       <section
         ref={sectionRef}
-        className="border-border/60 mt-4 flex flex-col gap-3 rounded-lg border border-dashed p-3"
+        className={cn(
+          'border-border/60 mt-4 flex flex-col gap-3 rounded-lg border border-dashed p-3 transition-colors',
+          attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+        )}
+        data-attribute-key={attributeHighlighted ? bindingKey : undefined}
         data-testid={`binding-schema-${bindingKey}`}
       >
         <div className="flex items-center justify-between gap-3">
@@ -4450,7 +4496,11 @@ function BindingSchemaSection({
   return (
     <section
       ref={sectionRef}
-      className="border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3"
+      className={cn(
+        'border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3 transition-colors',
+        attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+      )}
+      data-attribute-key={attributeHighlighted ? bindingKey : undefined}
       data-testid={`binding-schema-${bindingKey}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -4519,8 +4569,10 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
   const canEditCurrentRoute = useDocumentSelector(selectCanEditCurrentRoute)
   const draftOverlayAllowed = useDocumentSelector(selectDraftOverlayAllowed)
   const openUrl = useOpenUrl()
+  const route = useNavRoute()
   const metadata = useRenderedMetadata(document)
   const cid = schemaDefinitionCid(metadata)
+  const attributeHighlighted = route.key === 'metadata' && route.attribute === SCHEMA_DEFINITION_KEY
   const draft = draftOverlayAllowed ? ctx.schemaDraft ?? null : null
   const {schema: published, isLoading} = useResolvedSchema(draft || !cid ? null : `ipfs://${cid}`)
   const edit = useCallback(
@@ -4534,6 +4586,10 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
     beginEditIfNeeded()
     send({type: 'change', metadata: {schemaDefinition: null} as any, schemaDraft: null})
   }, [beginEditIfNeeded, send])
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (attributeHighlighted) sectionRef.current?.scrollIntoView({block: 'start'})
+  }, [attributeHighlighted])
 
   const header = (
     <div className="flex flex-col gap-0.5">
@@ -4549,7 +4605,12 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
     if (!canEditCurrentRoute) return null
     return (
       <section
-        className="border-border/60 mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed p-3"
+        ref={sectionRef}
+        className={cn(
+          'border-border/60 mt-4 flex items-center justify-between gap-3 rounded-lg border border-dashed p-3 transition-colors',
+          attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+        )}
+        data-attribute-key={attributeHighlighted ? SCHEMA_DEFINITION_KEY : undefined}
         data-testid="schema-definition-section"
       >
         {header}
@@ -4562,7 +4623,12 @@ function SchemaDefinitionSection({document}: {document: HMDocument}) {
   const current = draft ?? (published ? stripLegacyLabels(published) : undefined)
   return (
     <section
-      className="border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3"
+      ref={sectionRef}
+      className={cn(
+        'border-border/60 bg-muted/20 mt-4 flex flex-col gap-3 rounded-lg border p-3 transition-colors',
+        attributeHighlighted && 'bg-highlight ring-ring/40 ring-2',
+      )}
+      data-attribute-key={attributeHighlighted ? SCHEMA_DEFINITION_KEY : undefined}
       data-testid="schema-definition-section"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -4675,6 +4741,7 @@ function DocumentMetadataPage({
         openUrl={openUrl}
         onCreateBlob={onCreateBlob}
         directEdit={directEdit}
+        highlightAttribute={route.key === 'metadata' ? route.attribute : undefined}
         addRawFieldOpen={route.key === 'metadata' && !!route.addRawField}
         onAddRawFieldOpenChange={(open) => {
           if (!open && route.key === 'metadata' && route.addRawField) {
@@ -5038,6 +5105,7 @@ function MainContent({
   siteUrl,
   inlineCards,
   inlineInsert,
+  contentTopInsert,
   DocumentContentComponent,
   onEditorReady,
   existingDraftContent,
@@ -5090,6 +5158,7 @@ function MainContent({
   siteUrl?: string
   inlineCards?: ReactNode
   inlineInsert?: ReactNode
+  contentTopInsert?: ReactNode
   DocumentContentComponent?: React.ComponentType<DocumentContentProps>
   onEditorReady?: (editor: any) => void
   existingDraftContent?: HMBlockNode[]
@@ -5303,6 +5372,7 @@ function MainContent({
           isBlockInPublishedVersion={isBlockInPublishedVersion}
           inlineCards={inlineCards}
           inlineInsert={inlineInsert}
+          contentTopInsert={contentTopInsert}
           DocumentContentComponent={DocumentContentComponent}
           onEditorReady={onEditorReady}
           existingDraftContent={existingDraftContent}
@@ -5336,6 +5406,7 @@ function ContentViewWithOutline({
   isBlockInPublishedVersion,
   inlineCards,
   inlineInsert,
+  contentTopInsert,
   DocumentContentComponent,
   onEditorReady,
   existingDraftContent,
@@ -5368,6 +5439,7 @@ function ContentViewWithOutline({
   isBlockInPublishedVersion?: (blockId: string) => boolean
   inlineCards?: ReactNode
   inlineInsert?: ReactNode
+  contentTopInsert?: ReactNode
   DocumentContentComponent?: React.ComponentType<DocumentContentProps>
   onEditorReady?: (editor: any) => void
   existingDraftContent?: HMBlockNode[]
@@ -5452,6 +5524,7 @@ function ContentViewWithOutline({
       )}
 
       <div {...mainContentProps} className={cn(mainContentProps.className, 'px-4 pt-8')}>
+        {contentTopInsert}
         <DocumentSchemaSection document={document} canEdit={canEdit} />
         {/* Everyone sees the required attributes; writers edit them in place. */}
         <RequiredAttributesEditor

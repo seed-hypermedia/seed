@@ -19,7 +19,7 @@ import {useResponsiveItems} from './use-responsive-items'
 
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {Lock} from 'lucide-react'
+import {ArrowUpRight, Lock} from 'lucide-react'
 import {AssistantPanelHeaderButton, AssistantPanelMenuItem} from './assistant-panel-toggle'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
 import {DocNavigationItem, DocumentOutline, DocumentSmallListItem, useNodesOutline} from './navigation'
@@ -28,7 +28,6 @@ import {Separator} from './separator'
 import {SiteLogo} from './site-logo'
 import {SiteSidebarToggle} from './site-sidebar-context'
 import {Tooltip} from './tooltip'
-import useMedia from './use-media'
 import {cn} from './utils'
 
 // Stable width estimator functions
@@ -127,7 +126,9 @@ export function SiteHeader({
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeView = homeDraftOverride ?? !!(docId && !docId.path?.length)
   const homeDoc = isHomeView
-    ? {document, id: docId} // On home page — document IS the home doc
+    ? // On home page — document IS the home doc. A home draft's page id names the
+      // draft (`/<uid>/-<draftId>`), so the logo takes the space's home id instead.
+      {document, id: homeDraftOverride ? siteHomeId : docId}
     : {document: siteHomeDocument ?? undefined, id: siteHomeId} // Non-home: use site home (may be undefined while loading)
   // Mobile-only menu trigger, rendered after the right actions so it sits at the far right.
   const mobileMenuButton = (
@@ -359,7 +360,11 @@ function NavItems({items, onClick}: {items?: DocNavigationItem[] | null; onClick
 function MobileWebLinkItem({item, onClick}: {item: DocNavigationItem; onClick?: () => void}) {
   const {linkProps} = useValidatedWebRouteLink(item.webUrl || null, {onClick, newWindow: true})
 
-  return <SmallListItem bold title={getMetadataName(item.metadata)} {...linkProps} />
+  return <SmallListItem bold title={getMetadataName(item.metadata)} iconAfter={<ExternalLinkMark />} {...linkProps} />
+}
+
+function ExternalLinkMark() {
+  return <ArrowUpRight aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
 }
 
 function MobileMenuOutline({
@@ -392,6 +397,7 @@ function OverflowMenuItem({
     visibility?: HMResourceVisibility
   }
 }) {
+  const isExternal = !item.draftId && !item.id && !!item.webUrl
   const {linkProps} = useValidatedWebRouteLink(
     item.draftId
       ? {key: 'draft', id: item.draftId}
@@ -399,13 +405,14 @@ function OverflowMenuItem({
         ? {key: 'document', id: {...item.id, latest: true, version: null}}
         : item.webUrl || '',
     // External links open in a new tab so readers keep their place on the site.
-    {newWindow: !item.draftId && !item.id && !!item.webUrl},
+    {newWindow: isExternal},
   )
   return (
     <DropdownMenuItem {...linkProps}>
       <div className="flex w-full items-center justify-between gap-2">
         <span>{getMetadataName(item.metadata)}</span>
         {item.visibility === 'PRIVATE' ? <Lock size={12} className="text-muted-foreground" /> : null}
+        {isExternal ? <ExternalLinkMark /> : null}
       </div>
     </DropdownMenuItem>
   )
@@ -426,6 +433,7 @@ function HeaderLinkItem({
   webUrl?: string | undefined
   visibility?: HMResourceVisibility
 }) {
+  const isExternal = !draftId && !id && !!webUrl
   const {linkProps} = useValidatedWebRouteLink(
     draftId
       ? {
@@ -440,7 +448,7 @@ function HeaderLinkItem({
           }
         : webUrl || null,
     // External links open in a new tab so readers keep their place on the site.
-    {newWindow: !draftId && !id && !!webUrl},
+    {newWindow: isExternal},
   )
   return (
     <div className={cn('flex items-center gap-1 px-1')}>
@@ -456,6 +464,7 @@ function HeaderLinkItem({
         {getMetadataName(metadata)}
       </a>
       {visibility === 'PRIVATE' ? <Lock size={12} className="text-muted-foreground" /> : null}
+      {isExternal ? <ExternalLinkMark /> : null}
       {draftId ? <DraftBadge /> : null}
     </div>
   )
@@ -500,8 +509,7 @@ export function SiteHeaderMenu({
   // the button, not the flex region wrapping it in the center layout.
   const editPaneEl = hasEditNav ? (
     <div
-      // Shown on hover on desktop and always on mobile.
-      className="shrink-0 opacity-0 transition-opacity group-hover/nav:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+      className="-ml-2.5 shrink-0"
       ref={(node) => {
         editNavPaneRef.current = node
         editNavPanePortalRef?.(node)
@@ -539,6 +547,7 @@ export function SiteHeaderMenu({
                 id={item.id}
                 metadata={item.metadata}
                 draftId={item.draftId}
+                webUrl={item.webUrl}
                 active={item.key === activeKey}
                 visibility={item.visibility}
               />
@@ -626,67 +635,3 @@ export function MobileMenu({
 }
 
 export type AutoHideSiteHeaderClassName = 'translate-y-0' | '-translate-y-full'
-
-export function useAutoHideSiteHeader(scrollContainerRef?: React.RefObject<HTMLElement>) {
-  const media = useMedia()
-  const prevScrollPos = useRef(0)
-  const [isHidden, setIsHidden] = useState(false)
-
-  useEffect(() => {
-    const handleScroll = () => {
-      let currentScrollPos: number
-
-      // Get scroll position from appropriate source
-      if (media.gtSm && scrollContainerRef?.current) {
-        // Desktop: use custom scroll container
-        currentScrollPos = scrollContainerRef.current.scrollTop
-      } else if (!media.gtSm) {
-        // Mobile: use window scroll
-        currentScrollPos = window.scrollY
-      } else {
-        // Desktop without container ref - skip
-        return
-      }
-
-      const threshold = 10 // Prevent flickering on small movements
-
-      // Only update if scroll difference is significant
-      if (Math.abs(currentScrollPos - prevScrollPos.current) < threshold) {
-        return
-      }
-
-      // Hide when scrolling down past 50px, show when scrolling up
-      if (currentScrollPos > prevScrollPos.current && currentScrollPos > 50) {
-        setIsHidden(true)
-      } else {
-        setIsHidden(false)
-      }
-
-      prevScrollPos.current = currentScrollPos
-    }
-
-    // Attach scroll listener to appropriate target
-    if (media.gtSm && scrollContainerRef?.current) {
-      // Desktop: listen to custom container
-      const container = scrollContainerRef.current
-      container.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        container.removeEventListener('scroll', handleScroll)
-      }
-    } else if (!media.gtSm) {
-      // Mobile: listen to window
-      window.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        window.removeEventListener('scroll', handleScroll)
-      }
-    }
-    // Desktop without scroll ref - no cleanup needed
-    return undefined
-  }, [media.gtSm, scrollContainerRef])
-
-  return {
-    hideSiteHeaderClassName: isHidden ? '-translate-y-full' : ('translate-y-0' as AutoHideSiteHeaderClassName),
-    hideMobileBarClassName: isHidden ? 'opacity-40' : '',
-    onScroll: () => {}, // Keep for backward compatibility
-  }
-}

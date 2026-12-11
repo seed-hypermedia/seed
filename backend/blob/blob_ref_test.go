@@ -44,7 +44,7 @@ func TestRefCausality(t *testing.T) {
 	time.Sleep(time.Millisecond)
 
 	// Create a Ref pointing to c2.
-	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	blobs := colx.SlicePermutations([]struct {
@@ -66,6 +66,7 @@ func TestRefCausality(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			toPut := make([]blocks.Block, 0, len(test))
 			for _, blob := range test {
@@ -112,7 +113,7 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 	require.NoError(t, err)
 
 	refTime := clock.MustNow()
-	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPublic)
+	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityDefault)
 	require.NoError(t, err)
 	privateRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPrivate)
 	require.NoError(t, err)
@@ -126,6 +127,7 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), change))
 			for _, ref := range refs {
 				require.NoError(t, idx.Put(t.Context(), ref))
@@ -135,9 +137,9 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, VisibilityPrivate, visibility)
 
-			storedVisibility, err := sqlitex.QueryOnePool[string](t.Context(), db, "SELECT visibility FROM document_generations WHERE resource = (SELECT id FROM resources WHERE iri = ?)", iri)
+			private, err := sqlitex.QueryOnePool[string](t.Context(), db, "SELECT "+SQLDocumentVisibility("(SELECT id FROM resources WHERE iri = ?)"), iri)
 			require.NoError(t, err)
-			require.Equal(t, string(VisibilityPrivate), storedVisibility)
+			require.Equal(t, string(VisibilityPrivate), private)
 		})
 	}
 }

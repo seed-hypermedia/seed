@@ -2,21 +2,6 @@ import {client} from '@/trpc'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useMutation, useQuery} from '@tanstack/react-query'
-export {isNotificationEventRead} from './notification-read-logic'
-
-export type LocalNotificationReadState = {
-  accountId: string
-  markAllReadAtMs: number | null
-  readEvents: Array<{eventId: string; eventAtMs: number}>
-}
-
-export type NotificationSyncStatus = {
-  accountId: string
-  dirty: boolean
-  lastSyncAtMs: number | null
-  lastSyncError: string | null
-}
-
 type NotificationReadMutationResult = {
   accountId: string
   readStateChanged?: boolean

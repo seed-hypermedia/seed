@@ -17,6 +17,8 @@ describe('handleApiAction', () => {
     } as any
     const queryDaemon = vi.fn()
     const payload = {
+      space: 'z6MkSpace',
+      area: 'default',
       blobs: [{cid: 'bafyold', data: new Uint8Array([1, 2, 3])}],
     }
 
@@ -25,8 +27,21 @@ describe('handleApiAction', () => {
     expect(result.status).toBe(200)
     expect(deserialize(JSON.parse(result.body))).toEqual({cids: ['bafynew']})
     expect(storeBlobs).toHaveBeenCalledWith({
+      space: 'z6MkSpace',
+      area: 'default',
       blobs: [{cid: 'bafyold', data: new Uint8Array([1, 2, 3])}],
     })
+  })
+
+  it('refuses PublishBlobs of files that name no area', async () => {
+    const storeBlobs = vi.fn().mockResolvedValue({cids: ['bafynew']})
+    const grpcClient = {daemon: {storeBlobs}} as any
+    const payload = {blobs: [{cid: 'bafyold', data: new Uint8Array([1, 2, 3])}]}
+
+    const result = await handleApiAction('PublishBlobs', cborEncode(payload), grpcClient, vi.fn())
+
+    expect(result.status).not.toBe(200)
+    expect(storeBlobs).not.toHaveBeenCalled()
   })
 
   it('returns 400 for invalid PublishBlobs input payload', async () => {
@@ -144,7 +159,7 @@ describe('handleApiAction', () => {
     // Create a Uint8Array subclass to simulate Buffer or cross-realm Uint8Array
     class FakeBuffer extends Uint8Array {}
     const blobData = new FakeBuffer([1, 2, 3])
-    const payload = {blobs: [{cid: 'bafyold', data: blobData}]}
+    const payload = {space: 'z6MkSpace', area: 'default', blobs: [{cid: 'bafyold', data: blobData}]}
     const encoded = cborEncode(payload)
 
     // Manually decode and re-encode with the subclass to bypass normal CBOR round-trip

@@ -41,6 +41,7 @@ import {DocumentCard} from './newspaper'
 import {useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {Tooltip} from './tooltip'
 
 /** Props shared by embed block renderers. */
@@ -312,6 +313,7 @@ function HmLinkEmbed({
         ) : (
           <span className={linkViewTextClass}>{title}</span>
         )}
+        <DocumentPrivacyLock uid={id.uid} visibility={document?.visibility} />
       </div>
     </EmbedWrapper>
   )
@@ -547,6 +549,7 @@ export function BlockEmbedContent({
       openOnClick={openOnClick}
       rootChildrenType={document.metadata?.childrenType}
       title={getDocumentTitle(document)}
+      privacyLock={<DocumentPrivacyLock uid={id.uid} visibility={document.visibility} />}
     />
   ) : (
     <ErrorBlock message="Could not load embed" />

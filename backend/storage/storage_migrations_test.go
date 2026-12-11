@@ -162,6 +162,8 @@ func TestKeylineMigration(t *testing.T) {
 			DROP TABLE keyline_revocations;
 			DROP TABLE keyline_delegations;
 			DROP TABLE keyline_nodes;
+			-- Databases this old still had the RBSR index the migration resets.
+			CREATE TABLE rbsr_scope (id INTEGER PRIMARY KEY, materialized INTEGER);
 			INSERT INTO kv (key, value) VALUES ('last_reindex_time', 'already-indexed'), ('unrelated', 'preserved');
 		`)
 	}))

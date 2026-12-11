@@ -134,28 +134,6 @@ export async function getDraftMedia(draftId: string, mediaId: string): Promise<D
   }
 }
 
-// Delete a specific media item
-export async function deleteDraftMedia(draftId: string, mediaId: string): Promise<void> {
-  try {
-    const db = await initDB()
-    const key = getMediaKey(draftId, mediaId)
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction([MEDIA_STORE], 'readwrite')
-      const store = transaction.objectStore(MEDIA_STORE)
-      const request = store.delete(key)
-
-      request.onsuccess = () => resolve()
-      request.onerror = () => {
-        console.error('Failed to delete draft media:', request.error)
-        reject(request.error)
-      }
-    })
-  } catch (error) {
-    console.error('deleteDraftMedia error:', error)
-  }
-}
-
 // Delete all media for a specific draft
 export async function deleteAllDraftMediaForDraft(draftId: string): Promise<void> {
   try {
@@ -254,100 +232,5 @@ export async function cleanupOldDraftMedia(
     })
   } catch (error) {
     console.error('cleanupOldDraftMedia error:', error)
-  }
-}
-
-/**
- * Revoke object URLs from editor blocks to prevent memory leaks
- * Should be called before publishing or discarding drafts
- */
-export function revokeBlockObjectURLs(blocks: any[]): void {
-  if (typeof window === 'undefined') return
-
-  const revokeFromBlock = (block: any) => {
-    // Check displaySrc in props
-    if (block.props?.displaySrc && typeof block.props.displaySrc === 'string') {
-      if (block.props.displaySrc.startsWith('blob:')) {
-        try {
-          URL.revokeObjectURL(block.props.displaySrc)
-        } catch (error) {
-          // URL might already be revoked or invalid
-          console.debug('Failed to revoke object URL:', error)
-        }
-      }
-    }
-
-    // Recursively check children
-    if (block.children && Array.isArray(block.children)) {
-      block.children.forEach(revokeFromBlock)
-    }
-  }
-
-  blocks.forEach(revokeFromBlock)
-}
-
-/**
- * Revoke object URLs from HMBlockNode array
- * Handles the format used in draft persistence
- */
-export function revokeHMBlockObjectURLs(blockNodes: any[]): void {
-  if (typeof window === 'undefined') return
-
-  const revokeFromNode = (node: any) => {
-    // Check link field
-    if (node.block?.link && typeof node.block.link === 'string') {
-      if (node.block.link.startsWith('blob:')) {
-        try {
-          URL.revokeObjectURL(node.block.link)
-        } catch (error) {
-          console.debug('Failed to revoke object URL:', error)
-        }
-      }
-    }
-
-    // Recursively check children
-    if (node.children && Array.isArray(node.children)) {
-      node.children.forEach(revokeFromNode)
-    }
-  }
-
-  blockNodes.forEach(revokeFromNode)
-}
-export async function getDraftMediaIds(draftId: string): Promise<string[]> {
-  try {
-    const db = await initDB()
-    const prefix = `draft:${draftId}:media:`
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction([MEDIA_STORE], 'readonly')
-      const store = transaction.objectStore(MEDIA_STORE)
-      const mediaIds: string[] = []
-
-      // Use cursor to iterate and filter by prefix
-      const request = store.openKeyCursor()
-
-      request.onsuccess = (event) => {
-        const cursor = (event.target as IDBRequest<IDBCursor>).result
-        if (cursor) {
-          const key = cursor.key as string
-          if (key.startsWith(prefix)) {
-            // Extract mediaId from key (remove prefix)
-            const mediaId = key.substring(prefix.length)
-            mediaIds.push(mediaId)
-          }
-          cursor.continue()
-        } else {
-          resolve(mediaIds)
-        }
-      }
-
-      request.onerror = () => {
-        console.error('Failed to get draft media IDs:', request.error)
-        reject(request.error)
-      }
-    })
-  } catch (error) {
-    console.error('getDraftMediaIds error:', error)
-    return []
   }
 }

@@ -122,6 +122,8 @@ var (
 		ON CONFLICT(name) DO UPDATE SET blob_id = excluded.blob_id, ts = excluded.ts, blob_key = excluded.blob_key`)
 	sqliteInsertDelegation = dqb.Str(`INSERT INTO keyline_delegations(id, issuer, audience, subject, power, blob_id)
 		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
+	sqliteReplaceDelegation = dqb.Str(`UPDATE keyline_delegations SET issuer = ?, audience = ?, subject = ?, power = ?
+		WHERE id = ? AND blob_id IS NULL`)
 	sqliteInsertRevocation = dqb.Str(`INSERT INTO keyline_revocations(id, issuer, target, blob_id)
 		VALUES (?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`)
 	sqliteHasRevocations = dqb.Str(`SELECT EXISTS (SELECT 1 FROM keyline_revocations)`)
@@ -299,8 +301,10 @@ func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err 
 
 	defer sqlitex.Save(tx.Conn)(&err)
 
-	// Subjects whose stored edges new facts may change.
+	// Subjects whose stored edges new facts may change. A replaced implied
+	// delegation may take authority away, which growing edges can't undo.
 	stale := make(map[keyline.Node]bool)
+	shrink := false
 	for _, n := range batch.Nodes {
 		if err := n.Validate(); err != nil {
 			return false, err
@@ -328,10 +332,17 @@ func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err 
 		changed = true
 	}
 
+	staged := make(map[keyline.ID]keyline.Delegation, len(batch.Delegations))
 	for _, d := range batch.Delegations {
 		if err := d.Validate(); err != nil {
 			return false, err
 		}
+
+		if prev, ok := staged[d.ID]; ok && prev != d {
+			return false, fmt.Errorf("%w: delegation %q", keyline.ErrConflict, d.ID)
+		}
+
+		staged[d.ID] = d
 
 		// Both fact tables share an ID namespace within this transaction.
 		if _, found, err := tx.Revocation(ctx, d.ID); err != nil {
@@ -369,11 +380,32 @@ func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err 
 		if tx.Conn.Changes() != 0 {
 			changed = true
 			stale[d.Subject] = true
-		} else if old, found, err := tx.Delegation(ctx, d.ID); err != nil {
+
+			continue
+		}
+
+		old, found, err := tx.Delegation(ctx, d.ID)
+		if err != nil {
 			return false, err
-		} else if !found || old != d {
+		}
+
+		if found && old == d {
+			continue
+		}
+
+		// An implied delegation may replace an implied one; see keyline.Delegation.
+		if !found || !old.Implied() || !d.Implied() {
 			return false, fmt.Errorf("%w: delegation %q", keyline.ErrConflict, d.ID)
 		}
+
+		if err := sqlitex.Exec(tx.Conn, sqliteReplaceDelegation(), nil, issuer, audience, subject, int(d.Power), d.ID); err != nil {
+			return false, err
+		}
+
+		changed = true
+		shrink = true
+		stale[old.Subject] = true
+		stale[d.Subject] = true
 	}
 
 	for _, r := range batch.Revocations {
@@ -411,7 +443,13 @@ func (tx Tx) Apply(ctx context.Context, batch keyline.Batch) (changed bool, err 
 		}
 	}
 
-	if err := tx.refreshEdges(ctx, stale); err != nil {
+	if shrink {
+		err = tx.rebuildEdges(ctx, stale)
+	} else {
+		err = tx.refreshEdges(ctx, stale)
+	}
+
+	if err != nil {
 		return false, err
 	}
 

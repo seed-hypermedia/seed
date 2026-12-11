@@ -160,7 +160,7 @@ const writeVerb = {
     '- `~/memory/<path>` — files: replace content, delete, download a URL, or save an attachment. Details: `~/tools/write/memory`.',
     '- triggers — automations. Prefer a trigger document under your agent document or an app (`hm://…` with `options.trigger`); `~/triggers/<name>` stores one on the server, for what a document cannot express yet. Details: `~/tools/write/triggers`.',
     '- `ipfs://` — publish a memory file or attachment, or a JSON object given as `content` (a schema, an object that follows one, a signed blob). Details: `~/tools/write/ipfs`.',
-    '- `hm://<account>/<path>` — signed Seed resources. Features are grouped below; read the exact guide before an unfamiliar operation:',
+    '- `hm://<account>/<path>` — signed Seed resources. The web address of a document on a Seed site (`https://<site>/<path>`) works too: it is turned into its hm:// address, in the space of that site, and the result names it. Features are grouped below; read the exact guide before an unfamiliar operation:',
     '  - `~/tools/write/apps` — build an app: the only home for tools and pages. "Make a tool" means a tool resource in an app (or an agent); there are no private tools (`~/tools/write/tools`).',
     "  - `~/tools/write/pages` — build a custom HTML page inside an app: define HM schemas and Seed resources first, use the app's public config and tools from the page, then connect and test the UI.",
     '  - `~/tools/write/documents` — create documents; change one by block id with `options.edits` (send only what changes, never the whole document) or replace its body; rename, move, redirect, fork, or delete; metadata and memory-file publishing.',
@@ -178,7 +178,8 @@ const writeVerb = {
       address: {
         type: 'string',
         minLength: 1,
-        description: 'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, or hm://<account>/<path>.',
+        description:
+          'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.',
       },
       content: {
         type: 'string',

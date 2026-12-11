@@ -21,7 +21,7 @@ test('publishes bytes from the locally processed image', async () => {
   mocks.chunk.mockResolvedValue({resultCIDs: ['cid'], blobs: [{cid: 'part', data: new Uint8Array([1])}]})
   const client = {publish: vi.fn()} as any
 
-  await makeWebFileUpload(client)(original)
+  await makeWebFileUpload(client, undefined, () => ({space: 'z6Mkspace', area: 'default'}))(original)
 
   expect(mocks.process).toHaveBeenCalledWith(original, {name: 'content'})
   expect(mocks.chunk).toHaveBeenCalledWith([new Uint8Array(await processed.arrayBuffer())])

@@ -10,7 +10,7 @@ import {commentIdToHmId, packHmId} from '@shm/shared'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {CommentContentContext, useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {AlertCircle, Play} from 'lucide-react'
-import {useContext, useMemo, useState} from 'react'
+import {useContext, useMemo, useState, type ReactNode} from 'react'
 import {AccountIdentity} from './account-avatar'
 import {getBlockFragment, getBlockNodeById, getPlainTextQuote} from './blocks-content-utils'
 import {EmbedWrapper, FragmentEmbedControls} from './embed-wrapper'
@@ -64,6 +64,7 @@ export function ContentEmbed({
   resourceKind = 'document',
   isStaleVersion = false,
   keepVersion = false,
+  privacyLock,
 }: {
   id: UnpackedHypermediaId
   blocks: HMBlockNode[]
@@ -80,6 +81,8 @@ export function ContentEmbed({
   isStaleVersion?: boolean
   /** Keep the route id's pinned version when navigating to the currently shown document. */
   keepVersion?: boolean
+  /** Marks a source only some readers can see: beside the title, or in the corner of a block embed. */
+  privacyLock?: ReactNode
 }) {
   const inComment = useContext(CommentContentContext)
   const Viewer = useReadOnlyViewer()
@@ -175,6 +178,8 @@ export function ContentEmbed({
     </span>
   ) : undefined
 
+  const showTitle = !id.blockRef && !!title
+  const cornerLock = !showTitle && !collapsed && !inComment ? privacyLock : null
   const content = (
     <EmbedWrapper
       id={id}
@@ -189,6 +194,7 @@ export function ContentEmbed({
         className={cn(
           'min-w-0 px-2',
           quote && inComment && 'pr-8',
+          cornerLock && 'relative pr-7',
           collapsed &&
             'flex items-center gap-1 font-sans text-xs leading-5 whitespace-nowrap [--embed-white-space:nowrap]',
         )}
@@ -197,7 +203,13 @@ export function ContentEmbed({
           <span className="flex max-w-1/2 shrink-0 items-center overflow-hidden">{author}</span>
         ) : null}
         {!collapsed && author ? <div className="mb-1 flex items-center">{author}</div> : null}
-        {!id.blockRef && title ? <div className="mb-1 font-sans text-sm font-semibold">{title}</div> : null}
+        {cornerLock ? <span className="absolute top-1 right-2">{cornerLock}</span> : null}
+        {showTitle ? (
+          <div className="mb-1 flex items-center gap-1.5 font-sans text-sm font-semibold">
+            {title}
+            {privacyLock}
+          </div>
+        ) : null}
         {id.blockRef && !selectedBlock ? (
           <p className="text-muted-foreground text-sm" role="status">
             The referenced block was not found in this version.

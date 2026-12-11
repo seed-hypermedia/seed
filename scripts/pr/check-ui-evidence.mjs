@@ -23,7 +23,7 @@ export const ASSET_PREFIX = 'https://raw.githubusercontent.com/seed-hypermedia/s
 
 export const FAILURE_MESSAGE = `This pull request changes UI files but its description has no screenshots. Capture the change in the running app from this branch: a before and an after screenshot at the same place (plus dark mode if it is styled), and a short recording for behaviour changes. Push the files to an orphan branch \`pr-assets/<pr-number>-<topic>\` and embed \`https://raw.githubusercontent.com/seed-hypermedia/seed/pr-assets/<pr-number>-<topic>/<file>\` under a \`## How it looks\` heading. If you cannot run the app, mark the PR as draft and start the description with \`Screenshots missing: <reason>\`. If no visible output changed, a maintainer can add the \`ui-evidence:not-visible\` label.`
 
-const UI_INCLUDE = [/^frontend\/.*\.(tsx|jsx|css|scss|html)$/, /^frontend\/apps\/mobile-exact\/.*\.contract$/]
+const UI_INCLUDE = [/^frontend\/.*\.(tsx|jsx|css|scss|html)$/]
 const UI_EXCLUDE = [
   /\.test\.[^/]+$/,
   /\/__tests__\//,

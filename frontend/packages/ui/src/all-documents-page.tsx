@@ -207,7 +207,7 @@ function compareForSort(
 const virtualTableComponents: TableComponents<Row<FlatRow>, number> = {
   Table: ({style, children, context: rowCount}) => (
     <table
-      aria-label="All documents"
+      aria-label="Library"
       aria-rowcount={(rowCount ?? 0) + 1}
       style={style}
       className="w-full table-fixed border-separate border-spacing-0 text-sm"
@@ -495,7 +495,7 @@ export function AllDocumentsPage({siteId, scopeId, state, onStateChange, onNavig
     <div data-all-documents-page className="flex h-full min-h-0 flex-1 flex-col px-6">
       <div className="flex shrink-0 flex-col gap-3 px-2 pt-6 pb-4">
         <SizableText size="3xl" weight="bold">
-          All documents
+          Library
         </SizableText>
         <p className="text-muted-foreground text-sm">
           Everything in {spaceName}, wherever it lives. The sidebar shows how the space is organised; here you can

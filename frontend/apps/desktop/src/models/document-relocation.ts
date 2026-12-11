@@ -4,6 +4,7 @@ import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {planDocumentCardMoveOperations} from '@shm/shared/utils/document-card-cleanup'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
+import {refVisibilityFor} from './document-visibility'
 
 /** Returns true when a path is a strict descendant of a parent document path. */
 export function isChildDocumentPath(path: string[], parentPath: string[]) {
@@ -137,6 +138,7 @@ export function createRepublishRefOperation({
     targetPath: hmIdPathToEntityQueryPath(sourceId.path),
     republish: true,
     capability: capabilityId || undefined,
+    visibility: refVisibilityFor(sourceDocument),
   }
 }
 
@@ -190,6 +192,8 @@ export function getDocumentMoveRefOperations({
   }
   const genesis = doc.generationInfo.genesis
   const generation = Date.now()
+  // Both Refs of a moved private document stay private: either one signed public would expose it.
+  const visibility = refVisibilityFor(doc)
   const destination: DocumentMoveRefOperations['destination'] = sourceRedirect?.republish
     ? {
         kind: 'republish',
@@ -201,6 +205,7 @@ export function getDocumentMoveRefOperations({
         targetPath: hmIdPathToEntityQueryPath(originalId.path),
         republish: true,
         capability: targetCapabilityId || undefined,
+        visibility,
       }
     : {
         kind: 'version',
@@ -210,6 +215,7 @@ export function getDocumentMoveRefOperations({
         version: doc.version,
         generation,
         capability: targetCapabilityId || undefined,
+        visibility,
       }
   const sourceRedirectOp: CreateRedirectRefInput = {
     space: sourceId.uid,
@@ -219,6 +225,7 @@ export function getDocumentMoveRefOperations({
     targetSpace: targetId.uid,
     targetPath: hmIdPathToEntityQueryPath(targetId.path),
     capability: sourceCapabilityId || undefined,
+    visibility,
   }
   return {destination, sourceRedirect: sourceRedirectOp}
 }

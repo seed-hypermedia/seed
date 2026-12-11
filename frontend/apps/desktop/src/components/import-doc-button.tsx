@@ -28,8 +28,7 @@ import {DialogClose, DialogDescription, DialogTitle} from '@shm/ui/components/di
 import {FormInput} from '@shm/ui/form-input'
 import {FormField} from '@shm/ui/forms'
 import {HMIcon} from '@shm/ui/hm-icon'
-import {File, FileInput, Folder, FolderInput, Globe} from '@shm/ui/icons'
-import {OptionsDropdown} from '@shm/ui/options-dropdown'
+import {File, Folder, Globe} from '@shm/ui/icons'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@shm/ui/select-dropdown'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
@@ -39,7 +38,7 @@ import {useMutation, useQuery} from '@tanstack/react-query'
 import {Extension} from '@tiptap/core'
 import matter from 'gray-matter'
 import {nanoid} from 'nanoid'
-import {ReactElement, useEffect, useMemo, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import {useForm} from 'react-hook-form'
 import {z} from 'zod'
 import {ImportedDocument, useImportConfirmDialog} from './import-doc-dialog'
@@ -138,59 +137,6 @@ export function ImportDialog({
           </Button>
         )}
       </div>
-    </>
-  )
-}
-
-export function ImportDropdownButton({id, button}: {id: UnpackedHypermediaId; button: ReactElement}) {
-  const {importFile, importDirectory, importLatexFile, importLatexDirectory, importWebSite, importWordPress, content} =
-    useImporting(id)
-
-  return (
-    <>
-      <OptionsDropdown
-        button={button}
-        menuItems={[
-          {
-            key: 'file',
-            label: 'Import Markdown File',
-            onClick: () => importFile(),
-            icon: <FileInput className="size-4" />,
-          },
-          {
-            key: 'directory',
-            label: 'Import Markdown Folder',
-            onClick: () => importDirectory(),
-            icon: <FolderInput className="size-4" />,
-          },
-          {
-            key: 'latex-file',
-            label: 'Import LaTeX File',
-            onClick: () => importLatexFile(),
-            icon: <FileInput className="size-4" />,
-          },
-          {
-            key: 'latex-directory',
-            label: 'Import LaTeX Folder',
-            onClick: () => importLatexDirectory(),
-            icon: <FolderInput className="size-4" />,
-          },
-          {
-            key: 'website',
-            label: 'Import Web Site',
-            onClick: () => importWebSite(),
-            icon: <Globe className="size-4" />,
-          },
-          {
-            key: 'wordpress',
-            label: 'Import WordPress Export (WXR)',
-            onClick: () => importWordPress(),
-            icon: <FileInput className="size-4" />,
-          },
-        ]}
-      />
-
-      {content}
     </>
   )
 }
@@ -579,7 +525,7 @@ const ImportDocumentsWithFeedback = (
   documents: ImportedDocument[],
   docMap: Map<string, {name: string; path: string}>,
   editor: BlockNoteEditor,
-  visibility: HMResourceVisibility = 'PUBLIC',
+  visibility: HMResourceVisibility = 'DEFAULT',
   schema?: DocumentSchema,
 ) => {
   const pathCounter: {[key: string]: number} = {}

@@ -8,7 +8,6 @@ const okFetch = async () => true
 test('isUiFile covers UI sources and excludes tests and the cli app', () => {
   assert.ok(isUiFile('frontend/apps/web/app/root.tsx'))
   assert.ok(isUiFile('frontend/packages/ui/src/button.css'))
-  assert.ok(isUiFile('frontend/apps/mobile-exact/app.contract'))
   assert.ok(!isUiFile('frontend/apps/web/app/root.test.tsx'))
   assert.ok(!isUiFile('frontend/apps/web/app/__tests__/x.tsx'))
   assert.ok(!isUiFile('frontend/apps/web/e2e/x.spec.ts'))

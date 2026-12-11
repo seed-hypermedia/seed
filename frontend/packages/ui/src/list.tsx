@@ -1,8 +1,5 @@
 import {ReactNode, forwardRef, useEffect, useRef, useState} from 'react'
 import {Virtuoso, VirtuosoHandle} from 'react-virtuoso'
-
-export type ListHandle = VirtuosoHandle
-
 export const List = forwardRef(function ListComponent<Item>(
   {
     items,

@@ -437,6 +437,7 @@ function applyViewTermToRoute(
   activityFilter?: string,
   isInspect?: boolean,
   replyCommentId?: string,
+  attributeKey?: string,
 ): NavRoute {
   if (route.key !== 'document') return route
   if (isInspect) {
@@ -464,6 +465,9 @@ function applyViewTermToRoute(
   }
   if (routeKey === 'explore') {
     return {key: 'explore', context: {type: 'site', id: route.id}}
+  }
+  if (routeKey === 'metadata') {
+    return {key: 'metadata', id: route.id, ...(attributeKey ? {attribute: attributeKey} : {})}
   }
   return {key: routeKey, id: route.id}
 }
@@ -550,6 +554,7 @@ function useURLHandler() {
       viewTerm,
       activityFilter,
       commentId,
+      attributeKey,
       accountUid,
       agentView,
       agentSessionId,
@@ -587,6 +592,7 @@ function useURLHandler() {
         activityFilter,
         isInspect,
         replyCommentId,
+        attributeKey,
       )
     }
 
@@ -606,6 +612,7 @@ function useURLHandler() {
             activityFilter,
             isInspect,
             replyCommentId,
+            attributeKey,
           )
         }
         console.log('Failed to open this hypermedia content', webResult.hypermedia)

@@ -82,7 +82,7 @@ func (srv *Server) CreateCapability(ctx context.Context, in *documents.CreateCap
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, cpb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, cpb); err != nil {
 		return nil, err
 	}
 

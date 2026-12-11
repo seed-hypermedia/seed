@@ -2,9 +2,6 @@ import {json, TypedResponse} from '@remix-run/node'
 import {serializeSuperJSON} from '@shm/shared/fast-superjson'
 import type {SuperJSONResult} from 'superjson'
 
-// Re-export isomorphic functions.
-export {wrap, unwrap, type Wrapped} from './wrapping'
-
 // Server-only types and functions
 export type WrappedResponse<T> = TypedResponse<SuperJSONResult>
 

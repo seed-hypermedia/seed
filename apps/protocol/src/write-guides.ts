@@ -19,7 +19,7 @@ const preamble = `All Seed resource operations use the write verb. The common sh
 }
 \`\`\`
 
-The address identifies the signed account and, for document operations, usually the document. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
+The address identifies the signed account and, for document operations, usually the document. The web address of a document on a Seed site (\`https://<site>/<path>\`) works as the address: the write happens at its hm:// address, in the space of that site, and the result's \`id\` names it. When the user gave a web address, pass it as it is and never rebuild its path under another account. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
 
 /** Detailed Seed write guides, loaded progressively through reads of ~/tools/write/<resource>. */
 export const writeGuideRegistry = {
@@ -111,7 +111,9 @@ Write to \`ipfs://\` with exactly one source:
 {"address":"ipfs://","options":{"fromPath":"~/memory/site-assets/icon.png"}}
 \`\`\`
 
-The result includes the CID and \`ipfs://\` URL. Publishing is public and requires the agent's publish grant. File publishing has no \`dryRun\` and no signer.
+The result includes the CID and \`ipfs://\` URL. Publishing requires the agent's publish grant. File publishing has no \`dryRun\` and signs nothing.
+
+Every \`write ipfs://\` stores its blobs in an area of a space, which decides who reads them. \`options.space\` names the account (by default the signer's: the identity \`options.signer\` chooses, else yours, else your owner's when you have none) and \`options.area\` the area: \`public\`, \`default\` (the default) or \`private\`. Publish into the space and area of the document that will link the blob: the default area is where documents go unless they are made public or private.
 
 The gateway serves a file only once public Hypermedia content references it (a document image, a comment, a profile icon); an \`ipfs://\` URL on its own does not display anywhere yet. To show your user a file from memory in this chat, do not publish it — reference its memory path in markdown instead: \`![caption](~/memory/path/to/image.png)\`.
 

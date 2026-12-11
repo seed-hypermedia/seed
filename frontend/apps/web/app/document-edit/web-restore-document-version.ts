@@ -38,7 +38,8 @@ export async function restoreWebDocumentVersion(
   if (!changes.length) throw new Error('This version matches the latest version')
 
   const path = hmIdPathToEntityQueryPath(targetId.path || [])
-  const visibility = ResourceVisibility.UNSPECIFIED
+  // A restore is an edit: the Ref keeps the document in its area.
+  const visibility = ResourceVisibility[latestDocument.visibility]
   const prepareResult = (await deps.client.request(
     'PrepareDocumentChange' as any,
     {

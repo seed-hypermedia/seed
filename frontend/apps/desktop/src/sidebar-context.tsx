@@ -17,8 +17,6 @@ type SidebarContextValue = {
 
 export const SidebarContext = createContext<SidebarContextValue | null>(null)
 
-export const SidebarWidth = 220
-
 export function getSidebarTitlebarWidth({
   isLocked,
   sidebarWidthPx,

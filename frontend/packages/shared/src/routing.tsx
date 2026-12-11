@@ -9,6 +9,7 @@ import type {LanguagePack} from './translation'
 import type {UniversalClient} from './universal-client'
 import {
   activityFilterToSlug,
+  encodeAttributeKey,
   getRoutePanelParam,
   getRouteReplyCommentId,
   hypermediaUrlToRoute,
@@ -414,6 +415,9 @@ export function routeToHref(
     // Append openComment to view term path for comments
     if (route.key === 'comments' && route.openComment) {
       viewTerm += `/${route.openComment}`
+    }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTerm += `/${encodeAttributeKey(route.attribute)}`
     }
     let href = basePath ? `${basePath}/${viewTerm}` : `/${viewTerm}`
     // On comment permalinks, ?v pins the comment version (not the document version)

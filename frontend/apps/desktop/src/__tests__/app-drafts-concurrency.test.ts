@@ -30,7 +30,7 @@ const initial = {
   metadata: {name: 'Parent'},
   content: [],
   deps: ['v1'],
-  visibility: 'PUBLIC' as const,
+  visibility: 'DEFAULT' as const,
 }
 
 it('creates a browser archive as an editable, account-listed draft with source metadata', async () => {

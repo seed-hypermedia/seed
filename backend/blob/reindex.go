@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"seed/backend/core"
 	"seed/backend/storage"
 	"slices"
 	"time"
@@ -150,6 +151,26 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 		// done once per pass, when the batch flushes. See indexBatch.
 		batch := newIndexBatch(idx.docFieldsDeriver())
 
+		// The upgrade to areas works out placements once, from the signed
+		// data, standing in for the sends that would have placed them.
+		upgrade, err := sqlitex.QueryOne[int](conn, `SELECT EXISTS (SELECT 1 FROM kv WHERE key = ?1)`, storage.PlacementsUpgradeKey)
+		if err != nil {
+			return err
+		}
+
+		// Tests that place on Put get the same treatment: nothing sent their
+		// history anywhere.
+		batch.legacy = upgrade == 1 || idx.placeOnPut.Load()
+
+		// Keyline was emptied with the other derived tables; the areas we
+		// hold need their readers again. Profiles indexed below replace
+		// them where they say more.
+		if err := sqlitex.Exec(conn, `SELECT DISTINCT pk.principal FROM areas a JOIN public_keys pk ON pk.id = a.space`, func(stmt *sqlite.Stmt) error {
+			return applySpaceReaders(conn, core.Principal(stmt.ColumnBytes(0)))
+		}); err != nil {
+			return err
+		}
+
 		// Two passes over the same rows. The first indexes only capabilities,
 		// then fills the members cache once, so the second pass authorizes
 		// every other blob against complete grants instead of stashing blobs
@@ -189,7 +210,7 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 
 				// Full reindex rebuilds the derived tables (incl. the RBSR index) from
 				// scratch, so no incremental hook is needed here — pass nil.
-				err = indexBlob(indexOpts{}, conn, id, c, data, idx.bs, idx.log, batch, nil)
+				err = indexBlob(indexOpts{}, conn, id, c, data, idx.bs, idx.log, batch)
 				blobsIndexed++
 
 				// We batch updates for progress reporting.
@@ -205,14 +226,32 @@ func (idx *Index) reindex(conn *sqlite.Conn) (err error) {
 				return err
 			}
 
+			// Every placement the reindex didn't make may continue a walk:
+			// what the claims reach in their areas is live again.
+			if !capabilities {
+				if err := sqlitex.Exec(conn, `SELECT blob, area FROM blob_placements`, func(stmt *sqlite.Stmt) error {
+					batch.placed = append(batch.placed, placement{blob: stmt.ColumnInt64(0), area: stmt.ColumnInt64(1)})
+					return nil
+				}); err != nil {
+					return err
+				}
+			}
+
 			flushStart := time.Now()
 
-			if err := batch.flush(indexOpts{}, conn, idx.bs, idx.log, nil); err != nil {
+			if err := batch.flush(indexOpts{}, conn, idx.bs, idx.log); err != nil {
 				return err
 			}
 
 			flushDur += time.Since(flushStart)
 		}
+
+		if batch.legacy {
+			if err := sqlitex.Exec(conn, `DELETE FROM kv WHERE key = ?1`, nil, storage.PlacementsUpgradeKey); err != nil {
+				return err
+			}
+		}
+
 		blobLoopDur = time.Since(blobLoopStart) - flushDur
 		stats = batch.stats
 
@@ -273,6 +312,11 @@ func truncateDerivedTables(conn *sqlite.Conn) (err error) {
 			if err := sqlitex.ExecTransient(conn, createVirtual, nil); err != nil {
 				return fmt.Errorf("failed to recreate virtual table %s: %w", table.Name, err)
 			}
+		}
+
+		// Placements are primary data, but whether each is live is derived.
+		if err := sqlitex.ExecTransient(conn, "UPDATE blob_placements SET live = 0 WHERE live", nil); err != nil {
+			return err
 		}
 
 		return dbSetReindexTime(conn, "")

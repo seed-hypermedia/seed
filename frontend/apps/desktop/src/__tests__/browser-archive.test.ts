@@ -58,9 +58,10 @@ describe('browser archive', () => {
         },
         html: '<h1>Heading</h1><p>A <strong>rich</strong> <a href="https://example.com/source">source</a>.</p><figure><img src="https://example.com/photo.jpg"><figcaption>Caption</figcaption></figure>',
       },
-      (blocks) => localizeBrowserArchiveImages(guest, blocks),
+      (blocks) => localizeBrowserArchiveImages(guest, blocks, {space: 'z6MkAccount', area: 'default'}),
     )
     expect(upload).toHaveBeenCalledOnce()
+    expect(String(upload.mock.calls[0]![0])).toContain('space=z6MkAccount&area=default')
     expect(archive.metadata).toMatchObject({
       name: 'Original article',
       sourceAuthor: 'Author',

@@ -91,7 +91,7 @@ vi.mock('@shm/ui/text', () => ({
   SizableText: ({children}: {children: unknown}) => children,
 }))
 
-import {loader} from '../routes/$'
+import {loader} from '../routes/_document.$'
 
 describe('comment permalink route loading', () => {
   beforeEach(() => {
@@ -193,6 +193,41 @@ describe('comment permalink route loading', () => {
       commentVersion: null,
     })
   })
+  it.each(['hm/doc-account/', ''])('loads an attribute highlight through %s', async (prefix) => {
+    await loader({
+      // Remix decodes the splat before handing it to the loader; the request keeps the wire encoding.
+      params: {'*': `${prefix}docs/guide/:attributes/delivery date`},
+      request: new Request(`https://seed.example/${prefix}docs/guide/:attributes/delivery%20date`),
+    })
+
+    const [, documentId, extraData] = mocks.loadSiteResource.mock.calls[0]!
+    expect(documentId).toMatchObject({
+      uid: prefix ? 'doc-account' : 'site-account',
+      path: ['docs', 'guide'],
+    })
+    expect(extraData).toMatchObject({viewTerm: 'metadata', attributeKey: 'delivery date'})
+  })
+
+  it('does not decode percent signs in attribute keys twice', async () => {
+    await loader({
+      params: {'*': 'docs/guide/:attributes/%20'},
+      request: new Request('https://seed.example/docs/guide/:attributes/%2520'),
+    })
+
+    const [, , extraData] = mocks.loadSiteResource.mock.calls[0]!
+    expect(extraData).toMatchObject({viewTerm: 'metadata', attributeKey: '%20'})
+  })
+
+  it('keeps slash-containing attribute keys together', async () => {
+    await loader({
+      params: {'*': 'docs/guide/:attributes/ipfs://bafyschema'},
+      request: new Request('https://seed.example/docs/guide/:attributes/ipfs%3A%2F%2Fbafyschema'),
+    })
+
+    const [, , extraData] = mocks.loadSiteResource.mock.calls[0]!
+    expect(extraData).toMatchObject({viewTerm: 'metadata', attributeKey: 'ipfs://bafyschema'})
+  })
+
   it.each([
     ['hm/doc-account/docs/:comments/author/root', '?reply=author%2Freply'],
     ['hm/doc-account/docs', '?panel=comments%2Fauthor%2Froot&reply=author%2Freply'],

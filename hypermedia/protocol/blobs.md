@@ -115,7 +115,7 @@ This is a Version [Ref](../ref.md) as the [CLI](../build/cli.md) prints it with 
 }
 ```
 
-There is no `space` field because the signer is the space. The daemon leaves the field out when they are equal. There is no `visibility` because the empty value means public (see [Privacy](./privacy.md)). The blob says: "the key `signer` claims that, as of `ts`, the path `/notes/sushi` in its own space points at the document whose first change is `genesisBlob` and whose current state is the single head in `heads`." <!-- id:ddhH8DsA -->
+There is no `space` field because the signer is the space. The daemon leaves the field out when they are equal. There is no `visibility` because leaving it out names the default area (see [Privacy](./privacy.md)). The blob says: "the key `signer` claims that, as of `ts`, the path `/notes/sushi` in its own space points at the document whose first change is `genesisBlob` and whose current state is the single head in `heads`." <!-- id:ddhH8DsA -->
 
 # Working with blobs <!-- id:iCaKkmHm -->
 

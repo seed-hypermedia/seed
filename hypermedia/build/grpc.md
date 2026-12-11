@@ -102,7 +102,7 @@ Node management, keys, authentication, the [vault](../software/vault.md) connect
 | `SignData` | sign arbitrary bytes with any stored key <!-- id:E9Wj5A3z --> |
 | `StoreBlobs` | store blobs atomically; a given `cid` is verified against the data, an omitted one is computed with BLAKE2b; structural blobs are verified and indexed; refused with `Unavailable` during reindex <!-- id:byF9be6U --> |
 | `Authenticate` | prove an account key and receive a thirty-day bearer token; the principal must already appear in some blob the daemon holds <!-- id:OCk7HIdK --> |
-| `ForceReindex` | disabled; always returns `Unimplemented`. A reindex empties the index before it rebuilds it, so it must not depend on an RPC that a client can cancel. Stop the daemon and run `seed-daemon reindex` ([Daemon](../software/daemon.md)) instead <!-- id:4GS93KkB --> |
+| `ForceReindex` | disabled; always returns `Unimplemented`. A reindex empties the index before it rebuilds it, so it must not depend on an RPC that a client can cancel. Stop the daemon and run `seedx reindex` ([Daemon](../software/daemon.md)) instead <!-- id:4GS93KkB --> |
 | `ForceSync` | **Unimplemented** <!-- id:AdsoyRhN --> |
 | `GetVaultStatus`, `StartVaultConnection`, `DisconnectVault`, `GetVaultEmail`, `GetVaultEmailPrevalidation`, `ChangeVaultEmailStart`, `ChangeVaultEmailVerify`, `GetVaultPasswordStatus`, `SetVaultMasterPassword`, `GetVaultNotificationServer`, `SetVaultNotificationServer` | the connection between this daemon and a remote vault that holds the user's keys; see [identity](../protocol/identity.md) <!-- id:vU-8B5FH --> |
 | `GetDomain`, `ListDomains`, `AddDomain`, `RemoveDomain`, `CheckDomain` | the tracker that polls `https://<domain>/hm/api/config` and caches each site's peer id, registered account and gateway flag <!-- id:a8QmL8Y2 --> |
@@ -200,12 +200,14 @@ These are the RPCs peers exchange over libp2p. The [network page](../protocol/ne
 <!-- id:0bZ6RgYy -->
 | RPC <!-- col:-OYuAWT- --> | What it does <!-- col:m6cp8bB6 --> <!-- id:3pMeP1F2 --> |
 | --- | --- |
-| `P2P.ListBlobs` | stream the ids of every public blob, from a cursor <!-- id:4sceovOE --> |
-| `P2P.ListPeers`, `P2P.ListSpaces` | peer exchange and the spaces a node holds <!-- id:Pjt2Rchq --> |
-| `P2P.Authenticate` | prove an account key to a peer for this connection, which gives access to that account's private blobs <!-- id:8pBXxFep --> |
+| `P2P.ListBlobs` | stream the ids of every blob live in an [area](../protocol/privacy.md) everyone reads, from a cursor <!-- id:4sceovOE --> |
+| `P2P.ListPeers` | peer exchange <!-- id:Pjt2Rchq --> |
+| `P2P.Authenticate` | prove an account key to a peer for this connection, which gives access to the areas that account reads <!-- id:8pBXxFep --> |
 | `P2P.RequestInvoice` | Lightning invoice; **Unimplemented** <!-- id:MdFFiYH0 --> |
-| `Syncing.ReconcileBlobs` | range-based set reconciliation of blob sets per scope <!-- id:I83clmP7 --> |
-| `Syncing.AnnounceBlobs` | the receiving end of a push <!-- id:ywULdtiK --> |
+| `Syncing.Summarize` | fingerprints or keys of ranges of sync keys in areas the caller reads <!-- id:I83clmP7 --> |
+| `Syncing.Fetch` | blobs live in an area the caller reads: by [CID](../cid.md), by range, or the pieces of a file |
+| `Syncing.Put` | the receiving end of a push into an area <!-- id:ywULdtiK --> |
+| `Syncing.Resolve` | ranges that hold writes named by ID, such as a comment, in areas the caller reads |
 
 ## Wallets and Invoices <!-- id:n0RpN6o- -->
 

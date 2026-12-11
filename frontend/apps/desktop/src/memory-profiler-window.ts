@@ -156,10 +156,6 @@ export function logWindowClose(windowId: string) {
   logEvent('window_close', `Window closed: ${windowId}`)
 }
 
-export function logSubscriptionChange(count: number, delta: number) {
-  logEvent('subscription_change', `Subscriptions: ${count} (${delta >= 0 ? '+' : ''}${delta})`)
-}
-
 export async function exportFinalReport(): Promise<string> {
   const report = memoryMonitor.getReport()
   const reportDir = path.join(userDataPath, 'memory-reports')

@@ -54,7 +54,7 @@ function render(suggestions: HMMentionCandidate[]) {
               path: `/${(id.path || []).join('/')}`,
               authors: [],
               genesis: 'g1',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {name: 'Seed Team Talks'},
             },
           }

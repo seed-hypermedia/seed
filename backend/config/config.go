@@ -325,6 +325,11 @@ type Syncing struct {
 	// under-advertising peer can go undetected. Zero means the built-in
 	// default.
 	ExhaustiveWaveInterval time.Duration
+
+	// DiscoveryTimeout bounds how long one discovery syncs with the peers it
+	// picked. Zero means the built-in default. No flag sets it: the daemon
+	// keeps the default, and seedx pull, which syncs until it's done, raises it.
+	DiscoveryTimeout time.Duration
 }
 
 func (c Syncing) Default() Syncing {
@@ -428,7 +433,7 @@ func (p2p *P2P) BindFlags(fs *flag.FlagSet) {
 	fs.StringVar(&p2p.TestnetName, "p2p.testnet-name", p2p.TestnetName, "Name of the testnet to use (empty for mainnet)")
 	fs.IntVar(&p2p.Port, "p2p.port", p2p.Port, "Port to listen for incoming P2P connections")
 	fs.BoolVar(&p2p.NoRelay, "p2p.no-relay", p2p.NoRelay, "Disable libp2p circuit relay")
-	fs.Func("p2p.bootstrap-peers", "Comma-separated multiaddrs for bootstrap nodes; 'none' or empty disables bootstrapping (default see `config/config.go`)", func(in string) error {
+	fs.Func("p2p.bootstrap-peers", "Comma-separated multiaddrs for bootstrap nodes; 'none' or empty disables bootstrapping (default see config/config.go)", func(in string) error {
 		peers, err := parseBootstrapPeers(in)
 		if err != nil {
 			return err

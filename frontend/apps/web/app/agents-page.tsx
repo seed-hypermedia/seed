@@ -43,7 +43,7 @@ export function AgentsPage() {
       <WebSidebarLayout siteHomeId={originHomeId}>
         {/* The agents pages are full-height panels (PanelContainer uses h-full and scrolls
           internally), so the surface must be a definite viewport height, not min-h-screen. */}
-        <GeneralPageSurface className="h-dvh min-h-0 items-center">
+        <GeneralPageSurface className="h-(--web-main-frame-content-height) min-h-0 items-center">
           <WebSiteHeader
             homeMetadata={homeMetadata}
             originHomeId={originHomeId}

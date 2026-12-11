@@ -1,3 +1,5 @@
+export {areaForVisibility, areaOfBlobs, claimArea} from './areas'
+export type {HMArea, HMAreaKind} from './areas'
 export {createCapability, resolveCapability} from './capability'
 export type {CapabilityRole, CreateCapabilityInput} from './capability'
 export {
@@ -18,7 +20,13 @@ export type {
   SignDocumentChangeInput,
 } from './change'
 export {createSeedClient} from './client'
-export type {PublishDocumentResult, PublishDocumentInput, SeedClient, SeedClientOptions} from './client'
+export type {
+  PublishDocumentResult,
+  PublishDocumentInput,
+  SeedClient,
+  SeedClientOptions,
+  SeedClientRetryOptions,
+} from './client'
 export {commentRecordIdFromBlob, createComment, deleteComment, updateComment} from './comment'
 export type {
   CommentAttachmentBlob,

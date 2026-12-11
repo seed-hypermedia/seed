@@ -139,7 +139,7 @@ function notesDocumentResponse(): Response {
         updateTime: '',
         metadata: {name: 'Notes'},
         genesis: 'genesis',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     }),
   )

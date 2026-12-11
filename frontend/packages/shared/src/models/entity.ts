@@ -14,7 +14,6 @@ import {
   HMListEventsOutput,
   HMMetadata,
   HMMetadataPayload,
-  HMResolvedResource,
   HMResource,
   HMTimestamp,
   HMTimestampSchema,
@@ -25,7 +24,6 @@ import {useEffect, useMemo, useRef, useState} from 'react'
 import {DocumentInfo, RedirectErrorDetails} from '../client'
 import {DISCOVERY_TIMEOUT_MS} from '../constants'
 import {useDraftsForAccountSafe} from '../draft-breadcrumb-context'
-import {MAX_REDIRECT_HOPS} from '../redirects'
 import {useUniversalAppContext, useUniversalClient} from '../routing'
 import {useStream} from '../use-stream'
 import {createWebHMUrl, entityQueryPathToHmIdPath, extractViewTermFromUrl, hmId, latestId, unpackHmId} from '../utils'
@@ -338,42 +336,6 @@ export function useResolvedHmId(url: string | undefined) {
     isLoading: needsResolution && resolution.isInitialLoading,
     error: needsResolution ? resolution.error : null,
   }
-}
-
-export function useResolvedResource(
-  id: UnpackedHypermediaId | null | undefined,
-  options?: UseQueryOptions<HMResolvedResource | null>,
-) {
-  const client = useUniversalClient()
-  const version = id?.version || undefined
-  return useQuery({
-    enabled: options?.enabled ?? !!id,
-    queryKey: [queryKeys.RESOLVED_ENTITY, id?.id, version],
-    queryFn: async ({signal}: {signal?: AbortSignal} = {}): Promise<HMResolvedResource | null> => {
-      if (!id) return null
-
-      // Redirects are daemon-served data, so the chain can be cyclic — bound the walk
-      // instead of recursing, or a cycle spins forever.
-      const visited = new Set<string>()
-      let current = id
-      while (true) {
-        if (visited.has(current.id)) {
-          throw new Error(`Redirect cycle detected while resolving ${id.id}`)
-        }
-        if (visited.size > MAX_REDIRECT_HOPS) {
-          throw new Error(`Too many redirects while resolving ${id.id} (limit ${MAX_REDIRECT_HOPS})`)
-        }
-        visited.add(current.id)
-        const resource = await client.request('Resource', current, {signal})
-        if (resource?.type === 'redirect') {
-          current = resource.redirectTarget
-          continue
-        }
-        return resource as HMResolvedResource
-      }
-    },
-    ...options,
-  })
 }
 
 type DiscoveryStateInfo = {

@@ -1,4 +1,4 @@
-import {isNotificationEventRead} from '@/models/notification-read-logic'
+import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
 import type {NotificationPayload} from '@shm/shared/models/notification-payload'
 import {LoadedEventWithNotifMeta} from '@shm/shared/models/activity-service'
 import {classifyNotificationEvent} from '@shm/shared/models/notification-event-classifier'
@@ -285,6 +285,22 @@ describe('notifications page helpers', () => {
     expect(route).toEqual({
       key: 'document',
       id: expect.objectContaining({uid: 'source', path: ['doc']}),
+    })
+  })
+
+  it('creates mention routes focused on the originating content block and version', () => {
+    const payload = createMentionPayload({
+      target: {uid: 'source', path: ['doc'], name: 'Source Doc', version: 'source-version', blockRef: 'block-1'},
+    })
+    const route = notificationRouteForPayload(payload)
+    expect(route).toEqual({
+      key: 'document',
+      id: expect.objectContaining({
+        uid: 'source',
+        path: ['doc'],
+        version: 'source-version',
+        blockRef: 'block-1',
+      }),
     })
   })
 

@@ -163,16 +163,28 @@ message BatchGetDocumentInfoResponse {
   repeated DocumentInfo documents = 1;
 }
 
-// Hypermedia resources can have different visibility levels declared by their creators.
-// By default everything is public, because this is what our system started with.
+// Which area of its space a resource is in. Every space has three areas, and
+// a Ref or a Comment names one with its visibility.
 //
-// Currently, private visibility means the resource is accessible by the owner of the account an its collaborators with WRITER role.
+// For a document, it's PRIVATE once any of its Refs is in the private area,
+// otherwise DEFAULT once any is in the default area, otherwise PUBLIC.
+// Whether everyone may read a DEFAULT document depends on its space: everyone
+// while the space is public, only its private members and site server once it's private.
 enum ResourceVisibility {
-  RESOURCE_VISIBILITY_UNSPECIFIED = 0;
+  // The space's default area: read by everyone while the space is public,
+  // and by its private members and site server once it's private. It's the zero value,
+  // so a request that names no visibility means this area.
+  RESOURCE_VISIBILITY_DEFAULT = 0;
 
-  RESOURCE_VISIBILITY_PUBLIC = 1;
+  // Value 1 was RESOURCE_VISIBILITY_PUBLIC, when it meant the default area.
+  reserved 1;
+  reserved "RESOURCE_VISIBILITY_UNSPECIFIED";
 
+  // The space's private area: read by its private members and site server.
   RESOURCE_VISIBILITY_PRIVATE = 2;
+
+  // The space's public area: read by everyone, even in a private space.
+  RESOURCE_VISIBILITY_PUBLIC = 3;
 }
 
 // Request to prepare an unsigned document change for client-side signing.
@@ -340,6 +352,10 @@ message Account {
   // Information about the home document of this account.
   // It can be null if we don't have the home document for this account.
   DocumentInfo home_document_info = 7;
+
+  // Output only. Whether the account's space is private: once any of its
+  // Profiles says so, only the space's private members read its default area.
+  bool is_private = 8;
 }
 
 // Profile describes properties of an account.

@@ -1,14 +1,6 @@
 import {Timestamp} from '@bufbuild/protobuf'
 import {format, type Locale} from 'date-fns'
-import type {Document} from '../client'
 import type {HMTimestamp} from '@seed-hypermedia/client/hm-types'
-
-type KeyOfType<T, U> = {
-  [P in keyof T]: T[P] extends U ? P : never
-}[keyof T]
-
-export type DateKeys = Exclude<KeyOfType<Document, Timestamp | undefined>, undefined>
-
 var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 const hasRelativeDate = typeof Intl !== 'undefined' && typeof Intl.RelativeTimeFormat !== 'undefined'

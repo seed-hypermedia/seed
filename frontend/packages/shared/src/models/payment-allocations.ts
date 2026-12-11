@@ -16,8 +16,6 @@ export type PaymentAllocation = PaymentAllocationEven | PaymentAllocationCustom
 
 const SHM_FEE = 0.01
 
-export const DEFAULT_PAYMENT_AMOUNTS: number[] = [1_000, 5_000, 10_000]
-
 function evenToCustomAllocation(allocation: PaymentAllocationEven): PaymentAllocationCustom {
   const prevSubtotal = allocation.amount / (1 + SHM_FEE)
   // console.log('prevFee', prevFee)

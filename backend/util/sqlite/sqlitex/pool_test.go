@@ -229,6 +229,46 @@ func TestPoolReadConnRejectsMainWrites(t *testing.T) {
 	require.Equal(t, sqlite.SQLITE_READONLY, sqlite.ErrCode(err))
 }
 
+func TestPoolReadOnlyHasNoWriteConn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "readonly-pool.db")
+
+	rw, err := sqlitex.Open(path, 0, 1)
+	require.NoError(t, err)
+	require.NoError(t, rw.WithTx(context.Background(), func(conn *sqlite.Conn) error {
+		if err := sqlitex.Exec(conn, "CREATE TABLE main_table (value TEXT);", nil); err != nil {
+			return err
+		}
+
+		return sqlitex.Exec(conn, "INSERT INTO main_table VALUES ('main');", nil)
+	}))
+	require.NoError(t, rw.Close())
+
+	pool, err := sqlitex.Open(path, sqlite.SQLITE_OPEN_READONLY|sqlite.SQLITE_OPEN_NOMUTEX, 2)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, pool.Close()) }()
+
+	stats := pool.ConnCacheStats()
+	require.Len(t, stats, 2, "a read-only pool must open only its poolSize read connections")
+	for _, s := range stats {
+		require.Equal(t, "read", s.Role)
+	}
+
+	require.Panics(t, func() { _, _, _ = pool.WriteConn(context.Background()) })
+	require.Panics(t, func() { _ = pool.ForWrite(func(*sqlite.Conn) error { return nil }) })
+
+	conn, release, err := pool.ReadConn(context.Background())
+	require.NoError(t, err)
+	defer release()
+
+	var got string
+
+	require.NoError(t, sqlitex.Exec(conn, "SELECT value FROM main_table;", func(stmt *sqlite.Stmt) error {
+		got = stmt.ColumnText(0)
+		return nil
+	}))
+	require.Equal(t, "main", got)
+}
+
 func TestPoolReadConnAllowsTempWritesForFileBackedDB(t *testing.T) {
 	pool, err := sqlitex.Open(filepath.Join(t.TempDir(), "readonly-temp.db"), 0, 1)
 	require.NoError(t, err)

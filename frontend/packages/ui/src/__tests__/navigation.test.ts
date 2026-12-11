@@ -22,7 +22,7 @@ function makeDocInfo(
   uid: string,
   path: string[],
   name: string,
-  visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC',
+  visibility: 'DEFAULT' | 'PRIVATE' = 'DEFAULT',
 ): HMDocumentInfo {
   return {
     type: 'document',
@@ -65,9 +65,9 @@ describe('getSiteNavDirectory', () => {
 
   it('excludes private documents by default', () => {
     const directory: HMDocumentInfo[] = [
-      makeDocInfo('alice', ['docs'], 'Docs', 'PUBLIC'),
+      makeDocInfo('alice', ['docs'], 'Docs', 'DEFAULT'),
       makeDocInfo('alice', ['secret'], 'Secret Notes', 'PRIVATE'),
-      makeDocInfo('alice', ['about'], 'About', 'PUBLIC'),
+      makeDocInfo('alice', ['about'], 'About', 'DEFAULT'),
     ]
 
     const result = getSiteNavDirectory({id: homeId, directory})
@@ -81,7 +81,7 @@ describe('getSiteNavDirectory', () => {
 
   it('excludes private documents when includePrivate is explicitly false', () => {
     const directory: HMDocumentInfo[] = [
-      makeDocInfo('alice', ['docs'], 'Docs', 'PUBLIC'),
+      makeDocInfo('alice', ['docs'], 'Docs', 'DEFAULT'),
       makeDocInfo('alice', ['secret'], 'Secret Notes', 'PRIVATE'),
     ]
 
@@ -93,9 +93,9 @@ describe('getSiteNavDirectory', () => {
 
   it('includes private documents when includePrivate is true', () => {
     const directory: HMDocumentInfo[] = [
-      makeDocInfo('alice', ['docs'], 'Docs', 'PUBLIC'),
+      makeDocInfo('alice', ['docs'], 'Docs', 'DEFAULT'),
       makeDocInfo('alice', ['secret'], 'Secret Notes', 'PRIVATE'),
-      makeDocInfo('alice', ['about'], 'About', 'PUBLIC'),
+      makeDocInfo('alice', ['about'], 'About', 'DEFAULT'),
     ]
 
     const result = getSiteNavDirectory({id: homeId, directory, includePrivate: true})
@@ -140,11 +140,11 @@ describe('getSiteNavDirectory', () => {
   })
 
   it('preserves visibility field on returned items', () => {
-    const directory: HMDocumentInfo[] = [makeDocInfo('alice', ['docs'], 'Docs', 'PUBLIC')]
+    const directory: HMDocumentInfo[] = [makeDocInfo('alice', ['docs'], 'Docs', 'DEFAULT')]
 
     const result = getSiteNavDirectory({id: homeId, directory})
 
-    expect(result[0]!.visibility).toBe('PUBLIC')
+    expect(result[0]!.visibility).toBe('DEFAULT')
   })
 })
 

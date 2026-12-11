@@ -34,7 +34,7 @@ function makeComment(overrides: Record<string, unknown> = {}) {
     ],
     createTime: {seconds: 1754000000, nanos: 0},
     updateTime: {seconds: 1754000000, nanos: 0},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...overrides,
   }
 }

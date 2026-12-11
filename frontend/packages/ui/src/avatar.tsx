@@ -91,13 +91,3 @@ export function UIAvatar({url, id, label, size = 20, onPress, className}: UIAvat
     </div>
   )
 }
-
-export function getRandomColor(id: string) {
-  let hash = 0
-  for (let i = 0; i < id.length; i++) {
-    hash = id.charCodeAt(i) + ((hash << 6) - hash)
-    hash = hash & hash // Convert to 32bit integer
-  }
-  const shortened = hash % 360
-  return `hsl(${shortened},60%,80%)`
-}

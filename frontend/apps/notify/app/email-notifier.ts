@@ -52,6 +52,7 @@ import {
   setNotifierLastProcessedEventId,
 } from './db'
 import {sendEmail} from './mailer'
+import {captureErrorReport} from './sentry'
 import {getDiscussionNotificationReason, getNotificationDeliveryKind} from './notification-routing'
 import type {NotificationDeliveryKind} from './notification-routing'
 import {persistNotificationsForInboxAccounts} from './notification-persistence'
@@ -88,17 +89,14 @@ const notificationBackfillMaxAgeMs = 60 * 60 * 1000
 
 const handleImmediateEmailNotificationsIntervalSeconds = 15
 
-const adminEmail = process.env.SEED_DEV_ADMIN_EMAIL || 'eric@seedhypermedia.com'
 // Email links (settings page, unsubscribe, read-redirect) live on the notify site's origin.
 const notifyEmailOrigin = getNotifyEmailOrigin()
 const fallbackSiteBaseUrl = SITE_BASE_URL.replace(/\/$/, '')
 const notifDebugEnabled = process.env.NOTIFY_DEBUG === '1' || process.env.NODE_ENV !== 'production'
 const notifVerboseEnabled = process.env.VERBOSE === 'true'
 
-// Error batching for reportError
-const errorBatchDelayMs = 30_000 // 30 seconds
-let pendingErrors: string[] = []
-let errorBatchTimeout: ReturnType<typeof setTimeout> | null = null
+// The daemon restarts on every deploy, so a short outage is routine. One that lasts this long is reported.
+const daemonOutageReportAfterMs = 5 * 60 * 1000
 const reportedInvalidEventIdentityKeys = new Set<string>()
 
 type NotificationEventMeta = {
@@ -209,58 +207,82 @@ function getActionUrlLogDetails(actionUrl: string) {
   }
 }
 
+/** Logs an operational problem and reports it to Sentry. */
 function reportError(message: string) {
-  const messageWithTime = `${new Date().toISOString()} ${message}`
-  console.error(messageWithTime)
-  pendingErrors.push(messageWithTime)
-
-  if (!errorBatchTimeout) {
-    errorBatchTimeout = setTimeout(flushErrorBatch, errorBatchDelayMs)
-  }
+  console.error(`${new Date().toISOString()} ${message}`)
+  captureErrorReport(message)
 }
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Returns true when the daemon dependency is temporarily unavailable. */
+// What a fetch fails with when nothing accepts the connection: Bun's codes, then Node's.
+const connectionFailureCodes = new Set<unknown>(['ConnectionRefused', 'FailedToOpenSocket', 'ECONNREFUSED'])
+
+function getErrorCode(error: unknown) {
+  return typeof error === 'object' && error && 'code' in error ? (error as {code?: unknown}).code : undefined
+}
+
+/**
+ * Returns true when the daemon dependency is temporarily unavailable: it answered "unavailable", or nothing accepted
+ * the connection, as happens while it restarts.
+ */
 export function isTransientGrpcUnavailableError(error: unknown) {
   if (error instanceof ConnectError && error.code === Code.Unavailable) return true
-  const code = typeof error === 'object' && error && 'code' in error ? (error as {code?: unknown}).code : undefined
+  const code = getErrorCode(error)
   if (code === Code.Unavailable || code === 'unavailable') return true
+  // The gRPC client wraps a failed fetch in a ConnectError with code "unknown" and keeps the fetch error as its cause.
+  if (connectionFailureCodes.has(code)) return true
+  if (error instanceof Error && connectionFailureCodes.has(getErrorCode(error.cause))) return true
 
   const message = getErrorMessage(error)
   return message === '[unavailable]' || message.startsWith('[unavailable] ')
 }
 
+/**
+ * Decides when an unreachable dependency is worth a report: once, when failures have continued for `reportAfterMs`
+ * without a success in between.
+ */
+export function createOutageTracker(reportAfterMs: number) {
+  let failingSinceMs: number | null = null
+  let reported = false
+  return {
+    /** Records a failure. Returns true when this outage should be reported now. */
+    failed(nowMs: number) {
+      failingSinceMs ??= nowMs
+      if (reported || nowMs - failingSinceMs < reportAfterMs) return false
+      reported = true
+      return true
+    },
+    /** Records a success, which ends the outage. */
+    recovered() {
+      failingSinceMs = null
+      reported = false
+    },
+  }
+}
+
+const daemonOutage = createOutageTracker(daemonOutageReportAfterMs)
+
+/** Logs a failure caused by the daemon being unreachable, and reports the outage if it has lasted. */
+function noteDaemonUnavailable(message: string) {
+  console.warn(`${new Date().toISOString()} ${message}`)
+  if (daemonOutage.failed(Date.now())) {
+    reportError(`Daemon unreachable for over ${daemonOutageReportAfterMs / 60_000} minutes. Latest failure: ${message}`)
+  }
+}
+
 function reportProcessingError(message: string, error: unknown) {
-  const errorMessage = getErrorMessage(error)
+  const fullMessage = `${message}: ${getErrorMessage(error)}`
   if (isTransientGrpcUnavailableError(error)) {
-    console.warn(`${new Date().toISOString()} ${message}: ${errorMessage}`)
+    noteDaemonUnavailable(fullMessage)
     return
   }
-  reportError(`${message}: ${errorMessage}`)
+  reportError(fullMessage)
 }
 
 const reportedOldEventIds = new Set<string>()
-
-async function flushErrorBatch() {
-  errorBatchTimeout = null
-  if (pendingErrors.length === 0) return
-
-  const errors = pendingErrors
-  pendingErrors = []
-
-  const subject =
-    errors.length === 1 ? 'Email Notifier Error Report' : `Email Notifier Error Report (${errors.length} errors)`
-  const text = errors.join('\n\n---\n\n')
-
-  try {
-    await sendEmail(adminEmail, subject, {text})
-  } catch (err) {
-    console.error('Failed to send error report email:', err)
-  }
-}
 
 /** Starts the notify server's background loops for immediate and batched notification processing. */
 export async function initEmailNotifier() {
@@ -650,8 +672,8 @@ async function collectNotificationsForEvents({
     const notificationCountBefore = Object.values(notificationsToSend).reduce((count, items) => count + items.length, 0)
     try {
       await evaluateEventForNotifications(event, subscriptions, appendNotification)
-    } catch (error: any) {
-      reportError('Error evaluating event for notifications: ' + error.message)
+    } catch (error: unknown) {
+      reportProcessingError('Error evaluating event for notifications', error)
     }
     const notificationCountAfter = Object.values(notificationsToSend).reduce((count, items) => count + items.length, 0)
     logNotifDebug('event notification result', {
@@ -1227,7 +1249,7 @@ async function evaluateDocUpdateForNotifications(
     metadata: HMMetadata
     id: UnpackedHypermediaId
     authorId: string
-    authorMeta: HMMetadata
+    authorMeta: HMMetadata | null
   },
   allSubscriptions: NotificationSubscription[],
   appendNotification: (subscription: NotificationSubscription, notif: Notification) => Promise<void>,
@@ -1259,8 +1281,8 @@ async function getAccountSiteUrl(accountId: string): Promise<string | null> {
     if (accountResult.type === 'account') {
       return normalizeSiteBaseUrl(accountResult.metadata?.siteUrl)
     }
-  } catch (error: any) {
-    reportError(`Error getting account site url ${accountId}: ${error.message}`)
+  } catch (error: unknown) {
+    reportProcessingError(`Error getting account site url ${accountId}`, error)
   }
   return null
 }
@@ -1269,8 +1291,8 @@ async function getAccountMetadata(accountId: string): Promise<HMMetadata | null>
   try {
     const accountResult = await requestAPI('Account', accountId)
     return accountResult.type === 'account' ? accountResult.metadata : null
-  } catch (error: any) {
-    reportError(`Error getting account metadata ${accountId}: ${error.message}`)
+  } catch (error: unknown) {
+    reportProcessingError(`Error getting account metadata ${accountId}`, error)
     return null
   }
 }
@@ -1382,6 +1404,7 @@ async function buildVerifiedResourceUrl(
     viewTerm?: string | null
     panel?: string | null
     reply?: string | null
+    version?: string | null
     blockRef?: string | null
   },
 ): Promise<string> {
@@ -1396,6 +1419,7 @@ async function buildVerifiedResourceUrl(
           viewTerm: opts.viewTerm,
           panel: opts.panel,
           reply: opts.reply,
+          version: opts.version,
           blockRef: opts.blockRef,
           originHomeId: hmId(opts.siteOwnerUid),
         })
@@ -1409,6 +1433,7 @@ async function buildVerifiedResourceUrl(
     viewTerm: opts.viewTerm,
     panel: opts.panel,
     reply: opts.reply,
+    version: opts.version,
     blockRef: opts.blockRef,
   })
 }
@@ -1452,10 +1477,22 @@ async function evaluateMentionEventForNotifications(
     return
   }
 
+  const sourceVersion = !isCommentMention
+    ? mentionEvent.sourceBlob?.cid || sourceId.version || null
+    : sourceId.version || null
   const sourceDocId = hmId(sourceId.uid, {
     path: sourceId.path,
-    version: sourceId.version || null,
+    version: sourceVersion,
   })
+  const isMetadataMention = sourceType.startsWith('metadata/')
+  const sourceBlockRef = !isCommentMention && !isMetadataMention ? mentionEvent.sourceContext || null : null
+  const notificationTargetId = sourceBlockRef
+    ? hmId(sourceDocId.uid, {
+        path: sourceDocId.path,
+        version: sourceDocId.version,
+        blockRef: sourceBlockRef,
+      })
+    : sourceDocId
 
   let targetMeta: HMMetadata | null = null
   try {
@@ -1541,6 +1578,8 @@ async function evaluateMentionEventForNotifications(
       siteUrl,
       siteOwnerUid: sourceDocId.uid,
       path: sourceDocId.path,
+      version: sourceVersion,
+      blockRef: sourceBlockRef,
     })
   }
 
@@ -1558,7 +1597,7 @@ async function evaluateMentionEventForNotifications(
       targetMeta,
       subjectAccountId: sub.id,
       subjectAccountMeta,
-      targetId: sourceDocId,
+      targetId: notificationTargetId,
       url: mentionUrl,
       comment: mentionComment,
       resolvedNames: mentionResolvedNames,
@@ -1930,6 +1969,7 @@ async function loadEventsAfterEventId(lastProcessedEventId: string, signal?: Abo
       )
       events = response.events.map((e) => toPlainMessage(e))
       nextPageToken = response.nextPageToken
+      daemonOutage.recovered()
     } catch (error: unknown) {
       const totalTime = Date.now() - startTime
       const errorMessage = getErrorMessage(error)
@@ -1937,7 +1977,7 @@ async function loadEventsAfterEventId(lastProcessedEventId: string, signal?: Abo
         `loadEventsAfterEventId failed on page ${pageCount} after ${totalTime}ms: ${errorMessage}. ` +
         `Returning ${eventsAfterEventId.length} events collected so far.`
       if (isTransientGrpcUnavailableError(error)) {
-        console.warn(`${new Date().toISOString()} ${message}`)
+        noteDaemonUnavailable(message)
       } else {
         reportError(message)
       }
@@ -2067,10 +2107,9 @@ async function loadRefEvent(event: PlainMessage<Event>) {
       }
     }
   }
-  const authorResult = await requestAPI('Account', blob.author)
-  if (authorResult.type !== 'account' || !authorResult.metadata)
-    throw new Error('Error getting author meta for ' + blob.author)
-  const authorMeta = authorResult.metadata
+  // An author may have no profile, or one that has not synced yet. The change still notifies; emails then name the
+  // author by account id.
+  const authorMeta = await getAccountMetadata(blob.author)
   return {
     id,
     newMentions,

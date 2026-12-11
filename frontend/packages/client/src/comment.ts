@@ -10,6 +10,7 @@ import type {
   UnpackedHypermediaId,
 } from './hm-types'
 import {hmIdPathToEntityQueryPath, packHmId} from './hm-types'
+import type {HMVisibility} from './schema-types.generated'
 import {signObject, signerPublicKey, toPublishInput} from './signing'
 import type {AnySigner} from './signer'
 import {validateExclusiveAnnotations} from './unicode'
@@ -67,7 +68,7 @@ type CreateCommentBaseInput = {
   quoting?: QuotingTarget
   /** Deprecated: pass `quoting: {blockId}` instead. Still honored for back-compat. */
   quotingBlockId?: string
-  visibility?: 'Private' | ''
+  visibility?: HMVisibility
   /** Stable account authority represented by a delegated signer. */
   account?: string
 }
@@ -348,7 +349,7 @@ function createUnsignedComment({
   account?: string
   replyCommentVersion?: string | null
   rootReplyCommentVersion?: string | null
-  visibility?: 'Private' | ''
+  visibility?: HMVisibility
 }): UnsignedComment {
   const unsignedComment: UnsignedComment = {
     type: 'Comment',
@@ -400,7 +401,7 @@ async function createCommentBlob({
   account?: string
   replyCommentVersion?: string | null
   rootReplyCommentVersion?: string | null
-  visibility?: 'Private' | ''
+  visibility?: HMVisibility
 }): Promise<Uint8Array> {
   const signerKey = await signerPublicKey(signer)
   cleanContentOfUndefined(content)
@@ -505,7 +506,7 @@ export type DeleteCommentInput = {
   targetAccount: string // space uid
   targetPath: string // path (e.g., "/doc1")
   targetVersion: string // version string (e.g., "cid1.cid2")
-  visibility?: 'Private' | ''
+  visibility?: HMVisibility
 }
 
 export async function deleteComment(input: DeleteCommentInput, signer: AnySigner): Promise<HMPublishBlobsInput> {
@@ -554,7 +555,7 @@ export type UpdateCommentInput = {
   content: HMBlockNode[]
   replyParentVersion?: string | null
   rootReplyCommentVersion?: string | null
-  visibility?: 'Private' | ''
+  visibility?: HMVisibility
 }
 
 /** Creates a signed update blob for an existing comment. */
