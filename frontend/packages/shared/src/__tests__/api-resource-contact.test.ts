@@ -1,3 +1,5 @@
+import {base58btc} from 'multiformats/bases/base58'
+import {CID} from 'multiformats/cid'
 import {describe, expect, it, vi} from 'vitest'
 import {HMResourceSchema} from '@seed-hypermedia/client/hm-types'
 import {Resource} from '../api-resource'
@@ -5,10 +7,12 @@ import {Contact, Resource as ProtoResource} from '../client'
 import type {GRPCClient} from '../grpc-client'
 import {hmId} from '../utils/entity-id-url'
 
-const issuer = 'z6MkContactIssuer'
-const record = `${issuer}/z6KrContact`
-const historical = 'bafyreiev2btctyg6gplh2x24t65omwkdaq3lxqcptlngrvmv4ivm4qk7vm'
-const current = 'bafyreihboxhr6uwjxoo6rlnvyosh5vx5cn4zif7fjdkryxbp5pxhwrc6pu'
+// The two signed revisions used in the mobile direct-contact regression.
+const issuer = 'z6MkvFrq593SZ3QNsAgXdsHC2CJGrrwUdwxY2EdRGaT4UbYj'
+const record = `${issuer}/z63DQXDJMDZojw`
+const historical = 'bafy2bzacebwifnbf3trq65u7rayrrfhwel5hcqqwoeva3bwy47j4s7i5tfrgs'
+const current = 'bafy2bzacec2mnkmrmxnxn5l6emiqvcc4xor6violqupowgaodkkkvl3aqcsa6'
+const historicalBase58 = CID.parse(historical).toString(base58btc)
 
 function response(version: string, name: string, id = record, account = issuer) {
   return new ProtoResource({
@@ -20,16 +24,14 @@ function response(version: string, name: string, id = record, account = issuer) 
 describe('Resource contact response', () => {
   it.each([
     [historical, historical, 'Archived name'],
+    [historical.toUpperCase(), historical, 'Archived name'],
+    [historicalBase58, historical, 'Archived name'],
+    [historical, historicalBase58, 'Archived name'],
     [current, current, 'Current name'],
     [null, current, 'Current name'],
   ])('returns the selected record and daemon revision for %s', async (pin, selected, name) => {
     const iri = `hm://${record}`
-    const replies = new Map([
-      [`${iri}?v=${historical}`, response(historical, 'Archived name')],
-      [`${iri}?v=${current}`, response(current, 'Current name')],
-      [iri, response(current, 'Current name')],
-    ])
-    const getResource = vi.fn(async ({iri}: {iri: string}) => replies.get(iri))
+    const getResource = vi.fn().mockResolvedValue(response(selected, name))
     const id = hmId(record, {version: pin})
     const result = await Resource.getData({resources: {getResource}} as unknown as GRPCClient, id, vi.fn())
     expect(getResource.mock.calls).toEqual([[{iri: pin ? `${iri}?v=${pin}` : iri}]])
@@ -58,6 +60,26 @@ describe('Resource contact response', () => {
     expect(result).toMatchObject({type: 'error', id})
     expect(getResource).toHaveBeenCalledTimes(1)
   })
+
+  it.each(['not-a-cid', `${historical}=`, `${historical}.${current}`, `${historical}.${historicalBase58}`])(
+    'refuses a malformed or multiple exact pin: %s',
+    async (pin) => {
+      const getResource = vi.fn().mockResolvedValue(response(historical, 'Archived name'))
+      const id = hmId(record, {version: pin})
+      const result = await Resource.getData({resources: {getResource}} as unknown as GRPCClient, id, vi.fn())
+      expect(result).toEqual({type: 'error', id, message: 'Contact response did not identify the selected revision'})
+    },
+  )
+
+  it.each(['not-a-cid', `${historical}.${current}`])(
+    'refuses an invalid daemon revision even on latest: %s',
+    async (version) => {
+      const getResource = vi.fn().mockResolvedValue(response(version, 'Current name'))
+      const id = hmId(record)
+      const result = await Resource.getData({resources: {getResource}} as unknown as GRPCClient, id, vi.fn())
+      expect(result).toEqual({type: 'error', id, message: 'Contact response did not identify the selected revision'})
+    },
+  )
 
   it('honors explicit latest with a version hint without echoing the hint', async () => {
     const getResource = vi.fn().mockResolvedValue(response(current, 'Current name'))

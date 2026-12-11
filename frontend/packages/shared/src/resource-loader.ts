@@ -1,3 +1,5 @@
+import {base32upper} from 'multiformats/bases/base32'
+import {CID} from 'multiformats/cid'
 import {prepareHMContact} from './contact-utils'
 import {prepareHMComment, prepareHMDocument} from './document-utils'
 import {GRPCClient} from './grpc-client'
@@ -15,6 +17,17 @@ import {followRedirects, MAX_REDIRECT_HOPS} from './redirects'
 
 export {followRedirects} from './redirects'
 import {packHmId} from './utils'
+
+function parseContactRevision(version: string): CID | null {
+  // Contacts have a single CID, not a document's dot-separated set of heads.
+  // multiformats also tolerates padding on unpadded base32; the daemon does not.
+  if (version.includes('.') || version.includes('=')) return null
+  try {
+    return CID.parse(version, version.startsWith(base32upper.prefix) ? base32upper.decoder : undefined)
+  } catch {
+    return null
+  }
+}
 
 /**
  * Creates a low-level resource fetcher.
@@ -38,7 +51,8 @@ export function createResourceFetcher(grpcClient: GRPCClient) {
         // Older daemons omit the CID. Keep their existing unsupported-kind response below.
         const {value: contact} = resource.kind
         const {version} = resource
-        if (id.version && !id.latest && version !== id.version) {
+        const selected = parseContactRevision(version)
+        if (!selected || (id.version && !id.latest && !selected.equals(parseContactRevision(id.version)))) {
           throw new Error('Contact response did not identify the selected revision')
         }
         if (contact.account !== id.uid || contact.id !== [id.uid, ...(id.path || [])].join('/')) {
