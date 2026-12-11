@@ -1,19 +1,47 @@
 /**
  * Shared IPFS file chunking utilities.
  *
- * Chunks binary data into UnixFS IPFS blocks using a MemoryBlockstore.
+ * Chunks binary data into UnixFS IPFS blocks, keeping each block's codec-correct CID.
  * Used by both the CLI (file:// link resolution) and the web app
  * (comment attachment uploads) so the logic is not duplicated.
  */
 
-import {MemoryBlockstore} from 'blockstore-core/memory'
 import {importer as unixFSImporter} from 'ipfs-unixfs-importer'
+import type {CID} from 'multiformats/cid'
 import type {HMBlockNode} from './hm-types'
 
 export type CollectedBlob = {
   cid: string
   data: Uint8Array
 }
+
+/**
+ * Collects the blocks the UnixFS importer writes, keyed by the exact CID it writes them under.
+ *
+ * A file larger than one chunk becomes raw leaves plus a dag-pb root (and dag-pb intermediate
+ * nodes for very large files). `MemoryBlockstore` keys blocks by multihash and hands them back
+ * from `getAll()` as raw CIDs, which published every dag-pb node as a raw blob: the daemon never
+ * indexed the file's links, so its leaves stayed private and the `ipfs://` root never served.
+ * Keeping the importer's own CIDs publishes each node with its real codec. Blocks come out in the
+ * order the importer wrote them, leaves before the nodes that link to them.
+ */
+function collectingBlockstore() {
+  const blobs: CollectedBlob[] = []
+  const seen = new Set<string>()
+  return {
+    put(cid: CID, data: Uint8Array): CID {
+      const key = cid.toString()
+      if (!seen.has(key)) {
+        seen.add(key)
+        blobs.push({cid: key, data})
+      }
+      return cid
+    },
+    blobs,
+  }
+}
+
+type CollectingBlockstore = ReturnType<typeof collectingBlockstore>
 
 /**
  * Chunk a single piece of binary data into UnixFS IPFS blocks.
@@ -25,23 +53,14 @@ export async function fileToIpfsBlobs(data: Uint8Array): Promise<{
   cid: string
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = collectingBlockstore()
   const results = unixFSImporter([{content: data}], blockstore)
   const result = await results.next()
   if (!result.value) {
     throw new Error('Failed to chunk file into IPFS blocks')
   }
 
-  const rootCid = result.value.cid.toString()
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {cid: rootCid, blobs}
+  return {cid: result.value.cid.toString(), blobs: blockstore.blobs}
 }
 
 /**
@@ -55,7 +74,7 @@ export async function filesToIpfsBlobs(binaries: Uint8Array[]): Promise<{
   resultCIDs: string[]
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = collectingBlockstore()
   const resultCIDs: string[] = []
 
   for (const binary of binaries) {
@@ -67,15 +86,7 @@ export async function filesToIpfsBlobs(binaries: Uint8Array[]): Promise<{
     resultCIDs.push(result.value.cid.toString())
   }
 
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {resultCIDs, blobs}
+  return {resultCIDs, blobs: blockstore.blobs}
 }
 
 /** One file of a folder to publish: a slash-separated path inside the folder and its bytes. */
@@ -101,27 +112,15 @@ export async function directoryToIpfsBlobs(files: IpfsDirectoryFile[]): Promise<
     seen.add(path)
     return {path, content: file.content}
   })
-  const blockstore = new MemoryBlockstore()
+  const blockstore = collectingBlockstore()
   let rootCid: string | undefined
-  const blobs: CollectedBlob[] = []
-  const published = new Set<string>()
   // With wrapWithDirectory the importer yields each file, each intermediate directory, and
-  // last the wrapping root, whose path is empty. Entries carry the codec-correct CID (dag-pb
-  // for directories and chunked files); the memory blockstore keys by multihash and would
-  // hand those back as raw CIDs, so entries come first and the store only adds leaf chunks.
+  // last the wrapping root, whose path is empty.
   for await (const entry of unixFSImporter(entries, blockstore, {wrapWithDirectory: true})) {
     if (entry.path === '' || entry.path === undefined) rootCid = entry.cid.toString()
-    blobs.push({cid: entry.cid.toString(), data: await blockstore.get(entry.cid)})
-    published.add(entry.cid.multihash.digest.join(','))
   }
   if (!rootCid) throw new Error('Failed to build the folder root')
-  for await (const pair of blockstore.getAll()) {
-    const key = pair.cid.multihash.digest.join(',')
-    if (published.has(key)) continue
-    published.add(key)
-    blobs.push({cid: pair.cid.toString(), data: pair.block})
-  }
-  return {cid: rootCid, blobs}
+  return {cid: rootCid, blobs: blockstore.blobs}
 }
 
 /** A folder path is relative, slash-separated, and never climbs out or hides in dot segments. */
@@ -177,26 +176,17 @@ export async function resolveFileLinksInBlocks(
   nodes: HMBlockNode[]
   blobs: CollectedBlob[]
 }> {
-  const blockstore = new MemoryBlockstore()
+  const blockstore = collectingBlockstore()
   const cidMap = new Map<string, string>() // filePath -> ipfs://CID
 
   const resolved = await resolveNodes(nodes, blockstore, cidMap, readFile)
 
-  // Collect all blocks from the blockstore
-  const blobs: CollectedBlob[] = []
-  for await (const pair of blockstore.getAll()) {
-    blobs.push({
-      cid: pair.cid.toString(),
-      data: pair.block,
-    })
-  }
-
-  return {nodes: resolved, blobs}
+  return {nodes: resolved, blobs: blockstore.blobs}
 }
 
 async function resolveNodes(
   nodes: HMBlockNode[],
-  blockstore: MemoryBlockstore,
+  blockstore: CollectingBlockstore,
   cidMap: Map<string, string>,
   readFile: (path: string) => Uint8Array | Promise<Uint8Array>,
 ): Promise<HMBlockNode[]> {
@@ -222,7 +212,7 @@ async function resolveNodes(
 
 async function resolveFileToCid(
   filePath: string,
-  blockstore: MemoryBlockstore,
+  blockstore: CollectingBlockstore,
   cidMap: Map<string, string>,
   readFile: (path: string) => Uint8Array | Promise<Uint8Array>,
 ): Promise<string> {
