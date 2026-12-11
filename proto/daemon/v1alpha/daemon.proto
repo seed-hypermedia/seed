@@ -107,6 +107,9 @@ service Daemon {
 
   // Forces a re-check of a domain's /hm/api/config endpoint.
   rpc CheckDomain(CheckDomainRequest) returns (DomainInfo);
+
+  // Fetches bounded public HTML for an inert document import preview.
+  rpc FetchPublicHTML(FetchPublicHTMLRequest) returns (FetchPublicHTMLResponse);
 }
 
 // Request to generate mnemonic words.
@@ -591,4 +594,13 @@ message DomainInfo {
 
   // Whether the domain is a public gateway that serves canonical /hm/* URLs.
   bool is_gateway = 8;
+}
+
+message FetchPublicHTMLRequest {
+  string url = 1;
+}
+
+message FetchPublicHTMLResponse {
+  string final_url = 1;
+  string html = 2;
 }

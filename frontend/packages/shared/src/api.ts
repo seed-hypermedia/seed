@@ -18,6 +18,7 @@ import {
 import {DiscoveryStatus, DiscoveryStatusParams} from './api-discovery-status'
 import {ListDocumentCollaborators, ListDocumentCollaboratorsParams} from './api-document-collaborators'
 import {GetDomain, ListDomains} from './api-domains'
+import {FetchPublicHTML} from './api-fetch-public-html'
 import {GetCID} from './api-get-cid'
 import {InteractionSummary} from './api-interaction-summary'
 import {ListAccounts} from './api-list-accounts'
@@ -70,6 +71,7 @@ export const APIQueries = {
 
 export const APIActions = {
   PublishBlobs,
+  FetchPublicHTML,
   PrepareDocumentChange,
   QueryDocuments,
   ListDocumentAttributeNames,

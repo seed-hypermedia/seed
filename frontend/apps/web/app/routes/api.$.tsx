@@ -112,6 +112,28 @@ export async function loader({request, params}: LoaderFunctionArgs) {
   })
 }
 
+// Limit bytes before CBOR decoding, including requests without Content-Length.
+async function readPreviewInput(request: Request): Promise<Uint8Array | null> {
+  const reader = request.body?.getReader()
+  if (!reader) return new Uint8Array()
+  const bytes = new Uint8Array(8192)
+  let length = 0
+  try {
+    while (true) {
+      const {done, value} = await reader.read()
+      if (done) return bytes.subarray(0, length)
+      if (value.byteLength > bytes.length - length) {
+        void reader.cancel().catch(() => {})
+        return null
+      }
+      bytes.set(value, length)
+      length += value.byteLength
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 export async function action({request, params}: ActionFunctionArgs) {
   if (request.method === 'OPTIONS') return corsOptions()
   const cookieToken = await getDaemonAuthToken(request)
@@ -120,8 +142,11 @@ export async function action({request, params}: ActionFunctionArgs) {
   const key = (params['*']?.split('/') || [])[0] || ''
   const denied = signInRequired(request, key)
   if (denied) return denied
+  if (key === 'FetchPublicHTML' && !authorization) return withCors(new Response(null, {status: 401}))
   return withDaemonAuthToken(cookieToken, async () => {
-    const body = new Uint8Array(await request.arrayBuffer())
+    const body =
+      key === 'FetchPublicHTML' ? await readPreviewInput(request) : new Uint8Array(await request.arrayBuffer())
+    if (body === null) return withCors(new Response(null, {status: 413}))
     const documentRpcRequests = {
       QueryDocuments: QueryDocumentsRequest,
       ListAccounts: ListAccountsRequest,

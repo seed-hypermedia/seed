@@ -50,6 +50,7 @@ const (
 	Daemon_AddDomain_FullMethodName                  = "/com.seed.daemon.v1alpha.Daemon/AddDomain"
 	Daemon_RemoveDomain_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/RemoveDomain"
 	Daemon_CheckDomain_FullMethodName                = "/com.seed.daemon.v1alpha.Daemon/CheckDomain"
+	Daemon_FetchPublicHTML_FullMethodName            = "/com.seed.daemon.v1alpha.Daemon/FetchPublicHTML"
 )
 
 // DaemonClient is the client API for Daemon service.
@@ -127,6 +128,8 @@ type DaemonClient interface {
 	RemoveDomain(ctx context.Context, in *RemoveDomainRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// Forces a re-check of a domain's /hm/api/config endpoint.
 	CheckDomain(ctx context.Context, in *CheckDomainRequest, opts ...grpc.CallOption) (*DomainInfo, error)
+	// Fetches bounded public HTML for an inert document import preview.
+	FetchPublicHTML(ctx context.Context, in *FetchPublicHTMLRequest, opts ...grpc.CallOption) (*FetchPublicHTMLResponse, error)
 }
 
 type daemonClient struct {
@@ -437,6 +440,16 @@ func (c *daemonClient) CheckDomain(ctx context.Context, in *CheckDomainRequest, 
 	return out, nil
 }
 
+func (c *daemonClient) FetchPublicHTML(ctx context.Context, in *FetchPublicHTMLRequest, opts ...grpc.CallOption) (*FetchPublicHTMLResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FetchPublicHTMLResponse)
+	err := c.cc.Invoke(ctx, Daemon_FetchPublicHTML_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DaemonServer is the server API for Daemon service.
 // All implementations should embed UnimplementedDaemonServer
 // for forward compatibility.
@@ -512,6 +525,8 @@ type DaemonServer interface {
 	RemoveDomain(context.Context, *RemoveDomainRequest) (*emptypb.Empty, error)
 	// Forces a re-check of a domain's /hm/api/config endpoint.
 	CheckDomain(context.Context, *CheckDomainRequest) (*DomainInfo, error)
+	// Fetches bounded public HTML for an inert document import preview.
+	FetchPublicHTML(context.Context, *FetchPublicHTMLRequest) (*FetchPublicHTMLResponse, error)
 }
 
 // UnimplementedDaemonServer should be embedded to have
@@ -610,6 +625,9 @@ func (UnimplementedDaemonServer) RemoveDomain(context.Context, *RemoveDomainRequ
 }
 func (UnimplementedDaemonServer) CheckDomain(context.Context, *CheckDomainRequest) (*DomainInfo, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CheckDomain not implemented")
+}
+func (UnimplementedDaemonServer) FetchPublicHTML(context.Context, *FetchPublicHTMLRequest) (*FetchPublicHTMLResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FetchPublicHTML not implemented")
 }
 func (UnimplementedDaemonServer) testEmbeddedByValue() {}
 
@@ -1171,6 +1189,24 @@ func _Daemon_CheckDomain_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Daemon_FetchPublicHTML_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FetchPublicHTMLRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).FetchPublicHTML(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_FetchPublicHTML_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).FetchPublicHTML(ctx, req.(*FetchPublicHTMLRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Daemon_ServiceDesc is the grpc.ServiceDesc for Daemon service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1297,6 +1333,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckDomain",
 			Handler:    _Daemon_CheckDomain_Handler,
+		},
+		{
+			MethodName: "FetchPublicHTML",
+			Handler:    _Daemon_FetchPublicHTML_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
