@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -581,4 +582,164 @@ func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSearchQueriesReadOnlyWhatTheyMatch guards the plans of the two search
+// statements. Both must cost in proportion to what the query matches. On a
+// 9 GB desktop database each of them used to read about 13,000 pages whatever
+// the user typed (50 MiB each, from disk when the file is not cached), because
+// the planner started from a table instead of from the hits:
+//
+//   - the keyword stage built the set of every name text in the database, and
+//     walked every redirected document to look for comment hits that a name
+//     search never has;
+//   - the resolution stage scanned every blob link to find the Refs of at most
+//     a few hundred picked rows.
+//
+// No functional test notices either: the results are the same.
+func TestSearchQueriesReadOnlyWhatTheyMatch(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+
+	plan := func(t *testing.T, query string) string {
+		t.Helper()
+		var sb strings.Builder
+
+		require.NoError(t, svc.entities.db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+			return sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+strings.TrimSpace(query), func(stmt *sqlite.Stmt) error {
+				sb.WriteString(stmt.ColumnText(3))
+				sb.WriteString("\n")
+				return nil
+			})
+		}))
+		return sb.String()
+	}
+
+	for name, query := range map[string]string{
+		"ranked": qKeywordSearchRankedTexts(),
+		"newest": qKeywordSearchNewestTexts(),
+	} {
+		t.Run("texts/"+name, func(t *testing.T) {
+			got := plan(t, query)
+			require.Contains(t, got, "SCAN fts VIRTUAL TABLE", "the MATCH must be the whole statement:\n%s", got)
+			require.NotContains(t, got, "SEARCH", "no other table may be read per matched text:\n%s", got)
+		})
+	}
+
+	for name, query := range map[string]string{
+		"every IRI": qKeywordSearchAllIRIs(),
+		"IRI glob":  qKeywordSearch(),
+	} {
+		t.Run("keyword/"+name, func(t *testing.T) {
+			got := plan(t, query)
+			texts := strings.Index(got, "SCAN texts VIRTUAL TABLE")
+			occurrences := strings.Index(got, "SEARCH fi USING INDEX fts_index_by_text (text=?)")
+			require.GreaterOrEqual(t, texts, 0, "the given texts must drive the search:\n%s", got)
+			require.Greater(t, occurrences, texts, "occurrences must be looked up per text, by text alone:\n%s", got)
+			require.Contains(t, got, "SEARCH blobs USING COVERING INDEX blobs_metadata (id=?)", "blob sizes must come from the index, not from the blob data:\n%s", got)
+			require.NotContains(t, got, "SCAN fts", "the full-text table must not be read again:\n%s", got)
+			require.NotContains(t, got, "fts_index_by_type", "no set of every text of a type may be built per search:\n%s", got)
+			require.NotContains(t, got, "SEARCH mf", "the comment redirect walk must start from the hits:\n%s", got)
+		})
+	}
+
+	t.Run("texts/newest stop early", func(t *testing.T) {
+		got := plan(t, qKeywordSearchNewestTexts())
+		require.NotContains(t, got, "USE TEMP B-TREE", "a sort would read every match:\n%s", got)
+	})
+
+	t.Run("resolution", func(t *testing.T) {
+		got := plan(t, qGetFTSByIDs())
+		require.Contains(t, got, "SEARCH bl USING COVERING INDEX blob_backlinks (target=? AND type=?)", "Refs must be looked up per picked row:\n%s", got)
+		require.NotContains(t, got, "SCAN bl", "blob links must not be scanned:\n%s", got)
+	})
+}
+
+// Names come best match first.
+func TestSearchEntitiesRanksNames(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	// The newer a title, the weaker it matches.
+	best := createDoc(t, svc, kp, "/best", 1, clock, titleOp(t, "Quartz"))
+	middle := createDoc(t, svc, kp, "/middle", 1, clock, titleOp(t, "Quartz and a few more words"))
+	weakest := createDoc(t, svc, kp, "/weakest", 1, clock, titleOp(t, "Quartz and many more words that make this title a weaker match"))
+	createDoc(t, svc, kp, "/other", 1, clock, titleOp(t, "Basalt"))
+
+	want := []string{best.iri(), middle.iri(), weakest.iri()}
+
+	for _, query := range []string{"q", "qu", "quartz"} {
+		res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: query})
+		require.NoError(t, err)
+
+		got := make([]string, 0, len(res.Entities))
+		for _, e := range res.Entities {
+			got = append(got, entityDoc(e.Id))
+		}
+
+		require.Equal(t, want, got, "query %q", query)
+	}
+}
+
+// Only the best-ranked texts are looked up. When a query matches more texts
+// than that and they all outrank a name, the name is still found.
+func TestSearchEntitiesFindsNamesBelowTheBestRankedTexts(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	titled := createDoc(t, svc, kp, "/titled", 1, clock, titleOp(t, "Zircon is the first word of a long title that matches the query only once"))
+
+	// Short texts that hold the word twice outrank the title.
+	ops := []blob.OpMap{titleOp(t, "Basalt")}
+	for i := range keywordSearchMinRankedTexts + 5 {
+		ops = append(ops, blockOps(fmt.Sprintf("b%d", i), fmt.Sprintf("zircon zircon %d", i))...)
+	}
+
+	createDoc(t, svc, kp, "/text", 1, clock, ops...)
+
+	// A page of ten keeps the search at keywordSearchMinRankedTexts.
+	res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "zircon", PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, res.Entities, 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+
+	// With text searched too, the name comes before the text.
+	res, err = svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "zircon", PageSize: 10, IncludeBody: true})
+	require.NoError(t, err)
+	require.Greater(t, len(res.Entities), 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+	require.Equal(t, "document", res.Entities[1].Type)
+}
+
+// A name comes before text that matches better, even when there is more such
+// text than the search keeps.
+func TestSearchEntitiesKeepsNamesAheadOfBetterText(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	titled := createDoc(t, svc, kp, "/titled", 1, clock, titleOp(t, "Onyx is the first word of a long title that matches the query only once"))
+
+	// More than the search keeps, fewer than it ranks.
+	ops := []blob.OpMap{titleOp(t, "Basalt")}
+	for i := range keywordSearchMinOversample + 10 {
+		ops = append(ops, blockOps(fmt.Sprintf("b%d", i), fmt.Sprintf("onyx onyx %d", i))...)
+	}
+
+	createDoc(t, svc, kp, "/text", 1, clock, ops...)
+
+	res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "onyx", PageSize: 10, IncludeBody: true})
+	require.NoError(t, err)
+	require.Greater(t, len(res.Entities), 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+	require.Equal(t, "document", res.Entities[1].Type)
 }
