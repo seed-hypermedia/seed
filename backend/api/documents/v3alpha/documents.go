@@ -1093,6 +1093,10 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	iris := make([]blob.IRI, len(in.Requests))
 	{
 		for i, req := range in.Requests {
+			if req == nil {
+				return nil, status.Errorf(codes.InvalidArgument, "missing document info request at index %d", i)
+			}
+
 			ns, err := core.DecodePrincipal(req.Account)
 			if err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "failed to decode account %s: %v", req.Account, err)
@@ -1111,13 +1115,26 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	}
 
 	out := &documents.BatchGetDocumentInfoResponse{
-		Documents: make([]*documents.DocumentInfo, len(in.Requests)),
+		Documents: make([]*documents.DocumentInfo, 0, len(in.Requests)),
 	}
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		lookup := blob.NewLookupCache(conn)
 		for i, iri := range iris {
 			info, err := getDocumentOrMoveInfo(conn, lookup, iri)
 			if err != nil {
+				if in.SkipUnavailable && status.Code(err) == codes.NotFound {
+					deleted, err := isPlainDeletedDocument(conn, iri)
+					if err != nil {
+						return err
+					}
+
+					if deleted {
+						out.Tombstones = append(out.Tombstones, in.Requests[i])
+					}
+
+					continue
+				}
+
 				return fmt.Errorf("failed to get document info for %s: %w", iri, err)
 			}
 
@@ -1133,10 +1150,14 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 				}
 
 				if err := srv.denyPrivateDocumentConn(ctx, conn, acc); err != nil {
+					if in.SkipUnavailable && status.Code(err) == codes.PermissionDenied {
+						continue
+					}
+
 					return err
 				}
 			}
-			out.Documents[i] = info
+			out.Documents = append(out.Documents, info)
 		}
 		return nil
 	}); err != nil {
@@ -2314,6 +2335,26 @@ func getDocumentOrMoveInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob
 	}
 
 	return nil, moveErr
+}
+
+// isPlainDeletedDocument is called only after both live and move-redirect info
+// returned NotFound. Read the latest indexed generation in the same batch DB
+// transaction: a confirmed deletion is distinct from an absent Card target.
+func isPlainDeletedDocument(conn *sqlite.Conn, iri blob.IRI) (deleted bool, err error) {
+	rows, discard, check := sqlitex.Query(conn, `
+        SELECT dg.is_deleted FROM resources r
+        JOIN document_generations dg ON dg.resource = r.id
+        WHERE r.iri = ? ORDER BY dg.generation DESC LIMIT 1`, iri).All()
+	defer discard(&err)
+	for row := range rows {
+		return row.ColumnInt(0) != 0, nil
+	}
+
+	if err := check(); err != nil {
+		return false, err
+	}
+
+	return false, nil
 }
 
 // listedDocumentInfoFromRow decodes a list row like [documentInfoFromRow] and then makes a
