@@ -66,7 +66,7 @@ Most triggers are trigger documents, published with an `hm://` write and `option
 
 | `options.action` | what it does | its options |
 | --- | --- | --- |
-| `document` (the default) | creates a document (`document.create`) | `name`, `metadata`, `page`, `pageTarget`, `pageData`, `tool`, `trigger` |
+| `document` (the default) | creates a document (`document.create`) and [places it](#a-new-document-is-placed) | `name`, `metadata`, `parent`, `page`, `pageTarget`, `pageData`, `tool`, `trigger` |
 | `update` | publishes a new version of the document at the address | the same as `document`, and `edits` |
 | `comment` | comments on the document at the address | `target`, `replyTo`, `allowPlainMentions` |
 | `move` | moves the document | `toPath` |
@@ -112,6 +112,31 @@ An action with a dot in its name is passed through as a raw command: `draft.crea
 
 The agent signs with one of its own keys. Which keys an agent has, and how it gets write access to a space, is on [agent identity](./identity.md).
 
+# A new document is placed
+
+A sub-document has to be shown by a parent: a [Card embed](../block/embed-view.md) of it in that parent's body. A document that no Card reaches is in no navigation, and a reader of the parent cannot tell that it exists. [Spaces](../protocol/spaces.md#two-kinds-of-parent) explains the two kinds of parent.
+
+So `document.create` places every document it creates. The Card and the new document go out in one publish:
+
+- By default the Card is appended to the **path parent**: the document one segment up, or the space's home document for a top-level path.
+- `options.parent` names another document to show it, as an `hm://` URL. It can be in another space. Use it when the document belongs somewhere other than where its path says.
+- When the signer cannot write that parent, the create is refused and **nothing is published**. The refusal names the parent. This also holds for `dryRun`.
+- The result carries `placedIn` (the parent) and `placement` (one sentence on what happened). The Card lands at the end of the parent. Move it with an `update` of the parent and `options.edits` when it belongs elsewhere.
+
+Some path parents get no Card, and `placement` says which case applied:
+
+- The parent already links or embeds the document.
+- The parent lists its own children with a [Query block](../block/query.md).
+- The parent is a typed collection (`childAttributesSchema`), which lists its records.
+- The parent is an [app](../app.md) or an agent. Tools, pages, triggers and apps are listed there by the publisher. Any other document under one is **not placed**, and the result says so: pass `options.parent`.
+- The space has no home document yet, for a top-level path.
+
+A parent named in `options.parent` always gets the Card, unless it already links the document.
+
+`delete` takes the document's Card out of its path parent in the same publish, when the signer can write the parent (`removedFromParent`). Publishing a memory file (`options.fromPath`) and publishing a draft place the document in its path parent.
+
+The [CLI](../build/cli.md) follows the same rule, through `planParentPlacement` and `parentPlacementBlobs` in the [SDK](../build/sdk.md). The Seed app adds the Card after it publishes.
+
 # Unknown options are refused
 
 An option key the server does not know is **refused with a 400 that names the key and the supported set**. It is never dropped in silence. The check is per address form (`assertKnownWriteOptions`). A model can read a clear refusal and correct itself. It cannot learn from a silent drop. <!-- id:omwu1HQq -->
@@ -128,7 +153,7 @@ More write behavior: <!-- id:6PdHCPGt -->
   - `options.signer` picks the identity by `profileName` or `publicKey` from the agent's selected [signing identities](./identity.md). <!-- id:FwTGvj_C -->
   - A comment mentions an account only through an inline mention. See [comments and mentions](./comments-and-mentions.md).
   - `options.fromPath` on an `hm://` address publishes a memory markdown file, with its frontmatter and its images. Path `/` takes the document path from the file's frontmatter name. <!-- id:gZfg4J0I -->
-  - `document.create` refuses a nested path whose parent is not published. Top-level paths are always allowed. The server enforces this, also in `dryRun`. <!-- id:KlGDRPlO -->
+  - `document.create` refuses a nested path whose parent is not published. Top-level paths are always allowed. The server enforces this, also in `dryRun`. Every created document is then [placed](#a-new-document-is-placed) in a parent. <!-- id:KlGDRPlO -->
   - Every `hm://` link in the body must resolve, or nothing is published. The [link check](./link-check.md) page has the order for writing a parent and its sub-documents, and `options.allowMissingLinks` for a link that must stay dead. With `options.fromPath`, a `#blockId` link in the markdown becomes a link to that block of the published document. <!-- id:WV4ngnGU -->
   - Root-level `server` and `dev` are accepted only when they name the HM server the agent is configured with. Publishing always uses that server, never one the model picks (`api-service.ts`). <!-- id:Dlh1Pqbd -->
   - `path: "/"` means the account's [home document](../protocol/spaces.md). It is published as the empty HM path. <!-- id:zkDp34Z8 -->

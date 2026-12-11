@@ -2,7 +2,15 @@ import {decode as cborDecode, encode as cborEncode} from '@ipld/dag-cbor'
 import {base58btc} from 'multiformats/bases/base58'
 import {CID} from 'multiformats/cid'
 import {describe, expect, it, vi} from 'vitest'
-import {autoLinkChildToParent, createAutoLinkOps, documentHasSelfQuery, shouldAutoLinkParent} from './auto-link'
+import {
+  autoLinkChildToParent,
+  createAutoLinkOps,
+  documentHasSelfQuery,
+  parentPlacementBlobs,
+  parentPlacementStatus,
+  planParentPlacement,
+  shouldAutoLinkParent,
+} from './auto-link'
 import {SeedClientError} from './errors'
 import {unpackHmId} from './hm-types'
 
@@ -38,6 +46,70 @@ describe('shouldAutoLinkParent', () => {
     const typed = {content: [], metadata: {childAttributesSchema: 'hm://alice/types/note'}} as any
     expect(shouldAutoLinkParent(false, plain, child, documentId)).toBe(true)
     expect(shouldAutoLinkParent(false, typed, child, documentId)).toBe(false)
+  })
+})
+
+describe('parentPlacementStatus', () => {
+  const child = unpackHmId('hm://alice/notes/n1')!
+  const card = {block: {id: 'e', type: 'Embed', link: 'hm://alice/notes/n1?v=abc', attributes: {view: 'Card'}}}
+
+  it('says why a path parent needs no Card, and asks for one otherwise', () => {
+    const status = (document: unknown) => parentPlacementStatus(document as any, documentId, child)
+    expect(status({content: [], metadata: {}})).toBe('place')
+    expect(status({content: [card], metadata: {}})).toBe('listed')
+    expect(status(documentWithIncludes([{}]))).toBe('query')
+    expect(status({content: [], metadata: {childAttributesSchema: 'hm://alice/types/note'}})).toBe('collection')
+    expect(status({content: [], metadata: {type: 'hm://hyper.media/app'}})).toBe('host')
+    expect(status({content: [], metadata: {type: 'hm://hyper.media/agent'}})).toBe('host')
+  })
+})
+
+describe('planParentPlacement', () => {
+  const clientFor = (resources: Record<string, unknown>) => ({
+    request: vi.fn(async (_key: string, id: any) => resources[id.id] ?? {type: 'not-found'}),
+  })
+  const plain = {type: 'document', document: {content: [], metadata: {}}}
+  const collection = {type: 'document', document: {content: [], metadata: {childAttributesSchema: 'hm://a/t'}}}
+
+  it('places a nested document in its path parent and a top-level one in the home', async () => {
+    const client = clientFor({'hm://alice/notes': plain, 'hm://alice': plain})
+    const nested = await planParentPlacement({client: client as any, childId: unpackHmId('hm://alice/notes/n1')!})
+    expect(nested).toMatchObject({status: 'place', parentId: {id: 'hm://alice/notes'}})
+    const top = await planParentPlacement({client: client as any, childId: unpackHmId('hm://alice/plan')!})
+    expect(top).toMatchObject({status: 'place', parentId: {id: 'hm://alice'}})
+  })
+
+  it('has no parent for a home document, and reports a parent that is not published', async () => {
+    const client = clientFor({})
+    expect(await planParentPlacement({client: client as any, childId: unpackHmId('hm://alice')!})).toMatchObject({
+      status: 'none',
+    })
+    expect(client.request).not.toHaveBeenCalled()
+    expect(await planParentPlacement({client: client as any, childId: unpackHmId('hm://alice/plan')!})).toMatchObject({
+      status: 'missing',
+      parentId: {id: 'hm://alice'},
+    })
+  })
+
+  it('gives a chosen parent the Card even when it is a collection, unless it already shows the child', async () => {
+    const child = unpackHmId('hm://alice/reports/q3')!
+    const parentId = unpackHmId('hm://bob/projects/tb')!
+    const client = clientFor({'hm://alice/reports': collection, 'hm://bob/projects/tb': collection})
+    expect(await planParentPlacement({client: client as any, childId: child})).toMatchObject({status: 'collection'})
+    expect(await planParentPlacement({client: client as any, childId: child, parentId})).toMatchObject({
+      status: 'place',
+      parentId: {id: 'hm://bob/projects/tb'},
+    })
+    const linked = {
+      type: 'document',
+      document: {
+        metadata: {},
+        content: [{block: {id: 'p', type: 'Paragraph', text: 'x', annotations: [{type: 'Link', link: child.id}]}}],
+      },
+    }
+    expect(
+      await planParentPlacement({client: clientFor({'hm://bob/projects/tb': linked}) as any, childId: child, parentId}),
+    ).toMatchObject({status: 'listed'})
   })
 })
 
@@ -139,6 +211,23 @@ describe('autoLinkChildToParent', () => {
     expect(ref.path).toBe('/notes')
     expect(String(ref.heads[0])).toBe(blobs[0].cid)
     expect(String(ref.genesisBlob)).toBe(genesis)
+  })
+
+  it('returns the Card blobs unpublished, for the home too, so they go out with the child', async () => {
+    const seedClient = client(parentDocument, [{type: 'MoveBlocks', blocks: ['x']}])
+    const blobs = await parentPlacementBlobs({
+      client: seedClient,
+      signer,
+      parentId: unpackHmId(`hm://${account}`)!,
+      parentDocument: parentDocument.document as any,
+      childId: unpackHmId(`hm://${account}/plan`)!,
+    })
+    expect(blobs).toHaveLength(2)
+    expect(seedClient.publish).not.toHaveBeenCalled()
+    const prepare = seedClient.request.mock.calls.find((call: unknown[]) => call[0] === 'PrepareDocumentChange')[1]
+    expect(prepare).toMatchObject({account, path: ''})
+    expect(prepare.changes[0].op.value).toMatchObject({type: 'Embed', link: `hm://${account}/plan`})
+    expect((cborDecode(blobs![1]!.data) as Record<string, any>).path ?? '').toBe('')
   })
 
   it('builds the card here, on the heads and later than them, when the daemon refuses the request', async () => {
