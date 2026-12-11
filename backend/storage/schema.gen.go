@@ -720,6 +720,20 @@ const (
 	C_SQLiteSequenceSeq  = "sqlite_sequence.seq"
 )
 
+// Table stash_waits.
+const (
+	StashWaits     sqlitegen.Table  = "stash_waits"
+	StashWaitsBlob sqlitegen.Column = "stash_waits.blob"
+	StashWaitsKey  sqlitegen.Column = "stash_waits.key"
+)
+
+// Table stash_waits. Plain strings.
+const (
+	T_StashWaits     = "stash_waits"
+	C_StashWaitsBlob = "stash_waits.blob"
+	C_StashWaitsKey  = "stash_waits.key"
+)
+
 // Table stashed_blobs.
 const (
 	StashedBlobs           sqlitegen.Table  = "stashed_blobs"
@@ -1019,6 +1033,8 @@ var Schema = sqlitegen.Schema{
 		SpacesSiteURLTs:                         {Table: Spaces, SQLType: "INTEGER"},
 		SQLiteSequenceName:                      {Table: SQLiteSequence, SQLType: ""},
 		SQLiteSequenceSeq:                       {Table: SQLiteSequence, SQLType: ""},
+		StashWaitsBlob:                          {Table: StashWaits, SQLType: "INTEGER"},
+		StashWaitsKey:                           {Table: StashWaits, SQLType: "TEXT"},
 		StashedBlobsExtraAttrs:                  {Table: StashedBlobs, SQLType: "JSON"},
 		StashedBlobsID:                          {Table: StashedBlobs, SQLType: "INTEGER"},
 		StashedBlobsReason:                      {Table: StashedBlobs, SQLType: "TEXT"},

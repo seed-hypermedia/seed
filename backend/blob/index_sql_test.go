@@ -19,6 +19,35 @@ func TestDBQueries(t *testing.T) {
 	require.NoError(t, dqb.GlobalQueries.Test(db))
 }
 
+// Every Change and Comment indexed, every placement and every signer's new
+// authority wakes the stashed blobs that wait for it. Reading the whole stash
+// each time made indexing data that arrived out of order quadratic in the size
+// of the stash, which a reindex of synced data fills as it goes.
+func TestStashWakesReadOnlyTheirKey(t *testing.T) {
+	t.Parallel()
+
+	db := storage.MakeTestDB(t)
+	conn, release, err := db.ReadConn(t.Context())
+	require.NoError(t, err)
+
+	defer release()
+
+	var sb strings.Builder
+
+	require.NoError(t, sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+qLoadStashedBlobs(), func(stmt *sqlite.Stmt) error {
+		sb.WriteString(stmt.ColumnText(3))
+		sb.WriteString("\n")
+
+		return nil
+	}))
+
+	got := sb.String()
+	require.Contains(t, got, "SEARCH stash_waits USING PRIMARY KEY (key=?)",
+		"a wake must look its key up\nplan:\n%s", got)
+	require.NotContains(t, got, "SCAN stashed_blobs",
+		"reading every stashed blob puts the whole stash on every wake\nplan:\n%s", got)
+}
+
 // The walks run once for every claim filed and every Ref signed, so each has
 // to cost what the walk reaches, not what the database holds. SQLite has no
 // estimate of a walk's size, and left to itself it reads every row of blobs

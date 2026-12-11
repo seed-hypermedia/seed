@@ -313,11 +313,20 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 			// Rolling back restored any stash row the blob had before this
 			// attempt, which Unstash deleted. Only the latest reason stands.
-			if err = sqlitex.Exec(conn, qUnstashBlob(), nil, id); err != nil {
+			if err = unstashBlob(conn, id); err != nil {
 				return
 			}
 
-			err = sqlitex.Exec(conn, qStashBlob(), nil, id, serr.Reason, extraJSON)
+			if err = sqlitex.Exec(conn, qStashBlob(), nil, id, serr.Reason, extraJSON); err != nil {
+				return
+			}
+
+			for _, key := range serr.Metadata.waitKeys() {
+				if err = sqlitex.Exec(conn, qStashWait(), nil, key, id); err != nil {
+					return
+				}
+			}
+
 			return
 		}
 
@@ -1524,12 +1533,47 @@ func (se stashError) Error() string {
 	return fmt.Sprintf("stash error: %s: %+v", se.Reason, se.Metadata)
 }
 
+// waitKeys are the keys that wake a blob stashed with this metadata: the CIDs
+// of the blobs it misses, the placements it waits for, and the principals of
+// the signers it lacks authority for. See reindexStashedBlobs.
+func (m stashMetadata) waitKeys() []string {
+	keys := make([]string, 0, len(m.MissingBlobs)+len(m.MissingPlacements)+len(m.DeniedSigners))
+
+	for _, c := range m.MissingBlobs {
+		keys = append(keys, c.String())
+	}
+
+	keys = append(keys, m.MissingPlacements...)
+
+	for _, p := range m.DeniedSigners {
+		keys = append(keys, p.String())
+	}
+
+	return keys
+}
+
 func (idx *indexingCtx) Unstash() error {
-	return sqlitex.Exec(idx.conn, qUnstashBlob(), nil, idx.blobID)
+	return unstashBlob(idx.conn, idx.blobID)
+}
+
+func unstashBlob(conn *sqlite.Conn, id int64) error {
+	if err := sqlitex.Exec(conn, qUnstashBlob(), nil, id); err != nil {
+		return err
+	}
+
+	return sqlitex.Exec(conn, qUnstashWaits(), nil, id)
 }
 
 var qUnstashBlob = dqb.Str(`
 	DELETE FROM stashed_blobs WHERE id = ?;
+`)
+
+var qUnstashWaits = dqb.Str(`
+	DELETE FROM stash_waits WHERE blob = ?;
+`)
+
+var qStashWait = dqb.Str(`
+	INSERT OR IGNORE INTO stash_waits (key, blob) VALUES (?, ?);
 `)
 
 var qStashBlob = dqb.Str(`
@@ -2228,18 +2272,27 @@ func reindexStashedBlobs(opts indexOpts, conn *sqlite.Conn, reason stashReason, 
 	return nil
 }
 
+// The blobs stashed for the reason ?1 that wait for the key ?2. A CID also
+// wakes the blobs that wait for its placement in any area (CID@area). Every
+// Change and Comment indexed asks this, so it looks the key up in stash_waits:
+// searching the stash's JSON made a reindex of data that arrived out of order
+// read the whole stash once per Change.
 var qLoadStashedBlobs = dqb.Str(`
+	WITH woken (id) AS (
+		SELECT blob FROM stash_waits WHERE key = ?2
+		UNION
+		SELECT blob FROM stash_waits WHERE key >= ?2 || '@' AND key < ?2 || 'A'
+	)
 	SELECT
 		blobs.id,
 		blobs.codec,
 		blobs.multihash,
 		blobs.data,
 		blobs.size
-	FROM blobs WHERE id IN (
-		SELECT id FROM stashed_blobs
-		WHERE reason = :reason
-		AND instr(extra_attrs, :match) > 0
-	)
+	FROM woken w
+	CROSS JOIN blobs ON blobs.id = w.id
+	WHERE EXISTS (SELECT 1 FROM stashed_blobs sb WHERE sb.id = w.id AND sb.reason = ?1)
+	ORDER BY blobs.id
 `)
 
 // GetSiteURL returns the siteUrl of a space: the newest Profile's, or the home

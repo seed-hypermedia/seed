@@ -330,7 +330,7 @@ func placementKey(c cid.Cid, a Area) string {
 
 // wakePlacement retries the blobs waiting for c to be placed in a.
 func (b *indexBatch) wakePlacement(opts indexOpts, conn *sqlite.Conn, bs *blockStore, c cid.Cid, a Area) error {
-	return reindexStashedBlobs(opts, conn, stashReasonFailedPrecondition, `"`+placementKey(c, a)+`"`, bs, bs.log, b)
+	return reindexStashedBlobs(opts, conn, stashReasonFailedPrecondition, placementKey(c, a), bs, bs.log, b)
 }
 
 // checkClaimPlacement holds a claim back until it's placed in its home area,

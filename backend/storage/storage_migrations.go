@@ -62,6 +62,34 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Stashed blobs are woken through what they wait for, instead of by
+	// searching the JSON of every stashed blob each time a Change, a Comment,
+	// a placement or a signer's authority arrives. Indexing works the same, so
+	// no reindex: the keys come from the metadata the stash already holds.
+	{Version: "2026-12-11.170704", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			CREATE TABLE IF NOT EXISTS stash_waits (
+				key TEXT NOT NULL,
+				blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+				PRIMARY KEY (key, blob)
+			) WITHOUT ROWID;
+
+			CREATE INDEX IF NOT EXISTS stash_waits_by_blob ON stash_waits (blob);
+
+			INSERT OR IGNORE INTO stash_waits (key, blob)
+			SELECT key, id FROM (
+				SELECT json_extract(j.value, '$."/"') AS key, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.missingBlobs') j
+				UNION ALL
+				SELECT j.value, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.missingPlacements') j
+				UNION ALL
+				SELECT j.value, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.deniedSigners') j
+			)
+			WHERE key IS NOT NULL;
+		`))
+	}},
 	// Areas replace link-based visibility. Each blob now sits in the areas of
 	// its space it was deliberately sent into, recorded in blob_placements, and
 	// is live only where a claim reaches it inside the same area. Placements

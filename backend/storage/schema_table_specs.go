@@ -54,6 +54,7 @@ var tableSpecs = []TableSpec{
 	{Name: T_Spaces, Kind: TableKindDerived},
 	{Name: T_DocumentGenerations, Kind: TableKindDerived},
 	{Name: T_StashedBlobs, Kind: TableKindDerived},
+	{Name: T_StashWaits, Kind: TableKindDerived},
 	{Name: T_Embeddings, Kind: TableKindDerived},
 	{Name: T_EmbeddingsIndex, Kind: TableKindDerived},
 	{Name: T_Fts, Kind: TableKindDerived},

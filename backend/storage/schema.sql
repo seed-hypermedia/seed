@@ -285,6 +285,17 @@ CREATE TABLE stashed_blobs (
     PRIMARY KEY (id, reason, extra_attrs)
 ) WITHOUT ROWID;
 
+-- What each stashed blob waits for, so whatever arrives wakes the blobs that
+-- wait for it without reading the whole stash: the CID of a blob it misses,
+-- a placement (CID@area), or the principal of a signer it lacks authority for.
+CREATE TABLE stash_waits (
+    key TEXT NOT NULL,
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    PRIMARY KEY (key, blob)
+) WITHOUT ROWID;
+
+CREATE INDEX stash_waits_by_blob ON stash_waits (blob);
+
 -- Stores hypermedia resources.
 -- All resources are identified by an IRI[iri],
 -- might have an owner identified by a public key.
