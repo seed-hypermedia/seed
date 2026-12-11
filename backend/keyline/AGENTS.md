@@ -11,6 +11,9 @@
 
 ## Tests
 
+- `backend/keyline` holds the port and `keylinemem`, its reference store. Seed-specific stores, such as
+  `backend/blob/keylinesqlite`, live outside it and depend on it, never the reverse, so the port stays free of Seed code
+  and can track upstream.
 - Put every store-dependent test in `keylinetest` and register it in `Run`, so `keylinemem`, Seed's
   `backend/blob/keylinesqlite`, and any future store run it (`boundary_test.go` keeps the core package's tests
   store-free). Store-specific behavior, such as locking or SQL schema, belongs in that store's package.
