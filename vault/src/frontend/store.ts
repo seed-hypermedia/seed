@@ -2016,7 +2016,11 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
       try {
         const kp = blobs.nobleKeyPairFromSeed(account.seed)
         // The new Profile replaces the current one, so start from it as signed, with every field.
-        const previous = (await loadSignedProfile(kp.principal))?.decoded
+        // A Profile the server doesn't have is repaired with a fresh one.
+        const previous =
+          state.profileLoadStates[principal] === 'not_found'
+            ? undefined
+            : (await loadSignedProfile(kp.principal))?.decoded
         const avatar = nextProfile.avatarFile
           ? await uploadAvatar(kp.principal, nextProfile.avatarFile)
           : // Servers too old to give the signed Profile only let us keep the avatar we display.

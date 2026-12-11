@@ -1624,19 +1624,39 @@ describe('Store', () => {
   })
 
   describe('updateAccountProfile', () => {
-    test('publishes an updated profile and preserves cached avatar data', async () => {
+    test('publishes an updated profile and keeps the fields it does not change', async () => {
+      const kp = blobs.generateNobleKeyPair()
+      const principal = blobs.principalToString(kp.principal)
+
+      // The server's current Profile has fields the vault doesn't show.
+      const current = await blobs.createProfile(
+        kp,
+        {
+          name: 'Alice',
+          avatar: 'ipfs://avatar',
+          description: 'Old bio',
+          private: true,
+          siteUrl: 'https://alice.example',
+        },
+        Date.now() - 1000,
+      )
+
       const published: Array<{cid: unknown; data: Uint8Array}> = []
       const {state, actions} = createStore(
-        createMockClient(),
+        createMockClient({
+          getAccount: async () =>
+            new Account({id: principal, profile: new Profile({name: 'Alice', version: current.cid.toString()})}),
+        }),
         createMockBlockstore({
+          get: async (cid) => {
+            if (!cid.equals(current.cid)) throw new Error(`Blockstore: block not found for CID ${cid}`)
+            return current.data
+          },
           put: async (cid, data) => {
             published.push({cid, data})
           },
         }),
       )
-
-      const kp = blobs.generateNobleKeyPair()
-      const principal = blobs.principalToString(kp.principal)
 
       state.decryptedDEK = new Uint8Array(32)
       state.vaultData = {
@@ -1675,22 +1695,27 @@ describe('Store', () => {
       expect(decoded.decoded.name).toBe('Alice Updated')
       expect(decoded.decoded.description).toBe('New bio')
       expect(decoded.decoded.avatar).toBe('ipfs://avatar')
+      expect(decoded.decoded.private).toBe(true)
+      expect(decoded.decoded.siteUrl).toBe('https://alice.example')
       expect(blobs.principalToString(decoded.decoded.signer)).toBe(principal)
     })
 
     test('uploads a replacement avatar and publishes its ipfs URI', async () => {
+      const kp = blobs.generateNobleKeyPair()
+      const principal = blobs.principalToString(kp.principal)
+
       const published: Array<{cid: string; data: Uint8Array}> = []
       const {state, actions} = createStore(
-        createMockClient(),
+        // An older server, which doesn't give the version of the account's Profile.
+        createMockClient({
+          getAccount: async () => new Account({id: principal, profile: new Profile({name: 'Alice'})}),
+        }),
         createMockBlockstore({
           put: async (cid, data) => {
             published.push({cid: cid.toString(), data})
           },
         }),
       )
-
-      const kp = blobs.generateNobleKeyPair()
-      const principal = blobs.principalToString(kp.principal)
 
       state.decryptedDEK = new Uint8Array(32)
       state.vaultData = {
