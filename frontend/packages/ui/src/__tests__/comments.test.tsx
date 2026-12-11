@@ -292,6 +292,68 @@ describe('CommentDiscussions', () => {
     expect(scrolled[0]?.textContent).toContain('Selected reply')
   })
 
+  it('fetches the comment list again, once, when the requested reply is not in it', () => {
+    const reply = {
+      ...focusedComment,
+      id: 'bob/new-reply',
+      replyParent: focusedComment.id,
+      content: [{block: {id: 'reply-text', type: 'Paragraph', text: 'Published after the list loaded'}}],
+    }
+    const refetch = vi.fn()
+    const id = hmId('alice', {path: ['doc']})
+    currentRoute.value = {
+      key: 'document',
+      id,
+      panel: {key: 'comments', id, openComment: focusedComment.id, replyCommentId: reply.id},
+    }
+    renderCommentDiscussions()
+    const renderThread = () =>
+      act(() =>
+        root!.render(
+          <TooltipProvider>
+            <CommentDiscussions targetId={id} commentId={focusedComment.id} replyCommentId={reply.id} />
+          </TooltipProvider>,
+        ),
+      )
+
+    // The list was cached before the reply was published, as when arriving from a notification.
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderThread()
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(container!.textContent).not.toContain('Published after the list loaded')
+
+    // A reply that stays missing is not asked for again.
+    renderThread()
+    expect(refetch).toHaveBeenCalledTimes(1)
+
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment, reply], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderThread()
+    expect(container!.textContent).toContain('Published after the list loaded')
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not fetch the comment list again when the requested comment is already in it', () => {
+    const refetch = vi.fn()
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderCommentDiscussions()
+    expect(refetch).not.toHaveBeenCalled()
+  })
+
   it('shows a missing comment without scrolling to another comment', () => {
     resourceState.missing = true
     useDocumentCommentsMock.mockReturnValue({data: {comments: [], authors: {}}, isLoading: false})
