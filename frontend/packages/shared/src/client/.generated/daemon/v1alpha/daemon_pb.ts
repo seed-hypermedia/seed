@@ -2646,3 +2646,83 @@ export class DomainInfo extends Message<DomainInfo> {
   }
 }
 
+/**
+ * @generated from message com.seed.daemon.v1alpha.FetchPublicHTMLRequest
+ */
+export class FetchPublicHTMLRequest extends Message<FetchPublicHTMLRequest> {
+  /**
+   * @generated from field: string url = 1;
+   */
+  url = "";
+
+  constructor(data?: PartialMessage<FetchPublicHTMLRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.FetchPublicHTMLRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchPublicHTMLRequest {
+    return new FetchPublicHTMLRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchPublicHTMLRequest {
+    return new FetchPublicHTMLRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchPublicHTMLRequest {
+    return new FetchPublicHTMLRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FetchPublicHTMLRequest | PlainMessage<FetchPublicHTMLRequest> | undefined, b: FetchPublicHTMLRequest | PlainMessage<FetchPublicHTMLRequest> | undefined): boolean {
+    return proto3.util.equals(FetchPublicHTMLRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.daemon.v1alpha.FetchPublicHTMLResponse
+ */
+export class FetchPublicHTMLResponse extends Message<FetchPublicHTMLResponse> {
+  /**
+   * @generated from field: string final_url = 1;
+   */
+  finalUrl = "";
+
+  /**
+   * @generated from field: string html = 2;
+   */
+  html = "";
+
+  constructor(data?: PartialMessage<FetchPublicHTMLResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.FetchPublicHTMLResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "final_url", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "html", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchPublicHTMLResponse {
+    return new FetchPublicHTMLResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchPublicHTMLResponse {
+    return new FetchPublicHTMLResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchPublicHTMLResponse {
+    return new FetchPublicHTMLResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FetchPublicHTMLResponse | PlainMessage<FetchPublicHTMLResponse> | undefined, b: FetchPublicHTMLResponse | PlainMessage<FetchPublicHTMLResponse> | undefined): boolean {
+    return proto3.util.equals(FetchPublicHTMLResponse, a, b);
+  }
+}
+
