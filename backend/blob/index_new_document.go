@@ -73,5 +73,5 @@ func (c *newDocumentClaim) state(conn *sqlite.Conn) (occupied, exact bool, err e
 		occupied, exact = s.ColumnInt(0) != 0, s.ColumnInt(1) != 0
 		return nil
 	}, string(c.iri), []byte(c.ref.Hash()), c.ref.Type())
-	return
+	return occupied, exact, err
 }

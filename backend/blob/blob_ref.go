@@ -151,9 +151,11 @@ func decodeRef(c cid.Cid, data []byte) (eb Encoded[*Ref], err error) {
 	if err := cbornode.DecodeInto(data, v); err != nil {
 		return eb, err
 	}
+
 	if err := Verify(v.Signer, v, v.Sig); err != nil {
 		return eb, err
 	}
+
 	return Encoded[*Ref]{CID: c, Data: data, Decoded: v}, nil
 }
 
