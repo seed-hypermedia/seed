@@ -1,3 +1,6 @@
+import {base32upper} from 'multiformats/bases/base32'
+import {CID} from 'multiformats/cid'
+import {prepareHMContact} from './contact-utils'
 import {prepareHMComment, prepareHMDocument} from './document-utils'
 import {GRPCClient} from './grpc-client'
 import {
@@ -14,6 +17,17 @@ import {followRedirects, MAX_REDIRECT_HOPS} from './redirects'
 
 export {followRedirects} from './redirects'
 import {packHmId} from './utils'
+
+function parseContactRevision(version: string): CID | null {
+  // Contacts have a single CID, not a document's dot-separated set of heads.
+  // multiformats also tolerates padding on unpadded base32; the daemon does not.
+  if (version.includes('.') || version.includes('=')) return null
+  try {
+    return CID.parse(version, version.startsWith(base32upper.prefix) ? base32upper.decoder : undefined)
+  } catch {
+    return null
+  }
+}
 
 /**
  * Creates a low-level resource fetcher.
@@ -33,6 +47,18 @@ export function createResourceFetcher(grpcClient: GRPCClient) {
           id,
           comment,
         }
+      } else if (resource.kind.case === 'contact' && resource.version) {
+        // Older daemons omit the CID. Keep their existing unsupported-kind response below.
+        const {value: contact} = resource.kind
+        const {version} = resource
+        const selected = parseContactRevision(version)
+        if (!selected || (id.version && !id.latest && !selected.equals(parseContactRevision(id.version)))) {
+          throw new Error('Contact response did not identify the selected revision')
+        }
+        if (contact.account !== id.uid || contact.id !== [id.uid, ...(id.path || [])].join('/')) {
+          throw new Error('Contact response did not identify the requested record')
+        }
+        return {type: 'contact', id, contact: prepareHMContact(contact), version}
       } else if (resource.kind.case === 'document') {
         const document = prepareHMDocument(resource.kind.value)
         return {
@@ -96,7 +122,7 @@ export class HMRedirectCycleError extends HMError {
 
 /**
  * Creates a resource resolver that follows redirects.
- * Returns document or comment (never redirect).
+ * Returns a resolved resource (never redirect).
  * Throws HMNotFoundError if resource not found.
  * Throws HMRedirectCycleError on a cyclic or over-long redirect chain — redirects are
  * daemon-served data, so the walk must be bounded or a cycle spins it forever.

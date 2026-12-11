@@ -469,6 +469,7 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 					Kind: &documents.Resource_Contact{
 						Contact: pb,
 					},
+					Version: blb.CID.String(),
 				}, nil
 			}
 		}
