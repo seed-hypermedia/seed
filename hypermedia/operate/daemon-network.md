@@ -94,7 +94,7 @@ Some networks, such as the eduroam university network, do not allow the libp2p p
 
 # Flags that matter to operators <!-- id:3QqngMIS -->
 
-You can also set every flag as an environment variable with the `SEED_` prefix: `-p2p.port` is `SEED_P2P_PORT`. `SEED_DAEMON_FLAGS` holds a string of flags that is put before the others. <!-- id:VxP7Bhfp -->
+You can also set every flag as an environment variable with the `SEED_` prefix: `-p2p.port` is `SEED_P2P_PORT`. <!-- id:VxP7Bhfp -->
 
 <!-- id:1vWpv4nJ -->
 | Flag <!-- col:uX6RT6Am --> | Default <!-- col:Cfis3a2B --> | Effect <!-- col:j2nEJwUU --> <!-- id:lCMGGhsQ --> |

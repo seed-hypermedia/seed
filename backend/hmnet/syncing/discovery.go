@@ -140,7 +140,12 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 		)
 	}()
 
-	ctxLocalPeers, cancel := context.WithTimeout(ctx, DefaultSyncingTimeout)
+	syncTimeout := s.cfg.DiscoveryTimeout
+	if syncTimeout <= 0 {
+		syncTimeout = DefaultSyncingTimeout
+	}
+
+	ctxLocalPeers, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
 	c, err := ipfs.NewCID(uint64(multicodec.Raw), uint64(multicodec.Identity), []byte(entityID))
 	if err != nil {
@@ -570,6 +575,11 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 			}
 		}
 	}
+
+	if s.bitswap == nil {
+		return "", nil
+	}
+
 	s.log.Debug("None of the connected peers have the document, hitting the DHT :(")
 	// Arbitrary number of maximum providers
 	maxProviders := 15

@@ -3,14 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/abiosoft/ishell/v2"
-	"github.com/peterbourgon/ff/v4"
+	"github.com/urfave/cli/v3"
 
 	"seed/backend/config"
 	"seed/backend/storage"
@@ -20,36 +19,27 @@ import (
 
 const sqlLongHelp = `Opens an interactive SQL shell with all of our custom SQLite extensions loaded, for quick testing and prototyping. It's much more limited than the official sqlite3 shell.
 
-Without arguments it opens an in-memory database. If the data directory is given explicitly (with -data-dir, SEED_DATA_DIR, or SEED_DAEMON_FLAGS), it opens the daemon database in that directory. A DATABASE argument opens that file instead, and ":memory:" opens an in-memory database.
+Without arguments it opens an in-memory database. If the data directory is given explicitly (with -data-dir or SEED_DATA_DIR), it opens the daemon database in that directory. A DATABASE argument opens that file instead, and ":memory:" opens an in-memory database.
 
 It doesn't run migrations or check the schema, and it executes every statement as typed, writes included. Be careful with the database of a running daemon.
 
 Type .tables to list the tables, and .quit to exit.`
 
-// newSQLCmd creates the sql subcommand. It inherits the daemon flags from parent,
-// and opens the data directory from cfg only if it was set explicitly.
-func newSQLCmd(cfg *config.Config, parent *ff.FlagSet) *ff.Command {
-	dataDirFlag, ok := parent.GetFlag("data-dir")
-	if !ok {
-		panic("BUG: daemon flags must define -data-dir")
-	}
-
-	// Standard flag package for single-dash flags, like the daemon ones.
-	stdfs := flag.NewFlagSet("sql", flag.ContinueOnError)
-
-	return &ff.Command{
-		Name:      "sql",
-		Usage:     "seed-daemon sql [FLAGS] [DATABASE]",
-		ShortHelp: "Open an interactive SQL shell with our custom SQLite extensions.",
-		LongHelp:  sqlLongHelp,
-		Flags:     ff.NewFlagSetFrom(stdfs.Name(), stdfs).SetParent(parent),
-		Exec: func(_ context.Context, args []string) error {
-			dbPath, err := sqlDatabasePath(args, cfg.Base, dataDirFlag.IsSet())
+// newSQLCmd creates the sql command. It opens the data directory from cfg only if it was set explicitly.
+func newSQLCmd(cfg *config.Config) *cli.Command {
+	return &cli.Command{
+		Name:         "sql",
+		Usage:        "Open an interactive SQL shell with our custom SQLite extensions",
+		ArgsUsage:    "[DATABASE]",
+		Description:  sqlLongHelp,
+		OnUsageError: usageError,
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			dbPath, err := sqlDatabasePath(cmd.Args().Slice(), cfg.Base, cmd.IsSet("data-dir"))
 			if err != nil {
 				return err
 			}
 
-			return runSQL(dbPath)
+			return runSQL(ctx, dbPath)
 		},
 	}
 }
@@ -80,8 +70,8 @@ func sqlDatabasePath(args []string, base config.Base, dataDirSet bool) (string, 
 	}
 }
 
-// runSQL opens the database and runs the interactive shell until the user quits.
-func runSQL(dbPath string) error {
+// runSQL opens the database and runs the interactive shell until the user quits or ctx is canceled.
+func runSQL(ctx context.Context, dbPath string) error {
 	uri := pathToURI(dbPath)
 	if uri == "" {
 		absPath, err := filepath.Abs(dbPath)
@@ -98,7 +88,7 @@ func runSQL(dbPath string) error {
 	}
 	defer pool.Close()
 
-	return runREPL(context.Background(), pool)
+	return runREPL(ctx, pool)
 }
 
 func runREPL(ctx context.Context, pool *sqlitex.Pool) error {
@@ -120,18 +110,22 @@ func runREPL(ctx context.Context, pool *sqlitex.Pool) error {
 				c.Stop()
 				return
 			}
+
 			if trimmed == ".tables" {
 				if err := executeQuery(ctx, pool, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;"); err != nil {
 					c.Println("error:", err)
 				}
+
 				return
 			}
+
 			c.Println("error: unknown command:", trimmed)
 			return
 		}
 
 		// If input doesn't end with semicolon, read more lines
 		fullQuery := input
+
 		if !strings.HasSuffix(trimmed, ";") {
 			c.ShowPrompt(false)
 			defer c.ShowPrompt(true)
@@ -143,12 +137,19 @@ func runREPL(ctx context.Context, pool *sqlitex.Pool) error {
 		// Execute as SQL query
 		query := strings.TrimSuffix(strings.TrimSpace(fullQuery), ";")
 		if err := executeQuery(ctx, pool, query); err != nil {
+			if ctx.Err() != nil {
+				// Interrupted by Ctrl+C or SIGTERM: leave the shell like the other commands exit.
+				c.Stop()
+				return
+			}
+
 			c.Println("error:", err)
 		}
 	})
 
 	shell.Run()
-	return nil
+
+	return ctx.Err()
 }
 
 func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
@@ -167,7 +168,8 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 	if err != nil {
 		return err
 	}
-	defer stmt.Finalize()
+
+	defer func() { _ = stmt.Finalize() }()
 
 	// Get column count and names
 	colCount := stmt.ColumnCount()
@@ -183,6 +185,7 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 		if changes > 0 {
 			fmt.Printf("(%d row(s) affected)\n", changes)
 		}
+
 		return nil
 	}
 
@@ -194,6 +197,7 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 
 	// Collect rows to determine column widths
 	var rows [][]string
+
 	for {
 		// Check if context was cancelled
 		select {
@@ -206,6 +210,7 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 		if err != nil {
 			return err
 		}
+
 		if !hasRow {
 			break
 		}
@@ -214,6 +219,7 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 		for i := 0; i < colCount; i++ {
 			row[i] = columnToString(stmt, i)
 		}
+
 		rows = append(rows, row)
 	}
 
@@ -222,6 +228,7 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 	for i, name := range colNames {
 		colWidths[i] = len(name)
 	}
+
 	for _, row := range rows {
 		for i, val := range row {
 			if len(val) > colWidths[i] {
@@ -234,10 +241,12 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 	for _, row := range rows {
 		for i, val := range row {
 			fmt.Print(val)
+
 			if i < len(row)-1 {
 				fmt.Print(strings.Repeat(" ", colWidths[i]-len(val)+2))
 			}
 		}
+
 		fmt.Println()
 	}
 
@@ -249,15 +258,18 @@ func executeQuery(ctx context.Context, pool *sqlitex.Pool, query string) error {
 			totalWidth += 2
 		}
 	}
+
 	fmt.Println(strings.Repeat("─", totalWidth))
 
 	// Print footer with column names (Nushell style)
 	for i, name := range colNames {
 		fmt.Print(name)
+
 		if i < len(colNames)-1 {
 			fmt.Print(strings.Repeat(" ", colWidths[i]-len(name)+2))
 		}
 	}
+
 	fmt.Println()
 
 	return nil

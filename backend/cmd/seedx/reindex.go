@@ -18,7 +18,7 @@ import (
 	"seed/backend/storage"
 	"seed/backend/util/pprofx"
 
-	"github.com/peterbourgon/ff/v4"
+	"github.com/urfave/cli/v3"
 	"golang.org/x/term"
 )
 
@@ -26,7 +26,7 @@ const reindexLongHelp = `Forces a full reindex of the database in the data direc
 
 If the data directory needs a schema migration, you are asked to confirm it first, or pass -allow-migrations to skip the question. The reindex runs in a single transaction, so interrupting it leaves the previous index intact.
 
-The data directory and the log level come from the daemon flags, which can be given before or after the subcommand name. The data directory must be given explicitly (with -data-dir, SEED_DATA_DIR, or SEED_DAEMON_FLAGS): the default one is never reindexed by accident.`
+The data directory and the log level come from the global flags, which can be given before or after the command name. The data directory must be given explicitly (with -data-dir or SEED_DATA_DIR): the default one is never reindexed by accident.`
 
 // reindexOptions are the flags specific to the reindex subcommand.
 type reindexOptions struct {
@@ -35,47 +35,40 @@ type reindexOptions struct {
 	ProfileDir       string
 }
 
-// newReindexCmd creates the reindex subcommand. It inherits the daemon flags from parent,
-// and reads the data directory and the log level from cfg once the flags are parsed.
-func newReindexCmd(cfg *config.Config, parent *ff.FlagSet) *ff.Command {
-	dataDirFlag, ok := parent.GetFlag("data-dir")
-	if !ok {
-		panic("BUG: daemon flags must define -data-dir")
-	}
-
+// newReindexCmd creates the reindex command. It reads the data directory and the log level from cfg
+// once the flags are parsed.
+func newReindexCmd(cfg *config.Config) *cli.Command {
 	var opts reindexOptions
 
-	// Defined with the standard flag package, so the flags take a single dash like the daemon ones.
 	stdfs := flag.NewFlagSet("reindex", flag.ContinueOnError)
 	stdfs.BoolVar(&opts.AllowMigrations, "allow-migrations", false, "Apply pending schema migrations without asking for confirmation")
 	stdfs.DurationVar(&opts.ProgressInterval, "progress-interval", 15*time.Second, "How often to print progress")
 	stdfs.StringVar(&opts.ProfileDir, "profile-dir", "", "If set, write CPU, trace, heap, block, mutex, and other runtime profiles of the reindex into this directory")
 
-	return &ff.Command{
-		Name:      "reindex",
-		Usage:     "seed-daemon reindex [FLAGS]",
-		ShortHelp: "Force a full reindex of the database in the data directory.",
-		LongHelp:  reindexLongHelp,
-		Flags:     ff.NewFlagSetFrom(stdfs.Name(), stdfs).SetParent(parent),
-		Exec: func(_ context.Context, args []string) error {
-			if len(args) > 0 {
-				return fmt.Errorf("reindex: unexpected arguments %q", args)
+	return &cli.Command{
+		Name:         "reindex",
+		Usage:        "Force a full reindex of the database in the data directory",
+		Description:  reindexLongHelp,
+		OnUsageError: usageError,
+		Flags:        cliFlags(stdfs),
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Args().Present() {
+				return fmt.Errorf("reindex: unexpected arguments %q", cmd.Args().Slice())
 			}
 
 			// Reindexing is slow and rewrites the index, so the default data dir is not good enough.
-			if !dataDirFlag.IsSet() {
-				return errors.New("reindex: the data directory must be given explicitly with -data-dir, SEED_DATA_DIR, or SEED_DAEMON_FLAGS")
+			if !cmd.IsSet("data-dir") {
+				return errors.New("reindex: the data directory must be given explicitly with -data-dir or SEED_DATA_DIR")
 			}
 
-			// No signal trapping on purpose: the reindex doesn't watch a context,
-			// so the default behavior (exit on Ctrl+C) is what we want. SQLite rolls back the unfinished transaction.
-			return runReindex(cfg.Base, opts)
+			return runReindex(ctx, cfg.Base, opts)
 		},
 	}
 }
 
 // runReindex implements the reindex subcommand.
-func runReindex(base config.Base, opts reindexOptions) error {
+// Canceling ctx interrupts the reindex transaction, and SQLite rolls it back.
+func runReindex(ctx context.Context, base config.Base, opts reindexOptions) error {
 	if err := base.ExpandDataDir(); err != nil {
 		return err
 	}
@@ -125,13 +118,13 @@ func runReindex(base config.Base, opts reindexOptions) error {
 	idx.SetOffline(true)
 	defer idx.Domains.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	progressCtx, stopProgress := context.WithCancel(ctx)
+	defer stopProgress()
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportReindexProgress(ctx, os.Stderr, idx, opts.ProgressInterval)
+		reportReindexProgress(progressCtx, os.Stderr, idx, opts.ProgressInterval)
 	}()
 
 	reindexStart := time.Now()
@@ -146,8 +139,13 @@ func runReindex(base config.Base, opts reindexOptions) error {
 		err = idx.Reindex(ctx)
 	}
 
-	cancel()
+	stopProgress()
 	<-done
+
+	if ctx.Err() != nil {
+		fmt.Fprintf(os.Stderr, "reindex: interrupted after %s, the previous index is intact\n", time.Since(reindexStart).Round(time.Millisecond))
+		return ctx.Err()
+	}
 
 	if err != nil {
 		return fmt.Errorf("reindex failed after %s: %w", time.Since(reindexStart).Round(time.Millisecond), err)

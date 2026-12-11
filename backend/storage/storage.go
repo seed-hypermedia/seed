@@ -250,6 +250,42 @@ func (s *Store) Device() *core.KeyPair {
 	return s.device
 }
 
+// cliPrivateKeyPath holds the libp2p key of command-line tools.
+const cliPrivateKeyPath = keysDir + "/cli_libp2p_id_ed25519"
+
+// CLIKey returns the libp2p key command-line tools use with the data
+// directory, creating it on first use. It's not the device key, because two
+// hosts with one peer ID confuse remotes, and it's stable across runs, so
+// remotes don't see a new peer each time.
+func (s *Store) CLIKey() (crypto.PrivKey, error) {
+	path := filepath.Join(s.path, cliPrivateKeyPath)
+
+	data, err := os.ReadFile(path)
+	if err == nil {
+		return crypto.UnmarshalPrivateKey(data)
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	pk, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err = crypto.MarshalPrivateKey(pk)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		return nil, err
+	}
+
+	return pk, nil
+}
+
 func newSQLite(path string) (*sqlitex.Pool, error) {
 	// Pool size gates how many concurrent SQLite operations can be in flight.
 	// Bitswap's GetSize, per-peer connect lookups, peer-exchange, and domain

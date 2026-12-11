@@ -469,10 +469,12 @@ type protocolChecker struct {
 
 // Service implements syncing content over the P2P network.
 type Service struct {
-	cfg          config.Syncing
-	log          *zap.Logger
-	db           *sqlitex.Pool
-	index        Index
+	cfg   config.Syncing
+	log   *zap.Logger
+	db    *sqlitex.Pool
+	index Index
+	// bitswap is nil on a node without one, such as the dialer of seedx pull,
+	// so discovery then searches no further than the peers it was given.
 	bitswap      bitswap
 	rbsrClient   netDialFunc
 	resources    ResourceAPI
@@ -554,7 +556,6 @@ func NewService(cfg config.Syncing, log *zap.Logger, db *sqlitex.Pool, indexer I
 		log:          log,
 		db:           db,
 		index:        indexer,
-		bitswap:      net.Bitswap(),
 		rbsrClient:   net.SyncingClient,
 		p2pClient:    net.Client,
 		host:         net.Libp2p().Host,
@@ -567,6 +568,11 @@ func NewService(cfg config.Syncing, log *zap.Logger, db *sqlitex.Pool, indexer I
 	svc.pc = protocolChecker{
 		checker: net.CheckHyperMediaProtocolVersion,
 		version: net.ProtocolVersion(),
+	}
+
+	// A nil *ipfs.Bitswap in the interface would compare non-nil.
+	if bs := net.Bitswap(); bs != nil {
+		svc.bitswap = bs
 	}
 
 	if cfg.MaxWorkers == 0 {
