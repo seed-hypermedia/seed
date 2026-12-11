@@ -1,4 +1,5 @@
 import {serializeSuperJSON} from './fast-superjson'
+import {Code, ConnectError} from '@connectrpc/connect'
 import {decode as cborDecode} from '@ipld/dag-cbor'
 import {HMActionSchema, HMGetRequestSchema} from '@seed-hypermedia/client/hm-types'
 import {APIParams, APIQueries, APIActions} from './api'
@@ -101,7 +102,7 @@ function applyJSONSchemaOverrides(jsonSchema: any, key: string, definitionName: 
   }
 
   // JSON Schema cannot infer the binary shape from z.custom refinements.
-  if (key === 'PublishBlobs' && direction === 'input') {
+  if ((key === 'PublishBlobs' || key === 'PublishNewDocument') && direction === 'input') {
     const blobProperties = rootDefinition.properties?.blobs?.items?.properties
     if (blobProperties) {
       blobProperties.data = binaryJSONSchema()
@@ -291,6 +292,18 @@ export async function handleApiAction(
     const validatedOutput = requestSchema.shape.output.parse(output)
     return {status: 200, body: JSON.stringify(serializeSuperJSON(validatedOutput)), headers: CORS_HEADERS}
   } catch (error) {
+    // Only the create-only action gets these statuses. Other API actions retain
+    // their existing error semantics; the caller can distinguish a taken path
+    // from an older daemon that has no create-only RPC.
+    if (key === 'PublishNewDocument' && error instanceof ConnectError) {
+      if (error.code === Code.AlreadyExists || error.code === Code.Unimplemented) {
+        return {
+          status: error.code === Code.AlreadyExists ? 409 : 501,
+          body: JSON.stringify({error: error.message}),
+          headers: CORS_HEADERS,
+        }
+      }
+    }
     console.error('API action error:', error)
     return {
       status: 500,
