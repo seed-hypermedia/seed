@@ -636,22 +636,6 @@ const (
 	C_PublicKeysPrincipal = "public_keys.principal"
 )
 
-// Table resource_blobs.
-const (
-	ResourceBlobs         sqlitegen.Table  = "resource_blobs"
-	ResourceBlobsArea     sqlitegen.Column = "resource_blobs.area"
-	ResourceBlobsBlob     sqlitegen.Column = "resource_blobs.blob"
-	ResourceBlobsResource sqlitegen.Column = "resource_blobs.resource"
-)
-
-// Table resource_blobs. Plain strings.
-const (
-	T_ResourceBlobs         = "resource_blobs"
-	C_ResourceBlobsArea     = "resource_blobs.area"
-	C_ResourceBlobsBlob     = "resource_blobs.blob"
-	C_ResourceBlobsResource = "resource_blobs.resource"
-)
-
 // Table resource_links.
 const (
 	ResourceLinks           sqlitegen.Table  = "resource_links"
@@ -792,6 +776,44 @@ const (
 	C_SubscriptionsInsertTime  = "subscriptions.insert_time"
 	C_SubscriptionsIRI         = "subscriptions.iri"
 	C_SubscriptionsIsRecursive = "subscriptions.is_recursive"
+)
+
+// Table sync_indexes.
+const (
+	SyncIndexes      sqlitegen.Table  = "sync_indexes"
+	SyncIndexesArea  sqlitegen.Column = "sync_indexes.area"
+	SyncIndexesCount sqlitegen.Column = "sync_indexes.count"
+	SyncIndexesID    sqlitegen.Column = "sync_indexes.id"
+	SyncIndexesKey   sqlitegen.Column = "sync_indexes.key"
+	SyncIndexesSum   sqlitegen.Column = "sync_indexes.sum"
+)
+
+// Table sync_indexes. Plain strings.
+const (
+	T_SyncIndexes      = "sync_indexes"
+	C_SyncIndexesArea  = "sync_indexes.area"
+	C_SyncIndexesCount = "sync_indexes.count"
+	C_SyncIndexesID    = "sync_indexes.id"
+	C_SyncIndexesKey   = "sync_indexes.key"
+	C_SyncIndexesSum   = "sync_indexes.sum"
+)
+
+// Table sync_items.
+const (
+	SyncItems     sqlitegen.Table  = "sync_items"
+	SyncItemsBlob sqlitegen.Column = "sync_items.blob"
+	SyncItemsHash sqlitegen.Column = "sync_items.hash"
+	SyncItemsIdx  sqlitegen.Column = "sync_items.idx"
+	SyncItemsTail sqlitegen.Column = "sync_items.tail"
+)
+
+// Table sync_items. Plain strings.
+const (
+	T_SyncItems     = "sync_items"
+	C_SyncItemsBlob = "sync_items.blob"
+	C_SyncItemsHash = "sync_items.hash"
+	C_SyncItemsIdx  = "sync_items.idx"
+	C_SyncItemsTail = "sync_items.tail"
 )
 
 // Table unread_resources.
@@ -975,9 +997,6 @@ var Schema = sqlitegen.Schema{
 		PeersUpdatedAt:                          {Table: Peers, SQLType: "INTEGER"},
 		PublicKeysID:                            {Table: PublicKeys, SQLType: "INTEGER"},
 		PublicKeysPrincipal:                     {Table: PublicKeys, SQLType: "BLOB"},
-		ResourceBlobsArea:                       {Table: ResourceBlobs, SQLType: "INTEGER"},
-		ResourceBlobsBlob:                       {Table: ResourceBlobs, SQLType: "INTEGER"},
-		ResourceBlobsResource:                   {Table: ResourceBlobs, SQLType: "INTEGER"},
 		ResourceLinksExtraAttrs:                 {Table: ResourceLinks, SQLType: "JSONB"},
 		ResourceLinksID:                         {Table: ResourceLinks, SQLType: "INTEGER"},
 		ResourceLinksIsPinned:                   {Table: ResourceLinks, SQLType: "INTEGER"},
@@ -1014,6 +1033,15 @@ var Schema = sqlitegen.Schema{
 		SubscriptionsInsertTime:                 {Table: Subscriptions, SQLType: "INTEGER"},
 		SubscriptionsIRI:                        {Table: Subscriptions, SQLType: "TEXT"},
 		SubscriptionsIsRecursive:                {Table: Subscriptions, SQLType: "BOOLEAN"},
+		SyncIndexesArea:                         {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesCount:                        {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesID:                           {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesKey:                          {Table: SyncIndexes, SQLType: "BLOB"},
+		SyncIndexesSum:                          {Table: SyncIndexes, SQLType: "BLOB"},
+		SyncItemsBlob:                           {Table: SyncItems, SQLType: "INTEGER"},
+		SyncItemsHash:                           {Table: SyncItems, SQLType: "BLOB"},
+		SyncItemsIdx:                            {Table: SyncItems, SQLType: "INTEGER"},
+		SyncItemsTail:                           {Table: SyncItems, SQLType: "BLOB"},
 		UnreadResourcesIRI:                      {Table: UnreadResources, SQLType: "TEXT"},
 		WalletsAccount:                          {Table: Wallets, SQLType: "INTEGER"},
 		WalletsAddress:                          {Table: Wallets, SQLType: "TEXT"},

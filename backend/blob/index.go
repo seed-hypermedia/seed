@@ -359,12 +359,7 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 		// An applied claim serves what it reaches in its area.
 		if ictx.claimAreaID != 0 {
-			resource, err := sqlitex.QueryOne[int64](conn, qClaimResource(), id)
-			if err != nil {
-				return err
-			}
-
-			wc.liveSeeds = append(wc.liveSeeds, liveSeed{area: ictx.claimAreaID, resource: resource, blob: id})
+			wc.liveSeeds = append(wc.liveSeeds, liveSeed{area: ictx.claimAreaID, blob: id})
 		}
 	}
 
@@ -372,11 +367,6 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 	return nil
 }
-
-// Refs and Comments belong to a document, and file what they serve under it.
-var qClaimResource = dqb.Str(`
-	SELECT COALESCE((SELECT resource FROM structural_blobs WHERE id = ?1 AND type IN ('Ref', 'Comment')), 0)
-`)
 
 // CanEditResource checks whether author can edit the resource.
 func (idx *Index) CanEditResource(ctx context.Context, resource IRI, author core.Principal) (ok bool, err error) {

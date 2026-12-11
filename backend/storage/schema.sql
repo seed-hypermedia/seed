@@ -148,18 +148,38 @@ WHERE p.live
 AND e.audience = (SELECT id FROM keyline_nodes WHERE name = 'anyone')
 AND e.power >= 2;
 
--- Which live blobs make up each resource in each area, written by the same
--- walk that sets the live flag. A blob shared by several resources has a row
--- for each.
-CREATE TABLE resource_blobs (
+-- The sync indexes of each area: what peers reconcile. Within an area, every
+-- synced write has a key, index ‖ ts ‖ cid, where the index's key is its name
+-- and version, 00, a parameter such as a document's path, and 00. One row per
+-- index of an area, such as one document's doc.1, with the sum of its items'
+-- hashes, so a whole index summarizes from one row.
+CREATE TABLE sync_indexes (
+    id INTEGER PRIMARY KEY,
     area INTEGER REFERENCES areas (id) NOT NULL,
-    resource INTEGER REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    -- name ‖ 00 ‖ param ‖ 00. Names and parameters never contain 00, so no
+    -- index key is a prefix of another.
+    key BLOB NOT NULL,
+    -- The 256-bit little-endian sum of the items' hashes, mod 2^256.
+    sum BLOB NOT NULL,
+    -- How many items the index holds.
+    count INTEGER NOT NULL,
+    UNIQUE (area, key)
+);
+
+-- The items of the sync indexes: one per write filed in an index. An item's
+-- key is its index's key followed by tail.
+CREATE TABLE sync_items (
+    idx INTEGER REFERENCES sync_indexes (id) ON DELETE CASCADE NOT NULL,
+    -- The write's timestamp in milliseconds as 8 bytes big-endian (0 for
+    -- unsigned blobs), then its CID in binary.
+    tail BLOB NOT NULL,
     blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
-    PRIMARY KEY (area, resource, blob)
+    -- SHA-256 of the item's key.
+    hash BLOB NOT NULL,
+    PRIMARY KEY (idx, tail)
 ) WITHOUT ROWID;
 
-CREATE INDEX resource_blobs_by_blob ON resource_blobs (blob);
-CREATE INDEX resource_blobs_by_resource ON resource_blobs (resource);
+CREATE INDEX sync_items_by_blob ON sync_items (blob);
 
 -- Stores the blob link patterns along which a claim makes the blobs it reaches live.
 -- A blob is live in an area when a live blob there links to it by one of

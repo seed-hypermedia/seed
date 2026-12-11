@@ -433,15 +433,17 @@ func TestAuthorityEdgesStayLinear(t *testing.T) {
 	require.NoError(t, err)
 	// Each document has edges to Bob and to Alice's space; each space with
 	// areas has one to its own key, and Bob's key one to each agent. The
-	// areas' own edges are a fixed few per space.
-	require.Equal(t, 2*docs+2+agents, edges)
+	// areas' own edges are a fixed few per space. Each agent key has areas
+	// too, for the copy of its Capability in its public area.
+	require.Equal(t, 2*docs+2+2*agents, edges)
 
 	// Root edges are implied and named after their scope, so each space
 	// (Alice's, and Bob's, whose agents give it areas) has one edge to its
-	// owner's key however many documents it shares.
+	// owner's key however many documents it shares. So does each agent key,
+	// which has areas for its Capability's copy.
 	for query, want := range map[string]int{
 		"SELECT count(*) FROM keyline_delegations WHERE blob_id IS NOT NULL":                                                                       docs + agents,
-		"SELECT count(*) FROM keyline_delegations d JOIN keyline_nodes s ON s.id = d.subject WHERE d.blob_id IS NULL AND s.name NOT LIKE 'area:%'": docs + 2,
+		"SELECT count(*) FROM keyline_delegations d JOIN keyline_nodes s ON s.id = d.subject WHERE d.blob_id IS NULL AND s.name NOT LIKE 'area:%'": docs + 2 + agents,
 	} {
 		got, err := sqlitex.QueryOnePool[int](ctx, db, query)
 		require.NoError(t, err)

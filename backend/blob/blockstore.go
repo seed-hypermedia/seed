@@ -582,14 +582,44 @@ func (b *blockStore) DeleteBlock(ctx context.Context, c cid.Cid) error {
 	}
 	defer release()
 
-	_, err = b.deleteBlock(conn, c)
-	return err
+	return sqlitex.WithTx(conn, func() error {
+		_, err := b.deleteBlock(conn, c)
+		return err
+	})
 }
 
+// deleteBlock deletes the blob, and its items leave the sums of the sync
+// indexes that held them.
 func (b *blockStore) deleteBlock(conn *sqlite.Conn, c cid.Cid) (oldid int64, err error) {
+	var indexes []int64
+
+	if err := sqlitex.Exec(conn, qBlobSyncIndexes(), func(stmt *sqlite.Stmt) error {
+		indexes = append(indexes, stmt.ColumnInt64(0))
+		return nil
+	}, c.Hash()); err != nil {
+		return 0, err
+	}
+
 	ret, err := dbBlobsDelete(conn, c.Hash())
-	return ret, err
+	if err != nil {
+		return 0, err
+	}
+
+	for _, idx := range indexes {
+		if err := sqlitex.Exec(conn, qResumIndex(), nil, idx); err != nil {
+			return 0, err
+		}
+	}
+
+	return ret, nil
 }
+
+var qBlobSyncIndexes = dqb.Str(`
+	SELECT DISTINCT si.idx
+	FROM blobs b
+	JOIN sync_items si ON si.blob = b.id
+	WHERE b.multihash = ?1
+`)
 
 // AllKeysChan implements. blockstore.Blockstore interface.
 func (b *blockStore) AllKeysChan(ctx context.Context) (<-chan cid.Cid, error) {

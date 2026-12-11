@@ -524,16 +524,14 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 	if len(allPeers) != 0 || len(auth.addrInfos) != 0 {
 		s.log.Debug("Discovering via already-connected peers first")
 
-		// Root-first directory pass: for a recursive discovery, first reconcile
-		// depthOne with only the document structure (docStructureTypes: Ref +
-		// Change) and no bulk media (StructureOnly). That is the home plus its
-		// direct children's titles/covers — a few hundred blobs — so the home AND
-		// its directory of cards (the actual home view) assemble in a few seconds,
-		// fetched structure-first and streamed, while the full subtree (comments,
-		// comment counts, deep descendants and GiBs of media) streams in P2 behind
-		// it. Excluding Comment matters: a busy home page carries 2k+ comments
-		// that share the dag-cbor structure tier and would otherwise bury the
-		// directory's blobs.
+		// Root-first directory pass: for a recursive discovery, first sync the
+		// documents of the subtree (docStructureTypes leaves out the comment.1
+		// index) with no bulk media (StructureOnly). Children have no range of
+		// their own, so the subtree's doc.1 range stands in for them. The home
+		// AND its directory of cards (the actual home view) assemble first,
+		// while comments and GiBs of media stream in behind them. Excluding
+		// comments matters: a busy home page carries 2k+ of them, which would
+		// otherwise bury the directory's writes.
 		//
 		// We deliberately do NOT run a separate non-recursive pass before this:
 		// depthOne is a superset of the home, so a serial non-recursive phase only
@@ -548,7 +546,7 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 		// ordering only buys anything while the view is still catching up; on
 		// a converged scope the directory pass reconciles a subset of what the
 		// full pass reconciles again a moment later, and each pass is its own
-		// dial, auth resolve, store build and RBSR session against every peer.
+		// dial, auth resolve and round of Summarize calls against every peer.
 		// That doubled the steady-state cost of every subscription wave for
 		// nothing. Deliberately gated on quiet, not on the resource resolving
 		// locally: a home fetched on its own still needs its children fast when

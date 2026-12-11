@@ -37,35 +37,41 @@ So you can find a public document only because some [gateway](./sites.md) or sit
 
 Every [space](./spaces.md) has three **areas**: `public`, `default` and `private`. Every blob a node holds is **placed** in one or more areas, by whoever sent it there: the app that published it, or the peer it was synced from. Sync goes one area at a time. A node asks a peer only about an area it may read, and the peer answers only about what it serves there. [Privacy](./privacy.md) explains who reads which area.
 
-A sync also always asks about a **scope**. It never asks for "everything peer X has". A scope is one [resource](../protocol.md#a-note-on-words) address such as `hm://ACC/notes/foo`. It can include the resource's direct children (`depth one`) or everything under it (`recursive`). It can also be limited to some blob types. For each area, both sides work out the same set of blobs for a scope, each from its own index:
-  1. the blobs the area serves for the documents in scope: their [Refs](../ref.md), [changes](../change.md), [comments](./comments.md) and the media they link to. A blob is live in an area when a claim placed there (a Ref, comment, capability, profile or contact) reaches it through links, with every step placed in that same area;
-  2. the [capabilities](../capability.md) the area serves, whatever the types asked for, because they say who may write;
-  3. the space's [profiles](../profile.md), from its public area;
-  4. public blobs of other spaces that a reader needs: the AGENT capabilities behind the keys that signed the set, the ones those keys issued, and those keys' profiles;
-  5. in the public area, the [contacts](../contact.md) other accounts made about the space, so its followers sync with it.
+Inside an area, every write a node syncs has a **key**, `index ‖ ts ‖ cid`. The index is a name and a parameter, such as `doc.1` and the path `/notes/foo`. The timestamp is the write's signed time in milliseconds, and the [CID](../cid.md) names the blob. Keys compare as bytes, so the writes of one index sit together, in time order. These are the indexes:
 
-A scope can also name a comment by its ID, `hm://ACC/TSID`. That selects the comment, what it links to, and the document it is on.
+- `id.1`: the [profiles](../profile.md) and [capabilities](../capability.md) live in the area.
+- `doc.1`, with a document's path: its [Refs](../ref.md), the [changes](../change.md) their heads reach, and the objects those reach.
+- `comment.1`, with a document's path: the [comments](./comments.md) on that document.
+- `contact.1`, in an account's public area: the [contacts](../contact.md) the account made.
+- `follower.1`, in an account's public area: the contacts others made about the account, so its followers sync with it. A contact is placed in the public area of its subject as well as of its author, and an AGENT capability in the public area of its delegate as well as of its issuer.
 
-Both peers build the set with the same rules, so they can compare it without listing it. The daemon builds it from an index that the indexer keeps up to date as blobs arrive.
+A node files each write in its indexes as the write arrives, and keeps a sum for each index, so it summarizes a whole index with one read. Every node files the same writes under the same keys, whatever order they arrived in. Files have no keys: a file belongs to every area where a write in an index links to its root.
 
-# Reconciling with RBSR <!-- id:CCzzBZWN -->
+A sync never asks for "everything peer X has". It asks about a **scope**, which turns into ranges of keys. `hm://ACC/notes/foo` is the `doc.1` and `comment.1` entries for `/notes/foo` in each area the node may read, and a recursive scope adds the ranges of the paths below it. The space's identity always comes along: its `id.1`, and its contacts and followers in its public area. After the ranges arrive, the node also syncs what they need from other spaces: the identity of the accounts that signed them, and of the accounts that issued their AGENT capabilities.
 
-**Range-Based Set Reconciliation** (RBSR) is a way for two peers to find the differences between two large sets. Each peer sorts its items and makes a hash summary of a range of them. The peers compare summaries, so they never send every item id. When the summary of a range differs, the peers split that range and compare the smaller parts. They repeat this until they find the exact items that differ. The cost grows with the number of differences. The total size of the set matters very little. Seed's implementation follows [Aljoscha Meyer's paper](https://arxiv.org/abs/2212.13567) and the Negentropy design. <!-- id:xySd4TLf -->
+A scope can also name a comment by its ID, `hm://ACC/TSID`. That ID doesn't say which document the comment is on, so the node asks the peer's `Resolve` call to locate it. The peer answers with the comment ranges and document ranges that hold it, in areas the caller reads, and the node syncs those like any other range. A peer's answer only points at ranges. Data always arrives as signed writes, which the node checks and indexes itself.
 
-The result goes one way: the peer that started learns which [CIDs](../cid.md) the other peer has and it lacks. Seed pulls. It never lets a stranger push. The [daemon network reference](../operate/daemon-network.md) has the item order, fingerprint and message limits the daemon uses.
+# Reconciling ranges <!-- id:CCzzBZWN -->
 
-# Fetching with Bitswap <!-- id:ceeB4L1N -->
+Two peers find what one of them lacks by comparing hash summaries of ranges, an idea called **range-based set reconciliation** (RBSR). Seed's follows [Aljoscha Meyer's paper](https://arxiv.org/abs/2212.13567). <!-- id:xySd4TLf -->
 
-Once the daemon knows which CIDs it wants, the blobs travel over [Bitswap](https://docs.ipfs.tech/concepts/bitswap/), the IPFS way to exchange data. In Bitswap each peer keeps a list of the pieces of data it wants. Peers swap these lists when they connect, and each serves what it has. Seed opens one Bitswap session per discovery. It fetches in the order a page needs things:
+The node calls the peer's `Summarize` with its ranges, and sends its own fingerprint of each: a short hash of the keys in the range. The peer answers `EQUAL` when its fingerprint matches. So a node that is caught up checks a whole scope in one call. Otherwise the peer answers with the range's keys when there are few, or cuts the range into buckets of about the same count, each with its fingerprint. The node compares each bucket with its own keys and asks again about the buckets that differ, until it knows the keys it lacks. The cost grows with the number of differences, not with the size of the set.
 
-1. signed [DAG-CBOR](../schema/dag-cbor.md) blobs,
-2. page media such as icons and covers,
-3. inline images,
-4. large files.
+The peer keeps no state between calls. It summarizes an area only for a caller that reads it, and answers `DENIED` otherwise, which tells nothing about what the area holds. The [daemon network reference](../operate/daemon-network.md) has the fingerprint and the limits.
 
-Large downloads share one slot for the whole daemon, so a large PDF never holds up a page's text. The daemon checks every piece against its CID when it arrives, and indexes it like any other blob. [Files](./files.md) covers the media side. <!-- id:FHknLJFV -->
+# Fetching <!-- id:ceeB4L1N -->
 
-Bitswap itself does not control access. It accepts a function that runs for every `(peer, CID)` request. Seed uses that function to give out over Bitswap only blobs live in an area everyone reads. A blob of an area that only some read travels over the `Syncing.FetchBlobs` RPC instead, which checks that the caller reads that area (see [Privacy](./privacy.md)). <!-- id:8htzlUD2 -->
+Once the node knows which keys it lacks, it asks the same peer's `Fetch` call for them. A fetch names single blobs by CID, every write in a range (when the node holds nothing in that range), or the pieces of a file by its root. The peer gives only blobs live in the area named, after checking again that the caller reads it. It stops after 64 MiB, and the node asks again for the rest. When a write still lacks blobs it links to, the node fetches those from the same area too.
+
+Blobs pass through one writer into the index, which places each in the area it was fetched from. The daemon checks every piece against its CID when it arrives. Files come last, in the order a page needs them:
+
+1. page media such as icons and covers,
+2. inline images,
+3. large files.
+
+Large downloads share one slot for the whole daemon, so a large PDF never holds up a page's text. [Files](./files.md) covers the media side. <!-- id:FHknLJFV -->
+
+The daemon fetches nothing over [Bitswap](https://docs.ipfs.tech/concepts/bitswap/). It still answers Bitswap requests from other IPFS clients, but only for blobs live in an area everyone reads. <!-- id:8htzlUD2 -->
 
 # Discovery, step by step <!-- id:RyvMaoH1 -->
 
@@ -87,7 +93,7 @@ A discovery run may take up to ten minutes. It goes through three tiers: <!-- id
 
 A later tier runs only if the tier before it did not find everything. The exception is an **exhaustive wave**, a search that asks all tiers. Every recursive scope gets one on a fixed interval, and a user who opens something new can force one. The [daemon network reference](../operate/daemon-network.md) has the intervals, the per-tier limits and the rule for benching peers that fail to dial.
 
-For a recursive scope, a quick first pass fetches only the structure (Refs and changes, depth one, no media). So a directory listing appears before its files. Once the daemon holds the target, the run ends with the outcome `connected`. If nothing resolved, the run ends quietly with no error, and the caller keeps polling. (The code still has a last step named "DHT". It does nothing.) <!-- id:b4tx7iL8 -->
+For a recursive scope, a quick first pass fetches only the structure: the documents of the subtree, without their comments or large files. So a directory listing appears before its files. Once the daemon holds the target, the run ends with the outcome `connected`. If nothing resolved, the run ends quietly with no error, and the caller keeps polling. (The code still has a last step named "DHT". It does nothing.) <!-- id:b4tx7iL8 -->
 
 # Hot and cold tasks
 
@@ -99,9 +105,11 @@ A **subscription** tells the daemon to keep one resource up to date. It is a row
 
 # Push <!-- id:N3Jjt-C7 -->
 
-Nodes pull by default. But a publisher should not have to wait until its site asks. `Resources.PushResourcesToPeer` takes a peer's addresses and a list of resources. It adds the resources a reader needs along, one step out: the home documents of their spaces and of the accounts that wrote in them, the documents they link to ([citations](./links-and-citations.md) included), and the documents that link to them. Then, area by area, it calls the peer's `PushBlobs` RPC with the CIDs the area serves for those resources. The daemon that receives the call checks which CIDs it lacks, fetches them from the sender (over Bitswap for an open area, over `FetchBlobs` otherwise), places them in that area and indexes them. The caller receives progress as it happens. <!-- id:1gzJjA-e -->
+Nodes pull by default. But a publisher should not have to wait until its site asks. `Resources.PushResourcesToPeer` takes a peer's addresses and a list of resources. It adds the resources a reader needs along, one step out: the home documents of their spaces and of the accounts that wrote in them, the documents they link to ([citations](./links-and-citations.md) included), and the documents that link to them. With `recursive`, it also pushes the documents below them. Then, area by area, it summarizes the same ranges a pull would, against the peer, and sends the blobs the peer lacks with the peer's `Put` call. It asks only about ranges where it holds something, so the peer never learns the path of a document the sender only names. <!-- id:1gzJjA-e -->
 
-The Seed app pushes when you publish a document, when you register a site, and when you push a document to a site explicitly. It pushes to the space's site server, and to the site servers of the documents you linked. So citations and backlinks appear on the self-hosted sites of the people you cite. A push includes areas that not everyone reads only when the target is the space's own site server, and the sender first proves to it that it holds a private member's account key. A node accepts a push into an open area from anyone, and into another area only from a member. It can fetch only what the sender is willing to serve it. Push only makes sync faster. You publish when you sign: from that moment your blobs exist in your local daemon, even if the push announces nothing. <!-- id:tzqHChlt -->
+The peer places the blobs in that area as they arrive and reports progress. It ends by listing the blobs it still lacks to apply them, such as the changes a Ref reaches or the files a document links to. The sender sends those it serves in that area, round by round, until the peer lacks nothing more it can send. Files have no keys, so the sender also puts the roots of the files its documents link, and the peer reports what it lacks below them even when every range matches. The caller receives progress as it happens.
+
+The Seed app pushes when you publish a document, when you register a site, and when you push a document to a site explicitly. It pushes to the space's site server, and to the site servers of the documents you linked. So citations and backlinks appear on the self-hosted sites of the people you cite. A push includes areas that not everyone reads only when the target is the space's own site server, and the sender first proves to it that it holds a private member's account key. A node accepts a push into an open area from anyone, and into another area only from a member. The sender sends a blob into an area only when it serves the blob there. Push only makes sync faster. You publish when you sign: from that moment your blobs exist in your local daemon, even if the push announces nothing. <!-- id:tzqHChlt -->
 
 # Sync and gossip <!-- id:1C6REGld -->
 
@@ -119,7 +127,7 @@ Discovery does contact up to 20 peers per tier. That is a _pull_: it asks "do yo
 
 A node serves the blobs of an open area to anyone who asks. It serves an area that not everyone reads only to a peer that proved it holds the account key of a private member of the space, or to the space's site server. [Privacy](./privacy.md) has the rules.
 
-The same rule applies when peers compare sets. A peer refuses to reconcile an area the caller doesn't read, so a peer with no access never learns that the area holds anything. [Privacy](./privacy.md) has the full rules for peers and for HTTP.
+The same rule applies when peers compare sets. A peer answers `DENIED` to a summary of an area the caller doesn't read, so a peer with no access never learns that the area holds anything. [Privacy](./privacy.md) has the full rules for peers and for HTTP.
 
 # Worked example: a document you do not have <!-- id:8gc6eN0x -->
 
@@ -127,9 +135,9 @@ You open `hm://ACC/notes/foo` in the Seed app and nothing about `ACC` is on your
   1. The app calls `DiscoverEntity` with that URL and keeps calling it every few seconds while the view is open. The daemon creates a hot task. Because you just opened the document, it also plans one exhaustive wave. <!-- id:l0dKo1tH -->
   2. The scheduler starts the task at once, in the slot it keeps for hot work. <!-- id:rI9GIrsT -->
   3. The daemon looks for `ACC`'s `siteUrl`. It knows nothing about `ACC`, so it has no site server to ask. The wave is a full search: every bootstrap gateway plus a sample of 20 peers. <!-- id:aW6eMg6v -->
-  4. The daemon builds its local set for the scope. The set is empty. <!-- id:foNjEbdE -->
-  5. Tier `authority` runs first. For each gateway the daemon opens (or reuses) a gRPC stream over libp2p. For each of `ACC`'s areas it may read (those everyone reads, because it is no private member) it runs `ReconcileArea` rounds for the filter `hm://ACC/notes/foo` until the ranges agree. <!-- id:Ow6Xre8P -->
-  6. The wanted CIDs go to Bitswap: DAG-CBOR blobs first, then icons and inline images, then bulk files if the media slot is free. The pieces of data pass through one writer into the index, which places each in the area it was synced from. <!-- id:K0CNVaEB -->
+  4. The daemon turns the scope into ranges: the `doc.1` and `comment.1` entries for `/notes/foo`, and `ACC`'s identity. It holds nothing in any of them. <!-- id:foNjEbdE -->
+  5. Tier `authority` runs first. For each gateway the daemon opens (or reuses) a gRPC stream over libp2p. For each of `ACC`'s areas it may read (those everyone reads, because it is no private member) it calls `Summarize` on the ranges until it knows the keys it lacks. <!-- id:Ow6Xre8P -->
+  6. It fetches the writes with `Fetch`, then the identities of their signers, then icons and inline images, then bulk files if the media slot is free. The pieces of data pass through one writer into the index, which places each in the area it was synced from. <!-- id:K0CNVaEB -->
   7. The authority tier found everything. So the daemon skips the connected and cold tiers, unless this is the exhaustive wave. <!-- id:OcxqwPsy -->
   8. `GetResource` now resolves. The task completes with the version. It runs again every ten seconds while you keep looking. <!-- id:hdCaY0qt -->
   9. Later, `ACC`'s home document (and its `siteUrl`) has arrived and you have subscribed. A run on a scope that has stopped changing asks only the site server. It compares sets once every ten seconds while you view the document, and once a minute when you do not. It also runs one full search every ten minutes. <!-- id:vgnaIEH- -->
@@ -146,7 +154,7 @@ Only the daemon speaks libp2p. The [Seed CLI](../build/cli.md), the [SDK](../bui
     - `Networking.GetPeerInfo`, `Networking.ListPeers` (no addresses, by design) and `Networking.Connect(addrs)`. <!-- id:7voiOes4 -->
     - `Subscriptions.Subscribe/Unsubscribe/ListSubscriptions`. <!-- id:kvpyNysS -->
     - `Entities.DiscoverEntity(id, version?)`. <!-- id:9mUDFYsX -->
-    - `Resources.PushResourcesToPeer(addrs, resources)`. Its `recursive` field has no effect. <!-- id:0Shqcv40 -->
+    - `Resources.PushResourcesToPeer(addrs, resources, recursive)`. <!-- id:0Shqcv40 -->
     - `Daemon.GetInfo` for your own peer id and protocol id. <!-- id:bgeUY0Z- -->
 
 ```sh <!-- id:FZrOsxuq -->
@@ -158,7 +166,7 @@ grpcurl -plaintext -d '{"id":"hm://ACC/notes/foo"}' localhost:56002 \
 # See also <!-- id:69ZiysmY -->
 
 - [Sites](./sites.md): what a site server is, and how registration makes it the authority for a space. <!-- id:_4OPjj29 -->
-- [Files](./files.md): how media travels over the same Bitswap sessions and the `/ipfs` gateway. <!-- id:XrRcRSJk -->
+- [Files](./files.md): how media travels with the same sync, and the `/ipfs` gateway. <!-- id:XrRcRSJk -->
 - [Privacy](./privacy.md) and [Integrity](./integrity.md): what a peer may see and what is verified. <!-- id:P2cn3zac -->
 - [Identity](./identity.md): account keys versus the device key. <!-- id:GN1r8jDV -->
 - [Daemon network reference](../operate/daemon-network.md): ports, flags, constants, transports, relays, the scheduler and debug pages.

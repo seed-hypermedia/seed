@@ -204,9 +204,10 @@ These are the RPCs peers exchange over libp2p. The [network page](../protocol/ne
 | `P2P.ListPeers` | peer exchange <!-- id:Pjt2Rchq --> |
 | `P2P.Authenticate` | prove an account key to a peer for this connection, which gives access to the areas that account reads <!-- id:8pBXxFep --> |
 | `P2P.RequestInvoice` | Lightning invoice; **Unimplemented** <!-- id:MdFFiYH0 --> |
-| `Syncing.ReconcileArea` | range-based set reconciliation of what one area of a space serves, per scope <!-- id:I83clmP7 --> |
-| `Syncing.FetchBlobs` | download blobs of an area the caller reads, for areas Bitswap doesn't serve |
-| `Syncing.PushBlobs` | the receiving end of a push into an area <!-- id:ywULdtiK --> |
+| `Syncing.Summarize` | fingerprints or keys of ranges of sync keys in areas the caller reads <!-- id:I83clmP7 --> |
+| `Syncing.Fetch` | blobs live in an area the caller reads: by [CID](../cid.md), by range, or the pieces of a file |
+| `Syncing.Put` | the receiving end of a push into an area <!-- id:ywULdtiK --> |
+| `Syncing.Resolve` | ranges that hold writes named by ID, such as a comment, in areas the caller reads |
 
 ## Wallets and Invoices <!-- id:n0RpN6o- -->
 

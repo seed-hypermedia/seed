@@ -56,478 +56,932 @@ export class Area extends Message<Area> {
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.ReconcileAreaRequest
- */
-export class ReconcileAreaRequest extends Message<ReconcileAreaRequest> {
-  /**
-   * Required. The area to reconcile.
-   *
-   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
-   */
-  area?: Area;
-
-  /**
-   * Optional. Narrows the set to some documents of the space and the
-   * Capabilities and Profiles of the space. Without it, the whole area is
-   * reconciled.
-   *
-   * @generated from field: repeated com.seed.p2p.v1alpha.Filter filters = 2;
-   */
-  filters: Filter[] = [];
-
-  /**
-   * Optional. The ranges for the sender's part of the set.
-   *
-   * @generated from field: repeated com.seed.p2p.v1alpha.SetReconciliationRange ranges = 3;
-   */
-  ranges: SetReconciliationRange[] = [];
-
-  constructor(data?: PartialMessage<ReconcileAreaRequest>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileAreaRequest";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "area", kind: "message", T: Area },
-    { no: 2, name: "filters", kind: "message", T: Filter, repeated: true },
-    { no: 3, name: "ranges", kind: "message", T: SetReconciliationRange, repeated: true },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileAreaRequest {
-    return new ReconcileAreaRequest().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileAreaRequest {
-    return new ReconcileAreaRequest().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileAreaRequest {
-    return new ReconcileAreaRequest().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: ReconcileAreaRequest | PlainMessage<ReconcileAreaRequest> | undefined, b: ReconcileAreaRequest | PlainMessage<ReconcileAreaRequest> | undefined): boolean {
-    return proto3.util.equals(ReconcileAreaRequest, a, b);
-  }
-}
-
-/**
- * @generated from message com.seed.p2p.v1alpha.ReconcileAreaResponse
- */
-export class ReconcileAreaResponse extends Message<ReconcileAreaResponse> {
-  /**
-   * @generated from field: repeated com.seed.p2p.v1alpha.SetReconciliationRange ranges = 1;
-   */
-  ranges: SetReconciliationRange[] = [];
-
-  constructor(data?: PartialMessage<ReconcileAreaResponse>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.ReconcileAreaResponse";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "ranges", kind: "message", T: SetReconciliationRange, repeated: true },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ReconcileAreaResponse {
-    return new ReconcileAreaResponse().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ReconcileAreaResponse {
-    return new ReconcileAreaResponse().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ReconcileAreaResponse {
-    return new ReconcileAreaResponse().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: ReconcileAreaResponse | PlainMessage<ReconcileAreaResponse> | undefined, b: ReconcileAreaResponse | PlainMessage<ReconcileAreaResponse> | undefined): boolean {
-    return proto3.util.equals(ReconcileAreaResponse, a, b);
-  }
-}
-
-/**
- * Filter describes which documents of the area to reconcile.
+ * Keys inside one area, from start up to end.
  *
- * @generated from message com.seed.p2p.v1alpha.Filter
+ * @generated from message com.seed.p2p.v1alpha.Range
  */
-export class Filter extends Message<Filter> {
+export class Range extends Message<Range> {
   /**
-   * The document's IRI.
-   *
-   * @generated from field: string resource = 1;
-   */
-  resource = "";
-
-  /**
-   * If its recursive, then all the documents below the path are
-   * will also pass the filter. Mutually exclusive with depth_one.
-   *
-   * @generated from field: bool recursive = 2;
-   */
-  recursive = false;
-
-  /**
-   * Optional. Blob-type allowlist. If empty (default), no type filter is applied.
-   * When non-empty, only blobs of the listed structural types
-   * (e.g. "Profile", "Ref", "Change") will be reconciled.
-   *
-   * @generated from field: repeated string types = 3;
-   */
-  types: string[] = [];
-
-  /**
-   * If set, only the direct children (depth=1) of the given resource pass the
-   * filter — their descendants are excluded. Mutually exclusive with recursive.
-   *
-   * @generated from field: bool depth_one = 4;
-   */
-  depthOne = false;
-
-  constructor(data?: PartialMessage<Filter>) {
-    super();
-    proto3.util.initPartial(data, this);
-  }
-
-  static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.Filter";
-  static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "resource", kind: "scalar", T: 9 /* ScalarType.STRING */ },
-    { no: 2, name: "recursive", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-    { no: 3, name: "types", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
-    { no: 4, name: "depth_one", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
-  ]);
-
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Filter {
-    return new Filter().fromBinary(bytes, options);
-  }
-
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Filter {
-    return new Filter().fromJson(jsonValue, options);
-  }
-
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Filter {
-    return new Filter().fromJsonString(jsonString, options);
-  }
-
-  static equals(a: Filter | PlainMessage<Filter> | undefined, b: Filter | PlainMessage<Filter> | undefined): boolean {
-    return proto3.util.equals(Filter, a, b);
-  }
-}
-
-/**
- * @generated from message com.seed.p2p.v1alpha.FetchBlobsRequest
- */
-export class FetchBlobsRequest extends Message<FetchBlobsRequest> {
-  /**
-   * Required. The area the blobs are wanted for.
+   * Required. The area the keys are in.
    *
    * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
    */
   area?: Area;
 
   /**
-   * Required. The CIDs of the wanted blobs.
+   * Inclusive. Empty means the area's first key.
    *
-   * @generated from field: repeated string cids = 2;
+   * @generated from field: bytes start = 2;
    */
-  cids: string[] = [];
+  start = new Uint8Array(0);
 
-  constructor(data?: PartialMessage<FetchBlobsRequest>) {
+  /**
+   * Exclusive. Empty means past the area's last key.
+   *
+   * @generated from field: bytes end = 3;
+   */
+  end = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<Range>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.FetchBlobsRequest";
+  static readonly typeName = "com.seed.p2p.v1alpha.Range";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "area", kind: "message", T: Area },
-    { no: 2, name: "cids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 2, name: "start", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 3, name: "end", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchBlobsRequest {
-    return new FetchBlobsRequest().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Range {
+    return new Range().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchBlobsRequest {
-    return new FetchBlobsRequest().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Range {
+    return new Range().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchBlobsRequest {
-    return new FetchBlobsRequest().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Range {
+    return new Range().fromJsonString(jsonString, options);
   }
 
-  static equals(a: FetchBlobsRequest | PlainMessage<FetchBlobsRequest> | undefined, b: FetchBlobsRequest | PlainMessage<FetchBlobsRequest> | undefined): boolean {
-    return proto3.util.equals(FetchBlobsRequest, a, b);
+  static equals(a: Range | PlainMessage<Range> | undefined, b: Range | PlainMessage<Range> | undefined): boolean {
+    return proto3.util.equals(Range, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.FetchBlobsResponse
+ * @generated from message com.seed.p2p.v1alpha.SummarizeRequest
  */
-export class FetchBlobsResponse extends Message<FetchBlobsResponse> {
+export class SummarizeRequest extends Message<SummarizeRequest> {
   /**
-   * The blob's CID.
+   * Required. At most 256. A server answers the first checks it can within
+   * its response size limit, and the caller sends the rest again.
    *
-   * @generated from field: string cid = 1;
+   * @generated from field: repeated com.seed.p2p.v1alpha.RangeCheck checks = 1;
    */
-  cid = "";
+  checks: RangeCheck[] = [];
 
   /**
-   * The blob's bytes.
+   * A bucket with at most this many keys comes back as its keys. 0 means
+   * never, except for checks that ask for keys.
    *
+   * @generated from field: uint32 list_limit = 2;
+   */
+  listLimit = 0;
+
+  /**
+   * A range with more than list_limit keys is cut into at most this many
+   * buckets of about equal count. 0 or 1 doesn't cut.
+   *
+   * @generated from field: uint32 split = 3;
+   */
+  split = 0;
+
+  constructor(data?: PartialMessage<SummarizeRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.SummarizeRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "checks", kind: "message", T: RangeCheck, repeated: true },
+    { no: 2, name: "list_limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 3, name: "split", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SummarizeRequest {
+    return new SummarizeRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SummarizeRequest {
+    return new SummarizeRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SummarizeRequest {
+    return new SummarizeRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SummarizeRequest | PlainMessage<SummarizeRequest> | undefined, b: SummarizeRequest | PlainMessage<SummarizeRequest> | undefined): boolean {
+    return proto3.util.equals(SummarizeRequest, a, b);
+  }
+}
+
+/**
+ * A range to summarize.
+ *
+ * @generated from message com.seed.p2p.v1alpha.RangeCheck
+ */
+export class RangeCheck extends Message<RangeCheck> {
+  /**
+   * Required.
+   *
+   * @generated from field: com.seed.p2p.v1alpha.Range range = 1;
+   */
+  range?: Range;
+
+  /**
+   * Optional. The caller's own fingerprint of the range. When it equals the
+   * server's, the server answers EQUAL and nothing else.
+   *
+   * @generated from field: bytes fingerprint = 2;
+   */
+  fingerprint = new Uint8Array(0);
+
+  /**
+   * Asks for the range's keys whatever their count, a page of at most
+   * list_limit keys at a time (or the server's own page size when list_limit
+   * is 0). The caller asks for the next page from the end of the last bucket.
+   *
+   * @generated from field: bool keys = 3;
+   */
+  keys = false;
+
+  constructor(data?: PartialMessage<RangeCheck>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.RangeCheck";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "range", kind: "message", T: Range },
+    { no: 2, name: "fingerprint", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 3, name: "keys", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): RangeCheck {
+    return new RangeCheck().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): RangeCheck {
+    return new RangeCheck().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): RangeCheck {
+    return new RangeCheck().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: RangeCheck | PlainMessage<RangeCheck> | undefined, b: RangeCheck | PlainMessage<RangeCheck> | undefined): boolean {
+    return proto3.util.equals(RangeCheck, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.SummarizeResponse
+ */
+export class SummarizeResponse extends Message<SummarizeResponse> {
+  /**
+   * One per check, in order, for the checks the server answered. There may
+   * be fewer than the checks sent, and the caller sends the rest again.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.Summary summaries = 1;
+   */
+  summaries: Summary[] = [];
+
+  constructor(data?: PartialMessage<SummarizeResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.SummarizeResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "summaries", kind: "message", T: Summary, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SummarizeResponse {
+    return new SummarizeResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SummarizeResponse {
+    return new SummarizeResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SummarizeResponse {
+    return new SummarizeResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: SummarizeResponse | PlainMessage<SummarizeResponse> | undefined, b: SummarizeResponse | PlainMessage<SummarizeResponse> | undefined): boolean {
+    return proto3.util.equals(SummarizeResponse, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.Summary
+ */
+export class Summary extends Message<Summary> {
+  /**
+   * @generated from field: com.seed.p2p.v1alpha.Summary.Status status = 1;
+   */
+  status = Summary_Status.OK;
+
+  /**
+   * OK only. The range's buckets in key order. The first starts at the
+   * range's start, and each next one where the previous ends. When the last
+   * one ends before the range's end, the server stopped at a limit, and the
+   * caller asks for the rest of the range again.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.Bucket buckets = 2;
+   */
+  buckets: Bucket[] = [];
+
+  /**
+   * OK only. The fingerprint of the whole range, which the caller can keep
+   * for a later check.
+   *
+   * @generated from field: bytes fingerprint = 3;
+   */
+  fingerprint = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<Summary>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.Summary";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "status", kind: "enum", T: proto3.getEnumType(Summary_Status) },
+    { no: 2, name: "buckets", kind: "message", T: Bucket, repeated: true },
+    { no: 3, name: "fingerprint", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Summary {
+    return new Summary().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Summary {
+    return new Summary().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Summary {
+    return new Summary().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Summary | PlainMessage<Summary> | undefined, b: Summary | PlainMessage<Summary> | undefined): boolean {
+    return proto3.util.equals(Summary, a, b);
+  }
+}
+
+/**
+ * @generated from enum com.seed.p2p.v1alpha.Summary.Status
+ */
+export enum Summary_Status {
+  /**
+   * Buckets follow.
+   *
+   * @generated from enum value: OK = 0;
+   */
+  OK = 0,
+
+  /**
+   * The caller doesn't read the range's area.
+   *
+   * @generated from enum value: DENIED = 1;
+   */
+  DENIED = 1,
+
+  /**
+   * The check's fingerprint equals the server's.
+   *
+   * @generated from enum value: EQUAL = 2;
+   */
+  EQUAL = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(Summary_Status)
+proto3.util.setEnumType(Summary_Status, "com.seed.p2p.v1alpha.Summary.Status", [
+  { no: 0, name: "OK" },
+  { no: 1, name: "DENIED" },
+  { no: 2, name: "EQUAL" },
+]);
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.Bucket
+ */
+export class Bucket extends Message<Bucket> {
+  /**
+   * Exclusive upper bound of the bucket's keys. Empty means the range's end.
+   *
+   * @generated from field: bytes end = 1;
+   */
+  end = new Uint8Array(0);
+
+  /**
+   * How many keys the bucket holds.
+   *
+   * @generated from field: uint64 count = 2;
+   */
+  count = protoInt64.zero;
+
+  /**
+   * Set when the bucket comes without its keys: SHA-256 of the 256-bit
+   * little-endian sum (mod 2^256) of the SHA-256 hashes of the keys,
+   * followed by count as 8 bytes little-endian, cut to 16 bytes.
+   *
+   * @generated from field: bytes fingerprint = 3;
+   */
+  fingerprint = new Uint8Array(0);
+
+  /**
+   * Set when the bucket comes with its keys, in order.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.IndexKeys keys = 4;
+   */
+  keys: IndexKeys[] = [];
+
+  constructor(data?: PartialMessage<Bucket>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.Bucket";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "end", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 2, name: "count", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
+    { no: 3, name: "fingerprint", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 4, name: "keys", kind: "message", T: IndexKeys, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Bucket {
+    return new Bucket().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Bucket {
+    return new Bucket().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Bucket {
+    return new Bucket().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Bucket | PlainMessage<Bucket> | undefined, b: Bucket | PlainMessage<Bucket> | undefined): boolean {
+    return proto3.util.equals(Bucket, a, b);
+  }
+}
+
+/**
+ * Keys of one index, so its name and parameter travel once.
+ *
+ * @generated from message com.seed.p2p.v1alpha.IndexKeys
+ */
+export class IndexKeys extends Message<IndexKeys> {
+  /**
+   * name ‖ 00 ‖ param ‖ 00.
+   *
+   * @generated from field: bytes index = 1;
+   */
+  index = new Uint8Array(0);
+
+  /**
+   * The rest of each key, ts ‖ cid, in order.
+   *
+   * @generated from field: repeated bytes items = 2;
+   */
+  items: Uint8Array[] = [];
+
+  constructor(data?: PartialMessage<IndexKeys>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.IndexKeys";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "index", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 2, name: "items", kind: "scalar", T: 12 /* ScalarType.BYTES */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): IndexKeys {
+    return new IndexKeys().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): IndexKeys {
+    return new IndexKeys().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): IndexKeys {
+    return new IndexKeys().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: IndexKeys | PlainMessage<IndexKeys> | undefined, b: IndexKeys | PlainMessage<IndexKeys> | undefined): boolean {
+    return proto3.util.equals(IndexKeys, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.FetchRequest
+ */
+export class FetchRequest extends Message<FetchRequest> {
+  /**
+   * Single blocks, by CID, live in an area.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.Block blocks = 1;
+   */
+  blocks: Block[] = [];
+
+  /**
+   * Every write with a key in a range. A block in several keys comes once.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.Range ranges = 2;
+   */
+  ranges: Range[] = [];
+
+  /**
+   * The blocks of files, by root.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.FileCut files = 3;
+   */
+  files: FileCut[] = [];
+
+  constructor(data?: PartialMessage<FetchRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.FetchRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "blocks", kind: "message", T: Block, repeated: true },
+    { no: 2, name: "ranges", kind: "message", T: Range, repeated: true },
+    { no: 3, name: "files", kind: "message", T: FileCut, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchRequest {
+    return new FetchRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchRequest {
+    return new FetchRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchRequest {
+    return new FetchRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FetchRequest | PlainMessage<FetchRequest> | undefined, b: FetchRequest | PlainMessage<FetchRequest> | undefined): boolean {
+    return proto3.util.equals(FetchRequest, a, b);
+  }
+}
+
+/**
+ * A block live in an area.
+ *
+ * @generated from message com.seed.p2p.v1alpha.Block
+ */
+export class Block extends Message<Block> {
+  /**
+   * Required.
+   *
+   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
+   */
+  area?: Area;
+
+  /**
+   * Required. Binary CID.
+   *
+   * @generated from field: bytes cid = 2;
+   */
+  cid = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<Block>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.Block";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "area", kind: "message", T: Area },
+    { no: 2, name: "cid", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Block {
+    return new Block().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Block {
+    return new Block().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Block {
+    return new Block().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Block | PlainMessage<Block> | undefined, b: Block | PlainMessage<Block> | undefined): boolean {
+    return proto3.util.equals(Block, a, b);
+  }
+}
+
+/**
+ * Which blocks of a file to give, as the IPFS trustless gateway's dag-scope
+ * and entity-bytes parameters choose them. The root must be live in the area,
+ * which it is when a claim live there links to it.
+ *
+ * @generated from message com.seed.p2p.v1alpha.FileCut
+ */
+export class FileCut extends Message<FileCut> {
+  /**
+   * Required.
+   *
+   * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
+   */
+  area?: Area;
+
+  /**
+   * Required. The file's root, as a binary CID.
+   *
+   * @generated from field: bytes root = 2;
+   */
+  root = new Uint8Array(0);
+
+  /**
+   * @generated from field: com.seed.p2p.v1alpha.FileCut.Scope scope = 3;
+   */
+  scope = FileCut_Scope.BLOCK;
+
+  /**
+   * RANGE only. Byte offsets into the file.
+   *
+   * @generated from field: uint64 from = 4;
+   */
+  from = protoInt64.zero;
+
+  /**
+   * @generated from field: uint64 to = 5;
+   */
+  to = protoInt64.zero;
+
+  constructor(data?: PartialMessage<FileCut>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.FileCut";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "area", kind: "message", T: Area },
+    { no: 2, name: "root", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 3, name: "scope", kind: "enum", T: proto3.getEnumType(FileCut_Scope) },
+    { no: 4, name: "from", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
+    { no: 5, name: "to", kind: "scalar", T: 4 /* ScalarType.UINT64 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FileCut {
+    return new FileCut().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FileCut {
+    return new FileCut().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FileCut {
+    return new FileCut().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: FileCut | PlainMessage<FileCut> | undefined, b: FileCut | PlainMessage<FileCut> | undefined): boolean {
+    return proto3.util.equals(FileCut, a, b);
+  }
+}
+
+/**
+ * @generated from enum com.seed.p2p.v1alpha.FileCut.Scope
+ */
+export enum FileCut_Scope {
+  /**
+   * Only the root block.
+   *
+   * @generated from enum value: BLOCK = 0;
+   */
+  BLOCK = 0,
+
+  /**
+   * Every block of the file.
+   *
+   * @generated from enum value: ALL = 1;
+   */
+  ALL = 1,
+
+  /**
+   * The blocks needed to verify the bytes in [from, to).
+   *
+   * @generated from enum value: RANGE = 2;
+   */
+  RANGE = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(FileCut_Scope)
+proto3.util.setEnumType(FileCut_Scope, "com.seed.p2p.v1alpha.FileCut.Scope", [
+  { no: 0, name: "BLOCK" },
+  { no: 1, name: "ALL" },
+  { no: 2, name: "RANGE" },
+]);
+
+/**
+ * One block. A server stops after a byte limit per call, and the caller asks
+ * again for what's still missing.
+ *
+ * @generated from message com.seed.p2p.v1alpha.FetchResponse
+ */
+export class FetchResponse extends Message<FetchResponse> {
+  /**
+   * Binary CID.
+   *
+   * @generated from field: bytes cid = 1;
+   */
+  cid = new Uint8Array(0);
+
+  /**
    * @generated from field: bytes data = 2;
    */
   data = new Uint8Array(0);
 
-  constructor(data?: PartialMessage<FetchBlobsResponse>) {
+  constructor(data?: PartialMessage<FetchResponse>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.FetchBlobsResponse";
+  static readonly typeName = "com.seed.p2p.v1alpha.FetchResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "cid", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 1, name: "cid", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
     { no: 2, name: "data", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchBlobsResponse {
-    return new FetchBlobsResponse().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): FetchResponse {
+    return new FetchResponse().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchBlobsResponse {
-    return new FetchBlobsResponse().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): FetchResponse {
+    return new FetchResponse().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchBlobsResponse {
-    return new FetchBlobsResponse().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): FetchResponse {
+    return new FetchResponse().fromJsonString(jsonString, options);
   }
 
-  static equals(a: FetchBlobsResponse | PlainMessage<FetchBlobsResponse> | undefined, b: FetchBlobsResponse | PlainMessage<FetchBlobsResponse> | undefined): boolean {
-    return proto3.util.equals(FetchBlobsResponse, a, b);
+  static equals(a: FetchResponse | PlainMessage<FetchResponse> | undefined, b: FetchResponse | PlainMessage<FetchResponse> | undefined): boolean {
+    return proto3.util.equals(FetchResponse, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.PushBlobsRequest
+ * @generated from message com.seed.p2p.v1alpha.PutRequest
  */
-export class PushBlobsRequest extends Message<PushBlobsRequest> {
+export class PutRequest extends Message<PutRequest> {
   /**
-   * Required. The area the blobs go into.
+   * Required in the first message only. The area the blocks go into.
    *
    * @generated from field: com.seed.p2p.v1alpha.Area area = 1;
    */
   area?: Area;
 
   /**
-   * Required. CIDs to push, claims first.
+   * Binary CID.
    *
-   * @generated from field: repeated string cids = 2;
+   * @generated from field: bytes cid = 2;
    */
-  cids: string[] = [];
+  cid = new Uint8Array(0);
 
-  constructor(data?: PartialMessage<PushBlobsRequest>) {
+  /**
+   * @generated from field: bytes data = 3;
+   */
+  data = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<PutRequest>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.PushBlobsRequest";
+  static readonly typeName = "com.seed.p2p.v1alpha.PutRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "area", kind: "message", T: Area },
-    { no: 2, name: "cids", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+    { no: 2, name: "cid", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 3, name: "data", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PushBlobsRequest {
-    return new PushBlobsRequest().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PutRequest {
+    return new PutRequest().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PushBlobsRequest {
-    return new PushBlobsRequest().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PutRequest {
+    return new PutRequest().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PushBlobsRequest {
-    return new PushBlobsRequest().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PutRequest {
+    return new PutRequest().fromJsonString(jsonString, options);
   }
 
-  static equals(a: PushBlobsRequest | PlainMessage<PushBlobsRequest> | undefined, b: PushBlobsRequest | PlainMessage<PushBlobsRequest> | undefined): boolean {
-    return proto3.util.equals(PushBlobsRequest, a, b);
+  static equals(a: PutRequest | PlainMessage<PutRequest> | undefined, b: PutRequest | PlainMessage<PutRequest> | undefined): boolean {
+    return proto3.util.equals(PutRequest, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.PushBlobsProgress
+ * @generated from message com.seed.p2p.v1alpha.PutResponse
  */
-export class PushBlobsProgress extends Message<PushBlobsProgress> {
+export class PutResponse extends Message<PutResponse> {
   /**
-   * Total number of blobs announced by the requester.
+   * Blocks received so far.
    *
-   * @generated from field: int32 blobs_announced = 1;
+   * @generated from field: int64 received = 1;
    */
-  blobsAnnounced = 0;
+  received = protoInt64.zero;
 
   /**
-   * Total number of blobs already known by the server.
+   * Received blocks stored and placed in the area so far.
    *
-   * @generated from field: int32 blobs_known = 2;
+   * @generated from field: int64 stored = 2;
    */
-  blobsKnown = 0;
+  stored = protoInt64.zero;
 
   /**
-   * Total number of blobs wanted by the server.
-   * I.e. announced - known.
+   * Final response only. Binary CIDs the server lacks to apply what it
+   * received, such as Changes a Ref's heads reach, or the blocks of files
+   * the received claims link to.
    *
-   * @generated from field: int32 blobs_wanted = 3;
+   * @generated from field: repeated bytes missing = 3;
    */
-  blobsWanted = 0;
+  missing: Uint8Array[] = [];
 
-  /**
-   * Total number of wanted blobs already processed.
-   * This number grows as progress advances,
-   * and when it becomes equal to blobs_wanted — we're done syncing.
-   *
-   * @generated from field: int32 blobs_processed = 4;
-   */
-  blobsProcessed = 0;
-
-  /**
-   * Total number of wanted blobs that we failed to process.
-   * They're also counted as blobs_processed.
-   *
-   * @generated from field: int32 blobs_failed = 5;
-   */
-  blobsFailed = 0;
-
-  constructor(data?: PartialMessage<PushBlobsProgress>) {
+  constructor(data?: PartialMessage<PutResponse>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.PushBlobsProgress";
+  static readonly typeName = "com.seed.p2p.v1alpha.PutResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "blobs_announced", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 2, name: "blobs_known", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 3, name: "blobs_wanted", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 4, name: "blobs_processed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
-    { no: 5, name: "blobs_failed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 1, name: "received", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 2, name: "stored", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
+    { no: 3, name: "missing", kind: "scalar", T: 12 /* ScalarType.BYTES */, repeated: true },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PushBlobsProgress {
-    return new PushBlobsProgress().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PutResponse {
+    return new PutResponse().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PushBlobsProgress {
-    return new PushBlobsProgress().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PutResponse {
+    return new PutResponse().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PushBlobsProgress {
-    return new PushBlobsProgress().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PutResponse {
+    return new PutResponse().fromJsonString(jsonString, options);
   }
 
-  static equals(a: PushBlobsProgress | PlainMessage<PushBlobsProgress> | undefined, b: PushBlobsProgress | PlainMessage<PushBlobsProgress> | undefined): boolean {
-    return proto3.util.equals(PushBlobsProgress, a, b);
+  static equals(a: PutResponse | PlainMessage<PutResponse> | undefined, b: PutResponse | PlainMessage<PutResponse> | undefined): boolean {
+    return proto3.util.equals(PutResponse, a, b);
   }
 }
 
 /**
- * @generated from message com.seed.p2p.v1alpha.SetReconciliationRange
+ * @generated from message com.seed.p2p.v1alpha.ResolveRequest
  */
-export class SetReconciliationRange extends Message<SetReconciliationRange> {
+export class ResolveRequest extends Message<ResolveRequest> {
   /**
-   * Mode for the range.
-   *
-   * @generated from field: com.seed.p2p.v1alpha.SetReconciliationRange.Mode mode = 1;
+   * @generated from oneof com.seed.p2p.v1alpha.ResolveRequest.query
    */
-  mode = SetReconciliationRange_Mode.SKIP;
+  query: {
+    /**
+     * @generated from field: com.seed.p2p.v1alpha.Locate locate = 1;
+     */
+    value: Locate;
+    case: "locate";
+  } | { case: undefined; value?: undefined } = { case: undefined };
 
   /**
-   * Timestamp of the upper bound of the range.
+   * Most ranges to return. The server may return fewer.
    *
-   * @generated from field: int64 bound_timestamp = 2;
+   * @generated from field: uint32 limit = 2;
    */
-  boundTimestamp = protoInt64.zero;
+  limit = 0;
 
   /**
-   * Value of the upper bound of the range.
+   * The previous response's cursor, for the next page. Empty for the first.
    *
-   * @generated from field: bytes bound_value = 3;
+   * @generated from field: bytes cursor = 3;
    */
-  boundValue = new Uint8Array(0);
+  cursor = new Uint8Array(0);
 
-  /**
-   * Only for LIST mode. List of values in the range.
-   *
-   * @generated from field: repeated bytes values = 4;
-   */
-  values: Uint8Array[] = [];
-
-  /**
-   * Only for the FINGERPRINT mode. Fingerprint of the range.
-   *
-   * @generated from field: bytes fingerprint = 5;
-   */
-  fingerprint = new Uint8Array(0);
-
-  constructor(data?: PartialMessage<SetReconciliationRange>) {
+  constructor(data?: PartialMessage<ResolveRequest>) {
     super();
     proto3.util.initPartial(data, this);
   }
 
   static readonly runtime: typeof proto3 = proto3;
-  static readonly typeName = "com.seed.p2p.v1alpha.SetReconciliationRange";
+  static readonly typeName = "com.seed.p2p.v1alpha.ResolveRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
-    { no: 1, name: "mode", kind: "enum", T: proto3.getEnumType(SetReconciliationRange_Mode) },
-    { no: 2, name: "bound_timestamp", kind: "scalar", T: 3 /* ScalarType.INT64 */ },
-    { no: 3, name: "bound_value", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
-    { no: 4, name: "values", kind: "scalar", T: 12 /* ScalarType.BYTES */, repeated: true },
-    { no: 5, name: "fingerprint", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+    { no: 1, name: "locate", kind: "message", T: Locate, oneof: "query" },
+    { no: 2, name: "limit", kind: "scalar", T: 13 /* ScalarType.UINT32 */ },
+    { no: 3, name: "cursor", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
   ]);
 
-  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SetReconciliationRange {
-    return new SetReconciliationRange().fromBinary(bytes, options);
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ResolveRequest {
+    return new ResolveRequest().fromBinary(bytes, options);
   }
 
-  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): SetReconciliationRange {
-    return new SetReconciliationRange().fromJson(jsonValue, options);
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ResolveRequest {
+    return new ResolveRequest().fromJson(jsonValue, options);
   }
 
-  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): SetReconciliationRange {
-    return new SetReconciliationRange().fromJsonString(jsonString, options);
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ResolveRequest {
+    return new ResolveRequest().fromJsonString(jsonString, options);
   }
 
-  static equals(a: SetReconciliationRange | PlainMessage<SetReconciliationRange> | undefined, b: SetReconciliationRange | PlainMessage<SetReconciliationRange> | undefined): boolean {
-    return proto3.util.equals(SetReconciliationRange, a, b);
+  static equals(a: ResolveRequest | PlainMessage<ResolveRequest> | undefined, b: ResolveRequest | PlainMessage<ResolveRequest> | undefined): boolean {
+    return proto3.util.equals(ResolveRequest, a, b);
   }
 }
 
 /**
- * @generated from enum com.seed.p2p.v1alpha.SetReconciliationRange.Mode
+ * Where writes named by ID are live. Today that's comments.
+ *
+ * @generated from message com.seed.p2p.v1alpha.Locate
  */
-export enum SetReconciliationRange_Mode {
+export class Locate extends Message<Locate> {
   /**
-   * @generated from enum value: SKIP = 0;
+   * IRIs such as a comment's hm://<author>/<tsid>.
+   *
+   * @generated from field: repeated string iris = 1;
    */
-  SKIP = 0,
+  iris: string[] = [];
 
-  /**
-   * @generated from enum value: FINGERPRINT = 1;
-   */
-  FINGERPRINT = 1,
+  constructor(data?: PartialMessage<Locate>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
 
-  /**
-   * @generated from enum value: LIST = 2;
-   */
-  LIST = 2,
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.Locate";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "iris", kind: "scalar", T: 9 /* ScalarType.STRING */, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Locate {
+    return new Locate().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): Locate {
+    return new Locate().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): Locate {
+    return new Locate().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: Locate | PlainMessage<Locate> | undefined, b: Locate | PlainMessage<Locate> | undefined): boolean {
+    return proto3.util.equals(Locate, a, b);
+  }
 }
-// Retrieve enum metadata with: proto3.getEnumType(SetReconciliationRange_Mode)
-proto3.util.setEnumType(SetReconciliationRange_Mode, "com.seed.p2p.v1alpha.SetReconciliationRange.Mode", [
-  { no: 0, name: "SKIP" },
-  { no: 1, name: "FINGERPRINT" },
-  { no: 2, name: "LIST" },
-]);
+
+/**
+ * @generated from message com.seed.p2p.v1alpha.ResolveResponse
+ */
+export class ResolveResponse extends Message<ResolveResponse> {
+  /**
+   * Ranges inside areas the caller reads.
+   *
+   * @generated from field: repeated com.seed.p2p.v1alpha.Range ranges = 1;
+   */
+  ranges: Range[] = [];
+
+  /**
+   * Empty when nothing is left.
+   *
+   * @generated from field: bytes cursor = 2;
+   */
+  cursor = new Uint8Array(0);
+
+  constructor(data?: PartialMessage<ResolveResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.p2p.v1alpha.ResolveResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "ranges", kind: "message", T: Range, repeated: true },
+    { no: 2, name: "cursor", kind: "scalar", T: 12 /* ScalarType.BYTES */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ResolveResponse {
+    return new ResolveResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): ResolveResponse {
+    return new ResolveResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): ResolveResponse {
+    return new ResolveResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: ResolveResponse | PlainMessage<ResolveResponse> | undefined, b: ResolveResponse | PlainMessage<ResolveResponse> | undefined): boolean {
+    return proto3.util.equals(ResolveResponse, a, b);
+  }
+}
 

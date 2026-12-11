@@ -57,14 +57,13 @@ A scope is the set of content one sync asks for, such as one [space](../protocol
 
 # Reconciliation and wave tuning
 
-Two nodes compare what they hold without sending the whole list. This is range-based set reconciliation (RBSR); [Network](../protocol/network.md) explains the idea. The numbers below are the daemon's settings for it. <!-- id:NFiHqoS1 -->
+Two nodes compare what they hold without sending the whole list. This is range-based set reconciliation (RBSR); [Network](../protocol/network.md) explains the idea and the keys. The numbers below are the daemon's settings for it. <!-- id:NFiHqoS1 -->
 
-- **Item.** One item is `(timestamp, CID)`: a [blob](../protocol/blobs.md)'s signed time and its [CID](../cid.md). Items are ordered by the time and then by the bytes.
-- **Fingerprint.** A fingerprint is a short hash that stands for a whole range of items. The hash of one item is the SHA-256 of its CID bytes. The fingerprint of a range is the first 16 bytes of the SHA-256 of the sum of those hashes, followed by the number of items.
-- **Buckets.** The node that starts splits its whole range into 16 parts, called buckets, and sends one fingerprint for each. It sends a range of fewer than 32 items as a plain list.
-- **Answers.** The other node answers each fingerprint with "same", or with its own split of that range. It answers each list with its own list.
-- **Limits.** A message is at most 1 MiB, a round at most 15 seconds, and a session at most 1,000 rounds.
-- **Direction.** The result goes one way: the node that starts learns which CIDs the other has that it lacks. The daemon also works out what the other node would need, but does not use it. Seed pulls, and never lets a stranger push.
+- **Key.** One key is `index ‖ ts ‖ cid`, inside one [area](../protocol/privacy.md): the index name and parameter, the [blob](../protocol/blobs.md)'s signed time in milliseconds, and its [CID](../cid.md). Keys compare as bytes.
+- **Fingerprint.** A fingerprint is a short hash that stands for a whole range of keys. The hash of one key is its SHA-256. The fingerprint of a range is the first 16 bytes of the SHA-256 of the sum of those hashes, followed by the number of keys.
+- **Buckets.** The node that starts sends its fingerprint of each range. The other node answers "equal", or the range's keys when there are at most 64, or cuts the range into up to 16 buckets of about the same count, each with its fingerprint.
+- **Limits.** A `Summarize` call takes at most 256 ranges, and its answer stays under 4 MiB; the caller sends the rest again. A `Fetch` answer stops after 64 MiB. A `Put` call takes at most 10,000 blobs. A sync with one peer runs at most 32 rounds of summaries, each with a 15-second timeout.
+- **Direction.** A pull learns which blobs the other node has and it lacks. A push runs the same summaries against the other node and sends what it lacks with `Put`.
 
 A wave is one round of asking a group of peers, and a tier is one group. <!-- id:tKAT4bm0 -->
 
@@ -110,7 +109,7 @@ You can also set every flag as an environment variable with the `SEED_` prefix: 
 | `-p2p.force-reachability-public` | false | skip AutoNAT; announce as directly reachable <!-- id:oymqZZcM --> |
 | `-p2p.no-private-ips` | false | filter LAN addresses from what is announced and stored <!-- id:lnQLb8mr --> |
 | `-p2p.delegated-dht` | empty | URL of a `/routing/v1` server; empty means routing is off <!-- id:oU9C-xEc --> |
-| `-p2p.max-inbound-reconciles`, `-p2p.inbound-reconcile-wait` | auto (2 × CPUs, min 2); 3 s | cap on concurrent inbound reconciliations and how long a caller waits before `ResourceExhausted` <!-- id:_uX4FgJP --> |
+| `-p2p.max-inbound-reconciles`, `-p2p.inbound-reconcile-wait` | auto (2 × CPUs, min 2); 3 s | cap on concurrent inbound `Summarize` calls and how long a caller waits before `ResourceExhausted` <!-- id:_uX4FgJP --> |
 | `-syncing.no-peer-sharing` | false | refuse to answer peer-exchange requests <!-- id:iXxwJ0zo --> |
 | `-syncing.interval` | 1m | cadence of subscription reruns <!-- id:3_Aq7uvm --> |
 | `-syncing.max-workers` | 6 | scheduler pool; one slot is reserved for hot work <!-- id:4sCPvyU3 --> |
@@ -136,12 +135,12 @@ The daemon accepts `-syncing.allow-push`, `-syncing.refresh-interval`, `-syncing
 | discovery budget | 10 min <!-- id:nZoTglks --> |
 | hot task heartbeat; hot rerun cooldown | 40 s; 10 s <!-- id:Oi50Pe8l --> |
 | exhaustive wave; user-forced probe | every 10 min; at most every 2 min <!-- id:bA6ztQic --> |
-| RBSR message cap; fingerprint; buckets; list threshold | 1 MiB; 16 bytes; 16; under 32 items <!-- id:5URtQJ90 --> |
-| RBSR rounds per session; round timeout | 1,000; 15 s <!-- id:j4JagStf --> |
+| ranges per summary call; summary answer cap; fingerprint; buckets; keys listed | 256; 4 MiB; 16 bytes; 16; up to 64 <!-- id:5URtQJ90 --> |
+| summary rounds per peer; round timeout; fetch answer cap | 32; 15 s; 64 MiB <!-- id:j4JagStf --> |
 | peers per tier at once | 20 <!-- id:H4OWW4_m --> |
 | straggler cut | 70 % done and 5 s idle (2 s on hot waves) <!-- id:tg5P_QpN --> |
 | bulk media slots per daemon | 1 <!-- id:GSVRrG5f --> |
-| push announcement limit; push fetch idle timeout | 200,000 CIDs; 40 s <!-- id:G2Ia4buX --> |
+| blobs per put call; rounds of missing blobs per push | 10,000; up to 32 <!-- id:G2Ia4buX --> |
 | peer authentication clock skew | ± 1 min <!-- id:5gpc8bZM --> |
 | gRPC over libp2p max message | 8 MiB <!-- id:_QHXI5Y3 --> |
 | site config cache; domain re-check | 5 min; every 30 min <!-- id:GUSVjx9- --> |
@@ -151,7 +150,7 @@ The daemon accepts `-syncing.allow-push`, `-syncing.refresh-interval`, `-syncing
 These pages are on the daemon's HTTP port. They follow the same access rules as the rest of the daemon's API: default mode accepts only callers on the same machine, and server mode relies on a private deployment network. <!-- id:gWdN_dcN -->
 
 - `/debug/p2p`: a JSON dump of libp2p, Bitswap and the connection manager. It includes whether the node is reachable.
-- `/debug/network`: an HTML report of the discovery phases, reconciliation, Bitswap results and the limiter for incoming requests.
+- `/debug/network`: an HTML report of the discovery phases, reconciliation, fetch results and the limiter for incoming requests.
 - `/debug/metrics`: metrics in Prometheus format.
 - `/debug/grpcui/`: a gRPC console inside the daemon.
 
@@ -159,7 +158,7 @@ The sync results there have these labels. For each peer: `ok`, `preempted`, `pro
 
 # Local API access
 
-The daemon also offers the peer-to-peer services `P2P` and `Syncing` on its local API, behind a `target-peer` metadata key. So a local client can run `ListPeers` or `ReconcileArea` against a remote peer through your daemon. <!-- id:ceErZghv -->
+The daemon also offers the peer-to-peer services `P2P` and `Syncing` on its local API, behind a `target-peer` metadata key. So a local client can run `ListPeers` or `Summarize` against a remote peer through your daemon. <!-- id:ceErZghv -->
 
 - **Default mode** accepts only callers on the same machine, and then trusts local tools. Over HTTP, the Host name must be exactly `localhost` or a loopback IP address, and the daemon checks browser metadata and exact origins.
 - **Server mode** (`-server-mode`) is for a trusted deployment network, and hosted servers run with it. Keep the daemon's API ports private, and pass only the public `/ipfs/*` routes through the proxy. Server mode does not change what other peers can see.

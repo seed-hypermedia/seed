@@ -4,25 +4,48 @@ package com.seed.p2p.v1alpha;
 
 option go_package = "seed/backend/genproto/p2p/v1alpha;p2p";
 
-// Syncing moves blobs between nodes, one area of a space at a time.
+// Syncing serves writes as ranges of keys, each range inside one area of a
+// space. Within an area, every synced write has a key, index ‖ ts ‖ cid:
 //
-// Every blob a node holds sits in one or more areas, and a node gives a blob
-// only to someone who reads an area where it's live. Every call names one
-// area. For an area that isn't open, the caller first introduces itself with
-// its account key through the P2P Authenticate call.
+//   - index is the index's name and version, 00, a parameter, and 00, such as
+//     "doc.1" 00 "/a/b" 00 for the document /a/b. Names and parameters never
+//     contain 00.
+//   - ts is the write's timestamp in milliseconds, 8 bytes big-endian, and 0
+//     for unsigned blobs.
+//   - cid is the blob's CID in binary.
+//
+// Keys compare as bytes. A requester reconciles by summarizing ranges and
+// fetching what it lacks. The server keeps no state between calls, and checks
+// on every call that the caller reads each area it names: for an area that
+// isn't open, the caller first introduces itself with an account key through
+// the P2P Authenticate call.
+//
+// Indexes: "id.1" (Profiles and Capabilities live in the area), "doc.1" (a
+// document's Refs, the Changes their heads reach, and the Objects those
+// reach; the parameter is the document's path), "comment.1" (Comments on a
+// document; the parameter is the document's path), "contact.1" (Contacts an
+// account made, in its public area) and "follower.1" (Contacts others made
+// about an account, in its public area). An index a server doesn't know is
+// empty to it.
 service Syncing {
-  // Reconciles the set of blobs the server serves in an area, or for some
-  // documents in it, with the caller's own set.
-  rpc ReconcileArea(ReconcileAreaRequest) returns (ReconcileAreaResponse);
+  // Summarizes ranges: their keys when few, otherwise fingerprints of buckets
+  // that cut each range into parts of about equal count.
+  rpc Summarize(SummarizeRequest) returns (SummarizeResponse);
 
-  // Gives the bytes of blobs the server serves in an area the caller reads.
-  // Blobs it doesn't serve there are left out.
-  rpc FetchBlobs(FetchBlobsRequest) returns (stream FetchBlobsResponse);
+  // Gives blocks live in an area: by CID, every write in a range, or the
+  // blocks of a file. Blocks the server lacks, or doesn't serve in the area,
+  // are left out.
+  rpc Fetch(FetchRequest) returns (stream FetchResponse);
 
-  // Pushes blobs into an area of the server. The server fetches the blobs it
-  // lacks from the caller, which must serve them in the same area. Claims go
-  // first, and a claim naming another area fails the whole push.
-  rpc PushBlobs(PushBlobsRequest) returns (stream PushBlobsProgress);
+  // Takes blocks into an area. The caller streams the blocks and closes its
+  // side. The server places them as they arrive, streams back progress, and
+  // ends with a response listing the CIDs it still lacks to apply what it
+  // got, which the caller sends in another call if it holds them.
+  rpc Put(stream PutRequest) returns (stream PutResponse);
+
+  // Finds ranges that match a query over the server's read model. The answer
+  // is a hint: the caller reads the ranges with the calls above.
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
 }
 
 // An area of a space.
@@ -34,108 +57,205 @@ message Area {
   string name = 2;
 }
 
-message ReconcileAreaRequest {
-  // Required. The area to reconcile.
+// Keys inside one area, from start up to end.
+message Range {
+  // Required. The area the keys are in.
   Area area = 1;
 
-  // Optional. Narrows the set to some documents of the space and the
-  // Capabilities and Profiles of the space. Without it, the whole area is
-  // reconciled.
-  repeated Filter filters = 2;
+  // Inclusive. Empty means the area's first key.
+  bytes start = 2;
 
-  // Optional. The ranges for the sender's part of the set.
-  repeated SetReconciliationRange ranges = 3;
+  // Exclusive. Empty means past the area's last key.
+  bytes end = 3;
 }
 
-message ReconcileAreaResponse {
-  repeated SetReconciliationRange ranges = 1;
+message SummarizeRequest {
+  // Required. At most 256. A server answers the first checks it can within
+  // its response size limit, and the caller sends the rest again.
+  repeated RangeCheck checks = 1;
+
+  // A bucket with at most this many keys comes back as its keys. 0 means
+  // never, except for checks that ask for keys.
+  uint32 list_limit = 2;
+
+  // A range with more than list_limit keys is cut into at most this many
+  // buckets of about equal count. 0 or 1 doesn't cut.
+  uint32 split = 3;
 }
 
-// Filter describes which documents of the area to reconcile.
-message Filter {
-  // The document's IRI.
-  string resource = 1;
+// A range to summarize.
+message RangeCheck {
+  // Required.
+  Range range = 1;
 
-  // If its recursive, then all the documents below the path are
-  // will also pass the filter. Mutually exclusive with depth_one.
-  bool recursive = 2;
+  // Optional. The caller's own fingerprint of the range. When it equals the
+  // server's, the server answers EQUAL and nothing else.
+  bytes fingerprint = 2;
 
-  // Optional. Blob-type allowlist. If empty (default), no type filter is applied.
-  // When non-empty, only blobs of the listed structural types
-  // (e.g. "Profile", "Ref", "Change") will be reconciled.
-  repeated string types = 3;
-
-  // If set, only the direct children (depth=1) of the given resource pass the
-  // filter — their descendants are excluded. Mutually exclusive with recursive.
-  bool depth_one = 4;
+  // Asks for the range's keys whatever their count, a page of at most
+  // list_limit keys at a time (or the server's own page size when list_limit
+  // is 0). The caller asks for the next page from the end of the last bucket.
+  bool keys = 3;
 }
 
-message FetchBlobsRequest {
-  // Required. The area the blobs are wanted for.
+message SummarizeResponse {
+  // One per check, in order, for the checks the server answered. There may
+  // be fewer than the checks sent, and the caller sends the rest again.
+  repeated Summary summaries = 1;
+}
+
+message Summary {
+  enum Status {
+    // Buckets follow.
+    OK = 0;
+
+    // The caller doesn't read the range's area.
+    DENIED = 1;
+
+    // The check's fingerprint equals the server's.
+    EQUAL = 2;
+  }
+
+  Status status = 1;
+
+  // OK only. The range's buckets in key order. The first starts at the
+  // range's start, and each next one where the previous ends. When the last
+  // one ends before the range's end, the server stopped at a limit, and the
+  // caller asks for the rest of the range again.
+  repeated Bucket buckets = 2;
+
+  // OK only. The fingerprint of the whole range, which the caller can keep
+  // for a later check.
+  bytes fingerprint = 3;
+}
+
+message Bucket {
+  // Exclusive upper bound of the bucket's keys. Empty means the range's end.
+  bytes end = 1;
+
+  // How many keys the bucket holds.
+  uint64 count = 2;
+
+  // Set when the bucket comes without its keys: SHA-256 of the 256-bit
+  // little-endian sum (mod 2^256) of the SHA-256 hashes of the keys,
+  // followed by count as 8 bytes little-endian, cut to 16 bytes.
+  bytes fingerprint = 3;
+
+  // Set when the bucket comes with its keys, in order.
+  repeated IndexKeys keys = 4;
+}
+
+// Keys of one index, so its name and parameter travel once.
+message IndexKeys {
+  // name ‖ 00 ‖ param ‖ 00.
+  bytes index = 1;
+
+  // The rest of each key, ts ‖ cid, in order.
+  repeated bytes items = 2;
+}
+
+message FetchRequest {
+  // Single blocks, by CID, live in an area.
+  repeated Block blocks = 1;
+
+  // Every write with a key in a range. A block in several keys comes once.
+  repeated Range ranges = 2;
+
+  // The blocks of files, by root.
+  repeated FileCut files = 3;
+}
+
+// A block live in an area.
+message Block {
+  // Required.
   Area area = 1;
 
-  // Required. The CIDs of the wanted blobs.
-  repeated string cids = 2;
+  // Required. Binary CID.
+  bytes cid = 2;
 }
 
-message FetchBlobsResponse {
-  // The blob's CID.
-  string cid = 1;
+// Which blocks of a file to give, as the IPFS trustless gateway's dag-scope
+// and entity-bytes parameters choose them. The root must be live in the area,
+// which it is when a claim live there links to it.
+message FileCut {
+  enum Scope {
+    // Only the root block.
+    BLOCK = 0;
 
-  // The blob's bytes.
+    // Every block of the file.
+    ALL = 1;
+
+    // The blocks needed to verify the bytes in [from, to).
+    RANGE = 2;
+  }
+
+  // Required.
+  Area area = 1;
+
+  // Required. The file's root, as a binary CID.
+  bytes root = 2;
+
+  Scope scope = 3;
+
+  // RANGE only. Byte offsets into the file.
+  uint64 from = 4;
+  uint64 to = 5;
+}
+
+// One block. A server stops after a byte limit per call, and the caller asks
+// again for what's still missing.
+message FetchResponse {
+  // Binary CID.
+  bytes cid = 1;
+
   bytes data = 2;
 }
 
-message PushBlobsRequest {
-  // Required. The area the blobs go into.
+message PutRequest {
+  // Required in the first message only. The area the blocks go into.
   Area area = 1;
 
-  // Required. CIDs to push, claims first.
-  repeated string cids = 2;
+  // Binary CID.
+  bytes cid = 2;
+
+  bytes data = 3;
 }
 
-message PushBlobsProgress {
-  // Total number of blobs announced by the requester.
-  int32 blobs_announced = 1;
+message PutResponse {
+  // Blocks received so far.
+  int64 received = 1;
 
-  // Total number of blobs already known by the server.
-  int32 blobs_known = 2;
+  // Received blocks stored and placed in the area so far.
+  int64 stored = 2;
 
-  // Total number of blobs wanted by the server.
-  // I.e. announced - known.
-  int32 blobs_wanted = 3;
-
-  // Total number of wanted blobs already processed.
-  // This number grows as progress advances,
-  // and when it becomes equal to blobs_wanted — we're done syncing.
-  int32 blobs_processed = 4;
-
-  // Total number of wanted blobs that we failed to process.
-  // They're also counted as blobs_processed.
-  int32 blobs_failed = 5;
+  // Final response only. Binary CIDs the server lacks to apply what it
+  // received, such as Changes a Ref's heads reach, or the blocks of files
+  // the received claims link to.
+  repeated bytes missing = 3;
 }
 
-message SetReconciliationRange {
-  enum Mode {
-    SKIP = 0;
-
-    FINGERPRINT = 1;
-
-    LIST = 2;
+message ResolveRequest {
+  oneof query {
+    Locate locate = 1;
   }
 
-  // Mode for the range.
-  Mode mode = 1;
+  // Most ranges to return. The server may return fewer.
+  uint32 limit = 2;
 
-  // Timestamp of the upper bound of the range.
-  int64 bound_timestamp = 2;
+  // The previous response's cursor, for the next page. Empty for the first.
+  bytes cursor = 3;
+}
 
-  // Value of the upper bound of the range.
-  bytes bound_value = 3;
+// Where writes named by ID are live. Today that's comments.
+message Locate {
+  // IRIs such as a comment's hm://<author>/<tsid>.
+  repeated string iris = 1;
+}
 
-  // Only for LIST mode. List of values in the range.
-  repeated bytes values = 4;
+message ResolveResponse {
+  // Ranges inside areas the caller reads.
+  repeated Range ranges = 1;
 
-  // Only for the FINGERPRINT mode. Fingerprint of the range.
-  bytes fingerprint = 5;
+  // Empty when nothing is left.
+  bytes cursor = 2;
 }

@@ -21,53 +21,108 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type SetReconciliationRange_Mode int32
+type Summary_Status int32
 
 const (
-	SetReconciliationRange_SKIP        SetReconciliationRange_Mode = 0
-	SetReconciliationRange_FINGERPRINT SetReconciliationRange_Mode = 1
-	SetReconciliationRange_LIST        SetReconciliationRange_Mode = 2
+	// Buckets follow.
+	Summary_OK Summary_Status = 0
+	// The caller doesn't read the range's area.
+	Summary_DENIED Summary_Status = 1
+	// The check's fingerprint equals the server's.
+	Summary_EQUAL Summary_Status = 2
 )
 
-// Enum value maps for SetReconciliationRange_Mode.
+// Enum value maps for Summary_Status.
 var (
-	SetReconciliationRange_Mode_name = map[int32]string{
-		0: "SKIP",
-		1: "FINGERPRINT",
-		2: "LIST",
+	Summary_Status_name = map[int32]string{
+		0: "OK",
+		1: "DENIED",
+		2: "EQUAL",
 	}
-	SetReconciliationRange_Mode_value = map[string]int32{
-		"SKIP":        0,
-		"FINGERPRINT": 1,
-		"LIST":        2,
+	Summary_Status_value = map[string]int32{
+		"OK":     0,
+		"DENIED": 1,
+		"EQUAL":  2,
 	}
 )
 
-func (x SetReconciliationRange_Mode) Enum() *SetReconciliationRange_Mode {
-	p := new(SetReconciliationRange_Mode)
+func (x Summary_Status) Enum() *Summary_Status {
+	p := new(Summary_Status)
 	*p = x
 	return p
 }
 
-func (x SetReconciliationRange_Mode) String() string {
+func (x Summary_Status) String() string {
 	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
 }
 
-func (SetReconciliationRange_Mode) Descriptor() protoreflect.EnumDescriptor {
+func (Summary_Status) Descriptor() protoreflect.EnumDescriptor {
 	return file_p2p_v1alpha_syncing_proto_enumTypes[0].Descriptor()
 }
 
-func (SetReconciliationRange_Mode) Type() protoreflect.EnumType {
+func (Summary_Status) Type() protoreflect.EnumType {
 	return &file_p2p_v1alpha_syncing_proto_enumTypes[0]
 }
 
-func (x SetReconciliationRange_Mode) Number() protoreflect.EnumNumber {
+func (x Summary_Status) Number() protoreflect.EnumNumber {
 	return protoreflect.EnumNumber(x)
 }
 
-// Deprecated: Use SetReconciliationRange_Mode.Descriptor instead.
-func (SetReconciliationRange_Mode) EnumDescriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{8, 0}
+// Deprecated: Use Summary_Status.Descriptor instead.
+func (Summary_Status) EnumDescriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5, 0}
+}
+
+type FileCut_Scope int32
+
+const (
+	// Only the root block.
+	FileCut_BLOCK FileCut_Scope = 0
+	// Every block of the file.
+	FileCut_ALL FileCut_Scope = 1
+	// The blocks needed to verify the bytes in [from, to).
+	FileCut_RANGE FileCut_Scope = 2
+)
+
+// Enum value maps for FileCut_Scope.
+var (
+	FileCut_Scope_name = map[int32]string{
+		0: "BLOCK",
+		1: "ALL",
+		2: "RANGE",
+	}
+	FileCut_Scope_value = map[string]int32{
+		"BLOCK": 0,
+		"ALL":   1,
+		"RANGE": 2,
+	}
+)
+
+func (x FileCut_Scope) Enum() *FileCut_Scope {
+	p := new(FileCut_Scope)
+	*p = x
+	return p
+}
+
+func (x FileCut_Scope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FileCut_Scope) Descriptor() protoreflect.EnumDescriptor {
+	return file_p2p_v1alpha_syncing_proto_enumTypes[1].Descriptor()
+}
+
+func (FileCut_Scope) Type() protoreflect.EnumType {
+	return &file_p2p_v1alpha_syncing_proto_enumTypes[1]
+}
+
+func (x FileCut_Scope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FileCut_Scope.Descriptor instead.
+func (FileCut_Scope) EnumDescriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{10, 0}
 }
 
 // An area of a space.
@@ -125,34 +180,33 @@ func (x *Area) GetName() string {
 	return ""
 }
 
-type ReconcileAreaRequest struct {
+// Keys inside one area, from start up to end.
+type Range struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. The area to reconcile.
+	// Required. The area the keys are in.
 	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
-	// Optional. Narrows the set to some documents of the space and the
-	// Capabilities and Profiles of the space. Without it, the whole area is
-	// reconciled.
-	Filters []*Filter `protobuf:"bytes,2,rep,name=filters,proto3" json:"filters,omitempty"`
-	// Optional. The ranges for the sender's part of the set.
-	Ranges        []*SetReconciliationRange `protobuf:"bytes,3,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// Inclusive. Empty means the area's first key.
+	Start []byte `protobuf:"bytes,2,opt,name=start,proto3" json:"start,omitempty"`
+	// Exclusive. Empty means past the area's last key.
+	End           []byte `protobuf:"bytes,3,opt,name=end,proto3" json:"end,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReconcileAreaRequest) Reset() {
-	*x = ReconcileAreaRequest{}
+func (x *Range) Reset() {
+	*x = Range{}
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReconcileAreaRequest) String() string {
+func (x *Range) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReconcileAreaRequest) ProtoMessage() {}
+func (*Range) ProtoMessage() {}
 
-func (x *ReconcileAreaRequest) ProtoReflect() protoreflect.Message {
+func (x *Range) ProtoReflect() protoreflect.Message {
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -164,53 +218,61 @@ func (x *ReconcileAreaRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReconcileAreaRequest.ProtoReflect.Descriptor instead.
-func (*ReconcileAreaRequest) Descriptor() ([]byte, []int) {
+// Deprecated: Use Range.ProtoReflect.Descriptor instead.
+func (*Range) Descriptor() ([]byte, []int) {
 	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ReconcileAreaRequest) GetArea() *Area {
+func (x *Range) GetArea() *Area {
 	if x != nil {
 		return x.Area
 	}
 	return nil
 }
 
-func (x *ReconcileAreaRequest) GetFilters() []*Filter {
+func (x *Range) GetStart() []byte {
 	if x != nil {
-		return x.Filters
+		return x.Start
 	}
 	return nil
 }
 
-func (x *ReconcileAreaRequest) GetRanges() []*SetReconciliationRange {
+func (x *Range) GetEnd() []byte {
 	if x != nil {
-		return x.Ranges
+		return x.End
 	}
 	return nil
 }
 
-type ReconcileAreaResponse struct {
-	state         protoimpl.MessageState    `protogen:"open.v1"`
-	Ranges        []*SetReconciliationRange `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+type SummarizeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required. At most 256. A server answers the first checks it can within
+	// its response size limit, and the caller sends the rest again.
+	Checks []*RangeCheck `protobuf:"bytes,1,rep,name=checks,proto3" json:"checks,omitempty"`
+	// A bucket with at most this many keys comes back as its keys. 0 means
+	// never, except for checks that ask for keys.
+	ListLimit uint32 `protobuf:"varint,2,opt,name=list_limit,json=listLimit,proto3" json:"list_limit,omitempty"`
+	// A range with more than list_limit keys is cut into at most this many
+	// buckets of about equal count. 0 or 1 doesn't cut.
+	Split         uint32 `protobuf:"varint,3,opt,name=split,proto3" json:"split,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *ReconcileAreaResponse) Reset() {
-	*x = ReconcileAreaResponse{}
+func (x *SummarizeRequest) Reset() {
+	*x = SummarizeRequest{}
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *ReconcileAreaResponse) String() string {
+func (x *SummarizeRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*ReconcileAreaResponse) ProtoMessage() {}
+func (*SummarizeRequest) ProtoMessage() {}
 
-func (x *ReconcileAreaResponse) ProtoReflect() protoreflect.Message {
+func (x *SummarizeRequest) ProtoReflect() protoreflect.Message {
 	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -222,120 +284,429 @@ func (x *ReconcileAreaResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use ReconcileAreaResponse.ProtoReflect.Descriptor instead.
-func (*ReconcileAreaResponse) Descriptor() ([]byte, []int) {
+// Deprecated: Use SummarizeRequest.ProtoReflect.Descriptor instead.
+func (*SummarizeRequest) Descriptor() ([]byte, []int) {
 	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{2}
 }
 
-func (x *ReconcileAreaResponse) GetRanges() []*SetReconciliationRange {
+func (x *SummarizeRequest) GetChecks() []*RangeCheck {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
+}
+
+func (x *SummarizeRequest) GetListLimit() uint32 {
+	if x != nil {
+		return x.ListLimit
+	}
+	return 0
+}
+
+func (x *SummarizeRequest) GetSplit() uint32 {
+	if x != nil {
+		return x.Split
+	}
+	return 0
+}
+
+// A range to summarize.
+type RangeCheck struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Required.
+	Range *Range `protobuf:"bytes,1,opt,name=range,proto3" json:"range,omitempty"`
+	// Optional. The caller's own fingerprint of the range. When it equals the
+	// server's, the server answers EQUAL and nothing else.
+	Fingerprint []byte `protobuf:"bytes,2,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// Asks for the range's keys whatever their count, a page of at most
+	// list_limit keys at a time (or the server's own page size when list_limit
+	// is 0). The caller asks for the next page from the end of the last bucket.
+	Keys          bool `protobuf:"varint,3,opt,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RangeCheck) Reset() {
+	*x = RangeCheck{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RangeCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RangeCheck) ProtoMessage() {}
+
+func (x *RangeCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RangeCheck.ProtoReflect.Descriptor instead.
+func (*RangeCheck) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RangeCheck) GetRange() *Range {
+	if x != nil {
+		return x.Range
+	}
+	return nil
+}
+
+func (x *RangeCheck) GetFingerprint() []byte {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return nil
+}
+
+func (x *RangeCheck) GetKeys() bool {
+	if x != nil {
+		return x.Keys
+	}
+	return false
+}
+
+type SummarizeResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One per check, in order, for the checks the server answered. There may
+	// be fewer than the checks sent, and the caller sends the rest again.
+	Summaries     []*Summary `protobuf:"bytes,1,rep,name=summaries,proto3" json:"summaries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SummarizeResponse) Reset() {
+	*x = SummarizeResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SummarizeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SummarizeResponse) ProtoMessage() {}
+
+func (x *SummarizeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SummarizeResponse.ProtoReflect.Descriptor instead.
+func (*SummarizeResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *SummarizeResponse) GetSummaries() []*Summary {
+	if x != nil {
+		return x.Summaries
+	}
+	return nil
+}
+
+type Summary struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Status Summary_Status         `protobuf:"varint,1,opt,name=status,proto3,enum=com.seed.p2p.v1alpha.Summary_Status" json:"status,omitempty"`
+	// OK only. The range's buckets in key order. The first starts at the
+	// range's start, and each next one where the previous ends. When the last
+	// one ends before the range's end, the server stopped at a limit, and the
+	// caller asks for the rest of the range again.
+	Buckets []*Bucket `protobuf:"bytes,2,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	// OK only. The fingerprint of the whole range, which the caller can keep
+	// for a later check.
+	Fingerprint   []byte `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Summary) Reset() {
+	*x = Summary{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Summary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Summary) ProtoMessage() {}
+
+func (x *Summary) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Summary.ProtoReflect.Descriptor instead.
+func (*Summary) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Summary) GetStatus() Summary_Status {
+	if x != nil {
+		return x.Status
+	}
+	return Summary_OK
+}
+
+func (x *Summary) GetBuckets() []*Bucket {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+func (x *Summary) GetFingerprint() []byte {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return nil
+}
+
+type Bucket struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Exclusive upper bound of the bucket's keys. Empty means the range's end.
+	End []byte `protobuf:"bytes,1,opt,name=end,proto3" json:"end,omitempty"`
+	// How many keys the bucket holds.
+	Count uint64 `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// Set when the bucket comes without its keys: SHA-256 of the 256-bit
+	// little-endian sum (mod 2^256) of the SHA-256 hashes of the keys,
+	// followed by count as 8 bytes little-endian, cut to 16 bytes.
+	Fingerprint []byte `protobuf:"bytes,3,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// Set when the bucket comes with its keys, in order.
+	Keys          []*IndexKeys `protobuf:"bytes,4,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Bucket) Reset() {
+	*x = Bucket{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Bucket) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Bucket) ProtoMessage() {}
+
+func (x *Bucket) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Bucket.ProtoReflect.Descriptor instead.
+func (*Bucket) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Bucket) GetEnd() []byte {
+	if x != nil {
+		return x.End
+	}
+	return nil
+}
+
+func (x *Bucket) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *Bucket) GetFingerprint() []byte {
+	if x != nil {
+		return x.Fingerprint
+	}
+	return nil
+}
+
+func (x *Bucket) GetKeys() []*IndexKeys {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+// Keys of one index, so its name and parameter travel once.
+type IndexKeys struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// name ‖ 00 ‖ param ‖ 00.
+	Index []byte `protobuf:"bytes,1,opt,name=index,proto3" json:"index,omitempty"`
+	// The rest of each key, ts ‖ cid, in order.
+	Items         [][]byte `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IndexKeys) Reset() {
+	*x = IndexKeys{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IndexKeys) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IndexKeys) ProtoMessage() {}
+
+func (x *IndexKeys) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IndexKeys.ProtoReflect.Descriptor instead.
+func (*IndexKeys) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *IndexKeys) GetIndex() []byte {
+	if x != nil {
+		return x.Index
+	}
+	return nil
+}
+
+func (x *IndexKeys) GetItems() [][]byte {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type FetchRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Single blocks, by CID, live in an area.
+	Blocks []*Block `protobuf:"bytes,1,rep,name=blocks,proto3" json:"blocks,omitempty"`
+	// Every write with a key in a range. A block in several keys comes once.
+	Ranges []*Range `protobuf:"bytes,2,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// The blocks of files, by root.
+	Files         []*FileCut `protobuf:"bytes,3,rep,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FetchRequest) Reset() {
+	*x = FetchRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FetchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FetchRequest) ProtoMessage() {}
+
+func (x *FetchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FetchRequest.ProtoReflect.Descriptor instead.
+func (*FetchRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *FetchRequest) GetBlocks() []*Block {
+	if x != nil {
+		return x.Blocks
+	}
+	return nil
+}
+
+func (x *FetchRequest) GetRanges() []*Range {
 	if x != nil {
 		return x.Ranges
 	}
 	return nil
 }
 
-// Filter describes which documents of the area to reconcile.
-type Filter struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The document's IRI.
-	Resource string `protobuf:"bytes,1,opt,name=resource,proto3" json:"resource,omitempty"`
-	// If its recursive, then all the documents below the path are
-	// will also pass the filter. Mutually exclusive with depth_one.
-	Recursive bool `protobuf:"varint,2,opt,name=recursive,proto3" json:"recursive,omitempty"`
-	// Optional. Blob-type allowlist. If empty (default), no type filter is applied.
-	// When non-empty, only blobs of the listed structural types
-	// (e.g. "Profile", "Ref", "Change") will be reconciled.
-	Types []string `protobuf:"bytes,3,rep,name=types,proto3" json:"types,omitempty"`
-	// If set, only the direct children (depth=1) of the given resource pass the
-	// filter — their descendants are excluded. Mutually exclusive with recursive.
-	DepthOne      bool `protobuf:"varint,4,opt,name=depth_one,json=depthOne,proto3" json:"depth_one,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Filter) Reset() {
-	*x = Filter{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Filter) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Filter) ProtoMessage() {}
-
-func (x *Filter) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[3]
+func (x *FetchRequest) GetFiles() []*FileCut {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Filter.ProtoReflect.Descriptor instead.
-func (*Filter) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *Filter) GetResource() string {
-	if x != nil {
-		return x.Resource
-	}
-	return ""
-}
-
-func (x *Filter) GetRecursive() bool {
-	if x != nil {
-		return x.Recursive
-	}
-	return false
-}
-
-func (x *Filter) GetTypes() []string {
-	if x != nil {
-		return x.Types
+		return x.Files
 	}
 	return nil
 }
 
-func (x *Filter) GetDepthOne() bool {
-	if x != nil {
-		return x.DepthOne
-	}
-	return false
-}
-
-type FetchBlobsRequest struct {
+// A block live in an area.
+type Block struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. The area the blobs are wanted for.
+	// Required.
 	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
-	// Required. The CIDs of the wanted blobs.
-	Cids          []string `protobuf:"bytes,2,rep,name=cids,proto3" json:"cids,omitempty"`
+	// Required. Binary CID.
+	Cid           []byte `protobuf:"bytes,2,opt,name=cid,proto3" json:"cid,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FetchBlobsRequest) Reset() {
-	*x = FetchBlobsRequest{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+func (x *Block) Reset() {
+	*x = Block{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FetchBlobsRequest) String() string {
+func (x *Block) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FetchBlobsRequest) ProtoMessage() {}
+func (*Block) ProtoMessage() {}
 
-func (x *FetchBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[4]
+func (x *Block) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -346,50 +717,133 @@ func (x *FetchBlobsRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FetchBlobsRequest.ProtoReflect.Descriptor instead.
-func (*FetchBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{4}
+// Deprecated: Use Block.ProtoReflect.Descriptor instead.
+func (*Block) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *FetchBlobsRequest) GetArea() *Area {
+func (x *Block) GetArea() *Area {
 	if x != nil {
 		return x.Area
 	}
 	return nil
 }
 
-func (x *FetchBlobsRequest) GetCids() []string {
+func (x *Block) GetCid() []byte {
 	if x != nil {
-		return x.Cids
+		return x.Cid
 	}
 	return nil
 }
 
-type FetchBlobsResponse struct {
+// Which blocks of a file to give, as the IPFS trustless gateway's dag-scope
+// and entity-bytes parameters choose them. The root must be live in the area,
+// which it is when a claim live there links to it.
+type FileCut struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The blob's CID.
-	Cid string `protobuf:"bytes,1,opt,name=cid,proto3" json:"cid,omitempty"`
-	// The blob's bytes.
+	// Required.
+	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
+	// Required. The file's root, as a binary CID.
+	Root  []byte        `protobuf:"bytes,2,opt,name=root,proto3" json:"root,omitempty"`
+	Scope FileCut_Scope `protobuf:"varint,3,opt,name=scope,proto3,enum=com.seed.p2p.v1alpha.FileCut_Scope" json:"scope,omitempty"`
+	// RANGE only. Byte offsets into the file.
+	From          uint64 `protobuf:"varint,4,opt,name=from,proto3" json:"from,omitempty"`
+	To            uint64 `protobuf:"varint,5,opt,name=to,proto3" json:"to,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileCut) Reset() {
+	*x = FileCut{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileCut) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileCut) ProtoMessage() {}
+
+func (x *FileCut) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileCut.ProtoReflect.Descriptor instead.
+func (*FileCut) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *FileCut) GetArea() *Area {
+	if x != nil {
+		return x.Area
+	}
+	return nil
+}
+
+func (x *FileCut) GetRoot() []byte {
+	if x != nil {
+		return x.Root
+	}
+	return nil
+}
+
+func (x *FileCut) GetScope() FileCut_Scope {
+	if x != nil {
+		return x.Scope
+	}
+	return FileCut_BLOCK
+}
+
+func (x *FileCut) GetFrom() uint64 {
+	if x != nil {
+		return x.From
+	}
+	return 0
+}
+
+func (x *FileCut) GetTo() uint64 {
+	if x != nil {
+		return x.To
+	}
+	return 0
+}
+
+// One block. A server stops after a byte limit per call, and the caller asks
+// again for what's still missing.
+type FetchResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Binary CID.
+	Cid           []byte `protobuf:"bytes,1,opt,name=cid,proto3" json:"cid,omitempty"`
 	Data          []byte `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *FetchBlobsResponse) Reset() {
-	*x = FetchBlobsResponse{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+func (x *FetchResponse) Reset() {
+	*x = FetchResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *FetchBlobsResponse) String() string {
+func (x *FetchResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*FetchBlobsResponse) ProtoMessage() {}
+func (*FetchResponse) ProtoMessage() {}
 
-func (x *FetchBlobsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[5]
+func (x *FetchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -400,50 +854,51 @@ func (x *FetchBlobsResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use FetchBlobsResponse.ProtoReflect.Descriptor instead.
-func (*FetchBlobsResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{5}
+// Deprecated: Use FetchResponse.ProtoReflect.Descriptor instead.
+func (*FetchResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *FetchBlobsResponse) GetCid() string {
+func (x *FetchResponse) GetCid() []byte {
 	if x != nil {
 		return x.Cid
 	}
-	return ""
+	return nil
 }
 
-func (x *FetchBlobsResponse) GetData() []byte {
+func (x *FetchResponse) GetData() []byte {
 	if x != nil {
 		return x.Data
 	}
 	return nil
 }
 
-type PushBlobsRequest struct {
+type PutRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. The area the blobs go into.
+	// Required in the first message only. The area the blocks go into.
 	Area *Area `protobuf:"bytes,1,opt,name=area,proto3" json:"area,omitempty"`
-	// Required. CIDs to push, claims first.
-	Cids          []string `protobuf:"bytes,2,rep,name=cids,proto3" json:"cids,omitempty"`
+	// Binary CID.
+	Cid           []byte `protobuf:"bytes,2,opt,name=cid,proto3" json:"cid,omitempty"`
+	Data          []byte `protobuf:"bytes,3,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PushBlobsRequest) Reset() {
-	*x = PushBlobsRequest{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+func (x *PutRequest) Reset() {
+	*x = PutRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PushBlobsRequest) String() string {
+func (x *PutRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PushBlobsRequest) ProtoMessage() {}
+func (*PutRequest) ProtoMessage() {}
 
-func (x *PushBlobsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[6]
+func (x *PutRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -454,60 +909,61 @@ func (x *PushBlobsRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PushBlobsRequest.ProtoReflect.Descriptor instead.
-func (*PushBlobsRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{6}
+// Deprecated: Use PutRequest.ProtoReflect.Descriptor instead.
+func (*PutRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *PushBlobsRequest) GetArea() *Area {
+func (x *PutRequest) GetArea() *Area {
 	if x != nil {
 		return x.Area
 	}
 	return nil
 }
 
-func (x *PushBlobsRequest) GetCids() []string {
+func (x *PutRequest) GetCid() []byte {
 	if x != nil {
-		return x.Cids
+		return x.Cid
 	}
 	return nil
 }
 
-type PushBlobsProgress struct {
+func (x *PutRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type PutResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Total number of blobs announced by the requester.
-	BlobsAnnounced int32 `protobuf:"varint,1,opt,name=blobs_announced,json=blobsAnnounced,proto3" json:"blobs_announced,omitempty"`
-	// Total number of blobs already known by the server.
-	BlobsKnown int32 `protobuf:"varint,2,opt,name=blobs_known,json=blobsKnown,proto3" json:"blobs_known,omitempty"`
-	// Total number of blobs wanted by the server.
-	// I.e. announced - known.
-	BlobsWanted int32 `protobuf:"varint,3,opt,name=blobs_wanted,json=blobsWanted,proto3" json:"blobs_wanted,omitempty"`
-	// Total number of wanted blobs already processed.
-	// This number grows as progress advances,
-	// and when it becomes equal to blobs_wanted — we're done syncing.
-	BlobsProcessed int32 `protobuf:"varint,4,opt,name=blobs_processed,json=blobsProcessed,proto3" json:"blobs_processed,omitempty"`
-	// Total number of wanted blobs that we failed to process.
-	// They're also counted as blobs_processed.
-	BlobsFailed   int32 `protobuf:"varint,5,opt,name=blobs_failed,json=blobsFailed,proto3" json:"blobs_failed,omitempty"`
+	// Blocks received so far.
+	Received int64 `protobuf:"varint,1,opt,name=received,proto3" json:"received,omitempty"`
+	// Received blocks stored and placed in the area so far.
+	Stored int64 `protobuf:"varint,2,opt,name=stored,proto3" json:"stored,omitempty"`
+	// Final response only. Binary CIDs the server lacks to apply what it
+	// received, such as Changes a Ref's heads reach, or the blocks of files
+	// the received claims link to.
+	Missing       [][]byte `protobuf:"bytes,3,rep,name=missing,proto3" json:"missing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *PushBlobsProgress) Reset() {
-	*x = PushBlobsProgress{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+func (x *PutResponse) Reset() {
+	*x = PutResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *PushBlobsProgress) String() string {
+func (x *PutResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*PushBlobsProgress) ProtoMessage() {}
+func (*PutResponse) ProtoMessage() {}
 
-func (x *PushBlobsProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[7]
+func (x *PutResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -518,77 +974,61 @@ func (x *PushBlobsProgress) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use PushBlobsProgress.ProtoReflect.Descriptor instead.
-func (*PushBlobsProgress) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{7}
+// Deprecated: Use PutResponse.ProtoReflect.Descriptor instead.
+func (*PutResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *PushBlobsProgress) GetBlobsAnnounced() int32 {
+func (x *PutResponse) GetReceived() int64 {
 	if x != nil {
-		return x.BlobsAnnounced
+		return x.Received
 	}
 	return 0
 }
 
-func (x *PushBlobsProgress) GetBlobsKnown() int32 {
+func (x *PutResponse) GetStored() int64 {
 	if x != nil {
-		return x.BlobsKnown
+		return x.Stored
 	}
 	return 0
 }
 
-func (x *PushBlobsProgress) GetBlobsWanted() int32 {
+func (x *PutResponse) GetMissing() [][]byte {
 	if x != nil {
-		return x.BlobsWanted
+		return x.Missing
 	}
-	return 0
+	return nil
 }
 
-func (x *PushBlobsProgress) GetBlobsProcessed() int32 {
-	if x != nil {
-		return x.BlobsProcessed
-	}
-	return 0
-}
-
-func (x *PushBlobsProgress) GetBlobsFailed() int32 {
-	if x != nil {
-		return x.BlobsFailed
-	}
-	return 0
-}
-
-type SetReconciliationRange struct {
+type ResolveRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Mode for the range.
-	Mode SetReconciliationRange_Mode `protobuf:"varint,1,opt,name=mode,proto3,enum=com.seed.p2p.v1alpha.SetReconciliationRange_Mode" json:"mode,omitempty"`
-	// Timestamp of the upper bound of the range.
-	BoundTimestamp int64 `protobuf:"varint,2,opt,name=bound_timestamp,json=boundTimestamp,proto3" json:"bound_timestamp,omitempty"`
-	// Value of the upper bound of the range.
-	BoundValue []byte `protobuf:"bytes,3,opt,name=bound_value,json=boundValue,proto3" json:"bound_value,omitempty"`
-	// Only for LIST mode. List of values in the range.
-	Values [][]byte `protobuf:"bytes,4,rep,name=values,proto3" json:"values,omitempty"`
-	// Only for the FINGERPRINT mode. Fingerprint of the range.
-	Fingerprint   []byte `protobuf:"bytes,5,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
+	// Types that are valid to be assigned to Query:
+	//
+	//	*ResolveRequest_Locate
+	Query isResolveRequest_Query `protobuf_oneof:"query"`
+	// Most ranges to return. The server may return fewer.
+	Limit uint32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	// The previous response's cursor, for the next page. Empty for the first.
+	Cursor        []byte `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *SetReconciliationRange) Reset() {
-	*x = SetReconciliationRange{}
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
+func (x *ResolveRequest) Reset() {
+	*x = ResolveRequest{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *SetReconciliationRange) String() string {
+func (x *ResolveRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*SetReconciliationRange) ProtoMessage() {}
+func (*ResolveRequest) ProtoMessage() {}
 
-func (x *SetReconciliationRange) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[8]
+func (x *ResolveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -599,42 +1039,147 @@ func (x *SetReconciliationRange) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use SetReconciliationRange.ProtoReflect.Descriptor instead.
-func (*SetReconciliationRange) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{8}
+// Deprecated: Use ResolveRequest.ProtoReflect.Descriptor instead.
+func (*ResolveRequest) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{14}
 }
 
-func (x *SetReconciliationRange) GetMode() SetReconciliationRange_Mode {
+func (x *ResolveRequest) GetQuery() isResolveRequest_Query {
 	if x != nil {
-		return x.Mode
+		return x.Query
 	}
-	return SetReconciliationRange_SKIP
+	return nil
 }
 
-func (x *SetReconciliationRange) GetBoundTimestamp() int64 {
+func (x *ResolveRequest) GetLocate() *Locate {
 	if x != nil {
-		return x.BoundTimestamp
+		if x, ok := x.Query.(*ResolveRequest_Locate); ok {
+			return x.Locate
+		}
+	}
+	return nil
+}
+
+func (x *ResolveRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
 	}
 	return 0
 }
 
-func (x *SetReconciliationRange) GetBoundValue() []byte {
+func (x *ResolveRequest) GetCursor() []byte {
 	if x != nil {
-		return x.BoundValue
+		return x.Cursor
 	}
 	return nil
 }
 
-func (x *SetReconciliationRange) GetValues() [][]byte {
+type isResolveRequest_Query interface {
+	isResolveRequest_Query()
+}
+
+type ResolveRequest_Locate struct {
+	Locate *Locate `protobuf:"bytes,1,opt,name=locate,proto3,oneof"`
+}
+
+func (*ResolveRequest_Locate) isResolveRequest_Query() {}
+
+// Where writes named by ID are live. Today that's comments.
+type Locate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// IRIs such as a comment's hm://<author>/<tsid>.
+	Iris          []string `protobuf:"bytes,1,rep,name=iris,proto3" json:"iris,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Locate) Reset() {
+	*x = Locate{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Locate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Locate) ProtoMessage() {}
+
+func (x *Locate) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[15]
 	if x != nil {
-		return x.Values
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Locate.ProtoReflect.Descriptor instead.
+func (*Locate) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Locate) GetIris() []string {
+	if x != nil {
+		return x.Iris
 	}
 	return nil
 }
 
-func (x *SetReconciliationRange) GetFingerprint() []byte {
+type ResolveResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ranges inside areas the caller reads.
+	Ranges []*Range `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
+	// Empty when nothing is left.
+	Cursor        []byte `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveResponse) Reset() {
+	*x = ResolveResponse{}
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveResponse) ProtoMessage() {}
+
+func (x *ResolveResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_p2p_v1alpha_syncing_proto_msgTypes[16]
 	if x != nil {
-		return x.Fingerprint
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveResponse.ProtoReflect.Descriptor instead.
+func (*ResolveResponse) Descriptor() ([]byte, []int) {
+	return file_p2p_v1alpha_syncing_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *ResolveResponse) GetRanges() []*Range {
+	if x != nil {
+		return x.Ranges
+	}
+	return nil
+}
+
+func (x *ResolveResponse) GetCursor() []byte {
+	if x != nil {
+		return x.Cursor
 	}
 	return nil
 }
@@ -646,50 +1191,84 @@ const file_p2p_v1alpha_syncing_proto_rawDesc = "" +
 	"\x19p2p/v1alpha/syncing.proto\x12\x14com.seed.p2p.v1alpha\"0\n" +
 	"\x04Area\x12\x14\n" +
 	"\x05space\x18\x01 \x01(\tR\x05space\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\xc4\x01\n" +
-	"\x14ReconcileAreaRequest\x12.\n" +
-	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x126\n" +
-	"\afilters\x18\x02 \x03(\v2\x1c.com.seed.p2p.v1alpha.FilterR\afilters\x12D\n" +
-	"\x06ranges\x18\x03 \x03(\v2,.com.seed.p2p.v1alpha.SetReconciliationRangeR\x06ranges\"]\n" +
-	"\x15ReconcileAreaResponse\x12D\n" +
-	"\x06ranges\x18\x01 \x03(\v2,.com.seed.p2p.v1alpha.SetReconciliationRangeR\x06ranges\"u\n" +
-	"\x06Filter\x12\x1a\n" +
-	"\bresource\x18\x01 \x01(\tR\bresource\x12\x1c\n" +
-	"\trecursive\x18\x02 \x01(\bR\trecursive\x12\x14\n" +
-	"\x05types\x18\x03 \x03(\tR\x05types\x12\x1b\n" +
-	"\tdepth_one\x18\x04 \x01(\bR\bdepthOne\"W\n" +
-	"\x11FetchBlobsRequest\x12.\n" +
-	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x12\n" +
-	"\x04cids\x18\x02 \x03(\tR\x04cids\":\n" +
-	"\x12FetchBlobsResponse\x12\x10\n" +
-	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data\"V\n" +
-	"\x10PushBlobsRequest\x12.\n" +
-	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x12\n" +
-	"\x04cids\x18\x02 \x03(\tR\x04cids\"\xcc\x01\n" +
-	"\x11PushBlobsProgress\x12'\n" +
-	"\x0fblobs_announced\x18\x01 \x01(\x05R\x0eblobsAnnounced\x12\x1f\n" +
-	"\vblobs_known\x18\x02 \x01(\x05R\n" +
-	"blobsKnown\x12!\n" +
-	"\fblobs_wanted\x18\x03 \x01(\x05R\vblobsWanted\x12'\n" +
-	"\x0fblobs_processed\x18\x04 \x01(\x05R\x0eblobsProcessed\x12!\n" +
-	"\fblobs_failed\x18\x05 \x01(\x05R\vblobsFailed\"\x90\x02\n" +
-	"\x16SetReconciliationRange\x12E\n" +
-	"\x04mode\x18\x01 \x01(\x0e21.com.seed.p2p.v1alpha.SetReconciliationRange.ModeR\x04mode\x12'\n" +
-	"\x0fbound_timestamp\x18\x02 \x01(\x03R\x0eboundTimestamp\x12\x1f\n" +
-	"\vbound_value\x18\x03 \x01(\fR\n" +
-	"boundValue\x12\x16\n" +
-	"\x06values\x18\x04 \x03(\fR\x06values\x12 \n" +
-	"\vfingerprint\x18\x05 \x01(\fR\vfingerprint\"+\n" +
-	"\x04Mode\x12\b\n" +
-	"\x04SKIP\x10\x00\x12\x0f\n" +
-	"\vFINGERPRINT\x10\x01\x12\b\n" +
-	"\x04LIST\x10\x022\xb6\x02\n" +
-	"\aSyncing\x12h\n" +
-	"\rReconcileArea\x12*.com.seed.p2p.v1alpha.ReconcileAreaRequest\x1a+.com.seed.p2p.v1alpha.ReconcileAreaResponse\x12a\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"_\n" +
+	"\x05Range\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x14\n" +
+	"\x05start\x18\x02 \x01(\fR\x05start\x12\x10\n" +
+	"\x03end\x18\x03 \x01(\fR\x03end\"\x81\x01\n" +
+	"\x10SummarizeRequest\x128\n" +
+	"\x06checks\x18\x01 \x03(\v2 .com.seed.p2p.v1alpha.RangeCheckR\x06checks\x12\x1d\n" +
 	"\n" +
-	"FetchBlobs\x12'.com.seed.p2p.v1alpha.FetchBlobsRequest\x1a(.com.seed.p2p.v1alpha.FetchBlobsResponse0\x01\x12^\n" +
-	"\tPushBlobs\x12&.com.seed.p2p.v1alpha.PushBlobsRequest\x1a'.com.seed.p2p.v1alpha.PushBlobsProgress0\x01B'Z%seed/backend/genproto/p2p/v1alpha;p2pb\x06proto3"
+	"list_limit\x18\x02 \x01(\rR\tlistLimit\x12\x14\n" +
+	"\x05split\x18\x03 \x01(\rR\x05split\"u\n" +
+	"\n" +
+	"RangeCheck\x121\n" +
+	"\x05range\x18\x01 \x01(\v2\x1b.com.seed.p2p.v1alpha.RangeR\x05range\x12 \n" +
+	"\vfingerprint\x18\x02 \x01(\fR\vfingerprint\x12\x12\n" +
+	"\x04keys\x18\x03 \x01(\bR\x04keys\"P\n" +
+	"\x11SummarizeResponse\x12;\n" +
+	"\tsummaries\x18\x01 \x03(\v2\x1d.com.seed.p2p.v1alpha.SummaryR\tsummaries\"\xca\x01\n" +
+	"\aSummary\x12<\n" +
+	"\x06status\x18\x01 \x01(\x0e2$.com.seed.p2p.v1alpha.Summary.StatusR\x06status\x126\n" +
+	"\abuckets\x18\x02 \x03(\v2\x1c.com.seed.p2p.v1alpha.BucketR\abuckets\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\fR\vfingerprint\"'\n" +
+	"\x06Status\x12\x06\n" +
+	"\x02OK\x10\x00\x12\n" +
+	"\n" +
+	"\x06DENIED\x10\x01\x12\t\n" +
+	"\x05EQUAL\x10\x02\"\x87\x01\n" +
+	"\x06Bucket\x12\x10\n" +
+	"\x03end\x18\x01 \x01(\fR\x03end\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x04R\x05count\x12 \n" +
+	"\vfingerprint\x18\x03 \x01(\fR\vfingerprint\x123\n" +
+	"\x04keys\x18\x04 \x03(\v2\x1f.com.seed.p2p.v1alpha.IndexKeysR\x04keys\"7\n" +
+	"\tIndexKeys\x12\x14\n" +
+	"\x05index\x18\x01 \x01(\fR\x05index\x12\x14\n" +
+	"\x05items\x18\x02 \x03(\fR\x05items\"\xad\x01\n" +
+	"\fFetchRequest\x123\n" +
+	"\x06blocks\x18\x01 \x03(\v2\x1b.com.seed.p2p.v1alpha.BlockR\x06blocks\x123\n" +
+	"\x06ranges\x18\x02 \x03(\v2\x1b.com.seed.p2p.v1alpha.RangeR\x06ranges\x123\n" +
+	"\x05files\x18\x03 \x03(\v2\x1d.com.seed.p2p.v1alpha.FileCutR\x05files\"I\n" +
+	"\x05Block\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x10\n" +
+	"\x03cid\x18\x02 \x01(\fR\x03cid\"\xd4\x01\n" +
+	"\aFileCut\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x12\n" +
+	"\x04root\x18\x02 \x01(\fR\x04root\x129\n" +
+	"\x05scope\x18\x03 \x01(\x0e2#.com.seed.p2p.v1alpha.FileCut.ScopeR\x05scope\x12\x12\n" +
+	"\x04from\x18\x04 \x01(\x04R\x04from\x12\x0e\n" +
+	"\x02to\x18\x05 \x01(\x04R\x02to\"&\n" +
+	"\x05Scope\x12\t\n" +
+	"\x05BLOCK\x10\x00\x12\a\n" +
+	"\x03ALL\x10\x01\x12\t\n" +
+	"\x05RANGE\x10\x02\"5\n" +
+	"\rFetchResponse\x12\x10\n" +
+	"\x03cid\x18\x01 \x01(\fR\x03cid\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"b\n" +
+	"\n" +
+	"PutRequest\x12.\n" +
+	"\x04area\x18\x01 \x01(\v2\x1a.com.seed.p2p.v1alpha.AreaR\x04area\x12\x10\n" +
+	"\x03cid\x18\x02 \x01(\fR\x03cid\x12\x12\n" +
+	"\x04data\x18\x03 \x01(\fR\x04data\"[\n" +
+	"\vPutResponse\x12\x1a\n" +
+	"\breceived\x18\x01 \x01(\x03R\breceived\x12\x16\n" +
+	"\x06stored\x18\x02 \x01(\x03R\x06stored\x12\x18\n" +
+	"\amissing\x18\x03 \x03(\fR\amissing\"\x7f\n" +
+	"\x0eResolveRequest\x126\n" +
+	"\x06locate\x18\x01 \x01(\v2\x1c.com.seed.p2p.v1alpha.LocateH\x00R\x06locate\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\rR\x05limit\x12\x16\n" +
+	"\x06cursor\x18\x03 \x01(\fR\x06cursorB\a\n" +
+	"\x05query\"\x1c\n" +
+	"\x06Locate\x12\x12\n" +
+	"\x04iris\x18\x01 \x03(\tR\x04iris\"^\n" +
+	"\x0fResolveResponse\x123\n" +
+	"\x06ranges\x18\x01 \x03(\v2\x1b.com.seed.p2p.v1alpha.RangeR\x06ranges\x12\x16\n" +
+	"\x06cursor\x18\x02 \x01(\fR\x06cursor2\xe3\x02\n" +
+	"\aSyncing\x12\\\n" +
+	"\tSummarize\x12&.com.seed.p2p.v1alpha.SummarizeRequest\x1a'.com.seed.p2p.v1alpha.SummarizeResponse\x12R\n" +
+	"\x05Fetch\x12\".com.seed.p2p.v1alpha.FetchRequest\x1a#.com.seed.p2p.v1alpha.FetchResponse0\x01\x12N\n" +
+	"\x03Put\x12 .com.seed.p2p.v1alpha.PutRequest\x1a!.com.seed.p2p.v1alpha.PutResponse(\x010\x01\x12V\n" +
+	"\aResolve\x12$.com.seed.p2p.v1alpha.ResolveRequest\x1a%.com.seed.p2p.v1alpha.ResolveResponseB'Z%seed/backend/genproto/p2p/v1alpha;p2pb\x06proto3"
 
 var (
 	file_p2p_v1alpha_syncing_proto_rawDescOnce sync.Once
@@ -703,39 +1282,59 @@ func file_p2p_v1alpha_syncing_proto_rawDescGZIP() []byte {
 	return file_p2p_v1alpha_syncing_proto_rawDescData
 }
 
-var file_p2p_v1alpha_syncing_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_p2p_v1alpha_syncing_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_p2p_v1alpha_syncing_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_p2p_v1alpha_syncing_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_p2p_v1alpha_syncing_proto_goTypes = []any{
-	(SetReconciliationRange_Mode)(0), // 0: com.seed.p2p.v1alpha.SetReconciliationRange.Mode
-	(*Area)(nil),                     // 1: com.seed.p2p.v1alpha.Area
-	(*ReconcileAreaRequest)(nil),     // 2: com.seed.p2p.v1alpha.ReconcileAreaRequest
-	(*ReconcileAreaResponse)(nil),    // 3: com.seed.p2p.v1alpha.ReconcileAreaResponse
-	(*Filter)(nil),                   // 4: com.seed.p2p.v1alpha.Filter
-	(*FetchBlobsRequest)(nil),        // 5: com.seed.p2p.v1alpha.FetchBlobsRequest
-	(*FetchBlobsResponse)(nil),       // 6: com.seed.p2p.v1alpha.FetchBlobsResponse
-	(*PushBlobsRequest)(nil),         // 7: com.seed.p2p.v1alpha.PushBlobsRequest
-	(*PushBlobsProgress)(nil),        // 8: com.seed.p2p.v1alpha.PushBlobsProgress
-	(*SetReconciliationRange)(nil),   // 9: com.seed.p2p.v1alpha.SetReconciliationRange
+	(Summary_Status)(0),       // 0: com.seed.p2p.v1alpha.Summary.Status
+	(FileCut_Scope)(0),        // 1: com.seed.p2p.v1alpha.FileCut.Scope
+	(*Area)(nil),              // 2: com.seed.p2p.v1alpha.Area
+	(*Range)(nil),             // 3: com.seed.p2p.v1alpha.Range
+	(*SummarizeRequest)(nil),  // 4: com.seed.p2p.v1alpha.SummarizeRequest
+	(*RangeCheck)(nil),        // 5: com.seed.p2p.v1alpha.RangeCheck
+	(*SummarizeResponse)(nil), // 6: com.seed.p2p.v1alpha.SummarizeResponse
+	(*Summary)(nil),           // 7: com.seed.p2p.v1alpha.Summary
+	(*Bucket)(nil),            // 8: com.seed.p2p.v1alpha.Bucket
+	(*IndexKeys)(nil),         // 9: com.seed.p2p.v1alpha.IndexKeys
+	(*FetchRequest)(nil),      // 10: com.seed.p2p.v1alpha.FetchRequest
+	(*Block)(nil),             // 11: com.seed.p2p.v1alpha.Block
+	(*FileCut)(nil),           // 12: com.seed.p2p.v1alpha.FileCut
+	(*FetchResponse)(nil),     // 13: com.seed.p2p.v1alpha.FetchResponse
+	(*PutRequest)(nil),        // 14: com.seed.p2p.v1alpha.PutRequest
+	(*PutResponse)(nil),       // 15: com.seed.p2p.v1alpha.PutResponse
+	(*ResolveRequest)(nil),    // 16: com.seed.p2p.v1alpha.ResolveRequest
+	(*Locate)(nil),            // 17: com.seed.p2p.v1alpha.Locate
+	(*ResolveResponse)(nil),   // 18: com.seed.p2p.v1alpha.ResolveResponse
 }
 var file_p2p_v1alpha_syncing_proto_depIdxs = []int32{
-	1,  // 0: com.seed.p2p.v1alpha.ReconcileAreaRequest.area:type_name -> com.seed.p2p.v1alpha.Area
-	4,  // 1: com.seed.p2p.v1alpha.ReconcileAreaRequest.filters:type_name -> com.seed.p2p.v1alpha.Filter
-	9,  // 2: com.seed.p2p.v1alpha.ReconcileAreaRequest.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
-	9,  // 3: com.seed.p2p.v1alpha.ReconcileAreaResponse.ranges:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange
-	1,  // 4: com.seed.p2p.v1alpha.FetchBlobsRequest.area:type_name -> com.seed.p2p.v1alpha.Area
-	1,  // 5: com.seed.p2p.v1alpha.PushBlobsRequest.area:type_name -> com.seed.p2p.v1alpha.Area
-	0,  // 6: com.seed.p2p.v1alpha.SetReconciliationRange.mode:type_name -> com.seed.p2p.v1alpha.SetReconciliationRange.Mode
-	2,  // 7: com.seed.p2p.v1alpha.Syncing.ReconcileArea:input_type -> com.seed.p2p.v1alpha.ReconcileAreaRequest
-	5,  // 8: com.seed.p2p.v1alpha.Syncing.FetchBlobs:input_type -> com.seed.p2p.v1alpha.FetchBlobsRequest
-	7,  // 9: com.seed.p2p.v1alpha.Syncing.PushBlobs:input_type -> com.seed.p2p.v1alpha.PushBlobsRequest
-	3,  // 10: com.seed.p2p.v1alpha.Syncing.ReconcileArea:output_type -> com.seed.p2p.v1alpha.ReconcileAreaResponse
-	6,  // 11: com.seed.p2p.v1alpha.Syncing.FetchBlobs:output_type -> com.seed.p2p.v1alpha.FetchBlobsResponse
-	8,  // 12: com.seed.p2p.v1alpha.Syncing.PushBlobs:output_type -> com.seed.p2p.v1alpha.PushBlobsProgress
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	2,  // 0: com.seed.p2p.v1alpha.Range.area:type_name -> com.seed.p2p.v1alpha.Area
+	5,  // 1: com.seed.p2p.v1alpha.SummarizeRequest.checks:type_name -> com.seed.p2p.v1alpha.RangeCheck
+	3,  // 2: com.seed.p2p.v1alpha.RangeCheck.range:type_name -> com.seed.p2p.v1alpha.Range
+	7,  // 3: com.seed.p2p.v1alpha.SummarizeResponse.summaries:type_name -> com.seed.p2p.v1alpha.Summary
+	0,  // 4: com.seed.p2p.v1alpha.Summary.status:type_name -> com.seed.p2p.v1alpha.Summary.Status
+	8,  // 5: com.seed.p2p.v1alpha.Summary.buckets:type_name -> com.seed.p2p.v1alpha.Bucket
+	9,  // 6: com.seed.p2p.v1alpha.Bucket.keys:type_name -> com.seed.p2p.v1alpha.IndexKeys
+	11, // 7: com.seed.p2p.v1alpha.FetchRequest.blocks:type_name -> com.seed.p2p.v1alpha.Block
+	3,  // 8: com.seed.p2p.v1alpha.FetchRequest.ranges:type_name -> com.seed.p2p.v1alpha.Range
+	12, // 9: com.seed.p2p.v1alpha.FetchRequest.files:type_name -> com.seed.p2p.v1alpha.FileCut
+	2,  // 10: com.seed.p2p.v1alpha.Block.area:type_name -> com.seed.p2p.v1alpha.Area
+	2,  // 11: com.seed.p2p.v1alpha.FileCut.area:type_name -> com.seed.p2p.v1alpha.Area
+	1,  // 12: com.seed.p2p.v1alpha.FileCut.scope:type_name -> com.seed.p2p.v1alpha.FileCut.Scope
+	2,  // 13: com.seed.p2p.v1alpha.PutRequest.area:type_name -> com.seed.p2p.v1alpha.Area
+	17, // 14: com.seed.p2p.v1alpha.ResolveRequest.locate:type_name -> com.seed.p2p.v1alpha.Locate
+	3,  // 15: com.seed.p2p.v1alpha.ResolveResponse.ranges:type_name -> com.seed.p2p.v1alpha.Range
+	4,  // 16: com.seed.p2p.v1alpha.Syncing.Summarize:input_type -> com.seed.p2p.v1alpha.SummarizeRequest
+	10, // 17: com.seed.p2p.v1alpha.Syncing.Fetch:input_type -> com.seed.p2p.v1alpha.FetchRequest
+	14, // 18: com.seed.p2p.v1alpha.Syncing.Put:input_type -> com.seed.p2p.v1alpha.PutRequest
+	16, // 19: com.seed.p2p.v1alpha.Syncing.Resolve:input_type -> com.seed.p2p.v1alpha.ResolveRequest
+	6,  // 20: com.seed.p2p.v1alpha.Syncing.Summarize:output_type -> com.seed.p2p.v1alpha.SummarizeResponse
+	13, // 21: com.seed.p2p.v1alpha.Syncing.Fetch:output_type -> com.seed.p2p.v1alpha.FetchResponse
+	15, // 22: com.seed.p2p.v1alpha.Syncing.Put:output_type -> com.seed.p2p.v1alpha.PutResponse
+	18, // 23: com.seed.p2p.v1alpha.Syncing.Resolve:output_type -> com.seed.p2p.v1alpha.ResolveResponse
+	20, // [20:24] is the sub-list for method output_type
+	16, // [16:20] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_p2p_v1alpha_syncing_proto_init() }
@@ -743,13 +1342,16 @@ func file_p2p_v1alpha_syncing_proto_init() {
 	if File_p2p_v1alpha_syncing_proto != nil {
 		return
 	}
+	file_p2p_v1alpha_syncing_proto_msgTypes[14].OneofWrappers = []any{
+		(*ResolveRequest_Locate)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_p2p_v1alpha_syncing_proto_rawDesc), len(file_p2p_v1alpha_syncing_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   9,
+			NumEnums:      2,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

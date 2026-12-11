@@ -3,17 +3,16 @@ package documents
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/url"
 	"regexp"
 	"seed/backend/blob"
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
-	p2p "seed/backend/genproto/p2p/v1alpha"
 	"seed/backend/hlc"
 	"seed/backend/hmnet/netutil"
 	"seed/backend/hmnet/syncing"
@@ -27,7 +26,6 @@ import (
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/libp2p/go-libp2p/core/peer"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -200,7 +198,33 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 // in them, the documents they link to, and the documents that link to them.
 // It goes one step out, not further.
 func (srv *Server) relatedResources(ctx context.Context, resources []string) ([]string, error) {
-	in, err := json.Marshal(resources)
+	type named struct {
+		Space string   `json:"space"`
+		Keys  []string `json:"keys"`
+	}
+
+	in := make([]named, 0, len(resources))
+	for _, res := range resources {
+		space, path, err := blob.IRI(res).SpacePath()
+		if err != nil || strings.IndexByte(path, 0) >= 0 {
+			continue
+		}
+
+		in = append(in, named{
+			Space: hex.EncodeToString(space),
+			Keys: []string{
+				hex.EncodeToString(blob.SyncIndexKey(blob.IndexDoc, path)),
+				hex.EncodeToString(blob.SyncIndexKey(blob.IndexComment, path)),
+			},
+		})
+	}
+
+	inJSON, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+
+	iris, err := json.Marshal(resources)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +235,7 @@ func (srv *Server) relatedResources(ctx context.Context, resources []string) ([]
 		return sqlitex.Exec(conn, qRelatedResources(), func(stmt *sqlite.Stmt) error {
 			out = append(out, stmt.ColumnText(0))
 			return nil
-		}, string(in))
+		}, string(inJSON), string(iris))
 	}); err != nil {
 		return nil, err
 	}
@@ -220,17 +244,29 @@ func (srv *Server) relatedResources(ctx context.Context, resources []string) ([]
 	return slices.Compact(out), nil
 }
 
+// ?1 is a JSON list of the named documents' spaces, as hex principals, and
+// the keys of their doc.1 and comment.1 indexes, as hex. ?2 is a JSON list
+// of their IRIs. A document's IRI is rebuilt from its doc.1 or comment.1 key:
+// the path sits between the name's 00 and the final 00.
 var qRelatedResources = dqb.Str(`
-	WITH named (id, owner) AS (
-		SELECT r.id, r.owner FROM resources r WHERE r.iri IN (SELECT value FROM json_each(?1))
+	WITH named_items (blob) AS (
+		SELECT si.blob
+		FROM json_each(?1) n
+		JOIN public_keys pk ON pk.principal = unhex(n.value->>'space')
+		JOIN areas a ON a.space = pk.id
+		JOIN sync_indexes ix ON ix.area = a.id
+			AND ix.key IN (SELECT unhex(k.value) FROM json_each(n.value->'keys') k)
+		JOIN sync_items si ON si.idx = ix.id
+	),
+	named (id, owner) AS (
+		SELECT r.id, r.owner FROM resources r WHERE r.iri IN (SELECT value FROM json_each(?2))
 	),
 	accounts (id) AS (
 		SELECT owner FROM named
 		UNION
 		SELECT sb.author
-		FROM resource_blobs rb
-		JOIN structural_blobs sb ON sb.id = rb.blob
-		WHERE rb.resource IN (SELECT id FROM named)
+		FROM named_items ni
+		JOIN structural_blobs sb ON sb.id = ni.blob
 	)
 	SELECT home.iri
 	FROM resources home
@@ -239,28 +275,29 @@ var qRelatedResources = dqb.Str(`
 	UNION
 	SELECT target.iri
 	FROM resource_links rl
-	JOIN resource_blobs rb ON rb.blob = rl.source
 	JOIN resources target ON target.id = rl.target
-	WHERE rb.resource IN (SELECT id FROM named)
+	WHERE rl.source IN (SELECT blob FROM named_items)
 	UNION
-	SELECT source.iri
+	SELECT 'hm://z' || base58btc_encode(pk.principal) || CAST(substr(ix.key, 7, length(ix.key) - 7) AS TEXT)
 	FROM resource_links rl
-	JOIN resource_blobs rb ON rb.blob = rl.source
-	JOIN resources source ON source.id = rb.resource
+	JOIN sync_items si ON si.blob = rl.source
+	JOIN sync_indexes ix ON ix.id = si.idx AND substr(ix.key, 1, 6) = x'646F632E3100'
+	JOIN areas a ON a.id = ix.area
+	JOIN public_keys pk ON pk.id = a.space
 	WHERE rl.target IN (SELECT id FROM named)
 `)
 
 // PushResourcesToPeer implements the corresponding gRPC method.
-// It pushes the resources area by area. Every peer gets what everyone reads.
-// Areas only private members read go only to the space's server, after this node
-// authenticates with the private members' keys it holds.
+// It pushes the resources and the identity of their spaces with
+// syncing.Service.PushToPeer: every peer gets what everyone reads, and only
+// the space's server gets the areas only private members read.
 // It also pushes the resources related to the ones named, see relatedResources.
-func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[p2p.PushBlobsProgress]) error {
+// Children are pushed only when req.Recursive is set.
+func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[documents.PushResourcesProgress]) error {
 	ctx := stream.Context()
 
-	type spaceFilters struct {
-		space   core.Principal
-		filters []*p2p.Filter
+	if srv.sync == nil {
+		return status.Errorf(codes.Unavailable, "syncing is not available")
 	}
 
 	resources, err := srv.relatedResources(ctx, req.Resources)
@@ -268,7 +305,9 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 		return err
 	}
 
-	spaces := make(map[core.PrincipalUnsafeString]*spaceFilters)
+	var spaces []syncing.SpacePaths
+
+	index := make(map[core.PrincipalUnsafeString]int)
 	for _, res := range resources {
 		u, err := url.Parse(res)
 		if err != nil {
@@ -284,18 +323,14 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 			return fmt.Errorf("failed to decode principal: %w", err)
 		}
 
-		iri, err := blob.NewIRI(space, u.Path)
-		if err != nil {
-			return fmt.Errorf("failed to create IRI: %w", err)
+		i, ok := index[space.UnsafeString()]
+		if !ok {
+			i = len(spaces)
+			index[space.UnsafeString()] = i
+			spaces = append(spaces, syncing.SpacePaths{Space: space})
 		}
 
-		sf := spaces[space.UnsafeString()]
-		if sf == nil {
-			sf = &spaceFilters{space: space}
-			spaces[space.UnsafeString()] = sf
-		}
-
-		sf.filters = append(sf.filters, &p2p.Filter{Resource: string(iri)})
+		spaces[i].Paths = append(spaces[i].Paths, strings.TrimSuffix(u.Path, "/"))
 	}
 
 	// We want to support connecting to plain peer IDs, so we need to convert it into multiaddr.
@@ -311,131 +346,15 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 		return fmt.Errorf("failed to parse multiaddr: %w", err)
 	}
 
-	syncClient, err := srv.p2p.SyncingClient(ctx, info.ID, info.Addrs...)
-	if err != nil {
-		return fmt.Errorf("could not get p2p client: %w", err)
-	}
-
-	for _, sf := range spaces {
-		authenticated := false
-		for _, kind := range []blob.AreaKind{blob.AreaPublic, blob.AreaDefault, blob.AreaPrivate} {
-			a := blob.Area{Space: sf.space, Kind: kind}
-
-			open, err := srv.idx.IsOpen(ctx, a)
-			if err != nil {
-				return err
-			}
-
-			if !open {
-				if !srv.isSpaceServer(ctx, sf.space, info.ID) {
-					continue
-				}
-
-				if !authenticated {
-					if err := srv.authenticatePrivateMembers(ctx, sf.space, info); err != nil {
-						return err
-					}
-
-					authenticated = true
-				}
-			}
-
-			var cids []cid.Cid
-
-			if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) (err error) {
-				cids, err = syncing.ListAreaBlobs(conn, a, sf.filters)
-				return err
-			}); err != nil {
-				return err
-			}
-
-			if len(cids) == 0 {
-				continue
-			}
-
-			request := &p2p.PushBlobsRequest{
-				Area: &p2p.Area{Space: a.Space.String(), Name: string(a.Kind)},
-				Cids: make([]string, len(cids)),
-			}
-			for i, c := range cids {
-				request.Cids[i] = c.String()
-			}
-
-			streamRx, err := syncClient.PushBlobs(ctx, request)
-			if err != nil {
-				return fmt.Errorf("failed to start PushBlobs RPC: %w", err)
-			}
-
-			for {
-				progIn, err := streamRx.Recv()
-				if errors.Is(err, io.EOF) {
-					break
-				}
-
-				if err != nil {
-					return err
-				}
-
-				if err := stream.Send(progIn); err != nil {
-					return err
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-// isSpaceServer reports whether the peer is the server the space's siteUrl names.
-func (srv *Server) isSpaceServer(ctx context.Context, space core.Principal, pid peer.ID) bool {
-	siteURL, err := srv.idx.GetSiteURL(ctx, space)
-	if err != nil || siteURL == "" {
-		return false
-	}
-
-	resolved, err := srv.idx.ResolveSiteURL(ctx, siteURL)
-	if err != nil {
-		return false
-	}
-
-	return resolved.ID == pid
-}
-
-// authenticatePrivateMembers authenticates with the peer as every private member of the
-// space whose key this node holds, so the peer takes pushes to areas only
-// private members write.
-func (srv *Server) authenticatePrivateMembers(ctx context.Context, space core.Principal, info peer.AddrInfo) error {
-	keys, err := srv.keys.ListKeyPairs(ctx)
-	if err != nil {
-		return err
-	}
-
-	client, err := srv.p2p.Client(ctx, info.ID, info.Addrs...)
-	if err != nil {
-		return err
-	}
-
-	local := srv.p2p.Libp2p().Host.ID()
-	for _, kp := range keys {
-		if kp.KeyPair == nil {
-			continue
-		}
-
-		member, err := srv.idx.IsPrivateMember(ctx, space, kp.Principal())
-		if err != nil {
-			return err
-		}
-
-		if !member {
-			continue
-		}
-
-		if err := syncing.Authenticate(ctx, client, local, info.ID, kp.KeyPair); err != nil {
-			return fmt.Errorf("failed to authenticate as %s: %w", kp.Principal(), err)
-		}
-	}
-
-	return nil
+	return srv.sync.PushToPeer(ctx, info, spaces, req.Recursive, func(p syncing.PushProgress) error {
+		return stream.Send(&documents.PushResourcesProgress{
+			BlobsAnnounced: int32(p.Announced), //nolint:gosec
+			BlobsKnown:     int32(p.Known),     //nolint:gosec
+			BlobsWanted:    int32(p.Wanted),    //nolint:gosec
+			BlobsProcessed: int32(p.Processed), //nolint:gosec
+			BlobsFailed:    int32(p.Failed),    //nolint:gosec
+		})
+	})
 }
 
 // GetResource implements the corresponding gRPC method.

@@ -74,8 +74,8 @@ type FileManager struct {
 
 // NewFileManager creates a new fileManager instance.
 // Uploads are placed through idx, in the area the request names.
-func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, bitswap exchange.Interface, idx FileIndex) *FileManager {
-	bsvc := blockservice.New(bs, bitswap)
+func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, ex exchange.Interface, idx FileIndex) *FileManager {
+	bsvc := blockservice.New(bs, ex)
 	// Don't close the blockservice, because it doesn't do anything useful.
 	// It's actually closing the exchange, which is not even its responsibility.
 	// The whole blockservice interface is just bad, and IPFS keeps talking about removing it,
@@ -92,8 +92,9 @@ func NewFileManager(log *zap.Logger, bs blockstore.Blockstore, bitswap exchange.
 	}
 }
 
-// GetBlock fetches a single raw block, from the local store or discovered on
-// the IPFS network via bitswap when it's not available locally.
+// GetBlock fetches a single raw block, from the local store or, when it's
+// not available locally, through the exchange: from peers of the areas
+// where something live links to it.
 func (fm *FileManager) GetBlock(ctx context.Context, c cid.Cid) (blocks.Block, error) {
 	return fm.bsvc.GetBlock(ctx, c)
 }

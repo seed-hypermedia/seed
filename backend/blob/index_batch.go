@@ -51,6 +51,10 @@ type indexBatch struct {
 	// what they reach in their area.
 	liveSeeds []liveSeed
 
+	// copies are claims live in an area where they don't apply, placed or
+	// restored since the last flush. They're filed in that area's indexes.
+	copies []placement
+
 	// areas memoizes area IDs by node.
 	areas map[keyline.Node]int64
 
@@ -100,10 +104,11 @@ type batchMark struct {
 	indexed   int
 	placed    int
 	liveSeeds int
+	copies    int
 }
 
 func (b *indexBatch) mark() batchMark {
-	return batchMark{refs: len(b.refs), indexed: len(b.indexed), placed: len(b.placed), liveSeeds: len(b.liveSeeds)}
+	return batchMark{refs: len(b.refs), indexed: len(b.indexed), placed: len(b.placed), liveSeeds: len(b.liveSeeds), copies: len(b.copies)}
 }
 
 // rollback undoes what a stashed blob, and the blobs its cascade indexed, left
@@ -125,6 +130,7 @@ func (b *indexBatch) rollback(m batchMark) {
 	b.indexed = b.indexed[:m.indexed]
 	b.placed = b.placed[:m.placed]
 	b.liveSeeds = b.liveSeeds[:m.liveSeeds]
+	b.copies = b.copies[:m.copies]
 	clear(b.writers)
 	// A rolled-back savepoint may have created an area; look it up again.
 	clear(b.areas)

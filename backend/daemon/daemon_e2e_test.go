@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	crand "crypto/rand"
@@ -42,6 +43,7 @@ import (
 
 	"github.com/ipfs/boxo/files"
 	unixfile "github.com/ipfs/boxo/ipld/unixfs/file"
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"github.com/multiformats/go-multicodec"
@@ -1897,29 +1899,22 @@ func TestRelatedMaterials(t *testing.T) {
 	require.NoError(t, err)
 	release()
 
-	// Everything a node holds sits in some area it syncs: the union of the
-	// areas' sync sets covers every blob.
+	// Everything a node holds is something a peer can sync from it: a write
+	// filed in a sync index, or a file block live in an area, which peers
+	// fetch by root.
 	seen := make(map[cid.Cid]struct{})
 	conn, release, err = alice.Storage.DB().ReadConn(t.Context())
 	require.NoError(t, err)
-	var areas []blob.Area
 
-	require.NoError(t, sqlitex.Exec(conn, "SELECT pk.principal, a.kind FROM areas a JOIN public_keys pk ON pk.id = a.space", func(stmt *sqlite.Stmt) error {
-		a, err := blob.NewArea(core.Principal(stmt.ColumnBytes(0)), stmt.ColumnText(1))
-		if err != nil {
-			return err
-		}
-
-		areas = append(areas, a)
+	require.NoError(t, sqlitex.Exec(conn, `
+		SELECT b.codec, b.multihash FROM sync_items si JOIN blobs b ON b.id = si.blob
+		UNION
+		SELECT b.codec, b.multihash FROM blob_placements p JOIN blobs b ON b.id = p.blob
+		WHERE p.live AND b.codec IN (85, 112)
+	`, func(stmt *sqlite.Stmt) error {
+		seen[cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1)))] = struct{}{} //nolint:gosec
 		return nil
 	}))
-	for _, a := range areas {
-		cids, err := syncing.ListAreaBlobs(conn, a, nil)
-		require.NoError(t, err)
-		for _, c := range cids {
-			seen[c] = struct{}{}
-		}
-	}
 
 	release()
 
@@ -1937,13 +1932,13 @@ func TestRelatedMaterials(t *testing.T) {
 		`, func(stmt *sqlite.Stmt) error {
 			c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)) //nolint:gosec
 			if _, ok := seen[c]; !ok {
-				t.Logf("in no area set: %s %s placed=%s", c, stmt.ColumnText(2), stmt.ColumnText(3))
+				t.Logf("in no sync index: %s %s placed=%s", c, stmt.ColumnText(2), stmt.ColumnText(3))
 			}
 
 			return nil
 		}))
 
-		t.Fatalf("Areas' sync sets didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
+		t.Fatalf("Sync indexes and live files didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
 	}
 }
 
@@ -4362,7 +4357,7 @@ func pushDocuments(t *testing.T, src, dst *App, resources ...string) {
 	if len(resources) == 0 {
 		t.Fatal("no resources to push")
 	}
-	stream := testutil.NewMockedGRPCServerStream[*p2p.PushBlobsProgress](t.Context())
+	stream := testutil.NewMockedGRPCServerStream[*documents.PushResourcesProgress](t.Context())
 	errc := make(chan error, 1)
 	go func() {
 		errc <- src.RPC.DocumentsV3.PushResourcesToPeer(&documents.PushResourcesToPeerRequest{
@@ -5855,10 +5850,17 @@ func TestServerModeAuthenticatedPrivateBlobBlockstoreMethods(t *testing.T) {
 	require.Equal(t, len(blk.RawData()), size)
 }
 
-func TestServerModeGetRemotePublicBlob(t *testing.T) {
+// TestServerModeGetRemoteLinkedFile checks that the /ipfs route fetches a
+// missing file from the peers of the area where a document links it, and
+// that it asks nobody for a CID that nothing it holds links to, because such
+// a CID names no area whose readers could be checked. A file only a private
+// document links is fetched with the server's own read rights, but an
+// anonymous caller still doesn't get it.
+func TestServerModeGetRemoteLinkedFile(t *testing.T) {
+	documentsimpl.EnablePrivateDocumentCreationForTests()
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	alice := makeTestApp(t, "alice", makeTestConfig(t), true)
 	bobCfg := makeTestConfig(t)
@@ -5866,28 +5868,122 @@ func TestServerModeGetRemotePublicBlob(t *testing.T) {
 	bob := makeTestApp(t, "bob", bobCfg, true)
 
 	aliceKey := must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main"))
-	publicDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
-		Account:        aliceKey.String(),
-		Path:           "/public-doc",
-		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
-		Changes: []*documents.DocumentChange{
-			{Op: &documents.DocumentChange_SetMetadata_{
-				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Public Document"},
-			}},
-		},
-	})
+
+	// The linked files span several chunks, so getting one takes the root,
+	// then the chunks the root links.
+	const fileSize = 1 << 20
+
+	writeFile := func(seed int64, kind blob.AreaKind) cid.Cid {
+		f, err := ipfs.WriteUnixFSFile(alice.Index.DAGService(), io.LimitReader(rand.New(rand.NewSource(seed)), fileSize))
+		require.NoError(t, err)
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{f.Cid()})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: kind}, Origin: blob.OriginLocal}, blks))
+		return f.Cid()
+	}
+
+	linked := writeFile(1, blob.AreaDefault)
+	unlinked := writeFile(2, blob.AreaDefault)
+	secret := writeFile(3, blob.AreaPrivate)
+
+	// Bob is Alice's site server, so Alice serves him her private area.
+	bobURL := "http://127.0.0.1:" + strconv.Itoa(bob.HTTPListener.Addr().(*net.TCPAddr).Port)
+	profile, err := blob.NewProfile(aliceKey, "Alice", "", "", blob.ProfileSettings{SiteURL: bobURL}, time.Now().Round(blob.ClockPrecision))
 	require.NoError(t, err)
+	require.NoError(t, alice.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: blob.AreaPublic}, Origin: blob.OriginLocal}, []blocks.Block{profile}))
+
+	for _, doc := range []struct {
+		path       string
+		file       cid.Cid
+		visibility documents.ResourceVisibility
+	}{
+		{"/public-doc", linked, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT},
+		{"/private-doc", secret, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE},
+	} {
+		_, err = createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
+			Account:        aliceKey.String(),
+			Path:           doc.path,
+			SigningKeyName: "main",
+			Visibility:     doc.visibility,
+			Changes: []*documents.DocumentChange{
+				{Op: &documents.DocumentChange_MoveBlock_{
+					MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "b1"},
+				}},
+				{Op: &documents.DocumentChange_ReplaceBlock{
+					ReplaceBlock: &documents.Block{Id: "b1", Type: "image", Link: "ipfs://" + doc.file.String()},
+				}},
+			},
+		})
+		require.NoError(t, err)
+	}
+
+	// Bob gets Alice's claims and Changes in the areas they're in, but none
+	// of her files.
+	writes := make(map[blob.AreaKind][]blocks.Block)
+	{
+		conn, release, err := alice.Storage.DB().ReadConn(ctx)
+		require.NoError(t, err)
+		require.NoError(t, sqlitex.Exec(conn, `
+			SELECT DISTINCT b.codec, b.multihash, a.kind
+			FROM structural_blobs sb
+			JOIN blobs b ON b.id = sb.id
+			JOIN blob_placements p ON p.blob = b.id AND p.live
+			JOIN areas a ON a.id = p.area
+			WHERE sb.type != 'DagPB'
+		`, func(stmt *sqlite.Stmt) error {
+			blk, err := alice.Index.Get(ctx, cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1)))) //nolint:gosec
+			if err != nil {
+				return err
+			}
+
+			kind := blob.AreaKind(stmt.ColumnText(2))
+			writes[kind] = append(writes[kind], blk)
+
+			return nil
+		}))
+		release()
+	}
+
+	for _, kind := range []blob.AreaKind{blob.AreaPublic, blob.AreaDefault, blob.AreaPrivate} {
+		if len(writes[kind]) > 0 {
+			require.NoError(t, bob.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: kind}, Origin: blob.OriginLocal}, writes[kind]))
+		}
+	}
+
+	for _, c := range []cid.Cid{linked, secret} {
+		has, err := bob.Index.Has(ctx, c)
+		require.NoError(t, err)
+		require.False(t, has, "bob must start without the files")
+	}
 
 	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
 
-	port := bob.HTTPListener.Addr().(*net.TCPAddr).Port
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/ipfs/" + publicDoc.Version)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "public /ipfs route must still fetch public blobs")
-	require.NotEmpty(t, body)
+	// Alice introduces herself to Bob with her account key, so Bob knows her
+	// peer reads her private area and may ask it for the secret file.
+	{
+		client, err := alice.Net.Client(ctx, bob.Net.AddrInfo().ID)
+		require.NoError(t, err)
+		require.NoError(t, syncing.Authenticate(ctx, client, alice.Net.AddrInfo().ID, bob.Net.AddrInfo().ID, aliceKey))
+	}
+
+	get := func(c cid.Cid) (int, []byte) {
+		client := &http.Client{Timeout: 30 * time.Second}
+		resp, err := client.Get(bobURL + "/ipfs/" + c.String())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, body
+	}
+
+	code, body := get(linked)
+	require.Equal(t, http.StatusOK, code, "a file a live document links must be fetched from the area's peers")
+	require.Len(t, body, fileSize)
+
+	code, _ = get(unlinked)
+	require.Equal(t, http.StatusNotFound, code, "a CID nothing links to names no area, so nobody is asked")
+
+	code, body = get(secret)
+	require.NotEqual(t, http.StatusOK, code, "an anonymous caller must not get a file only a private document links")
+	require.Less(t, len(body), 1024, "no file bytes may reach an anonymous caller")
 }

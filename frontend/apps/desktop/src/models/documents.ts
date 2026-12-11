@@ -31,7 +31,7 @@ import {HMResourceVisibilitySchema} from '@seed-hypermedia/client/hm-types'
 import {BlockNoteEditor} from '@shm/editor/blocknote/core'
 import {getCommentTargetId, getParentPaths, UniversalClient, useUniversalClient} from '@shm/shared'
 import {ResourceVisibility} from '@shm/shared/client/.generated/documents/v3alpha/documents_pb'
-import {PushBlobsProgress} from '@shm/shared/client/.generated/p2p/v1alpha/syncing_pb'
+import {PushResourcesProgress} from '@shm/shared/client/.generated/documents/v3alpha/resources_pb'
 import {BIG_INT, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {getAnnotations} from '@shm/shared/content'
 import {prepareHMDocument} from '@shm/shared/document-utils'
@@ -777,7 +777,7 @@ export async function pushResource(
 
   await Promise.all(
     Array.from(peerIdsToPush).map(async (peerId, syncDebugId) => {
-      let lastProgress: PushBlobsProgress | undefined = undefined
+      let lastProgress: PushResourcesProgress | undefined = undefined
       const addrs = addrsForPeer.get(peerId)
       if (!addrs) {
         updatePeerStatus(peerId, 'error', 'No addresses found for peer')

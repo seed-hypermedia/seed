@@ -29,19 +29,33 @@ func (p *p2pProxy) RegisterServer(srv grpc.ServiceRegistrar) {
 	p2p.RegisterSyncingServer(srv, p)
 }
 
-func (p *p2pProxy) PushBlobs(in *p2p.PushBlobsRequest, stream p2p.Syncing_PushBlobsServer) error {
+func (p *p2pProxy) Summarize(ctx context.Context, in *p2p.SummarizeRequest) (*p2p.SummarizeResponse, error) {
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.Summarize(ctx, in)
+}
+
+func (p *p2pProxy) Resolve(ctx context.Context, in *p2p.ResolveRequest) (*p2p.ResolveResponse, error) {
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.Resolve(ctx, in)
+}
+
+func (p *p2pProxy) Fetch(in *p2p.FetchRequest, stream p2p.Syncing_FetchServer) error {
 	ctx := stream.Context()
-	pid, err := p.targetPeer(ctx)
+
+	client, err := p.syncingClient(ctx)
 	if err != nil {
 		return err
 	}
 
-	client, err := p.node.SyncingClient(ctx, pid)
-	if err != nil {
-		return err
-	}
-
-	resp, err := client.PushBlobs(ctx, in)
+	resp, err := client.Fetch(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -49,25 +63,43 @@ func (p *p2pProxy) PushBlobs(in *p2p.PushBlobsRequest, stream p2p.Syncing_PushBl
 	return forwardStream(resp.Recv, stream.Send)
 }
 
-func (p *p2pProxy) FetchBlobs(in *p2p.FetchBlobsRequest, stream p2p.Syncing_FetchBlobsServer) error {
+func (p *p2pProxy) Put(stream p2p.Syncing_PutServer) error {
 	ctx := stream.Context()
 
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return err
+	}
+
+	out, err := client.Put(ctx)
+	if err != nil {
+		return err
+	}
+
+	sendErr := make(chan error, 1)
+	go func() {
+		if err := forwardStream(stream.Recv, out.Send); err != nil {
+			sendErr <- err
+			return
+		}
+
+		sendErr <- out.CloseSend()
+	}()
+
+	if err := forwardStream(out.Recv, stream.Send); err != nil {
+		return err
+	}
+
+	return <-sendErr
+}
+
+func (p *p2pProxy) syncingClient(ctx context.Context) (p2p.SyncingClient, error) {
 	pid, err := p.targetPeer(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	client, err := p.node.SyncingClient(ctx, pid)
-	if err != nil {
-		return err
-	}
-
-	resp, err := client.FetchBlobs(ctx, in)
-	if err != nil {
-		return err
-	}
-
-	return forwardStream(resp.Recv, stream.Send)
+	return p.node.SyncingClient(ctx, pid)
 }
 
 func forwardStream[T any](recv func() (T, error), send func(T) error) error {
@@ -147,20 +179,6 @@ func (p *p2pProxy) RequestInvoice(ctx context.Context, in *p2p.RequestInvoiceReq
 	}
 
 	return client.RequestInvoice(ctx, in)
-}
-
-func (p *p2pProxy) ReconcileArea(ctx context.Context, in *p2p.ReconcileAreaRequest) (*p2p.ReconcileAreaResponse, error) {
-	pid, err := p.targetPeer(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	client, err := p.node.SyncingClient(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-
-	return client.ReconcileArea(ctx, in)
 }
 
 func (p *p2pProxy) Authenticate(ctx context.Context, in *p2p.AuthenticateRequest) (*p2p.AuthenticateResponse, error) {

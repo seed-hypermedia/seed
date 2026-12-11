@@ -68,8 +68,13 @@ var migrations = []migration{
 	// are primary data: the reindex this schedules works them out once from the
 	// signed data we hold (see the placements_upgrade key), and never again.
 	// A document's visibility is no longer stored; it follows from where its
-	// Refs sit.
-	{Version: "2026-12-08.231116", Run: func(_ *Store, conn *sqlite.Conn) error {
+	// Refs sit. Sync reads ranges of keys per area, which sync_indexes and
+	// sync_items keep with a sum per index; the reindex fills them too.
+	//
+	// Builds of the private spaces branch ran earlier versions of this
+	// migration under other numbers. This number is new, so their data
+	// directories are refused instead of half migrated.
+	{Version: "2026-12-11.071927", Run: func(_ *Store, conn *sqlite.Conn) error {
 		if err := scheduleReindex(conn); err != nil {
 			return err
 		}
@@ -114,15 +119,24 @@ var migrations = []migration{
 			AND e.audience = (SELECT id FROM keyline_nodes WHERE name = 'anyone')
 			AND e.power >= 2;
 
-			CREATE TABLE IF NOT EXISTS resource_blobs (
+			CREATE TABLE IF NOT EXISTS sync_indexes (
+				id INTEGER PRIMARY KEY,
 				area INTEGER REFERENCES areas (id) NOT NULL,
-				resource INTEGER REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+				key BLOB NOT NULL,
+				sum BLOB NOT NULL,
+				count INTEGER NOT NULL,
+				UNIQUE (area, key)
+			);
+
+			CREATE TABLE IF NOT EXISTS sync_items (
+				idx INTEGER REFERENCES sync_indexes (id) ON DELETE CASCADE NOT NULL,
+				tail BLOB NOT NULL,
 				blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
-				PRIMARY KEY (area, resource, blob)
+				hash BLOB NOT NULL,
+				PRIMARY KEY (idx, tail)
 			) WITHOUT ROWID;
 
-			CREATE INDEX IF NOT EXISTS resource_blobs_by_blob ON resource_blobs (blob);
-			CREATE INDEX IF NOT EXISTS resource_blobs_by_resource ON resource_blobs (resource);
+			CREATE INDEX IF NOT EXISTS sync_items_by_blob ON sync_items (blob);
 
 			ALTER TABLE document_generations DROP COLUMN visibility;
 			ALTER TABLE document_generations DROP COLUMN visibility_timestamp;

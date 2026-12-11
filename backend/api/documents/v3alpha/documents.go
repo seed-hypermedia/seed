@@ -13,7 +13,7 @@ import (
 	"seed/backend/config"
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
-	"seed/backend/hmnet"
+	"seed/backend/hmnet/syncing"
 	"seed/backend/storage"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/attrkey"
@@ -69,20 +69,21 @@ type Server struct {
 	idx       *blob.Index
 	db        *sqlitex.Pool
 	log       *zap.Logger
-	p2p       *hmnet.Node
+	sync      *syncing.Service
 	telemetry *telemetry.Server
 	hydrated  *hydrateCache
 }
 
 // NewServer creates a new Documents API v3 server.
-func NewServer(cfg config.Base, keys core.KeyStore, idx *blob.Index, db *sqlitex.Pool, log *zap.Logger, p2p *hmnet.Node) *Server {
+// sync pushes resources to peers, and may be nil when nothing pushes.
+func NewServer(cfg config.Base, keys core.KeyStore, idx *blob.Index, db *sqlitex.Pool, log *zap.Logger, sync *syncing.Service) *Server {
 	srv := &Server{
 		cfg:      cfg,
 		keys:     keys,
 		idx:      idx,
 		db:       db,
 		log:      log,
-		p2p:      p2p,
+		sync:     sync,
 		hydrated: newHydrateCache(),
 	}
 

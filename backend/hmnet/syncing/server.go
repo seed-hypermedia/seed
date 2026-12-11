@@ -2,17 +2,25 @@ package syncing
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"runtime"
+	"time"
+
 	"seed/backend/blob"
 	"seed/backend/core"
 	p2p "seed/backend/genproto/p2p/v1alpha"
-	"seed/backend/hmnet/syncing/rbsr"
 	"seed/backend/logging"
-	"time"
+	"seed/backend/util/dqb"
+	"seed/backend/util/longrunning"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
 
+	"github.com/ipfs/boxo/ipld/merkledag"
+	"github.com/ipfs/boxo/ipld/unixfs"
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -21,18 +29,12 @@ import (
 	"google.golang.org/grpc/codes"
 	rpcpeer "google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
-
-	"seed/backend/util/longrunning"
-	"seed/backend/util/sqlite"
-	"seed/backend/util/sqlite/sqlitex"
 )
 
 // Server is the RPC handler for the syncing service.
 type Server struct {
 	db               *sqlitex.Pool
 	index            blobIndex
-	bitswap          bitswap
-	dial             netDialFunc
 	log              *zap.Logger
 	reconcileLimiter *inboundReconcileLimiter
 }
@@ -48,14 +50,11 @@ type blobIndex interface {
 
 // NewServer creates a new RPC handler instance.
 // It has to be further registered with the actual [grpc.Server].
-// dial opens a Syncing client to a peer, which a push uses to fetch the
-// pushed blobs back from the pusher.
-func NewServer(db *sqlitex.Pool, index *blob.Index, bswap bitswap, dial netDialFunc, maxInboundReconciles int, inboundReconcileWait time.Duration) *Server {
+// maxInboundReconciles bounds the Summarize calls served at once.
+func NewServer(db *sqlitex.Pool, index *blob.Index, maxInboundReconciles int, inboundReconcileWait time.Duration) *Server {
 	return &Server{
 		db:               db,
 		index:            index,
-		bitswap:          bswap,
-		dial:             dial,
 		log:              logging.New("seed/network", logging.GetLogLevel("seed/network").String()),
 		reconcileLimiter: newInboundReconcileLimiter(maxInboundReconciles, inboundReconcileWait),
 	}
@@ -136,7 +135,7 @@ func (l *inboundReconcileLimiter) acquire(ctx context.Context) (func(), error) {
 	case <-timer.C:
 		MReconcileServerLimiterWaitSeconds.Observe(time.Since(start).Seconds())
 		MReconcileServerLimiterRejectedTotal.Inc()
-		return nil, status.Errorf(codes.ResourceExhausted, "reconcile server busy: %d concurrent requests, waited %s", l.limit, l.wait)
+		return nil, status.Errorf(codes.ResourceExhausted, "sync server busy: %d concurrent requests, waited %s", l.limit, l.wait)
 	case <-ctx.Done():
 		MReconcileServerLimiterWaitSeconds.Observe(time.Since(start).Seconds())
 		return nil, status.FromContextError(ctx.Err()).Err()
@@ -148,34 +147,56 @@ func (s *Server) RegisterServer(srv grpc.ServiceRegistrar) {
 	p2p.RegisterSyncingServer(srv, s)
 }
 
-// checkRead fails unless the calling peer reads the area.
-func (s *Server) checkRead(ctx context.Context, a blob.Area) error {
+// readers answers, once per area within one call, whether the calling peer
+// reads the area.
+type readers struct {
+	s    *Server
+	pid  peer.ID
+	seen map[string]bool
+}
+
+func (s *Server) readers(ctx context.Context) (*readers, error) {
 	pid, err := getRemoteID(ctx)
 	if err != nil {
-		return status.Errorf(codes.Unauthenticated, "unknown peer: %v", err)
+		return nil, status.Errorf(codes.Unauthenticated, "unknown peer: %v", err)
 	}
 
-	ok, err := s.index.PeerCanRead(ctx, pid, a)
+	return &readers{s: s, pid: pid, seen: make(map[string]bool)}, nil
+}
+
+func (r *readers) canRead(ctx context.Context, a blob.Area) (bool, error) {
+	key := string(a.Node())
+	if ok, found := r.seen[key]; found {
+		return ok, nil
+	}
+
+	ok, err := r.s.index.PeerCanRead(ctx, r.pid, a)
 	if err != nil {
-		return err
+		return false, err
 	}
 
-	if !ok {
-		return status.Errorf(codes.PermissionDenied, "peer %s doesn't read %s: introduce yourself with a reader's account key first", pid, a)
+	r.seen[key] = ok
+	return ok, nil
+}
+
+// checkReindex fails while the node rebuilds its indexes, which empties the
+// sync tables until it's done.
+func (s *Server) checkReindex() error {
+	if st := s.index.ReindexInfo().State; st == blob.ReindexStatePending || st == blob.ReindexStateInProgress {
+		return status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
 	}
 
 	return nil
 }
 
-// ReconcileArea reconciles the set of blobs this node serves in an area with
-// the caller's set.
-func (s *Server) ReconcileArea(ctx context.Context, in *p2p.ReconcileAreaRequest) (*p2p.ReconcileAreaResponse, error) {
-	a, err := areaFromProto(in.Area)
+// Summarize implements the Syncing service.
+func (s *Server) Summarize(ctx context.Context, in *p2p.SummarizeRequest) (*p2p.SummarizeResponse, error) {
+	rd, err := s.readers(ctx)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+		return nil, err
 	}
 
-	if err := s.checkRead(ctx, a); err != nil {
+	if err := s.checkReindex(); err != nil {
 		return nil, err
 	}
 
@@ -185,106 +206,312 @@ func (s *Server) ReconcileArea(ctx context.Context, in *p2p.ReconcileAreaRequest
 	}
 	defer release()
 
-	totalStart := time.Now()
-	rangesBucket := bucketCountLog2(len(in.Ranges))
-	filtersBucket := bucketCountLog2(len(in.Filters))
+	start := time.Now()
 	defer func() {
-		MReconcileServerTotalSeconds.WithLabelValues(rangesBucket, filtersBucket).Observe(time.Since(totalStart).Seconds())
+		MReconcileServerTotalSeconds.WithLabelValues(bucketCountLog2(len(in.Checks)), "0").Observe(time.Since(start).Seconds())
 	}()
-	MReconcileServerFilterSize.Observe(float64(len(in.Filters)))
 
-	if st := s.index.ReindexInfo().State; st == blob.ReindexStatePending || st == blob.ReindexStateInProgress {
-		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
+	checks := in.Checks
+	if len(checks) > maxChecksPerCall {
+		checks = checks[:maxChecksPerCall]
 	}
 
-	loadStart := time.Now()
-	var store rbsr.Store
+	listLimit := min(int(in.ListLimit), maxListLimit)
+	split := min(int(in.Split), maxSplit)
 
-	if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		var err error
-
-		store, err = loadAreaStore(conn, a, in.Filters)
-		return err
-	}); err != nil {
-		return nil, err
+	type parsed struct {
+		area blob.Area
+		read bool
 	}
 
-	MReconcileServerPhaseSeconds.WithLabelValues("load_store").Observe(time.Since(loadStart).Seconds())
-	MReconcileServerStoreSize.Observe(float64(store.Size()))
-
-	sessionStart := time.Now()
-	ne, err := rbsr.NewSession(store, rbsrMsgSizeBytes)
-	MReconcileServerPhaseSeconds.WithLabelValues("rbsr_session").Observe(time.Since(sessionStart).Seconds())
-
-	if err != nil {
-		return nil, err
-	}
-
-	reconcileStart := time.Now()
-	out, err := ne.Reconcile(in.Ranges)
-	MReconcileServerPhaseSeconds.WithLabelValues("rbsr_reconcile").Observe(time.Since(reconcileStart).Seconds())
-
-	if err != nil {
-		return nil, err
-	}
-
-	return &p2p.ReconcileAreaResponse{Ranges: out}, nil
-}
-
-// maxBlobsPerCall bounds the CIDs one FetchBlobs or PushBlobs call names.
-const maxBlobsPerCall = 200_000
-
-// FetchBlobs gives the bytes of blobs this node serves in an area the caller
-// reads. Blobs it doesn't serve there are skipped, so a caller learns nothing
-// from asking for a CID it couldn't read.
-func (s *Server) FetchBlobs(in *p2p.FetchBlobsRequest, stream grpc.ServerStreamingServer[p2p.FetchBlobsResponse]) error {
-	ctx := stream.Context()
-
-	a, err := areaFromProto(in.Area)
-	if err != nil {
-		return status.Error(codes.InvalidArgument, err.Error())
-	}
-
-	if len(in.Cids) > maxBlobsPerCall {
-		return status.Errorf(codes.InvalidArgument, "too many blobs: must be <= %d", maxBlobsPerCall)
-	}
-
-	if err := s.checkRead(ctx, a); err != nil {
-		return err
-	}
-
-	cids := make([]cid.Cid, 0, len(in.Cids))
-	for _, cs := range in.Cids {
-		c, err := cid.Decode(cs)
-		if err != nil {
-			return status.Errorf(codes.InvalidArgument, "invalid cid %q: %v", cs, err)
+	areas := make([]parsed, len(checks))
+	for i, c := range checks {
+		if c.Range == nil {
+			return nil, status.Errorf(codes.InvalidArgument, "check %d has no range", i)
 		}
 
-		cids = append(cids, c)
+		a, err := areaFromProto(c.Range.Area)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "check %d: %v", i, err)
+		}
+
+		ok, err := rd.canRead(ctx, a)
+		if err != nil {
+			return nil, err
+		}
+
+		areas[i] = parsed{area: a, read: ok}
 	}
 
-	var live map[cid.Cid]bool
+	out := &p2p.SummarizeResponse{}
 
 	if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		var err error
+		used := 0
+		ids := make(map[string]int64)
 
-		live, err = liveIn(conn, a, cids)
-		return err
+		for i, c := range checks {
+			sum := &p2p.Summary{Status: p2p.Summary_DENIED}
+
+			if areas[i].read {
+				node := string(areas[i].area.Node())
+
+				id, ok := ids[node]
+				if !ok {
+					var err error
+
+					id, err = areaID(conn, areas[i].area)
+					if err != nil {
+						return err
+					}
+
+					ids[node] = id
+				}
+
+				var err error
+
+				sum, err = summarizeRange(conn, id, c.Range.Start, c.Range.End, c.Fingerprint, c.Keys, listLimit, split)
+				if err != nil {
+					return err
+				}
+			}
+
+			next, fits := summaryFits(used, sum)
+			if !fits && i > 0 {
+				break
+			}
+
+			used = next
+			out.Summaries = append(out.Summaries, sum)
+		}
+
+		return nil
 	}); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// maxFetchBytes is how many bytes of blocks one Fetch call gives. The caller
+// asks again for what's still missing.
+const maxFetchBytes = 64 << 20
+
+// maxFetchBlocks bounds the CIDs and ranges one Fetch call names.
+const maxFetchBlocks = 100_000
+
+// maxFetchScan bounds the keys and blocks one Fetch call looks at.
+const maxFetchScan = 4 * maxFetchBlocks
+
+// Fetch implements the Syncing service. Blocks the node doesn't serve in the
+// named area are left out, so a caller learns nothing from asking for a CID
+// it couldn't read.
+func (s *Server) Fetch(in *p2p.FetchRequest, stream grpc.ServerStreamingServer[p2p.FetchResponse]) error {
+	ctx := stream.Context()
+
+	if len(in.Blocks)+len(in.Ranges)+len(in.Files) > maxFetchBlocks {
+		return status.Errorf(codes.InvalidArgument, "too many blocks, ranges and files: must be <= %d", maxFetchBlocks)
+	}
+
+	rd, err := s.readers(ctx)
+	if err != nil {
 		return err
 	}
 
-	for _, c := range cids {
-		if !live[c] {
-			continue
+	if err := s.checkReindex(); err != nil {
+		return err
+	}
+
+	var (
+		sent      = make(map[cid.Cid]struct{})
+		sentBytes int
+	)
+
+	// send gives one block, and reports false when the call is out of bytes.
+	send := func(c cid.Cid) (bool, error) {
+		if _, ok := sent[c]; ok {
+			return true, nil
 		}
 
 		blk, err := s.index.Get(ctx, c)
 		if err != nil {
+			return true, nil
+		}
+
+		if sentBytes > 0 && sentBytes+len(blk.RawData()) > maxFetchBytes {
+			return false, nil
+		}
+
+		sent[c] = struct{}{}
+		sentBytes += len(blk.RawData())
+
+		return true, stream.Send(&p2p.FetchResponse{Cid: c.Bytes(), Data: blk.RawData()})
+	}
+
+	// scanLeft bounds the work one call does: the keys and blocks it looks
+	// at, sent or not. Blocks go out as each part of the request is read, so
+	// a caller naming one large range many times gets its blocks once, and
+	// the call ends when it runs out of bytes or of work.
+	scanLeft := maxFetchScan
+
+	sendAll := func(cids []cid.Cid) (bool, error) {
+		for _, c := range cids {
+			more, err := send(c)
+			if err != nil || !more {
+				return false, err
+			}
+		}
+
+		return true, nil
+	}
+
+	var wants []cid.Cid
+
+	for _, b := range in.Blocks {
+		a, err := areaFromProto(b.Area)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+
+		c, err := cid.Cast(b.Cid)
+		if err != nil {
+			return status.Errorf(codes.InvalidArgument, "invalid cid: %v", err)
+		}
+
+		ok, err := rd.canRead(ctx, a)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
 			continue
 		}
 
-		if err := stream.Send(&p2p.FetchBlobsResponse{Cid: c.String(), Data: blk.RawData()}); err != nil {
+		var live bool
+
+		if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			m, err := liveIn(conn, a, []cid.Cid{c})
+			live = m[c]
+			return err
+		}); err != nil {
+			return err
+		}
+
+		if live {
+			wants = append(wants, c)
+		}
+	}
+
+	scanLeft -= len(in.Blocks)
+
+	if more, err := sendAll(wants); err != nil || !more {
+		return err
+	}
+
+	seenRanges := make(map[string]struct{}, len(in.Ranges))
+
+	for _, r := range in.Ranges {
+		if scanLeft <= 0 {
+			return nil
+		}
+
+		a, err := areaFromProto(r.Area)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+
+		key := string(a.Node()) + "\x00" + string(r.Start) + "\x00" + string(r.End)
+		if _, dup := seenRanges[key]; dup {
+			continue
+		}
+
+		seenRanges[key] = struct{}{}
+
+		ok, err := rd.canRead(ctx, a)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			continue
+		}
+
+		wants = wants[:0]
+
+		if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			id, err := areaID(conn, a)
+			if err != nil {
+				return err
+			}
+
+			segs, err := rangeSegments(conn, id, r.Start, r.End)
+			if err != nil {
+				return err
+			}
+
+			for _, seg := range segs {
+				if scanLeft <= 0 {
+					return nil
+				}
+
+				items, err := segmentItems(conn, seg, scanLeft)
+				if err != nil {
+					return err
+				}
+
+				scanLeft -= len(items)
+
+				for _, it := range items {
+					c, err := tailCID(it.tail)
+					if err != nil {
+						return err
+					}
+
+					wants = append(wants, c)
+				}
+			}
+
+			return nil
+		}); err != nil {
+			return err
+		}
+
+		if more, err := sendAll(wants); err != nil || !more {
+			return err
+		}
+	}
+
+	for _, f := range in.Files {
+		if scanLeft <= 0 {
+			return nil
+		}
+
+		a, err := areaFromProto(f.Area)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+
+		root, err := cid.Cast(f.Root)
+		if err != nil {
+			return status.Errorf(codes.InvalidArgument, "invalid root: %v", err)
+		}
+
+		ok, err := rd.canRead(ctx, a)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			continue
+		}
+
+		cids, visited, err := s.fileBlocks(ctx, a, root, f, scanLeft)
+		if err != nil {
+			return err
+		}
+
+		scanLeft -= visited
+
+		if more, err := sendAll(cids); err != nil || !more {
 			return err
 		}
 	}
@@ -292,36 +519,136 @@ func (s *Server) FetchBlobs(in *p2p.FetchBlobsRequest, stream grpc.ServerStreami
 	return nil
 }
 
-// PushBlobs places blobs a peer pushes into an area. Anyone may push into an
-// open area. Into any other, only private members may, introduced with their account
-// keys; the space's server never pushes. The node takes the bytes of what it
-// lacks from the pusher, over bitswap for an open area and through FetchBlobs
-// otherwise. A blob the node already holds counts as delivered only if the
-// node serves it where the pusher could read it anyway: in this area, or in
-// an open one. Otherwise its bytes are fetched again.
-func (s *Server) PushBlobs(in *p2p.PushBlobsRequest, stream grpc.ServerStreamingServer[p2p.PushBlobsProgress]) error {
-	ctx := stream.Context()
-
-	a, err := areaFromProto(in.Area)
-	if err != nil {
-		return status.Error(codes.InvalidArgument, err.Error())
+// fileBlocks lists the blocks of a file cut that are live in the area, in
+// DAG order. The root must be live in the area. It looks at no more than
+// limit blocks, and reports how many it looked at.
+func (s *Server) fileBlocks(ctx context.Context, a blob.Area, root cid.Cid, cut *p2p.FileCut, limit int) (out []cid.Cid, visited int, err error) {
+	if cut.Scope == p2p.FileCut_RANGE && cut.To <= cut.From {
+		return nil, 0, status.Error(codes.InvalidArgument, "file range must end after it starts")
 	}
 
-	if len(in.Cids) == 0 {
+	isLive := func(c cid.Cid) (bool, error) {
+		var live bool
+
+		err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			ok, err := sqlitex.QueryOne[int](conn, qLiveInAreaOnly(), c.Hash(), string(a.Node()))
+			live = ok == 1
+			return err
+		})
+		return live, err
+	}
+
+	// walk visits a block that covers the file's bytes from offset off.
+	var walk func(c cid.Cid, off uint64) error
+
+	walk = func(c cid.Cid, off uint64) error {
+		if visited >= limit {
+			return nil
+		}
+
+		visited++
+
+		live, err := isLive(c)
+		if err != nil || !live {
+			return err
+		}
+
+		out = append(out, c)
+
+		if cut.Scope == p2p.FileCut_BLOCK || c.Type() != cid.DagProtobuf {
+			return nil
+		}
+
+		blk, err := s.index.Get(ctx, c)
+		if err != nil {
+			return nil
+		}
+
+		node, err := merkledag.DecodeProtobuf(blk.RawData())
+		if err != nil {
+			return nil
+		}
+
+		if cut.Scope == p2p.FileCut_ALL {
+			for _, l := range node.Links() {
+				if err := walk(l.Cid, 0); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}
+
+		// A UnixFS node holds its own bytes first, then its children's, whose
+		// sizes it lists in order.
+		fsn, err := unixfs.FSNodeFromBytes(node.Data())
+		if err != nil || fsn.NumChildren() != len(node.Links()) {
+			return nil
+		}
+
+		pos := off + uint64(len(fsn.Data()))
+		for i, l := range node.Links() {
+			size := fsn.BlockSize(i)
+			if pos < cut.To && pos+size > cut.From {
+				if err := walk(l.Cid, pos); err != nil {
+					return err
+				}
+			}
+
+			pos += size
+		}
+
 		return nil
 	}
 
-	if len(in.Cids) > maxBlobsPerCall {
-		return status.Errorf(codes.InvalidArgument, "too many blobs announced: must be <= %d", maxBlobsPerCall)
-	}
+	err = walk(root, 0)
 
-	if s.index.ReindexInfo().State == blob.ReindexStateInProgress {
-		return status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
+	return out, visited, err
+}
+
+// Whether the blob is live in the area, and only that area.
+var qLiveInAreaOnly = dqb.Str(`
+	SELECT EXISTS (
+		SELECT 1
+		FROM blobs b
+		JOIN blob_placements p ON p.blob = b.id AND p.live
+		WHERE b.multihash = ?1
+		AND p.area = (SELECT id FROM areas WHERE node = ?2)
+	)
+`)
+
+// putBatch is how many blocks Put places in one go.
+const putBatch = 100
+
+// maxPutBlocks bounds the blocks one Put call sends.
+const maxPutBlocks = 10_000
+
+// Put implements the Syncing service. Anyone may put into an open area. Into
+// any other, only private members may, introduced with their account keys.
+func (s *Server) Put(stream grpc.BidiStreamingServer[p2p.PutRequest, p2p.PutResponse]) error {
+	ctx := stream.Context()
+
+	if err := s.checkReindex(); err != nil {
+		return err
 	}
 
 	pid, err := getRemoteID(ctx)
 	if err != nil {
 		return status.Errorf(codes.Unauthenticated, "unknown peer: %v", err)
+	}
+
+	first, err := stream.Recv()
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	a, err := areaFromProto(first.Area)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	open, err := s.index.IsOpen(ctx, a)
@@ -336,114 +663,28 @@ func (s *Server) PushBlobs(in *p2p.PushBlobsRequest, stream grpc.ServerStreaming
 		}
 
 		if !member {
-			return status.Errorf(codes.PermissionDenied, "only private members push into %s: introduce yourself with a private member's account key first", a)
+			return status.Errorf(codes.PermissionDenied, "only private members put into %s: introduce yourself with a private member's account key first", a)
 		}
 	}
 
-	announced := make([]cid.Cid, 0, len(in.Cids))
-	for _, cs := range in.Cids {
-		c, err := cid.Decode(cs)
-		if err != nil {
-			return status.Errorf(codes.InvalidArgument, "failed to parse cid %q: %v", cs, err)
-		}
-
-		announced = append(announced, c)
-	}
-
-	// Sort the announced blobs into those already placed here, those whose
-	// hash is enough, and those whose bytes we need.
 	var (
-		known  int
-		byHash []cid.Cid
-		wants  []cid.Cid
+		resp     p2p.PutResponse
+		batch    []blocks.Block
+		received []cid.Cid
 	)
 
-	if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		for _, c := range announced {
-			placed, err := placedIn(conn, a, c)
-			if err != nil {
-				return err
-			}
-
-			if placed {
-				known++
-				continue
-			}
-
-			hashOnly, err := liveOpenly(conn, c)
-			if err != nil {
-				return err
-			}
-
-			if hashOnly {
-				byHash = append(byHash, c)
-				continue
-			}
-
-			wants = append(wants, c)
+	place := func() error {
+		if len(batch) == 0 {
+			return nil
 		}
 
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	prog := &p2p.PushBlobsProgress{
-		BlobsAnnounced: int32(len(announced)),           //nolint:gosec
-		BlobsKnown:     int32(known),                    //nolint:gosec
-		BlobsWanted:    int32(len(wants) + len(byHash)), //nolint:gosec
-	}
-
-	if err := stream.Send(prog); err != nil {
-		return err
-	}
-
-	got := make(map[cid.Cid]blocks.Block, len(wants)+len(byHash))
-
-	for _, c := range byHash {
-		blk, err := s.index.Get(ctx, c)
-		if err != nil {
-			wants = append(wants, c)
-			continue
-		}
-
-		got[c] = blk
-		prog.BlobsProcessed++
-	}
-
-	if len(wants) > 0 {
-		MSyncingWantedBlobs.WithLabelValues("syncing").Add(float64(len(wants)))
-		defer MSyncingWantedBlobs.WithLabelValues("syncing").Sub(float64(len(wants)))
-
-		if err := s.fetchPushed(ctx, pid, a, open, wants, func(blk blocks.Block) error {
-			got[blk.Cid()] = blk
-			prog.BlobsProcessed++
-			return stream.Send(prog)
-		}); err != nil {
-			return fmt.Errorf("failed to fetch pushed blobs: %w", err)
-		}
-	}
-
-	// Keep the pusher's order, which puts claims first.
-	downloaded := make([]blocks.Block, 0, len(got))
-	for _, c := range announced {
-		if blk, ok := got[c]; ok {
-			downloaded = append(downloaded, blk)
-		}
-	}
-
-	prog.BlobsFailed = prog.BlobsWanted - int32(len(downloaded)) //nolint:gosec
-	prog.BlobsProcessed = prog.BlobsWanted
-
-	if len(downloaded) > 0 {
-		tracker := longrunning.Start(s.log, "PushBlobsWrite", 30*time.Second,
-			zap.Int("announcedCount", len(announced)),
-			zap.Int("downloadedCount", len(downloaded)),
+		tracker := longrunning.Start(s.log, "PutWrite", 30*time.Second,
+			zap.Int("count", len(batch)),
 			zap.String("peerID", pid.String()),
 			zap.String("area", a.String()),
 		)
 
-		err := s.index.Place(blob.ContextWithNetworkOrigin(ctx), blob.Send{Area: a, Origin: blob.OriginReceived, Peer: pid}, downloaded)
+		err := s.index.Place(blob.ContextWithNetworkOrigin(ctx), blob.Send{Area: a, Origin: blob.OriginReceived, Peer: pid}, batch)
 		tracker.Finish(err)
 
 		if err != nil {
@@ -451,109 +692,321 @@ func (s *Server) PushBlobs(in *p2p.PushBlobsRequest, stream grpc.ServerStreaming
 				return status.Error(codes.InvalidArgument, err.Error())
 			}
 
-			return fmt.Errorf("failed to place pushed blobs: %w", err)
+			return fmt.Errorf("failed to place blocks: %w", err)
+		}
+
+		resp.Stored += int64(len(batch))
+		batch = batch[:0]
+
+		return stream.Send(&p2p.PutResponse{Received: resp.Received, Stored: resp.Stored})
+	}
+
+	for msg := first; ; {
+		if len(msg.Cid) > 0 {
+			if resp.Received >= maxPutBlocks {
+				return status.Errorf(codes.InvalidArgument, "too many blocks: must be <= %d per call", maxPutBlocks)
+			}
+
+			c, err := cid.Cast(msg.Cid)
+			if err != nil {
+				return status.Errorf(codes.InvalidArgument, "invalid cid: %v", err)
+			}
+
+			sum, err := c.Prefix().Sum(msg.Data)
+			if err != nil || !sum.Equals(c) {
+				return status.Errorf(codes.InvalidArgument, "bytes don't match %s", c)
+			}
+
+			blk, err := blocks.NewBlockWithCid(msg.Data, c)
+			if err != nil {
+				return err
+			}
+
+			batch = append(batch, blk)
+			received = append(received, c)
+			resp.Received++
+
+			if len(batch) >= putBatch {
+				if err := place(); err != nil {
+					return err
+				}
+			}
+		}
+
+		msg, err = stream.Recv()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+
+		if err != nil {
+			return err
 		}
 	}
 
-	return stream.Send(prog)
+	if err := place(); err != nil {
+		return err
+	}
+
+	missing, err := s.missingFor(ctx, a, received)
+	if err != nil {
+		return err
+	}
+
+	resp.Missing = missing
+	return stream.Send(&resp)
 }
 
-// fetchPushed takes the bytes of pushed blobs from the pusher: over bitswap
-// for an open area, where any node gives them out, and through FetchBlobs
-// for any other area, where only the session's peer may.
-func (s *Server) fetchPushed(ctx context.Context, pid peer.ID, a blob.Area, open bool, wants []cid.Cid, onBlock func(blocks.Block) error) error {
-	const idleTimeout = 40 * time.Second
+// maxMissing bounds the CIDs a Put reports missing.
+const maxMissing = 10_000
 
-	if open {
-		ch, err := s.bitswap.NewSession(ctx).GetBlocks(ctx, wants)
-		if err != nil {
-			return fmt.Errorf("failed to initiate bitswap session: %w", err)
+// missingFor lists what the node lacks to apply the blocks received into the
+// area: blocks they link to that it doesn't hold, through the blocks it holds
+// in the area, and the blobs those still waiting to apply say they miss. The
+// walk stays inside the area, so a caller can't learn the links of blocks
+// held only in areas it doesn't read by putting a block that links to them.
+func (s *Server) missingFor(ctx context.Context, a blob.Area, received []cid.Cid) ([][]byte, error) {
+	if len(received) == 0 {
+		return nil, nil
+	}
+
+	hashes := make([]string, len(received))
+	for i, c := range received {
+		hashes[i] = hex.EncodeToString(c.Hash())
+	}
+
+	in, err := json.Marshal(hashes)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[cid.Cid]struct{})
+
+	var out [][]byte
+
+	add := func(c cid.Cid) {
+		if _, ok := seen[c]; ok || len(out) >= maxMissing {
+			return
 		}
 
-		t := time.NewTimer(idleTimeout)
-		defer t.Stop()
+		seen[c] = struct{}{}
+		out = append(out, c.Bytes())
+	}
 
-		for {
-			select {
-			case blk, ok := <-ch:
-				if !ok {
+	err = s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areaID, err := areaID(conn, a)
+		if err != nil {
+			return err
+		}
+
+		if err := sqlitex.Exec(conn, qMissingLinked(), func(stmt *sqlite.Stmt) error {
+			add(cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1))) //nolint:gosec
+			return nil
+		}, string(in), maxMissing, areaID); err != nil {
+			return err
+		}
+
+		return sqlitex.Exec(conn, qStashMissing(), func(stmt *sqlite.Stmt) error {
+			c, err := cid.Decode(stmt.ColumnText(0))
+			if err == nil {
+				add(c)
+			}
+
+			return nil
+		}, string(in))
+	})
+
+	return out, err
+}
+
+// ?1 is a JSON list of hex multihashes, placed in the area ?3.
+// The blocks they link to that the node doesn't hold, through blocks it holds
+// in the area, and the file blocks (Raw or DagPB) they link to that sit only
+// in other areas. Files belong to every area that links them, so the caller
+// sends those again, and the answer doesn't tell whether another area holds
+// them.
+var qMissingLinked = dqb.Str(`
+	WITH RECURSIVE
+	got (id) AS (
+		SELECT b.id
+		FROM json_each(?1) j
+		JOIN blobs b ON b.multihash = unhex(j.value)
+		JOIN blob_placements p ON p.blob = b.id AND p.area = ?3
+	),
+	walk (id) AS (
+		SELECT id FROM got
+		UNION
+		SELECT bl.target
+		FROM walk w
+		JOIN blob_links bl ON bl.source = w.id
+		JOIN blobs t ON t.id = bl.target
+		JOIN blob_placements p ON p.blob = t.id AND p.area = ?3
+		WHERE t.size >= 0
+	)
+	SELECT DISTINCT t.codec, t.multihash
+	FROM walk w
+	JOIN blob_links bl ON bl.source = w.id
+	JOIN blobs t ON t.id = bl.target
+	WHERE t.size < 0
+	OR (t.codec IN (85, 112) AND NOT EXISTS (
+		SELECT 1 FROM blob_placements p WHERE p.blob = t.id AND p.area = ?3
+	))
+	LIMIT ?2
+`)
+
+// The blobs that received blobs still waiting to apply say they miss.
+var qStashMissing = dqb.Str(`
+	SELECT DISTINCT m.value->>'/'
+	FROM json_each(?1) j
+	JOIN blobs b ON b.multihash = unhex(j.value)
+	JOIN stashed_blobs sb ON sb.id = b.id
+	JOIN json_each(sb.extra_attrs, '$.missingBlobs') m
+`)
+
+// maxResolveRanges bounds the ranges one Resolve answer holds.
+const maxResolveRanges = 1024
+
+// maxResolveIRIs bounds the IRIs one Locate names.
+const maxResolveIRIs = 1024
+
+// Resolve implements the Syncing service.
+func (s *Server) Resolve(ctx context.Context, in *p2p.ResolveRequest) (*p2p.ResolveResponse, error) {
+	rd, err := s.readers(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	locate := in.GetLocate()
+	if locate == nil {
+		return nil, status.Error(codes.Unimplemented, "unknown query")
+	}
+
+	if len(locate.Iris) > maxResolveIRIs {
+		return nil, status.Errorf(codes.InvalidArgument, "too many IRIs: must be <= %d", maxResolveIRIs)
+	}
+
+	limit := int(in.Limit)
+	if limit <= 0 || limit > maxResolveRanges {
+		limit = maxResolveRanges
+	}
+
+	out := &p2p.ResolveResponse{}
+	seen := make(map[string]struct{})
+
+	addRange := func(a blob.Area, index []byte) {
+		key := string(a.Node()) + "|" + string(index)
+		if _, ok := seen[key]; ok || len(out.Ranges) >= limit {
+			return
+		}
+
+		seen[key] = struct{}{}
+		out.Ranges = append(out.Ranges, &p2p.Range{Area: areaToProto(a), Start: index, End: prefixEnd(index)})
+	}
+
+	for _, iri := range locate.Iris {
+		if len(out.Ranges) >= limit {
+			break
+		}
+
+		author, tsid, ok := commentID(blob.IRI(iri))
+		if !ok {
+			continue
+		}
+
+		type found struct {
+			area blob.Area
+			path string
+		}
+
+		var hits []found
+
+		if err := s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+			return sqlitex.Exec(conn, qLocateComment(), func(stmt *sqlite.Stmt) error {
+				target := blob.IRI(stmt.ColumnText(0))
+
+				a, err := blob.NewArea(core.Principal(stmt.ColumnBytes(1)), stmt.ColumnText(2))
+				if err != nil {
 					return nil
 				}
 
-				t.Reset(idleTimeout)
-
-				if err := onBlock(blk); err != nil {
-					return err
+				_, path, err := target.SpacePath()
+				if err != nil {
+					return nil
 				}
-			case <-t.C:
+
+				hits = append(hits, found{area: a, path: path})
 				return nil
+			}, []byte(author), tsid)
+		}); err != nil {
+			return nil, err
+		}
+
+		for _, h := range hits {
+			ok, err := rd.canRead(ctx, h.area)
+			if err != nil {
+				return nil, err
+			}
+
+			if !ok {
+				continue
+			}
+
+			addRange(h.area, blob.SyncIndexKey(blob.IndexComment, h.path))
+
+			for _, kind := range syncAreaKinds {
+				a := blob.Area{Space: h.area.Space, Kind: kind}
+
+				ok, err := rd.canRead(ctx, a)
+				if err != nil {
+					return nil, err
+				}
+
+				if ok {
+					addRange(a, blob.SyncIndexKey(blob.IndexDoc, h.path))
+				}
 			}
 		}
 	}
 
-	return fetchFromPeer(ctx, s.dial, pid, a, wants, onBlock)
+	return out, nil
 }
 
-// fetchFromPeer takes blob bytes for an area from one peer, checking each one
-// against its CID.
-func fetchFromPeer(ctx context.Context, dial netDialFunc, pid peer.ID, a blob.Area, wants []cid.Cid, onBlock func(blocks.Block) error) error {
-	if dial == nil {
-		return fmt.Errorf("BUG: no dialer to fetch blobs from %s", pid)
+// The target document's IRI, and the areas, by space and kind, where the
+// comment by the author ?1 with TSID ?2 is live.
+var qLocateComment = dqb.Str(`
+	SELECT r.iri, pk.principal, a.kind
+	FROM comments_live cl
+	JOIN public_keys au ON au.id = cl.authority
+	JOIN resources r ON r.id = cl.resource
+	JOIN blob_placements p ON p.blob = cl.blob_id AND p.live
+	JOIN areas a ON a.id = p.area
+	JOIN public_keys pk ON pk.id = a.space
+	WHERE au.principal = ?1 AND cl.tsid = ?2
+`)
+
+// commentID reads a comment's ID, hm://<author>/<tsid>, from an IRI: an
+// account and a single path segment that's a TSID.
+func commentID(iri blob.IRI) (author core.Principal, tsid string, ok bool) {
+	space, path, err := iri.SpacePath()
+	if err != nil || len(path) < 2 || path[0] != '/' {
+		return nil, "", false
 	}
 
-	c, err := dial(ctx, pid)
-	if err != nil {
-		return err
+	t := blob.TSID(path[1:])
+	if len(t) < blob.MinTSIDLength || len(t) > blob.MaxTSIDLength {
+		return nil, "", false
 	}
 
-	req := &p2p.FetchBlobsRequest{Area: areaToProto(a), Cids: make([]string, 0, len(wants))}
-	for _, w := range wants {
-		req.Cids = append(req.Cids, w.String())
-	}
-
-	stream, err := c.FetchBlobs(ctx, req)
-	if err != nil {
-		return err
-	}
-
-	wanted := make(map[cid.Cid]struct{}, len(wants))
-	for _, w := range wants {
-		wanted[w] = struct{}{}
-	}
-
-	for {
-		msg, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-
-		if err != nil {
-			return err
-		}
-
-		want, err := cid.Decode(msg.Cid)
-		if err != nil {
-			return fmt.Errorf("peer sent an invalid cid %q: %w", msg.Cid, err)
-		}
-
-		if _, ok := wanted[want]; !ok {
-			return fmt.Errorf("peer sent a blob nobody asked for: %s", want)
-		}
-
-		sum, err := want.Prefix().Sum(msg.Data)
-		if err != nil || !sum.Equals(want) {
-			return fmt.Errorf("peer sent bytes that don't match %s", want)
-		}
-
-		blk, err := blocks.NewBlockWithCid(msg.Data, want)
-		if err != nil {
-			return err
-		}
-
-		if err := onBlock(blk); err != nil {
-			return err
+	for _, ch := range t {
+		if ch == '/' {
+			return nil, "", false
 		}
 	}
+
+	if _, _, err := t.Parse(); err != nil {
+		return nil, "", false
+	}
+
+	return space, string(t), true
 }
 
 // getRemoteID extracts the remote peer ID from the gRPC context.

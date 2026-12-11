@@ -48,7 +48,7 @@ This surprises people: **a file uploaded on its own is not public**. Publishing 
 
 Every daemon serves files on its HTTP port at `GET /ipfs/<cid>`. Every [site](./sites.md) passes `/ipfs/*` on its domain straight to its daemon.
 
-- The daemon looks locally first, then on the network over [Bitswap](./network.md).
+- The daemon looks locally first. Then it asks the peers of the areas where a live blob links the CID, with the [`Fetch` call](./network.md): the space's site server and connected Seed peers. A block that nothing live links to isn't looked for.
 - It puts a UnixFS root back together into the whole file.
 - Range requests work, which lets video seek.
 - The [web app](../software/web.md) adds `/hm/api/file/<cid>` and `/hm/api/image/<cid>` on top. With these, signed-in readers can see private files, and pages get resized images.
@@ -74,7 +74,7 @@ Alice drops `talk.pdf` (700 KiB) into a document in the Seed app. <!-- id:F7fiJg
   2. The editor inserts a `File` block with `link: "ipfs://bafybeigd…"` and the name `talk.pdf`. The four blocks sit in Alice's daemon, served to nobody, because nothing placed in that area links them yet. <!-- id:P3WsEsPb -->
   3. Alice publishes. The signed [change](../change.md) links the root CID. The indexer marks the root as live in the default area, and through its `dagpb/chunk` links, the three pieces too. The publish pushes the change, the [Ref](../ref.md) and the four file blocks to Alice's [site](./sites.md). <!-- id:EvgmAJi0 -->
   4. A reader's browser renders the page and requests `https://alice.example/hm/api/file/bafybeigd…?filename=talk.pdf`. The site's web app proxies to its daemon. The daemon puts the PDF back together and streams it with a public, immutable cache header. <!-- id:4BU2UZDt -->
-  5. Bob's Seed app is subscribed to Alice's [space](./spaces.md). It discovers the change on its next wave. The [reconciliation](./network.md) lists the root and the pieces among the missing CIDs. Bitswap fetches the DAG-CBOR blobs first and the PDF in the bulk media tier, so Bob's page text appears before the attachment finishes. <!-- id:JW01eMUG -->
+  5. Bob's Seed app is subscribed to Alice's [space](./spaces.md). It discovers the change on its next wave. The [reconciliation](./network.md) finds the new change and Ref. The daemon fetches them first, then the PDF by its root in the bulk media tier, so Bob's page text appears before the attachment finishes. <!-- id:JW01eMUG -->
 
 To see the UnixFS root and its three links, read the raw block back on any node with `curl https://alice.example/ipfs/bafybeigd….dagjson`. <!-- id:acW0RJ5N -->
 
@@ -88,7 +88,7 @@ To see the UnixFS root and its three links, read the raw block back on any node 
 
 # See also <!-- id:a6roXza4 -->
 
-- [Network](./network.md): how file blocks travel over Bitswap and why bulk media downloads are throttled. <!-- id:v7qNl9Cx -->
+- [Network](./network.md): how file blocks travel with sync and why bulk media downloads are throttled. <!-- id:v7qNl9Cx -->
 - [Sites](./sites.md): the server that proxies `/ipfs/*` for a space. <!-- id:R1efbqFv -->
 - [Seed API](../build/web-api.md): the `/ipfs` routes and the site's file and image services.
 - [Privacy](./privacy.md): the visibility model that files inherit. <!-- id:LvK_E7wX -->

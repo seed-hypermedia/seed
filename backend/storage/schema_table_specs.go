@@ -59,7 +59,8 @@ var tableSpecs = []TableSpec{
 	{Name: T_Fts, Kind: TableKindDerived},
 	{Name: T_FtsIndex, Kind: TableKindDerived},
 	{Name: T_FtsTexts, Kind: TableKindDerived},
-	{Name: T_ResourceBlobs, Kind: TableKindDerived},
+	{Name: T_SyncIndexes, Kind: TableKindDerived},
+	{Name: T_SyncItems, Kind: TableKindDerived},
 	// The maintained RBSR index is derived: drop it on reindex and let it
 	// re-materialize lazily on the next reconcile.
 

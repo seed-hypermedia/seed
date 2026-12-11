@@ -6,7 +6,6 @@ import (
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
-	p2p "seed/backend/genproto/p2p/v1alpha"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
 	"seed/backend/util/sqlite"
@@ -14,6 +13,7 @@ import (
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
+	cbornode "github.com/ipfs/go-ipld-cbor"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -86,58 +86,91 @@ func newAuthorityFixture(t *testing.T) authorityFixture {
 	return f
 }
 
-func (f authorityFixture) list(t *testing.T, a blob.Area, filters []*p2p.Filter) []cid.Cid {
+// indexCIDs lists the blobs an index of an area holds on this node, the same
+// keys a peer reconciles for it.
+func indexCIDs(t *testing.T, db *sqlitex.Pool, a blob.Area, name, param string) []cid.Cid {
 	t.Helper()
+
 	var out []cid.Cid
 
-	require.NoError(t, f.db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
-		var err error
+	require.NoError(t, db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+		id, err := areaID(conn, a)
+		if err != nil {
+			return err
+		}
 
-		out, err = ListAreaBlobs(conn, a, filters)
-		return err
+		key := blob.SyncIndexKey(name, param)
+
+		segs, err := rangeSegments(conn, id, key, prefixEnd(key))
+		if err != nil {
+			return err
+		}
+
+		for _, seg := range segs {
+			items, err := segmentItems(conn, seg, 0)
+			if err != nil {
+				return err
+			}
+
+			for _, it := range items {
+				c, err := tailCID(it.tail)
+				if err != nil {
+					return err
+				}
+
+				out = append(out, c)
+			}
+		}
+
+		return nil
 	}))
+
 	return out
 }
 
-// An area's sync set carries the authority its claims need: the writer
-// Capability live in the area, the chain of agent Capabilities from other
-// spaces that lets the signer sign, and the signers' Profiles, but nothing
-// private from those spaces.
-func TestAreaSetCarriesAuthority(t *testing.T) {
+// A document's index holds its Ref and Changes, the identity index of the
+// area holds the writer Capability, and each agent Capability sits in the
+// identity index of both its issuer's and its delegate's public areas, so a
+// requester that meets an unknown signer finds what lets it sign. Nothing
+// private leaks into those indexes.
+func TestIndexesCarryAuthority(t *testing.T) {
 	t.Parallel()
 	f := newAuthorityFixture(t)
-	area := blob.Area{Space: f.owner.Principal(), Kind: blob.AreaDefault}
+	alice := f.owner.Principal()
+	defaultArea := blob.Area{Space: alice, Kind: blob.AreaDefault}
 
-	for _, tc := range []struct {
-		name    string
-		filters []*p2p.Filter
-	}{
-		{"whole area", nil},
-		{"exact child", []*p2p.Filter{{Resource: string(f.child)}}},
-		{"recursive child", []*p2p.Filter{{Resource: string(f.child), Recursive: true}}},
-		{"typed exact", []*p2p.Filter{{Resource: string(f.child), Types: []string{"Ref"}}}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := f.list(t, area, tc.filters)
-			require.Contains(t, got, f.doc[1].Cid(), "the document's Ref is in the set")
+	doc := indexCIDs(t, f.db, defaultArea, blob.IndexDoc, "/parent/child")
+	require.ElementsMatch(t, []cid.Cid{f.doc[0].Cid(), f.doc[1].Cid()}, doc, "the document's index holds its Ref and Change")
 
-			if tc.filters == nil || len(tc.filters[0].Types) == 0 {
-				require.Contains(t, got, f.profile.Cid(), "the Profile of a signer in the chain comes along")
-			}
-			for _, c := range f.caps {
-				require.Contains(t, got, c.Cid(), "the writer grant and both agent hops must come along")
-			}
+	require.Contains(t, indexCIDs(t, f.db, defaultArea, blob.IndexID, ""), f.caps[0].Cid(), "the writer Capability is filed in the area it applies in")
 
+	for _, c := range f.caps[1:] {
+		v := &blob.Capability{}
+		require.NoError(t, cbornode.DecodeInto(c.RawData(), v))
+
+		issuer := indexCIDs(t, f.db, blob.Area{Space: v.Space(), Kind: blob.AreaPublic}, blob.IndexID, "")
+		require.Contains(t, issuer, c.Cid(), "an agent Capability is filed in its issuer's public area")
+
+		delegate := indexCIDs(t, f.db, blob.Area{Space: v.Delegate, Kind: blob.AreaPublic}, blob.IndexID, "")
+		require.Contains(t, delegate, c.Cid(), "and in its delegate's public area")
+	}
+
+	carol := indexCIDs(t, f.db, blob.Area{Space: coretest.NewTester("carol").Account.Principal(), Kind: blob.AreaPublic}, blob.IndexID, "")
+	require.Contains(t, carol, f.profile.Cid(), "a Profile is filed in its account's public area")
+
+	for _, kind := range syncAreaKinds {
+		for _, name := range []string{blob.IndexID, blob.IndexDoc} {
 			for _, b := range f.private {
-				require.NotContains(t, got, b.Cid(), "authority must not bring in private documents")
+				require.NotContains(t, indexCIDs(t, f.db, blob.Area{Space: alice, Kind: kind}, name, "/private"), b.Cid())
+				require.NotContains(t, indexCIDs(t, f.db, blob.Area{Space: alice, Kind: kind}, name, ""), b.Cid())
 			}
-		})
+		}
 	}
 }
 
-// A comment signed by a session key syncs with the agent Capability that lets
-// it sign, even when the sync asks only for Comments.
-func TestCommentOnlySetIncludesDelegationProof(t *testing.T) {
+// A comment is filed under the document it's on, in that document's space,
+// even when another account's session key signed it.
+func TestCommentIndexedUnderTarget(t *testing.T) {
 	t.Parallel()
 
 	db := storage.MakeTestDB(t)
@@ -154,45 +187,21 @@ func TestCommentOnlySetIncludesDelegationProof(t *testing.T) {
 	require.NoError(t, err)
 	agent, err := blob.NewCapability(bob.Account, bob.Device.Principal(), bob.Account.Principal(), "", blob.RoleAgent, "", clock.MustNow())
 	require.NoError(t, err)
-	// Bob's session key comments on Alice's document on behalf of Bob.
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), alice.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
 		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, agent, comment}))
 
-	var got []cid.Cid
+	area := blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}
+	require.Equal(t, []cid.Cid{comment.Cid()}, indexCIDs(t, db, area, blob.IndexComment, "/doc"))
+	require.NotContains(t, indexCIDs(t, db, area, blob.IndexDoc, "/doc"), comment.Cid(), "comments have their own index")
 
-	require.NoError(t, db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
-		got, err = ListAreaBlobs(conn, blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}, []*p2p.Filter{{
-			Resource: "hm://" + alice.Principal().String() + "/doc",
-			Types:    []string{"Comment"},
-		}})
-		return err
-	}))
-
-	require.Contains(t, got, comment.Cid())
-	require.Contains(t, got, agent.Cid(), "a receiver can't index the delegated comment without its AGENT capability")
-	require.NotContains(t, got, ref.Cid(), "the type filter still applies to everything else")
-
-	// A filter can name the comment by its ID, which no document has, even an
-	// ID under another account than the space whose area holds it.
-	tsid, err := sqlitex.QueryOnePool[string](t.Context(), db, "SELECT tsid FROM comments_live")
-	require.NoError(t, err)
-	require.NoError(t, db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
-		got, err = ListAreaBlobs(conn, blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}, []*p2p.Filter{{
-			Resource: "hm://" + bob.Account.Principal().String() + "/" + tsid,
-		}})
-		return err
-	}))
-	require.Contains(t, got, comment.Cid())
-	require.Contains(t, got, agent.Cid())
-	require.Contains(t, got, ref.Cid(), "the document it's on comes along, since applying the comment needs it")
+	device := blob.Area{Space: bob.Device.Principal(), Kind: blob.AreaPublic}
+	require.Contains(t, indexCIDs(t, db, device, blob.IndexID, ""), agent.Cid(), "the session key's public area leads to its account")
 }
 
-// A space's public area syncs with the Contacts other accounts made about it,
-// including those a session key signed, with what lets that key sign, and
-// with the Profiles of the accounts behind them.
-func TestPublicSetIncludesFollowers(t *testing.T) {
+// A Contact is filed under its author's contacts and its subject's followers.
+func TestContactIndexedForBothAccounts(t *testing.T) {
 	t.Parallel()
 
 	db := storage.MakeTestDB(t)
@@ -203,30 +212,44 @@ func TestPublicSetIncludesFollowers(t *testing.T) {
 	alice := coretest.NewTester("alice").Account
 	bob := coretest.NewTester("bob")
 
-	aliceProfile, err := blob.NewProfile(alice, "Alice", "", "", blob.ProfileSettings{}, clock.MustNow())
-	require.NoError(t, err)
-	bobProfile, err := blob.NewProfile(bob.Account, "Bob", "", "", blob.ProfileSettings{}, clock.MustNow())
-	require.NoError(t, err)
 	agent, err := blob.NewCapability(bob.Account, bob.Device.Principal(), bob.Account.Principal(), "", blob.RoleAgent, "", clock.MustNow())
 	require.NoError(t, err)
 	contact, err := blob.NewContact(bob.Device, "", bob.Account.Principal(), alice.Principal(), "Alice", nil, clock.MustNow())
 	require.NoError(t, err)
-	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{aliceProfile, bobProfile, agent, contact}))
+	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{agent, contact}))
 
-	list := func(kind blob.AreaKind) []cid.Cid {
-		var got []cid.Cid
+	bobPublic := blob.Area{Space: bob.Account.Principal(), Kind: blob.AreaPublic}
+	alicePublic := blob.Area{Space: alice.Principal(), Kind: blob.AreaPublic}
 
-		require.NoError(t, db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
-			got, err = ListAreaBlobs(conn, blob.Area{Space: alice.Principal(), Kind: kind}, nil)
-			return err
-		}))
-		return got
-	}
+	require.Equal(t, []cid.Cid{contact.Cid()}, indexCIDs(t, db, bobPublic, blob.IndexContact, ""))
+	require.Equal(t, []cid.Cid{contact.Cid()}, indexCIDs(t, db, alicePublic, blob.IndexFollower, ""))
+	require.Empty(t, indexCIDs(t, db, alicePublic, blob.IndexContact, ""), "Alice made no contacts")
+	require.Empty(t, indexCIDs(t, db, blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}, blob.IndexFollower, ""), "followers sit in the public area only")
+}
 
-	public := list(blob.AreaPublic)
-	for _, b := range []blocks.Block{aliceProfile, contact, agent, bobProfile} {
-		require.Contains(t, public, b.Cid())
-	}
+// A writer Capability is filed in its delegate's private area only once
+// someone sends it there, so that area's readers, such as the delegate's
+// server, don't learn of it from the area it applies in.
+func TestWriterCapabilityCopyNeedsASend(t *testing.T) {
+	t.Parallel()
 
-	require.NotContains(t, list(blob.AreaDefault), contact.Cid(), "followers come with the public area only")
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	alice := coretest.NewTester("alice").Account
+	bob := coretest.NewTester("bob").Account.Principal()
+
+	capability, err := blob.NewCapability(alice, bob, alice.Principal(), "", blob.RoleWriter, "", cclock.New().MustNow())
+	require.NoError(t, err)
+
+	home := blob.Area{Space: alice.Principal(), Kind: blob.AreaDefault}
+	bobPrivate := blob.Area{Space: bob, Kind: blob.AreaPrivate}
+
+	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: home, Origin: blob.OriginLocal}, []blocks.Block{capability}))
+	require.Contains(t, indexCIDs(t, db, home, blob.IndexID, ""), capability.Cid())
+	require.NotContains(t, indexCIDs(t, db, bobPrivate, blob.IndexID, ""), capability.Cid(), "nobody sent it to the delegate's private area")
+
+	require.NoError(t, idx.Place(t.Context(), blob.Send{Area: bobPrivate, Origin: blob.OriginLocal}, []blocks.Block{capability}))
+	require.Contains(t, indexCIDs(t, db, bobPrivate, blob.IndexID, ""), capability.Cid(), "sent there, it's served there")
 }

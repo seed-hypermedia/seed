@@ -35,6 +35,9 @@ const (
 	OriginFetched Origin = "fetched"
 	// OriginLegacy is a placement the upgrade to areas worked out.
 	OriginLegacy Origin = "legacy"
+	// OriginCopy is a copy of a public claim in another public area it
+	// concerns, placed when the claim applies.
+	OriginCopy Origin = "copy"
 )
 
 // Send is one delivery of blobs into an area: a push, a pull, a local store
@@ -57,7 +60,11 @@ type claimRule struct {
 	home Area
 	// also lists other areas the claim may sit in without applying there,
 	// where it's live all the same: a writer Capability's copy in the
-	// private area of the account it names.
+	// private area of the account it names, an agent Capability's copy in
+	// the public area of its delegate, and a Contact's copy in the public
+	// area of its subject. Copies of public claims are placed when the claim
+	// applies, so an unknown session key leads to its account, and an
+	// account's followers sync with it.
 	also []Area
 	// public claims (Profiles, agent Capabilities and Contacts) are always
 	// public. Sent anywhere, they're placed in their home area.
@@ -79,14 +86,16 @@ func (r claimRule) accepts(a Area) bool {
 }
 
 // placeIn is the area a claim goes into when sent into a. ok is false when the
-// claim names another area and the send must fail.
+// claim names another area and the send must fail. Claims that are always
+// public go to their home area wherever they're sent, since they apply only
+// there; applying places their copies.
 func (r claimRule) placeIn(a Area) (Area, bool) {
-	if !r.claim || r.accepts(a) {
-		return a, true
+	if r.claim && r.public {
+		return r.home, true
 	}
 
-	if r.public {
-		return r.home, true
+	if !r.claim || r.accepts(a) {
+		return a, true
 	}
 
 	return Area{}, false
@@ -126,7 +135,12 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 			return claimRule{}, err
 		}
 
-		return claimRule{claim: true, home: Area{Space: v.AccountPrincipal(), Kind: AreaPublic}, public: true}, nil
+		rule := claimRule{claim: true, home: Area{Space: v.AccountPrincipal(), Kind: AreaPublic}, public: true}
+		if len(v.Subject) > 0 && !v.Subject.Equal(v.AccountPrincipal()) {
+			rule.also = []Area{{Space: v.Subject, Kind: AreaPublic}}
+		}
+
+		return rule, nil
 	case TypeCapability:
 		v := &Capability{}
 		if err := cbornode.DecodeInto(data, v); err != nil {
@@ -134,7 +148,12 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 		}
 
 		if v.Role == RoleAgent {
-			return claimRule{claim: true, home: Area{Space: v.Space(), Kind: AreaPublic}, public: true}, nil
+			rule := claimRule{claim: true, home: Area{Space: v.Space(), Kind: AreaPublic}, public: true}
+			if !v.Delegate.Equal(v.Space()) {
+				rule.also = []Area{{Space: v.Delegate, Kind: AreaPublic}}
+			}
+
+			return rule, nil
 		}
 
 		return claimRule{
@@ -274,6 +293,10 @@ func (b *indexBatch) placeBlob(conn *sqlite.Conn, blobID int64, area Area, rule 
 
 	b.placed = append(b.placed, placement{blob: blobID, area: areaID})
 
+	if live == 1 {
+		b.copies = append(b.copies, placement{blob: blobID, area: areaID})
+	}
+
 	return true, nil
 }
 
@@ -332,30 +355,46 @@ func (idx *indexingCtx) checkClaimPlacement(c cid.Cid, data []byte) error {
 	idx.claimAreaID = areaID
 
 	// A copy where the claim can't apply is live all the same. Reindexing
-	// clears live flag, so this restores it.
+	// clears live flag, so this restores it. Copies of public claims are
+	// placed here: everyone reads them anyway.
 	for _, a := range rule.also {
-		if err := sqlitex.Exec(idx.conn, qServeCopy(), nil, idx.blobID, string(a.Node())); err != nil {
-			return err
-		}
-	}
-
-	if idx.batch.legacy {
-		if err := sqlitex.Exec(idx.conn, qInsertPlacement(), nil, idx.blobID, areaID, 0, string(OriginLegacy), nil, time.Now().UnixMilli()); err != nil {
+		alsoID, err := idx.batch.areaID(idx.conn, a)
+		if err != nil {
 			return err
 		}
 
-		for _, a := range rule.also {
-			alsoID, err := idx.batch.areaID(idx.conn, a)
-			if err != nil {
+		switch {
+		case rule.public:
+			if err := sqlitex.Exec(idx.conn, qInsertPlacement(), nil, idx.blobID, alsoID, 1, string(OriginCopy), nil, time.Now().UnixMilli()); err != nil {
 				return err
 			}
-
+		case idx.batch.legacy:
+			// The upgrade places every copy, standing in for a send.
 			if err := sqlitex.Exec(idx.conn, qInsertPlacement(), nil, idx.blobID, alsoID, 1, string(OriginLegacy), nil, time.Now().UnixMilli()); err != nil {
 				return err
 			}
 		}
 
-		return nil
+		if err := sqlitex.Exec(idx.conn, qServeCopy(), nil, idx.blobID, alsoID); err != nil {
+			return err
+		}
+
+		// Only a copy someone placed there is served there. A writer
+		// Capability is copied to its delegate's private area only when sent
+		// there, so it reaches no reader of that area who doesn't read the
+		// area it applies in.
+		placed, err := sqlitex.QueryOne[int](idx.conn, qIsPlaced(), idx.blobID, alsoID)
+		if err != nil {
+			return err
+		}
+
+		if placed == 1 {
+			idx.batch.copies = append(idx.batch.copies, placement{blob: idx.blobID, area: alsoID})
+		}
+	}
+
+	if idx.batch.legacy {
+		return sqlitex.Exec(idx.conn, qInsertPlacement(), nil, idx.blobID, areaID, 0, string(OriginLegacy), nil, time.Now().UnixMilli())
 	}
 
 	placed, err := sqlitex.QueryOne[int](idx.conn, qIsPlaced(), idx.blobID, areaID)
@@ -375,7 +414,7 @@ func (idx *indexingCtx) checkClaimPlacement(c cid.Cid, data []byte) error {
 
 var qServeCopy = dqb.Str(`
 	UPDATE blob_placements SET live = 1
-	WHERE blob = ?1 AND area = (SELECT id FROM areas WHERE node = ?2) AND live = 0
+	WHERE blob = ?1 AND area = ?2 AND live = 0
 `)
 
 var qIsPlaced = dqb.Str(`SELECT EXISTS (SELECT 1 FROM blob_placements WHERE blob = ?1 AND area = ?2)`)

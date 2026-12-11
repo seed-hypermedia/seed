@@ -3,16 +3,33 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { FetchBlobsRequest, FetchBlobsResponse, PushBlobsProgress, PushBlobsRequest, ReconcileAreaRequest, ReconcileAreaResponse } from "./syncing_pb";
+import { FetchRequest, FetchResponse, PutRequest, PutResponse, ResolveRequest, ResolveResponse, SummarizeRequest, SummarizeResponse } from "./syncing_pb";
 import { MethodKind } from "@bufbuild/protobuf";
 
 /**
- * Syncing moves blobs between nodes, one area of a space at a time.
+ * Syncing serves writes as ranges of keys, each range inside one area of a
+ * space. Within an area, every synced write has a key, index ‖ ts ‖ cid:
  *
- * Every blob a node holds sits in one or more areas, and a node gives a blob
- * only to someone who reads an area where it's live. Every call names one
- * area. For an area that isn't open, the caller first introduces itself with
- * its account key through the P2P Authenticate call.
+ *   - index is the index's name and version, 00, a parameter, and 00, such as
+ *     "doc.1" 00 "/a/b" 00 for the document /a/b. Names and parameters never
+ *     contain 00.
+ *   - ts is the write's timestamp in milliseconds, 8 bytes big-endian, and 0
+ *     for unsigned blobs.
+ *   - cid is the blob's CID in binary.
+ *
+ * Keys compare as bytes. A requester reconciles by summarizing ranges and
+ * fetching what it lacks. The server keeps no state between calls, and checks
+ * on every call that the caller reads each area it names: for an area that
+ * isn't open, the caller first introduces itself with an account key through
+ * the P2P Authenticate call.
+ *
+ * Indexes: "id.1" (Profiles and Capabilities live in the area), "doc.1" (a
+ * document's Refs, the Changes their heads reach, and the Objects those
+ * reach; the parameter is the document's path), "comment.1" (Comments on a
+ * document; the parameter is the document's path), "contact.1" (Contacts an
+ * account made, in its public area) and "follower.1" (Contacts others made
+ * about an account, in its public area). An index a server doesn't know is
+ * empty to it.
  *
  * @generated from service com.seed.p2p.v1alpha.Syncing
  */
@@ -20,41 +37,55 @@ export const Syncing = {
   typeName: "com.seed.p2p.v1alpha.Syncing",
   methods: {
     /**
-     * Reconciles the set of blobs the server serves in an area, or for some
-     * documents in it, with the caller's own set.
+     * Summarizes ranges: their keys when few, otherwise fingerprints of buckets
+     * that cut each range into parts of about equal count.
      *
-     * @generated from rpc com.seed.p2p.v1alpha.Syncing.ReconcileArea
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.Summarize
      */
-    reconcileArea: {
-      name: "ReconcileArea",
-      I: ReconcileAreaRequest,
-      O: ReconcileAreaResponse,
+    summarize: {
+      name: "Summarize",
+      I: SummarizeRequest,
+      O: SummarizeResponse,
       kind: MethodKind.Unary,
     },
     /**
-     * Gives the bytes of blobs the server serves in an area the caller reads.
-     * Blobs it doesn't serve there are left out.
+     * Gives blocks live in an area: by CID, every write in a range, or the
+     * blocks of a file. Blocks the server lacks, or doesn't serve in the area,
+     * are left out.
      *
-     * @generated from rpc com.seed.p2p.v1alpha.Syncing.FetchBlobs
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.Fetch
      */
-    fetchBlobs: {
-      name: "FetchBlobs",
-      I: FetchBlobsRequest,
-      O: FetchBlobsResponse,
+    fetch: {
+      name: "Fetch",
+      I: FetchRequest,
+      O: FetchResponse,
       kind: MethodKind.ServerStreaming,
     },
     /**
-     * Pushes blobs into an area of the server. The server fetches the blobs it
-     * lacks from the caller, which must serve them in the same area. Claims go
-     * first, and a claim naming another area fails the whole push.
+     * Takes blocks into an area. The caller streams the blocks and closes its
+     * side. The server places them as they arrive, streams back progress, and
+     * ends with a response listing the CIDs it still lacks to apply what it
+     * got, which the caller sends in another call if it holds them.
      *
-     * @generated from rpc com.seed.p2p.v1alpha.Syncing.PushBlobs
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.Put
      */
-    pushBlobs: {
-      name: "PushBlobs",
-      I: PushBlobsRequest,
-      O: PushBlobsProgress,
-      kind: MethodKind.ServerStreaming,
+    put: {
+      name: "Put",
+      I: PutRequest,
+      O: PutResponse,
+      kind: MethodKind.BiDiStreaming,
+    },
+    /**
+     * Finds ranges that match a query over the server's read model. The answer
+     * is a hint: the caller reads the ranges with the calls above.
+     *
+     * @generated from rpc com.seed.p2p.v1alpha.Syncing.Resolve
+     */
+    resolve: {
+      name: "Resolve",
+      I: ResolveRequest,
+      O: ResolveResponse,
+      kind: MethodKind.Unary,
     },
   }
 } as const;

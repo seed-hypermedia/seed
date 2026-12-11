@@ -8,13 +8,10 @@ import (
 	"seed/backend/config"
 	"seed/backend/core"
 	"seed/backend/ipfs"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"seed/backend/keyline"
 
 	docspb "seed/backend/genproto/documents/v3alpha"
 	p2p "seed/backend/genproto/p2p/v1alpha"
-	"seed/backend/hmnet/syncing/rbsr"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,7 +21,6 @@ import (
 	"seed/backend/util/sqlite/sqlitex"
 	"seed/backend/util/syncperf"
 
-	"github.com/ipfs/boxo/exchange"
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/host"
@@ -37,16 +33,6 @@ import (
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
 )
-
-// rbsrMsgSizeBytes caps each ReconcileBlobs response payload. RBSR splits
-// ranges to fit; a smaller budget forces more rounds, each of which re-runs
-// Server.loadStore on the server. 1 MiB matches the scale implied by
-// MReconcileServerStoreSize buckets (up to 4 M items) and leaves 8× headroom
-// below maxP2PMessageSize (8 MiB, see backend/hmnet/client.go). Both client
-// (Service.syncWithPeer) and server (Server.ReconcileBlobs) MUST use the
-// same value — the budget governs the response size on each side, and an
-// asymmetric pair would risk a peer rejecting a too-large message.
-const rbsrMsgSizeBytes = 1 * 1024 * 1024
 
 // Metrics. This is exported as a temporary measure,
 // because we have mostly the same code duplicated in groups and in syncing.
@@ -445,7 +431,6 @@ type subscriptionMap map[peer.ID]map[string]entityScope
 
 // bitswap is a subset of the bitswap that is used by syncing service.
 type bitswap interface {
-	NewSession(context.Context) exchange.Fetcher
 	FindProvidersAsync(context.Context, cid.Cid, int) <-chan peer.AddrInfo
 }
 
@@ -469,6 +454,7 @@ type Index interface {
 	Place(context.Context, blob.Send, []blocks.Block) error
 	Get(context.Context, cid.Cid) (blocks.Block, error)
 	IsOpen(context.Context, blob.Area) (bool, error)
+	CanRead(ctx context.Context, a blob.Area, principals ...keyline.Node) (bool, error)
 	IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error)
 	PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error)
 	GetSiteURL(ctx context.Context, space core.Principal) (string, error)
@@ -1116,24 +1102,10 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	// One bitswap session for the entire discovery task instead of one per
-	// peer-sync. boxo bitswap allocates a session goroutine plus a handful
-	// of messagequeue / donthave-timeout goroutines per session, so with
-	// maxPeerConcurrency=20 the prior per-peer-sync model spun up O(20)
-	// sessions per task. Sharing within a task drops that to 1.
-	bswap := s.bitswap.NewSession(ctx)
-
-	// claimedBlocks dedups the persist side across peer goroutines. The shared
-	// bitswap session above hands each fetched block to EVERY peer goroutine
-	// whose reconcile wanted it, so without this each block is PutMany'd once
-	// per peer that wanted it (observed ~90% of writes landing as "exists",
-	// saturating the single daemon-wide SQLite writer). Keyed by multihash (the
-	// blockstore's key): the first goroutine to claim a block persists it, the
-	// rest skip — each block is written exactly once per discovery task.
+	// claimedBlocks dedups the persist side across peer goroutines: peers
+	// that serve the same ranges send the same blocks, and the first
+	// goroutine to get a block for an area persists it, the rest skip.
 	var claimedBlocks sync.Map
-
-	// Each area's local set is built once per wave and shared by every peer.
-	stores := newAreaStores(s.db)
 
 	// Daemon-wide single-writer persist feeder, shared across every concurrent
 	// discovery so block writes never contend on the SQLite write connection.
@@ -1191,7 +1163,7 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 				var err error
 				s.log.Debug("Syncing with peer", zap.String("PID", p.pid.String()))
 
-				if xerr := s.syncWithPeer(tierCtx, p.pid, p.eids, stores, prog, auth, blobTypes, bswap, &claimedBlocks, pf); xerr != nil {
+				if xerr := s.syncWithPeer(tierCtx, p.pid, p.eids, prog, auth, blobTypes, &claimedBlocks, pf); xerr != nil {
 					s.log.Debug("Could not sync with content", zap.String("PID", p.pid.String()), zap.Error(xerr))
 					err = fmt.Errorf("failed to sync objects: %w", xerr)
 				}
@@ -1299,135 +1271,6 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 	return res
 }
 
-func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string]entityScope, stores *areaStores, prog *Progress, auth *authInfo, blobTypes []string, bswap exchange.Fetcher, claimedBlocks *sync.Map, pf *persistFeeder) (err error) {
-	// lastPhase tracks the most recent phase we entered. On error it's used to
-	// classify the failure into an outcome counter label.
-	lastPhase := "dial"
-	defer func() {
-		MSyncOutcomeTotal.WithLabelValues(classifySyncOutcome(lastPhase, err)).Inc()
-	}()
-
-	// Can't sync with self.
-	if s.host.Network().LocalPeer() == pid {
-		s.log.Debug("Sync with self attempted")
-		return fmt.Errorf("can't sync with self")
-	}
-	prog.PeersFound.Add(1)
-	{
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.cfg.TimeoutPerPeer)
-		defer cancel()
-	}
-
-	dialStart := time.Now()
-	// Auto-authenticate if this peer is a siteURL server for a space we have access to.
-	// We only authenticate with keys that have access to spaces where this peer is the siteURL server.
-	if auth != nil {
-		if keys, ok := auth.peerKeys[pid]; ok {
-			for _, kp := range keys {
-				if err := s.authenticateWithPeer(ctx, auth.addrInfos[pid], kp); err != nil {
-					s.log.Debug("Auto-authentication failed", zap.String("account", kp.Principal().String()), zap.Error(err))
-				}
-			}
-		}
-	}
-
-	// Snapshot connection-cache state BEFORE dialing so the first reconcile
-	// round can be labeled new_conn when we paid the dial cost vs.
-	// reused_conn when the gRPC conn was already cached.
-	connCachedBefore := s.isConnCached != nil && s.isConnCached(pid)
-
-	c, err := func() (p2p.SyncingClient, error) {
-		leaveStage := syncperf.Default.EnterStage(syncperf.StageConnecting, commonSpace(eids))
-		defer leaveStage()
-		dialCtx, dialCancel := context.WithTimeout(ctx, dialTimeout)
-		defer dialCancel()
-		return s.rbsrClient(dialCtx, pid)
-	}()
-	MSyncPeerPhaseSeconds.WithLabelValues("dial").Observe(time.Since(dialStart).Seconds())
-	if err != nil {
-		// Only a genuine dial failure benches a peer. A cancelled context means
-		// we tore the wave down, which says nothing about the peer.
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			s.peerBackoff.Fail(pid)
-		}
-		return err
-	}
-	// The dial succeeded, so anything that fails from here on is our side or the
-	// RPC, not reachability. Clearing here (rather than at the end of the sync)
-	// keeps a peer that reconciles fine but returns an RPC error in the pool.
-	s.peerBackoff.Succeed(pid)
-	lastPhase = "auth"
-
-	// A space syncs area by area. The peer answers for each area only what
-	// it serves there, to readers of the area.
-	filters := make([]*p2p.Filter, 0, len(eids))
-	skipBulk := false
-	spaces := make(map[core.PrincipalUnsafeString]core.Principal)
-	for eid, sc := range eids {
-		filters = append(filters, &p2p.Filter{Resource: eid, Recursive: sc.Recursive, DepthOne: sc.DepthOne, Types: blobTypes})
-		if sc.StructureOnly {
-			skipBulk = true
-		}
-
-		space, _, err := blob.IRI(eid).SpacePath()
-		if err != nil {
-			return err
-		}
-
-		spaces[space.UnsafeString()] = space
-	}
-
-	var synced int
-
-	for _, space := range spaces {
-		for _, kind := range syncAreaKinds {
-			a := blob.Area{Space: space, Kind: kind}
-
-			open, pull, err := s.shouldPull(ctx, a, auth)
-			if err != nil {
-				return err
-			}
-
-			if !pull {
-				continue
-			}
-
-			// The first reconcile message already describes what we hold in
-			// the area, so a closed area goes only to peers that read it.
-			if !open {
-				ok, err := s.index.PeerCanRead(ctx, pid, a)
-				if err != nil {
-					return err
-				}
-
-				if !ok {
-					continue
-				}
-			}
-
-			store, err := stores.get(ctx, a, filters)
-			if err != nil {
-				return err
-			}
-
-			err = syncResources(ctx, pid, c, s.db, s.index, s.classifyMediaTiers, bswap, s.rbsrClient, s.log, a, open, filters, skipBulk, store, prog, claimedBlocks, &s.inflight, &lastPhase, connCachedBefore && synced == 0, pf)
-			if status.Code(err) == codes.PermissionDenied {
-				// The peer won't tell us about this area. Others may.
-				continue
-			}
-
-			if err != nil {
-				return err
-			}
-
-			synced++
-		}
-	}
-
-	return nil
-}
-
 // shouldPull reports whether this node should pull an area, and whether
 // everyone reads it. Everyone pulls open areas. Only private members pull the others,
 // and the space's server, which is the one asking for them on their behalf.
@@ -1499,453 +1342,6 @@ func classifySyncOutcome(phase string, err error) string {
 	}
 }
 
-func syncResources(
-	ctx context.Context,
-	pid peer.ID,
-	c p2p.SyncingClient,
-	db *sqlitex.Pool,
-	idx Index,
-	classifyMedia mediaTierFunc,
-	sess exchange.Fetcher,
-	dial netDialFunc,
-	log *zap.Logger,
-	area blob.Area,
-	open bool,
-	filters []*p2p.Filter,
-	skipBulk bool,
-	store rbsr.Store,
-	prog *Progress,
-	claimedBlocks *sync.Map,
-	inflight *sync.Map,
-	phase *string,
-	connCachedAtStart bool,
-	pf *persistFeeder,
-) (err error) {
-	ctx = blob.ContextWithUnreadsTracking(ctx)
-
-	// The space this peer-sync is pulling for. Used to attribute media bytes,
-	// which carry no space of their own, and to break the stage timings down
-	// per space.
-	syncSite := area.Space.String()
-
-	mSyncsInFlight.Inc()
-	defer func() {
-		mSyncsInFlight.Dec()
-		mSyncsTotal.Inc()
-		if err != nil {
-			mSyncErrorsTotal.Inc()
-		}
-	}()
-	log = log.With(
-		zap.String("peer", pid.String()),
-		zap.Stringer("area", area),
-	)
-	if _, ok := ctx.Deadline(); !ok {
-		return fmt.Errorf("BUG: syncEntity must have timeout")
-	}
-
-	ne, err := rbsr.NewSession(store, rbsrMsgSizeBytes)
-	if err != nil {
-		return fmt.Errorf("failed to Init Syncing Session: %w", err)
-	}
-
-	msg, err := ne.Initiate()
-	if err != nil {
-		return err
-	}
-
-	var (
-		allWants []cid.Cid
-		wantsIdx = make(map[cid.Cid]int)
-		rounds   int
-
-		// We'll be reusing the slices for haves and wants on each round trip to reduce allocations.
-		haves [][]byte
-		wants [][]byte
-	)
-	*phase = "reconcile_rpc"
-	for msg != nil {
-		rounds++
-		if rounds > 1000 {
-			return fmt.Errorf("too many rounds of interactive syncing")
-		}
-		// One observation per ReconcileBlobs RPC call. The prior once-per-sync
-		// timing hid cases where many cheap rounds accumulated vs. a single
-		// slow round; per-round data makes that distinction visible.
-		// Round 1 carries the new_conn/reused_conn label captured before the
-		// dial; later rounds reuse the (now cached) gRPC conn by definition.
-		connReuse := "reused_conn"
-		if rounds == 1 && !connCachedAtStart {
-			connReuse = "new_conn"
-		}
-		// reconcileRoundTimeout caps a single ReconcileBlobs RPC. Resets between
-		// rounds so a multi-round sync isn't punished cumulatively. Sized with
-		// ~3x headroom over the observed reused_conn p99 (4.79s) — generous
-		// enough that healthy round-1 reconciles against gateways with big
-		// filters complete, tight enough that a hung server doesn't dominate
-		// the user-visible discovery wall-clock.
-		const reconcileRoundTimeout = 15 * time.Second
-		rpcStart := time.Now()
-		leaveStage := syncperf.Default.EnterStage(syncperf.StageExchange, syncSite)
-		roundCtx, roundCancel := context.WithTimeout(ctx, reconcileRoundTimeout)
-		res, rerr := c.ReconcileArea(roundCtx, &p2p.ReconcileAreaRequest{
-			Area:    areaToProto(area),
-			Ranges:  msg,
-			Filters: filters,
-		})
-		roundCancel()
-		leaveStage()
-		rpcDur := time.Since(rpcStart)
-		rpcElapsed := rpcDur.Seconds()
-		MSyncPeerPhaseSeconds.WithLabelValues("reconcile_rpc").Observe(rpcElapsed)
-		MReconcileClientRoundSeconds.WithLabelValues(connReuse).Observe(rpcElapsed)
-		if rerr != nil {
-			return rerr
-		}
-		msg = res.Ranges
-
-		// Clear the haves and wants from the previous round-trip.
-		haves = haves[:0]
-		wants = wants[:0]
-		msg, err = ne.ReconcileWithIDs(msg, &haves, &wants)
-		if err != nil {
-			return err
-		}
-
-		for _, want := range wants {
-			blockCid, werr := cid.Cast(want)
-			if werr != nil {
-				return werr
-			}
-			prog.BlobsDiscovered.Add(1)
-			wantsIdx[blockCid] = len(allWants)
-			allWants = append(allWants, blockCid)
-		}
-	}
-
-	MSyncWantedBlobsPerPeer.Observe(float64(len(allWants)))
-	// Diagnostic tally: record this peer's reconciled want-count (raw, pre-preflight
-	// = "what this peer has that we lack"). The straggler watcher reads the
-	// max/empties to decide when to drop stragglers.
-	prog.recordReconcile(len(allWants))
-
-	if len(allWants) == 0 {
-		log.Debug("Peer does not have new content")
-		return nil
-	}
-
-	// Pre-flight placement filter. Blobs already placed in the area need
-	// nothing. A blob we serve openly can be placed by its hash alone, since
-	// anyone could read it anyway. Everything else is fetched from the peer,
-	// even when we hold its bytes in another area: the peer proves it holds
-	// the blob before we serve it to the area's readers.
-	*phase = "preflight_has"
-	preflightStart := time.Now()
-	filtered := allWants[:0]
-	var preflightSkipped int
-	var known []blocks.Block
-
-	for _, wc := range allWants {
-		placed, openly, herr := localPlacement(ctx, db, area, wc)
-		if herr != nil {
-			filtered = append(filtered, wc)
-			continue
-		}
-
-		if placed {
-			preflightSkipped++
-			continue
-		}
-
-		if openly {
-			if blk, gerr := idx.Get(ctx, wc); gerr == nil {
-				known = append(known, blk)
-				continue
-			}
-		}
-
-		filtered = append(filtered, wc)
-	}
-
-	if len(known) > 0 {
-		var wg sync.WaitGroup
-
-		pf.submit(&wg, pid, area, syncSite, known)
-		wg.Wait()
-	}
-
-	allWants = filtered
-	preflightDur := time.Since(preflightStart)
-	MSyncPeerPhaseSeconds.WithLabelValues("preflight_has").Observe(preflightDur.Seconds())
-	if preflightSkipped > 0 {
-		MSyncPreflightSkipped.Add(float64(preflightSkipped))
-		log.Debug("PreflightSkipped",
-			zap.Int("skipped", preflightSkipped),
-			zap.Int("remaining", len(allWants)),
-		)
-	}
-	MSyncPreflightWantsPerPeer.Observe(float64(len(allWants)))
-
-	if len(allWants) == 0 {
-		log.Debug("Peer does not have new content (all wants filtered by preflight Has)")
-		return nil
-	}
-
-	MSyncingWantedBlobs.WithLabelValues("syncing").Add(float64(len(allWants)))
-	defer MSyncingWantedBlobs.WithLabelValues("syncing").Sub(float64(len(allWants)))
-
-	*phase = "bitswap_fetch"
-	bitswapStart := time.Now()
-
-	// Transfer stage: the window in which bytes actually move, and the honest
-	// denominator for throughput — see syncperf.Stage. Closed explicitly where
-	// fetchElapsed is computed so the stage window is exactly the bitswap_fetch
-	// phase window; the defer is only a guard for early returns (leave is
-	// idempotent).
-	leaveTransfer := syncperf.Default.EnterStage(syncperf.StageTransfer, syncSite)
-	defer leaveTransfer()
-
-	// Bitswap is IO-bound (network); persistence is CPU/disk-bound (SQLite write
-	// tx + indexBlob). Each tier streams batches as they arrive to the discovery's
-	// shared persist feeder (pf), which serializes all peers' writes through a
-	// single writer — see persistFeeder. Batch size matches PutMany's internal
-	// chunk so each submitted batch is one transaction (amortizing commit +
-	// visibility-CTE overhead across 100 blobs; safe now that the feeder is the
-	// only heavy writer).
-	const persistBatchSize = 100
-
-	// Shared across the per-tier fetches and consumed by the metrics afterwards:
-	// the moment of the most recent block, the running download total, and the
-	// terminal bitswap outcome.
-	lastBlockAt := bitswapStart
-	var downloadedTotal int64
-	var bitswapOutcome string
-
-	// fetchTier downloads one priority tier's wants, streaming batches to a
-	// per-tier persist worker and indexing them before it returns — so the next
-	// tier's media classification sees this tier's blob_links. It returns false
-	// when the caller should stop (the per-peer ctx was cancelled, or the
-	// download stalled past idleTimeout); whatever landed is already banked and
-	// the next discovery cycle resumes the rest.
-	fetchTier := func(wants []cid.Cid, idleTimeout time.Duration) (keepGoing bool) {
-		if len(wants) == 0 {
-			return true
-		}
-		// Two guards right before we pull a tier over the network — this is what
-		// closes the re-fetch (`exists`) waste. The single up-front preflight Has
-		// (see above) is a stale snapshot by the time a tier runs: tiers fetch
-		// sequentially over seconds while other discovery tasks persist the same
-		// blocks, so blocks that landed since preflight are still in our wantlist.
-		//   1. Fresh Has re-check — skip anything already on disk now (persisted
-		//      since preflight, by us or a concurrent task). This is the dominant
-		//      win; the up-front preflight alone can't catch these.
-		//   2. Daemon-wide in-flight claim — skip blocks another task is fetching
-		//      right now, so two tasks don't both pull the same not-yet-persisted
-		//      block. Claims release when this tier returns; a skipped CID is
-		//      persisted by its owner or re-driven next discovery cycle.
-		claimed := make([]cid.Cid, 0, len(wants))
-		for _, w := range wants {
-			if placed, _, herr := localPlacement(ctx, db, area, w); herr == nil && placed {
-				continue
-			}
-
-			if _, dup := inflight.LoadOrStore(claimKey(w, area), struct{}{}); !dup {
-				claimed = append(claimed, w)
-			}
-		}
-		defer func() {
-			for _, w := range claimed {
-				inflight.Delete(claimKey(w, area))
-			}
-		}()
-		if len(claimed) == 0 {
-			return true
-		}
-		wants = claimed
-
-		ch, gerr := getBlocks(ctx, sess, dial, pid, area, open, wants)
-		if gerr != nil {
-			bitswapOutcome = "ctx_done"
-			return false
-		}
-
-		// This tier's barrier: persistWG counts the batches we hand to the shared
-		// feeder; we Wait on it before returning so the next tier's media
-		// classification sees this tier's indexed blob_links.
-		var persistWG sync.WaitGroup
-
-		batch := make([]blocks.Block, 0, persistBatchSize)
-		flush := func() {
-			if len(batch) == 0 {
-				return
-			}
-			pf.submit(&persistWG, pid, area, syncSite, batch)
-			batch = make([]blocks.Block, 0, persistBatchSize)
-		}
-
-		var tierDownloaded int64
-		idleStrikes := 0
-		keepGoing = true
-		t := time.NewTimer(idleTimeout)
-		defer t.Stop()
-	drain:
-		for {
-			select {
-			case blk, ok := <-ch:
-				if !ok {
-					// Channel closed: ctx cancellation tore down the session, or
-					// bitswap delivered everything available for this tier.
-					if ctx.Err() != nil {
-						bitswapOutcome = "ctx_done"
-						keepGoing = false
-					}
-					break drain
-				}
-				t.Reset(idleTimeout)
-				idleStrikes = 0
-
-				if _, dup := claimedBlocks.LoadOrStore(claimKey(blk.Cid(), area), struct{}{}); dup {
-					// Another peer goroutine already claimed this block for this
-					// task and owns its single PutMany. A block did arrive (real
-					// progress) so reset the idle timer, but skip re-persisting:
-					// the shared bitswap session hands the same block to every
-					// peer that wanted it, and re-writing it across them is the
-					// ~90% "exists" churn that saturates the single SQLite writer.
-					continue
-				}
-				lastBlockAt = time.Now()
-				prog.BlobsDownloaded.Add(1)
-				prog.BytesDownloaded.Add(int64(len(blk.RawData())))
-				downloadedTotal++
-				tierDownloaded++
-				batch = append(batch, blk)
-				if len(batch) >= persistBatchSize {
-					flush()
-				}
-			case <-t.C:
-				// No block arrived for idleTimeout. A gap with a large tier backlog
-				// still owed is a transient delivery gap (real-app delivery is bursty),
-				// not the end of the data — keep waiting for our blocks; abandon only
-				// when the tier is nearly drained or it's been idle for maxIdleStrikes
-				// windows (a genuine stall). The persist feeder removed persist-induced
-				// false-idles, but network gaps remain, so this gate still earns its
-				// keep (without it, a >grace gap loses ~11-15k blobs to refetch cycles).
-				idleStrikes++
-				if shouldKeepDrainingTier(int64(len(wants))-tierDownloaded, int64(len(wants)), idleStrikes) {
-					t.Reset(idleTimeout)
-					continue
-				}
-				bitswapOutcome = "idle_timeout"
-				keepGoing = false
-				break drain
-			}
-		}
-
-		flush()
-		persistWG.Wait() // barrier: the shared feeder has persisted this tier before the next
-
-		return keepGoing
-	}
-
-	// Fetch in render-priority order. Structure (dag-cbor) carries the document
-	// tree, titles and comment threads — index it first so the page can render.
-	// Media (raw / dag-pb) is then split by how the structure links to it:
-	// chrome (covers, icons, profile pictures) and inline body images make the
-	// page look complete, while bulk file payloads (video / PDF / hi-res chunks)
-	// are ~99% of the bytes and stream last under a tighter idle budget so a slow
-	// tail can't burn the foreground window. This only reorders the fetch of the
-	// same blocks; the reconcile set is unchanged.
-	var structural, media []cid.Cid
-	for _, wc := range allWants {
-		if wc.Type() == cid.DagCBOR {
-			structural = append(structural, wc)
-		} else {
-			media = append(media, wc)
-		}
-	}
-
-	const (
-		renderCriticalIdle = 10 * time.Second
-		bulkIdle           = 5 * time.Second
-	)
-
-	keepGoing := fetchTier(structural, renderCriticalIdle)
-
-	if keepGoing && len(media) > 0 {
-		var chrome, inline, bulk []cid.Cid
-		if classifyMedia != nil {
-			mtiers, cerr := classifyMedia(ctx, media)
-			if cerr != nil {
-				bulk = media
-			} else {
-				for _, wc := range media {
-					switch mtiers[wc] {
-					case 2:
-						chrome = append(chrome, wc)
-					case 3:
-						inline = append(inline, wc)
-					default:
-						bulk = append(bulk, wc)
-					}
-				}
-			}
-		} else {
-			bulk = media
-		}
-		if keepGoing {
-			keepGoing = fetchTier(chrome, renderCriticalIdle)
-		}
-		if keepGoing {
-			keepGoing = fetchTier(inline, renderCriticalIdle)
-		}
-		// The daemon-wide slot gates BULK only. Chrome (covers, icons, avatars)
-		// and inline images are small and render-critical — gating those was
-		// making fresh spaces come up blank, which is the opposite of the point.
-		// Bulk file payloads are what dominate the byte count and what must not
-		// hold a worker while other spaces still need their Refs and Changes.
-		//
-		// Try-acquire and skip rather than queue: waiting would hold the very
-		// worker slot this exists to free. Skipped bulk is re-driven next cycle,
-		// by which point the CIDs are already blob_links placeholders.
-		if len(bulk) > 0 {
-			if mediaSlot.tryAcquire() {
-				defer mediaSlot.release()
-			} else {
-				MSyncMediaDeferred.Add(float64(len(bulk)))
-				bulk = nil
-			}
-		}
-		switch {
-		case skipBulk:
-			// Root-first (structure-only) phase: defer file payloads to the full
-			// recursive phase so the doc/cards render without waiting on them.
-		case keepGoing:
-			keepGoing = fetchTier(bulk, bulkIdle)
-		}
-	}
-
-	leaveTransfer()
-	fetchDur := time.Since(bitswapStart)
-	fetchElapsed := fetchDur.Seconds()
-	if bitswapOutcome == "" {
-		bitswapOutcome = "complete"
-	}
-	MSyncPeerPhaseSeconds.WithLabelValues("bitswap_fetch").Observe(fetchElapsed)
-	MSyncBitswapFetchSeconds.WithLabelValues(bitswapOutcome).Observe(fetchElapsed)
-	MSyncBitswapOutcome.WithLabelValues(bitswapOutcome).Inc()
-	MSyncBitswapLastBlockAge.WithLabelValues(bitswapOutcome).Observe(time.Since(lastBlockAt).Seconds())
-	if len(allWants) > 0 {
-		MSyncBitswapCompleteness.Observe(float64(downloadedTotal) / float64(len(allWants)))
-	}
-	// Per-peer unfulfilled wants. Uses this peer's own downloadedTotal — not the
-	// discovery-wide prog.BlobsDownloaded, which other peers also advance and
-	// which produced negative / inflated counts here before.
-	if int64(len(allWants)) > downloadedTotal {
-		prog.BlobsFailed.Add(int32(int64(len(allWants)) - downloadedTotal)) //nolint:gosec
-	}
-	return nil
-}
-
 // claimKey identifies a blob wanted in an area, for the dedup of fetches
 // across peers and discoveries. A blob wanted in two areas is fetched for each,
 // because each area's peer has to prove it holds the blob there.
@@ -1968,30 +1364,6 @@ func localPlacement(ctx context.Context, db *sqlitex.Pool, a blob.Area, c cid.Ci
 		return err
 	})
 	return placed, openly, err
-}
-
-// getBlocks fetches blobs an area's peer served. Open blobs come over bitswap,
-// which gives only what everyone reads. The rest the peer gives only to the
-// area's readers, over FetchBlobs.
-func getBlocks(ctx context.Context, sess exchange.Fetcher, dial netDialFunc, pid peer.ID, a blob.Area, open bool, wants []cid.Cid) (<-chan blocks.Block, error) {
-	if open {
-		return sess.GetBlocks(ctx, wants)
-	}
-
-	ch := make(chan blocks.Block)
-	go func() {
-		defer close(ch)
-		_ = fetchFromPeer(ctx, dial, pid, a, wants, func(blk blocks.Block) error {
-			select {
-			case ch <- blk:
-				return nil
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		})
-	}()
-
-	return ch, nil
 }
 
 // mediaSlot bounds how many peer-syncs may fetch bulk media at once,

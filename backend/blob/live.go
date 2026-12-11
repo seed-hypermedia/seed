@@ -17,16 +17,13 @@ import (
 // with every step placed in that same area. Links never leave an area: a claim
 // makes live only what was sent into its own area.
 //
-// The walk that sets the live flag also files each blob under the resource
-// of the claim it started from, in resource_blobs, so one document syncs with
-// one lookup. A blob reached from several resources gets a row for each.
-// Profiles and Capabilities belong to no resource, so they only get the flag.
+// After the walk that sets the live flag, fileItems files what became live in
+// the sync indexes (see sync_index.go).
 
-// liveSeed starts the walk from blob, in area, for resource (0 for none).
+// liveSeed starts the walk from blob, in area.
 type liveSeed struct {
-	area     int64
-	resource int64
-	blob     int64
+	area int64
+	blob int64
 }
 
 // placement is a (blob, area) pair placed in the current batch.
@@ -35,7 +32,7 @@ type placement struct {
 	area int64
 }
 
-// markLive brings the live flag and resource_blobs up to date with what
+// markLive brings the live flag and the sync indexes up to date with what
 // the batch changed: the claims it applied, the placements it added, and the
 // blobs it indexed, which may now match link rules they didn't before.
 //
@@ -51,6 +48,9 @@ func (b *indexBatch) markLive(conn *sqlite.Conn) error {
 
 	indexed := b.indexed
 	b.indexed = nil
+
+	copies := b.copies
+	b.copies = nil
 
 	// A blob placed, or indexed, after something live in its area already
 	// links to it continues those walks.
@@ -74,16 +74,33 @@ func (b *indexBatch) markLive(conn *sqlite.Conn) error {
 		}
 	}
 
-	for _, c := range slices.SortedFunc(maps.Keys(candidates), comparePlacements) {
-		if err := sqlitex.Exec(conn, qLiveSources(), func(stmt *sqlite.Stmt) error {
-			seeds = append(seeds, liveSeed{area: c.area, resource: stmt.ColumnInt64(0), blob: c.blob})
-			return nil
-		}, c.blob, c.area); err != nil {
+	// The claims applied, and the copies live where they can't apply, are
+	// filed under their own indexes.
+	claims := make([]placement, 0, len(seeds)+len(copies))
+	for _, s := range seeds {
+		claims = append(claims, placement{blob: s.blob, area: s.area})
+	}
+
+	claims = append(claims, copies...)
+
+	sorted := slices.SortedFunc(maps.Keys(candidates), comparePlacements)
+
+	for _, c := range sorted {
+		ok, err := sqlitex.QueryOne[int](conn, qHasLiveSource(), c.blob, c.area)
+		if err != nil {
 			return err
+		}
+
+		if ok != 0 {
+			seeds = append(seeds, liveSeed{area: c.area, blob: c.blob})
 		}
 	}
 
-	return walkLive(conn, seeds, b.legacy)
+	if err := walkLive(conn, seeds, b.legacy); err != nil {
+		return err
+	}
+
+	return b.fileItems(conn, claims, sorted)
 }
 
 func comparePlacements(a, b placement) int {
@@ -107,50 +124,44 @@ var qBlobLinkedAreas = dqb.Str(`
 	WHERE bl.target = ?1
 `)
 
-// The resources of live blobs in the area that link to the blob by a rule.
-// A live source filed under no resource yields 0.
-var qLiveSources = dqb.Str(`
-	SELECT DISTINCT COALESCE(rb.resource, 0)
-	FROM blob_links_with_types bl
-	JOIN blob_visibility_rules bvr
-		ON (bvr.source_type = bl.source_type OR bvr.source_type = '*')
-		AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
-		AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
-	JOIN blob_placements sp ON sp.blob = bl.source AND sp.area = ?2 AND sp.live
-	LEFT JOIN resource_blobs rb ON rb.area = ?2 AND rb.blob = bl.source
-	WHERE bl.target = ?1
+// Whether a live blob in the area ?2 links to the blob ?1 by a rule.
+var qHasLiveSource = dqb.Str(`
+	SELECT EXISTS (
+		SELECT 1
+		FROM blob_links_with_types bl
+		JOIN blob_visibility_rules bvr
+			ON (bvr.source_type = bl.source_type OR bvr.source_type = '*')
+			AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
+			AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
+		JOIN blob_placements sp ON sp.blob = bl.source AND sp.area = ?2 AND sp.live
+		WHERE bl.target = ?1
+	)
 `)
 
-// walkLive walks from the seeds, one walk per area and resource, marking
-// what it reaches live and filing it under the resource. The walk is
-// monotonic and its writes idempotent, so the result is the closure of the
-// seeds whatever order they come in. It collects each walk in the live_walk
-// temp table, which storage.OpenSQLite creates on every write connection.
+// walkLive walks from the seeds, one walk per area, marking what it reaches
+// live. The walk is monotonic and its writes idempotent, so the result is the
+// closure of the seeds whatever order they come in, and it stops at what's
+// live already: everything a live blob reaches in its area is live too. It
+// collects each walk in the live_walk temp table, which storage.OpenSQLite
+// creates on every write connection.
 func walkLive(conn *sqlite.Conn, seeds []liveSeed, legacy bool) error {
 	if len(seeds) == 0 {
 		return nil
 	}
 
-	type group struct{ area, resource int64 }
-
-	groups := make(map[group][]int64)
+	groups := make(map[int64][]int64)
 	for _, s := range seeds {
-		g := group{s.area, s.resource}
-		groups[g] = append(groups[g], s.blob)
+		groups[s.area] = append(groups[s.area], s.blob)
 	}
 
 	// Each seed is a bound parameter, and SQLite caps how many one statement
 	// takes, which a reindex's single batch would exceed.
 	const seedsPerWalk = 1000
 
-	keys := slices.SortedFunc(maps.Keys(groups), func(a, b group) int {
-		return cmp.Or(cmp.Compare(a.area, b.area), cmp.Compare(a.resource, b.resource))
-	})
-
-	for _, g := range keys {
-		ids := slices.Compact(slices.Sorted(slices.Values(groups[g])))
+	for _, area := range slices.Sorted(maps.Keys(groups)) {
+		ids := slices.Compact(slices.Sorted(slices.Values(groups[area])))
 		for chunk := range slices.Chunk(ids, seedsPerWalk) {
-			if err := walkLiveChunk(conn, g.area, g.resource, chunk, legacy); err != nil {
+			if err := walkLiveChunk(conn, area, chunk, legacy); err != nil {
 				return err
 			}
 		}
@@ -159,10 +170,10 @@ func walkLive(conn *sqlite.Conn, seeds []liveSeed, legacy bool) error {
 	return nil
 }
 
-func walkLiveChunk(conn *sqlite.Conn, area, resource int64, seeds []int64, legacy bool) error {
+func walkLiveChunk(conn *sqlite.Conn, area int64, seeds []int64, legacy bool) error {
 	var values strings.Builder
 
-	args := make([]any, 0, len(seeds)+2)
+	args := make([]any, 0, len(seeds)+1)
 	for i, id := range seeds {
 		if i > 0 {
 			values.WriteString(", ")
@@ -173,22 +184,12 @@ func walkLiveChunk(conn *sqlite.Conn, area, resource int64, seeds []int64, legac
 	}
 
 	args = append(args, area)
-	if resource != 0 {
-		args = append(args, resource)
-	}
 
 	// In normal mode the walk only steps into blobs placed in the area. In
 	// legacy mode it steps into any blob we hold, and places it.
 	step := `JOIN blob_placements p ON p.blob = bl.target AND p.area = :area`
 	if legacy {
 		step = `JOIN blobs b ON b.id = bl.target AND b.size >= 0`
-	}
-
-	// A walk for a resource continues until it meets what that resource
-	// already reached. A walk for no resource stops at anything live.
-	prune := `NOT EXISTS (SELECT 1 FROM resource_blobs rb WHERE rb.area = :area AND rb.resource = :resource AND rb.blob = bl.target)`
-	if resource == 0 {
-		prune = `NOT EXISTS (SELECT 1 FROM blob_placements sp WHERE sp.blob = bl.target AND sp.area = :area AND sp.live)`
 	}
 
 	q := `INSERT OR IGNORE INTO live_walk (id)
@@ -203,12 +204,11 @@ func walkLiveChunk(conn *sqlite.Conn, area, resource int64, seeds []int64, legac
 			AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
 			AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
 		` + step + `
-		WHERE ` + prune + `
+		WHERE NOT EXISTS (SELECT 1 FROM blob_placements sp WHERE sp.blob = bl.target AND sp.area = :area AND sp.live)
 	)
 	SELECT id FROM walk`
 
 	q = strings.ReplaceAll(q, ":area", "?"+strconv.Itoa(len(seeds)+1))
-	q = strings.ReplaceAll(q, ":resource", "?"+strconv.Itoa(len(seeds)+2))
 
 	if err := sqlitex.ExecTransient(conn, q, nil, args...); err != nil {
 		return err
@@ -224,12 +224,6 @@ func walkLiveChunk(conn *sqlite.Conn, area, resource int64, seeds []int64, legac
 		return err
 	}
 
-	if resource != 0 {
-		if err := sqlitex.Exec(conn, qFileWalked, nil, area, resource); err != nil {
-			return err
-		}
-	}
-
 	return sqlitex.ExecTransient(conn, `DELETE FROM live_walk`, nil)
 }
 
@@ -243,12 +237,6 @@ const qPlaceWalkedLegacy = `
 const qMarkWalkedLive = `
 	UPDATE blob_placements SET live = 1
 	WHERE area = ?1 AND live = 0 AND blob IN (SELECT id FROM live_walk)
-`
-
-// Not a dqb query: live_walk is a temp table the schema check can't see.
-const qFileWalked = `
-	INSERT OR IGNORE INTO resource_blobs (area, resource, blob)
-	SELECT ?1, ?2, id FROM live_walk
 `
 
 // documentAccess says which area a document is in and who may read it on this
