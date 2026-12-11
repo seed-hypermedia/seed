@@ -169,6 +169,21 @@ export function CommentDiscussions({
 
   const selectedCommentLoaded =
     thread?.root.id === highlightedCommentId || thread?.replies.some((comment) => comment.id === highlightedCommentId)
+  // The document's comment list is cached with no expiry. A comment published after the list was
+  // fetched (a reply the reader was just notified about) is missing from it, so the thread showed
+  // only its older comments. Fetch the list again, once per requested comment: one that is still
+  // missing afterwards is deleted or not available here.
+  const refetchedForCommentRef = useRef<string | null>(null)
+  const commentsLoaded = !!commentsService.data
+  const commentsFetching = !!commentsService.isFetching
+  const refetchComments = commentsService.refetch
+  useEffect(() => {
+    if (!highlightedCommentId || !commentsLoaded || commentsFetching || selectedCommentLoaded) return
+    if (refetchedForCommentRef.current === highlightedCommentId) return
+    refetchedForCommentRef.current = highlightedCommentId
+    refetchComments?.()
+  }, [highlightedCommentId, commentsLoaded, commentsFetching, selectedCommentLoaded, refetchComments])
+
   useLayoutEffect(() => {
     const focusedElement = focusedCommentRef.current
     if (!focusedElement) return
