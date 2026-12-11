@@ -432,6 +432,8 @@ fts_data AS MATERIALIZED (
 -- documents that happen to share a genesis (republish, takeover, the old
 -- home-genesis bug) can no longer claim each other's hits.
 -- Contacts and profiles resolve through structural_blobs below, unchanged.
+-- The CROSS JOINs keep the picked rows as the outer loop: left to itself the
+-- planner scans every blob link in the database and probes the picked rows.
 seed_resources (rowid, kind, resource, generation) AS (
   SELECT f.rowid, 'c', f.resource, NULL
   FROM fts_data f
@@ -441,8 +443,8 @@ seed_resources (rowid, kind, resource, generation) AS (
 
   SELECT f.rowid, 'd', sb_ref.resource, sb_ref.extra_attrs->>'generation'
   FROM fts_data f
-  JOIN blob_links bl ON bl.target = f.blob_id AND bl.type = 'ref/head'
-  JOIN structural_blobs sb_ref ON sb_ref.id = bl.source
+  CROSS JOIN blob_links bl INDEXED BY blob_backlinks ON bl.target = f.blob_id AND bl.type = 'ref/head'
+  CROSS JOIN structural_blobs sb_ref ON sb_ref.id = bl.source
   WHERE f.type IN ('title', 'document') AND sb_ref.resource IS NOT NULL
 ),
 -- Follow move redirects to the address that currently serves the document.
@@ -590,6 +592,26 @@ WHERE (f.type = 'profile' OR COALESCE(resolved.is_deleted, document_generations.
 // the inner top-N is the outer top-N modulo the few outer-only filters (IRI
 // resolution + GLOB).
 //
+// The MATCH is the outer loop, and each matched text's occurrences are looked
+// up in fts_index_by_text, which holds the type, so the type filter reads no
+// table row. Both hints are load-bearing:
+//
+//   - CROSS JOIN: were the planner to drive from fts_index, it would probe the
+//     FTS table once per rowid, and FTS5 evaluates a prefix MATCH per probe by
+//     re-merging every indexed term that shares the prefix (133 s for "is"*).
+//   - The unary + on fi.type: without it the index is probed once per requested
+//     type instead of once per text, which costs a third more on prefixes that
+//     match most of the table ("e"*: 225 ms against 160 ms).
+//
+// Name searches (title, contact, profile: the search box and the mention
+// picker) used to have a head of their own, which first built the set of every
+// name text in the database. That set stopped being an index-only read when
+// texts were deduplicated: it then cost about 12,000 page reads per search
+// whatever the query, 50 MiB from disk when the file is not cached. Measured on
+// a 9 GB desktop database under the vendored SQLite 3.45, this stage alone, for
+// a name search: "hora"* 25 ms -> 3 ms warm and 2.4 s -> 0.2 s cold; "e"*
+// 147 ms -> 158 ms warm and 3.8 s -> 2.7 s cold.
+//
 // Args: query, type1, type2, type3, type4, type5, readable areas, rootDocumentsOnly,
 // oversample.
 var keywordSearchHead = `
@@ -601,10 +623,10 @@ matched_fts AS MATERIALIZED (
     fi.blob_id,
     fi.type
   FROM fts
-  JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = fts.rowid
+  CROSS JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = fts.rowid
   JOIN blobs ON blobs.id = fi.blob_id AND blobs.size > 0
   WHERE fts.raw_content MATCH ?
-    AND fi.type IN (?, ?, ?, ?, ?)
+    AND +fi.type IN (?, ?, ?, ?, ?)
     AND ` + sqlaccess.BlobReadable("fi.blob_id", "?7") + `
     AND (? = 0
          OR EXISTS (
@@ -653,87 +675,6 @@ matched_fts AS MATERIALIZED (
 ),
 `
 
-// keywordSearchNamesHead is keywordSearchHead for searches over name types only
-// (title, contact, profile: the mention picker's path).
-//
-// The head above probes the occurrences of every text the MATCH produced. A
-// two-letter prefix such as "is"* matches 100k texts on a desktop database to
-// keep a few hundred, and from a cold page cache that walk took 10 s when the
-// type was read from the FTS content row. Here the filter is the set of texts
-// with a name-type occurrence (materialized once per query), tested in memory
-// per matched text, and occurrences are read for the survivors only. The second
-// type test (?2 to ?6, the same arguments) drops a survivor's occurrences of
-// other types. Measured on the same database under the vendored SQLite 3.45,
-// before texts were deduplicated: "is"* 82 ms -> 34 ms warm and 10 s -> 0.7 s
-// cold, "a"* 555 ms -> 391 ms, at the price of ~2 ms of fixed set-up on rare
-// prefixes.
-//
-// The unary + on fts.rowid is load-bearing: without it the planner may drive
-// from fts_index and probe the FTS table once per rowid, and FTS5 evaluates a
-// prefix MATCH per probe by re-merging every indexed term sharing the prefix
-// (133 s for the same search). The set is not worth building when document or
-// comment rows are requested too: it then covers nearly the whole table and
-// costs more than it saves, so those searches keep keywordSearchHead.
-//
-// Args: same as keywordSearchHead.
-var keywordSearchNamesHead = `
-WITH RECURSIVE
-matched_fts AS MATERIALIZED (
-  SELECT
-    fi.id AS rowid,
-    fts.rank,
-    fi.blob_id,
-    fi.type
-  FROM fts
-  CROSS JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = fts.rowid
-  JOIN blobs ON blobs.id = fi.blob_id AND blobs.size > 0
-  WHERE fts.raw_content MATCH ?
-    AND +fts.rowid IN (SELECT text FROM fts_index WHERE type IN (?, ?, ?, ?, ?) AND text IS NOT NULL)
-    AND fi.type IN (?2, ?3, ?4, ?5, ?6)
-    AND ` + sqlaccess.BlobReadable("fi.blob_id", "?7") + `
-    AND (? = 0
-         OR EXISTS (
-           SELECT 1
-           FROM structural_blobs root_sb
-           JOIN resources root_r ON root_r.id = root_sb.resource
-           WHERE root_sb.id = fi.blob_id
-             AND root_r.iri GLOB 'hm://*'
-             AND root_r.iri NOT GLOB 'hm://*/*'
-         )
-         OR EXISTS (
-           SELECT 1
-           FROM blob_links root_bl
-           JOIN structural_blobs root_ref ON root_ref.id = root_bl.source
-           JOIN resources root_r ON root_r.id = root_ref.resource
-           WHERE root_bl.target = fi.blob_id
-             AND root_bl.type = 'ref/head'
-             AND root_r.iri GLOB 'hm://*'
-             AND root_r.iri NOT GLOB 'hm://*/*'
-         ))
-    -- See keywordSearchHead: only the account's own newest Profile counts.
-    AND (fi.type != 'profile'
-         OR EXISTS (
-           SELECT 1
-           FROM structural_blobs mine
-           JOIN resources mine_r ON mine_r.id = mine.resource
-           WHERE mine.id = fi.blob_id
-             AND mine.author = mine_r.owner
-             AND NOT EXISTS (
-               SELECT 1
-               FROM structural_blobs newer
-               WHERE newer.type = 'Profile'
-                 AND newer.resource = mine.resource
-                 AND newer.author = mine.author
-                 AND (newer.ts > mine.ts OR (newer.ts = mine.ts AND newer.id > mine.id))
-             )
-         ))
-  ORDER BY
-    (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,
-    fts.rank ASC
-  LIMIT ?
-),
-`
-
 // keywordSearchBody follows move redirects for the comment hits in matched_fts,
 // so a comment on a moved document resolves to the address that serves it now.
 // Shared by every variant.
@@ -751,6 +692,9 @@ latest_document_generations AS (
 -- Only seed the recursive redirect walk with comments whose resource actually
 -- has a known redirect entry. The other 99%+ of comments fall through to
 -- r1.iri via the COALESCE in the outer SELECT, skipping the CTE entirely.
+-- The CROSS JOINs keep the comment hits as the outer loop. Left to itself the
+-- planner walks every redirected document in the database and looks for a
+-- comment hit on each, which a search with no comment hits pays in full.
 comment_resource_chain(origin_resource, resource, iri, depth) AS (
   SELECT DISTINCT
     sb.resource,
@@ -758,8 +702,8 @@ comment_resource_chain(origin_resource, resource, iri, depth) AS (
     resources.iri,
     0
   FROM matched_fts mf
-  JOIN structural_blobs sb ON sb.id = mf.blob_id
-  JOIN resources ON resources.id = sb.resource
+  CROSS JOIN structural_blobs sb ON sb.id = mf.blob_id
+  CROSS JOIN resources ON resources.id = sb.resource
   WHERE mf.type = 'comment'
   AND sb.resource IS NOT NULL
   AND sb.resource IN (
@@ -851,15 +795,13 @@ ORDER BY
 LIMIT ?
 `
 
-// The keyword search variants: {every content type, name types only} x
-// {per-row IRI GLOB, every IRI}. The GLOB is skipped when the caller passes
-// the catch-all default (`hm://*` or empty): every resource in our schema has
-// an `hm://` IRI, and the predicate would just be paid for nothing.
+// The keyword search variants: per-row IRI GLOB, or every IRI. The GLOB is
+// skipped when the caller passes the catch-all default (`hm://*` or empty):
+// every resource in our schema has an `hm://` IRI, and the predicate would
+// just be paid for nothing.
 var (
-	qKeywordSearch             = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTailGlob)
-	qKeywordSearchAllIRIs      = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTail)
-	qKeywordSearchNames        = dqb.Str(keywordSearchNamesHead + keywordSearchBody + keywordSearchTailGlob)
-	qKeywordSearchNamesAllIRIs = dqb.Str(keywordSearchNamesHead + keywordSearchBody + keywordSearchTail)
+	qKeywordSearch        = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTailGlob)
+	qKeywordSearchAllIRIs = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTail)
 )
 
 // keywordSearchOversampleFactor is how much more we ask the inner FTS+visibility
@@ -929,20 +871,11 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 		return nil
 	}
 
-	// Name-type searches filter by type through fts_index instead of the FTS
-	// content rows; see keywordSearchNamesHead.
-	namesOnly := entityTypeDoc == nil && entityTypeComment == nil
-
 	// Skip the per-row IRI GLOB when the caller passes the catch-all default —
 	// every resource has an `hm://` IRI, so the predicate would just be evaluated
 	// for nothing on every joined row.
 	if iriGlob == "" || iriGlob == "hm://*" {
-		q := qKeywordSearchAllIRIs
-		if namesOnly {
-			q = qKeywordSearchNamesAllIRIs
-		}
-
-		if err := sqlitex.Exec(conn, q(), cb,
+		if err := sqlitex.Exec(conn, qKeywordSearchAllIRIs(), cb,
 			query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
 			readable, rootDocumentsOnly, oversample, rootDocumentsOnly, limit); err != nil {
 			return nil, fmt.Errorf("keyword search failed: %w", err)
@@ -951,12 +884,7 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 		return results, nil
 	}
 
-	q := qKeywordSearch
-	if namesOnly {
-		q = qKeywordSearchNames
-	}
-
-	if err := sqlitex.Exec(conn, q(), cb,
+	if err := sqlitex.Exec(conn, qKeywordSearch(), cb,
 		query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
 		readable, rootDocumentsOnly, oversample, rootDocumentsOnly, iriGlob, limit); err != nil {
 		return nil, fmt.Errorf("keyword search failed: %w", err)

@@ -582,3 +582,57 @@ func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
 		})
 	}
 }
+
+// TestSearchQueriesReadOnlyWhatTheyMatch guards the plans of the two search
+// statements. Both must cost in proportion to what the query matches. On a
+// 9 GB desktop database each of them used to read about 13,000 pages whatever
+// the user typed (50 MiB each, from disk when the file is not cached), because
+// the planner started from a table instead of from the hits:
+//
+//   - the keyword stage built the set of every name text in the database, and
+//     walked every redirected document to look for comment hits that a name
+//     search never has;
+//   - the resolution stage scanned every blob link to find the Refs of at most
+//     a few hundred picked rows.
+//
+// No functional test notices either: the results are the same.
+func TestSearchQueriesReadOnlyWhatTheyMatch(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+
+	plan := func(t *testing.T, query string) string {
+		t.Helper()
+		var sb strings.Builder
+
+		require.NoError(t, svc.entities.db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+			return sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+strings.TrimSpace(query), func(stmt *sqlite.Stmt) error {
+				sb.WriteString(stmt.ColumnText(3))
+				sb.WriteString("\n")
+				return nil
+			})
+		}))
+		return sb.String()
+	}
+
+	for name, query := range map[string]string{
+		"every IRI": qKeywordSearchAllIRIs(),
+		"IRI glob":  qKeywordSearch(),
+	} {
+		t.Run("keyword/"+name, func(t *testing.T) {
+			got := plan(t, query)
+			match := strings.Index(got, "SCAN fts VIRTUAL TABLE")
+			occurrences := strings.Index(got, "SEARCH fi USING INDEX fts_index_by_text (text=?)")
+			require.GreaterOrEqual(t, match, 0, "the MATCH must drive the search:\n%s", got)
+			require.Greater(t, occurrences, match, "occurrences must be looked up per matched text, by text alone:\n%s", got)
+			require.NotContains(t, got, "fts_index_by_type", "no set of every text of a type may be built per search:\n%s", got)
+			require.NotContains(t, got, "SEARCH mf", "the comment redirect walk must start from the hits:\n%s", got)
+		})
+	}
+
+	t.Run("resolution", func(t *testing.T) {
+		got := plan(t, qGetFTSByIDs())
+		require.Contains(t, got, "SEARCH bl USING COVERING INDEX blob_backlinks (target=? AND type=?)", "Refs must be looked up per picked row:\n%s", got)
+		require.NotContains(t, got, "SCAN bl", "blob links must not be scanned:\n%s", got)
+	})
+}
