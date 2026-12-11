@@ -133,6 +133,8 @@ import {
   describeContentChange,
   markdownUpdateTree,
   MarkdownResolvedRangeError,
+  parentPlacementBlobs,
+  planParentPlacement,
 } from '@seed-hypermedia/client'
 import {collectMermaidBlocks} from '@seed-hypermedia/client/mermaid-validation'
 import {appEmbedBlobs, findListingApp, missingCardBlobs, resolveAppParent, withHostLock} from '@/app-children'
@@ -143,6 +145,7 @@ import {
   HM_PAGE_TYPE,
   HM_TOOL_TYPE,
   HM_TRIGGER_TYPE,
+  createDocumentUpdateBlobs,
   parentDocumentId,
   replaceContentOps,
   triggerDocumentOps,
@@ -153,7 +156,13 @@ import {withTimeout} from '@/poll-loop'
 import {describeMissingDocument, discoverMissingDocument} from '@/document-discovery'
 import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
-import type {CollectedBlob, ContentChange, DocumentOperation, DomainResolverFn} from '@seed-hypermedia/client'
+import type {
+  CollectedBlob,
+  ContentChange,
+  DocumentOperation,
+  DomainResolverFn,
+  ParentPlacementPlan,
+} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
 import {blobVisibility, HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
@@ -17215,7 +17224,7 @@ const RETIRED_WRITE_OPTION_HINTS: Record<string, string> = {
 
 const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'allowMissingLinks'] as const
 const HM_WRITE_ACTION_OPTION_KEYS: Record<string, readonly string[]> = {
-  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force'],
+  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'parent'],
   update: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'edits'],
   comment: ['target', 'replyTo', 'allowPlainMentions'],
   move: ['toPath'],
@@ -17897,6 +17906,7 @@ export async function executeWriteVerb(
                 ...(typeof options.name === 'string' ? {name: options.name} : {}),
                 ...(metadata ? {metadata} : {}),
                 ...(content !== undefined ? {content, format: 'markdown'} : {}),
+                ...(options.parent !== undefined ? {parent: options.parent} : {}),
               }),
               pageFolder?.blobs ?? toolFolder?.blobs ?? triggerFields?.blobs,
             ),
@@ -19225,6 +19235,17 @@ async function publishDocumentCreate(
     !metadata.tool
   )
     throw new APIError(400, APP_TRIGGER_NEEDS_TOOL)
+  // Every other new document is placed too: the document that should show it gets a Card of it in
+  // the same publish. That is the parent its author names, or else its path parent.
+  if (app && request.input.parent !== undefined)
+    throw new APIError(
+      400,
+      `A tool, page, trigger or app written under ${app.id.id} is listed there for you. Drop options.parent.`,
+    )
+  const placement =
+    app || !childId ? null : await resolveDocumentPlacement(client, signer, childId, request.input.parent)
+  const placedIn = placement?.plan.status === 'place' ? placement.plan : null
+  const placementReport = placement ? documentPlacementReport(placement.plan, request.dryRun) : {}
   request.missingLinks.push(
     ...(await assertHmContentLinks(client, parsed.blocks, {
       allowMissing: request.input.allowMissingLinks,
@@ -19253,6 +19274,7 @@ async function publishDocumentCreate(
       metadata,
       blockCount: parsed.blocks.length,
       ...(app ? {app: app.id.id} : {}),
+      ...placementReport,
       ...(assets.length ? {assetVerification: {status: 'preflight', assets}} : {}),
       ...typed,
       ...defaultsReport,
@@ -19276,18 +19298,119 @@ async function publishDocumentCreate(
             capability: appCapability,
           })
         : null
-    return client.publish({blobs: [...created.blobs, ...extraBlobs, ...(appBlobs ?? [])]})
+    // The parent is read again inside its lock: another child may have been placed since the check.
+    const fresh = placedIn && childId ? await planParentPlacement({client, childId, parentId: placedIn.parentId}) : null
+    const parentBlobs =
+      fresh?.status === 'place' && childId
+        ? await parentPlacementBlobs({
+            client,
+            signer: signer.signer,
+            parentId: fresh.parentId,
+            parentDocument: fresh.parentDocument,
+            childId,
+            capability: placement?.capability,
+          })
+        : null
+    return client.publish({blobs: [...created.blobs, ...extraBlobs, ...(appBlobs ?? []), ...(parentBlobs ?? [])]})
   }
-  const published = app ? await withHostLock(app.id.id, publishWithCard) : await publishWithCard()
+  const lockId = app?.id.id ?? placedIn?.parentId.id
+  const published = lockId ? await withHostLock(lockId, publishWithCard) : await publishWithCard()
   return writeToolResult(request.command, signer, {
     id: `hm://${account}${path}`,
     version: created.version,
     cids: published.cids,
     ...(app ? {app: app.id.id, listedInApp: true} : {}),
+    ...placementReport,
     ...typed,
     ...defaultsReport,
     ...(await readBackDocumentAssets(client, `hm://${account}${path}`, created.version, assets)),
   })
+}
+
+/** Where a new document is placed, and the capability that lets the signer add its Card there. */
+type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
+
+/**
+ * Decides where a new document is placed: the document that will show a Card of it. That is
+ * `parent` (the write's `options.parent`) when the author names one, and the path parent
+ * otherwise. A path parent that already shows its children (it links this one, lists its children
+ * with a Query, is a typed collection, or is an app or agent) needs no Card.
+ *
+ * A document cannot be created unplaced: when a Card is needed and the signer cannot write the
+ * parent, the create is refused before anything is published.
+ */
+async function resolveDocumentPlacement(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  childId: UnpackedHypermediaId,
+  parent: unknown,
+): Promise<DocumentPlacement> {
+  let chosen: UnpackedHypermediaId | null = null
+  if (parent !== undefined) {
+    const target = normalizeBoundedString(parent, 'options.parent', 2048)
+    chosen = (await resolveIdWithClient(target, {serverUrl: client.baseUrl})).id
+    if (chosen.uid === childId.uid && (chosen.path ?? []).join('/') === (childId.path ?? []).join('/'))
+      throw new APIError(400, 'options.parent names the document being created. Name the document that should show it.')
+  }
+  const plan = await planParentPlacement({client, childId, parentId: chosen})
+  if (plan.status === 'missing' && chosen)
+    throw new APIError(
+      400,
+      `options.parent ${packHmId(
+        chosen,
+      )} is not a published document. Name an existing document that should show the new one, or drop options.parent to place it in its path parent.`,
+    )
+  if (plan.status !== 'place') return {plan}
+  const parentUrl = packHmId(plan.parentId)
+  const capability = await requireWriteCapability(
+    client,
+    plan.parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(plan.parentId.path),
+  ).catch((error) => {
+    if (error instanceof APIError && error.status === 403)
+      throw new APIError(
+        403,
+        `Nothing was published. A new document is placed in a parent, which gets a Card of it, and ${
+          chosen ? 'options.parent' : 'the path parent'
+        } ${parentUrl} cannot be written by this signer. ${
+          chosen ? 'Name' : 'Pass options.parent to name'
+        } a document this signer can write that should show the new document, or get write access to ${parentUrl}. (${
+          error.message
+        })`,
+      )
+    throw error
+  })
+  return {plan, capability}
+}
+
+/** What a create result says about the new document's place (see `hm://hyper.media/agent/write`). */
+function documentPlacementReport(plan: ParentPlacementPlan, dryRun: boolean): Record<string, unknown> {
+  if (plan.status === 'none') return {}
+  const parent = packHmId(plan.parentId)
+  switch (plan.status) {
+    case 'place':
+      return {
+        placedIn: parent,
+        placement: `A Card of this document ${
+          dryRun ? 'would be' : 'was'
+        } added at the end of ${parent}. Move the Card with an update of that document (options.edits) when it belongs elsewhere in it.`,
+      }
+    case 'listed':
+      return {placedIn: parent, placement: `${parent} already links this document.`}
+    case 'query':
+      return {placedIn: parent, placement: `${parent} lists its children with a Query block.`}
+    case 'collection':
+      return {placedIn: parent, placement: `${parent} is a typed collection, which lists its records.`}
+    case 'host':
+      return {
+        placement: `Not placed: ${parent} is an app or an agent, which lists only its tools, pages, triggers and apps. No document shows this one. Pass options.parent on create to place a document like this, or add a Card of it to a document that should show it.`,
+      }
+    case 'missing':
+      return {
+        placement: `Not placed: the space has no home document at ${parent} to show it. Create the home document, then add a Card of this document to it.`,
+      }
+  }
 }
 
 /** Metadata keys that hold a schema reference, and so may be given the schema itself. */
@@ -20020,8 +20143,15 @@ async function writeDocumentDelete(
   const appCapability = app
     ? await requireWriteCapability(client, id.uid, signer.publicKey, hmIdPathToEntityQueryPath(app.id.path))
     : undefined
+  // Any other deleted document leaves its path parent's Cards, when this signer can write the parent.
+  const parentCard = app ? null : await deletedDocumentParentCard(client, signer, id)
   if (request.dryRun)
-    return writeToolResult(request.command, signer, {id: packHmId(id), ...(app ? {app: app.id.id} : {}), dryRun: true})
+    return writeToolResult(request.command, signer, {
+      id: packHmId(id),
+      ...(app ? {app: app.id.id} : {}),
+      ...(parentCard ? {removedFromParent: parentCard.parentId.id} : {}),
+      dryRun: true,
+    })
   const refInput = await createTombstoneRef(
     {
       space: id.uid,
@@ -20042,12 +20172,56 @@ async function writeDocumentDelete(
         capability: appCapability,
       })
     : null
-  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? [])]})
+  const parentUpdate = parentCard
+    ? await createDocumentUpdateBlobs({
+        client,
+        signer: signer.signer,
+        id: parentCard.parentId,
+        ops: parentCard.ops,
+        capability: parentCard.capability,
+      })
+    : null
+  const parentBlobs = parentUpdate?.changed ? parentUpdate.blobs : []
+  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? []), ...parentBlobs]})
   return writeToolResult(request.command, signer, {
     id: packHmId(id),
     cids: published.cids,
     ...(appBlobs ? {app: app!.id.id, removedFromApp: true} : {}),
+    ...(parentBlobs.length ? {removedFromParent: parentCard!.parentId.id} : {}),
   })
+}
+
+/**
+ * The change that takes a deleted document's Cards out of its path parent: the top-level Card
+ * embeds that point at it. Null when the parent has none, or this signer cannot write the parent
+ * (the delete still goes ahead, and the parent keeps a Card of a deleted document).
+ */
+async function deletedDocumentParentCard(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  id: UnpackedHypermediaId,
+): Promise<{parentId: UnpackedHypermediaId; ops: DocumentOperation[]; capability?: string} | null> {
+  const parentId = parentDocumentId(id)
+  if (!parentId) return null
+  const parent = await client.request('Resource', parentId).catch(() => null)
+  if (parent?.type !== 'document') return null
+  const target = packHmId({...id, version: null, latest: null, blockRef: null, blockRange: null})
+  const content = parent.document.content ?? []
+  const remaining = content.filter((node) => {
+    const block = node.block as {type?: string; link?: string; attributes?: {view?: unknown}}
+    if (block.type !== 'Embed' || !block.link || block.attributes?.view !== 'Card') return true
+    const link = unpackHmId(block.link)
+    return !link || packHmId({...link, version: null, latest: null, blockRef: null, blockRange: null}) !== target
+  })
+  if (remaining.length === content.length) return null
+  const capability = await resolveCapabilitySynced(
+    client,
+    parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(parentId.path),
+  ).catch(() => undefined)
+  if (parentId.uid !== signer.publicKey && !capability) return null
+  return {parentId, ops: replaceContentOps(content, remaining), capability}
 }
 
 async function writeDocumentRef(

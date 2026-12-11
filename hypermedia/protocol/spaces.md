@@ -35,6 +35,21 @@ The home document is separate from the [profile](../profile.md). The profile giv
 
 A directory is the set of documents whose paths sit under a given path. A query by path prefix finds them. The daemon stores no tree, so a directory is only a listing. A [query block](./blocks.md) shows such a listing inside a document, and the `/:directory` view suffix in [URLs](./urls.md) asks for one.
 
+# Two kinds of parent
+
+A document has two kinds of parent, and they answer different questions.
+
+- The **path parent** is the document one path segment up. `/notes` is the path parent of `/notes/sushi`, and the home document is the path parent of every top-level document. The path decides the address, the breadcrumbs, which [capabilities](./permissions.md) apply and which `childAttributesSchema` a document inherits. It is a fact about a string, and a document has exactly one.
+- A **Card parent** is a document that holds a [Card embed](../block/embed-view.md) of it. The chain of Cards that starts at the home document is the **Card hierarchy**: it is how a reader finds a document, and what the [sidebar](../build/sidebar-navigation.md) shows. A document can have several Card parents, in any space, and they need not match its path.
+
+Seed is moving from the first kind to the second. New work should place and find documents through the Card hierarchy, and use paths only as addresses. The path parent stays for what a string can decide: addresses, access and schema inheritance.
+
+The rule that follows: **a new document is placed.** Publishing a document adds a Card of it to the document that should show it, in the same publish. By default that is the path parent, and the author can name another. A document that no Card reaches still has an address and is found by search, but it is in no navigation. The [agent write tool](../agent/write.md) and the [CLI](../build/cli.md) refuse to create a document they cannot place.
+
+Three path parents already show their children and get no Card: one that lists its own children with a [Query block](../block/query.md), a typed collection (`childAttributesSchema`), and one that already links the child. An [app](../app.md) or an [agent](../agent.md) lists only its tools, pages and [triggers](../trigger.md).
+
+Nothing in the protocol enforces placement. A [Ref](../ref.md) is valid whether or not any Card points at its document. Placement is a rule that the tools follow.
+
 # Who may write in a space
 
 By default only the key that owns the space can publish into it. The owner lets other keys write with [capabilities](./permissions.md), each limited to a path. Joining or following a space grants nothing; see [Contacts](./contacts.md).
@@ -57,6 +72,7 @@ seed-cli document get hm://<uid>/notes/:directory                     # the same
 
 - [Identity](./identity.md): the key behind a space.
 - [Documents](./documents.md): Changes, Refs, versions and generations.
+- [Sidebar navigation](../build/sidebar-navigation.md): how the Card hierarchy becomes the navigation tree.
 - [URLs](./urls.md): how a space and a path appear in a link.
 - [Permissions](./permissions.md): who may publish at a path.
 - [Sites](./sites.md): a space published at a web domain.

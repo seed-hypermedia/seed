@@ -163,7 +163,7 @@ const writeVerb = {
     '- `hm://<account>/<path>` — signed Seed resources. The web address of a document on a Seed site (`https://<site>/<path>`) works too: it is turned into its hm:// address, in the space of that site, and the result names it. Features are grouped below; read the exact guide before an unfamiliar operation:',
     '  - `~/tools/write/apps` — build an app: the only home for tools and pages. "Make a tool" means a tool resource in an app (or an agent); there are no private tools (`~/tools/write/tools`).',
     "  - `~/tools/write/pages` — build a custom HTML page inside an app: define HM schemas and Seed resources first, use the app's public config and tools from the page, then connect and test the UI.",
-    '  - `~/tools/write/documents` — create documents; change one by block id with `options.edits` (send only what changes, never the whole document) or replace its body; rename, move, redirect, fork, or delete; metadata and memory-file publishing.',
+    '  - `~/tools/write/documents` — create documents (each new one is placed: a Card of it is added to its parent, or to `options.parent`, in the same publish, and the create is refused when you cannot write that parent); change one by block id with `options.edits` (send only what changes, never the whole document) or replace its body; rename, move, redirect, fork, or delete; metadata and memory-file publishing.',
     '  - `~/tools/write/comments` — comment, reply, edit, or delete comments.',
     '  - `~/tools/write/capabilities` — grant WRITER or AGENT access to an account or path.',
     '  - `~/tools/write/contacts` — create named contacts or delete contact records.',

@@ -576,7 +576,11 @@ the draft-first workflow. **Never publish directly unless the user explicitly as
 
    - Create the missing parent document(s) first (with a minimal title matching the path segment)
    - Choose a different, existing path
-   - Proceed anyway (document will appear orphaned — its parent will show as "red"/missing in the UI)
+
+   `document create` refuses a nested path whose parent is not published, and it places the new document: it adds a Card
+   embed of it to the path parent in the same publish (or to the document named with `--parent <hm-id>`). A document is
+   never created without a place. If the key cannot write the parent, the create fails; choose a parent the key can
+   write with `--parent`.
 
 7. **Research** — Search for related content (see [Research & Citation](#research--citation) below). Use `--server` if
    targeting a non-default server. This step is always performed, even when the user provides full content.
@@ -908,8 +912,8 @@ field (the parser also accepts `title:` as a backward-compatible alias).
    account — if it doesn't, warn the user that the document will be created under their personal account, not the
    referenced space.
 6. **Validate parent paths before creating nested documents** — Before publishing at a nested path like `a/b/c`, verify
-   that parent documents (`a`, `a/b`) exist under the target account. Missing parents create orphaned documents that
-   display with broken/red parent links in the UI.
+   that parent documents (`a`, `a/b`) exist under the target account. A sub-document must be shown by a parent as a Card
+   embed: `document create` adds the Card to the path parent (or `--parent <hm-id>`) and fails when it cannot.
 7. **Read before writing** — Always fetch the document first to understand its current state.
 8. **One operation at a time** — Don't batch multiple document updates in a single command.
 9. **Verify after publishing** — Read the document again to confirm changes applied correctly.

@@ -9,7 +9,8 @@ import {
   createVersionRef,
   createTombstoneRef,
   createRedirectRef,
-  autoLinkChildToParent,
+  parentPlacementBlobs,
+  planParentPlacement,
   createChangeOps,
   createChange,
   pdfToBlocks,
@@ -27,7 +28,7 @@ import {
 import {unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {getClient, getServerUrl, getOutputFormat, isPretty} from '../index'
-import {formatOutput, renderMarkdown, printError, printSuccess, printInfo, printWarning} from '../output'
+import {formatOutput, renderMarkdown, printError, printSuccess, printInfo} from '../output'
 import {documentToMarkdown} from '../markdown'
 import {keyOptions, resolveSigningKey} from '../utils/keys'
 import {resolveIdWithClient} from '../utils/resolve-id'
@@ -419,6 +420,10 @@ export function registerDocumentCommands(program: Command) {
     .option('--grobid-url <url>', 'GROBID server URL for PDF extraction')
     .option('--dry-run', 'Preview extracted content without publishing')
     .option('--force', 'Overwrite existing document at the same path (creates new lineage)')
+    .option(
+      '--parent <hm-id>',
+      'The document that shows the new one: it gets a Card embed of it in the same publish (default: the path parent)',
+    )
     .option('-k, --key <name>', 'Signing key name or account ID')
     .option('-a, --account <uid>', 'Target space/account UID (publish under a different account using a capability)')
     .action(async (options, cmd) => {
@@ -527,6 +532,49 @@ export function registerDocumentCommands(program: Command) {
         ops.push(...input.ops)
 
         const signer = createSignerFromKey(key)
+
+        // A new document is placed: the document that shows it gets a Card embed of it, published
+        // together with it. That is --parent, or else the path parent (the home document for a
+        // top-level path). Decided before anything is published, so a document that cannot be
+        // placed is not created.
+        const childId = unpackHmId(`hm://${account}${path}`)
+        let chosenParent: UnpackedHypermediaId | null = null
+        if (options.parent) {
+          chosenParent = unpackHmId(options.parent)
+          if (!chosenParent) throw new Error(`--parent is not an hm:// document id: ${options.parent}`)
+        }
+        const placement = childId ? await planParentPlacement({client, childId, parentId: chosenParent}) : null
+        if (placement?.status === 'missing' && (chosenParent || (placement.parentId.path ?? []).length)) {
+          throw new Error(
+            `No document is published at ${packHmId(placement.parentId)}, where the new document would be placed. ` +
+              (chosenParent ? 'Name an existing document with --parent.' : 'Create the parent document first.'),
+          )
+        }
+        let parentBlobs: {data: Uint8Array; cid: string}[] = []
+        if (placement?.status === 'place' && childId) {
+          let parentCapability: string | undefined
+          if (placement.parentId.uid !== key.accountId) {
+            const parentPath = placement.parentId.path?.length ? `/${placement.parentId.path.join('/')}` : ''
+            parentCapability = await resolveCapability(client, placement.parentId.uid, key.accountId, parentPath)
+            if (!parentCapability) {
+              throw new Error(
+                `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
+                  key.accountId
+                } cannot write ${packHmId(placement.parentId)}. ` +
+                  'Name a document this key can write with --parent, or get write access to the parent.',
+              )
+            }
+          }
+          parentBlobs =
+            (await parentPlacementBlobs({
+              client,
+              signer,
+              parentId: placement.parentId,
+              parentDocument: placement.parentDocument,
+              childId,
+              capability: parentCapability,
+            })) ?? []
+        }
         const {unsignedBytes, ts} = createChangeOps({ops})
         const changeBlock = await createChange(unsignedBytes, signer)
         const generation = Number(ts)
@@ -549,24 +597,25 @@ export function registerDocumentCommands(program: Command) {
             ...(schemaBlob ? [schemaBlob] : []),
             ...input.fileBlobs.map((b) => ({data: b.data, cid: b.cid})),
             ...metaBlobs.map((b) => ({data: b.data, cid: b.cid})),
+            ...parentBlobs,
           ],
         })
 
         if (!globalOpts.quiet) {
           const webUrl = `${getServerUrl(globalOpts)}/hm/${account}${path}`
           printSuccess(`Document published: ${webUrl}`)
-        }
-
-        // Auto-link: add embed card in parent document if it exists (same as desktop app)
-        try {
-          const childHmUrl = `hm://${account}${path}`
-          const linked = await autoLinkChildToParent({client, account, path, childHmUrl, signer})
-          if (linked && !globalOpts.quiet) {
-            printInfo('Parent document updated with link')
+          if (placement && placement.status !== 'none') {
+            const parentUrl = packHmId(placement.parentId)
+            const notes: Record<typeof placement.status, string> = {
+              place: `Placed in ${parentUrl}: a Card of the new document was added at its end`,
+              listed: `${parentUrl} already links the new document`,
+              query: `${parentUrl} lists its children with a Query block`,
+              collection: `${parentUrl} is a typed collection, which lists its records`,
+              host: `Not placed: ${parentUrl} is an app or an agent. Use --parent to place a document like this`,
+              missing: `Not placed: the space has no home document to show it`,
+            }
+            printInfo(notes[placement.status])
           }
-        } catch (e) {
-          // Failure to auto-link should not fail the child publish
-          if (!globalOpts.quiet) printWarning(`Failed to update parent document: ${(e as Error).message}`)
         }
       } catch (error) {
         printError((error as Error).message)

@@ -749,6 +749,16 @@ describe('seed-cli document update', () => {
       path.join(dir, 'second.md'),
       readFileSync(path.join(dir, 'second.md'), 'utf-8').replace('Echo', 'Echo, moved'),
     )
+    // The home document holds a Card of each document (create placed them there), so the Card
+    // follows the move: the import refuses a link to a path the directory no longer has.
+    const homeFile = path.join(dir, 'index.md')
+    const homeSource = readFileSync(homeFile, 'utf-8')
+    // The export writes a link to a document in the directory as a relative file link.
+    const homeMoved = homeSource
+      .replaceAll('two.md', 'second.md')
+      .replaceAll(`hm://${account.accountId}/two`, `hm://${account.accountId}/second`)
+    expect(homeMoved).not.toBe(homeSource)
+    writeFileSync(homeFile, homeMoved)
     const moved = await cliOk('space', 'import', 'self', '-d', dir)
     expect(moved.stderr).toContain('1 moved')
     const second = await readDocument('/second')
