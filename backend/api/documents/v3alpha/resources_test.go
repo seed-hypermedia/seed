@@ -505,21 +505,43 @@ func TestGetResource(t *testing.T) {
 		srv := newTestDocsAPI(t, "alice")
 		ctx := context.Background()
 
-		other := coretest.NewTester("alice-2")
-		contact := mustCreateContact(ctx, t, srv.idx, &srv.me, "", other.Account.Principal(), "Test User", time.Now())
+		account := srv.me.Account.Principal()
+		subject := coretest.NewTester("alice-2").Account.Principal()
+		created := time.Now().Round(blob.ClockPrecision)
+		updated := created.Add(time.Second)
+		original := mustCreateContact(ctx, t, srv.idx, &srv.me, "", subject, "Test User", created)
+		tsid := original.TSID()
+		edited := mustCreateContact(ctx, t, srv.idx, &srv.me, tsid, subject, "Renamed User", updated)
+		require.NotEqual(t, original.CID, edited.CID)
 
-		tsid := blob.NewTSID(contact.Decoded.BlobTime(), contact.Data)
-		iri := fmt.Sprintf("hm://%s/%s?v=%s", srv.me.Account.Principal(), tsid, contact.CID)
-		resp, err := srv.GetResource(ctx, &documents.GetResourceRequest{
-			Iri: iri,
-		})
-
-		require.NoError(t, err)
-		require.NotNil(t, resp.GetContact())
-		require.Equal(t, "Test User", resp.GetContact().Name)
-		require.Equal(t, other.Account.Principal().String(), resp.GetContact().Subject)
-		require.Equal(t, srv.me.Account.Principal().String(), resp.GetContact().Account)
-		require.Equal(t, srv.me.Account.Principal().String(), resp.GetContact().Signer)
+		recordID := blob.RecordID{Authority: account, TSID: tsid}.String()
+		iri := "hm://" + recordID
+		for _, tc := range []struct {
+			label       string
+			iri         string
+			name        string
+			updateTime  time.Time
+			selectedCID cid.Cid
+		}{
+			{"PinnedOriginal", iri + "?v=" + original.CID.String(), "Test User", created, original.CID},
+			{"PinnedEdited", iri + "?v=" + edited.CID.String(), "Renamed User", updated, edited.CID},
+			{"UnpinnedLatest", iri, "Renamed User", updated, edited.CID},
+		} {
+			t.Run(tc.label, func(t *testing.T) {
+				resp, err := srv.GetResource(ctx, &documents.GetResourceRequest{Iri: tc.iri})
+				require.NoError(t, err)
+				contact := resp.GetContact()
+				require.NotNil(t, contact)
+				require.Equal(t, recordID, contact.Id)
+				require.Equal(t, tc.name, contact.Name)
+				require.Equal(t, subject.String(), contact.Subject)
+				require.Equal(t, account.String(), contact.Account)
+				require.Equal(t, account.String(), contact.Signer)
+				require.True(t, created.Equal(contact.CreateTime.AsTime()))
+				require.True(t, tc.updateTime.Equal(contact.UpdateTime.AsTime()))
+				require.Equal(t, tc.selectedCID.String(), resp.Version, "version must identify the selected contact revision")
+			})
+		}
 	})
 
 	t.Run("MultipleVersionsNotSupported", func(t *testing.T) {
