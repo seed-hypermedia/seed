@@ -55,4 +55,22 @@ func TestWalkQueriesStartFromTheWalk(t *testing.T) {
 				"reading every blob puts the whole database on every walk\nplan:\n%s", got)
 		})
 	}
+
+	// Every blob a batch places asks this.
+	t.Run("indexes that link to a placed blob", func(t *testing.T) {
+		var sb strings.Builder
+
+		require.NoError(t, sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+qLinkingIndexes(), func(stmt *sqlite.Stmt) error {
+			sb.WriteString(stmt.ColumnText(3))
+			sb.WriteString("\n")
+
+			return nil
+		}))
+
+		got := sb.String()
+		require.True(t, strings.HasPrefix(got, "SEARCH bl USING COVERING INDEX blob_backlinks (target=?)"),
+			"the blob's backlinks must drive the query\nplan:\n%s", got)
+		require.NotContains(t, got, "(area=?)",
+			"going through every index of the area puts the whole area on every placement\nplan:\n%s", got)
+	})
 }

@@ -346,14 +346,16 @@ func pushFileRoots(ctx context.Context, db *sqlitex.Pool, sel PushSelection) ([]
 }
 
 // The file roots (Raw or DagPB) that writes in the indexes of the area ?1
-// from ?2 up to ?3 link to, held and live in the area.
+// from ?2 up to ?3 link to, held and live in the area. The CROSS JOINs start
+// from the range: otherwise SQLite goes through every placement in the area
+// on each call.
 var qPushFileRoots = dqb.Str(`
 	SELECT DISTINCT t.codec, t.multihash
 	FROM sync_indexes ix
-	JOIN sync_items si ON si.idx = ix.id
-	JOIN blob_links bl ON bl.source = si.blob
-	JOIN blobs t ON t.id = bl.target AND t.codec IN (85, 112) AND t.size >= 0
-	JOIN blob_placements p ON p.blob = t.id AND p.area = ?1 AND p.live
+	CROSS JOIN sync_items si ON si.idx = ix.id
+	CROSS JOIN blob_links bl ON bl.source = si.blob
+	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112) AND t.size >= 0
+	CROSS JOIN blob_placements p ON p.blob = t.id AND p.area = ?1 AND p.live
 	WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
 	LIMIT ?4
 `)

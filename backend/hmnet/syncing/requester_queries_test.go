@@ -85,6 +85,22 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 		require.NotContains(t, got, "AUTOMATIC",
 			"the walk must drive the last step, not be looked up from the blobs\nplan:\n%s", got)
 	})
+
+	t.Run("a push finds file roots from the range", func(t *testing.T) {
+		got := plan(t, qPushFileRoots())
+
+		require.NotContains(t, got, "blob_placements_by_area",
+			"going through every placement in the area puts the whole area on every range pushed\nplan:\n%s", got)
+		require.Contains(t, got, "SEARCH t USING COVERING INDEX blobs_metadata (id=?)",
+			"blobs must be read through blobs_metadata, one at a time\nplan:\n%s", got)
+	})
+
+	t.Run("waiting writes are found from the stash", func(t *testing.T) {
+		got := plan(t, qAreaStash())
+
+		require.NotContains(t, got, "blob_placements_by_area",
+			"going through every placement in the area puts the whole area on every follow-up round\nplan:\n%s", got)
+	})
 }
 
 // A follow-up asks about the keys that signed the writes of a range, and

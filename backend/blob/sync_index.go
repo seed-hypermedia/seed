@@ -202,6 +202,9 @@ func (b *indexBatch) fileItems(conn *sqlite.Conn, claims, candidates []placement
 
 // The keys of the indexes in the area ?2 holding items whose blobs link to
 // the blob ?1 by a rule, when ?1 is a Change or an Object placed in the area.
+// Every blob a batch places asks this, so the blob's backlinks drive it:
+// compared as +ix.area, the area can't make SQLite go through every index of
+// the area first.
 var qLinkingIndexes = dqb.Str(`
 	SELECT DISTINCT ix.key
 	FROM blob_links_with_types bl
@@ -210,7 +213,7 @@ var qLinkingIndexes = dqb.Str(`
 		AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
 		AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
 	JOIN sync_items si ON si.blob = bl.source
-	JOIN sync_indexes ix ON ix.id = si.idx AND ix.area = ?2
+	JOIN sync_indexes ix ON ix.id = si.idx AND +ix.area = ?2
 	WHERE bl.target = ?1
 	AND bl.target_type IN ('Change', 'Object')
 	AND EXISTS (SELECT 1 FROM blob_placements WHERE blob = ?1 AND area = ?2)

@@ -658,11 +658,13 @@ var qRangeSigners = dqb.Q(func() string {
 	LIMIT ` + fmt.Sprint(maxFollowedAccounts)
 })
 
-// What the blobs placed in the area ?1 that wait to apply say they miss.
+// What the blobs placed in the area ?1 that wait to apply say they miss. The
+// CROSS JOIN starts from the stash, which holds far fewer rows than the
+// area's placements.
 var qAreaStash = dqb.Str(`
 	SELECT sb.extra_attrs
 	FROM stashed_blobs sb
-	JOIN blob_placements p ON p.blob = sb.id AND p.area = ?1
+	CROSS JOIN blob_placements p ON p.blob = sb.id AND p.area = ?1
 	LIMIT 1000
 `)
 
