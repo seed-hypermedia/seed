@@ -129,7 +129,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       ipc.send('navigation_ack', requestId)
     }
   }, [committedState])
-  const {externalOpen} = useAppContext()
+  const {externalOpen, saveCidAsFile} = useAppContext()
 
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
 
@@ -229,6 +229,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       onPushPublished={(id: UnpackedHypermediaId) => {
         pushAfterActionRef.current?.({id, trigger: 'publish'})
       }}
+      saveCidAsFile={saveCidAsFile}
     >
       <SelectedAccountContactsProvider>
         <NavContextProvider value={navigation}>
