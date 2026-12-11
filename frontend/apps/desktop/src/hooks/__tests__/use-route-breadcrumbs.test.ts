@@ -394,7 +394,7 @@ describe('computeDraftEntityParams', () => {
   it('with locationId from draft data', () => {
     const locationId = makeId('uid1', ['path1'])
     const result = computeDraftEntityParams(
-      {metadata: {name: 'My Draft'}, visibility: 'PUBLIC'},
+      {metadata: {name: 'My Draft'}, visibility: 'DEFAULT'},
       draftRoute as any,
       locationId,
       undefined,

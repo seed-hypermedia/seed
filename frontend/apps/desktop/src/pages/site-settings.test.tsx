@@ -105,7 +105,7 @@ test.each([
     await act(async () => button('Cancel').click())
     expect(button('Save').disabled).toBe(false)
     await act(async () => button('Save').click())
-    expect(mocks.upload).toHaveBeenCalledWith(output, policy)
+    expect(mocks.upload).toHaveBeenCalledWith(output, policy, expect.objectContaining({area: 'default'}))
     expect(mocks.save.mock.calls[0]![0].updateMetadata({name: 'Test'})).toMatchObject(
       index === 1 ? {icon: 'ipfs://cropped-cid'} : {cover: 'ipfs://cropped-cid'},
     )
@@ -145,7 +145,7 @@ test('saves an uncropped space logo and previews it as the header shows it', asy
     expect(host.querySelector<HTMLImageElement>('img[alt="Space logo preview"]')?.src).toBe('blob:logo')
     expect(host.querySelector('[data-jdenticon-value]')).toBeNull()
     await act(async () => button('Save').click())
-    expect(mocks.upload).toHaveBeenCalledWith(output, CONTENT_IMAGE_POLICY)
+    expect(mocks.upload).toHaveBeenCalledWith(output, CONTENT_IMAGE_POLICY, expect.objectContaining({area: 'default'}))
     expect(mocks.save.mock.calls[0]![0].updateMetadata({name: 'Test'})).toMatchObject({
       seedExperimentalLogo: 'ipfs://logo-cid',
     })

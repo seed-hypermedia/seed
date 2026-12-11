@@ -38,7 +38,6 @@ import (
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 
-	"github.com/ipfs/boxo/exchange"
 	"github.com/ipfs/boxo/exchange/offline"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -222,6 +221,7 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 		return nil, err
 	}
 	activitySrv := activity.NewServer(a.Storage.DB(), logging.New("seed/activity", cfg.LogLevel), &a.clean, a.Syncing)
+	activitySrv.SetServerMode(cfg.Base.ServerMode)
 
 	embedder, err := initLLM(ctx, cfg.LLM, a.Storage.DB(), logging.New("seed/llm", cfg.LogLevel), a.taskMgr, a.Index)
 	if err != nil {
@@ -243,7 +243,9 @@ func Load(ctx context.Context, cfg config.Config, r *storage.Store, oo ...Option
 	a.Syncing.SetDocGetter(a.RPC.DocumentsV3)
 	var fm *hmnet.FileManager
 	{
-		var e exchange.Interface = a.Net.Bitswap()
+		// Missing file blocks come from peers of the areas that link them,
+		// over sync's Fetch. Bitswap only serves plain IPFS clients.
+		e := a.Syncing.Exchange()
 		if cfg.Syncing.NoDiscovery {
 			e = offline.Exchange(a.Index)
 		}

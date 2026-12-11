@@ -102,6 +102,13 @@ func (c *sitePeerResolver) getConfig(ctx context.Context, siteURL string) (SiteC
 	return config, nil
 }
 
+// FetchSiteConfig asks the site at siteURL for its config, at /hm/api/config,
+// without a cache. It retries transient errors like the index does.
+func FetchSiteConfig(ctx context.Context, siteURL string) (SiteConfigResponse, error) {
+	c := &sitePeerResolver{client: &http.Client{Timeout: 10 * time.Second}}
+	return c.fetchConfig(ctx, siteURL)
+}
+
 // getAddrInfo resolves a siteURL to peer.AddrInfo, using the cache when possible.
 // It calls GET {siteURL}/hm/api/config and parses the response.
 func (c *sitePeerResolver) getAddrInfo(ctx context.Context, siteURL string) (peer.AddrInfo, error) {

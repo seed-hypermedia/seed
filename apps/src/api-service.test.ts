@@ -12,6 +12,7 @@ import {serialize} from 'superjson'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import * as zlib from 'node:zlib'
 import {z} from 'zod/v3'
 import {
   AGENTS_PROTOCOL_HEADER,
@@ -66,7 +67,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: validDocument
                 ? {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: 'Document helper'}
                 : {},
@@ -221,7 +222,7 @@ describe('api service', () => {
             createTime: '',
             updateTime: '',
             genesis: 'test-genesis',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             metadata,
           },
         }),
@@ -335,7 +336,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {type: 'hm://hyper.media/agent', name: 'Helper', agentServerUrl: 'https://agent.example'},
             },
           }),
@@ -854,7 +855,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Space'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -873,7 +874,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Employees', summary: 'Team roster'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -945,7 +946,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Agent Guide'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1017,7 +1018,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Document History'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1093,7 +1094,7 @@ describe('api service', () => {
     content,
     createTime,
     updateTime: createTime,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   })
   const threadComments = [
     commentFixture(ROOT_ID, '2026-09-07T23:15:28.169Z', [paragraph('r1', 'hey @ion make a library-themed picture')]),
@@ -1335,7 +1336,7 @@ describe('api service', () => {
                 },
                 generationInfo: {genesis: 'gen', generation: 1n},
                 metadata: {name: 'Alpha', summary: 'First child'},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             ],
           }),
@@ -3303,6 +3304,81 @@ describe('api service', () => {
     }
   })
 
+  test('Codex subscription requests carry the system prompt as a cacheable developer message', async () => {
+    // gpt-6.2 models never serve `instructions` from the prompt cache, so the prompt rides in `input`.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {subscriptionAuth: true})
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetSecret',
+            name: 'openai-subscription-oauth',
+            value: new TextEncoder().encode(
+              JSON.stringify({access: fakeCodexToken('access'), refresh: 'refresh-1', expires: Date.now() + 3600_000}),
+            ),
+            metadata: {provider: 'openai', kind: 'provider-oauth'},
+          },
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'ChatGPT',
+            provider: {type: 'openai', authMode: 'subscription', secretRefs: {oauth: 'openai-subscription-oauth'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {
+              name: 'Agent',
+              systemPrompt: 'Distinctive agent prompt',
+              modelProvider: 'ChatGPT',
+              model: 'gpt-6.2-sol',
+            },
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdSession = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'CreateSession', agentId: createdAgent.agentId}}),
+      )
+      if (createdSession._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+
+      const bodies: Record<string, unknown>[] = []
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
+        const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
+        const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? zlib.zstdDecompressSync(raw) : raw)))
+        return codexStreamResponse([{text: 'Hello'}])
+      }) as unknown as typeof fetch
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'MessageSession', sessionId: createdSession.sessionId, content: [{type: 'text', text: 'Hi'}]},
+        }),
+      )
+
+      expect(bodies).toHaveLength(1)
+      const body = bodies[0]!
+      expect(body.instructions).toBe(apisvc.CODEX_PLACEHOLDER_INSTRUCTIONS)
+      const [first] = body.input as Array<{role?: string; content?: unknown}>
+      expect(first?.role).toBe('developer')
+      expect(String(first?.content)).toContain('Distinctive agent prompt')
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('rejects subscription auth for provider types without OAuth support and without an oauth secret ref', async () => {
     const {db, dataDir, cleanup} = createTestState()
     try {
@@ -3650,7 +3726,12 @@ describe('api service', () => {
     const originalFetch = globalThis.fetch
     try {
       const publishedBodies: Uint8Array[] = []
-      globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        // Profile updates read the current Profile first; this identity has none yet.
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
         return Response.json(serialize({cids: ['profile-cid']}))
       }) as never
@@ -4554,7 +4635,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Prompt'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5549,7 +5630,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Doc'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5901,7 +5982,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6050,7 +6131,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6345,6 +6426,10 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        // Profile updates read the current Profile first; the identity has none yet.
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -6367,7 +6452,7 @@ describe('api service', () => {
               content: [],
               createTime: '',
               updateTime: '',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             }),
           )
         }
@@ -6392,7 +6477,7 @@ describe('api service', () => {
                   generation: 1,
                   genesis: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
                 },
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6915,7 +7000,7 @@ describe('api service', () => {
                   ...(dataCollection ? {childAttributesSchema: 'hm://hyper.media/example/person'} : {}),
                 },
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7160,7 +7245,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: version,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7289,7 +7374,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'v1',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7446,7 +7531,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7716,7 +7801,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Weekly Report'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7960,7 +8045,7 @@ describe('api service', () => {
                 metadata: {name: 'Notes'},
                 genesis,
                 generationInfo: {genesis, generation: DOCUMENT_GENERATION},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8057,7 +8142,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Test Doc'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8287,7 +8372,7 @@ describe('api service', () => {
               metadata: {name: 'Agent Guide'},
               genesis: targetGenesis,
               generationInfo: {genesis: targetGenesis, generation: 1000},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }
           if (requestedId.includes('/agent-guide') || requestedId.includes('/old-link')) {
@@ -8534,7 +8619,7 @@ describe('api service', () => {
                   metadata: {name: 'Agent Guide'},
                   genesis: targetGenesis,
                   generationInfo: {genesis: targetGenesis, generation: 1000},
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 },
               }),
             )

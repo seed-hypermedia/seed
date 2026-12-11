@@ -31,7 +31,7 @@ export const storyDocument = HMDocumentSchema.parse({
   authors: [],
   genesis: 'fixture',
   version: 'fixture',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
   metadata: {name: 'Project notes'},
   content: storyBlocks,
 })

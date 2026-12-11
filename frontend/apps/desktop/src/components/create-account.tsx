@@ -43,6 +43,8 @@ export function useCreateAccount() {
           const cid = await fileUpload(
             new File([profile.icon], 'icon', {type: profile.icon.type || 'image/png'}),
             AVATAR_IMAGE_POLICY,
+            // A Profile is always public, so its picture goes into the public area.
+            {space: createdAccount.accountId, area: 'public'},
           )
           iconUri = `ipfs://${cid}`
         } else if (typeof profile.icon === 'string' && profile.icon) {

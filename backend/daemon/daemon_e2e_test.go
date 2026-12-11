@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	crand "crypto/rand"
@@ -9,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand"
 	"net"
 	"net/http"
@@ -16,6 +18,7 @@ import (
 	"path/filepath"
 	"seed/backend/api/apitest"
 	documentsimpl "seed/backend/api/documents/v3alpha"
+	"seed/backend/api/documents/v3alpha/docmodel"
 	"seed/backend/blob"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
@@ -32,7 +35,6 @@ import (
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
-	"seed/backend/util/sqlitedbg"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +43,7 @@ import (
 
 	"github.com/ipfs/boxo/files"
 	unixfile "github.com/ipfs/boxo/ipld/unixfs/file"
+	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"github.com/multiformats/go-multicodec"
@@ -80,7 +83,7 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 
 	var (
 		generation int64
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	)
 	existing, err := app.RPC.DocumentsV3.GetDocument(docCtx, &documents.GetDocumentRequest{
 		Account: in.Account,
@@ -100,10 +103,10 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 	if existing == nil && in.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
 		// Private creation is intentionally disabled in the public RPC. Prepare the
 		// content as public, then store the test fixture with a private Ref below.
-		prepareVisibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
+		prepareVisibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 	}
 
-	prepared, err := app.RPC.DocumentsV3.PrepareChange(ctx, &documents.PrepareChangeRequest{
+	prepared, err := app.RPC.DocumentsV3.PrepareChange(docCtx, &documents.PrepareChangeRequest{
 		Account:     in.Account,
 		Path:        in.Path,
 		BaseVersion: in.BaseVersion,
@@ -124,12 +127,13 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 		generation = signedChange.Decoded.Ts.UnixMilli()
 	}
 
+	// The zero value keeps the document in its area, as a client editing it would.
 	switch in.Visibility {
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE:
 		visibility = blob.VisibilityPrivate
 	case documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC:
 		visibility = blob.VisibilityPublic
-	case documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED:
+	case documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT:
 	default:
 		return nil, status.Errorf(codes.InvalidArgument, "unknown visibility value: %v", in.Visibility)
 	}
@@ -144,11 +148,18 @@ func createTestDocumentChange(ctx context.Context, t *testing.T, app *App, in *a
 		return nil, err
 	}
 
+	area := blob.AreaDefault
+	if visibility == blob.VisibilityPrivate {
+		area = blob.AreaPrivate
+	}
+
 	if _, err := app.RPC.Daemon.StoreBlobs(ctx, &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{
 			{Cid: signedChange.CID.String(), Data: signedChange.Data},
 			{Cid: ref.CID.String(), Data: ref.Data},
 		},
+		Space: account.String(),
+		Area:  string(area),
 	}); err != nil {
 		return nil, err
 	}
@@ -166,7 +177,7 @@ func storeTestProfileGenesis(ctx context.Context, app *App, kp *core.KeyPair) er
 		return err
 	}
 
-	ref, err := blob.NewRef(kp, 0, change.CID, kp.Principal(), "", []cid.Cid{change.CID}, blob.ZeroUnixTime(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(kp, 0, change.CID, kp.Principal(), "", []cid.Cid{change.CID}, blob.ZeroUnixTime(), blob.VisibilityDefault)
 	if err != nil {
 		return err
 	}
@@ -176,6 +187,8 @@ func storeTestProfileGenesis(ctx context.Context, app *App, kp *core.KeyPair) er
 			{Cid: change.CID.String(), Data: change.Data},
 			{Cid: ref.CID.String(), Data: ref.Data},
 		},
+		Space: kp.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	return err
 }
@@ -206,10 +219,11 @@ func signPreparedTestChange(unsignedBytes []byte, kp *core.KeyPair) (blob.Encode
 }
 
 func documentVisibility(v documents.ResourceVisibility) blob.Visibility {
-	if v == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
-		return blob.VisibilityPrivate
+	vis, err := docmodel.VisibilityFromProto(v)
+	if err != nil {
+		panic(err)
 	}
-	return blob.VisibilityPublic
+	return vis
 }
 
 func TestDaemonRegisterKey(t *testing.T) {
@@ -661,7 +675,7 @@ func TestDaemonUpdateProfile(t *testing.T) {
 				},
 			},
 		},
-		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		// Derived for every document; empty because the profile links no Cards.
 		NavigationCards: &documents.NavigationCards{},
 	}
@@ -705,7 +719,7 @@ func TestDaemonUpdateProfile(t *testing.T) {
 					},
 				},
 			},
-			Visibility:      documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+			Visibility:      documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 			NavigationCards: &documents.NavigationCards{},
 		}
 
@@ -1841,6 +1855,14 @@ func TestRelatedMaterials(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of Alice's home, which the comment is on.
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: aliceIdentity.Account.Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	// Carol creates a comment on Alice's home.
@@ -1877,31 +1899,46 @@ func TestRelatedMaterials(t *testing.T) {
 	require.NoError(t, err)
 	release()
 
-	var allBlobs []syncing.CIDWithTS
-	err = alice.Storage.DB().WithSaveTempOnly(t.Context(), func(conn *sqlite.Conn) error {
-		var err error
-		allBlobs, err = syncing.GetRelatedMaterial(conn, map[syncing.DiscoveryKey]struct{}{
-			syncing.DiscoveryKey{
-				IRI:       blob.IRI("hm://" + aliceHome.Account + aliceHome.Path),
-				Recursive: true,
-			}: {},
-		}, true, nil)
-		return err
-	})
+	// Everything a node holds is something a peer can sync from it: a write
+	// filed in a sync index, or a file block live in an area, which peers
+	// fetch by root.
+	seen := make(map[cid.Cid]struct{})
+	conn, release, err = alice.Storage.DB().ReadConn(t.Context())
 	require.NoError(t, err)
+
+	require.NoError(t, sqlitex.Exec(conn, `
+		SELECT b.codec, b.multihash FROM sync_items si JOIN blobs b ON b.id = si.blob
+		UNION
+		SELECT b.codec, b.multihash FROM blob_placements p JOIN blobs b ON b.id = p.blob
+		WHERE p.live AND b.codec IN (85, 112)
+	`, func(stmt *sqlite.Stmt) error {
+		seen[cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1)))] = struct{}{} //nolint:gosec
+		return nil
+	}))
+
+	release()
+
+	allBlobs := slices.Collect(maps.Keys(seen))
 
 	if blobCount != int64(len(allBlobs)) {
 		conn, release, err := alice.Storage.DB().ReadConn(t.Context())
 		require.NoError(t, err)
 		defer release()
-		sqlitedbg.Exec(conn, nil, `
-			SELECT b.id, b.codec, b.multihash, sb.type, sb.ts, sb.resource
+		require.NoError(t, sqlitex.Exec(conn, `
+			SELECT b.codec, b.multihash, COALESCE(sb.type, ''), (SELECT group_concat(a.node || ':' || p.live) FROM blob_placements p JOIN areas a ON a.id = p.area WHERE p.blob = b.id)
 			FROM blobs b
 			LEFT JOIN structural_blobs sb ON sb.id = b.id
 			ORDER BY b.id
-		`)
+		`, func(stmt *sqlite.Stmt) error {
+			c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)) //nolint:gosec
+			if _, ok := seen[c]; !ok {
+				t.Logf("in no sync index: %s %s placed=%s", c, stmt.ColumnText(2), stmt.ColumnText(3))
+			}
 
-		t.Fatalf("Recursive traversal didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
+			return nil
+		}))
+
+		t.Fatalf("Sync indexes and live files didn't find all the blobs. Want = %d, got = %d. See DB dump above.", blobCount, len(allBlobs))
 	}
 }
 
@@ -2291,6 +2328,15 @@ func TestPushing(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of the document Bob comments on, as the
+		// app does, so it goes wherever that document goes.
+		blks, err := bob.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, bob.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: aliceIdentity.Account.Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	bobCommentWithlinks, err := bob.RPC.DocumentsV3.CreateComment(ctx, &documents.CreateCommentRequest{
@@ -3300,6 +3346,14 @@ func TestCommentImageSync(t *testing.T) {
 		f, err := ipfs.WriteUnixFSFile(dag, r)
 		require.NoError(t, err)
 		fileCID = f.Cid()
+
+		// Upload it into the area of the document the comment is on.
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{fileCID})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{
+			Area:   blob.Area{Space: must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main")).Principal(), Kind: blob.AreaDefault},
+			Origin: blob.OriginLocal,
+		}, blks))
 	}
 
 	// Alice creates a comment with an image link.
@@ -3780,7 +3834,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 		Account:        aliceKey.String(),
 		Path:           "/public-doc",
 		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		Changes: []*documents.DocumentChange{
 			{Op: &documents.DocumentChange_SetMetadata_{
 				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Public Document"},
@@ -3790,7 +3844,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify the public document has the correct visibility.
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, publicDoc.Visibility, "public document must have public visibility")
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, publicDoc.Visibility, "public document must have public visibility")
 
 	// Connect the peers.
 	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
@@ -3870,7 +3924,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 		}
 		if doc.Path == "/public-doc" {
 			foundPublic = true
-			require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, doc.Visibility, "public document in list must have public visibility")
+			require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, doc.Visibility, "public document in list must have public visibility")
 		}
 	}
 	require.True(t, foundPrivate, "Alice must see the private document in her document list")
@@ -3889,7 +3943,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	require.NoError(t, err)
 
 	// Don't blindly trust what API returns.
-	require.Equal(t, string(blob.VisibilityPrivate), aliceComment.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, aliceComment.Visibility)
 
 	// Inspect the actual blob data of the comment to ensure it has explicit visibility field.
 	blobCID, err := cid.Decode(aliceComment.Version)
@@ -3915,7 +3969,7 @@ func TestPrivateDocumentAccessControl(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.Equal(t, string(blob.VisibilityPrivate), aliceReply.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, aliceReply.Visibility)
 
 	replyBlobCID, err := cid.Decode(aliceReply.Version)
 	require.NoError(t, err)
@@ -3968,7 +4022,7 @@ func TestPrivateDocumentUpdatePreservesVisibility(t *testing.T) {
 		Path:           createdDoc.Path,
 		BaseVersion:    createdDoc.Version,
 		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED,
+		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
 		Changes: []*documents.DocumentChange{
 			{Op: &documents.DocumentChange_SetMetadata_{
 				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Updated Private Document"},
@@ -4029,7 +4083,9 @@ func TestPrivateDocumentUpdatePreservesVisibility(t *testing.T) {
 	require.Error(t, err, "Bob must not be able to retrieve Alice's private document after discovery")
 }
 
-func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
+// A private document stays private: an edit signed without Private is refused by the local store
+// call, because it would make the document public and expose its history.
+func TestPrivateDocumentExplicitPublicUpdateIsRefused(t *testing.T) {
 	// Private document creation is disabled for users (0f897c776); this test exercises
 	// what happens to private documents that exist, so it opts back in.
 	documentsimpl.EnablePrivateDocumentCreationForTests()
@@ -4037,7 +4093,6 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 
 	ctx := t.Context()
 	alice := makeTestApp(t, "alice", makeTestConfig(t), true)
-	bob := makeTestApp(t, "bob", makeTestConfig(t), true)
 	aliceKey := must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main"))
 
 	createdDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
@@ -4054,7 +4109,7 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, createdDoc.Visibility)
 
-	updatedDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
+	_, err = createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
 		Account:        aliceKey.String(),
 		Path:           createdDoc.Path,
 		BaseVersion:    createdDoc.Version,
@@ -4066,50 +4121,15 @@ func TestPrivateDocumentExplicitPublicUpdateBecomesPublic(t *testing.T) {
 			}},
 		},
 	})
-	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, updatedDoc.Visibility)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
 
 	gotDocument, err := alice.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: updatedDoc.Account,
-		Path:    updatedDoc.Path,
+		Account: createdDoc.Account,
+		Path:    createdDoc.Path,
 	})
 	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, gotDocument.Visibility)
-
-	gotResource, err := alice.RPC.DocumentsV3.GetResource(ctx, &documents.GetResourceRequest{
-		Iri: "hm://" + updatedDoc.Account + updatedDoc.Path,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, gotResource.GetDocument())
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, gotResource.GetDocument().Visibility)
-
-	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
-
-	for n := range 100 {
-		resp, err := bob.RPC.Entities.DiscoverEntity(ctx, &entities.DiscoverEntityRequest{
-			Account:   aliceKey.String(),
-			Path:      updatedDoc.Path,
-			Recursive: false,
-		})
-		require.NoError(t, err)
-
-		if resp.State == entities.DiscoveryTaskState_DISCOVERY_TASK_COMPLETED {
-			break
-		}
-
-		if n == 99 {
-			t.Fatal("discovery retries exhausted")
-		}
-
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	bobDoc, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: updatedDoc.Account,
-		Path:    updatedDoc.Path,
-	})
-	require.NoError(t, err)
-	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, bobDoc.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, gotDocument.Visibility)
+	require.Equal(t, createdDoc.Version, gotDocument.Version, "the refused edit must not apply")
 }
 
 func TestPrivateDocumentsSync(t *testing.T) {
@@ -4337,7 +4357,7 @@ func pushDocuments(t *testing.T, src, dst *App, resources ...string) {
 	if len(resources) == 0 {
 		t.Fatal("no resources to push")
 	}
-	stream := testutil.NewMockedGRPCServerStream[*p2p.AnnounceBlobsProgress](t.Context())
+	stream := testutil.NewMockedGRPCServerStream[*documents.PushResourcesProgress](t.Context())
 	errc := make(chan error, 1)
 	go func() {
 		errc <- src.RPC.DocumentsV3.PushResourcesToPeer(&documents.PushResourcesToPeerRequest{
@@ -5752,7 +5772,7 @@ func TestServerModeGetPrivateDocument(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	require.Equal(t, string(blob.VisibilityPrivate), comment.Visibility)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, comment.Visibility)
 
 	// Try to get the private comment resource via GetResource - expect PermissionDenied.
 	commentIRI := "hm://" + comment.Id
@@ -5830,10 +5850,17 @@ func TestServerModeAuthenticatedPrivateBlobBlockstoreMethods(t *testing.T) {
 	require.Equal(t, len(blk.RawData()), size)
 }
 
-func TestServerModeGetRemotePublicBlob(t *testing.T) {
+// TestServerModeGetRemoteLinkedFile checks that the /ipfs route fetches a
+// missing file from the peers of the area where a document links it, and
+// that it asks nobody for a CID that nothing it holds links to, because such
+// a CID names no area whose readers could be checked. A file only a private
+// document links is fetched with the server's own read rights, but an
+// anonymous caller still doesn't get it.
+func TestServerModeGetRemoteLinkedFile(t *testing.T) {
+	documentsimpl.EnablePrivateDocumentCreationForTests()
 	t.Parallel()
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	alice := makeTestApp(t, "alice", makeTestConfig(t), true)
 	bobCfg := makeTestConfig(t)
@@ -5841,28 +5868,122 @@ func TestServerModeGetRemotePublicBlob(t *testing.T) {
 	bob := makeTestApp(t, "bob", bobCfg, true)
 
 	aliceKey := must.Do2(alice.Storage.KeyStore().GetKey(ctx, "main"))
-	publicDoc, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
-		Account:        aliceKey.String(),
-		Path:           "/public-doc",
-		SigningKeyName: "main",
-		Visibility:     documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
-		Changes: []*documents.DocumentChange{
-			{Op: &documents.DocumentChange_SetMetadata_{
-				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Public Document"},
-			}},
-		},
-	})
+
+	// The linked files span several chunks, so getting one takes the root,
+	// then the chunks the root links.
+	const fileSize = 1 << 20
+
+	writeFile := func(seed int64, kind blob.AreaKind) cid.Cid {
+		f, err := ipfs.WriteUnixFSFile(alice.Index.DAGService(), io.LimitReader(rand.New(rand.NewSource(seed)), fileSize))
+		require.NoError(t, err)
+		blks, err := alice.Index.HeldFiles(ctx, []cid.Cid{f.Cid()})
+		require.NoError(t, err)
+		require.NoError(t, alice.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: kind}, Origin: blob.OriginLocal}, blks))
+		return f.Cid()
+	}
+
+	linked := writeFile(1, blob.AreaDefault)
+	unlinked := writeFile(2, blob.AreaDefault)
+	secret := writeFile(3, blob.AreaPrivate)
+
+	// Bob is Alice's site server, so Alice serves him her private area.
+	bobURL := "http://127.0.0.1:" + strconv.Itoa(bob.HTTPListener.Addr().(*net.TCPAddr).Port)
+	profile, err := blob.NewProfile(aliceKey, "Alice", "", "", blob.ProfileSettings{SiteURL: bobURL}, time.Now().Round(blob.ClockPrecision))
 	require.NoError(t, err)
+	require.NoError(t, alice.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: blob.AreaPublic}, Origin: blob.OriginLocal}, []blocks.Block{profile}))
+
+	for _, doc := range []struct {
+		path       string
+		file       cid.Cid
+		visibility documents.ResourceVisibility
+	}{
+		{"/public-doc", linked, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT},
+		{"/private-doc", secret, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE},
+	} {
+		_, err = createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
+			Account:        aliceKey.String(),
+			Path:           doc.path,
+			SigningKeyName: "main",
+			Visibility:     doc.visibility,
+			Changes: []*documents.DocumentChange{
+				{Op: &documents.DocumentChange_MoveBlock_{
+					MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "b1"},
+				}},
+				{Op: &documents.DocumentChange_ReplaceBlock{
+					ReplaceBlock: &documents.Block{Id: "b1", Type: "image", Link: "ipfs://" + doc.file.String()},
+				}},
+			},
+		})
+		require.NoError(t, err)
+	}
+
+	// Bob gets Alice's claims and Changes in the areas they're in, but none
+	// of her files.
+	writes := make(map[blob.AreaKind][]blocks.Block)
+	{
+		conn, release, err := alice.Storage.DB().ReadConn(ctx)
+		require.NoError(t, err)
+		require.NoError(t, sqlitex.Exec(conn, `
+			SELECT DISTINCT b.codec, b.multihash, a.kind
+			FROM structural_blobs sb
+			JOIN blobs b ON b.id = sb.id
+			JOIN blob_placements p ON p.blob = b.id AND p.live
+			JOIN areas a ON a.id = p.area
+			WHERE sb.type != 'DagPB'
+		`, func(stmt *sqlite.Stmt) error {
+			blk, err := alice.Index.Get(ctx, cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1)))) //nolint:gosec
+			if err != nil {
+				return err
+			}
+
+			kind := blob.AreaKind(stmt.ColumnText(2))
+			writes[kind] = append(writes[kind], blk)
+
+			return nil
+		}))
+		release()
+	}
+
+	for _, kind := range []blob.AreaKind{blob.AreaPublic, blob.AreaDefault, blob.AreaPrivate} {
+		if len(writes[kind]) > 0 {
+			require.NoError(t, bob.Index.Place(ctx, blob.Send{Area: blob.Area{Space: aliceKey.Principal(), Kind: kind}, Origin: blob.OriginLocal}, writes[kind]))
+		}
+	}
+
+	for _, c := range []cid.Cid{linked, secret} {
+		has, err := bob.Index.Has(ctx, c)
+		require.NoError(t, err)
+		require.False(t, has, "bob must start without the files")
+	}
 
 	require.NoError(t, bob.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
 
-	port := bob.HTTPListener.Addr().(*net.TCPAddr).Port
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/ipfs/" + publicDoc.Version)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "public /ipfs route must still fetch public blobs")
-	require.NotEmpty(t, body)
+	// Alice introduces herself to Bob with her account key, so Bob knows her
+	// peer reads her private area and may ask it for the secret file.
+	{
+		client, err := alice.Net.Client(ctx, bob.Net.AddrInfo().ID)
+		require.NoError(t, err)
+		require.NoError(t, syncing.Authenticate(ctx, client, alice.Net.AddrInfo().ID, bob.Net.AddrInfo().ID, aliceKey))
+	}
+
+	get := func(c cid.Cid) (int, []byte) {
+		client := &http.Client{Timeout: 30 * time.Second}
+		resp, err := client.Get(bobURL + "/ipfs/" + c.String())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		return resp.StatusCode, body
+	}
+
+	code, body := get(linked)
+	require.Equal(t, http.StatusOK, code, "a file a live document links must be fetched from the area's peers")
+	require.Len(t, body, fileSize)
+
+	code, _ = get(unlinked)
+	require.Equal(t, http.StatusNotFound, code, "a CID nothing links to names no area, so nobody is asked")
+
+	code, body = get(secret)
+	require.NotEqual(t, http.StatusOK, code, "an anonymous caller must not get a file only a private document links")
+	require.Less(t, len(body), 1024, "no file bytes may reach an anonymous caller")
 }

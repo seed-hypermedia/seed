@@ -30,7 +30,7 @@ export function answerSmokeAgentDocument(req: Request, ownerId: string, name: st
           version: 'smoke-version',
           authors: [ownerId],
           genesis: 'smoke-genesis',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           content: [],
           metadata: {type: 'hm://hyper.media/agent', agentServerUrl: 'http://127.0.0.1', name},
         },

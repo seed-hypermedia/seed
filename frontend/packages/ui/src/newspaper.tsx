@@ -38,6 +38,7 @@ import {Download, Trash} from './icons'
 import {MergedBadge} from './merged-badge'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -290,6 +291,9 @@ export function DocumentCardShell({
   actionDetails?: ReactNode
   actions?: ReactNode
 }) {
+  // A card with nothing under its title puts the title and its actions on one row, centred with the thumbnail,
+  // instead of pinning the title to the top and the actions to the bottom.
+  const titleOnly = !summary && !details && !actionDetails
   return (
     <div
       className={cn(
@@ -302,8 +306,8 @@ export function DocumentCardShell({
       )}
     >
       {thumbnail}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between">
-        <div className="p-3">
+      <div className={cn('flex min-h-0 min-w-0 flex-1', titleOnly ? 'items-center' : 'flex-col justify-between')}>
+        <div className={cn('p-3', titleOnly && 'min-w-0 flex-1')}>
           {title}
           <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
             {badges}
@@ -444,6 +448,15 @@ export function DocumentCard({
     banner ? 'block text-2xl' : 'line-clamp-2 text-lg',
   )
   const title = resolvedMetadata?.name
+  // Raised above the card's stretched link so the lock's tooltip can be pointed at.
+  const privacyLock = draftId ? null : (
+    <DocumentPrivacyLock
+      uid={docId.uid}
+      visibility={resolvedVisibility}
+      inheritedOnly
+      className="relative z-10 ml-1.5 inline-flex align-middle"
+    />
+  )
   const content = (
     <DocumentCardShell
       interactive={navigateProp}
@@ -470,9 +483,13 @@ export function DocumentCard({
             className={cn(titleClassName, 'relative z-10 max-w-full cursor-pointer no-underline hover:underline')}
           >
             {title}
+            {privacyLock}
           </a>
         ) : (
-          <p className={titleClassName}>{title}</p>
+          <p className={titleClassName}>
+            {title}
+            {privacyLock}
+          </p>
         )
       }
       summary={

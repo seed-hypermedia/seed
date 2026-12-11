@@ -188,16 +188,10 @@ func indexRef(ictx *indexingCtx, _ int64, eb Encoded[*Ref]) error {
 	}
 
 	var sb structuralBlob
-	// Refs have explicit visibility field.
-	// For private Refs, the visibility space is the space the ref is for.
-	var visibilitySpaces []core.Principal
-	if v.Visibility == VisibilityPrivate {
-		visibilitySpaces = []core.Principal{space}
-	}
 	if v.Ts.Equal(unixZero) {
-		sb = newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, v.GenesisBlob, space, v.Ts, v.Visibility, visibilitySpaces)
+		sb = newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, v.GenesisBlob, space, v.Ts)
 	} else {
-		sb = newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, v.GenesisBlob, space, time.Time{}, v.Visibility, visibilitySpaces)
+		sb = newStructuralBlob(c, eb.Decoded.Type, v.Signer, v.Ts, iri, v.GenesisBlob, space, time.Time{})
 	}
 
 	if v.GenesisBlob.Defined() {
@@ -301,6 +295,22 @@ func crossLinkRefMaybe(ictx *indexingCtx, v *Ref) error {
 		}
 	}
 
+	// Only private members write the private area. Path writers and agent keys write
+	// the public and default areas only.
+	if ictx.claimArea.Kind == AreaPrivate {
+		member, err := isPrivateMember(conn, v.Space(), v.Signer)
+		if err != nil {
+			return err
+		}
+
+		if !member {
+			return stashError{
+				Reason:   stashReasonPermissionDenied,
+				Metadata: stashMetadata{DeniedSigners: []core.Principal{v.Signer}},
+			}
+		}
+	}
+
 	resDB, err := dbResourcesLookupID(conn, string(iri))
 	if err != nil {
 		return err
@@ -320,7 +330,6 @@ func crossLinkRefMaybe(ictx *indexingCtx, v *Ref) error {
 		space:        v.Space().String(),
 		tombstone:    v.IsTombstone(),
 		ts:           v.Ts.UnixMilli(),
-		visibility:   v.Visibility,
 		trackUnreads: ictx.mustTrackUnreads,
 	}
 
@@ -363,6 +372,15 @@ func crossLinkRefMaybe(ictx *indexingCtx, v *Ref) error {
 
 			effect.heads = append(effect.heads, head.ID)
 		}
+
+		// A Ref applies only once its whole history sits in its area. The
+		// genesis is part of the history its heads reach. A Ref without heads,
+		// such as a redirect, has no history to place: it names its genesis
+		// but links to nothing, so nothing would ever place the genesis in its
+		// area, and the Ref would wait forever.
+		if err := ictx.checkHistoryPlaced(effect.heads); err != nil {
+			return err
+		}
 	}
 
 	ictx.batch.refs = append(ictx.batch.refs, effect)
@@ -379,7 +397,6 @@ type refEffect struct {
 	tombstone    bool
 	ts           int64
 	redirect     IRI
-	visibility   Visibility
 	trackUnreads bool
 }
 
@@ -560,8 +577,6 @@ func (b *indexBatch) applyGeneration(conn *sqlite.Conn, bs *blockStore, log *zap
 			dg.attrs().set("$db.redirect", e.redirect, e.ts)
 		}
 
-		dg.attrs().set("$db.visibility", string(e.visibility), e.ts)
-
 		if e.tombstone {
 			dg.LastTombstoneRefTime = max(dg.LastTombstoneRefTime, e.ts)
 		} else {
@@ -569,10 +584,6 @@ func (b *indexBatch) applyGeneration(conn *sqlite.Conn, bs *blockStore, log *zap
 			trackUnreads = trackUnreads || e.trackUnreads
 		}
 	}
-
-	resolvedVisibility := dg.Metadata["$db.visibility"]
-	dg.Visibility = Visibility(resolvedVisibility.Value.(string))
-	dg.VisibilityTimestamp = resolvedVisibility.Ts
 
 	// The heads changed when changes were applied, and when a new generation
 	// started from the previous one, even with nothing on top of it: a
@@ -600,6 +611,19 @@ func (b *indexBatch) applyGeneration(conn *sqlite.Conn, bs *blockStore, log *zap
 
 	if err := dg.save(conn); err != nil {
 		return nil, err
+	}
+
+	// Until a Profile names one, the home document's siteUrl names the
+	// space's server, which reads the areas that aren't open.
+	if isCurrent && !strings.Contains(strings.TrimPrefix(string(k.IRI), "hm://"), "/") {
+		space, _, err := k.IRI.SpacePath()
+		if err != nil {
+			return nil, err
+		}
+
+		if err := applySpaceReaders(conn, space); err != nil {
+			return nil, err
+		}
 	}
 
 	return next, nil
@@ -719,8 +743,6 @@ type documentGeneration struct {
 	LastChangeTime       int64
 	LastTombstoneRefTime int64
 	LastAliveRefTime     int64
-	Visibility           Visibility
-	VisibilityTimestamp  int64
 	Genesis              string
 	Changes              *roaring64.Bitmap
 	ChangeCount          int64
@@ -777,10 +799,6 @@ func (dg *documentGeneration) loadAttributes(conn *sqlite.Conn) (err error) {
 	if err != nil {
 		return err
 	}
-	// Visibility is a last-writer-wins register stored in its own columns. It's
-	// loaded back as an attribute even when public, the empty value, so a Ref
-	// older than the stored one can't overwrite it.
-	attrs["$db.visibility"] = IndexedValue{Key: "$db.visibility", Value: string(dg.Visibility), Ts: dg.VisibilityTimestamp, Kind: documentAttributeString}
 	dg.setMetadata(attrs)
 	return nil
 }
@@ -880,9 +898,6 @@ func (dg *documentGeneration) fromRow(row *sqlite.Stmt) error {
 			return err
 		}
 	}
-	dg.Visibility = Visibility(row.ColumnText(inc()))
-	dg.VisibilityTimestamp = row.ColumnInt64(inc())
-
 	dg.setMetadata(make(DocIndexedAttrs))
 
 	return nil
@@ -900,9 +915,7 @@ var qLoadDocumentGeneration = dqb.Str(`
 		heads,
 		changes,
 		change_count,
-		authors,
-		visibility,
-		visibility_timestamp
+		authors
 	FROM document_generations
 	WHERE resource = ?1
 	AND generation = ?2
@@ -943,8 +956,6 @@ func (dg *documentGeneration) save(conn *sqlite.Conn) error {
 		dg.LastChangeTime,
 		dg.GenesisChangeTime,
 		headsJSON,
-		dg.Visibility,
-		dg.VisibilityTimestamp,
 	); err != nil {
 		return err
 	}
@@ -964,9 +975,6 @@ func (dg *documentGeneration) save(conn *sqlite.Conn) error {
 		return err
 	}
 	for key, attr := range dg.Metadata {
-		if key == "$db.visibility" {
-			continue
-		}
 		kind, value, err := documentAttributeValue(attr.Value)
 		if err != nil {
 			return fmt.Errorf("invalid document attribute %q: %w", attr.Key, err)
@@ -997,9 +1005,6 @@ func (dg *documentGeneration) save(conn *sqlite.Conn) error {
 		}
 	}
 	for key := range persisted {
-		if key == "$db.visibility" {
-			continue
-		}
 		if _, ok := dg.Metadata[key]; ok {
 			continue
 		}
@@ -1023,11 +1028,9 @@ var qInsertDocumentGeneration = dqb.Str(`
 		last_alive_ref_time,
 		last_change_time,
 		genesis_change_time,
-		heads,
-		visibility,
-		visibility_timestamp
+		heads
 	)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 `)
 
 var qUpdateDocumentGeneration = dqb.Str(`
@@ -1040,9 +1043,7 @@ var qUpdateDocumentGeneration = dqb.Str(`
 		last_alive_ref_time = ?8,
 		last_change_time = ?9,
 		genesis_change_time = ?10,
-		heads = ?11,
-		visibility = ?12,
-		visibility_timestamp = ?13
+		heads = ?11
 	WHERE (resource, generation, genesis) = (?1, ?2, ?3);
 `)
 

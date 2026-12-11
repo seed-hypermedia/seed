@@ -272,7 +272,7 @@ describe('read verb', () => {
               updateTime: '',
               metadata: {name: 'Notes'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -407,7 +407,13 @@ describe('write verb', () => {
     expect(publishBodies.length).toBeGreaterThan(1)
     const seenCids = new Set<string>()
     for (const body of publishBodies) {
-      const {blobs} = cborDecode<{blobs: Array<{cid: string; data: Uint8Array}>}>(body)
+      const {blobs, space, area} = cborDecode<{
+        blobs: Array<{cid: string; data: Uint8Array}>
+        space?: string
+        area?: string
+      }>(body)
+      // A file names no area, so the publish does: this agent has no identity, so its owner's default area.
+      expect({space, area}).toEqual({space: context.accountId, area: 'default'})
       const bytes = blobs.reduce((sum, blob) => sum + blob.data.byteLength, 0)
       expect(bytes).toBeLessThanOrEqual(apisvc.PUBLISH_BLOBS_BATCH_BYTES)
       for (const blob of blobs) seenCids.add(blob.cid)

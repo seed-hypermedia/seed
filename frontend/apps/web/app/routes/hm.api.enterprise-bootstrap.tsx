@@ -1,3 +1,4 @@
+import {storeBlobsInArea} from '@shm/shared/api-publish-blobs'
 import {grpcClient} from '@/client.server'
 import {OWNER_KEY_NAME, bearerMatches, homeDocumentOps, seedFromMnemonic} from '@/enterprise-bootstrap.server'
 import {parseRequest} from '@/request'
@@ -91,7 +92,7 @@ export const action: ActionFunction = async ({request}) => {
       path: '',
       ops: homeDocumentOps({name, siteUrl: SITE_BASE_URL}),
     })
-    await grpcClient.daemon.storeBlobs({blobs: home.blobs.map((blob) => ({cid: blob.cid, data: blob.data}))})
+    await storeBlobsInArea(grpcClient, {blobs: home.blobs.map((blob) => ({cid: blob.cid, data: blob.data}))})
 
     // Register the site to the space it now hosts: the same record
     // /hm/api/register writes, minus the dial, since the source peer is us.

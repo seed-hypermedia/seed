@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func createDocOnGenesis(t *testing.T, svc testServices, kp *core.KeyPair, path s
 
 func (d *testDoc) publishRef(t *testing.T, clock *testClock) {
 	t.Helper()
-	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.svc.idx.Put(context.Background(), ref))
 }
@@ -163,11 +164,11 @@ func TestCommentDeletionTieBreak(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, target))
 	version := []cid.Cid{target.CID}
-	seed, err := blob.NewComment(account, "", account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts.Add(-time.Second))
+	seed, err := blob.NewComment(account, "", account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts.Add(-time.Second))
 	require.NoError(t, err)
-	live, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts)
+	live, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts)
 	require.NoError(t, err)
-	deleted, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, ts)
+	deleted, err := blob.NewComment(account, seed.TSID(), account.Principal(), account.Principal(), "/target", version, cid.Undef, cid.Undef, nil, blob.VisibilityDefault, ts)
 	require.NoError(t, err)
 	winner, loser := blocks.Block(live), blocks.Block(deleted)
 	wantDeleted := false
@@ -245,15 +246,15 @@ func TestSearchEntitiesRecreatedPathStaleGenesis(t *testing.T) {
 	// Generation 1: a document at /lighthouse, then its tombstone.
 	old, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "Old lighthouse")}}, clock.next())
 	require.NoError(t, err)
-	oldRef, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", []cid.Cid{old.CID}, clock.next(), blob.VisibilityPublic)
+	oldRef, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", []cid.Cid{old.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
-	tombstone, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", nil, clock.next(), blob.VisibilityPublic)
+	tombstone, err := blob.NewRef(kp, 1, old.CID, kp.Principal(), "/lighthouse", nil, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 
 	// Generation 2: a new document at the same path with its own genesis.
 	fresh, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "New lighthouse")}}, clock.next())
 	require.NoError(t, err)
-	freshRef, err := blob.NewRef(kp, 2, fresh.CID, kp.Principal(), "/lighthouse", []cid.Cid{fresh.CID}, clock.next(), blob.VisibilityPublic)
+	freshRef, err := blob.NewRef(kp, 2, fresh.CID, kp.Principal(), "/lighthouse", []cid.Cid{fresh.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 
 	// Index the old generation's Refs last, the order a sync can deliver them
@@ -308,7 +309,7 @@ func TestSearchEntitiesRepublishResolvesTarget(t *testing.T) {
 	takeover, err := blob.NewChange(bob, guide.genesis, []cid.Cid{guide.head}, guide.depth+1, blob.ChangeBody{OpCount: 2, Ops: blockOps("b2", "Sardine ledger")}, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, takeover))
-	takeoverRef, err := blob.NewRef(bob, 2, guide.genesis, bob.Principal(), "/mirror", []cid.Cid{takeover.CID}, clock.next(), blob.VisibilityPublic)
+	takeoverRef, err := blob.NewRef(bob, 2, guide.genesis, bob.Principal(), "/mirror", []cid.Cid{takeover.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(ctx, takeoverRef))
 
@@ -504,7 +505,7 @@ func TestSearchEntitiesAccountNameListedOnce(t *testing.T) {
 	require.NoError(t, err)
 	home, err := blob.NewChange(kp, genesis.CID, []cid.Cid{genesis.CID}, 1, blob.ChangeBody{OpCount: 1, Ops: []blob.OpMap{titleOp(t, "Lunaticoin")}}, clock.next())
 	require.NoError(t, err)
-	homeRef, err := blob.NewRef(kp, 1, genesis.CID, kp.Principal(), "", []cid.Cid{home.CID}, clock.next(), blob.VisibilityPublic)
+	homeRef, err := blob.NewRef(kp, 1, genesis.CID, kp.Principal(), "", []cid.Cid{home.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	for _, b := range []blocks.Block{genesis, home, homeRef} {
 		require.NoError(t, svc.idx.Put(ctx, b))
@@ -531,7 +532,7 @@ func TestSearchDelegatedCommentAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(t.Context(), capability))
 	comment, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
-		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegatedsearchneedle"}}}, blob.VisibilityPublic, clock.next())
+		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Delegatedsearchneedle"}}}, blob.VisibilityDefault, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, svc.idx.Put(t.Context(), comment))
 	expected := blob.RecordID{Authority: bob.Account.Principal(), TSID: comment.TSID()}.IRI().String()
@@ -565,7 +566,7 @@ func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
 				}
 
 				comment, err := blob.NewComment(signer, "", author.Account.Principal(), svc.me.Account.Principal(), doc.path, []cid.Cid{doc.head}, cid.Undef, cid.Undef,
-					[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Citation"}}}, blob.VisibilityPublic, clock.next())
+					[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Citation"}}}, blob.VisibilityDefault, clock.next())
 				require.NoError(t, err)
 				require.NoError(t, svc.idx.Put(t.Context(), comment))
 				var score int
@@ -581,4 +582,164 @@ func TestCommentAuthorAuthoritySelfCitation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSearchQueriesReadOnlyWhatTheyMatch guards the plans of the two search
+// statements. Both must cost in proportion to what the query matches. On a
+// 9 GB desktop database each of them used to read about 13,000 pages whatever
+// the user typed (50 MiB each, from disk when the file is not cached), because
+// the planner started from a table instead of from the hits:
+//
+//   - the keyword stage built the set of every name text in the database, and
+//     walked every redirected document to look for comment hits that a name
+//     search never has;
+//   - the resolution stage scanned every blob link to find the Refs of at most
+//     a few hundred picked rows.
+//
+// No functional test notices either: the results are the same.
+func TestSearchQueriesReadOnlyWhatTheyMatch(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+
+	plan := func(t *testing.T, query string) string {
+		t.Helper()
+		var sb strings.Builder
+
+		require.NoError(t, svc.entities.db.WithSave(t.Context(), func(conn *sqlite.Conn) error {
+			return sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+strings.TrimSpace(query), func(stmt *sqlite.Stmt) error {
+				sb.WriteString(stmt.ColumnText(3))
+				sb.WriteString("\n")
+				return nil
+			})
+		}))
+		return sb.String()
+	}
+
+	for name, query := range map[string]string{
+		"ranked": qKeywordSearchRankedTexts(),
+		"newest": qKeywordSearchNewestTexts(),
+	} {
+		t.Run("texts/"+name, func(t *testing.T) {
+			got := plan(t, query)
+			require.Contains(t, got, "SCAN fts VIRTUAL TABLE", "the MATCH must be the whole statement:\n%s", got)
+			require.NotContains(t, got, "SEARCH", "no other table may be read per matched text:\n%s", got)
+		})
+	}
+
+	for name, query := range map[string]string{
+		"every IRI": qKeywordSearchAllIRIs(),
+		"IRI glob":  qKeywordSearch(),
+	} {
+		t.Run("keyword/"+name, func(t *testing.T) {
+			got := plan(t, query)
+			texts := strings.Index(got, "SCAN texts VIRTUAL TABLE")
+			occurrences := strings.Index(got, "SEARCH fi USING INDEX fts_index_by_text (text=?)")
+			require.GreaterOrEqual(t, texts, 0, "the given texts must drive the search:\n%s", got)
+			require.Greater(t, occurrences, texts, "occurrences must be looked up per text, by text alone:\n%s", got)
+			require.Contains(t, got, "SEARCH blobs USING COVERING INDEX blobs_metadata (id=?)", "blob sizes must come from the index, not from the blob data:\n%s", got)
+			require.NotContains(t, got, "SCAN fts", "the full-text table must not be read again:\n%s", got)
+			require.NotContains(t, got, "fts_index_by_type", "no set of every text of a type may be built per search:\n%s", got)
+			require.NotContains(t, got, "SEARCH mf", "the comment redirect walk must start from the hits:\n%s", got)
+		})
+	}
+
+	t.Run("texts/newest stop early", func(t *testing.T) {
+		got := plan(t, qKeywordSearchNewestTexts())
+		require.NotContains(t, got, "USE TEMP B-TREE", "a sort would read every match:\n%s", got)
+	})
+
+	t.Run("resolution", func(t *testing.T) {
+		got := plan(t, qGetFTSByIDs())
+		require.Contains(t, got, "SEARCH bl USING COVERING INDEX blob_backlinks (target=? AND type=?)", "Refs must be looked up per picked row:\n%s", got)
+		require.NotContains(t, got, "SCAN bl", "blob links must not be scanned:\n%s", got)
+	})
+}
+
+// Names come best match first.
+func TestSearchEntitiesRanksNames(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	// The newer a title, the weaker it matches.
+	best := createDoc(t, svc, kp, "/best", 1, clock, titleOp(t, "Quartz"))
+	middle := createDoc(t, svc, kp, "/middle", 1, clock, titleOp(t, "Quartz and a few more words"))
+	weakest := createDoc(t, svc, kp, "/weakest", 1, clock, titleOp(t, "Quartz and many more words that make this title a weaker match"))
+	createDoc(t, svc, kp, "/other", 1, clock, titleOp(t, "Basalt"))
+
+	want := []string{best.iri(), middle.iri(), weakest.iri()}
+
+	for _, query := range []string{"q", "qu", "quartz"} {
+		res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: query})
+		require.NoError(t, err)
+
+		got := make([]string, 0, len(res.Entities))
+		for _, e := range res.Entities {
+			got = append(got, entityDoc(e.Id))
+		}
+
+		require.Equal(t, want, got, "query %q", query)
+	}
+}
+
+// Only the best-ranked texts are looked up. When a query matches more texts
+// than that and they all outrank a name, the name is still found.
+func TestSearchEntitiesFindsNamesBelowTheBestRankedTexts(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	titled := createDoc(t, svc, kp, "/titled", 1, clock, titleOp(t, "Zircon is the first word of a long title that matches the query only once"))
+
+	// Short texts that hold the word twice outrank the title.
+	ops := []blob.OpMap{titleOp(t, "Basalt")}
+	for i := range keywordSearchMinRankedTexts + 5 {
+		ops = append(ops, blockOps(fmt.Sprintf("b%d", i), fmt.Sprintf("zircon zircon %d", i))...)
+	}
+
+	createDoc(t, svc, kp, "/text", 1, clock, ops...)
+
+	// A page of ten keeps the search at keywordSearchMinRankedTexts.
+	res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "zircon", PageSize: 10})
+	require.NoError(t, err)
+	require.Len(t, res.Entities, 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+
+	// With text searched too, the name comes before the text.
+	res, err = svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "zircon", PageSize: 10, IncludeBody: true})
+	require.NoError(t, err)
+	require.Greater(t, len(res.Entities), 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+	require.Equal(t, "document", res.Entities[1].Type)
+}
+
+// A name comes before text that matches better, even when there is more such
+// text than the search keeps.
+func TestSearchEntitiesKeepsNamesAheadOfBetterText(t *testing.T) {
+	t.Parallel()
+
+	svc := newTestServices(t, "alice")
+	kp := svc.me.Account
+	clock := newTestClock()
+
+	titled := createDoc(t, svc, kp, "/titled", 1, clock, titleOp(t, "Onyx is the first word of a long title that matches the query only once"))
+
+	// More than the search keeps, fewer than it ranks.
+	ops := []blob.OpMap{titleOp(t, "Basalt")}
+	for i := range keywordSearchMinOversample + 10 {
+		ops = append(ops, blockOps(fmt.Sprintf("b%d", i), fmt.Sprintf("onyx onyx %d", i))...)
+	}
+
+	createDoc(t, svc, kp, "/text", 1, clock, ops...)
+
+	res, err := svc.entities.SearchEntities(t.Context(), &entpb.SearchEntitiesRequest{Query: "onyx", PageSize: 10, IncludeBody: true})
+	require.NoError(t, err)
+	require.Greater(t, len(res.Entities), 1)
+	require.Equal(t, titled.iri(), entityDoc(res.Entities[0].Id))
+	require.Equal(t, "document", res.Entities[1].Type)
 }

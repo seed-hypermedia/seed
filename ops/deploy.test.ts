@@ -3065,7 +3065,6 @@ describe('enterprise: compose template', () => {
       'SEED_VAULT_RP_NAME=${SEED_SITE_NAME}',
       'SEED_VAULT_DEFAULT_NOTIFY_SERVER=${SEED_NOTIFY_HOST}',
       'NOTIFY_SMTP_PORT=${SEED_SMTP_PORT:-587}',
-      'SEED_DEV_ADMIN_EMAIL=${SEED_CONTACT_EMAIL}',
       'NOTIFY_TRUSTED_PREVALIDATORS=${SEED_SITE_HOSTNAME}',
     ]) {
       expect(compose).toContain(v)

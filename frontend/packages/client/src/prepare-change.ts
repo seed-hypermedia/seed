@@ -576,7 +576,7 @@ export type PrepareDocumentUpdateInput = {
    * document that reports none. Ignored when `generation` is given.
    */
   currentGeneration?: number | bigint | string
-  /** Proto `ResourceVisibility` (2 is private); only needed for a private document. */
+  /** Proto `ResourceVisibility` (0 default, 2 private, 3 public); omit for the default area. */
   visibility?: number
   /** Aborts the request. */
   signal?: AbortSignal
@@ -716,7 +716,7 @@ export type ClientBuiltDocumentUpdateInput = {
   capability?: string
   /** The generation the document has now, which the Ref keeps. Left out, the Ref takes the Change's timestamp. */
   currentGeneration?: number | bigint | string
-  /** Proto `ResourceVisibility` (2 is private); only needed for a private document. */
+  /** Proto `ResourceVisibility` (0 default, 2 private, 3 public); omit for the default area. */
   visibility?: number
   /** This machine's clock in milliseconds. Defaults to `Date.now`. */
   now?: () => number
@@ -833,7 +833,7 @@ export type DocumentUpdateBlobsInput = {
    * Ref takes a fresh generation (the Change's timestamp) and outranks the redirect Ref.
    */
   currentGeneration?: number | bigint | string
-  /** Proto `ResourceVisibility` (2 is private); only needed for a private document. */
+  /** Proto `ResourceVisibility` (0 default, 2 private, 3 public); omit for the default area. */
   visibility?: number
   /** This machine's clock in milliseconds, for a Change built here. Defaults to `Date.now`. */
   now?: () => number

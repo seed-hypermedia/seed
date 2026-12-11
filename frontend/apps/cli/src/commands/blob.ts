@@ -9,6 +9,11 @@
  *   blob verify <cid>                    check a blob's signature and its schema
  *
  * A schema reference is a file, an ipfs:// CID, a library name or a type document's hm:// URL.
+ *
+ * Publishing stores a blob in an area of a space, which decides who reads it. A standalone blob names
+ * none, so `create` and `sign` take --space and --area: by default the default area of the signing
+ * account, where documents go by default too, so a document of that space that links the blob
+ * makes it readable with the document.
  */
 import type {Command} from 'commander'
 import {publishSignedBlob, signBlob, signedBlobTypeTag} from '@seed-hypermedia/client/signed-blob'
@@ -30,10 +35,22 @@ import {
   withoutSchemaLink,
 } from '../utils/schema'
 import * as cbor from '@seed-hypermedia/client/cbor'
+import type {HMArea} from '@seed-hypermedia/client/areas'
 
 const fail: (message: string) => never = (message) => {
   printError(message)
   process.exit(1)
+}
+
+const AREA_KINDS = ['public', 'default', 'private'] as const
+
+/** The area a publish goes into: --space (else the given account) and --area (else `default`). */
+function publishArea(options: {space?: string; area?: string}, account: string): HMArea {
+  const area = options.area ?? 'default'
+  if (!(AREA_KINDS as readonly string[]).includes(area)) {
+    fail(`--area must be one of ${AREA_KINDS.join(', ')}, got ${area}`)
+  }
+  return {space: options.space ?? account, area: area as HMArea['area']}
 }
 
 function printViolations(errors: string[]) {
@@ -97,6 +114,9 @@ export function registerBlobCommands(program: Command) {
     .option('-s, --schema <ref>', 'Schema the value must follow; the published blob links to it as `schema`')
     .option('--no-link', 'Do not add the `schema` link to the published blob')
     .option('--force', 'Publish even when the value violates the schema')
+    .option('--space <account>', 'Space to publish into (default: the account of the signing key)')
+    .option('--area <area>', 'Area of the space: public, default or private (default: default)')
+    .option('-k, --key <name>', 'Signing key whose account is the default space')
     .option('--dry-run', 'Print the blob that would be published (dag-json) and its CID without publishing')
     .action(async (options, cmd) => {
       const globalOpts = cmd.optsWithGlobals()
@@ -133,7 +153,9 @@ export function registerBlobCommands(program: Command) {
           console.log(formatOutput({cid: `ipfs://${cid}`, value: published}, 'json', isPretty(globalOpts)))
           return
         }
-        await client.publish({blobs: [{data, cid}]})
+        const account = options.space ? '' : (await resolveSigningKey(options.key, keyOptions(globalOpts))).accountId
+        const area = publishArea(options, account)
+        await client.publish({blobs: [{data, cid}], space: area.space, area: area.area})
         if (globalOpts.quiet) console.log(`ipfs://${cid}`)
         else printSuccess(`Published ipfs://${cid}${ref ? ` (conforms to ${ref})` : ''}`)
       } catch (error) {
@@ -150,6 +172,8 @@ export function registerBlobCommands(program: Command) {
     .option('--ts <ms>', 'Timestamp (unix ms; default: now)')
     .option('-k, --key <name>', 'Signing key name or account ID')
     .option('--force', 'Publish even when the signed blob violates the schema')
+    .option('--space <account>', 'Space to publish into (default: the signer’s account)')
+    .option('--area <area>', 'Area of the space: public, default or private (default: default)')
     .option('--dry-run', 'Print the signed blob (dag-json) and its CID without publishing')
     .action(async (options, cmd) => {
       const globalOpts = cmd.optsWithGlobals()
@@ -196,7 +220,11 @@ export function registerBlobCommands(program: Command) {
           )
           return
         }
-        const result = await publishSignedBlob(client, signer, typeTag ? fields : body, {typeTag, ts: signed.ts})
+        const result = await publishSignedBlob(client, signer, typeTag ? fields : body, {
+          typeTag,
+          ts: signed.ts,
+          area: publishArea(options, key.accountId),
+        })
         if (globalOpts.quiet) console.log(`ipfs://${result.cid}`)
         else
           printSuccess(

@@ -358,6 +358,16 @@ message StoreBlobsRequest {
   // Required. List of blobs to be stored.
   // The request is atomic: either all blobs are stored or none of them.
   repeated Blob blobs = 1;
+
+  // Required. The account ID of the space the blobs are stored into:
+  // the space of the document they're for.
+  string space = 2;
+
+  // Required. The area of the space the blobs are stored into: "public",
+  // "default" or "private". The node holds the blobs in that area, and gives
+  // them only to readers of the area. A claim that names another area fails
+  // the whole request.
+  string area = 3;
 }
 
 // Response after storing blobs.

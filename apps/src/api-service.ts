@@ -81,6 +81,7 @@ import {
 import {runWorkflowInWorker} from '@/workflow-worker-host'
 import {executeWebRead, executeWebSearch, type WebToolsConfig} from '@/web-tools'
 import * as blobs from '@shm/shared/blobs'
+import * as profiles from '@seed-hypermedia/client/profile'
 import {extractViewTermFromUrl, hmId} from '@shm/shared/utils/entity-id-url'
 import {
   blocksToMarkdown,
@@ -154,7 +155,7 @@ import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
 import type {CollectedBlob, ContentChange, DocumentOperation, DomainResolverFn} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
-import {HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
+import {blobVisibility, HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
   HMSigner,
   HMBlockNode,
@@ -2980,7 +2981,7 @@ export class Service {
     let iconUrl = typeof metadata.icon === 'string' ? metadata.icon : undefined
     if (icon) {
       try {
-        iconUrl = await publishIconToIpfs(this.#hmServerUrl, icon)
+        iconUrl = await publishIconToIpfs(this.#hmServerUrl, accountIdFromKey, icon)
       } catch (error) {
         throw new APIError(502, `Failed to publish agent account icon to ${this.#hmServerUrl}: ${errorMessage(error)}`)
       }
@@ -4736,7 +4737,8 @@ export class Service {
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(stateDir, filePath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes)
+    // The owner uploads it to use in their documents, so it goes where those go by default.
+    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes, {space: accountId, area: 'default'})
     return {
       _: 'UploadAgentMemoryFileToIpfsResponse',
       agentId,
@@ -12362,14 +12364,20 @@ type SessionTriggerRow = {
   prompt: string
 }
 
+/**
+ * Publishes a Profile for the signing identity with a new name and, when given, a new avatar.
+ * The new Profile replaces the current one, so it carries over every other field of it.
+ */
 async function publishSigningIdentityProfile(
   hmServerUrl: string,
   keyPair: blobs.NobleKeyPair,
   name: string,
   avatar?: string,
 ): Promise<void> {
-  const profile = await blobs.createProfile(keyPair, {name, avatar}, Date.now())
-  await createSeedClient(hmServerUrl).publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+  const client = createSeedClient(hmServerUrl)
+  const previous = await profiles.loadProfile(client, blobs.principalToString(keyPair.principal))
+  const profile = await blobs.updateProfile(keyPair, previous, {name, ...(avatar ? {avatar} : {})}, Date.now())
+  await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 }
 
 /** Reads a published blob's raw bytes from the IPFS gateway; null when the gateway does not have it. */
@@ -12519,16 +12527,24 @@ async function readIpfsObject(
   }
 }
 
-async function publishBytesToIpfs(hmServerUrl: string, data: Uint8Array): Promise<{cid: string; url: string}> {
+async function publishBytesToIpfs(
+  hmServerUrl: string,
+  data: Uint8Array,
+  area: IpfsPublishArea,
+): Promise<{cid: string; url: string}> {
   const chunked = await fileToIpfsBlobs(data)
   const client = createSeedClient(hmServerUrl)
-  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch})
+  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch, ...area})
   return {cid: chunked.cid, url: `ipfs://${chunked.cid}`}
 }
 
-/** Publishes avatar bytes as UnixFS and returns their `ipfs://` URI. */
-async function publishIconToIpfs(hmServerUrl: string, icon: api.SigningIdentityIcon): Promise<string> {
-  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data))
+/** Publishes avatar bytes as UnixFS into the account's public area, beside its Profile, and returns their `ipfs://` URI. */
+async function publishIconToIpfs(
+  hmServerUrl: string,
+  accountId: string,
+  icon: api.SigningIdentityIcon,
+): Promise<string> {
+  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data), {space: accountId, area: 'public'})
   return url
 }
 
@@ -14484,7 +14500,8 @@ function withProviderRequestHooks(streams: piAi.ProviderStreams, hooks: Provider
       ...options,
       onPayload: async (payload: unknown, model: piAi.Model<piAi.Api>) => {
         const next = (await options?.onPayload?.(payload, model)) ?? payload
-        return hooks.onPayload ? hooks.onPayload(next) : next
+        const hookedPayload = hooks.onPayload ? hooks.onPayload(next) : next
+        return model.api === 'openai-codex-responses' ? codexInstructionsAsInput(hookedPayload) : hookedPayload
       },
     }) as T
   const observed = (inner: piAi.AssistantMessageEventStream): piAi.AssistantMessageEventStream => {
@@ -17313,8 +17330,49 @@ const TOOLS_ARE_RESOURCES =
 const HM_WRITE_OPTIONS_HINT = 'Extra command fields belong in options.input, never as loose option keys.'
 
 /** Options of a `write ipfs://` that publishes an object given as content (see writeIpfsObject). */
-const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force', 'signer'] as const
-const IPFS_WRITE_OPTION_KEYS = ['fromPath', 'fromAttachment', ...IPFS_OBJECT_OPTION_KEYS] as const
+const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force'] as const
+const IPFS_WRITE_OPTION_KEYS = [
+  'fromPath',
+  'fromAttachment',
+  'space',
+  'area',
+  'signer',
+  ...IPFS_OBJECT_OPTION_KEYS,
+] as const
+
+/** The area of a space an `ipfs://` publish goes into. */
+type IpfsPublishArea = {space: string; area: 'public' | 'default' | 'private'}
+
+const IPFS_AREA_KINDS = ['public', 'default', 'private'] as const
+
+/**
+ * Where a `write ipfs://` stores its blobs, which decides who reads them: `options.space` (by
+ * default the signer's account, or the owner's when the agent has no identity) and `options.area` (by default `default`, where documents go by
+ * default, so a document of that space that links the blob makes it readable with the document).
+ */
+async function ipfsPublishArea(
+  context: AgentServicePiToolContext,
+  options: Record<string, unknown>,
+): Promise<IpfsPublishArea> {
+  if (options.space !== undefined && (typeof options.space !== 'string' || !options.space)) {
+    throw new APIError(400, 'write ipfs:// options.space must be an account ID')
+  }
+  const area = options.area ?? 'default'
+  if (typeof area !== 'string' || !(IPFS_AREA_KINDS as readonly string[]).includes(area)) {
+    throw new APIError(400, `write ipfs:// options.area must be one of ${IPFS_AREA_KINDS.join(', ')}`)
+  }
+  if (typeof options.space === 'string') return {space: options.space, area: area as IpfsPublishArea['area']}
+  const selector = isRecord(options.signer) ? (options.signer as {profileName?: string; publicKey?: string}) : undefined
+  // A file needs no signer: an agent without identities publishes into its owner's account.
+  if (!selector) {
+    const allowed =
+      context.definition.signingKeys || (context.definition.signingKey ? [context.definition.signingKey] : [])
+    const identities = await listWriteSigningIdentities(context.db, context.accountId, allowed)
+    if (identities.length === 0) return {space: context.accountId, area: area as IpfsPublishArea['area']}
+  }
+  const signer = await resolveWriteSigner(context, selector)
+  return {space: signer.publicKey, area: area as IpfsPublishArea['area']}
+}
 
 /**
  * Publishes a JSON object as a content-addressed DAG-CBOR blob — the typed-blob half of the
@@ -17435,7 +17493,7 @@ async function writeIpfsObject(
         dryRun: true,
       }
     }
-    await client.publish({blobs: [{cid: signed.cid, data: signed.data}]})
+    await client.publish({blobs: [{cid: signed.cid, data: signed.data}], ...(await ipfsPublishArea(context, options))})
     return {
       summary: `Signed as ${signer.profileName} and published ${what}${
         violations.length ? ` with ${violations.length} schema warning${violations.length === 1 ? '' : 's'}` : ''
@@ -17466,7 +17524,7 @@ async function writeIpfsObject(
   }
   if (dryRun)
     return {summary: `Would publish ipfs://${cid}; nothing was published.`, ...base, value: published, dryRun: true}
-  await client.publish({blobs: [{cid, data}]})
+  await client.publish({blobs: [{cid, data}], ...(await ipfsPublishArea(context, options))})
   return {
     summary: `Published object ipfs://${cid}${
       schemaRef
@@ -17617,7 +17675,7 @@ export async function executeWriteVerb(
       const {info, data} = withAttachmentErrors(() =>
         sessionAttachments.readSessionAttachment(context.stateDir, context.sessionId, fromAttachment),
       )
-      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data)
+      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data, await ipfsPublishArea(context, options))
       return {
         summary: `Published attachment ${info.name} to IPFS as ${url}.`,
         id: info.id,
@@ -17637,7 +17695,7 @@ export async function executeWriteVerb(
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(context.stateDir, fromPath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes)
+    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes, await ipfsPublishArea(context, options))
     return {
       summary: `Uploaded ~/memory/${file.path} to IPFS as ${url}.`,
       path: file.path,
@@ -18751,12 +18809,20 @@ async function writeProfileUpdate(
   signer: ResolvedAgentSigner,
   request: ReturnType<typeof normalizeWriteToolRequest>,
 ): Promise<Record<string, unknown>> {
-  const name = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES) || signer.profileName
+  const givenName = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES)
   const description = normalizeOptionalBoundedString(request.input.description, 'Profile description', MAX_PROMPT_BYTES)
   const avatar = normalizeOptionalBoundedString(request.input.icon ?? request.input.avatar, 'Profile avatar', 2048)
+  // The new Profile replaces the current one, so it carries over every field not given here.
+  const previous = await profiles.loadProfile(client, signer.publicKey)
+  const name = givenName || previous?.name || signer.profileName
   if (request.dryRun)
     return writeToolResult(request.command, signer, {profile: {name, publicKey: signer.publicKey}, dryRun: true})
-  const profile = await blobs.createProfile(signer.keyPair, {name, description, avatar}, Date.now())
+  const profile = await blobs.updateProfile(
+    signer.keyPair,
+    previous,
+    {name, ...(description ? {description} : {}), ...(avatar ? {avatar} : {})},
+    Date.now(),
+  )
   const published = await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
   const now = Date.now()
   const row = stmt<{metadata_cbor: Uint8Array | null}, [string, string]>(
@@ -18899,7 +18965,7 @@ async function writeCommentCreate(
     ? parentComment.threadRootVersion || parentComment.version || undefined
     : undefined
   const docVersion = parentComment?.targetVersion || resource.document.version
-  const visibility = (parentComment?.visibility || resource.document.visibility) === 'PRIVATE' ? 'Private' : ''
+  const visibility = blobVisibility(parentComment?.visibility || resource.document.visibility)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
       target: packHmId(id),
@@ -18966,7 +19032,7 @@ async function writeCommentUpdate(
         content: blocks,
         replyParentVersion: existing.replyParentVersion || null,
         rootReplyCommentVersion: existing.threadRootVersion || null,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -18989,7 +19055,7 @@ async function writeCommentDelete(
         targetAccount: existing.targetAccount,
         targetPath: existing.targetPath || '',
         targetVersion: existing.targetVersion,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -21877,6 +21943,31 @@ export function applyReasoningEffort(
     if (!include.includes('reasoning.encrypted_content')) next.include = [...include, 'reasoning.encrypted_content']
   }
   return next
+}
+
+/** The `instructions` the ChatGPT Codex backend receives once the real system prompt rides in `input`. */
+export const CODEX_PLACEHOLDER_INSTRUCTIONS = 'Follow the developer message at the start of the input.'
+
+/**
+ * Moves a Codex Responses request's system prompt from `instructions` into a leading developer
+ * message of `input`, leaving a short constant in `instructions` (the backend requires the field).
+ *
+ * The ChatGPT Codex backend never serves `instructions` from its prompt cache for the gpt-6.2
+ * models (gpt-6.2-sol, gpt-6.2-astra): every request pays the whole system prompt as uncached
+ * input, while the conversation after it still hits the cache. Measured 2026-12-10 with the same
+ * request on both models: a ~3k-token system prompt left 3,212 uncached tokens on the third
+ * request for gpt-6.2-sol against 151 for gpt-6-sol; with the prompt moved into `input`,
+ * gpt-6.2-sol paid 149. For Ion that was ~7k uncached tokens on every request (~196M a week).
+ * As a developer message the prompt is part of the cached prefix on every Codex model.
+ */
+export function codexInstructionsAsInput(payload: unknown): unknown {
+  if (!isRecord(payload) || typeof payload.instructions !== 'string' || !Array.isArray(payload.input)) return payload
+  if (payload.instructions === CODEX_PLACEHOLDER_INSTRUCTIONS) return payload
+  return {
+    ...payload,
+    instructions: CODEX_PLACEHOLDER_INSTRUCTIONS,
+    input: [{role: 'developer', content: payload.instructions}, ...payload.input],
+  }
 }
 
 /**

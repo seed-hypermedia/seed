@@ -5,6 +5,7 @@
 import * as ed from '@noble/ed25519'
 import {sha512} from '@noble/hashes/sha2.js'
 import * as cbor from '@shm/shared/cbor'
+import {base58btc} from 'multiformats/bases/base58'
 import {describe, expect, it, vi} from 'vitest'
 import {HM_SCHEMAS, nameToUrl, requiredFieldNames, validate} from '../engine'
 import {
@@ -97,7 +98,30 @@ describe('publishSignedBlob', () => {
       {choice: 'no', target: 'hm://x/y'},
       {typeTag: 'Vote'},
     )
-    expect(request).toHaveBeenCalledWith('PublishBlobs', {blobs: [{cid: result.cid, data: result.data}]})
+    // The signature names no area, so the publish goes into the signer's default area.
+    expect(request).toHaveBeenCalledWith('PublishBlobs', {
+      blobs: [{cid: result.cid, data: result.data}],
+      space: base58btc.encode(result.signer),
+      area: 'default',
+    })
+  })
+  it('publishes into the area the caller names', async () => {
+    const {signer} = testSigner()
+    const request = vi.fn(async () => ({}))
+    const result = await publishSignedBlob(
+      {request} as any,
+      signer,
+      {choice: 'yes'},
+      {
+        typeTag: 'Vote',
+        area: {space: 'z6MkSpace', area: 'private'},
+      },
+    )
+    expect(request).toHaveBeenCalledWith('PublishBlobs', {
+      blobs: [{cid: result.cid, data: result.data}],
+      space: 'z6MkSpace',
+      area: 'private',
+    })
   })
   it('refuses a type tag that collides with a built-in blob type it does not match', async () => {
     const {signer} = testSigner()

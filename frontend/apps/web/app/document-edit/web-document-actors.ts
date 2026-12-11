@@ -30,6 +30,7 @@ import type {
   HMBlockNode,
   HMDocument,
   HMMetadata,
+  HMResourceVisibility,
   HMSigner,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -228,7 +229,7 @@ export async function writeWebDraft(
       (isReservedPrivateDraft
         ? 'PRIVATE'
         : currentPath.some((segment) => segment.startsWith('-'))
-          ? 'PUBLIC'
+          ? 'DEFAULT'
           : undefined),
     cursorPosition,
     publishPath: input.publishPath ?? existingDraft?.publishPath ?? null,
@@ -334,6 +335,8 @@ export async function publishWebDocument(
         ? (await followToDocument(deps.client as unknown as SeedClient, deps.docId)).document
         : null
   const isPrivate = draft.visibility === 'PRIVATE' || editDocument?.visibility === 'PRIVATE'
+  // An edit keeps the document in its area; a first publish takes the draft's.
+  const publishedVisibility: HMResourceVisibility = isPrivate ? 'PRIVATE' : editDocument?.visibility ?? 'DEFAULT'
   const currentPath = deps.docId.path ?? []
   const isPlaceholderPath = isWebDraftPlaceholderPath(currentPath, draft.draftId)
   const publishPath = isPrivate
@@ -398,7 +401,7 @@ export async function publishWebDocument(
   }
 
   const capabilityCid = deps.getCapabilityCid() ?? draft.capabilityCid ?? ''
-  const visibility = isPrivate ? ResourceVisibility.PRIVATE : ResourceVisibility.UNSPECIFIED
+  const visibility = ResourceVisibility[publishedVisibility]
   // Web signs client-side via `signDocumentChange`. Generation must be strictly
   // greater than existing HEAD's — a tie keeps the old HEAD.
   const signer = deps.getSigner(signerAccountUid)
@@ -531,7 +534,7 @@ export async function publishWebDocument(
     content: editorBlocksToHMBlockNodes(publishBlocks),
     metadata: {...editDocument?.metadata, ...draft.metadata},
     detachedBlocks: editDocument?.detachedBlocks || {},
-    visibility: isPrivate ? 'PRIVATE' : 'PUBLIC',
+    visibility: publishedVisibility,
   } as HMDocument
   const publishedDocument = await resolvePublishedDocument(
     deps,

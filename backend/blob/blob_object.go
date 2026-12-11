@@ -45,7 +45,7 @@ func decodeObject(c cid.Cid, data []byte) (eb Encoded[[]cid.Cid], err error) {
 func indexObject(ictx *indexingCtx, _ int64, eb Encoded[[]cid.Cid]) error {
 	// Like media, an object has no author and no visibility of its own. It starts
 	// out private, and takes the visibility of the blobs that link to it.
-	sb := newSimpleStructuralBlob(eb.CID, TypeObject, VisibilityPrivate)
+	sb := newSimpleStructuralBlob(eb.CID, TypeObject)
 
 	// It passes that visibility on to the media and objects it links to, as a
 	// DagPB node does to its chunks. The visibility rules never let it reach a

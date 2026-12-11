@@ -108,7 +108,7 @@ services:
     command:
       'sh -c "(rsync -rlt /monitoring/prometheus/ /exported_prometheus 2>&1 || echo ''[warn] monitoring/prometheus
       export failed — check directory permissions'') && (rsync -rlt /monitoring/grafana/ /exported_grafana 2>&1 || echo
-      ''[warn] monitoring/grafana export failed — check directory permissions'') && seed-daemon -data-dir=/data
+      ''[warn] monitoring/grafana export failed — check directory permissions'') && exec seed-daemon -data-dir=/data
       -keystore-dir=/data/keys -p2p.port=56000 -p2p.listen-addrs=/ip4/127.0.0.1/tcp/56000
       --http.port=${SEED_SITE_BACKEND_GRPCWEB_PORT:-56001} -grpc.port=56002 -p2p.isolated=true -lndhub.disabled=true
       -p2p.bootstrap-peers=none -p2p.no-relay=true -syncing.no-discovery=true -syncing.no-pull=true
@@ -186,8 +186,6 @@ services:
       # Trust the vault (same origin as the site) to prevalidate emails.
       - 'NOTIFY_TRUSTED_PREVALIDATORS=${SEED_SITE_HOSTNAME}'
       - 'NOTIFY_SENTRY_DSN='
-      # Defaults to a Seed team address otherwise.
-      - 'SEED_DEV_ADMIN_EMAIL=${SEED_CONTACT_EMAIL}'
 
   seed-agents:
     container_name: seed-agents

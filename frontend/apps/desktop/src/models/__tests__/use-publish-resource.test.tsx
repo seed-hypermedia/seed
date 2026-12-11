@@ -146,7 +146,7 @@ function makeDraft(overrides: Partial<HMDraft> = {}): HMDraft {
     metadata: {name: 'My Cool Doc'},
     content: [],
     deps: [],
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     navigation: undefined,
   } as unknown as HMDraft & typeof overrides
 }
@@ -202,7 +202,7 @@ describe('usePublishResource path resolution', () => {
     releaseDomainPublishingInvitationMock.mockReset()
     requestResourceMock
       .mockReset()
-      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'PUBLIC'}})
+      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'DEFAULT'}})
     invalidateQueriesMock.mockReset()
     setQueriesDataByKeyMock.mockReset()
     getDocumentMock.mockReset()
@@ -377,7 +377,7 @@ describe('usePublishResource path resolution', () => {
     const arg = publishCalls[0][0]
     expect(arg.path).toBe('/parent/my-cool-doc')
     expect(arg.account).toBe('acct-1')
-    expect(arg.visibility).toBe(ResourceVisibility.UNSPECIFIED)
+    expect(arg.visibility).toBe(ResourceVisibility.DEFAULT)
   })
 
   it('retargets self query blocks from the placeholder path to the published path on first publish', async () => {
@@ -625,7 +625,7 @@ describe('first space publication invitation', () => {
     path: '',
     content: [],
     metadata: {name: 'My Space'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
   function homeDraft(): HMDraft {
     return {...makeDraft(), locationPath: [], editPath: [], metadata: {name: 'My Space'}}
@@ -768,7 +768,7 @@ describe('first space publication invitation', () => {
     const childId = hmId('acct-1', {path: ['child']})
     requestResourceMock.mockResolvedValue({
       type: 'document',
-      document: {version: 'parent-version', visibility: 'PUBLIC'},
+      document: {version: 'parent-version', visibility: 'DEFAULT'},
     })
     getDocumentMock
       .mockReset()

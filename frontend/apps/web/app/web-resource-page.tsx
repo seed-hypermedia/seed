@@ -1,5 +1,13 @@
+import {areaForVisibility, type HMArea} from '@seed-hypermedia/client/areas'
+import {setUploadArea} from '@shm/shared/upload-area'
 import {registerWebAgentsPlatform} from '@/web-agents-platform'
-import {HMDocument, HMDocumentInfo, HMExistingDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  blobVisibility,
+  HMDocument,
+  HMDocumentInfo,
+  HMExistingDraft,
+  UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {CommentsProvider, InlineEditCommentProps} from '@shm/shared/comments-service-provider'
@@ -262,7 +270,12 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   const {canEdit, signingAccountId, capability, capabilitiesLoading} = useWebCanEdit(docId)
   const {createAccount, content: createAccountContent} = useCreateAccount()
   const keyPairLoaded = useLocalKeyPairLoaded()
-  const fileUpload = useMemo(() => makeWebFileUpload(universalClient), [universalClient])
+  // Files uploaded while editing go into the document's area, kept current below.
+  const uploadAreaRef = useRef<HMArea | null>(null)
+  const fileUpload = useMemo(
+    () => makeWebFileUpload(universalClient, undefined, () => uploadAreaRef.current),
+    [universalClient],
+  )
 
   // Editor accessor — populated by the editor's onEditorReady callback.
   const editorRef = useRef<any>(null)
@@ -599,6 +612,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   }, [])
 
   const currentDocument = currentResource.data?.type === 'document' ? currentResource.data.document : undefined
+  uploadAreaRef.current = areaForVisibility(docId.uid, blobVisibility(currentDocument?.visibility))
+  const uploadArea = uploadAreaRef.current
+  // Data and files the editor publishes on its own go into the same area.
+  useEffect(() => {
+    setUploadArea(uploadArea)
+    return () => setUploadArea(null)
+  }, [uploadArea.space, uploadArea.area])
   // An agent page is the agent, so Publish only appears once attributes or content are dirty.
   // The base URL (no agentView) opens the agent's sessions, so the document's type decides too.
   const isAgentPage =

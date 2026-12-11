@@ -93,7 +93,7 @@ describe('running apps', () => {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     globalThis.fetch = mock(async (url: string | URL | Request) => {
@@ -376,7 +376,7 @@ export default async function (_input: unknown, ctx: any) {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     globalThis.fetch = mock(async (url: string | URL | Request) => {
@@ -570,7 +570,7 @@ export default async function (_input: unknown, ctx: any) {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     const card = (link: string) => ({block: {id: 'ref', type: 'Embed', link, attributes: {view: 'Card'}}, children: []})
@@ -754,7 +754,7 @@ export default async function (_input: unknown, ctx: any) {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     const movedTo = (from: string, to: string) => ({
@@ -928,7 +928,7 @@ export default async function (_input: unknown, ctx: any) {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     const tool = {name: 'greet', type: 'hm://hyper.media/tool', code: 'ipfs://bafygreet'}

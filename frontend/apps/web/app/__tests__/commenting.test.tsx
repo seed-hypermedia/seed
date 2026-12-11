@@ -125,7 +125,7 @@ vi.mock('@shm/shared/models/entity', async (importOriginal) => {
       return {data: {id: {uid: 'alice'}, metadata: {name: 'Alice'}}}
     },
     useResource: () => ({
-      data: {type: 'document', document: {version: 'doc-version', visibility: 'PUBLIC'}},
+      data: {type: 'document', document: {version: 'doc-version', visibility: 'DEFAULT'}},
       isLoading: false,
     }),
   }
@@ -150,7 +150,7 @@ vi.mock('@shm/shared/optimistic-comment', async (importOriginal) => ({
       targetVersion: 'doc-version',
       replyParent: replyParentId || '',
       content: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       createTime: '2026-01-01T00:00:00Z',
       updateTime: '2026-01-01T00:00:00Z',
     }

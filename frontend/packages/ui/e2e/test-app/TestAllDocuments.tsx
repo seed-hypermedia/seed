@@ -34,7 +34,7 @@ const documents = Array.from({length: duplicateGenerations ? 2400 : 10000}, (_, 
       commentCount: 0,
       isUnread: false,
     },
-    visibility: ResourceVisibility.PUBLIC,
+    visibility: ResourceVisibility.DEFAULT,
     isCollection: index % 100 === 0,
   })
 })

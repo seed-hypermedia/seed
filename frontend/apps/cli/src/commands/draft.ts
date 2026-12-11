@@ -202,7 +202,7 @@ export function registerDraftCommands(program: Command) {
     .option('--grobid-url <url>', 'GROBID server URL for PDF extraction')
     .option('--edit <hm-url>', 'HM URL of the document to edit (e.g. hm://z6Mk.../docs/intro)')
     .option('--location <hm-url>', 'HM URL of the parent to create a child under (e.g. hm://z6Mk.../docs)')
-    .option('--visibility <value>', 'Document visibility: PUBLIC or PRIVATE (default: PUBLIC)')
+    .option('--visibility <value>', 'Document visibility: DEFAULT or PRIVATE (default: DEFAULT)')
     .action(async (options, cmd) => {
       const globalOpts = cmd.optsWithGlobals()
 
@@ -285,7 +285,7 @@ export function registerDraftCommands(program: Command) {
             }
           }
 
-          const visibility = options.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC'
+          const visibility = options.visibility === 'PRIVATE' ? 'PRIVATE' : 'DEFAULT'
 
           upsertDraftIndex(draftsDir, {
             id: draftId,

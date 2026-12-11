@@ -19,16 +19,55 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Syncing_ReconcileBlobs_FullMethodName = "/com.seed.p2p.v1alpha.Syncing/ReconcileBlobs"
-	Syncing_AnnounceBlobs_FullMethodName  = "/com.seed.p2p.v1alpha.Syncing/AnnounceBlobs"
+	Syncing_Summarize_FullMethodName = "/com.seed.p2p.v1alpha.Syncing/Summarize"
+	Syncing_Fetch_FullMethodName     = "/com.seed.p2p.v1alpha.Syncing/Fetch"
+	Syncing_Put_FullMethodName       = "/com.seed.p2p.v1alpha.Syncing/Put"
+	Syncing_Resolve_FullMethodName   = "/com.seed.p2p.v1alpha.Syncing/Resolve"
 )
 
 // SyncingClient is the client API for Syncing service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Syncing serves writes as ranges of keys, each range inside one area of a
+// space. Within an area, every synced write has a key, index ‖ ts ‖ cid:
+//
+//   - index is the index's name and version, 00, a parameter, and 00, such as
+//     "doc.1" 00 "/a/b" 00 for the document /a/b. Names and parameters never
+//     contain 00.
+//   - ts is the write's timestamp in milliseconds, 8 bytes big-endian, and 0
+//     for unsigned blobs.
+//   - cid is the blob's CID in binary.
+//
+// Keys compare as bytes. A requester reconciles by summarizing ranges and
+// fetching what it lacks. The server keeps no state between calls, and checks
+// on every call that the caller reads each area it names: for an area that
+// isn't open, the caller first introduces itself with an account key through
+// the P2P Authenticate call.
+//
+// Indexes: "id.1" (Profiles and Capabilities live in the area), "doc.1" (a
+// document's Refs, the Changes their heads reach, and the Objects those
+// reach; the parameter is the document's path), "comment.1" (Comments on a
+// document; the parameter is the document's path), "contact.1" (Contacts an
+// account made, in its public area) and "follower.1" (Contacts others made
+// about an account, in its public area). An index a server doesn't know is
+// empty to it.
 type SyncingClient interface {
-	ReconcileBlobs(ctx context.Context, in *ReconcileBlobsRequest, opts ...grpc.CallOption) (*ReconcileBlobsResponse, error)
-	AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AnnounceBlobsProgress], error)
+	// Summarizes ranges: their keys when few, otherwise fingerprints of buckets
+	// that cut each range into parts of about equal count.
+	Summarize(ctx context.Context, in *SummarizeRequest, opts ...grpc.CallOption) (*SummarizeResponse, error)
+	// Gives blocks live in an area: by CID, every write in a range, or the
+	// blocks of a file. Blocks the server lacks, or doesn't serve in the area,
+	// are left out.
+	Fetch(ctx context.Context, in *FetchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchResponse], error)
+	// Takes blocks into an area. The caller streams the blocks and closes its
+	// side. The server places them as they arrive, streams back progress, and
+	// ends with a response listing the CIDs it still lacks to apply what it
+	// got, which the caller sends in another call if it holds them.
+	Put(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[PutRequest, PutResponse], error)
+	// Finds ranges that match a query over the server's read model. The answer
+	// is a hint: the caller reads the ranges with the calls above.
+	Resolve(ctx context.Context, in *ResolveRequest, opts ...grpc.CallOption) (*ResolveResponse, error)
 }
 
 type syncingClient struct {
@@ -39,23 +78,23 @@ func NewSyncingClient(cc grpc.ClientConnInterface) SyncingClient {
 	return &syncingClient{cc}
 }
 
-func (c *syncingClient) ReconcileBlobs(ctx context.Context, in *ReconcileBlobsRequest, opts ...grpc.CallOption) (*ReconcileBlobsResponse, error) {
+func (c *syncingClient) Summarize(ctx context.Context, in *SummarizeRequest, opts ...grpc.CallOption) (*SummarizeResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ReconcileBlobsResponse)
-	err := c.cc.Invoke(ctx, Syncing_ReconcileBlobs_FullMethodName, in, out, cOpts...)
+	out := new(SummarizeResponse)
+	err := c.cc.Invoke(ctx, Syncing_Summarize_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *syncingClient) AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AnnounceBlobsProgress], error) {
+func (c *syncingClient) Fetch(ctx context.Context, in *FetchRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[0], Syncing_AnnounceBlobs_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[0], Syncing_Fetch_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
-	x := &grpc.GenericClientStream[AnnounceBlobsRequest, AnnounceBlobsProgress]{ClientStream: stream}
+	x := &grpc.GenericClientStream[FetchRequest, FetchResponse]{ClientStream: stream}
 	if err := x.ClientStream.SendMsg(in); err != nil {
 		return nil, err
 	}
@@ -66,14 +105,74 @@ func (c *syncingClient) AnnounceBlobs(ctx context.Context, in *AnnounceBlobsRequ
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Syncing_AnnounceBlobsClient = grpc.ServerStreamingClient[AnnounceBlobsProgress]
+type Syncing_FetchClient = grpc.ServerStreamingClient[FetchResponse]
+
+func (c *syncingClient) Put(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[PutRequest, PutResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Syncing_ServiceDesc.Streams[1], Syncing_Put_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PutRequest, PutResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Syncing_PutClient = grpc.BidiStreamingClient[PutRequest, PutResponse]
+
+func (c *syncingClient) Resolve(ctx context.Context, in *ResolveRequest, opts ...grpc.CallOption) (*ResolveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveResponse)
+	err := c.cc.Invoke(ctx, Syncing_Resolve_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 
 // SyncingServer is the server API for Syncing service.
 // All implementations should embed UnimplementedSyncingServer
 // for forward compatibility.
+//
+// Syncing serves writes as ranges of keys, each range inside one area of a
+// space. Within an area, every synced write has a key, index ‖ ts ‖ cid:
+//
+//   - index is the index's name and version, 00, a parameter, and 00, such as
+//     "doc.1" 00 "/a/b" 00 for the document /a/b. Names and parameters never
+//     contain 00.
+//   - ts is the write's timestamp in milliseconds, 8 bytes big-endian, and 0
+//     for unsigned blobs.
+//   - cid is the blob's CID in binary.
+//
+// Keys compare as bytes. A requester reconciles by summarizing ranges and
+// fetching what it lacks. The server keeps no state between calls, and checks
+// on every call that the caller reads each area it names: for an area that
+// isn't open, the caller first introduces itself with an account key through
+// the P2P Authenticate call.
+//
+// Indexes: "id.1" (Profiles and Capabilities live in the area), "doc.1" (a
+// document's Refs, the Changes their heads reach, and the Objects those
+// reach; the parameter is the document's path), "comment.1" (Comments on a
+// document; the parameter is the document's path), "contact.1" (Contacts an
+// account made, in its public area) and "follower.1" (Contacts others made
+// about an account, in its public area). An index a server doesn't know is
+// empty to it.
 type SyncingServer interface {
-	ReconcileBlobs(context.Context, *ReconcileBlobsRequest) (*ReconcileBlobsResponse, error)
-	AnnounceBlobs(*AnnounceBlobsRequest, grpc.ServerStreamingServer[AnnounceBlobsProgress]) error
+	// Summarizes ranges: their keys when few, otherwise fingerprints of buckets
+	// that cut each range into parts of about equal count.
+	Summarize(context.Context, *SummarizeRequest) (*SummarizeResponse, error)
+	// Gives blocks live in an area: by CID, every write in a range, or the
+	// blocks of a file. Blocks the server lacks, or doesn't serve in the area,
+	// are left out.
+	Fetch(*FetchRequest, grpc.ServerStreamingServer[FetchResponse]) error
+	// Takes blocks into an area. The caller streams the blocks and closes its
+	// side. The server places them as they arrive, streams back progress, and
+	// ends with a response listing the CIDs it still lacks to apply what it
+	// got, which the caller sends in another call if it holds them.
+	Put(grpc.BidiStreamingServer[PutRequest, PutResponse]) error
+	// Finds ranges that match a query over the server's read model. The answer
+	// is a hint: the caller reads the ranges with the calls above.
+	Resolve(context.Context, *ResolveRequest) (*ResolveResponse, error)
 }
 
 // UnimplementedSyncingServer should be embedded to have
@@ -83,11 +182,17 @@ type SyncingServer interface {
 // pointer dereference when methods are called.
 type UnimplementedSyncingServer struct{}
 
-func (UnimplementedSyncingServer) ReconcileBlobs(context.Context, *ReconcileBlobsRequest) (*ReconcileBlobsResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ReconcileBlobs not implemented")
+func (UnimplementedSyncingServer) Summarize(context.Context, *SummarizeRequest) (*SummarizeResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Summarize not implemented")
 }
-func (UnimplementedSyncingServer) AnnounceBlobs(*AnnounceBlobsRequest, grpc.ServerStreamingServer[AnnounceBlobsProgress]) error {
-	return status.Errorf(codes.Unimplemented, "method AnnounceBlobs not implemented")
+func (UnimplementedSyncingServer) Fetch(*FetchRequest, grpc.ServerStreamingServer[FetchResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Fetch not implemented")
+}
+func (UnimplementedSyncingServer) Put(grpc.BidiStreamingServer[PutRequest, PutResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Put not implemented")
+}
+func (UnimplementedSyncingServer) Resolve(context.Context, *ResolveRequest) (*ResolveResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Resolve not implemented")
 }
 func (UnimplementedSyncingServer) testEmbeddedByValue() {}
 
@@ -109,34 +214,59 @@ func RegisterSyncingServer(s grpc.ServiceRegistrar, srv SyncingServer) {
 	s.RegisterService(&Syncing_ServiceDesc, srv)
 }
 
-func _Syncing_ReconcileBlobs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReconcileBlobsRequest)
+func _Syncing_Summarize_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SummarizeRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(SyncingServer).ReconcileBlobs(ctx, in)
+		return srv.(SyncingServer).Summarize(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: Syncing_ReconcileBlobs_FullMethodName,
+		FullMethod: Syncing_Summarize_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(SyncingServer).ReconcileBlobs(ctx, req.(*ReconcileBlobsRequest))
+		return srv.(SyncingServer).Summarize(ctx, req.(*SummarizeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _Syncing_AnnounceBlobs_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(AnnounceBlobsRequest)
+func _Syncing_Fetch_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(FetchRequest)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(SyncingServer).AnnounceBlobs(m, &grpc.GenericServerStream[AnnounceBlobsRequest, AnnounceBlobsProgress]{ServerStream: stream})
+	return srv.(SyncingServer).Fetch(m, &grpc.GenericServerStream[FetchRequest, FetchResponse]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type Syncing_AnnounceBlobsServer = grpc.ServerStreamingServer[AnnounceBlobsProgress]
+type Syncing_FetchServer = grpc.ServerStreamingServer[FetchResponse]
+
+func _Syncing_Put_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(SyncingServer).Put(&grpc.GenericServerStream[PutRequest, PutResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Syncing_PutServer = grpc.BidiStreamingServer[PutRequest, PutResponse]
+
+func _Syncing_Resolve_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SyncingServer).Resolve(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Syncing_Resolve_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SyncingServer).Resolve(ctx, req.(*ResolveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
 
 // Syncing_ServiceDesc is the grpc.ServiceDesc for Syncing service.
 // It's only intended for direct use with grpc.RegisterService,
@@ -146,15 +276,25 @@ var Syncing_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*SyncingServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "ReconcileBlobs",
-			Handler:    _Syncing_ReconcileBlobs_Handler,
+			MethodName: "Summarize",
+			Handler:    _Syncing_Summarize_Handler,
+		},
+		{
+			MethodName: "Resolve",
+			Handler:    _Syncing_Resolve_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
-			StreamName:    "AnnounceBlobs",
-			Handler:       _Syncing_AnnounceBlobs_Handler,
+			StreamName:    "Fetch",
+			Handler:       _Syncing_Fetch_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "Put",
+			Handler:       _Syncing_Put_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "p2p/v1alpha/syncing.proto",

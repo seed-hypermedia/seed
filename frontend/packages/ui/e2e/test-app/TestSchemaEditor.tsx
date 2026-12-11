@@ -158,7 +158,7 @@ const toResource = (doc: FixtureDoc) => ({
     metadata: doc.metadata,
     genesis: 'bafyfixturegenesis',
     version: 'bafyfixtureversion',
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   },
 })
 
@@ -187,7 +187,7 @@ const mockUniversalClient = {
             metadata: {name: 'Alice Keeper', icon: ALICE_ICON},
             genesis: 'bafyfixturegenesis',
             version: 'bafyfixtureversion',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
           },
         }
       }

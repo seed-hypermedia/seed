@@ -117,7 +117,7 @@ function mockDocumentResource(id: any) {
       createTime: {seconds: 0, nanos: 0},
       updateTime: {seconds: 0, nanos: 0},
       genesis: 'v-mock',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     },
   }
 }
@@ -138,7 +138,7 @@ function mockQueryDocInfo(name: string) {
     activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: {seconds: 0, nanos: 0}, isUnread: false},
     generationInfo: {genesis: 'genesis', generation: 1},
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
 }
 

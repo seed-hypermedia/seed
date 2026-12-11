@@ -94,17 +94,23 @@ func (m *Store) applyLocked(ctx context.Context, batch keyline.Batch) (bool, err
 			return false, fmt.Errorf("%w: ID %q already identifies a revocation", keyline.ErrConflict, d.ID)
 		}
 
-		existing, ok := m.facts.delegations[d.ID]
-		if !ok {
-			existing, ok = pending.delegations[d.ID]
-		}
-
-		if ok {
-			if existing != d {
+		if staged, ok := pending.delegations[d.ID]; ok {
+			if staged != d {
 				return false, fmt.Errorf("%w: delegation %q", keyline.ErrConflict, d.ID)
 			}
 
 			continue
+		}
+
+		if existing, ok := m.facts.delegations[d.ID]; ok {
+			if existing == d {
+				continue
+			}
+
+			// An implied delegation may replace an implied one; see keyline.Delegation.
+			if !existing.Implied() || !d.Implied() {
+				return false, fmt.Errorf("%w: delegation %q", keyline.ErrConflict, d.ID)
+			}
 		}
 
 		pending.delegations[d.ID] = d
@@ -174,6 +180,10 @@ func (m *Store) applyLocked(ctx context.Context, batch keyline.Batch) (bool, err
 	}
 
 	for id, d := range pending.delegations {
+		if old, ok := m.facts.delegations[id]; ok {
+			m.facts.removeDelegation(old)
+		}
+
 		m.facts.delegations[id] = d
 		key := [2]keyline.Node{d.Subject, d.Issuer}
 		m.facts.outgoing[key] = append(m.facts.outgoing[key], d)
@@ -350,4 +360,19 @@ type factSet struct {
 	bySubject     map[keyline.Node][]keyline.Delegation
 	toAudience    map[[2]keyline.Node][]keyline.Delegation
 	revocationsOf map[keyline.ID][]keyline.Revocation
+}
+
+// removeDelegation drops a replaced implied delegation from the indexes.
+// Each index gets a new slice, so nothing shares the old backing arrays.
+func (f *factSet) removeDelegation(d keyline.Delegation) {
+	drop := func(ds []keyline.Delegation) []keyline.Delegation {
+		return slices.DeleteFunc(slices.Clone(ds), func(x keyline.Delegation) bool { return x.ID == d.ID })
+	}
+
+	key := [2]keyline.Node{d.Subject, d.Issuer}
+	f.outgoing[key] = drop(f.outgoing[key])
+	f.bySubject[d.Subject] = drop(f.bySubject[d.Subject])
+	key = [2]keyline.Node{d.Subject, d.Audience}
+	f.toAudience[key] = drop(f.toAudience[key])
+	delete(f.delegations, d.ID)
 }

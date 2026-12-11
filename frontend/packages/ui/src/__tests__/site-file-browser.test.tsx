@@ -60,7 +60,7 @@ const refetchInfo = vi.fn()
 function makeDoc(
   path: string[],
   name: string,
-  visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC',
+  visibility: 'DEFAULT' | 'PRIVATE' = 'DEFAULT',
   {space = 'site', navigationCards = []}: {space?: string; navigationCards?: string[]} = {},
 ) {
   const id = hmId(space, {path})
@@ -77,7 +77,7 @@ function redirect(from: string, to: string, republish = false) {
     id,
     path: id.path,
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     redirectInfo: {type: 'redirect', target: to, republish},
   } as unknown as HMDocumentInfo)
 }
@@ -153,8 +153,8 @@ afterEach(() => {
 
 describe('SiteFileBrowser', () => {
   it('builds navigation from indexed Cards', () => {
-    makeDoc([], 'Home', 'PUBLIC', {navigationCards: ['hm://site/zebra', 'hm://site/alpha']})
-    makeDoc(['zebra'], 'Zebra', 'PUBLIC', {navigationCards: ['hm://site/zebra/child']})
+    makeDoc([], 'Home', 'DEFAULT', {navigationCards: ['hm://site/zebra', 'hm://site/alpha']})
+    makeDoc(['zebra'], 'Zebra', 'DEFAULT', {navigationCards: ['hm://site/zebra/child']})
     makeDoc(['alpha'], 'Alpha')
     makeDoc(['zebra', 'child'], 'Child')
     render(hmId('site', {path: ['zebra', 'child']}))
@@ -163,7 +163,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('highlights the pending nested document without changing the committed route or remounting the branch', () => {
-    makeDoc(['product'], 'Product', 'PUBLIC', {navigationCards: ['hm://site/product/stories']})
+    makeDoc(['product'], 'Product', 'DEFAULT', {navigationCards: ['hm://site/product/stories']})
     makeDoc(['product', 'stories'], 'Stories')
     setCards('hm://site', ['hm://site/product'])
     const home = hmId('site')
@@ -254,7 +254,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('opens the target of a moved Card and shows its Cards', () => {
-    const moved = makeDoc(['new', 'page'], 'Moved page', 'PUBLIC', {navigationCards: ['hm://site/guides']})
+    const moved = makeDoc(['new', 'page'], 'Moved page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
     redirect('hm://site/old/page', moved.id.id)
     setCards('hm://site', ['hm://site/old/page'])
     render(hmId('site', {path: ['old', 'page']}))
@@ -266,7 +266,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('keeps a republished Card on its own address while showing the target', () => {
-    const target = makeDoc(['target'], 'Target page', 'PUBLIC', {navigationCards: ['hm://site/guides']})
+    const target = makeDoc(['target'], 'Target page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
     redirect('hm://site/republished', target.id.id, true)
     setCards('hm://site', ['hm://site/republished'])
     render()
@@ -299,8 +299,8 @@ describe('SiteFileBrowser', () => {
   })
 
   it('follows Cards into another space', () => {
-    const step = makeDoc(['guide', 'step'], 'Other step', 'PUBLIC', {space: 'other'})
-    const guide = makeDoc(['guide'], 'Other guide', 'PUBLIC', {space: 'other', navigationCards: [step.id.id]})
+    const step = makeDoc(['guide', 'step'], 'Other step', 'DEFAULT', {space: 'other'})
+    const guide = makeDoc(['guide'], 'Other guide', 'DEFAULT', {space: 'other', navigationCards: [step.id.id]})
     setCards('hm://site', [guide.id.id])
     render()
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Other guide"]')!.click())
@@ -317,8 +317,8 @@ describe('SiteFileBrowser', () => {
     makeDoc(['guides', 'intro'], 'Intro')
     makeDoc(['tools', 'convert'], 'Convert')
     makeDoc(['deep', 'page'], 'Deep page')
-    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'PUBLIC', {space: 'other'})
-    const otherHome = makeDoc([], 'Other space', 'PUBLIC', {space: 'other'})
+    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'DEFAULT', {space: 'other'})
+    const otherHome = makeDoc([], 'Other space', 'DEFAULT', {space: 'other'})
     // A tool that moved from this space into another one.
     redirect('hm://site/moved', theirs.id.id)
     setCards('hm://site', ['hm://site/guides', 'hm://site/deep/page', 'hm://site/moved', otherHome.id.id])
@@ -769,7 +769,7 @@ describe('sidebar pins', () => {
   })
 
   it('offers pinning only for documents in the space that stores the pins', () => {
-    const external = makeDoc(['guide'], 'Other guide', 'PUBLIC', {space: 'other'})
+    const external = makeDoc(['guide'], 'Other guide', 'DEFAULT', {space: 'other'})
     setCards('hm://site', [external.id.id])
     renderBrowser({pinDocument: vi.fn()})
     expect(container.textContent).toContain('Other guide')

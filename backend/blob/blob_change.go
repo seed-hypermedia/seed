@@ -380,7 +380,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 
 		// By default changes are private, owned by the signer.
 		// They stay private until referenced by a public Ref, at least transitively.
-		sb = newStructuralBlob(c, eb.Decoded.Type, author, v.Ts, "", v.Genesis, author, resourceTime, VisibilityPrivate, nil)
+		sb = newStructuralBlob(c, eb.Decoded.Type, author, v.Ts, "", v.Genesis, author, resourceTime)
 	}
 
 	if v.Genesis.Defined() {
@@ -595,7 +595,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 		return err
 	}
 
-	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.batch, ictx.hookIDs); err != nil {
+	if err := reindexStashedBlobs(ictx.childOpts(), ictx.conn, stashReasonFailedPrecondition, c.String(), ictx.blockStore, ictx.log, ictx.batch); err != nil {
 		return err
 	}
 

@@ -51,6 +51,7 @@ func TestStoreBlobsAckMustBeDurable(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
 
@@ -79,6 +80,8 @@ func TestStoreBlobsAckMustBeDurable(t *testing.T) {
 
 	resp, err := srv.StoreBlobs(t.Context(), &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{{Cid: c.String(), Data: data}},
+		Space: coretest.NewTester("alice").Account.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	require.NoError(t, err, "StoreBlobs acknowledged the blob")
 	require.Equal(t, []string{c.String()}, resp.Cids)

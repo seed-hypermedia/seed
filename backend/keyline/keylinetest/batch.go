@@ -94,6 +94,56 @@ func testBatchContract(t *testing.T, newStore NewStore) {
 		_, err = store.Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{{"owner", "doc", "space", "doc", keyline.Admin, 2}}})
 		require.ErrorIs(t, err, keyline.ErrConflict)
 		assertBatchState(t, store, implied, keyline.Batch{})
+
+		// A blob-defined delegation never replaces or gets replaced.
+		_, err = store.Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{{"grant", "space", "carol", "doc", keyline.Write, 0}}})
+		require.ErrorIs(t, err, keyline.ErrConflict)
+		assertBatchState(t, store, implied, keyline.Batch{})
+	})
+
+	t.Run("replaced implied delegation", func(t *testing.T) {
+		store := newStore(t)
+		ctx := t.Context()
+		q := testQueries{t, store}
+		_, err := store.Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{
+			{"readers", "area", "anyone", "area", keyline.Read, 0},
+			{"server", "area", "old.example", "area", keyline.Read, 0},
+			{"relay", "old.example", "mirror", "area", keyline.Sync, 1},
+		}})
+		require.NoError(t, err)
+		require.Equal(t, keyline.Read, q.EffectivePower("area", "anyone"))
+		require.Equal(t, keyline.Sync, q.EffectivePower("area", "mirror"))
+
+		// The application re-derives its implied delegations as their inputs
+		// change: a new audience takes the old one's authority away, and so do
+		// the grants that depended on it.
+		replaced := keyline.Batch{Delegations: []keyline.Delegation{
+			{"readers", "area", "members", "area", keyline.Read, 0},
+			{"server", "area", "new.example", "area", keyline.Read, 0},
+		}}
+		changed, err := store.Apply(ctx, replaced)
+		require.NoError(t, err)
+		require.True(t, changed)
+		require.Equal(t, keyline.None, q.EffectivePower("area", "anyone"))
+		require.Equal(t, keyline.None, q.EffectivePower("area", "old.example"))
+		require.Equal(t, keyline.None, q.EffectivePower("area", "mirror"))
+		require.Equal(t, keyline.Read, q.EffectivePower("area", "members"))
+		require.Equal(t, keyline.Read, q.EffectivePower("area", "new.example"))
+		assertBatchState(t, store, keyline.Batch{Delegations: append(replaced.Delegations,
+			keyline.Delegation{"relay", "old.example", "mirror", "area", keyline.Sync, 1},
+		)}, keyline.Batch{})
+
+		changed, err = store.Apply(ctx, replaced)
+		require.NoError(t, err)
+		require.False(t, changed)
+
+		// One batch can't say two things about one implied delegation.
+		_, err = store.Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{
+			{"readers", "area", "anyone", "area", keyline.Read, 0},
+			{"readers", "area", "nobody", "area", keyline.Read, 0},
+		}})
+		require.ErrorIs(t, err, keyline.ErrConflict)
+		require.Equal(t, keyline.Read, q.EffectivePower("area", "members"))
 	})
 
 	base := keyline.Batch{
