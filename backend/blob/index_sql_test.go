@@ -3,6 +3,9 @@ package blob
 import (
 	"seed/backend/storage"
 	"seed/backend/util/dqb"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,4 +17,42 @@ func TestDBQueries(t *testing.T) {
 	defer db.Close()
 	require.NoError(t, storage.InitSQLiteSchema(db))
 	require.NoError(t, dqb.GlobalQueries.Test(db))
+}
+
+// The walks run once for every claim filed and every Ref signed, so each has
+// to cost what the walk reaches, not what the database holds. SQLite has no
+// estimate of a walk's size, and left to itself it reads every row of blobs
+// and looks each one up in the walk: on a desktop with 183,000 blobs that was
+// a tenth of a second per claim.
+func TestWalkQueriesStartFromTheWalk(t *testing.T) {
+	t.Parallel()
+
+	// The write connection, which holds the walk's temp table.
+	db := storage.MakeTestDB(t)
+	conn, release, err := db.WriteConn(t.Context())
+	require.NoError(t, err)
+
+	defer release()
+
+	for name, query := range map[string]string{
+		"items of a claim's walk": qWalkedItems,
+		"history of a Ref":        qLocalHistory(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sb strings.Builder
+
+			require.NoError(t, sqlitex.ExecTransient(conn, "EXPLAIN QUERY PLAN "+strings.TrimSpace(query), func(stmt *sqlite.Stmt) error {
+				sb.WriteString(stmt.ColumnText(3))
+				sb.WriteString("\n")
+
+				return nil
+			}))
+
+			got := sb.String()
+			require.Contains(t, got, "SEARCH b USING COVERING INDEX blobs_metadata (id=?)",
+				"each walked blob must be looked up in blobs_metadata, one at a time\nplan:\n%s", got)
+			require.NotContains(t, got, "SCAN b ",
+				"reading every blob puts the whole database on every walk\nplan:\n%s", got)
+		})
+	}
 }

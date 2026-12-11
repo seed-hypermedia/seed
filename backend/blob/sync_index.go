@@ -313,11 +313,13 @@ func walkItems(conn *sqlite.Conn, area, idx int64, key []byte, seeds []int64) (i
 }
 
 // Not a dqb query: live_walk is a temp table the schema check can't see.
-// Only blobs we hold the bytes of get items.
+// Only blobs we hold the bytes of get items. SQLite has no estimate of the
+// walk's size, so the CROSS JOIN keeps it from reading every row of blobs,
+// and blobs_metadata holds what it needs in fewer pages than the table.
 const qWalkedItems = `
 	SELECT w.id, COALESCE(sb.ts, 0), b.codec, b.multihash
 	FROM live_walk w
-	JOIN blobs b ON b.id = w.id AND b.size >= 0
+	CROSS JOIN blobs b INDEXED BY blobs_metadata ON b.id = w.id AND b.size >= 0
 	LEFT JOIN structural_blobs sb ON sb.id = w.id
 `
 

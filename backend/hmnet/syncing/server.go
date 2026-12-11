@@ -823,29 +823,32 @@ func (s *Server) missingFor(ctx context.Context, a blob.Area, received []cid.Cid
 // in the area, and the file blocks (Raw or DagPB) they link to that sit only
 // in other areas. Files belong to every area that links them, so the caller
 // sends those again, and the answer doesn't tell whether another area holds
-// them.
+// them. The CROSS JOINs start each part from the list and the walk:
+// otherwise SQLite goes through every placement in the area for each block
+// walked, and through every row of blobs at the end. Blobs are read through
+// blobs_metadata, which holds what the statement needs in fewer pages.
 var qMissingLinked = dqb.Str(`
 	WITH RECURSIVE
 	got (id) AS (
 		SELECT b.id
 		FROM json_each(?1) j
-		JOIN blobs b ON b.multihash = unhex(j.value)
-		JOIN blob_placements p ON p.blob = b.id AND p.area = ?3
+		CROSS JOIN blobs b ON b.multihash = unhex(j.value)
+		CROSS JOIN blob_placements p ON p.blob = b.id AND p.area = ?3
 	),
 	walk (id) AS (
 		SELECT id FROM got
 		UNION
 		SELECT bl.target
 		FROM walk w
-		JOIN blob_links bl ON bl.source = w.id
-		JOIN blobs t ON t.id = bl.target
-		JOIN blob_placements p ON p.blob = t.id AND p.area = ?3
+		CROSS JOIN blob_links bl ON bl.source = w.id
+		CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target
+		CROSS JOIN blob_placements p ON p.blob = t.id AND p.area = ?3
 		WHERE t.size >= 0
 	)
 	SELECT DISTINCT t.codec, t.multihash
 	FROM walk w
-	JOIN blob_links bl ON bl.source = w.id
-	JOIN blobs t ON t.id = bl.target
+	CROSS JOIN blob_links bl ON bl.source = w.id
+	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target
 	WHERE t.size < 0
 	OR (t.codec IN (85, 112) AND NOT EXISTS (
 		SELECT 1 FROM blob_placements p WHERE p.blob = t.id AND p.area = ?3

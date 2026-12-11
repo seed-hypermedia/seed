@@ -1016,8 +1016,12 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		return err
 	}
 
+	// Each round looks for signers only in the ranges the round before added.
+	// The ranges it looked in already are looked in again by the next sync.
+	follow := synced
+
 	for range maxFollowUps {
-		more, missing, err := rq.followUps(ctx, synced, areas)
+		more, missing, err := rq.followUps(ctx, follow, areas)
 		if err != nil {
 			return err
 		}
@@ -1039,6 +1043,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		}
 
 		synced = append(synced, fresh...)
+		follow = fresh
 
 		fetched := false
 		for _, a := range areas {

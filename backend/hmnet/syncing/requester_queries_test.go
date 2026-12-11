@@ -19,11 +19,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// Every sync with every peer runs these statements once per range, so what
-// one costs must follow what the range holds, not what the database holds.
-// On a desktop with 183,000 blobs, the plans SQLite picked by itself read
-// every blob, and every Capability, on each call: ten syncs at once kept five
-// CPUs busy.
+// Every sync with every peer runs these statements once per range, and every
+// push runs the last one, so what one costs must follow what the range or the
+// push holds, not what the database holds. On a desktop with 183,000 blobs,
+// the plans SQLite picked by itself read every blob, and every Capability, on
+// each call: ten syncs at once kept five CPUs busy.
 func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 	t.Parallel()
 
@@ -69,6 +69,21 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 			"the Capabilities issued to a signer must come from the index by delegate\nplan:\n%s", got)
 		require.NotContains(t, got, "structural_blobs_by_type",
 			"reading every Capability puts all of them on every sync of every range\nplan:\n%s", got)
+	})
+
+	t.Run("a push walks from the blocks it sent", func(t *testing.T) {
+		got := plan(t, qMissingLinked())
+
+		require.NotContains(t, got, "blob_placements_by_area",
+			"going through every placement in the area puts the whole area on every block walked\nplan:\n%s", got)
+
+		for _, alias := range []string{"b", "t"} {
+			require.NotContains(t, got, "SCAN "+alias+" ",
+				"reading every blob puts the whole database on every push\nplan:\n%s", got)
+		}
+
+		require.NotContains(t, got, "AUTOMATIC",
+			"the walk must drive the last step, not be looked up from the blobs\nplan:\n%s", got)
 	})
 }
 
