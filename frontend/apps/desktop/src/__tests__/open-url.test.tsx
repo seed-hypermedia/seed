@@ -25,8 +25,14 @@ vi.mock('../models/experiments', () => ({
 }))
 
 vi.mock('../grpc-client', () => ({
-  domainResolver: async (host: string) =>
-    host === 'pizza.hyper.media' ? {registeredAccountUid: 'z6Mksite', isGateway: false} : null,
+  grpcClient: {
+    daemon: {
+      getDomain: vi.fn(async (req: {domain: string}) => {
+        if (req.domain === 'pizza.hyper.media') return {registeredAccountUid: 'z6Mksite', isGateway: false}
+        throw new Error('not found')
+      }),
+    },
+  },
 }))
 
 vi.mock('../utils/useNavigate', () => ({
@@ -68,7 +74,10 @@ describe('useOpenUrl', () => {
     mockState.spawnNavigate.mockReset()
     mockState.latestOpenUrl = null
     mockState.browserEnabled = false
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
   })
 
   afterEach(() => {
@@ -81,6 +90,7 @@ describe('useOpenUrl', () => {
     await act(async () => mockState.latestOpenUrl?.('https://example.com'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com')
     expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -97,6 +107,7 @@ describe('useOpenUrl', () => {
     act(() => root.render(<OpenUrlHarness />))
     await act(async () => mockState.latestOpenUrl?.('https://example.com/external'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com/external')
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -209,6 +220,7 @@ describe('useOpenUrl', () => {
       }),
     )
     expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -224,6 +236,7 @@ describe('useOpenUrl', () => {
     )
     expect(mockState.pushNavigate).not.toHaveBeenCalled()
     expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 })

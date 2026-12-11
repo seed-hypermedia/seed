@@ -3,7 +3,7 @@ import {desktopUniversalClient} from '@/desktop-universal-client'
 import {domainResolver} from '@/grpc-client'
 import {type BrowserLocation} from '@/browser-navigation'
 import {ipc} from '@/ipc'
-import {resolveOmnibarNavigation} from '@/omnibar-url'
+import {resolveSeedSiteLinkRoute} from '@/seed-site-links'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
 import {useGatewayUrl} from '@/models/gateway-settings'
 import {reportTelemetry, TelemetryStage, telemetryKeyForRoute} from '@/telemetry'
@@ -188,15 +188,20 @@ export function NavigationContainer({children}: {children: ReactNode}) {
           return
         }
         if (isHttpUrl(url)) {
-          // The main process decides, so the answer is never a stale cache from before a toggle.
-          void resolveOmnibarNavigation(url, {
-            domainResolver,
-            isWebBrowserEnabled: readWebBrowserEnabled,
-          }).then((target) => {
-            if (!target) return
-            if ('externalUrl' in target) externalOpen(target.externalUrl)
-            else if (newWindow) openRouteInNewWindow(target.route)
-            else navigation.dispatch({type: 'push', route: target.route})
+          void resolveSeedSiteLinkRoute(url).then(async (route) => {
+            if (route) {
+              if (newWindow) openRouteInNewWindow(route)
+              else navigation.dispatch({type: 'push', route})
+              return
+            }
+            // The main process decides, so the answer is never a stale cache from before a toggle.
+            if (await readWebBrowserEnabled()) {
+              const webRoute = {key: 'web' as const, url}
+              if (newWindow) openRouteInNewWindow(webRoute)
+              else navigation.dispatch({type: 'push', route: webRoute})
+            } else {
+              externalOpen(url)
+            }
           })
           return
         }

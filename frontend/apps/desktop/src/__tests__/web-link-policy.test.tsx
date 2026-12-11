@@ -40,8 +40,15 @@ vi.mock('../ipc', () => ({
 }))
 vi.mock('../trpc', () => ({client: {}}))
 vi.mock('../grpc-client', () => ({
-  domainResolver: async (host: string) =>
-    host === 'pizza.hyper.media' ? {registeredAccountUid: 'z6Mksite', isGateway: false} : null,
+  domainResolver: vi.fn(),
+  grpcClient: {
+    daemon: {
+      getDomain: vi.fn(async (req: {domain: string}) => {
+        if (req.domain === 'pizza.hyper.media') return {registeredAccountUid: 'z6Mksite', isGateway: false}
+        throw new Error('not found')
+      }),
+    },
+  },
 }))
 vi.mock('../desktop-universal-client', () => ({desktopUniversalClient: {}}))
 vi.mock('../telemetry', () => ({
@@ -85,7 +92,10 @@ describe('web links with the integrated browser toggle', () => {
     mocks.browserEnabled = false
     mocks.externalOpen.mockReset()
     mocks.invoke.mockClear()
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -132,6 +142,7 @@ describe('web links with the integrated browser toggle', () => {
     await act(async () => mocks.openUrl?.('https://example.com/new', true))
     expect(mocks.externalOpen.mock.calls).toEqual([['https://example.com'], ['https://example.com/new']])
     expect(mocks.invoke).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     expect(shown()).toEqual(before)
   })
 
@@ -145,6 +156,7 @@ describe('web links with the integrated browser toggle', () => {
     await act(async () => mocks.openUrl?.('https://example.com/new', true))
     expect(mocks.invoke).toHaveBeenCalledWith('plugin:window|open', expect.objectContaining({path: expect.any(String)}))
     expect(mocks.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('asks again on every link, so a toggle flipped elsewhere takes effect without a reload', async () => {
@@ -156,6 +168,7 @@ describe('web links with the integrated browser toggle', () => {
     expect(mocks.externalOpen).toHaveBeenCalledWith('https://example.com/b')
     expect(shown()).toEqual(afterFirst)
     expect(afterFirst.route).toEqual({key: 'web', url: 'https://example.com/a'})
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('does not change local navigation if the main process has not authorized it', async () => {
@@ -184,6 +197,7 @@ describe('web links with the integrated browser toggle', () => {
       }),
     })
     expect(mocks.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('opens Seed site links in a new app window when requested', async () => {
@@ -191,6 +205,7 @@ describe('web links with the integrated browser toggle', () => {
     await act(async () => {})
     expect(mocks.invoke).toHaveBeenCalledWith('plugin:window|open', expect.any(Object))
     expect(mocks.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 
   it('opens Seed site links natively even with the integrated browser toggle on', async () => {
@@ -200,5 +215,6 @@ describe('web links with the integrated browser toggle', () => {
     expect(shown().route).toMatchObject({key: 'document'})
     expect(shown().route).not.toEqual({key: 'web', url: 'https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'})
     expect(mocks.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 })
