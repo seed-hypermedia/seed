@@ -525,7 +525,7 @@ const ImportDocumentsWithFeedback = (
   documents: ImportedDocument[],
   docMap: Map<string, {name: string; path: string}>,
   editor: BlockNoteEditor,
-  visibility: HMResourceVisibility = 'PUBLIC',
+  visibility: HMResourceVisibility = 'DEFAULT',
   schema?: DocumentSchema,
 ) => {
   const pathCounter: {[key: string]: number} = {}

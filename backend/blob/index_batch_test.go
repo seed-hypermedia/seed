@@ -64,6 +64,7 @@ func testIndexingIsIndependentOfBatching(t *testing.T, derive DeriveDocFields) {
 	open := func(t *testing.T) (*sqlitex.Pool, *Index) {
 		db := storage.MakeTestDB(t)
 		idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))
+		idx.PlaceOnPutForTests()
 		idx.SetDeriveDocFields(derive)
 		return db, idx
 	}
@@ -101,6 +102,7 @@ func testIndexingIsIndependentOfBatching(t *testing.T, derive DeriveDocFields) {
 		db := storage.MakeTestDB(t)
 		core, logs := observer.New(zap.InfoLevel)
 		idx := must.Do2(OpenIndex(t.Context(), db, zap.New(core)))
+		idx.PlaceOnPutForTests()
 		idx.SetDeriveDocFields(derive)
 		require.NoError(t, idx.PutMany(t.Context(), corpus))
 		require.NoError(t, idx.Reindex(t.Context()))
@@ -244,7 +246,7 @@ func buildIndexingCorpus(t *testing.T) []blocks.Block {
 			body = []CommentBlock{{Block: Block{ID_Good: "c1", Type: "paragraph", Text: text}}}
 		}
 
-		return must.Do2(NewComment(kp, id, space, space, path, version, root, parent, body, VisibilityPublic, clock.MustNow()))
+		return must.Do2(NewComment(kp, id, space, space, path, version, root, parent, body, VisibilityDefault, clock.MustNow()))
 	}
 
 	// Authority: bob writes under /shared, alice's device acts for alice.
@@ -255,37 +257,37 @@ func buildIndexingCorpus(t *testing.T) []blocks.Block {
 
 	// A document with concurrent branches merged by later Refs.
 	c1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Doc"), block("b1", "hello"), NewOpMoveBlocks("", []string{"b1"}, nil))
-	add(c1, ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic, c1.CID))
+	add(c1, ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault, c1.CID))
 	c2 := change(alice.Account, c1.CID, []cid.Cid{c1.CID}, 1, block("b2", "world"), NewOpMoveBlocks("", []string{"b2"}, nil), setKey("cover", ""))
 	c3 := change(alice.Account, c1.CID, []cid.Cid{c1.CID}, 1, setKey("title", "Doc, renamed"), NewOpMoveBlocks("", []string{"b1"}, nil))
-	add(c2, c3, ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic, c2.CID), ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic, c3.CID))
+	add(c2, c3, ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault, c2.CID), ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault, c3.CID))
 	c4 := change(alice.Account, c1.CID, []cid.Cid{c2.CID, c3.CID}, 2, NewOpDeleteBlocks([]string{"b2"}), NewOpSetAttributes("", []KeyValue{{Key: []string{"nested", "key"}, Value: "v"}}))
-	add(c4, ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic, c4.CID))
+	add(c4, ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault, c4.CID))
 
 	// Deleted, then recreated as a later generation that builds on the old
 	// heads, then as one that branches off an older change.
-	add(ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic))
+	add(ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault))
 	c5 := change(alice.Account, c1.CID, []cid.Cid{c4.CID}, 3, block("b3", "again"))
-	add(c5, ref(alice.Account, 1, c1.CID, "/doc", VisibilityPublic, c5.CID))
+	add(c5, ref(alice.Account, 1, c1.CID, "/doc", VisibilityDefault, c5.CID))
 	c6 := change(alice.Account, c1.CID, []cid.Cid{c2.CID}, 2, setKey("title", "Branch"))
-	add(c6, ref(alice.Account, 2, c1.CID, "/doc", VisibilityPublic, c6.CID))
+	add(c6, ref(alice.Account, 2, c1.CID, "/doc", VisibilityDefault, c6.CID))
 	c7 := change(alice.Account, c1.CID, []cid.Cid{c5.CID, c6.CID}, 4, block("b1", "merged"))
-	add(c7, ref(alice.Account, 2, c1.CID, "/doc", VisibilityPublic, c7.CID))
+	add(c7, ref(alice.Account, 2, c1.CID, "/doc", VisibilityDefault, c7.CID))
 
 	// Deleted again and republished as a new generation with the same heads,
 	// which adds no changes to the previous generation.
-	add(ref(alice.Account, 2, c1.CID, "/doc", VisibilityPublic))
-	add(ref(alice.Account, 3, c1.CID, "/doc", VisibilityPublic, c7.CID))
+	add(ref(alice.Account, 2, c1.CID, "/doc", VisibilityDefault))
+	add(ref(alice.Account, 3, c1.CID, "/doc", VisibilityDefault, c7.CID))
 
 	// A document whose fallback image was derived before a cover was set.
 	i1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Pictures"), block("i1", "picture"))
-	add(i1, ref(alice.Account, 0, i1.CID, "/pictures", VisibilityPublic, i1.CID))
+	add(i1, ref(alice.Account, 0, i1.CID, "/pictures", VisibilityDefault, i1.CID))
 	i2 := change(alice.Account, i1.CID, []cid.Cid{i1.CID}, 1, setKey("cover", "ipfs://bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"))
-	add(i2, ref(alice.Account, 0, i1.CID, "/pictures", VisibilityPublic, i2.CID))
+	add(i2, ref(alice.Account, 0, i1.CID, "/pictures", VisibilityDefault, i2.CID))
 
 	// A redirect from an old path, and a private document.
 	o1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Old"))
-	add(o1, ref(alice.Account, 0, o1.CID, "/old", VisibilityPublic, o1.CID))
+	add(o1, ref(alice.Account, 0, o1.CID, "/old", VisibilityDefault, o1.CID))
 	add(must.Do2(NewRefRedirect(alice.Account, 0, o1.CID, space, "/old", RedirectTarget{Path: "/doc"}, clock.MustNow())))
 	p1 := change(alice.Account, cid.Undef, nil, 0, setKey("title", "Secret"), block("s1", "hidden"))
 	add(p1, ref(alice.Account, 0, p1.CID, "/private", VisibilityPrivate, p1.CID))
@@ -293,8 +295,8 @@ func buildIndexingCorpus(t *testing.T) []blocks.Block {
 	// A writer's document, and Refs from a key without permission.
 	s1 := change(bob.Account, cid.Undef, nil, 0, setKey("title", "Shared"), block("n1", "note"))
 	s2 := change(bob.Account, s1.CID, []cid.Cid{s1.CID}, 1, block("n2", "more"))
-	add(s1, s2, ref(bob.Account, 0, s1.CID, "/shared/note", VisibilityPublic, s1.CID), ref(bob.Account, 0, s1.CID, "/shared/note", VisibilityPublic, s2.CID))
-	add(ref(carol.Account, 0, s1.CID, "/shared/note", VisibilityPublic, s2.CID))
+	add(s1, s2, ref(bob.Account, 0, s1.CID, "/shared/note", VisibilityDefault, s1.CID), ref(bob.Account, 0, s1.CID, "/shared/note", VisibilityDefault, s2.CID))
+	add(ref(carol.Account, 0, s1.CID, "/shared/note", VisibilityDefault, s2.CID))
 
 	// Comments: a thread with edits and deletions, and one signed by an agent.
 	root := comment(alice.Account, "", "/doc", []cid.Cid{c1.CID}, cid.Undef, cid.Undef, "first")
@@ -315,7 +317,7 @@ func buildIndexingCorpus(t *testing.T) []blocks.Block {
 	require.NoError(t, Sign(alice.Account, unversioned, &unversioned.Sig))
 	add(must.Do2(encodeBlob(unversioned)))
 	add(change(alice.Account, c1.CID, []cid.Cid{o1.CID}, 1, block("x", "foreign")))
-	add(ref(alice.Account, 0, c1.CID, "/doc", VisibilityPublic, o1.CID))
+	add(ref(alice.Account, 0, c1.CID, "/doc", VisibilityDefault, o1.CID))
 
 	return out
 }
@@ -394,7 +396,7 @@ func derivedIndexQueries() map[string]string {
 		"document_comment_stats": f(`SELECT genesis, comment_count, %s, last_comment_time FROM document_comment_stats`, f(blob, "last_comment")),
 		"spaces":                 f(`SELECT id, %s, last_comment_time, comment_count, last_change_time FROM spaces`, f(blob, "last_comment")),
 		"stashed_blobs":          f(`SELECT %s, reason, extra_attrs FROM stashed_blobs s`, f(blob, "s.id")),
-		"blob_visibility":        f(`SELECT %s, %s FROM blob_visibility bv`, f(blob, "bv.id"), f(key, "space")),
+		"blob_placements":        f(`SELECT %s, (SELECT node FROM areas WHERE id = p.area), origin, live FROM blob_placements p`, f(blob, "p.blob")),
 		"keyline_delegations": f(`SELECT id, %s, %s, %s, power, %s FROM keyline_delegations`,
 			f(node, "issuer"), f(node, "audience"), f(node, "subject"), f(blob, "blob_id")),
 		"keyline_edges": f(`SELECT %s, %s, power FROM keyline_edges`, f(node, "subject"), f(node, "audience")),
@@ -441,8 +443,7 @@ func dumpGenerations(t *testing.T, conn *sqlite.Conn) []string {
 
 	require.NoError(t, sqlitex.Exec(conn, `
 		SELECT r.iri, dg.generation || ' ' || dg.genesis || ' ' || dg.change_count || ' ' || dg.genesis_change_time || ' ' ||
-			dg.last_change_time || ' ' || dg.last_tombstone_ref_time || ' ' || dg.last_alive_ref_time || ' ' ||
-			dg.visibility || ' ' || dg.visibility_timestamp,
+			dg.last_change_time || ' ' || dg.last_tombstone_ref_time || ' ' || dg.last_alive_ref_time,
 			dg.heads, dg.changes, dg.authors
 		FROM document_generations dg JOIN resources r ON r.id = dg.resource`, func(stmt *sqlite.Stmt) error {
 		var r row
@@ -493,8 +494,7 @@ func dumpGenerations(t *testing.T, conn *sqlite.Conn) []string {
 }
 
 // A stashed blob's savepoint also undoes the blobs its unstash cascade indexed,
-// and the batch must forget them too: their effects, hook entries, write
-// samples, and write checks answered while they were in place.
+// and the batch must forget them too: their effects, write samples, and write checks answered while they were in place.
 func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 	t.Parallel()
 
@@ -505,11 +505,12 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 
 	missing := must.Do2(NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{Ops: []OpMap{must.Do2(NewOpSetKey("title", "Missing"))}}, clock.MustNow()))
 	present := must.Do2(NewChange(alice.Account, cid.Undef, nil, 0, ChangeBody{Ops: []OpMap{must.Do2(NewOpSetKey("title", "Present"))}}, clock.MustNow()))
-	root := must.Do2(NewComment(alice.Account, "", space, space, "/doc", []cid.Cid{missing.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow()))
-	reply := must.Do2(NewComment(alice.Account, "", space, space, "/other", []cid.Cid{present.CID}, root.CID, cid.Undef, body, VisibilityPublic, clock.MustNow()))
+	root := must.Do2(NewComment(alice.Account, "", space, space, "/doc", []cid.Cid{missing.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow()))
+	reply := must.Do2(NewComment(alice.Account, "", space, space, "/other", []cid.Cid{present.CID}, root.CID, cid.Undef, body, VisibilityDefault, clock.MustNow()))
 
 	db := storage.MakeTestDB(t)
 	idx := must.Do2(OpenIndex(t.Context(), db, zap.NewNop()))
+	idx.PlaceOnPutForTests()
 
 	// The reply waits for its root.
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{present, reply}))
@@ -518,7 +519,6 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 	require.NoError(t, err)
 	b := newIndexBatch(nil)
 	b.writers["memoized"] = true
-	var hookIDs []int64
 	var kinds []syncperf.KindSample
 
 	opts := indexOpts{FromNetwork: true, Kinds: &kinds}
@@ -530,19 +530,27 @@ func TestStashedBlobLeavesNothingInBatch(t *testing.T) {
 			return err
 		}
 
+		rule, err := claimRuleFor(root.CID, root.RawData())
+		if err != nil {
+			return err
+		}
+
+		if _, err := b.placeBlob(conn, id, rule.home, rule, Send{Area: rule.home, Origin: OriginLegacy}); err != nil {
+			return err
+		}
+
 		// The root indexes the reply in its cascade, then waits for the change
 		// it pins, which rolls both back.
-		if err := indexBlob(opts, conn, id, root.CID, root.RawData(), idx.bs, idx.log, b, &hookIDs); err != nil {
+		if err := indexBlob(opts, conn, id, root.CID, root.RawData(), idx.bs, idx.log, b); err != nil {
 			return err
 		}
 
 		require.Empty(t, b.indexed, "no blob was indexed")
 		require.Empty(t, b.refs)
-		require.Empty(t, hookIDs, "no blob reaches the indexed hook")
 		require.Empty(t, kinds, "no blob counts as written")
 		require.Empty(t, b.writers, "write checks may have depended on what rolled back")
 
-		return b.flush(opts, conn, idx.bs, idx.log, &hookIDs)
+		return b.flush(opts, conn, idx.bs, idx.log)
 	}))
 	release()
 

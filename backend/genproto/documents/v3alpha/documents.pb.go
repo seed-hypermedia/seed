@@ -24,29 +24,37 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Hypermedia resources can have different visibility levels declared by their creators.
-// By default everything is public, because this is what our system started with.
+// Which area of its space a resource is in. Every space has three areas, and
+// a Ref or a Comment names one with its visibility.
 //
-// Currently, private visibility means the resource is accessible by the owner of the account an its collaborators with WRITER role.
+// For a document, it's PRIVATE once any of its Refs is in the private area,
+// otherwise DEFAULT once any is in the default area, otherwise PUBLIC.
+// Whether everyone may read a DEFAULT document depends on its space: everyone
+// while the space is public, only its private members and site server once it's private.
 type ResourceVisibility int32
 
 const (
-	ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED ResourceVisibility = 0
-	ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC      ResourceVisibility = 1
-	ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE     ResourceVisibility = 2
+	// The space's default area: read by everyone while the space is public,
+	// and by its private members and site server once it's private. It's the zero value,
+	// so a request that names no visibility means this area.
+	ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT ResourceVisibility = 0
+	// The space's private area: read by its private members and site server.
+	ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE ResourceVisibility = 2
+	// The space's public area: read by everyone, even in a private space.
+	ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC ResourceVisibility = 3
 )
 
 // Enum value maps for ResourceVisibility.
 var (
 	ResourceVisibility_name = map[int32]string{
-		0: "RESOURCE_VISIBILITY_UNSPECIFIED",
-		1: "RESOURCE_VISIBILITY_PUBLIC",
+		0: "RESOURCE_VISIBILITY_DEFAULT",
 		2: "RESOURCE_VISIBILITY_PRIVATE",
+		3: "RESOURCE_VISIBILITY_PUBLIC",
 	}
 	ResourceVisibility_value = map[string]int32{
-		"RESOURCE_VISIBILITY_UNSPECIFIED": 0,
-		"RESOURCE_VISIBILITY_PUBLIC":      1,
-		"RESOURCE_VISIBILITY_PRIVATE":     2,
+		"RESOURCE_VISIBILITY_DEFAULT": 0,
+		"RESOURCE_VISIBILITY_PRIVATE": 2,
+		"RESOURCE_VISIBILITY_PUBLIC":  3,
 	}
 )
 
@@ -761,7 +769,7 @@ func (x *PrepareChangeRequest) GetVisibility() ResourceVisibility {
 	if x != nil {
 		return x.Visibility
 	}
-	return ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED
+	return ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 }
 
 func (x *PrepareChangeRequest) GetMessage() string {
@@ -1361,8 +1369,11 @@ type Account struct {
 	// Information about the home document of this account.
 	// It can be null if we don't have the home document for this account.
 	HomeDocumentInfo *DocumentInfo `protobuf:"bytes,7,opt,name=home_document_info,json=homeDocumentInfo,proto3" json:"home_document_info,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Output only. Whether the account's space is private: once any of its
+	// Profiles says so, only the space's private members read its default area.
+	IsPrivate     bool `protobuf:"varint,8,opt,name=is_private,json=isPrivate,proto3" json:"is_private,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Account) Reset() {
@@ -1442,6 +1453,13 @@ func (x *Account) GetHomeDocumentInfo() *DocumentInfo {
 		return x.HomeDocumentInfo
 	}
 	return nil
+}
+
+func (x *Account) GetIsPrivate() bool {
+	if x != nil {
+		return x.IsPrivate
+	}
+	return false
 }
 
 // Profile describes properties of an account.
@@ -3802,7 +3820,7 @@ func (x *CreateRefRequest) GetVisibility() ResourceVisibility {
 	if x != nil {
 		return x.Visibility
 	}
-	return ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED
+	return ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 }
 
 // Request to get a Ref by ID.
@@ -4245,7 +4263,7 @@ func (x *DocumentInfo) GetVisibility() ResourceVisibility {
 	if x != nil {
 		return x.Visibility
 	}
-	return ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED
+	return ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 }
 
 func (x *DocumentInfo) GetFirstImageInContent() string {
@@ -4677,7 +4695,7 @@ func (x *Document) GetVisibility() ResourceVisibility {
 	if x != nil {
 		return x.Visibility
 	}
-	return ResourceVisibility_RESOURCE_VISIBILITY_UNSPECIFIED
+	return ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 }
 
 func (x *Document) GetNavigationCards() *NavigationCards {
@@ -6381,7 +6399,7 @@ const file_documents_v3alpha_documents_proto_rawDesc = "" +
 	"\x14UpdateProfileRequest\x12\x18\n" +
 	"\aaccount\x18\x01 \x01(\tR\aaccount\x12=\n" +
 	"\aprofile\x18\x02 \x01(\v2#.com.seed.documents.v3alpha.ProfileR\aprofile\x12(\n" +
-	"\x10signing_key_name\x18\x03 \x01(\tR\x0esigningKeyName\"\x87\x03\n" +
+	"\x10signing_key_name\x18\x03 \x01(\tR\x0esigningKeyName\"\xa6\x03\n" +
 	"\aAccount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x123\n" +
 	"\bmetadata\x18\x02 \x01(\v2\x17.google.protobuf.StructR\bmetadata\x12V\n" +
@@ -6389,7 +6407,9 @@ const file_documents_v3alpha_documents_proto_rawDesc = "" +
 	"\ris_subscribed\x18\x04 \x01(\bR\fisSubscribed\x12#\n" +
 	"\ralias_account\x18\x05 \x01(\tR\faliasAccount\x12=\n" +
 	"\aprofile\x18\x06 \x01(\v2#.com.seed.documents.v3alpha.ProfileR\aprofile\x12V\n" +
-	"\x12home_document_info\x18\a \x01(\v2(.com.seed.documents.v3alpha.DocumentInfoR\x10homeDocumentInfo\"\xaa\x01\n" +
+	"\x12home_document_info\x18\a \x01(\v2(.com.seed.documents.v3alpha.DocumentInfoR\x10homeDocumentInfo\x12\x1d\n" +
+	"\n" +
+	"is_private\x18\b \x01(\bR\tisPrivate\"\xaa\x01\n" +
 	"\aProfile\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04icon\x18\x02 \x01(\tR\x04icon\x12 \n" +
@@ -6763,11 +6783,11 @@ const file_documents_v3alpha_documents_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1c\n" +
 	"\trepublish\x18\x03 \x01(\bR\trepublish\x1a\v\n" +
 	"\tTombstoneB\b\n" +
-	"\x06target*z\n" +
-	"\x12ResourceVisibility\x12#\n" +
-	"\x1fRESOURCE_VISIBILITY_UNSPECIFIED\x10\x00\x12\x1e\n" +
-	"\x1aRESOURCE_VISIBILITY_PUBLIC\x10\x01\x12\x1f\n" +
-	"\x1bRESOURCE_VISIBILITY_PRIVATE\x10\x02*6\n" +
+	"\x06target*\x9d\x01\n" +
+	"\x12ResourceVisibility\x12\x1f\n" +
+	"\x1bRESOURCE_VISIBILITY_DEFAULT\x10\x00\x12\x1f\n" +
+	"\x1bRESOURCE_VISIBILITY_PRIVATE\x10\x02\x12\x1e\n" +
+	"\x1aRESOURCE_VISIBILITY_PUBLIC\x10\x03\"\x04\b\x01\x10\x01*\x1fRESOURCE_VISIBILITY_UNSPECIFIED*6\n" +
 	"\rSortAttribute\x12\x11\n" +
 	"\rACTIVITY_TIME\x10\x00\x12\b\n" +
 	"\x04NAME\x10\x01\x12\b\n" +

@@ -225,6 +225,7 @@ import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-mess
 import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
@@ -936,15 +937,21 @@ export function getDocumentSyncIsPlaceholderData({
   return !!resourceIsPreviousData && resourceFetchId !== null && !hasUnpublishedDraft
 }
 
-/** Returns the published document ID to use for citation queries, or null when citations cannot exist yet. */
+/**
+ * Returns the published document ID to use for citation queries, or null when citations cannot exist yet.
+ * A republished address renders another document's content, and the daemon only reports comment citations
+ * for the document that is not itself redirected, so citations are queried for the document that was loaded.
+ */
 export function getCitationsTargetId({
   docId,
-  documentVersion,
+  document,
 }: {
   docId: UnpackedHypermediaId
-  documentVersion?: string | null
+  document: Pick<HMDocument, 'account' | 'path' | 'version'>
 }) {
-  if (!documentVersion || isPendingSpaceUid(docId.uid)) return null
+  if (!document.version || isPendingSpaceUid(docId.uid)) return null
+  const contentId = document.account ? hmId(document.account, {path: entityQueryPathToHmIdPath(document.path)}) : null
+  if (contentId && contentId.id !== docId.id) return contentId
   return {...docId, blockRef: null, blockRange: null}
 }
 
@@ -1182,7 +1189,7 @@ function getPanelTitle(panelKey: string | null): string {
 /** Renders a resource with a document-scoped queue for comment references. */
 export function ResourcePage(props: ResourcePageProps) {
   return (
-    <CommentDraftReferenceProvider key={props.docId.id}>
+    <CommentDraftReferenceProvider documentId={props.docId.id}>
       <ResourcePageContent {...props} />
     </CommentDraftReferenceProvider>
   )
@@ -2553,6 +2560,9 @@ function DocumentBody({
   // Skip the queries for anonymous pending drafts.
   const isLocalOnlyDoc = isPendingSpaceUid(docId.uid)
   const directory = useDirectory(isLocalOnlyDoc ? null : docId)
+  // A document in the default area of a private space is closed to everyone but the space's members.
+  const space = useAccount(isLocalOnlyDoc || headerVisibility !== 'DEFAULT' ? null : docId.uid)
+  const closedBySpace = headerVisibility === 'DEFAULT' && !!space.data?.isPrivate
   const interactionSummary = useInteractionSummary(isLocalOnlyDoc ? null : docId)
   const commentsPanelSummary = useInteractionSummary(
     !isLocalOnlyDoc && panelKey === 'comments' ? commentsPanelTarget.docId : null,
@@ -2563,8 +2573,8 @@ function DocumentBody({
     [collaborators.data, isHomeDoc],
   )
   const citationsTargetId = useMemo(
-    () => getCitationsTargetId({docId, documentVersion: document.version}),
-    [docId, document.version],
+    () => getCitationsTargetId({docId, document}),
+    [docId, document.account, document.path, document.version],
   )
   const citations = useCitations(citationsTargetId)
   const connectionCount = useMemo(
@@ -3288,9 +3298,10 @@ function DocumentBody({
     <DocumentTopBar
       breadcrumbs={topBarBreadcrumbs}
       status={
-        !isHomeDoc && (headerVisibility === 'PRIVATE' || versionHeadCount > 1) ? (
+        !isHomeDoc && (headerVisibility === 'PRIVATE' || closedBySpace || versionHeadCount > 1) ? (
           <>
             {headerVisibility === 'PRIVATE' ? <PrivateBadge size="sm" /> : null}
+            {closedBySpace ? <DocumentPrivacyLock uid={docId.uid} visibility={headerVisibility} inheritedOnly /> : null}
             <MergedBadge count={versionHeadCount} size="sm" />
           </>
         ) : null
@@ -3366,7 +3377,7 @@ function DocumentBody({
   )
 
   const mainPageContent = documentPage ? (
-    <div data-document-page-main className="flex min-h-0 flex-1 flex-col">
+    <div data-document-page-main className="relative flex min-h-0 flex-1 flex-col">
       {documentConversionDialog}
       {isPage && appTabs ? (
         <div className="shrink-0 px-5 py-1">

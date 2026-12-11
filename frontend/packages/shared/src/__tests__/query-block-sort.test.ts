@@ -36,7 +36,7 @@ function makeEntry(
       name: overrides.name ?? 'Untitled',
       displayPublishTime: overrides.displayPublishTime,
     },
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 

@@ -1965,7 +1965,15 @@ type StoreBlobsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Required. List of blobs to be stored.
 	// The request is atomic: either all blobs are stored or none of them.
-	Blobs         []*Blob `protobuf:"bytes,1,rep,name=blobs,proto3" json:"blobs,omitempty"`
+	Blobs []*Blob `protobuf:"bytes,1,rep,name=blobs,proto3" json:"blobs,omitempty"`
+	// Required. The account ID of the space the blobs are stored into:
+	// the space of the document they're for.
+	Space string `protobuf:"bytes,2,opt,name=space,proto3" json:"space,omitempty"`
+	// Required. The area of the space the blobs are stored into: "public",
+	// "default" or "private". The node holds the blobs in that area, and gives
+	// them only to readers of the area. A claim that names another area fails
+	// the whole request.
+	Area          string `protobuf:"bytes,3,opt,name=area,proto3" json:"area,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2005,6 +2013,20 @@ func (x *StoreBlobsRequest) GetBlobs() []*Blob {
 		return x.Blobs
 	}
 	return nil
+}
+
+func (x *StoreBlobsRequest) GetSpace() string {
+	if x != nil {
+		return x.Space
+	}
+	return ""
+}
+
+func (x *StoreBlobsRequest) GetArea() string {
+	if x != nil {
+		return x.Area
+	}
+	return ""
 }
 
 // Response after storing blobs.
@@ -3107,9 +3129,11 @@ const file_daemon_v1alpha_daemon_proto_rawDesc = "" +
 	"\fcurrent_name\x18\x01 \x01(\tR\vcurrentName\x12\x19\n" +
 	"\bnew_name\x18\x02 \x01(\tR\anewName\"&\n" +
 	"\x10DeleteKeyRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"H\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"r\n" +
 	"\x11StoreBlobsRequest\x123\n" +
-	"\x05blobs\x18\x01 \x03(\v2\x1d.com.seed.daemon.v1alpha.BlobR\x05blobs\"(\n" +
+	"\x05blobs\x18\x01 \x03(\v2\x1d.com.seed.daemon.v1alpha.BlobR\x05blobs\x12\x14\n" +
+	"\x05space\x18\x02 \x01(\tR\x05space\x12\x12\n" +
+	"\x04area\x18\x03 \x01(\tR\x04area\"(\n" +
 	"\x12StoreBlobsResponse\x12\x12\n" +
 	"\x04cids\x18\x01 \x03(\tR\x04cids\"O\n" +
 	"\x0fSignDataRequest\x12(\n" +

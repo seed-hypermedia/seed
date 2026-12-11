@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"seed/backend/util/atomicfile"
 
@@ -39,24 +42,47 @@ type RemoteState struct {
 
 // load loads the vault envelope from <data-dir>/vault.json.
 func load(dataDir string) (*Envelope, error) {
-	data, err := os.ReadFile(filepath.Join(dataDir, fileName))
+	envelope, _, err := loadFile(dataDir)
+	return envelope, err
+}
+
+// loadFile loads the vault envelope together with the state of the file it
+// was read from. Both are nil when there is no file.
+//
+// The state is taken from the open file before its content is read, so a
+// writer that changes the file in place while it is being read leaves a
+// modification time later than the one returned here.
+func loadFile(dataDir string) (*Envelope, os.FileInfo, error) {
+	f, err := os.Open(filepath.Join(dataDir, fileName))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var envelope Envelope
 	if err := json.Unmarshal(data, &envelope); err != nil {
-		return nil, fmt.Errorf("failed to decode vault envelope: %w", err)
+		return nil, nil, fmt.Errorf("failed to decode vault envelope: %w", err)
 	}
 
 	if err := envelope.validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return &envelope, nil
+	return &envelope, info, nil
 }
 
 // saveEnvelopeFile saves the vault envelope to <data-dir>/vault.json.
@@ -96,6 +122,39 @@ func (envelope *Envelope) validate() error {
 type fileStore struct {
 	dataDir     string
 	secretStore SecretStore
+
+	// viewed is the snapshot ViewSnapshot decoded last, kept for as long as
+	// the file it came from is unchanged.
+	viewed atomic.Pointer[viewedSnapshot]
+}
+
+// viewedSnapshot is a decoded snapshot together with what told its file
+// apart when it was read.
+type viewedSnapshot struct {
+	snapshot vaultSnapshot
+	file     os.FileInfo
+	readAt   time.Time
+}
+
+// fileSettleTime is how long a file must have been left alone before it was
+// read for its modification time to tell later changes apart.
+//
+// File systems stamp modification times in steps (a few milliseconds on Linux,
+// two seconds on FAT). A writer that changes the file in place within the same
+// step as an earlier write, keeping its size, leaves the time unchanged, so a
+// file read that soon after a write cannot be trusted to look different once
+// it changes again. Such a read is used once and not kept.
+const fileSettleTime = 2 * time.Second
+
+// describes reports whether file is still the file the snapshot was read
+// from, unchanged: the same file (a writer that replaces the file by renaming
+// a new one over it, as this package does, makes a different one), of the same
+// size, last modified at the same time, and settled when it was read.
+func (v *viewedSnapshot) describes(file os.FileInfo) bool {
+	return os.SameFile(v.file, file) &&
+		v.file.Size() == file.Size() &&
+		v.file.ModTime().Equal(file.ModTime()) &&
+		v.readAt.Sub(v.file.ModTime()) > fileSettleTime
 }
 
 type vaultSnapshot struct {
@@ -149,35 +208,73 @@ func (s *fileStore) SaveEnvelope(envelope *Envelope) error {
 	return saveEnvelopeFile(s.dataDir, envelope)
 }
 
+// LoadSnapshot reads and decodes the vault file. The snapshot belongs to the
+// caller, who may change it and save it.
 func (s *fileStore) LoadSnapshot() (vaultSnapshot, error) {
-	envelope, err := s.LoadEnvelope()
+	snapshot, _, err := s.loadSnapshot()
+	return snapshot, err
+}
+
+// ViewSnapshot returns the snapshot for reading only. It is shared with other
+// readers and must not be modified.
+//
+// Reading the file means a call to the secret store, a decryption and a
+// decode, and the daemon reads keys many times a second. So the decoded
+// snapshot is kept, and every call asks the file system whether the file is
+// still the one it was decoded from. Nothing is assumed about who writes the
+// file: another process changing it is seen on the next call.
+func (s *fileStore) ViewSnapshot() (vaultSnapshot, error) {
+	if viewed := s.viewed.Load(); viewed != nil {
+		file, err := os.Stat(filepath.Join(s.dataDir, fileName))
+		if err == nil && viewed.describes(file) {
+			return viewed.snapshot, nil
+		}
+	}
+
+	readAt := time.Now()
+
+	snapshot, file, err := s.loadSnapshot()
+	if err != nil || file == nil {
+		s.viewed.Store(nil)
+		return snapshot, err
+	}
+
+	s.viewed.Store(&viewedSnapshot{snapshot: snapshot, file: file, readAt: readAt})
+
+	return snapshot, nil
+}
+
+// loadSnapshot reads and decodes the vault file, and returns the state of the
+// file it read, which is nil when there is no file.
+func (s *fileStore) loadSnapshot() (vaultSnapshot, os.FileInfo, error) {
+	envelope, file, err := loadFile(s.dataDir)
 	if err != nil {
-		return vaultSnapshot{}, err
+		return vaultSnapshot{}, nil, err
 	}
 	if envelope == nil {
-		return vaultSnapshot{State: newEmptyState()}, nil
+		return vaultSnapshot{State: newEmptyState()}, nil, nil
 	}
 
 	dek, err := s.loadDataEncryptionKey(envelope)
 	if err != nil {
-		return vaultSnapshot{}, err
+		return vaultSnapshot{}, nil, err
 	}
 
 	plaintext, err := s.decrypt(envelope.EncryptedData, dek)
 	if err != nil {
-		return vaultSnapshot{}, err
+		return vaultSnapshot{}, nil, err
 	}
 
 	state, err := decodeState(plaintext)
 	if err != nil {
-		return vaultSnapshot{}, fmt.Errorf("failed to decode local vault state: %w", err)
+		return vaultSnapshot{}, nil, fmt.Errorf("failed to decode local vault state: %w", err)
 	}
 
 	return vaultSnapshot{
 		Envelope: envelope,
 		State:    state,
 		DEK:      dek,
-	}, nil
+	}, file, nil
 }
 
 func (s *fileStore) SaveSnapshot(snapshot vaultSnapshot) error {

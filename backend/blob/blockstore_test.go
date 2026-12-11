@@ -89,43 +89,48 @@ func TestGet_Missing(t *testing.T) {
 	}
 }
 
-func TestBlobCanCallerAccessChecksAllVisibilitySpaces(t *testing.T) {
+// TestBlobCanCallerAccessFollowsAreaReaders checks that an authenticated
+// caller gets a blob live in an area it reads, and nothing else: a member
+// reads the private area, a stranger doesn't.
+func TestBlobCanCallerAccessFollowsAreaReaders(t *testing.T) {
 	ctx := context.Background()
 	alice := coretest.NewTester("alice").Account
 	bob := coretest.NewTester("bob").Account
 	carol := coretest.NewTester("carol").Account
+	clock := cclock.New()
 
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	capability, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.PlaceLocal(ctx, capability))
+
+	image := ipfs.NewBlock(cid.Raw, []byte("private image"))
+	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
+		Ops: []OpMap{must.Do2(NewOpSetKey("cover", "ipfs://"+image.Cid().String()))},
+	}, clock.MustNow())
+	require.NoError(t, err)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/secret", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPrivate)
+	require.NoError(t, err)
+	members := Area{Space: alice.Principal(), Kind: AreaPrivate}
+	require.NoError(t, idx.Place(ctx, Send{Area: members, Origin: OriginLocal}, []blocks.Block{image, change, ref}))
+
 	conn, release, err := db.WriteConn(ctx)
-	require.NoError(t, err)
-	carolID, err := DbPublicKeysInsert(conn, carol.Principal())
-	require.NoError(t, err)
-	release()
-
-	capability, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", cclock.New().MustNow())
-	require.NoError(t, err)
-	require.NoError(t, idx.Put(ctx, capability))
-
-	privateBlock := ipfs.NewBlock(cid.Raw, []byte("private data shared with multiple spaces"))
-	require.NoError(t, idx.Put(ctx, privateBlock))
-
-	conn, release, err = db.WriteConn(ctx)
 	require.NoError(t, err)
 	defer release()
 
-	privateBlob, err := dbBlobsGet(conn, privateBlock.Cid().Hash(), false)
+	imageBlob, err := dbBlobsGet(conn, image.Cid().Hash(), false)
 	require.NoError(t, err)
-	aliceID, err := DbPublicKeysLookupID(conn, alice.Principal())
-	require.NoError(t, err)
-	require.NoError(t, recordBlobVisibility(conn, privateBlob.ID, carolID))
-	require.NoError(t, recordBlobVisibility(conn, privateBlob.ID, aliceID))
 
-	allowed, err := dbBlobCanCallerAccess(conn, privateBlob.ID, bob.Principal())
+	allowed, err := dbBlobCanCallerAccess(conn, imageBlob.ID, bob.Principal())
 	require.NoError(t, err)
-	require.True(t, allowed)
+	require.True(t, allowed, "a member reads the private area")
+
+	allowed, err = dbBlobCanCallerAccess(conn, imageBlob.ID, carol.Principal())
+	require.NoError(t, err)
+	require.False(t, allowed, "a stranger doesn't")
 }
 
 func TestHashOnRead(t *testing.T) {

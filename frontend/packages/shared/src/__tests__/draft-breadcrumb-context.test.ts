@@ -7,7 +7,7 @@ function makeDraft(overrides: Partial<HMListedDraftWithLocation>): HMListedDraft
   return {
     id: overrides.id ?? 'draft-1',
     metadata: (overrides.metadata as HMMetadata) ?? ({name: 'unnamed'} as HMMetadata),
-    visibility: overrides.visibility ?? 'PUBLIC',
+    visibility: overrides.visibility ?? 'DEFAULT',
     deps: overrides.deps ?? [],
     lastUpdateTime: overrides.lastUpdateTime ?? 0,
     ...overrides,

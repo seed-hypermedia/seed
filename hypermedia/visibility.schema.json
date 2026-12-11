@@ -1,7 +1,8 @@
 {
   "anyOf": [
     "",
-    "Private"
+    "Private",
+    "Public"
   ],
-  "description": "Who may see a Ref or Comment: empty for public, `Private` for the space owner, its writers and its site only."
+  "description": "The area of its space a Ref or Comment is in: empty for the default area, `Private` for the private area, `Public` for the public area."
 }

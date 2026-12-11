@@ -666,7 +666,7 @@ func TestMixedGenesisCommentIsRejected(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, original.Version, current.Version, "a rejected update must not replace the live comment")
 
-	malformed, err := blob.NewComment(alice.me.Account, "", alice.me.Account.Principal(), alice.me.Account.Principal(), first.Path, heads, cid.Undef, cid.Undef, []blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Invalid target"}}}, blob.VisibilityPublic, time.Now().Round(blob.ClockPrecision))
+	malformed, err := blob.NewComment(alice.me.Account, "", alice.me.Account.Principal(), alice.me.Account.Principal(), first.Path, heads, cid.Undef, cid.Undef, []blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Invalid target"}}}, blob.VisibilityDefault, time.Now().Round(blob.ClockPrecision))
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.Put(ctx, malformed))
 	rid := blob.RecordID{Authority: alice.me.Account.Principal(), TSID: malformed.TSID()}
@@ -697,7 +697,7 @@ func TestCreateCommentOnMissingChangeLeavesNothingBehind(t *testing.T) {
 	require.Equal(t, codes.FailedPrecondition, status.Code(err))
 
 	// The change arriving later must not publish the comment the caller was told failed.
-	ref, err := blob.NewRef(alice.me.Account, 0, change.CID, account, "/doc", []cid.Cid{change.CID}, time.Now().Round(blob.ClockPrecision).Add(time.Millisecond), blob.VisibilityPublic)
+	ref, err := blob.NewRef(alice.me.Account, 0, change.CID, account, "/doc", []cid.Cid{change.CID}, time.Now().Round(blob.ClockPrecision).Add(time.Millisecond), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PutMany(ctx, []blocks.Block{change, ref}))
 
@@ -1307,7 +1307,7 @@ func TestDelegatedCommentMutationKeepsAccountAuthority(t *testing.T) {
 		cid.Undef,
 		cid.Undef,
 		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "forged", Type: "paragraph", Text: "Forged direct blob"}}},
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 		time.Now().Add(time.Hour).Round(blob.ClockPrecision),
 	)
 	require.NoError(t, err)
@@ -1328,7 +1328,7 @@ func TestDelegatedCommentMutationKeepsAccountAuthority(t *testing.T) {
 		cid.Undef,
 		cid.Undef,
 		[]blob.CommentBlock{{Block: blob.Block{ID_Good: "unrelated", Type: "paragraph", Text: "Unrelated"}}},
-		blob.VisibilityPublic,
+		blob.VisibilityDefault,
 		time.Now().Add(2*time.Hour).Round(blob.ClockPrecision),
 	)
 	require.NoError(t, err)
@@ -1367,7 +1367,7 @@ func TestDelegatedCommentMutationKeepsAccountAuthority(t *testing.T) {
 			cid.Undef,
 			cid.Undef,
 			[]blob.CommentBlock{{Block: blob.Block{ID_Good: text, Type: "paragraph", Text: text}}},
-			blob.VisibilityPublic,
+			blob.VisibilityDefault,
 			tieTime,
 		)
 		require.NoError(t, err)
@@ -2116,10 +2116,10 @@ func TestCommentAuthorListingTimestampTie(t *testing.T) {
 			require.NoError(t, srv.idx.Put(ctx, target))
 			version := []cid.Cid{target.CID}
 			first, err := blob.NewComment(srv.me.Account, "", account, account, "", version, cid.Undef, cid.Undef,
-				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "First"}}}, blob.VisibilityPublic, now)
+				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "First"}}}, blob.VisibilityDefault, now)
 			require.NoError(t, err)
 			second, err := blob.NewComment(srv.me.Account, first.TSID(), account, account, "", version, cid.Undef, cid.Undef,
-				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Second"}}}, blob.VisibilityPublic, now)
+				[]blob.CommentBlock{{Block: blob.Block{ID_Good: "b1", Type: "paragraph", Text: "Second"}}}, blob.VisibilityDefault, now)
 			require.NoError(t, err)
 
 			high, low := first, second

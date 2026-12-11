@@ -21,7 +21,7 @@ import (
 // blobs into one result is recorded here as effects, and done once per batch
 // when it flushes: applying Refs to their document generations and deriving
 // document fields from the final heads, recounting comment stats, and
-// propagating visibility. Indexing then costs the same whatever order blobs
+// walking what the batch's claims and placements make live. Indexing then costs the same whatever order blobs
 // arrive in, and a reindex is the same flow as sync with one large batch.
 //
 // The batch also memoizes isValidWriter results and collects the delegates
@@ -40,9 +40,27 @@ type indexBatch struct {
 	// refs are the effects of the Refs indexed since the last flush.
 	refs []refEffect
 
-	// indexed are the blobs indexed since the last flush, and the raw media
-	// stored since then, whose visibility propagates when the batch flushes.
+	// indexed are the blobs indexed since the last flush. Blobs placed before
+	// they were indexed may now continue live walks. See markLive.
 	indexed []int64
+
+	// placed are the placements added since the last flush.
+	placed []placement
+
+	// liveSeeds are the claims applied since the last flush, which make live
+	// what they reach in their area.
+	liveSeeds []liveSeed
+
+	// copies are claims live in an area where they don't apply, placed or
+	// restored since the last flush. They're filed in that area's indexes.
+	copies []placement
+
+	// areas memoizes area IDs by node.
+	areas map[keyline.Node]int64
+
+	// legacy makes the batch work out placements from signed data, as the
+	// upgrade to areas did once. See markLive.
+	legacy bool
 
 	// commentDocs and commentSpaces are the documents, by genesis, and the
 	// spaces whose comment stats are stale.
@@ -74,6 +92,7 @@ func newIndexBatch(derive DeriveDocFields) *indexBatch {
 		commentSpaces:      make(map[string]bool),
 		changes:            make(map[int64]changeMetadata),
 		genesises:          make(map[string]int64),
+		areas:              make(map[keyline.Node]int64),
 		deriveDocFields:    derive,
 	}
 }
@@ -81,12 +100,15 @@ func newIndexBatch(derive DeriveDocFields) *indexBatch {
 // batchMark is a position in a batch's effects, so the effects recorded after
 // it can be dropped. See indexBatch.rollback.
 type batchMark struct {
-	refs    int
-	indexed int
+	refs      int
+	indexed   int
+	placed    int
+	liveSeeds int
+	copies    int
 }
 
 func (b *indexBatch) mark() batchMark {
-	return batchMark{refs: len(b.refs), indexed: len(b.indexed)}
+	return batchMark{refs: len(b.refs), indexed: len(b.indexed), placed: len(b.placed), liveSeeds: len(b.liveSeeds), copies: len(b.copies)}
 }
 
 // rollback undoes what a stashed blob, and the blobs its cascade indexed, left
@@ -106,7 +128,12 @@ func (b *indexBatch) mark() batchMark {
 func (b *indexBatch) rollback(m batchMark) {
 	b.refs = b.refs[:m.refs]
 	b.indexed = b.indexed[:m.indexed]
+	b.placed = b.placed[:m.placed]
+	b.liveSeeds = b.liveSeeds[:m.liveSeeds]
+	b.copies = b.copies[:m.copies]
 	clear(b.writers)
+	// A rolled-back savepoint may have created an area; look it up again.
+	clear(b.areas)
 }
 
 // markCommentStats records the documents and spaces whose comment stats a
@@ -124,8 +151,8 @@ func (b *indexBatch) markCommentStats(affected commentLiveChange) {
 // flush finishes the batch's deferred work. Stages run in dependency order:
 // the authority refresh first, because blobs it retries record more effects,
 // then the effects, none of which can make a stashed blob indexable.
-func (b *indexBatch) flush(opts indexOpts, conn *sqlite.Conn, bs *blockStore, log *zap.Logger, hookIDs *[]int64) error {
-	if err := b.flushAuthority(opts, conn, bs, log, hookIDs); err != nil {
+func (b *indexBatch) flush(opts indexOpts, conn *sqlite.Conn, bs *blockStore, log *zap.Logger) error {
+	if err := b.flushAuthority(opts, conn, bs, log); err != nil {
 		return err
 	}
 
@@ -149,10 +176,7 @@ func (b *indexBatch) flush(opts indexOpts, conn *sqlite.Conn, bs *blockStore, lo
 
 	clear(b.commentSpaces)
 
-	indexed := b.indexed
-	b.indexed = nil
-
-	return propagateVisibilityBatch(conn, indexed)
+	return b.markLive(conn)
 }
 
 // changeMetadata returns the metadata of an indexed change, or a zero value if

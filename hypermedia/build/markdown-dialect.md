@@ -20,6 +20,7 @@ The code exists once, in the [SDK](./sdk.md).
 - **What markdown cannot say.** The same marker may carry `type:`, naming a block type such as Video, File, Button, Embed or Query, and `attrs:`, a JSON object of attributes such as an image width or a query definition.
 - **Nesting.** A block's children sit two spaces deeper, or at the content column of a list marker. A heading's children follow it at the same indentation, and `<!-- end:X -->` closes a heading when a non-heading sibling follows.
 - **Text.** Markdown syntax characters in text are escaped. A newline inside a block is `<br>`. Styles markdown lacks, such as underline, highlight and colors, are inline HTML tags.
+- **Bare URLs.** An `http://` or `https://` URL written straight into text becomes a link to itself, without the punctuation that ends its sentence. It stays plain text in inline code and in a code block. To keep it as text elsewhere, escape the colon: `https\://example.com`. The writer does that for a URL in a document that is not a link.
 - **Diagrams.** A `mermaid` code fence is a diagram and must parse.
 - **Shown for the reader.** Lines between `<!-- resolved: … -->` and `<!-- /resolved -->` show what the block above them points at: the content of an embed, or the results of a query. They are not part of the document, and the parser skips them.
 - **Files without ids.** A file you write by hand needs no markers. Its blocks are matched to an existing document by position.

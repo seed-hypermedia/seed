@@ -205,7 +205,7 @@ function WebSiteSidebarLayout({
           <Panel
             id="site-main-content"
             minSize="60%"
-            className={cn('bg-panel-background py-2 pr-2', open ? 'pl-0' : 'pl-2')}
+            className={cn('bg-panel-background relative py-2 pr-2', open ? 'pl-0' : 'pl-2')}
           >
             <WebMainContentFrameInner fixedHeight>{children}</WebMainContentFrameInner>
           </Panel>

@@ -120,12 +120,12 @@ type dbGrowthRow struct {
 // for the new failure mode: a streaming PutMany batch that fails inside
 // indexBlob (most often a cross-blob ordering dependency).
 type syncDiscardRow struct {
-	Events            string
-	Blocks            string
-	RollbackBatches   string
-	RollbackBlocks    string
-	HasDiscard        bool
-	HasRollback       bool
+	Events          string
+	Blocks          string
+	RollbackBatches string
+	RollbackBlocks  string
+	HasDiscard      bool
+	HasRollback     bool
 }
 
 // bitswapDedupRow shows how much of the bitswap recv stream is wasted on

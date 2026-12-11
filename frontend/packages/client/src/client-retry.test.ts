@@ -98,7 +98,7 @@ describe('SeedClient retries refused requests', () => {
   it('retries putBlob, which the daemon checks against the CID', async () => {
     const {fetch, calls} = fakeFetch(refused(503), new Response('', {status: 200}))
     const client = createSeedClient('https://hm.example', {fetch, retry: fast})
-    await client.putBlob({cid: 'bafyA', data: new Uint8Array([1])})
+    await client.putBlob({cid: 'bafyA', data: new Uint8Array([1])}, {space: 'z6MkSpace', area: 'public'})
     expect(calls).toHaveLength(2)
   })
 

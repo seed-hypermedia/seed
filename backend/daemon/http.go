@@ -457,8 +457,8 @@ func ipfsGetHandler(fileHandler http.HandlerFunc, dagJSONHandler http.HandlerFun
 	}
 }
 
-// blockGetter fetches a raw block by CID, discovering it on the IPFS network
-// when it's not available locally (see hmnet.FileManager.GetBlock).
+// blockGetter fetches a raw block by CID, from peers when it's not available
+// locally (see hmnet.FileManager.GetBlock).
 type blockGetter interface {
 	GetBlock(ctx context.Context, c cid.Cid) (blocks.Block, error)
 }
@@ -477,7 +477,7 @@ func makeBlobDAGJSONHandler(bg blockGetter) http.HandlerFunc {
 			return
 		}
 
-		// Search locally first, then the IPFS network, like the raw
+		// Search locally first, then the peers, like the raw
 		// /ipfs/{cid} file endpoint does.
 		ctx, cancel := context.WithTimeout(r.Context(), hmnet.SearchTimeout)
 		defer cancel()

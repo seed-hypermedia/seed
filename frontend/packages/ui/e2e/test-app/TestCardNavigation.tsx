@@ -34,7 +34,7 @@ function info(id: UnpackedHypermediaId, name: string, navigationCards: string[] 
     generationInfo: {genesis: 'fixture-genesis', generation: 1n},
     activitySummary: {latestChangeTime: '', latestCommentId: '', commentCount: 0, isUnread: false},
     navigationCards,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...extra,
   })
 }
@@ -119,7 +119,7 @@ export function TestCardNavigation() {
                   metadata: {name: 'Working draft'},
                   locationId: hidden,
                   editId: hmId(home.uid, {path: ['hidden', '-new-draft']}),
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 } as never,
               ],
               isLoading: false,

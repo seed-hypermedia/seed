@@ -91,4 +91,3 @@ func TestLibp2pMetrics_BWCounter_UnknownPeerCountsAsRemote(t *testing.T) {
 	require.EqualValues(t, 100, snap.RemoteIn)
 	require.EqualValues(t, 0, snap.LoopbackIn)
 }
-

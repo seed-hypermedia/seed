@@ -19,7 +19,11 @@ const {
   keyPair,
   optimisticParams,
   accountLookups,
+  editorResetMock,
+  editorSetContentMock,
 } = vi.hoisted(() => ({
+  editorResetMock: vi.fn(),
+  editorSetContentMock: vi.fn(),
   navigation: {
     route: {key: 'document', panel: null} as any,
     onNavigate: undefined as undefined | ((route: any) => void),
@@ -67,7 +71,9 @@ vi.mock('@shm/editor/comment-editor', () => ({
     initialBlocks,
     onContentChange,
     submitButton,
+    submitHandleRef,
   }: {
+    submitHandleRef?: {current: null | Record<string, (...args: any[]) => void>}
     initialBlocks?: any[]
     onContentChange?: (blocks: any[], mediaRefs?: Record<string, string>) => void
     submitButton?: (props: {
@@ -77,6 +83,11 @@ vi.mock('@shm/editor/comment-editor', () => ({
     }) => React.ReactNode | undefined
   }) => {
     mountedInitialBlocks.push(initialBlocks)
+    React.useEffect(() => {
+      if (submitHandleRef) {
+        submitHandleRef.current = {reset: editorResetMock, setContent: editorSetContentMock, flush: () => {}}
+      }
+    }, [])
     React.useEffect(() => {
       if (emittedContent.current) onContentChange?.(emittedContent.current.blocks, emittedContent.current.mediaRefs)
     }, [onContentChange])
@@ -114,7 +125,7 @@ vi.mock('@shm/shared/models/entity', async (importOriginal) => {
       return {data: {id: {uid: 'alice'}, metadata: {name: 'Alice'}}}
     },
     useResource: () => ({
-      data: {type: 'document', document: {version: 'doc-version', visibility: 'PUBLIC'}},
+      data: {type: 'document', document: {version: 'doc-version', visibility: 'DEFAULT'}},
       isLoading: false,
     }),
   }
@@ -139,7 +150,7 @@ vi.mock('@shm/shared/optimistic-comment', async (importOriginal) => ({
       targetVersion: 'doc-version',
       replyParent: replyParentId || '',
       content: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       createTime: '2026-01-01T00:00:00Z',
       updateTime: '2026-01-01T00:00:00Z',
     }
@@ -279,6 +290,46 @@ describe('WebCommenting publication state', () => {
     await flush()
 
     expect(mountedInitialBlocks.at(-1)).toBeUndefined()
+  })
+
+  it('empties the composer as soon as the comment is shown, and puts the text back if publishing fails', async () => {
+    navigation.route = {key: 'comments', id: hmId('alice', {path: ['doc']}), openComment: 'bob/context'}
+    localStorage.setItem(
+      'comment-draft-hm://alice/doc-reply-bob/context',
+      JSON.stringify({
+        docId: 'hm://alice/doc',
+        replyCommentId: 'bob/context',
+        blocks: [{block: {id: 'draft-block', type: 'Paragraph', text: 'unsent reply', attributes: {}}, children: []}],
+        timestamp: Date.now(),
+      }),
+    )
+    createCommentMock.mockResolvedValue({blobs: [{data: new Uint8Array([1])}]})
+    commentRecordIdMock.mockResolvedValue('alice/new-comment')
+    let failPublish!: (error: Error) => void
+    publishMock.mockReturnValue(new Promise((_, reject) => (failPublish = reject)))
+
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    providerQueryClient = new QueryClient({
+      defaultOptions: {queries: {retry: false}, mutations: {retry: false}},
+    })
+    renderWebCommenting()
+    await flush()
+    await flush()
+
+    await act(async () => {
+      container.querySelector('button')?.click()
+    })
+    await vi.waitFor(() => expect(publishMock).toHaveBeenCalledTimes(1))
+    expect(editorResetMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      failPublish(new Error('offline'))
+    })
+    await vi.waitFor(() => expect(editorSetContentMock).toHaveBeenCalledTimes(1))
+    expect(editorSetContentMock.mock.calls[0]?.[0]?.[0]?.block?.text).toBe('unsent reply')
+    expect(editorResetMock).toHaveBeenCalledTimes(1)
   })
 
   it('restores mediaRefs into block attributes when the composer remounts', async () => {

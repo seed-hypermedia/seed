@@ -67,6 +67,7 @@ jobs:
       - name: Publish hypermedia/ to the ${{ env.TARGET }} docs site
         working-directory: frontend/apps/cli
         env:
+          SEED_DOCS_RELEASE_PUBLISH: '1'
           SEED_CLI_KEYFILE:
             ${{ env.TARGET == 'production' && secrets.SEED_DOCS_KEYFILE || secrets.SEED_DOCS_STAGING_KEYFILE }}
         run: |

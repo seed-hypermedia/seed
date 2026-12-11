@@ -86,7 +86,7 @@ func (srv *Server) CreateComment(ctx context.Context, in *documents.CreateCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, space, in.TargetPath)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	if err := srv.checkCommentTarget(ctx, versionHeads); err != nil {
@@ -98,7 +98,7 @@ func (srv *Server) CreateComment(ctx context.Context, in *documents.CreateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -388,7 +388,7 @@ var qIterCommentsServerMode = dqb.Str(targetGenesisCTE + `
 	JOIN structural_blobs sb ON sb.id = l.blob_id
 	JOIN blobs b ON b.id = l.blob_id
 	WHERE l.genesis IN (SELECT genesis FROM target_genesis)
-	AND sb.extra_attrs->>'visibility' IS NOT 'Private'
+	AND EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 	ORDER BY l.ts, l.hash
 `)
 
@@ -433,7 +433,7 @@ var qIterCommentsByAuthorServerMode = dqb.Str(`
 	JOIN blobs b ON b.id = sb.id
 	WHERE sb.rn = 1
 	AND sb.extra_attrs->>'deleted' IS NULL
-	AND sb.extra_attrs->>'visibility' IS NOT 'Private'
+	AND EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 	AND sb.id < :afterID
 	ORDER BY sb.id DESC
 	LIMIT :limit
@@ -459,7 +459,7 @@ var qIterCommentsByAuthorAuthenticated = dqb.Str(`
 	WHERE sb.rn = 1
 	AND sb.extra_attrs->>'deleted' IS NULL
 	AND (
-		sb.extra_attrs->>'visibility' IS NOT 'Private'
+		EXISTS (SELECT 1 FROM open_placements op WHERE op.blob = sb.id)
 		OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
 	)
 	AND sb.id < :afterID
@@ -628,7 +628,7 @@ func commentToProto(lookup *blob.LookupCache, c cid.Cid, cmt *blob.Comment, tsid
 		CreateTime:    timestamppb.New(createTime),
 		Version:       c.String(),
 		UpdateTime:    timestamppb.New(cmt.Ts),
-		Visibility:    string(cmt.Visibility),
+		Visibility:    docmodel.VisibilityToProto(cmt.Visibility),
 	}
 
 	// Handle deleted attribute
@@ -803,7 +803,7 @@ func (srv *Server) UpdateComment(ctx context.Context, in *documents.UpdateCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, space, comment.TargetPath)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	if err := srv.checkCommentTarget(ctx, versionHeads); err != nil {
@@ -815,7 +815,7 @@ func (srv *Server) UpdateComment(ctx context.Context, in *documents.UpdateCommen
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, err
 	}
 
@@ -874,7 +874,7 @@ func (srv *Server) DeleteComment(ctx context.Context, in *documents.DeleteCommen
 	visibility, err := srv.idx.GetDocumentVisibility(ctx, originalComment.Comment.Space(), originalComment.Comment.Path)
 	if err != nil {
 		// If we can't get the visibility, default to public for backwards compatibility.
-		visibility = blob.VisibilityPublic
+		visibility = blob.VisibilityDefault
 	}
 
 	eb, err := blob.NewComment(kp, rid.TSID, rid.Authority, originalComment.Comment.Space(), originalComment.Comment.Path, originalComment.Comment.Version, cid.Undef, cid.Undef, nil, visibility, clock.MustNow())
@@ -882,7 +882,7 @@ func (srv *Server) DeleteComment(ctx context.Context, in *documents.DeleteCommen
 		return nil, status.Errorf(codes.Internal, "failed to delete comment: %v", err)
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to store comment deletion: %v", err)
 	}
 

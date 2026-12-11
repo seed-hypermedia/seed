@@ -49,7 +49,7 @@ func TestReplyCountDelegatedDelete(t *testing.T) {
 	rootCID, err := cid.Decode(root.Version)
 	require.NoError(t, err)
 	// Bob's session key signs the reply on behalf of Bob's account.
-	reply, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), owner, doc.Path, version, rootCID, rootCID, []blob.CommentBlock{{Block: blob.Block{ID_Good: "reply", Type: "paragraph", Text: "reply"}}}, blob.VisibilityPublic, time.Now().Round(blob.ClockPrecision))
+	reply, err := blob.NewComment(bob.Device, "", bob.Account.Principal(), owner, doc.Path, version, rootCID, rootCID, []blob.CommentBlock{{Block: blob.Block{ID_Good: "reply", Type: "paragraph", Text: "reply"}}}, blob.VisibilityDefault, time.Now().Round(blob.ClockPrecision))
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, reply))
 	id := blob.RecordID{Authority: bob.Account.Principal(), TSID: reply.TSID()}.String()
@@ -92,13 +92,13 @@ func TestCommentResourceWinnerArrivalOrder(t *testing.T) {
 				version, err := blob.Version(doc.Version).Parse()
 				require.NoError(t, err)
 				ts := time.Now().Add(-time.Minute).Round(blob.ClockPrecision)
-				first, err := blob.NewComment(srv.me.Account, "", owner, owner, doc.Path, version, cid.Undef, cid.Undef, []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: "original"}}}, blob.VisibilityPublic, ts)
+				first, err := blob.NewComment(srv.me.Account, "", owner, owner, doc.Path, version, cid.Undef, cid.Undef, []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: "original"}}}, blob.VisibilityDefault, ts)
 				require.NoError(t, err)
 				var edits []blob.Encoded[*blob.Comment]
 
 				for _, text := range []string{"edit one", "edit two"} {
 					body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: text}}}
-					edit, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, doc.Path, version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts.Add(time.Second))
+					edit, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, doc.Path, version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts.Add(time.Second))
 					require.NoError(t, err)
 					edits = append(edits, edit)
 				}
@@ -111,7 +111,7 @@ func TestCommentResourceWinnerArrivalOrder(t *testing.T) {
 				winner := edits[1]
 
 				if deleted {
-					tombstone, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, doc.Path, version, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, ts.Add(2*time.Second))
+					tombstone, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, doc.Path, version, cid.Undef, cid.Undef, nil, blob.VisibilityDefault, ts.Add(2*time.Second))
 					require.NoError(t, err)
 					versions = append(versions, tombstone)
 					winner = tombstone
@@ -163,16 +163,16 @@ func TestCommentWinnerGenesisArrivalOrder(t *testing.T) {
 				require.NoError(t, err)
 				ts := time.Now().Add(-time.Minute).Round(blob.ClockPrecision)
 				body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: "comment"}}}
-				first, err := blob.NewComment(srv.me.Account, "", owner, owner, a.Path, av, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts)
+				first, err := blob.NewComment(srv.me.Account, "", owner, owner, a.Path, av, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts)
 				require.NoError(t, err)
-				second, err := blob.NewComment(srv.me.Account, first.TSID(), owner, bob.Account.Principal(), b.Path, bv, cid.Undef, cid.Undef, body, blob.VisibilityPublic, ts.Add(time.Second))
+				second, err := blob.NewComment(srv.me.Account, first.TSID(), owner, bob.Account.Principal(), b.Path, bv, cid.Undef, cid.Undef, body, blob.VisibilityDefault, ts.Add(time.Second))
 				require.NoError(t, err)
 
 				versions := []blob.Encoded[*blob.Comment]{first, second}
 				if deleted {
 					// Delete using a third target (the original document) to exercise removal
 					// of the previous winner's attribution, not just the incoming target.
-					tombstone, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, a.Path, av, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, ts.Add(2*time.Second))
+					tombstone, err := blob.NewComment(srv.me.Account, first.TSID(), owner, owner, a.Path, av, cid.Undef, cid.Undef, nil, blob.VisibilityDefault, ts.Add(2*time.Second))
 					require.NoError(t, err)
 					versions = append(versions, tombstone)
 				}
@@ -250,17 +250,17 @@ func TestReplyCountWithoutDocument(t *testing.T) {
 	require.NoError(t, srv.idx.Put(ctx, target))
 	version := []cid.Cid{target.CID}
 	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "body", Type: "paragraph", Text: "comment"}}}
-	root, err := blob.NewComment(srv.me.Account, "", owner, owner, "/missing", version, cid.Undef, cid.Undef, body, blob.VisibilityPublic, now)
+	root, err := blob.NewComment(srv.me.Account, "", owner, owner, "/missing", version, cid.Undef, cid.Undef, body, blob.VisibilityDefault, now)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, root))
-	reply, err := blob.NewComment(srv.me.Account, "", owner, owner, "/missing", version, root.CID, root.CID, body, blob.VisibilityPublic, now.Add(time.Second))
+	reply, err := blob.NewComment(srv.me.Account, "", owner, owner, "/missing", version, root.CID, root.CID, body, blob.VisibilityDefault, now.Add(time.Second))
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, reply))
 	id := blob.RecordID{Authority: owner, TSID: root.TSID()}.String()
 	count, err := srv.GetCommentReplyCount(ctx, &pb.GetCommentReplyCountRequest{Id: id})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count.ReplyCount)
-	tombstone, err := blob.NewComment(srv.me.Account, reply.TSID(), owner, owner, "/missing", version, cid.Undef, cid.Undef, nil, blob.VisibilityPublic, now.Add(2*time.Second))
+	tombstone, err := blob.NewComment(srv.me.Account, reply.TSID(), owner, owner, "/missing", version, cid.Undef, cid.Undef, nil, blob.VisibilityDefault, now.Add(2*time.Second))
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, tombstone))
 	count, err = srv.GetCommentReplyCount(ctx, &pb.GetCommentReplyCountRequest{Id: id})

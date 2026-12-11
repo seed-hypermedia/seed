@@ -339,7 +339,11 @@ function renderNode(
       break
     }
     case 'Image': {
-      const alt = renderInline(text, block.annotations, {atLineStart: false, mentionLabel: opts.mentionLabel})
+      const alt = renderInline(text, block.annotations, {
+        atLineStart: false,
+        label: true,
+        mentionLabel: opts.mentionLabel,
+      })
       out.push(ind + marker + `![${alt}](${renderUrl(formatMediaUrl(link, opts.ipfsGateway))}) ` + comment)
       break
     }
@@ -350,6 +354,7 @@ function renderNode(
       if (text && link)
         visible = `[${renderInline(text, block.annotations, {
           atLineStart: false,
+          label: true,
           mentionLabel: opts.mentionLabel,
         })}](${url})`
       else if (link) visible = `<${formatMediaUrl(link, opts.ipfsGateway)}>`
@@ -566,6 +571,8 @@ type RenderInlineOptions = {
    * line (`# `, `| `), which would swallow it.
    */
   leadingSpace?: boolean
+  /** The text is the label of a link (`[label](url)`, image alt), where the parser links no bare URL. */
+  label?: boolean
   /** See {@link BlocksToMarkdownOptions.mentionLabel}. */
   mentionLabel?: (link: string, kind?: string) => string
 }
@@ -586,9 +593,13 @@ function encodeHtmlAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** Escape text so the inline parser reads it back verbatim. */
-function escapeInline(s: string, atLineStart: boolean): string {
+/**
+ * Escape text so the inline parser reads it back verbatim. The parser links a bare URL, so in
+ * `linkable` text (anywhere but a link's own label) a URL that is not a link has its colon escaped.
+ */
+function escapeInline(s: string, atLineStart: boolean, linkable = true): string {
   let out = s.replace(/[\\`*_~\[\]<]/g, (c) => '\\' + c).replace(/\n/g, '<br>')
+  if (linkable) out = out.replace(/(https?):(?=\/\/)/gi, '$1\\:')
   if (atLineStart) {
     out = out.replace(/^(#|[-+>|$]|\d+[.)])/, (m) => (m.length === 1 ? '\\' + m : m.slice(0, -1) + '\\' + m.slice(-1)))
     // Leading whitespace would read as indentation.
@@ -646,7 +657,7 @@ function spanPriority(s: Span): number {
 function renderInline(text: string, annotations: HMAnnotation[] | undefined, options: RenderInlineOptions): string {
   const spans = spansFromAnnotations(text, annotations)
   if (spans.length === 0)
-    return keepLeadingSpace(escapeTrailingWhitespace(escapeInline(text, options.atLineStart)), options)
+    return keepLeadingSpace(escapeTrailingWhitespace(escapeInline(text, options.atLineStart, !options.label)), options)
 
   const boundaries = new Set<number>([0, text.length])
   for (const s of spans) {
@@ -704,7 +715,8 @@ function renderInline(text: string, annotations: HMAnnotation[] | undefined, opt
     } else if (top?.span.type === 'Code') {
       out += chunk.replace(/\n/g, '<br>')
     } else {
-      out += escapeInline(chunk, options.atLineStart && out === '')
+      const linkable = !options.label && !active.some((s) => s.type === 'Link')
+      out += escapeInline(chunk, options.atLineStart && out === '', linkable)
     }
   }
   while (stack.length) out += stack.pop()!.close
@@ -731,7 +743,7 @@ function markersFor(s: Span, chunk: string, fullText: string, options: RenderInl
       // The parser reads `[@…](hm://…)` as a mention of the link, whatever the name says.
       if (options.mentionLabel && link.startsWith('hm://') && !/[\s()<>]/.test(link)) {
         const name = options.mentionLabel(link, s.attributes?.mentionKind as string | undefined).replace(/^@/, '')
-        return [`[@${escapeInline(name, false)}](${link})`, '']
+        return [`[@${escapeInline(name, false, false)}](${link})`, '']
       }
       return [`<${link}>`, '']
     }
@@ -1053,7 +1065,7 @@ async function queryLines(block: ResolvableBlock, ctx: ResolveContext, home?: Qu
       label: 'query results',
       lines: results.results.map((doc: {metadata?: HMMetadata | null; id: UnpackedHypermediaId}) => {
         const name = doc.metadata?.name || doc.id.path?.join('/') || doc.id.uid
-        return `- [${escapeInline(name, false)}](${doc.id.id})`
+        return `- [${escapeInline(name, false, false)}](${doc.id.id})`
       }),
     }
   } catch (error) {

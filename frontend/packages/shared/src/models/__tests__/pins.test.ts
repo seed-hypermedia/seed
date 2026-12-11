@@ -27,7 +27,7 @@ function makeDocument(
     },
     generationInfo: {genesis: '', generation: 0n},
     metadata: {name: overrides.metadata?.name ?? 'Doc'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 
