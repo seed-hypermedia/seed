@@ -1,5 +1,6 @@
 import {useAppContext} from '@/app-context'
 import {readWebBrowserEnabled} from '@/models/experiments'
+import {resolveSeedSiteLinkRoute} from '@/seed-site-links'
 import {useNavigate} from '@/utils/useNavigate'
 import {type AppWindowEvent} from '@/utils/window-events'
 import {isHttpUrl} from '@shm/shared/utils/navigation'
@@ -28,9 +29,16 @@ export function useOpenUrl() {
           push(appRoute)
         }
       } else if (isHttpUrl(url)) {
-        void readWebBrowserEnabled().then((browserEnabled) => {
-          if (browserEnabled) (newWindow ? spawn : push)({key: 'web', url})
-          else externalOpen(url)
+        void resolveSeedSiteLinkRoute(url).then(async (route) => {
+          if (route) {
+            ;(newWindow ? spawn : push)(route)
+            return
+          }
+          if (await readWebBrowserEnabled()) {
+            ;(newWindow ? spawn : push)({key: 'web', url})
+          } else {
+            externalOpen(url)
+          }
         })
       } else {
         toast.error(`Failed to resolve route for "${url}"`)

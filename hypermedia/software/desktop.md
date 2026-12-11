@@ -97,7 +97,7 @@ The desktop app can open ordinary websites in a pane beside the sidebar and the 
 
 With the switch off:
 
-- Web links, and any website you type into the address bar, open in the system browser.
+- Web links, and any website you type into the address bar, open in the system browser. A link to a page of a Seed site that your node already knows, such as a copied block link on a custom domain, still opens in the app, whether the switch is on or off. The app looks up the sites behind a document's links when the document loads, from local data only. So a click never waits for the network.
 - The address bar only opens Hypermedia addresses.
 - Agents are not offered the `browser` tool.
 
