@@ -142,6 +142,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				if err != nil || exact {
 					return err // Exact signed replay is a no-op, even after a later edit.
 				}
+
 				if occupied {
 					return status.Error(codes.AlreadyExists, "document address is already occupied")
 				}
@@ -264,11 +265,13 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				if err != nil {
 					return err
 				}
+
 				// The normal indexer can stash an unauthorized or incomplete Ref
 				// without returning an error. A create must not acknowledge that.
 				if !exact {
 					return status.Error(codes.FailedPrecondition, "signed document Ref was not indexed")
 				}
+
 				// The incoming change might also have unstashed a competing Ref.
 				if occupied {
 					return status.Error(codes.AlreadyExists, "document address is already occupied")
