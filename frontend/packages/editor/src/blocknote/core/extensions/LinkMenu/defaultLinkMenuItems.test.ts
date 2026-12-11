@@ -50,16 +50,22 @@ function embedUrlAfterExecute(
 }
 
 describe('getLinkMenuItems embed url versioning', () => {
-  it('hm:// paste flow: card/embed/embed-link have no ?v when the link is latest', () => {
+  it('hm:// paste flow: card/embed/embed-link follow latest with v + l', () => {
     const hmId = unpackHmId('hm://z6Mkuid/restaurant-ontology')!
     const sourceUrl = 'hm://z6Mkuid/restaurant-ontology'
     // The real pasteHandler passes the fetched current version as latestVersion.
-    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
-    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
-    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed-link', 'bafy-latest')).toBe('hm://z6Mkuid/restaurant-ontology')
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe(
+      'hm://z6Mkuid/restaurant-ontology?v=bafy-latest&l',
+    )
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe(
+      'hm://z6Mkuid/restaurant-ontology?v=bafy-latest&l',
+    )
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed-link', 'bafy-latest')).toBe(
+      'hm://z6Mkuid/restaurant-ontology?v=bafy-latest&l',
+    )
   })
 
-  it('site URL flow: card has no v= when the link resolved via x-hypermedia-version with latest=true', () => {
+  it('site URL flow: card keeps resolved header version with l', () => {
     const base = unpackHmId('hm://z6Mkuid/restaurant-ontology')!
     const hmId: UnpackedHypermediaId = {
       ...base,
@@ -68,13 +74,35 @@ describe('getLinkMenuItems embed url versioning', () => {
       hostname: 'https://pizza.hyper.media',
     }
     const sourceUrl = 'https://pizza.hyper.media/restaurant-ontology'
-    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-header')).toBe('hm://z6Mkuid/restaurant-ontology')
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-header')).toBe(
+      'hm://z6Mkuid/restaurant-ontology?v=bafy-header&l',
+    )
   })
 
-  it('explicitly pinned: card keeps ?v=bafy-pinned', () => {
+  it('domain-resolver doc: card pins to resolved latest version with l', () => {
+    const base = unpackHmId('hm://z6Mkuid/restaurant-ontology')!
+    const hmId: UnpackedHypermediaId = {
+      ...base,
+      version: null,
+      latest: true,
+      hostname: 'https://pizza.hyper.media',
+    }
+    const sourceUrl = 'https://pizza.hyper.media/restaurant-ontology'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe(
+      'hm://z6Mkuid/restaurant-ontology?v=bafy-latest&l',
+    )
+  })
+
+  it('explicitly pinned: card keeps ?v=bafy-pinned without l', () => {
     const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned')!
     const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned'
     expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned')
+  })
+
+  it('explicitly pinned with l: card keeps ?v=bafy-pinned&l', () => {
+    const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned&l')!
+    const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned&l'
+    expect(embedUrlAfterExecute(hmId, sourceUrl, 'card', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned&l')
   })
 
   it('block ref pinned: embed keeps ?v=bafy-pinned#blk1', () => {
@@ -96,7 +124,7 @@ describe('getLinkMenuItems embed url versioning', () => {
     expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-latest#blk1')
   })
 
-  it('latest-flagged pinned block ref: embed keeps the pinned version', () => {
+  it('latest-flagged pinned block ref: embed keeps the pinned version without l', () => {
     const hmId = unpackHmId('hm://z6Mkuid/doc?v=bafy-pinned&l#blk1')!
     const sourceUrl = 'hm://z6Mkuid/doc?v=bafy-pinned&l#blk1'
     expect(embedUrlAfterExecute(hmId, sourceUrl, 'embed', 'bafy-latest')).toBe('hm://z6Mkuid/doc?v=bafy-pinned#blk1')
