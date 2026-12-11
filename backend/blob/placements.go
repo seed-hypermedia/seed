@@ -557,7 +557,9 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 // The history reachable from the blob with multihash ?1, itself included,
 // that this node holds: Changes, and the files they link that sit in an area
 // of the space ?2 or that everyone reads. Files from elsewhere stay where they
-// are, so signing a Ref never moves another space's private files.
+// are, so signing a Ref never moves another space's private files. The CROSS
+// JOIN drives the query from the history, which otherwise SQLite looks up for
+// every row of blobs, and blobs_metadata holds what it needs in fewer pages.
 var qLocalHistory = dqb.Q(func() string {
 	return `
 	WITH RECURSIVE history (id) AS (
@@ -583,7 +585,7 @@ var qLocalHistory = dqb.Q(func() string {
 	)
 	SELECT b.codec, b.multihash
 	FROM history h
-	JOIN blobs b ON b.id = h.id AND b.size >= 0
+	CROSS JOIN blobs b INDEXED BY blobs_metadata ON b.id = h.id AND b.size >= 0
 `
 })
 
