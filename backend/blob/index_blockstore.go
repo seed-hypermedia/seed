@@ -84,6 +84,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 	const batchSize = 100
 
 	var claim *newDocumentClaim
+
 	if send != nil {
 		claim = send.claim
 	}
