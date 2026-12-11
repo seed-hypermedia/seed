@@ -632,6 +632,11 @@ const maxFollowedAccounts = 512
 // The signers of the writes filed in the indexes of the area ?1 from ?2 up to
 // ?3 (NULL for no end), and the accounts that issued agent Capabilities to
 // them.
+//
+// The Capabilities are looked up per signer, through the index by delegate.
+// Left to itself, SQLite reads every Capability of the database on each call
+// and parses its attributes. The index holds the delegate without a type, so
+// the signer is compared without one too (+s.id), or the index goes unused.
 var qRangeSigners = dqb.Q(func() string {
 	return `
 	WITH signers (id) AS (
@@ -645,11 +650,11 @@ var qRangeSigners = dqb.Q(func() string {
 	SELECT pk.principal FROM signers s JOIN public_keys pk ON pk.id = s.id
 	UNION
 	SELECT pk.principal
-	FROM structural_blobs cap
+	FROM signers s
+	CROSS JOIN structural_blobs cap INDEXED BY capabilities_by_delegate ON cap.extra_attrs->>'del' = +s.id
 	JOIN public_keys pk ON pk.id = cap.author
 	WHERE cap.type = 'Capability'
 	AND cap.extra_attrs->>'role' = 'AGENT'
-	AND cap.extra_attrs->>'del' IN (SELECT id FROM signers)
 	LIMIT ` + fmt.Sprint(maxFollowedAccounts)
 })
 
@@ -707,6 +712,11 @@ func (rq *requester) fileWants(ctx context.Context, a blob.Area, synced []syncRa
 // in other areas: the root itself when it lacks the root. A block held
 // elsewhere is fetched again, so the area serves only what its peers sent
 // into it.
+//
+// The last step starts from the walk (CROSS JOIN). Left to itself, SQLite
+// starts from the blobs: it reads every blob of the database on each call,
+// whatever the range holds. Blobs are read through blobs_metadata, which holds
+// what the statement needs in far fewer pages than the table.
 var qFileWants = dqb.Str(`
 	WITH RECURSIVE
 	roots (id) AS (
@@ -714,7 +724,7 @@ var qFileWants = dqb.Str(`
 		FROM sync_indexes ix
 		JOIN sync_items si ON si.idx = ix.id
 		JOIN blob_links bl ON bl.source = si.blob
-		JOIN blobs t ON t.id = bl.target AND t.codec IN (85, 112)
+		JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112)
 		WHERE ix.area = ?1 AND (?2 IS NULL OR ix.key >= ?2) AND (?3 IS NULL OR ix.key < ?3)
 	),
 	walk (root, id) AS (
@@ -722,14 +732,14 @@ var qFileWants = dqb.Str(`
 		UNION
 		SELECT w.root, bl.target
 		FROM walk w
-		JOIN blobs s ON s.id = w.id AND s.size >= 0
+		JOIN blobs s INDEXED BY blobs_metadata ON s.id = w.id AND s.size >= 0
 		JOIN blob_links bl ON bl.source = w.id
-		JOIN blobs t ON t.id = bl.target AND t.codec IN (85, 112)
+		JOIN blobs t INDEXED BY blobs_metadata ON t.id = bl.target AND t.codec IN (85, 112)
 	)
 	SELECT r.codec, r.multihash, t.codec, t.multihash
 	FROM walk w
-	JOIN blobs r ON r.id = w.root
-	JOIN blobs t ON t.id = w.id
+	CROSS JOIN blobs t INDEXED BY blobs_metadata ON t.id = w.id
+	CROSS JOIN blobs r INDEXED BY blobs_metadata ON r.id = w.root
 	WHERE t.size < 0
 	OR NOT EXISTS (SELECT 1 FROM blob_placements p WHERE p.blob = t.id AND p.area = ?1)
 	LIMIT ?4
