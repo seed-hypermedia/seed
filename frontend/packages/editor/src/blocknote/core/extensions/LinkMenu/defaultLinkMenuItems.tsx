@@ -42,9 +42,12 @@ export function getLinkMenuItems({
   latestVersion?: string | null // resource latest version
 }) {
   let linkMenuItems: LinkMenuItem[] = []
-  // Embeds always store a version. The link's own version wins,
-  // otherwise the resolved latest version.
-  const embedHmId = hmId ? {...hmId, version: hmId.version ?? latestVersion ?? null, latest: false} : hmId
+  // Embeds always store a version: the link's own, otherwise the resolved
+  // latest one. Document links that follow the latest version (no `?v=`, or
+  // an explicit `l`) keep `l`; block embeds stay pinned without it.
+  const embedHmId = hmId
+    ? {...hmId, version: hmId.version ?? latestVersion ?? null, latest: hmId.blockRef ? false : !!hmId.latest}
+    : hmId
 
   if (sourceUrl && !isHypermediaScheme(sourceUrl)) {
     linkMenuItems = [
@@ -175,12 +178,7 @@ export function getLinkMenuItems({
             const {state, schema} = editor._tiptapEditor
             const {selection} = state
             if (!selection.empty) return
-            // Cards follow latest: only latest-following Cards surface as
-            // sidebar navigation, so a pasted (unversioned) Card must keep the
-            // `l` flag. A link the user pinned with an explicit `?v=X` stays
-            // pinned. embedHmId still stores the resolved version above.
-            const cardHmId = {...embedHmId!, latest: !hmId.version || !!hmId.latest}
-            const hmRef = hmIdToURL(cardHmId)
+            const hmRef = hmIdToURL(embedHmId!)
             const node = schema.nodes.embed.create({
               url: hmRef,
               view: 'Card',

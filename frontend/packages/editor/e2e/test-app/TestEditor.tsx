@@ -602,6 +602,13 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
           draftCursorPosition={draftCursorPosition}
           isUnpublishedDraft={publishedParam === 'none'}
           isBlockInPublishedVersion={isBlockInPublishedVersion}
+          linkExtensionOptions={
+            {
+              universalClient: mockUniversalClient as any,
+              gwUrl,
+              checkWebUrl: async () => null,
+            } as any
+          }
           onBlockSelect={(blockId: string, opts: any) => {
             blockToolCalls.copyLink.push({blockId, opts})
           }}
