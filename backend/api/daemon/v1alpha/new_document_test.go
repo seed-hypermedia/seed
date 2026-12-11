@@ -32,6 +32,11 @@ func TestStoreNewDocument(t *testing.T) {
 			{Cid: ref.CID.String(), Data: ref.Data},
 		}}
 	}
+	wrongArea := attempt("Wrong area")
+	wrongArea.Area = "private"
+	_, areaErr := srv.StoreNewDocument(ctx, wrongArea)
+	require.Equal(t, codes.InvalidArgument, status.Code(areaErr), "%v", areaErr)
+
 	first := attempt("First")
 	got, err := srv.StoreNewDocument(ctx, first)
 	require.NoError(t, err)

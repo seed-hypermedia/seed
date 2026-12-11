@@ -21,26 +21,33 @@ func (idx *Index) PutNewDocument(ctx context.Context, blks []blocks.Block) error
 	if len(blks) != 2 || blockType(blks[0]) != TypeChange || blockType(blks[1]) != TypeRef {
 		return status.Error(codes.InvalidArgument, "expected one genesis Change followed by one Ref")
 	}
+
 	// A create has no earlier history to bundle. Keep the write to this signed pair.
 	var change Change
+
 	if err := cbornode.DecodeInto(blks[0].RawData(), &change); err != nil ||
 		change.Genesis.Defined() || len(change.Deps) != 0 || change.Depth != 0 {
 		return status.Error(codes.InvalidArgument, "expected a genesis Change without history")
 	}
+
 	c := blks[1].Cid()
+
 	decoded, err := decodeRef(c, blks[1].RawData())
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "invalid signed document Ref")
 	}
+
 	v := decoded.Decoded
 	if v.Path == "" || v.Redirect != nil || v.Visibility != VisibilityPublic || len(v.Heads) != 1 ||
 		!v.Heads[0].Equals(v.GenesisBlob) || !v.GenesisBlob.Equals(blks[0].Cid()) {
 		return status.Error(codes.InvalidArgument, "expected a public child Ref pointing to the submitted genesis Change")
 	}
+
 	iri, err := NewIRI(v.Space(), v.Path)
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "invalid document address")
 	}
+
 	return idx.place(ctx, Send{Area: Area{Space: v.Space(), Kind: AreaPublic}, Origin: OriginLocal}, blks, &newDocumentClaim{iri, c})
 }
 
@@ -48,6 +55,7 @@ func blockType(b blocks.Block) Type {
 	if b == nil {
 		return ""
 	}
+
 	return routeBlob(multicodec.Code(b.Cid().Type()), b.RawData())
 }
 
