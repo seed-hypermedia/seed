@@ -2,7 +2,6 @@
 
 - Never run `go vet` on its own. `golangci-lint` already runs `govet` with the repo's settings, and plain `go vet`
   reports checks the repo has turned off. Use only `golangci-lint` for static checks.
-- Code under `backend/util/llama-go/llama.cpp` is vendored third-party code. Don't touch it unless explicitly asked.
 - Use `go mod` commands for dependency changes instead of editing `go.mod` or `go.sum` directly.
 - Use `dqb.Str` for SQL queries, with explicit query variants for conditional logic instead of building SQL strings at
   runtime.
