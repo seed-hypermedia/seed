@@ -1,0 +1,52 @@
+name: Agent text checks
+
+on:
+  pull_request:
+    paths:
+      - '**/AGENTS.md'
+      - '**/CLAUDE.md'
+      - '.agents/**'
+      - '.claude/**'
+      - '.cursor/**'
+      - 'skills-lock.json'
+      - 'mise.toml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/Dockerfile*'
+      - '**/*.Dockerfile'
+      - 'dev'
+      - 'package.json'
+      - 'scripts/agents/**'
+  push:
+    branches: [main]
+    paths:
+      - '**/AGENTS.md'
+      - '**/CLAUDE.md'
+      - '.agents/**'
+      - '.claude/**'
+      - '.cursor/**'
+      - 'skills-lock.json'
+      - 'mise.toml'
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/Dockerfile*'
+      - '**/*.Dockerfile'
+      - 'dev'
+      - 'package.json'
+      - 'scripts/agents/**'
+
+permissions:
+  contents: read
+
+jobs:
+  agent-text:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check agent text
+        run: node scripts/agents/check.mjs
+      - name: Test the checks
+        run: node --test scripts/agents/check.test.mjs

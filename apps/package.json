@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "preinstall": "case \"$npm_config_user_agent\" in bun/*) ;; *) echo 'apps/ is a Bun workspace: run `bun install` here' >&2; exit 1 ;; esac",
     "dev": "SEED_APPS_SEARXNG_URL=${SEED_APPS_SEARXNG_URL:-http://127.0.0.1:8899} SEED_APPS_CRAWLER_URL=${SEED_APPS_CRAWLER_URL:-http://127.0.0.1:11235} SEED_APPS_CRAWLER_TOKEN=${SEED_APPS_CRAWLER_TOKEN:-dev-crawl-token} SEED_APPS_SUBSCRIPTION_AUTH=${SEED_APPS_SUBSCRIPTION_AUTH:-true} bun ../scripts/watch-file-deps.ts bun --watch src/main.ts",
     "build": "NODE_ENV=production bun build.ts",
     "build:binary": "bun scripts/build-binary.ts",

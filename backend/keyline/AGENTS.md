@@ -1,25 +1,19 @@
 # Keyline Rules
 
-- Applies to `backend/keyline/**`.
-
 ## Documentation
 
 - Godoc owns API contracts, runnable `Example*` functions own usage, and `README.md` owns concepts: the authority rules,
   differences from upstream, replica and rotation caveats. Do not restate API contracts or code snippets in the README;
   link to the godoc or an example instead.
 - Change docs in the same change as the code: godoc for contracts, examples for usage, the README for concepts.
-  `TestReadme` fails when the README names a missing identifier or links to a missing file.
 - Do not record point-in-time research, such as upstream PR status or "checked on <date>", in docs. Put it in the commit
   message.
 
 ## Tests
 
-- The core `keyline` package must not test against a concrete store; its tests cover store-free behavior and runnable
-  examples only. Put every store-dependent test in `keylinetest` and register it in `Run`, so `keylinemem`, Seed's
-  `backend/blob/keylinesqlite`, and any future store run it. Store-specific behavior, such as locking or SQL schema,
-  belongs in that store's package.
-- `backend/keyline` holds the port and `keylinemem`, its reference store. Seed-specific stores live outside it and
-  depend on it, never the reverse.
+- Put every store-dependent test in `keylinetest` and register it in `Run`, so `keylinemem`, Seed's
+  `backend/blob/keylinesqlite`, and any future store run it (`boundary_test.go` keeps the core package's tests
+  store-free). Store-specific behavior, such as locking or SQL schema, belongs in that store's package.
 - `keylinetest/conformance` mirrors upstream's `keyline/src/test_utils/conformance`: `gen.go` ports `gen.rs`,
   `oracle.go` ports `oracle/naive.rs` and `oracle/threshold.rs`, and `laws.go` ports `laws.rs` with one Go function per
   law under the upstream name. Port changes there file for file, keep the generator choice for choice, and register new
@@ -42,8 +36,8 @@
   ports it, once across the package.
 - Mark ported code that adapts a specific upstream function with a comment naming the upstream file and function, so
   upstream diffs map to Go code.
-- Functionality upstream lacks, such as `MembersOf`, is listed in the README's differences
-  from upstream, so a reader can tell the port from Seed's additions. Add the entry in the same change as the code.
+- Functionality upstream lacks, such as `MembersOf`, is listed in the README's differences from upstream, so a reader
+  can tell the port from Seed's additions. Add the entry in the same change as the code.
 - Run `backend/keyline/upstream.sh [ref]` to see upstream commits on tracked paths since the pin and unported or stale
   cases. It keeps a keyhive clone in `$TMPDIR/seed-keyline-upstream-clone` (override with `KEYHIVE_DIR`) and fetches it
   before each report.
@@ -61,7 +55,6 @@ To bump the pin:
 ## Checks
 
 ```sh
-direnv exec . go test -race ./backend/keyline/... ./backend/blob/keylinesqlite
 direnv exec . go test ./backend/keyline/keylinemem -run '^$' -fuzz '^FuzzStructuredEvaluation$' -fuzztime=60s
 direnv exec . go test ./backend/blob/keylinesqlite -run '^$' -fuzz '^FuzzStructuredEvaluation$' -fuzztime=60s
 backend/keyline/upstream.sh

@@ -2,14 +2,14 @@
 name: Local CI with agent-ci
 summary: This page shows how to run the GitHub Actions workflows on your own machine with agent-ci before you push, so you find a failing check quickly and fix it in the same loop.
 ---
-You can run the repository's GitHub Actions workflows on your own machine before you push. CI means the checks that GitHub runs on every pull request. Running them locally finds a failure quickly, without a wait for GitHub. The loop is short: edit, run, see the failure, fix it, retry the failed step, push. The root `AGENTS.md` asks coding [agents](../agent.md) to check their changes this way before they report work as done. <!-- id:In5OkeGr -->
+You can run the repository's GitHub Actions workflows on your own machine before you push. CI means the checks that GitHub runs on every pull request. Running them locally finds a failure quickly, without a wait for GitHub. The loop is short: edit, run, see the failure, fix it, retry the failed step, push. The root `AGENTS.md` asks coding [agents](../agent.md) to check their changes this way before they push. <!-- id:In5OkeGr -->
 
 The tool is [agent-ci](https://agent-ci.dev) by RedwoodJS. It uses the official GitHub Actions runner binary, unchanged. So what passes on your machine passes on GitHub. It replaces the cloud cache with folders mounted from your machine. So `node_modules`, the pnpm store and the llama.cpp build results stay between runs at almost no cost. <!-- id:Et3cpKfc -->
 
 # What the repository provides <!-- id:jXaxKNbu -->
 
 - **`.github/agent-ci.Dockerfile`** extends the official runner image. It creates `/home/runner/.cache` in advance, owned by the user `runner`. Without this, `golangci-lint-action` fails with `permission denied`, because Docker creates that directory as root when it mounts `/home/runner/.cache/ms-playwright` on top of it. <!-- id:AKlKdU_W -->
-- **The `Local CI` section of the root `AGENTS.md`** holds the same instructions for coding agents. <!-- id:ouU1g1YT -->
+- **The root `AGENTS.md`** points coding agents to this page before they push. <!-- id:ouU1g1YT -->
 
 `.env.agent-ci` is ignored by git. It is optional. You need it only to pass secrets into local runs, and most workflows do not need it. <!-- id:xZwPXBzc -->
 
