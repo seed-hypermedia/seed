@@ -26,6 +26,7 @@ func TestPublicHTMLAddressPolicy(t *testing.T) {
 	for _, value := range []string{"10.0.0.1", "127.0.0.1", "169.254.1.2", "100.64.0.1", "224.0.0.1", "240.0.0.1", "192.0.2.1", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1", "2002::1", "64:ff9b::1"} {
 		require.False(t, publicHTMLIP(netip.MustParseAddr(value).Unmap()), value)
 	}
+
 	for _, value := range []string{"93.184.216.34", "2606:4700::1111"} {
 		require.True(t, publicHTMLIP(netip.MustParseAddr(value)), value)
 	}
@@ -37,7 +38,9 @@ func TestPublicHTMLPinnedDial(t *testing.T) {
 		if mixed {
 			ips = append(ips, netip.MustParseAddr("::ffff:10.0.0.1"))
 		}
+
 		var dialed []string
+
 		dialer := publicHTMLDialer(func(_ context.Context, network, host string) ([]netip.Addr, error) {
 			require.Equal(t, "ip", network)
 			require.Equal(t, "example.com", host)
@@ -48,6 +51,7 @@ func TestPublicHTMLPinnedDial(t *testing.T) {
 			_ = b.Close()
 			return a, nil
 		})
+
 		conn, err := dialer(t.Context(), "tcp", "example.com:443")
 		if mixed {
 			require.Error(t, err)
