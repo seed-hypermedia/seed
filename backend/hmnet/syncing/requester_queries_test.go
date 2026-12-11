@@ -158,6 +158,24 @@ func TestFollowUpsFindSignersAndWhoMadeThemAgents(t *testing.T) {
 		"the comment's signer, and the account it is an agent of")
 	require.ElementsMatch(t, []core.Principal{alice.Principal()}, followed(t, blob.IndexDoc),
 		"the document's signer, who is nobody's agent")
+
+	// Later follow-ups reuse what an earlier one found in a range only while
+	// nothing that changes the answer has arrived.
+	reply, err := blob.NewComment(carol.Device, "", carol.Account.Principal(), alice.Principal(), "/doc", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+		[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hello"}}}, blob.VisibilityDefault, clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.Put(t.Context(), reply))
+
+	require.ElementsMatch(t, []core.Principal{bob.Device.Principal(), bob.Account.Principal(), carol.Device.Principal(), carol.Account.Principal()},
+		followed(t, blob.IndexComment), "a new comment in the range brings its signer and the account it is an agent of")
+
+	david := coretest.NewTester("david").Account
+	davidAgent, err := blob.NewCapability(david, bob.Device.Principal(), david.Principal(), "", blob.RoleAgent, "", clock.MustNow())
+	require.NoError(t, err)
+	require.NoError(t, idx.Put(t.Context(), davidAgent))
+
+	require.ElementsMatch(t, []core.Principal{bob.Device.Principal(), bob.Account.Principal(), carol.Device.Principal(), carol.Account.Principal(), david.Principal()},
+		followed(t, blob.IndexComment), "a Capability filed outside the range makes a signer of the range another account's agent")
 }
 
 // fileWants lists what the area lacks under the files its writes link: a root
@@ -225,4 +243,19 @@ func TestFileWantsListWhatTheAreaLacks(t *testing.T) {
 		{root: root, block: raw(lacking.Cid())},
 		{root: raw(image.Cid()), block: raw(image.Cid())},
 	}, wants)
+
+	// Once the area holds them all, the range lacks nothing, until a new write
+	// in it links a file the node lacks.
+	require.NoError(t, idx.Place(t.Context(), send, []blocks.Block{elsewhere, lacking, image}))
+
+	wants, err = rq.fileWants(t.Context(), area, []syncRange{indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a"))})
+	require.NoError(t, err)
+	require.Empty(t, wants)
+
+	added := merkledag.NewRawNode([]byte("a new image"))
+	require.NoError(t, idx.Place(t.Context(), send, document("/a", added.Cid())))
+
+	wants, err = rq.fileWants(t.Context(), area, []syncRange{indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a"))})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []fileWant{{root: raw(added.Cid()), block: raw(added.Cid())}}, wants)
 }

@@ -521,6 +521,10 @@ type Service struct {
 	// and released when that fetch returns; anything skipped is persisted by the
 	// owning task or re-driven next discovery cycle.
 	inflight sync.Map
+
+	// memo spares a sync the follow-ups and file wants of ranges that haven't
+	// changed since an earlier sync looked at them.
+	memo rangeMemo
 }
 
 // authInfo holds pre-computed authentication information for syncing.

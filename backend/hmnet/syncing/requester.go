@@ -553,6 +553,93 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 	}
 }
 
+// rangeMemo remembers what the follow-ups and the file wants of each range
+// found, with the sum of the range's indexes when they looked. While the sum
+// stays the same, so do the answers, so a periodic sync that brought nothing
+// new reads the stored sums in sync_indexes instead of every item of every
+// range. The zero value is ready to use.
+type rangeMemo struct {
+	mu sync.Mutex
+	// signers holds the accounts a range's follow-ups asked about.
+	signers map[string]signersMemo
+	// complete holds the sums at which a range lacked no file block.
+	complete map[string]itemSum
+}
+
+// signersMemo is what qRangeSigners returned for a range. A Capability can
+// make an account the agent of a signer from anywhere, so a newer one voids it.
+type signersMemo struct {
+	sum      itemSum
+	newest   int64
+	accounts []core.Principal
+}
+
+func (m *rangeMemo) signersOf(r syncRange, sum itemSum, newest int64) ([]core.Principal, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	got, ok := m.signers[r.id()]
+	if !ok || got.sum != sum || got.newest != newest {
+		return nil, false
+	}
+
+	return got.accounts, true
+}
+
+func (m *rangeMemo) setSigners(r syncRange, v signersMemo) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.signers == nil {
+		m.signers = make(map[string]signersMemo)
+	}
+
+	m.signers[r.id()] = v
+}
+
+// lacksNoFiles reports whether the range lacked no file block when its
+// indexes added up to sum. Blocks only arrive, so it still lacks none.
+func (m *rangeMemo) lacksNoFiles(r syncRange, sum itemSum) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	got, ok := m.complete[r.id()]
+	return ok && got == sum
+}
+
+func (m *rangeMemo) setFiles(r syncRange, sum itemSum, complete bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !complete {
+		delete(m.complete, r.id())
+		return
+	}
+
+	if m.complete == nil {
+		m.complete = make(map[string]itemSum)
+	}
+
+	m.complete[r.id()] = sum
+}
+
+// indexesSum adds up the stored sums of the indexes that the statements
+// reading a range go through, such as qRangeSigners and qFileWants: the whole
+// indexes of the area with keys from the index prefix of start up to end.
+func indexesSum(conn *sqlite.Conn, area int64, r syncRange) (itemSum, error) {
+	var out itemSum
+
+	err := sqlitex.Exec(conn, qIndexes(), func(stmt *sqlite.Stmt) error {
+		s := itemSum{count: stmt.ColumnInt64(3)}
+		copy(s.sum[:], stmt.ColumnBytes(2))
+		out.add(s)
+
+		return nil
+	}, area, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end))
+
+	return out, err
+}
+
 // followUps finds what the synced writes need from outside the ranges synced
 // so far: the identity of every account that signed them, or issued agent
 // Capabilities to their signers; the identity of signers whose writes wait
@@ -562,6 +649,11 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 	missing = make(map[string][]cid.Cid)
 
 	err = rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		newest, err := sqlitex.QueryOne[int64](conn, qNewestCapability())
+		if err != nil {
+			return err
+		}
+
 		for _, r := range synced {
 			id, err := areaID(conn, r.area)
 			if err != nil {
@@ -572,12 +664,27 @@ func (rq *requester) followUps(ctx context.Context, synced []syncRange, areas []
 				continue
 			}
 
-			if err := sqlitex.Exec(conn, qRangeSigners(), func(stmt *sqlite.Stmt) error {
-				p := core.Principal(bytes.Clone(stmt.ColumnBytes(0)))
-				accounts[p.UnsafeString()] = p
-				return nil
-			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end)); err != nil {
+			sum, err := indexesSum(conn, id, r)
+			if err != nil {
 				return err
+			}
+
+			found, ok := rq.s.memo.signersOf(r, sum, newest)
+			if !ok {
+				found = nil
+
+				if err := sqlitex.Exec(conn, qRangeSigners(), func(stmt *sqlite.Stmt) error {
+					found = append(found, core.Principal(bytes.Clone(stmt.ColumnBytes(0))))
+					return nil
+				}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end)); err != nil {
+					return err
+				}
+
+				rq.s.memo.setSigners(r, signersMemo{sum: sum, newest: newest, accounts: found})
+			}
+
+			for _, p := range found {
+				accounts[p.UnsafeString()] = p
 			}
 		}
 
@@ -658,6 +765,11 @@ var qRangeSigners = dqb.Q(func() string {
 	LIMIT ` + fmt.Sprint(maxFollowedAccounts)
 })
 
+// The ID of the newest Capability this node has indexed, or 0.
+var qNewestCapability = dqb.Str(`
+	SELECT COALESCE(MAX(id), 0) FROM structural_blobs WHERE type = 'Capability'
+`)
+
 // What the blobs placed in the area ?1 that wait to apply say they miss. The
 // CROSS JOIN starts from the stash, which holds far fewer rows than the
 // area's placements.
@@ -692,6 +804,17 @@ func (rq *requester) fileWants(ctx context.Context, a blob.Area, synced []syncRa
 				continue
 			}
 
+			sum, err := indexesSum(conn, id, r)
+			if err != nil {
+				return err
+			}
+
+			if rq.s.memo.lacksNoFiles(r, sum) {
+				continue
+			}
+
+			before := len(out)
+
 			if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
 				out = append(out, fileWant{
 					root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
@@ -701,6 +824,8 @@ func (rq *requester) fileWants(ctx context.Context, a blob.Area, synced []syncRa
 			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
 				return err
 			}
+
+			rq.s.memo.setFiles(r, sum, len(out) == before)
 		}
 
 		return nil
