@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -455,4 +458,202 @@ func TestLocalRejectsCorruptStatePayload(t *testing.T) {
 	_, err = ks.ListKeys(context.Background())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to decode local vault state")
+}
+
+// countingSecretStore counts the secrets read from it. Decoding the vault file
+// reads the key that wraps it, so the count says how often the file was
+// decoded.
+type countingSecretStore struct {
+	SecretStore
+	loads atomic.Int64
+}
+
+func (s *countingSecretStore) Load(key string, credentialID string) ([]byte, error) {
+	s.loads.Add(1)
+	return s.SecretStore.Load(key, credentialID)
+}
+
+// TestFileStoreViewSnapshot covers the snapshot the read paths share: it is
+// decoded once for as long as the file is left alone, and any change to the
+// file, by whoever and however, is seen by the next read.
+func TestFileStoreViewSnapshot(t *testing.T) {
+	t.Parallel()
+
+	// settled gives the vault file a modification time old enough for a read
+	// of it to be kept. Files written during a test are otherwise too fresh.
+	settled := func(t *testing.T, dir string, age time.Duration) {
+		t.Helper()
+
+		at := time.Now().Add(-age)
+		require.NoError(t, os.Chtimes(filepath.Join(dir, fileName), at, at))
+	}
+
+	// setup returns a store whose file holds one notification server URL, and
+	// a second store on the same file standing in for another process.
+	setup := func(t *testing.T) (reader, writer *fileStore, secrets *countingSecretStore, dir string) {
+		t.Helper()
+
+		dir = t.TempDir()
+		memory, err := NewMemorySecretStore()
+		require.NoError(t, err)
+
+		secrets = &countingSecretStore{SecretStore: memory}
+		reader, err = newFileStore(dir, secrets)
+		require.NoError(t, err)
+		writer, err = newFileStore(dir, memory)
+		require.NoError(t, err)
+
+		write(t, writer, "https://one.example")
+		secrets.loads.Store(0)
+
+		return reader, writer, secrets, dir
+	}
+
+	t.Run("a settled file is decoded once", func(t *testing.T) {
+		t.Parallel()
+
+		reader, _, secrets, dir := setup(t)
+		settled(t, dir, time.Minute)
+
+		for range 5 {
+			snapshot, err := reader.ViewSnapshot()
+			require.NoError(t, err)
+			require.Equal(t, "https://one.example", snapshot.State.NotificationServerURL)
+		}
+
+		require.Equal(t, int64(1), secrets.loads.Load())
+	})
+
+	t.Run("a file just written is decoded every time", func(t *testing.T) {
+		t.Parallel()
+
+		reader, _, secrets, _ := setup(t)
+
+		for range 3 {
+			_, err := reader.ViewSnapshot()
+			require.NoError(t, err)
+		}
+
+		require.Equal(t, int64(3), secrets.loads.Load())
+	})
+
+	t.Run("a file replaced by another writer is read again", func(t *testing.T) {
+		t.Parallel()
+
+		reader, writer, _, dir := setup(t)
+		settled(t, dir, time.Minute)
+
+		_, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+
+		before, err := os.Stat(filepath.Join(dir, fileName))
+		require.NoError(t, err)
+
+		// The new file gets the old one's modification time, so that only its
+		// being a different file tells them apart.
+		write(t, writer, "https://two.example")
+		require.NoError(t, os.Chtimes(filepath.Join(dir, fileName), before.ModTime(), before.ModTime()))
+
+		snapshot, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+		require.Equal(t, "https://two.example", snapshot.State.NotificationServerURL)
+	})
+
+	t.Run("a file rewritten in place is read again", func(t *testing.T) {
+		t.Parallel()
+
+		reader, writer, _, dir := setup(t)
+		settled(t, dir, time.Minute)
+
+		_, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+
+		// Take the bytes another save would write, and put them into the same
+		// file without replacing it.
+		original, err := os.ReadFile(filepath.Join(dir, fileName))
+		require.NoError(t, err)
+		write(t, writer, "https://two.example")
+		changed, err := os.ReadFile(filepath.Join(dir, fileName))
+		require.NoError(t, err)
+
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fileName), original, 0o600)) //nolint:gosec // The path is inside the test's own directory.
+		settled(t, dir, time.Minute)
+		snapshot, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+		require.Equal(t, "https://one.example", snapshot.State.NotificationServerURL)
+
+		require.NoError(t, os.WriteFile(filepath.Join(dir, fileName), changed, 0o600)) //nolint:gosec // The path is inside the test's own directory.
+		settled(t, dir, 30*time.Second)
+
+		snapshot, err = reader.ViewSnapshot()
+		require.NoError(t, err)
+		require.Equal(t, "https://two.example", snapshot.State.NotificationServerURL)
+	})
+
+	t.Run("a removed file reads as an empty vault", func(t *testing.T) {
+		t.Parallel()
+
+		reader, _, _, dir := setup(t)
+		settled(t, dir, time.Minute)
+
+		_, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+
+		require.NoError(t, os.Remove(filepath.Join(dir, fileName)))
+
+		snapshot, err := reader.ViewSnapshot()
+		require.NoError(t, err)
+		require.Empty(t, snapshot.State.NotificationServerURL)
+	})
+}
+
+// write saves a vault file that holds the given notification server URL.
+func write(t *testing.T, store *fileStore, url string) {
+	t.Helper()
+
+	snapshot, err := store.LoadSnapshot()
+	require.NoError(t, err)
+
+	snapshot.State.NotificationServerURL = url
+	require.NoError(t, store.SaveSnapshot(snapshot))
+}
+
+// TestVaultReadsSeeAnotherWriter makes sure a vault that has already read its
+// keys notices a change made through another vault on the same file, which is
+// what another process writing the file looks like.
+func TestVaultReadsSeeAnotherWriter(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	secrets, err := NewMemorySecretStore()
+	require.NoError(t, err)
+
+	first, err := New(dir, secrets, withoutNetwork())
+	require.NoError(t, err)
+	second, err := New(dir, secrets, withoutNetwork())
+	require.NoError(t, err)
+
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+	require.NoError(t, first.StoreKey(ctx, "main", kp))
+
+	// Age the file, so that the first vault keeps what it reads.
+	path := filepath.Join(dir, fileName)
+	old := time.Now().Add(-time.Minute)
+	require.NoError(t, os.Chtimes(path, old, old))
+
+	got, err := first.GetKey(ctx, "main")
+	require.NoError(t, err)
+	require.Equal(t, kp.Principal(), got.Principal())
+
+	require.NoError(t, second.DeleteKey(ctx, "main"))
+	require.NoError(t, os.Chtimes(path, old, old))
+
+	_, err = first.GetKey(ctx, "main")
+	require.ErrorIs(t, err, errLocalKeyNotFound)
+
+	keys, err := first.ListKeys(ctx)
+	require.NoError(t, err)
+	require.Empty(t, keys)
 }
