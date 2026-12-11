@@ -124,3 +124,14 @@ with `MIN_CLIENT_PROTOCOL <= 1`.
   refused (409). Reading it, listing its sessions and `MountAgent` still work, so its owner's app can give it a
   document. Triggers of such an agent are not stopped by this change.
 - No response changed shape, so `MIN_CLIENT_PROTOCOL` stays at 1.
+
+### Additive: reserving a page for legacy adoption
+
+- An upgraded client uses `AdoptAgent` instead of publishing a page itself and sending `MountAgent`. The runtime
+  reserves the document identity and signed creation blobs before publication; a repeat request returns the mounted
+  agent or resumes the saved proposal. Never fall back to client-side publication when an older runtime does not support
+  the new action.
+- Existing explicit `MountAgent` requests still work when adoption has not reserved the agent or the destination. Once
+  reserved, the runtime will not bind a different page. Released clients can have already published pages independently;
+  the runtime cannot undo that publication or safely identify historical unlinked pages by title. Mixed-version rollout
+  must account for these older clients.

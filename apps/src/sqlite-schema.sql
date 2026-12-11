@@ -80,6 +80,13 @@ CREATE TABLE agent_id_aliases (
 
 CREATE INDEX agent_id_aliases_by_agent ON agent_id_aliases (agent_id);
 
+CREATE TABLE agent_adoptions (
+    agent_id TEXT PRIMARY KEY REFERENCES agents (id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL UNIQUE,
+    genesis TEXT NOT NULL,
+    blobs_cbor BLOB NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE agent_collaborators (
     agent_id TEXT NOT NULL REFERENCES agents (id),
     account_id TEXT NOT NULL REFERENCES accounts (id),

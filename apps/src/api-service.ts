@@ -439,6 +439,7 @@ export class APIError extends Error {
 const AGENT_WORK_ACTIONS: ReadonlySet<string> = new Set([
   'CreateAgent',
   'MountAgent',
+  'AdoptAgent',
   'CreateSession',
   'MessageSession',
   'RetrySession',
@@ -1745,6 +1746,7 @@ export class Service {
           envelope.action.mount,
           verified.signerId,
         )
+      case 'AdoptAgent':
       case 'MountAgent': {
         const action = envelope.action
         const checkUploads = () => {
@@ -1755,27 +1757,26 @@ export class Service {
           }
         }
         checkUploads()
+        let documentId = action.documentId
         try {
-          await agentMount.mountAgent(
-            this.#db,
-            createSeedClient(this.#hmServerUrl),
-            verified.accountId,
-            action,
-            checkUploads,
-            verified.signerId,
-          )
+          const client = createSeedClient(this.#hmServerUrl)
+          if (action._ === 'AdoptAgent') {
+            documentId = await agentMount.adoptAgent(this.#db, client, verified.accountId, action, checkUploads)
+          } else {
+            await agentMount.mountAgent(this.#db, client, verified.accountId, action, checkUploads, verified.signerId)
+          }
         } catch (error) {
           throw new APIError(409, errorMessage(error))
         }
-        const response = this.#getAgent(accountId, action.documentId, verified.accountId)
-        await this.#grantMountSpaceWriter(accountId, response.agent.definition, action.documentId)
+        const response = this.#getAgent(accountId, documentId, verified.accountId)
+        await this.#grantMountSpaceWriter(accountId, response.agent.definition, documentId)
         // The audience cache is keyed by agent id; neither id may keep a stale list across the rename.
         this.#collaboratorAudience.delete(action.agentId)
-        this.#collaboratorAudience.delete(action.documentId)
+        this.#collaboratorAudience.delete(documentId)
         invalidateSpaceIndex(accountId)
         // Subscribers of the old key learn the id changed; subscribers of the new one get the agent.
         this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: action.agentId})
-        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: action.documentId})
+        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: documentId})
         this.#emit({type: 'agent-change', accountId, agent: response.agent})
         return response
       }
@@ -2178,6 +2179,7 @@ export class Service {
         return fromAgent(action.agentId, 'chat')
       case 'DeleteAgent':
       case 'MountAgent':
+      case 'AdoptAgent':
         return this.#requireAgentAccess(actorAccountId, action.agentId, 'owner').ownerAccountId
       case 'GetAgentTrigger':
         return fromTrigger(action.triggerId)

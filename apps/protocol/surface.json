@@ -27,6 +27,14 @@
         "agentId": "string"
       }
     },
+    "AdoptAgent": {
+      "fields": {
+        "_": "\"AdoptAgent\"",
+        "agentId": "string",
+        "blobs": "{cid?: string; data: Uint8Array<ArrayBufferLike>}[]",
+        "documentId": "string"
+      }
+    },
     "AppendFileUploadChunk": {
       "fields": {
         "_": "\"AppendFileUploadChunk\"",
