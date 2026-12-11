@@ -4666,7 +4666,17 @@ export class Service {
         updatedAt: row.updatedAt,
       }),
     )
-    return {_: 'ListAgentToolsResponse', agentId, tools}
+    const write: SeedToolMetadata = seedVerbRegistry.write
+    return {
+      _: 'ListAgentToolsResponse',
+      agentId,
+      tools,
+      publishContract: {
+        description: write.description,
+        input: write.inputSchema,
+        ...(write.outputSchema ? {output: write.outputSchema} : {}),
+      },
+    }
   }
 
   /** Agents no longer hold private code tools: saving one is refused with what to do instead. */
