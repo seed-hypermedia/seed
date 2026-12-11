@@ -1836,6 +1836,17 @@ export class Service {
             appRunning.runApp(this.#appRunDeps(), verified.accountId, envelope.action as api.RunApp),
           ),
         }
+      case 'UpdateAppPrivateConfig':
+        return {
+          _: 'AppRunResponse',
+          run: await this.#appRun(() =>
+            appRunning.updateAppPrivateConfig(
+              this.#appRunDeps(),
+              verified.accountId,
+              envelope.action as api.UpdateAppPrivateConfig,
+            ),
+          ),
+        }
       case 'StopApp':
         await this.#appRun(() =>
           appRunning.stopApp(this.#appRunDeps(), verified.accountId, envelope.action as api.StopApp),
