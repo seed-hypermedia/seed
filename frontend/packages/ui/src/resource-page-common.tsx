@@ -2396,15 +2396,29 @@ function DocumentBody({
       const msg = author ? `Draft updated with ${author}'s latest changes.` : `Draft updated to latest version.`
       toast.success(msg)
     },
-    // Conflict path applies a mine-wins merge automatically (publish is never
-    // blocked). The toast informs the user so they can review the other side's
-    // changes if desired. Phase B will surface a per-block picker.
-    onConflictDetected: ({conflictedBlockIds, author}) => {
+    // Conflict path blocks publish until the user picks "Publish anyway" or
+    // "Reload latest" in the publish popover. The toast tells them the remote
+    // author (or their own other window) changed blocks they edited, and points
+    // them to Publish to choose which version to keep.
+    onConflictDetected: ({conflictedBlockIds, author, authorId}) => {
       const blockCount = conflictedBlockIds.length
+      const blockWord = blockCount === 1 ? 'block was' : 'blocks were'
       const blockNoun = blockCount === 1 ? 'block' : 'blocks'
-      const who = author ? `${author}` : 'another author'
-      toast.info(`${who} also edited ${blockCount} ${blockNoun} — your version was kept.`, {duration: 6000})
+      const own = !!signingAccountId && authorId === signingAccountId
+      if (own) {
+        toast.info(
+          `This draft is open in another window, where ${blockCount} ${blockWord} also changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      } else {
+        const who = author ? `${author}` : 'Another author'
+        toast.info(
+          `${who} also edited ${blockCount} ${blockNoun} you changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      }
     },
+    onResolvedWithLatest: () => toast.success('Draft updated to the latest version.'),
   })
 
   const route = useNavRoute()

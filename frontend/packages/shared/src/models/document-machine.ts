@@ -302,7 +302,7 @@ export type DocumentMachineInput = {
  */
 export type PendingRebase =
   | {kind: 'auto'; author: string | null}
-  | {kind: 'conflict'; conflictedBlockIds: string[]; author: string | null}
+  | {kind: 'conflict'; conflictedBlockIds: string[]; author: string | null; authorId: string | null}
 
 // Desktop draft snapshots use editor blocks; reference analysis consumes published block nodes.
 function getChildDeletionContent(context: DocumentMachineContext): HMBlockNode[] {
@@ -594,8 +594,10 @@ export type DocumentMachineEvent =
   | {type: 'scroll'}
   | {type: 'rebase.blockTouched'; blockIds: string[]}
   | {type: 'rebase.apply'; mergedBlocks: HMBlockNode[]; newDocument: HMDocument}
-  | {type: 'rebase.detectConflict'; conflictedBlockIds: string[]; author: string | null}
+  | {type: 'rebase.detectConflict'; conflictedBlockIds: string[]; author: string | null; authorId?: string | null}
   | {type: 'rebase.dismiss'}
+  /** Resolve a conflict by taking the latest published version of the conflicted blocks (Reload latest). */
+  | {type: 'rebase.resolveWithLatest'}
   | {type: 'resource.transientError'; error: NonNullable<TransientResourceError>}
   | {type: 'resource.recovered'}
   | {type: 'rename.start'}
@@ -1183,6 +1185,7 @@ export const documentMachine = setup({
           kind: 'conflict',
           conflictedBlockIds: event.conflictedBlockIds,
           author: event.author,
+          authorId: event.authorId ?? null,
         }
       },
     }),
@@ -2342,10 +2345,14 @@ export const documentMachine = setup({
           },
         },
         // Rebase region: tracks whether an incoming remote update has been
-        // classified as a conflict awaiting Phase B resolution. The actual
+        // classified as a conflict awaiting resolution. The actual
         // classification + auto-merge happens in `useAutoRebase` (React layer);
         // the machine just records the resulting state so guards (like
-        // publish.start) and selectors can read it explicitly.
+        // publish.start) and selectors can read it explicitly. `conflict`
+        // blocks publish until the user picks "Publish anyway" (rebase.dismiss
+        // + publish.start) or "Reload latest" (rebase.resolveWithLatest),
+        // which re-runs the merge taking theirs for the conflicted blocks and
+        // then sends `rebase.apply`.
         rebase: {
           initial: 'idle',
           states: {
@@ -2370,6 +2377,26 @@ export const documentMachine = setup({
               entry: () => {
                 //console.log('[Rebase machine] region.conflict entered')
               },
+              on: {
+                'rebase.apply': {
+                  target: 'idle',
+                  actions: ['applyRebaseMerge'],
+                },
+                'rebase.dismiss': {
+                  target: 'idle',
+                  actions: ['clearPendingRemoteUpdate'],
+                },
+                // The React layer re-classifies against the pending remote
+                // doc, takes the latest version for the conflicted blocks,
+                // keeps the user's other edits, then sends `rebase.apply`.
+                // pendingRebase stays set while resolving so publish stays
+                // blocked until the merge lands.
+                'rebase.resolveWithLatest': {
+                  target: 'resolvingWithLatest',
+                },
+              },
+            },
+            resolvingWithLatest: {
               on: {
                 'rebase.apply': {
                   target: 'idle',
