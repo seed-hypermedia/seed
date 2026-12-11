@@ -855,7 +855,7 @@ describe('getCitationsTargetId', () => {
     expect(
       getCitationsTargetId({
         docId: hmId('alice', {path: ['new-doc']}),
-        documentVersion: '',
+        document: {account: 'alice', path: '/new-doc', version: ''},
       }),
     ).toBeNull()
   })
@@ -864,9 +864,18 @@ describe('getCitationsTargetId', () => {
     expect(
       getCitationsTargetId({
         docId: hmId('pending-123', {path: []}),
-        documentVersion: 'version-1',
+        document: {account: 'pending-123', path: '', version: 'version-1'},
       }),
     ).toBeNull()
+  })
+
+  it('fetches citations for the republished document so comment highlights appear on the republish', () => {
+    expect(
+      getCitationsTargetId({
+        docId: hmId('bob', {path: ['academic-papers', 'paper']}),
+        document: {account: 'alice', path: '/academic-papers/paper', version: 'version-1'},
+      }),
+    ).toEqual(hmId('alice', {path: ['academic-papers', 'paper']}))
   })
 
   it('fetches citations for published documents without block fragments', () => {
@@ -878,7 +887,7 @@ describe('getCitationsTargetId', () => {
           blockRef: 'block-1',
           blockRange: {expanded: true},
         }),
-        documentVersion: 'version-1',
+        document: {account: 'alice', path: '/doc', version: 'version-1'},
       }),
     ).toEqual(hmId('alice', {path: ['doc'], version: 'version-1', blockRef: null, blockRange: null}))
   })
