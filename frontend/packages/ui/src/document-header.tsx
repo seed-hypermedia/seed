@@ -136,7 +136,7 @@ export function DocumentHeader({
       <div className="flex flex-col gap-2 md:gap-4">
         {docId && hasIcon ? (
           <div
-            className="group/icon relative -mb-2 flex w-fit md:-mb-4"
+            className={cn('group/icon relative flex w-fit', isHomeDocument ? 'mb-2 md:mb-0' : '-mb-2 md:-mb-4')}
             style={{
               marginTop: hasCover ? -DOCUMENT_ICON_HEADER_OVERLAP : 0,
             }}
