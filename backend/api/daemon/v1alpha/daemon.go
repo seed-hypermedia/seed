@@ -1096,34 +1096,42 @@ func (srv *Server) CreateRootIfAbsent(ctx context.Context, in *daemon.CreateRoot
 	if srv.blocks.ReindexInfo().State == blob.ReindexStateInProgress {
 		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
 	}
+
 	space, err := core.DecodePrincipal(in.GetSpace())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "space must be an account ID: %v", err)
 	}
+
 	if len(in.GetBlobs()) != 3 {
 		return nil, status.Error(codes.InvalidArgument, "expected signed genesis, change and ref")
 	}
+
 	blks := make([]blocks.Block, 0, 3)
 	for i, b := range in.GetBlobs() {
 		c, err := cid.Decode(b.GetCid())
 		if err != nil || len(b.GetData()) == 0 {
 			return nil, status.Errorf(codes.InvalidArgument, "expected CID and data at index %d", i)
 		}
+
 		p := c.Prefix()
 		if p.Version != 1 || p.Codec != uint64(multicodec.DagCbor) || p.MhLength != 32 ||
 			(p.MhType != multihash.SHA2_256 && p.MhType != multihash.BLAKE2B_MIN+31) {
 			return nil, status.Errorf(codes.InvalidArgument, "unsupported signed blob CID at index %d", i)
 		}
+
 		actual, err := p.Sum(b.GetData())
 		if err != nil || !actual.Equals(c) {
 			return nil, status.Errorf(codes.InvalidArgument, "CID at index %d doesn't match its data", i)
 		}
+
 		blk, err := blocks.NewBlockWithCid(b.GetData(), actual)
 		if err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid block at index %d: %v", i, err)
 		}
+
 		blks = append(blks, blk)
 	}
+
 	if err := srv.blocks.CreateRootIfAbsent(ctx, space, blks); err != nil {
 		switch {
 		case errors.Is(err, blob.ErrRootExists):
@@ -1138,6 +1146,7 @@ func (srv *Server) CreateRootIfAbsent(ctx context.Context, in *daemon.CreateRoot
 			return nil, status.Errorf(codes.Internal, "failed to create first root: %v", err)
 		}
 	}
+
 	return &daemon.CreateRootIfAbsentResponse{Version: blks[1].Cid().String()}, nil
 }
 

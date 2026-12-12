@@ -36,7 +36,7 @@ type firstRoot struct {
 func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, blks []blocks.Block) error {
 	iri, err := NewIRI(space, "")
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: %w", ErrInvalidFirstRoot, err)
 	}
 	if len(blks) != 3 {
 		return fmt.Errorf("%w: expected genesis, change and ref", ErrInvalidFirstRoot)
@@ -52,13 +52,13 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	var genesis, change Change
 	var ref Ref
 	if err := cbornode.DecodeInto(blks[0].RawData(), &genesis); err != nil {
-		return fmt.Errorf("%w: decode genesis: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: decode genesis: %w", ErrInvalidFirstRoot, err)
 	}
 	if err := cbornode.DecodeInto(blks[1].RawData(), &change); err != nil {
-		return fmt.Errorf("%w: decode change: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: decode change: %w", ErrInvalidFirstRoot, err)
 	}
 	if err := cbornode.DecodeInto(blks[2].RawData(), &ref); err != nil {
-		return fmt.Errorf("%w: decode ref: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: decode ref: %w", ErrInvalidFirstRoot, err)
 	}
 	if genesis.Type != TypeChange || !genesis.Signer.Equal(space) || !genesis.Ts.Equal(unixZero) ||
 		genesis.Genesis.Defined() || len(genesis.Deps) != 0 || genesis.Depth != 0 || genesis.Body.OpCount != 0 || len(genesis.Body.Ops) != 0 {
@@ -74,13 +74,13 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 		return fmt.Errorf("%w: expected an owner-signed default-area root ref for that change", ErrInvalidFirstRoot)
 	}
 	if err := Verify(space, &genesis, genesis.Sig); err != nil {
-		return fmt.Errorf("%w: verify genesis: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: verify genesis: %w", ErrInvalidFirstRoot, err)
 	}
 	if err := Verify(space, &change, change.Sig); err != nil {
-		return fmt.Errorf("%w: verify change: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: verify change: %w", ErrInvalidFirstRoot, err)
 	}
 	if err := Verify(space, &ref, ref.Sig); err != nil {
-		return fmt.Errorf("%w: verify ref: %v", ErrInvalidFirstRoot, err)
+		return fmt.Errorf("%w: verify ref: %w", ErrInvalidFirstRoot, err)
 	}
 
 	return idx.place(ctx, Send{Area: Area{Space: space, Kind: AreaDefault}, Origin: OriginLocal}, blks, &root)
