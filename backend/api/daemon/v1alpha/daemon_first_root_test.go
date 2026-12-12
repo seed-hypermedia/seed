@@ -101,6 +101,7 @@ func TestCreateRootIfAbsent(t *testing.T) {
 			results <- result{in, out, err}
 		}()
 	}
+
 	close(start)
 	var wins int
 
@@ -122,5 +123,6 @@ func TestCreateRootIfAbsent(t *testing.T) {
 			require.False(t, has, "loser wrote %s", b.Cid)
 		}
 	}
+
 	require.Equal(t, 1, wins)
 }

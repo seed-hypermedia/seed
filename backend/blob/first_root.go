@@ -38,6 +38,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if len(blks) != 3 {
 		return fmt.Errorf("%w: expected genesis, change and ref", ErrInvalidFirstRoot)
 	}
@@ -62,6 +63,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if err := cbornode.DecodeInto(blks[2].RawData(), &ref); err != nil {
 		return fmt.Errorf("%w: decode ref: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if genesis.Type != TypeChange || !genesis.Signer.Equal(space) || !genesis.Ts.Equal(unixZero) ||
 		genesis.Genesis.Defined() || len(genesis.Deps) != 0 || genesis.Depth != 0 || genesis.Body.OpCount != 0 || len(genesis.Body.Ops) != 0 {
 		return fmt.Errorf("%w: expected an empty owner-signed home genesis", ErrInvalidFirstRoot)
@@ -79,6 +81,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if err := Verify(space, &genesis, genesis.Sig); err != nil {
 		return fmt.Errorf("%w: verify genesis: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if err := Verify(space, &change, change.Sig); err != nil {
 		return fmt.Errorf("%w: verify change: %w", ErrInvalidFirstRoot, err)
 	}
@@ -117,6 +120,7 @@ func (r *firstRoot) lookup(conn *sqlite.Conn) (occupied, exact bool, err error) 
 	}, string(r.iri), r.genesis.String(), []byte(r.change.Hash()), []byte(r.ref.Hash())); err != nil || resource == 0 {
 		return false, false, err
 	}
+
 	_, redirect, err := readDocumentRedirect(conn, resource)
 	return generations != 0 || redirect, generations == 1 && exact && !redirect, err
 }
