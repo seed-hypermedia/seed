@@ -51,12 +51,14 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	root := firstRoot{iri: iri, genesis: blks[0].Cid(), change: blks[1].Cid(), ref: blks[2].Cid()}
 	var genesis, change Change
 	var ref Ref
+
 	if err := cbornode.DecodeInto(blks[0].RawData(), &genesis); err != nil {
 		return fmt.Errorf("%w: decode genesis: %w", ErrInvalidFirstRoot, err)
 	}
 	if err := cbornode.DecodeInto(blks[1].RawData(), &change); err != nil {
 		return fmt.Errorf("%w: decode change: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if err := cbornode.DecodeInto(blks[2].RawData(), &ref); err != nil {
 		return fmt.Errorf("%w: decode ref: %w", ErrInvalidFirstRoot, err)
 	}
@@ -68,6 +70,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 		len(change.Deps) != 1 || !change.Deps[0].Equals(root.genesis) || change.Depth != 1 || !change.Ts.After(genesis.Ts) {
 		return fmt.Errorf("%w: expected a first change on that genesis", ErrInvalidFirstRoot)
 	}
+
 	if ref.Type != TypeRef || !ref.Signer.Equal(space) || !ref.Space().Equal(space) || ref.Path != "" ||
 		ref.Generation != 1 || ref.Redirect != nil || ref.Capability.Defined() || ref.Visibility != VisibilityDefault ||
 		!ref.GenesisBlob.Equals(root.genesis) || len(ref.Heads) != 1 || !ref.Heads[0].Equals(root.change) || ref.Ts.Before(change.Ts) {
@@ -105,6 +108,7 @@ var qFirstRootState = dqb.Str(`
 func (r *firstRoot) lookup(conn *sqlite.Conn) (occupied, exact bool, err error) {
 	var resource int64
 	var generations int
+
 	if err := sqlitex.Exec(conn, qFirstRootState(), func(row *sqlite.Stmt) error {
 		resource = row.ColumnInt64(0)
 		generations = row.ColumnInt(1)

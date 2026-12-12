@@ -49,6 +49,7 @@ func TestCreateRootIfAbsent(t *testing.T) {
 		for _, b := range []blocks.Block{genesis, change, ref} {
 			in.Blobs = append(in.Blobs, &daemon.Blob{Cid: shaCID(b).String(), Data: b.RawData()})
 		}
+
 		return in
 	}
 	base := time.UnixMilli(1_700_000_000_000)
@@ -67,9 +68,11 @@ func TestCreateRootIfAbsent(t *testing.T) {
 		if err := sqlitex.Exec(conn, `INSERT INTO resources (iri) VALUES (?)`, nil, iri); err != nil {
 			return err
 		}
+
 		if err := sqlitex.Exec(conn, `INSERT OR IGNORE INTO document_attribute_keys (key, search_key) VALUES ('$db.redirect', '$db.redirect')`, nil); err != nil {
 			return err
 		}
+
 		return sqlitex.Exec(conn, `INSERT INTO document_attributes (resource, key, kind, value, timestamp, operation, actor)
 			SELECT r.id, k.id, 's', ?, 1, 0, 0 FROM resources r, document_attribute_keys k
 			WHERE r.iri = ? AND k.key = '$db.redirect'`, nil, iri+"/old", iri)
@@ -88,6 +91,7 @@ func TestCreateRootIfAbsent(t *testing.T) {
 		out     *daemon.CreateRootIfAbsentResponse
 		err     error
 	}
+
 	start := make(chan struct{})
 	results := make(chan result, len(attempts))
 	for _, in := range attempts {
@@ -99,6 +103,7 @@ func TestCreateRootIfAbsent(t *testing.T) {
 	}
 	close(start)
 	var wins int
+
 	for range attempts {
 		res := <-results
 		if res.err == nil {
@@ -109,6 +114,7 @@ func TestCreateRootIfAbsent(t *testing.T) {
 			require.Equal(t, res.out.Version, retry.Version)
 			continue
 		}
+
 		require.Equal(t, codes.AlreadyExists, status.Code(res.err), "%v", res.err)
 		for _, b := range res.attempt.Blobs[1:] {
 			has, err := idx.Has(ctx, cid.MustParse(b.Cid))
