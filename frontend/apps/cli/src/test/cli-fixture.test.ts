@@ -1419,6 +1419,42 @@ describe('CLI Full Integration Tests', () => {
       TEST_TIMEOUT,
     )
 
+    test(
+      'document create --no-parent publishes the document without a Card in any parent',
+      async () => {
+        const slug = `unplaced-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-test-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Reached only by its address')
+        try {
+          const result = await runCli(
+            [
+              'document',
+              'create',
+              '--path',
+              slug,
+              '--name',
+              'Unplaced',
+              '-f',
+              mdFile,
+              '--no-parent',
+              '--key',
+              TEST_KEY_NAME,
+            ],
+            {server: ctx.webServerUrl},
+          )
+          expect(result.exitCode).toBe(0)
+          const output = result.stderr + result.stdout
+          expect(output).toContain('Document published')
+          expect(output).toContain('Not placed, as --no-parent asked')
+          expect(output).not.toContain('Placed in')
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
     // --- Document Update with file ---
 
     test(

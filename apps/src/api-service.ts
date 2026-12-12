@@ -19236,16 +19236,22 @@ async function publishDocumentCreate(
   )
     throw new APIError(400, APP_TRIGGER_NEEDS_TOOL)
   // Every other new document is placed too: the document that should show it gets a Card of it in
-  // the same publish. That is the parent its author names, or else its path parent.
+  // the same publish. That is the parent its author names, or else its path parent. An author who
+  // wants a document that no parent shows says so with `options.parent: false`.
+  const unplaced = request.input.parent === false
   if (app && request.input.parent !== undefined)
     throw new APIError(
       400,
       `A tool, page, trigger or app written under ${app.id.id} is listed there for you. Drop options.parent.`,
     )
   const placement =
-    app || !childId ? null : await resolveDocumentPlacement(client, signer, childId, request.input.parent)
+    app || !childId || unplaced ? null : await resolveDocumentPlacement(client, signer, childId, request.input.parent)
   const placedIn = placement?.plan.status === 'place' ? placement.plan : null
-  const placementReport = placement ? documentPlacementReport(placement.plan, request.dryRun) : {}
+  const placementReport = unplaced
+    ? {placement: UNPLACED_ON_REQUEST}
+    : placement
+      ? documentPlacementReport(placement.plan, request.dryRun)
+      : {}
   request.missingLinks.push(
     ...(await assertHmContentLinks(client, parsed.blocks, {
       allowMissing: request.input.allowMissingLinks,
@@ -19327,6 +19333,10 @@ async function publishDocumentCreate(
   })
 }
 
+/** What a create result says when its author asked for no place (`options.parent: false`). */
+const UNPLACED_ON_REQUEST =
+  'Not placed, as options.parent: false asked: no document shows this one, so it is in no navigation and is reached only by its address, a link or search. Add a Card of it to a document when it should be found.'
+
 /** Where a new document is placed, and the capability that lets the signer add its Card there. */
 type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
 
@@ -19336,8 +19346,9 @@ type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
  * otherwise. A path parent that already shows its children (it links this one, lists its children
  * with a Query, is a typed collection, or is an app or agent) needs no Card.
  *
- * A document cannot be created unplaced: when a Card is needed and the signer cannot write the
- * parent, the create is refused before anything is published.
+ * A document is not created unplaced by accident: when a Card is needed and the signer cannot
+ * write the parent, the create is refused before anything is published. The caller skips this
+ * altogether for `options.parent: false`, the author's explicit choice of no place.
  */
 async function resolveDocumentPlacement(
   client: ReturnType<typeof createSeedClient>,
@@ -19375,7 +19386,7 @@ async function resolveDocumentPlacement(
           chosen ? 'options.parent' : 'the path parent'
         } ${parentUrl} cannot be written by this signer. ${
           chosen ? 'Name' : 'Pass options.parent to name'
-        } a document this signer can write that should show the new document, or get write access to ${parentUrl}. (${
+        } a document this signer can write that should show the new document, or get write access to ${parentUrl}. Pass options.parent: false only when the document is meant to be shown by no parent. (${
           error.message
         })`,
       )

@@ -66,7 +66,7 @@ Most triggers are trigger documents, published with an `hm://` write and `option
 
 | `options.action` | what it does | its options |
 | --- | --- | --- |
-| `document` (the default) | creates a document (`document.create`) and [places it](#a-new-document-is-placed) | `name`, `metadata`, `parent`, `page`, `pageTarget`, `pageData`, `tool`, `trigger` |
+| `document` (the default) | creates a document (`document.create`) and [places it](#a-new-document-is-placed) | `name`, `metadata`, `parent` (an `hm://` URL, or `false` for no place), `page`, `pageTarget`, `pageData`, `tool`, `trigger` |
 | `update` | publishes a new version of the document at the address | the same as `document`, and `edits` |
 | `comment` | comments on the document at the address | `target`, `replyTo`, `allowPlainMentions` |
 | `move` | moves the document | `toPath` |
@@ -132,6 +132,8 @@ Some path parents get no Card, and `placement` says which case applied:
 - The space has no home document yet, for a top-level path.
 
 A parent named in `options.parent` always gets the Card, unless it already links the document.
+
+`options.parent: false` is the opt-out. The document is created with no Card in any document, no parent is read or written, and `placement` says "Not placed". It is for a document that is meant to be reached only by its address, a link or an embed, such as a scratch page or a record that another document embeds. It is the author's deliberate choice, not a way around a parent the signer cannot write.
 
 `delete` takes the document's Card out of its path parent in the same publish, when the signer can write the parent (`removedFromParent`). Publishing a memory file (`options.fromPath`) and publishing a draft place the document in its path parent.
 

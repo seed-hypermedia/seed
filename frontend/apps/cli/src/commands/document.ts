@@ -424,6 +424,7 @@ export function registerDocumentCommands(program: Command) {
       '--parent <hm-id>',
       'The document that shows the new one: it gets a Card embed of it in the same publish (default: the path parent)',
     )
+    .option('--no-parent', 'Create the document unplaced: no Card of it is added to any document')
     .option('-k, --key <name>', 'Signing key name or account ID')
     .option('-a, --account <uid>', 'Target space/account UID (publish under a different account using a capability)')
     .action(async (options, cmd) => {
@@ -536,10 +537,11 @@ export function registerDocumentCommands(program: Command) {
         // A new document is placed: the document that shows it gets a Card embed of it, published
         // together with it. That is --parent, or else the path parent (the home document for a
         // top-level path). Decided before anything is published, so a document that cannot be
-        // placed is not created.
-        const childId = unpackHmId(`hm://${account}${path}`)
+        // placed is not created. --no-parent is the author's explicit choice of no place.
+        const unplaced = options.parent === false
+        const childId = unplaced ? null : unpackHmId(`hm://${account}${path}`)
         let chosenParent: UnpackedHypermediaId | null = null
-        if (options.parent) {
+        if (typeof options.parent === 'string') {
           chosenParent = unpackHmId(options.parent)
           if (!chosenParent) throw new Error(`--parent is not an hm:// document id: ${options.parent}`)
         }
@@ -561,7 +563,8 @@ export function registerDocumentCommands(program: Command) {
                 `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
                   key.accountId
                 } cannot write ${packHmId(placement.parentId)}. ` +
-                  'Name a document this key can write with --parent, or get write access to the parent.',
+                  'Name a document this key can write with --parent, or get write access to the parent. ' +
+                  'Pass --no-parent only when no document should show the new one.',
               )
             }
           }
@@ -604,6 +607,7 @@ export function registerDocumentCommands(program: Command) {
         if (!globalOpts.quiet) {
           const webUrl = `${getServerUrl(globalOpts)}/hm/${account}${path}`
           printSuccess(`Document published: ${webUrl}`)
+          if (unplaced) printInfo('Not placed, as --no-parent asked: no document shows the new one')
           if (placement && placement.status !== 'none') {
             const parentUrl = packHmId(placement.parentId)
             const notes: Record<typeof placement.status, string> = {

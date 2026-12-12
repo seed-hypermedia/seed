@@ -44,7 +44,7 @@ A document has two kinds of parent, and they answer different questions.
 
 Seed is moving from the first kind to the second. New work should place and find documents through the Card hierarchy, and use paths only as addresses. The path parent stays for what a string can decide: addresses, access and schema inheritance.
 
-The rule that follows: **a new document is placed.** Publishing a document adds a Card of it to the document that should show it, in the same publish. By default that is the path parent, and the author can name another. A document that no Card reaches still has an address and is found by search, but it is in no navigation. The [agent write tool](../agent/write.md) and the [CLI](../build/cli.md) refuse to create a document they cannot place.
+The rule that follows: **a new document is placed.** Publishing a document adds a Card of it to the document that should show it, in the same publish. By default that is the path parent, and the author can name another. A document that no Card reaches still has an address and is found by search, but it is in no navigation. The [agent write tool](../agent/write.md) and the [CLI](../build/cli.md) refuse to create a document they cannot place. An author who wants a document that no parent shows asks for it: `options.parent: false` in the write tool, `--no-parent` in the CLI.
 
 Three path parents already show their children and get no Card: one that lists its own children with a [Query block](../block/query.md), a typed collection (`childAttributesSchema`), and one that already links the child. An [app](../app.md) or an [agent](../agent.md) lists only its tools, pages and [triggers](../trigger.md).
 

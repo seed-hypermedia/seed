@@ -7789,7 +7789,7 @@ describe('api service', () => {
     }
   })
 
-  test('a new document is placed in a parent in the same publish, or it is not created', async () => {
+  test('a new document is placed in a parent in the same publish, or it is not created, unless its author asks for no place', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
     const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
@@ -7943,13 +7943,26 @@ describe('api service', () => {
       expect(String(refused.error)).toContain(`hm://${otherSpace}/projects`)
       expect(publishes).toHaveLength(4)
 
+      // The author can ask for no place: the document is published alone and the result says so.
+      const unplaced = await write({
+        address: `hm://${signerPublicKey}/notes/scratch`,
+        content: 'Text.',
+        options: {name: 'Scratch', parent: false},
+      })
+      expect(unplaced.error).toBeUndefined()
+      expect(unplaced.placedIn).toBeUndefined()
+      expect(String(unplaced.placement)).toContain('Not placed, as options.parent: false asked')
+      expect(publishes).toHaveLength(5)
+      expect(prepares).toHaveLength(3)
+      expect(cardLinks(publishes[4]!)).toEqual([])
+
       // Deleting the document takes its Card out of the path parent in the same publish.
       reportExists = true
       notesContent.push({block: {id: 'card1', type: 'Embed', link: report, attributes: {view: 'Card'}}, children: []})
       const deleted = await write({address: report, options: {action: 'delete'}})
       expect(deleted.error).toBeUndefined()
       expect(deleted.removedFromParent).toBe(notes)
-      expect(publishes).toHaveLength(5)
+      expect(publishes).toHaveLength(6)
       expect(prepares[3]!.changes.map((change) => change.op.case)).toEqual(['deleteBlock'])
     } finally {
       globalThis.fetch = originalFetch

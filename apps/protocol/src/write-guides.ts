@@ -167,6 +167,7 @@ Create does this for you. It adds a Card of the new document at the end of its p
 - When you cannot write the parent, the create is refused and nothing is published. Pass \`options.parent\` with a document you can write, or ask for access. Do not work around it by writing somewhere nobody looks.
 - No Card is added when the parent already links the document, lists its children with a Query block, or is a typed collection. Under an app or an agent, only tools, pages, triggers and apps are listed: \`placement\` says "Not placed" for anything else, so pass \`options.parent\`.
 - The Card lands at the end of the parent. To put it where it belongs, update the parent with \`options.edits\` and move that block.
+- \`options.parent: false\` creates the document with no Card anywhere. That is a deliberate exception, for a document that is meant to be reached only by a link, an embed you are about to write, or its address: a scratch page, a record another document embeds, something the user asked to keep out of the navigation. Do not use it to get past a parent you cannot write, and say in your answer that the document is not shown by any parent.
 - To place a document that already exists, add this block to the document that should show it:
 
 \`\`\`
