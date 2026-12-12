@@ -4062,11 +4062,16 @@ export class Service {
     setStatus('running', null, null)
     try {
       const call = await this.#appRun(() =>
-        appRunning.callAppTool(this.#appRunDeps(), trigger.author ?? trigger.account, {
-          appId: trigger.appId!,
-          toolId: continuation.tool,
-          input: resolveTriggerInputTemplate(continuation.input, activity),
-        }),
+        appRunning.callAppTool(
+          this.#appRunDeps(),
+          trigger.author ?? trigger.account,
+          {
+            appId: trigger.appId!,
+            toolId: continuation.tool,
+            input: resolveTriggerInputTemplate(continuation.input, activity),
+          },
+          trigger.documentId ? {kind: 'trigger', documentId: trigger.documentId} : undefined,
+        ),
       )
       setStatus(call.error ? 'failed' : 'succeeded', call.error ?? null, call.id)
     } catch (error) {
@@ -8161,7 +8166,21 @@ export class Service {
       sessionId: '',
       modelAcceptsImages: false,
       codeExec: this.#codeExec,
-      callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
+      callAppTool: (caller, action) =>
+        this.#appRun(() => {
+          const firing =
+            run.triggerFiringId &&
+            stmt<{document_id: string | null}, [string, string]>(
+              this.#db,
+              `SELECT t.document_id FROM trigger_firings f JOIN agent_triggers t ON t.id = f.trigger_id
+             WHERE f.account_id = ? AND f.id = ?`,
+            ).get(run.accountId, run.triggerFiringId)
+          const origin: api.AppToolCallOrigin | undefined =
+            firing && firing.document_id
+              ? {kind: 'trigger', documentId: firing.document_id}
+              : mountedAgentCallOrigin(run.agentId)
+          return appRunning.callAppTool(this.#appRunDeps(), caller, action, origin)
+        }),
       runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
       stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
       appHistory: this.#appHistory(),
@@ -9015,7 +9034,10 @@ export class Service {
       sessionId,
       modelAcceptsImages: model.input.includes('image'),
       codeExec: this.#codeExec,
-      callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
+      callAppTool: (caller, action) =>
+        this.#appRun(() =>
+          appRunning.callAppTool(this.#appRunDeps(), caller, action, mountedAgentCallOrigin(session.agentId)),
+        ),
       describeAppTool: (action) => this.#appRun(() => appRunning.describeTool(this.#appRunDeps(), action)),
       toolDocumentationUnread: (key) => this.#toolDocumentationUnread(session.id, key),
       runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
@@ -18300,6 +18322,11 @@ export function toolDocumentationMarkdown(content: HMBlockNode[] | undefined): s
     if (text.trim() || !line.trim()) lines.push(text)
   }
   return lines.join('\n').trim()
+}
+
+// An unmounted agent uses a server-local UUID, not a shareable document address.
+function mountedAgentCallOrigin(agentId: string | undefined): api.AppToolCallOrigin | undefined {
+  return agentId?.startsWith('hm://') ? {kind: 'agent', documentId: agentId} : undefined
 }
 
 /**
