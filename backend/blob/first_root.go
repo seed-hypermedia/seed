@@ -81,6 +81,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 		!ref.GenesisBlob.Equals(root.genesis) || len(ref.Heads) != 1 || !ref.Heads[0].Equals(root.change) || ref.Ts.Before(change.Ts) {
 		return fmt.Errorf("%w: expected an owner-signed default-area root ref for that change", ErrInvalidFirstRoot)
 	}
+
 	if err := Verify(space, &genesis, genesis.Sig); err != nil {
 		return fmt.Errorf("%w: verify genesis: %w", ErrInvalidFirstRoot, err)
 	}

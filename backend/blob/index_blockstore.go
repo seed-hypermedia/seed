@@ -140,6 +140,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				if idx.ReindexInfo().State == ReindexStateInProgress {
 					return ErrFirstRootReindexing
 				}
+
 				occupied, exact, err := send.root.lookup(conn)
 				switch {
 				case err != nil:
@@ -268,6 +269,7 @@ func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendSt
 				if err != nil {
 					return err
 				}
+
 				if !exact {
 					// Indexing can stash a Ref without returning an error. Never
 					// acknowledge it or leave its blobs behind in this operation.
