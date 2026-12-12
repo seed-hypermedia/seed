@@ -580,6 +580,7 @@ func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
 				require.Equal(t, "hm://"+commentID, c.Source)
 				require.Equal(t, source.iri(), c.SourceDocument)
 			}
+
 			token = res.NextPageToken
 		}
 
