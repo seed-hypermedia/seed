@@ -22,8 +22,8 @@ import (
 // live Ref at its corresponding new path. The redirect generation is exactly
 // one greater than the expected source generation; the live Ref preserves it.
 type SignedMoveEntry struct {
-	Redirect []byte
-	Live     []byte
+	Redirect []byte `json:"redirect"`
+	Live     []byte `json:"live"`
 }
 
 const (
@@ -35,6 +35,9 @@ const (
 // on this index. It does not promise atomic visibility on other peers, which
 // replicate ordinary signed Refs independently.
 func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Principal, from, to string, entries []SignedMoveEntry) error {
+	if idx.ReindexInfo().State == ReindexStateInProgress {
+		return status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
+	}
 	if len(entries) == 0 || len(entries) > maxMoveEntries || len(space) == 0 || len(signer) == 0 {
 		return status.Error(codes.InvalidArgument, "invalid signed move size or identity")
 	}
@@ -57,7 +60,7 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 			return err
 		}
 		suffix, ok := strings.CutPrefix(rd.Path, from)
-		if !ok || (suffix != "" && suffix[0] != '/') || live.Path != to+suffix || rd.Redirect == nil || rd.Redirect.Republish || len(rd.Heads) != 0 || live.Redirect != nil || len(live.Heads) == 0 || !live.GenesisBlob.Equals(rd.GenesisBlob) || rd.Generation <= 0 || live.Generation != rd.Generation-1 {
+		if !ok || (suffix != "" && suffix[0] != '/') || live.Path != to+suffix || rd.Redirect == nil || rd.Redirect.Republish || rd.Visibility != live.Visibility || len(rd.Heads) != 0 || live.Redirect != nil || len(live.Heads) == 0 || !live.GenesisBlob.Equals(rd.GenesisBlob) || rd.Generation <= 0 || live.Generation != rd.Generation-1 {
 			return status.Error(codes.InvalidArgument, "signed refs do not describe the requested move")
 		}
 		target, err := rd.RedirectIRI()
@@ -79,7 +82,6 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 
 	opts := indexOpts{TrackUnreads: unreadsTrackingEnabled(ctx)}
 	batch := newIndexBatch(idx.docFieldsDeriver())
-	var hookIDs []int64
 	err = sqlitex.WithTx(conn, func() error {
 		fromIRI, toIRI := moveIRI(space, from), moveIRI(space, to)
 		parentIRI, err := NewIRI(space, strings.TrimSuffix(path.Dir(to), "/"))
@@ -103,11 +105,17 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 			return err
 		}
 		parent, found, err := idx.resolveLatestGeneration(conn, parentIRI)
-		if status.Code(err) == codes.FailedPrecondition || (err == nil && (!found || len(parent.Heads) == 0 || parent.Visibility != VisibilityPublic)) {
+		if status.Code(err) == codes.FailedPrecondition || (err == nil && (!found || len(parent.Heads) == 0)) {
 			return status.Error(codes.FailedPrecondition, "destination parent must be a live public document")
 		}
 		if err != nil {
 			return err
+		}
+
+		if _, closed, err := documentAccess(conn, parent.ResourceID); err != nil {
+			return err
+		} else if closed {
+			return status.Error(codes.FailedPrecondition, "destination parent must be a live public document")
 		}
 
 		occupied, err := movePaths(conn, qMoveDestination(), toIRI, 1)
@@ -141,7 +149,7 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 			if err != nil {
 				return err
 			}
-			match, err := matchesMoveRef(lookup, dg, pair.live)
+			match, err := matchesMoveRef(conn, lookup, dg, pair.live)
 			if err != nil {
 				return err
 			}
@@ -157,14 +165,27 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 				if err != nil {
 					return err
 				}
-				if !exists {
-					if err := indexBlob(opts, conn, id, b.Cid(), b.RawData(), idx.bs, idx.log, batch, &hookIDs); err != nil {
+				rule, err := claimRuleFor(b.Cid(), b.RawData())
+				if err != nil {
+					return err
+				}
+				placed, err := batch.placeBlob(conn, id, rule.home, rule, Send{Area: rule.home, Origin: OriginLocal})
+				if err != nil {
+					return err
+				}
+				if !exists || placed {
+					if err := indexBlob(opts, conn, id, b.Cid(), b.RawData(), idx.bs, idx.log, batch); err != nil {
+						return err
+					}
+				}
+				if placed {
+					if err := batch.wakePlacement(opts, conn, idx.bs, b.Cid(), rule.home); err != nil {
 						return err
 					}
 				}
 			}
 		}
-		if err := batch.flush(opts, conn, idx.bs, idx.log, &hookIDs); err != nil {
+		if err := batch.flush(opts, conn, idx.bs, idx.log); err != nil {
 			return err
 		}
 
@@ -177,7 +198,7 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 			if err != nil {
 				return err
 			}
-			match, err := matchesMoveRef(lookup, dg, pair.live)
+			match, err := matchesMoveRef(conn, lookup, dg, pair.live)
 			if err != nil {
 				return err
 			}
@@ -198,11 +219,7 @@ func (idx *Index) CommitSignedMove(ctx context.Context, space, signer core.Princ
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	idx.enqueueIndexedHook(hookIDs)
-	return nil
+	return err
 }
 
 func validMovePath(space core.Principal, p string) bool {
@@ -227,7 +244,7 @@ func decodeMoveRef(data []byte, space, signer core.Principal) (*Ref, blocks.Bloc
 	if len(data) == 0 || len(data) > maxMoveRefBytes {
 		return nil, nil, status.Error(codes.InvalidArgument, "invalid move ref size")
 	}
-	if err := cbornode.DecodeInto(data, &ref); err != nil || ref.Type != TypeRef || !ref.Signer.Equal(signer) || !ref.Space().Equal(space) || ref.Visibility != VisibilityPublic || !ref.GenesisBlob.Defined() || !validMovePath(space, ref.Path) || ref.Ts.UnixMilli() <= 0 {
+	if err := cbornode.DecodeInto(data, &ref); err != nil || ref.Type != TypeRef || !ref.Signer.Equal(signer) || !ref.Space().Equal(space) || (ref.Visibility != VisibilityPublic && ref.Visibility != VisibilityDefault) || !ref.GenesisBlob.Defined() || !validMovePath(space, ref.Path) || ref.Ts.UnixMilli() <= 0 {
 		return nil, nil, status.Error(codes.InvalidArgument, "invalid public move ref")
 	}
 	if err := Verify(ref.Signer, &ref, ref.Sig); err != nil {
@@ -243,10 +260,15 @@ func decodeMoveRef(data []byte, space, signer core.Principal) (*Ref, blocks.Bloc
 	return &ref, encoded, nil
 }
 
-func matchesMoveRef(lookup *LookupCache, dg documentGeneration, ref *Ref) (bool, error) {
-	if dg.Visibility != VisibilityPublic || dg.Generation != ref.Generation || dg.Genesis != ref.GenesisBlob.String() || len(dg.Heads) != len(ref.Heads) {
+func matchesMoveRef(conn *sqlite.Conn, lookup *LookupCache, dg documentGeneration, ref *Ref) (bool, error) {
+	if dg.ResourceID == 0 || dg.Generation != ref.Generation || dg.Genesis != ref.GenesisBlob.String() || len(dg.Heads) != len(ref.Heads) {
 		return false, nil
 	}
+	vis, closed, err := documentAccess(conn, dg.ResourceID)
+	if err != nil || closed || vis != ref.Visibility {
+		return false, err
+	}
+
 	heads := make([]string, 0, len(dg.Heads))
 	for id := range dg.Heads {
 		c, err := lookup.CID(id)

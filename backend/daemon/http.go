@@ -59,6 +59,7 @@ func initHTTP(
 	clean *cleanup.Stack,
 	g *errgroup.Group,
 	ipfsHandler *hmnet.FileManager,
+	index *blob.Index,
 	p2pnet *hmnet.Node,
 	apiServer *daemonapi.Server,
 	telemetrySrv *telemetryapi.Server,
@@ -79,6 +80,7 @@ func initHTTP(
 
 	{
 		router.HandleFunc("POST /ipfs/file-upload", ipfsHandler.UploadFile)
+		router.HandleFunc("POST /ipfs/document-move", signedMoveHandler(index.CommitSignedMove))
 		router.HandleFunc("POST /ipfs/{cid}", ipfsHandler.PutBlob)
 		router.HandleFunc("GET /ipfs/{cid}", ipfsGetHandler(ipfsHandler.GetFile, makeBlobDAGJSONHandler(ipfsHandler)))
 		// A path inside a UnixFS directory (custom HTML pages are folders with an index.html).
