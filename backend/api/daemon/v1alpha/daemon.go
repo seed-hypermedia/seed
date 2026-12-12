@@ -31,6 +31,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/multiformats/go-multicodec"
+	"github.com/multiformats/go-multihash"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -54,6 +55,7 @@ type Blockstore interface {
 }
 
 type blobIndex interface {
+	CreateRootIfAbsent(context.Context, core.Principal, []blocks.Block) error
 	Place(context.Context, blob.Send, []blocks.Block) error
 	HeldFiles(context.Context, []cid.Cid) ([]blocks.Block, error)
 	CheckLocalRefs(context.Context, []blocks.Block) error
@@ -1087,6 +1089,56 @@ func (srv *Server) StoreBlobs(ctx context.Context, in *daemon.StoreBlobsRequest)
 	}
 
 	return resp, nil
+}
+
+// CreateRootIfAbsent implements the corresponding gRPC method.
+func (srv *Server) CreateRootIfAbsent(ctx context.Context, in *daemon.CreateRootIfAbsentRequest) (*daemon.CreateRootIfAbsentResponse, error) {
+	if srv.blocks.ReindexInfo().State == blob.ReindexStateInProgress {
+		return nil, status.Error(codes.Unavailable, "server is reindexing blobs; retry later")
+	}
+	space, err := core.DecodePrincipal(in.GetSpace())
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "space must be an account ID: %v", err)
+	}
+	if len(in.GetBlobs()) != 3 {
+		return nil, status.Error(codes.InvalidArgument, "expected signed genesis, change and ref")
+	}
+	blks := make([]blocks.Block, 0, 3)
+	for i, b := range in.GetBlobs() {
+		c, err := cid.Decode(b.GetCid())
+		if err != nil || len(b.GetData()) == 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "expected CID and data at index %d", i)
+		}
+		p := c.Prefix()
+		if p.Version != 1 || p.Codec != uint64(multicodec.DagCbor) || p.MhLength != 32 ||
+			(p.MhType != multihash.SHA2_256 && p.MhType != multihash.BLAKE2B_MIN+31) {
+			return nil, status.Errorf(codes.InvalidArgument, "unsupported signed blob CID at index %d", i)
+		}
+		actual, err := p.Sum(b.GetData())
+		if err != nil || !actual.Equals(c) {
+			return nil, status.Errorf(codes.InvalidArgument, "CID at index %d doesn't match its data", i)
+		}
+		blk, err := blocks.NewBlockWithCid(b.GetData(), actual)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid block at index %d: %v", i, err)
+		}
+		blks = append(blks, blk)
+	}
+	if err := srv.blocks.CreateRootIfAbsent(ctx, space, blks); err != nil {
+		switch {
+		case errors.Is(err, blob.ErrRootExists):
+			return nil, status.Error(codes.AlreadyExists, err.Error())
+		case errors.Is(err, blob.ErrInvalidFirstRoot):
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		case errors.Is(err, blob.ErrFirstRootNotIndexed):
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		case errors.Is(err, blob.ErrFirstRootReindexing):
+			return nil, status.Error(codes.Unavailable, err.Error())
+		default:
+			return nil, status.Errorf(codes.Internal, "failed to create first root: %v", err)
+		}
+	}
+	return &daemon.CreateRootIfAbsentResponse{Version: blks[1].Cid().String()}, nil
 }
 
 // SignData implements the corresponding gRPC method.

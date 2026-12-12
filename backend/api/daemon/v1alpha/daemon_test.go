@@ -847,6 +847,10 @@ type fakeBlobIndex struct {
 	placeCalls  int
 }
 
+func (f *fakeBlobIndex) CreateRootIfAbsent(ctx context.Context, space core.Principal, blks []blocks.Block) error {
+	return f.Place(ctx, blob.Send{Area: blob.Area{Space: space, Kind: blob.AreaDefault}, Origin: blob.OriginLocal}, blks)
+}
+
 func (f *fakeBlobIndex) Place(context.Context, blob.Send, []blocks.Block) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
