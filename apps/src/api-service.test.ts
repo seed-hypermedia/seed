@@ -2128,6 +2128,66 @@ describe('api service', () => {
     }
   })
 
+  test('InvokeSessionTool attributes both events to the verified owner or writer', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const svc = new apisvc.Service(db, dataDir)
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      const writer = blobs.generateNobleKeyPair()
+      const writerSigner = blobs.generateNobleKeyPair()
+      const ownerId = blobs.principalToString(owner.principal)
+      const writerId = blobs.principalToString(writer.principal)
+      const writerSignerId = blobs.principalToString(writerSigner.principal)
+      auth.setLocalAuthorization(db, {accountId: writerId, signerId: writerSignerId, role: 'AGENT'})
+
+      const send = async (action: Parameters<typeof apisvc.createSignedEnvelope>[1]['action']) =>
+        svc.message(await apisvc.createSignedEnvelope(owner, {action}))
+      await setDefaultProvider(svc, owner)
+      const agent = await send({
+        _: 'CreateAgent',
+        definition: {name: 'Shared Agent', systemPrompt: 'Reply.', modelProvider: 'openai', model: 'gpt'},
+      })
+      if (agent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      await send({_: 'InviteAgentCollaborator', agentId: agent.agentId, accountId: writerId, role: 'writer'})
+      await svc.message(
+        await apisvc.createSignedEnvelope(writer, {action: {_: 'AcceptAgentInvite', agentId: agent.agentId}}),
+      )
+      const created = await send({_: 'CreateSession', agentId: agent.agentId})
+      if (created._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+      const {sessionId} = created
+      const read = (address: string) =>
+        ({_: 'InvokeSessionTool', sessionId, verb: 'read', input: {address}, continueAgent: false}) as const
+      const ownerResult = await send(read('~/memory/'))
+      const writerResult = await svc.message(
+        await apisvc.createSignedEnvelope(writerSigner, {
+          account: writer.principal,
+          action: read('gopher://x'),
+        }),
+      )
+      if (ownerResult._ !== 'InvokeSessionToolResponse' || writerResult._ !== 'InvokeSessionToolResponse') {
+        throw new Error('unexpected response')
+      }
+      expect(ownerResult.error).toBeUndefined()
+      expect(writerResult.error).toEqual(expect.any(String))
+
+      const session = await send({_: 'GetSession', sessionId})
+      if (session._ !== 'GetSessionResponse') throw new Error('unexpected response')
+      const toolEvents = session.events.filter(({event}) => event.type === 'tool_call' || event.type === 'tool_result')
+      const ownerMeta = {accountId: ownerId, signerId: ownerId}
+      const writerMeta = {accountId: writerId, signerId: writerSignerId}
+      expect(toolEvents).toMatchObject([
+        {event: {type: 'tool_call', actor: 'user', meta: ownerMeta}},
+        {id: ownerResult.resultEventId, event: {type: 'tool_result', actor: 'user', meta: ownerMeta}},
+        {event: {type: 'tool_call', actor: 'user', meta: writerMeta}},
+        {id: writerResult.resultEventId, event: {type: 'tool_result', actor: 'user', meta: writerMeta}},
+      ])
+    } finally {
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('reads and writes agent memory through signed actions', async () => {
     const {db, dataDir, cleanup} = createTestState()
     try {
