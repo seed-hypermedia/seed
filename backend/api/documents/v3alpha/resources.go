@@ -162,6 +162,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 					}, lastCursor.BlobID, readable); err != nil {
 						return err
 					}
+
 					sourceVersion = blob.NewVersion(heads...).String()
 					sourceVersions[lastCursor.BlobID] = sourceVersion
 				}
