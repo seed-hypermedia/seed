@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"seed/backend/api/apitest"
 	"seed/backend/blob"
 	"seed/backend/core/coretest"
 	documents "seed/backend/genproto/documents/v3alpha"
@@ -58,18 +59,28 @@ func TestCommitSignedMove(t *testing.T) {
 				signedCIDs = append(signedCIDs, live.CID, redirect.CID)
 			}
 
+			var collision *documents.Document
 			want := codes.OK
 			switch mode {
 			case "source-only writer":
 				want = codes.PermissionDenied
 			case "collision":
-				publishRedirectTestDoc(ctx, t, s, "main", space.String(), "/dest/moved/extra", "Collision anywhere under new root")
+				collision = publishRedirectTestDoc(ctx, t, s, "main", space.String(), "/dest/moved/extra", "Collision anywhere under new root")
 				want = codes.AlreadyExists
 			case "new child":
 				publishRedirectTestDoc(ctx, t, s, "main", space.String(), "/source/new", "New child")
 				want = codes.FailedPrecondition
 			case "edited child":
-				child = publishRedirectTestDoc(ctx, t, s, "main", space.String(), "/source/child", "Edited child")
+				previousVersion := child.Version
+				var err error
+				child, err = s.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+					SigningKeyName: "main", Account: space.String(), Path: "/source/child", BaseVersion: previousVersion,
+					Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_ReplaceBlock{
+						ReplaceBlock: &documents.Block{Id: "a", Type: "paragraph", Text: "Edited child"},
+					}}},
+				})
+				require.NoError(t, err)
+				require.NotEqual(t, previousVersion, child.Version)
 				want = codes.FailedPrecondition
 			}
 			err := s.idx.CommitSignedMove(ctx, space, signer.Principal(), "/source", "/dest/moved", entries)
@@ -92,6 +103,12 @@ func TestCommitSignedMove(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, "/dest/moved"+suffix, old.GetRedirectInfo().GetPath())
 				require.False(t, old.GetRedirectInfo().GetRepublish())
+			}
+			if collision != nil {
+				occupied, err := read("/dest/moved/extra")
+				require.NoError(t, err)
+				require.Equal(t, collision.Version, occupied.Version)
+				require.Equal(t, collision.Genesis, occupied.Genesis)
 			}
 			for _, c := range signedCIDs {
 				has, err := s.idx.Has(ctx, c)
