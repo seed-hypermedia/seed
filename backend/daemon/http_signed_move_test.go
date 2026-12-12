@@ -65,6 +65,7 @@ func TestHTTPSignedMove(t *testing.T) {
 		t.Helper()
 		payload := signedMovePayload{Space: space.String(), From: "/source", To: to}
 		var cids []cid.Cid
+
 		for _, item := range []struct {
 			doc    *documents.Document
 			suffix string
@@ -82,6 +83,7 @@ func TestHTTPSignedMove(t *testing.T) {
 			payload.Entries = append(payload.Entries, blob.SignedMoveEntry{Live: live.Data, Redirect: redirect.Data})
 			cids = append(cids, live.CID, redirect.CID)
 		}
+
 		raw, err := json.Marshal(payload)
 		require.NoError(t, err)
 		sig, err := key.Sign(signedMoveDigest(raw))
@@ -98,9 +100,11 @@ func TestHTTPSignedMove(t *testing.T) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/json")
+
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
+
 		resp, err := client.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
@@ -132,6 +136,7 @@ func TestHTTPSignedMove(t *testing.T) {
 	post("invalid", move, http.StatusUnauthorized)
 	tampered := move
 	var payload signedMovePayload
+
 	require.NoError(t, json.Unmarshal(move.Payload, &payload))
 	payload.Entries = payload.Entries[:1]
 	tampered.Payload, err = json.Marshal(payload)
@@ -148,6 +153,7 @@ func TestHTTPSignedMove(t *testing.T) {
 		_, err := read(p)
 		require.Equal(t, codes.NotFound, status.Code(err))
 	}
+
 	assertBlobs(failedCIDs, false)
 
 	post(auth.BearerToken, move, http.StatusNoContent)

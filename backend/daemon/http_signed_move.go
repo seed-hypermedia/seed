@@ -48,25 +48,30 @@ func signedMoveHandler(commit func(context.Context, core.Principal, core.Princip
 
 		// 256 pairs of up to 16 KiB refs (base64 in JSON), plus the envelope.
 		const maxBody = 12 << 20
+
 		defer r.Body.Close()
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 		d.DisallowUnknownFields()
 		var envelope signedMoveEnvelope
+
 		err := d.Decode(&envelope)
 		if err == nil {
-			if err = d.Decode(new(json.RawMessage)); err == io.EOF {
+			if err = d.Decode(new(json.RawMessage)); errors.Is(err, io.EOF) {
 				err = nil
 			} else if err == nil {
 				err = errors.New("trailing JSON")
 			}
 		}
+
 		if err != nil {
 			var tooLarge *http.MaxBytesError
+
 			if errors.As(err, &tooLarge) {
 				http.Error(w, "signed move is too large", http.StatusRequestEntityTooLarge)
 			} else {
 				http.Error(w, "invalid signed move envelope", http.StatusBadRequest)
 			}
+
 			return
 		}
 
@@ -77,17 +82,21 @@ func signedMoveHandler(commit func(context.Context, core.Principal, core.Princip
 		}
 
 		var payload signedMovePayload
+
 		if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
 			http.Error(w, "invalid signed move payload", http.StatusBadRequest)
 			return
 		}
+
 		space, err := core.DecodePrincipal(payload.Space)
 		if err != nil {
 			http.Error(w, "invalid move space", http.StatusBadRequest)
 			return
 		}
+
 		if err := commit(r.Context(), space, caller, payload.From, payload.To, payload.Entries); err != nil {
 			var code int
+
 			switch status.Code(err) {
 			case codes.InvalidArgument:
 				code = http.StatusBadRequest
@@ -102,13 +111,16 @@ func signedMoveHandler(commit func(context.Context, core.Principal, core.Princip
 			default:
 				code = http.StatusInternalServerError
 			}
+
 			if code >= 500 {
 				http.Error(w, http.StatusText(code), code)
 			} else {
 				http.Error(w, status.Convert(err).Message(), code)
 			}
+
 			return
 		}
+
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
