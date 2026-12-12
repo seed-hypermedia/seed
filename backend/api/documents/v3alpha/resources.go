@@ -60,10 +60,21 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 		return nil, status.Errorf(codes.InvalidArgument, "failed to parse account '%s': %v", targetURL.Host, err)
 	}
 
+	// A paragraph scope selects its block ID across all target revisions. Look
+	// up the underlying resource, not the full versioned or fragment IRI.
+	blockID := blockIDFromCitationFragment(targetURL.Fragment)
+	if targetURL.Fragment != "" && blockID == "" {
+		return nil, status.Error(codes.InvalidArgument, "citation fragment must name a block")
+	}
+	targetIRI, err := blob.NewIRI(targetAccount, targetURL.Path)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid citation target path: %v", err)
+	}
+
 	var cursor citationsCursor
 	if in.PageToken != "" {
-		if err := cursor.FromString(in.PageToken); err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "failed to decode page token: %v", err)
+		if err := cursor.FromString(in.PageToken); err != nil || cursor.BlobID <= 0 || cursor.LinkID <= 0 {
+			return nil, status.Error(codes.InvalidArgument, "invalid citations page token")
 		}
 	}
 
@@ -86,11 +97,11 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 		if err := sqlitex.Exec(conn, qResourceLookupID(), func(stmt *sqlite.Stmt) error {
 			eid = stmt.ColumnInt64(0)
 			return nil
-		}, in.Iri); err != nil {
+		}, targetIRI.String()); err != nil {
 			return err
 		}
 
-		commentExists, err := citationCommentExists(conn, in.Iri)
+		commentExists, err := citationCommentExists(conn, targetIRI.String())
 		if err != nil {
 			return err
 		}
@@ -101,6 +112,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 
 		var lastCursor citationsCursor
 		var count int32
+		sourceVersions := make(map[int64]string)
 		if err := sqlitex.Exec(conn, qListCitations(in.ReverseOrder), func(stmt *sqlite.Stmt) error {
 			if count == in.PageSize {
 				resp.NextPageToken = lastCursor.String()
@@ -110,6 +122,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 			count++
 
 			var (
+				sourceVersion string
 				sourceDoc     string
 				source        = stmt.ColumnText(0)
 				sourceBlob    = cid.NewCidV1(uint64(stmt.ColumnInt64(1)), stmt.ColumnBytesUnsafe(2)).String()
@@ -135,6 +148,20 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 				ts = tsid.Timestamp()
 				sourceDoc = source
 				source = "hm://" + author + "/" + tsid.String()
+			} else {
+				var ok bool
+				sourceVersion, ok = sourceVersions[lastCursor.BlobID]
+				if !ok {
+					var heads []cid.Cid
+					if err := sqlitex.Exec(conn, qCitationSourceHeads(), func(stmt *sqlite.Stmt) error {
+						heads = append(heads, cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)))
+						return nil
+					}, lastCursor.BlobID, readable); err != nil {
+						return err
+					}
+					sourceVersion = blob.NewVersion(heads...).String()
+					sourceVersions[lastCursor.BlobID] = sourceVersion
+				}
 			}
 			// Only Comment tombstones set extra_attrs.deleted (see blob_comment.go); a Ref
 			// tombstone is recorded as `tombstone` and document deletions are handled in
@@ -147,6 +174,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 				Source:        source,
 				SourceType:    blobType,
 				SourceContext: anchor,
+				SourceVersion: sourceVersion,
 				SourceBlob: &documents.Citation_BlobInfo{
 					Cid:        sourceBlob,
 					Author:     author,
@@ -161,7 +189,10 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 			})
 
 			return nil
-		}, eid, readable, cursor.BlobID, cursor.LinkID, in.PageSize); err != nil {
+		}, map[string]any{
+			":target": eid, ":readable_areas": readable, ":target_block": blockID,
+			":blob_id": cursor.BlobID, ":link_id": cursor.LinkID, ":page_size": in.PageSize,
+		}); err != nil {
 			return err
 		}
 
@@ -186,7 +217,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 		}
 	}
 	resp.Citations = uniqueCitations
-	if err := srv.addTargetBlockRevisions(ctx, in.Iri, targetAccount, targetURL.Path, resp.Citations); err != nil {
+	if err := srv.addTargetBlockRevisions(ctx, targetIRI.String(), targetAccount, targetURL.Path, resp.Citations); err != nil {
 		return nil, err
 	}
 
@@ -670,6 +701,24 @@ var qCitationCommentExists = dqb.Str(`
 	LIMIT 1
 `)
 
+// Use the Ref's Change heads, not the CID of the Ref itself. The reader's
+// version format is the sorted dot-separated head set (including merged Refs).
+var qCitationSourceHeads = dqb.Str(`
+	SELECT b.codec, b.multihash
+	FROM blob_links l
+	JOIN blobs b ON b.id = l.target
+	WHERE l.source = :ref
+	AND l.type = 'ref/head'
+	AND ` + sqlaccess.BlobReadable("b.id", ":readable_areas") + `
+`)
+
+// Match one block ID, optionally followed by an expanded or range suffix.
+// Compare the fragment before paging, not a prefix or a specific target version.
+const citationBlockFilter = `(:target_block = '' OR
+  rtrim(CASE WHEN instr(resource_links.extra_attrs->>'f', '[') > 0
+    THEN substr(resource_links.extra_attrs->>'f', 1, instr(resource_links.extra_attrs->>'f', '[') - 1)
+    ELSE resource_links.extra_attrs->>'f' END, '+') = :target_block)`
+
 // qListCitationsTpl lists the blobs that link to a resource.
 //
 // The Comment arm walks redirect chains backwards from the target (the redirected CTE
@@ -700,8 +749,7 @@ var qCitationCommentExists = dqb.Str(`
 // is MATERIALIZED on purpose too: it is the plain per-link set without any view join
 // (a LEFT JOIN on the old public blobs view inside a materialized CTE made SQLite 3.45
 // materialize the whole view and scan it per row), and the visibility filter lives in
-// visible_changes so that :readable_areas keeps its position in the positional bind order
-// (:target, :readable_areas, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
+// visible_changes. Measured on a 6.5 GB desktop
 // database under the vendored SQLite 3.45 with cached prepared statements: 195ms ->
 // 2.1ms on the heaviest target, 2.3ms -> 1.9ms on a document with 142 self-links,
 // faster on every other target tried.
@@ -745,6 +793,7 @@ changes AS MATERIALIZED (
   JOIN structural_blobs ON structural_blobs.id = resource_links.source
   WHERE resource_links.target = :target
   AND structural_blobs.type = 'Change'
+  AND ` + citationBlockFilter + `
 ),
 visible_changes AS (
   SELECT changes.*
@@ -842,6 +891,7 @@ JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
 AND structural_blobs.type IN ('Comment')
+AND ` + citationBlockFilter + `
 AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY source_iri, link_id, target_version, target_fragment
 

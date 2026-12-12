@@ -258,7 +258,8 @@ export class PushResourcesProgress extends Message<PushResourcesProgress> {
  */
 export class ListCitationsRequest extends Message<ListCitationsRequest> {
   /**
-   * Required. IRI of the cited resource.
+   * Required. IRI of the cited resource. A block fragment scopes citations to that block
+   * across target versions; any target-version hint is ignored.
    *
    * @generated from field: string iri = 1;
    */
@@ -461,6 +462,14 @@ export class Citation extends Message<Citation> {
    */
   citationType = "";
 
+  /**
+   * Optional. Reader revision of a citing document, to use with source and source_context.
+   * For a Comment use source (comment ID) and source_document (host document) instead.
+   *
+   * @generated from field: string source_version = 12;
+   */
+  sourceVersion = "";
+
   constructor(data?: PartialMessage<Citation>) {
     super();
     proto3.util.initPartial(data, this);
@@ -480,6 +489,7 @@ export class Citation extends Message<Citation> {
     { no: 8, name: "target_fragment", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "target_block_revision", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 9, name: "citation_type", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 12, name: "source_version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Citation {

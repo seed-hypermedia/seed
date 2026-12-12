@@ -1,5 +1,10 @@
 import {encode as cborEncode} from '@ipld/dag-cbor'
-import {packHmId, type HMGetRequest, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  listCitationsQueryParams,
+  packHmId,
+  type HMGetRequest,
+  type UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {serializeQueryString} from './input-querystring'
 import {deserialize} from 'superjson'
 
@@ -79,9 +84,7 @@ const QUERY_PARAM_SERIALIZERS: Partial<Record<HMGetRequest['key'], (input: any) 
   Account: (input: string) => ({id: input}),
   Resource: (input: UnpackedHypermediaId) => ({id: packHmId(input)}),
   ResourceMetadata: (input: UnpackedHypermediaId) => ({id: packHmId(input)}),
-  ListCitations: (input: {targetId: UnpackedHypermediaId}) => ({
-    targetId: packHmId(input.targetId),
-  }),
+  ListCitations: listCitationsQueryParams,
   ListChanges: (input: {targetId: UnpackedHypermediaId}) => ({
     targetId: packHmId(input.targetId),
   }),

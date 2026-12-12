@@ -6,6 +6,7 @@ import {
   type HMRequest,
   HMActionSchema,
   HMRequestSchema,
+  listCitationsQueryParams,
   packHmId,
 } from './hm-types'
 import {encode as cborEncode} from '@ipld/dag-cbor'
@@ -179,9 +180,7 @@ const QUERY_PARAM_SERIALIZERS = {
   ResourceMetadata: (input: Extract<HMRequest, {key: 'ResourceMetadata'}>['input']) => ({
     id: packHmId(input),
   }),
-  ListCitations: (input: Extract<HMRequest, {key: 'ListCitations'}>['input']) => ({
-    targetId: packHmId(input.targetId),
-  }),
+  ListCitations: listCitationsQueryParams,
   ListChanges: (input: Extract<HMRequest, {key: 'ListChanges'}>['input']) => ({
     targetId: packHmId(input.targetId),
   }),
