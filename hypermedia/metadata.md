@@ -13,6 +13,7 @@ A value that names an [account](./protocol/identity.md) or a document is a link.
 | --- | --- | --- |
 | `name` | string | the document or [space](./protocol/spaces.md) title <!-- id:uc52ztCZ --> |
 | `summary` | string | a short description shown in previews and cards <!-- id:wmTG08rh --> |
+| `intro` | string | how a space introduces itself; set on the [home document](./protocol/spaces.md), whose header shows it in place of the space `name`, which it falls back to when empty |
 | `icon` | `ipfs://` | a square document or space image <!-- id:vhHgbWls --> |
 | `cover` | `ipfs://` | a wide cover image shown in headers and cards <!-- id:X5v-dwDB --> |
 | `thumbnail` | `ipfs://` | deprecated image field kept for older documents; use `icon` or `cover` <!-- id:Wdqe6bUa --> |

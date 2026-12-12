@@ -1,4 +1,4 @@
-import {BlockSchema, TypesMatch, defaultBlockSchema, defaultProps} from '@shm/editor/blocknote/core'
+import {BlockSchema, defaultBlockSchema, defaultProps} from '@shm/editor/blocknote/core'
 import {ButtonBlock} from '@shm/editor/button'
 import {EmbedBlock} from '@shm/editor/embed-block'
 import {FileBlock} from '@shm/editor/file'
@@ -55,5 +55,3 @@ export const hmBlockSchema: BlockSchema = {
   slot: SlotBlock,
   unknown: UnknownBlock,
 }
-
-export type HMBlockSchema = TypesMatch<typeof hmBlockSchema>

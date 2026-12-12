@@ -127,9 +127,9 @@ export class DevDirectorySync {
         assertCurrent()
         return this.client.publish(input)
       },
-      putBlob: (blob, options) => {
+      putBlob: (blob, area, options) => {
         assertCurrent()
-        return this.client.putBlob(blob, options)
+        return this.client.putBlob(blob, area, options)
       },
     }
     const written: string[] = []

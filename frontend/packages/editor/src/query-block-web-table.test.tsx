@@ -39,7 +39,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
             activitySummary: {commentCount: 0, latestCommentTime: null},
             generationInfo: {},
             metadata: {name: 'Visible Table Note'},
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
           },
         ],
         interactionSummaries: {},

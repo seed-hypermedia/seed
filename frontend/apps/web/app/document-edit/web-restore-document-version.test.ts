@@ -53,7 +53,7 @@ function doc(overrides: Partial<HMDocument>): HMDocument {
     authors: [],
     content: [],
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: '',
     updateTime: '',
     genesis: 'genesis',

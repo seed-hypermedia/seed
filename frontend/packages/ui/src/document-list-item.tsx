@@ -35,6 +35,7 @@ import {Download, Trash} from './icons'
 import {MergedBadge} from './merged-badge'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -323,6 +324,7 @@ export function DocumentListItem({
               </SizableText>
               {!!draftId && <DraftBadge />}
               {isPrivate && <PrivateBadge size="sm" />}
+              {!draftId && <DocumentPrivacyLock uid={id.uid} visibility={visibility} inheritedOnly />}
               {headCount > 1 && <MergedBadge count={headCount} size="sm" />}
               {pinState?.isOutdated && (
                 <Tooltip content="Changed since you pinned it">

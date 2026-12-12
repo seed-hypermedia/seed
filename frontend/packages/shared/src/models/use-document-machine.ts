@@ -16,16 +16,8 @@ import {
   DocumentMachineContext,
   DocumentMachineEvent,
   DocumentMachineInput,
-  DiscardDraftInput,
-  PendingRebase,
-  PublishInput,
-  RenameDocumentInput,
-  RenameDocumentOutput,
-  RenameDraftInput,
   shouldAllowDraftOverlay,
   TransientResourceError,
-  WriteDraftOutput,
-  WriteDraftInput,
 } from './document-machine'
 import {EditorHandlers, EditorHandlersContext} from './editor-handlers-context'
 import {useAccount, useChanges} from './entity'
@@ -37,17 +29,6 @@ export type DocumentMachineActorRef = ActorRefFrom<typeof documentMachine>
 
 /** Snapshot type for the document machine. */
 export type DocumentMachineSnapshot = SnapshotFrom<typeof documentMachine>
-
-// -- Provided actors interface --
-
-/** Actors that must be provided via `.provide()` before instantiating the machine. */
-export type DocumentMachineProvidedActors = {
-  writeDraft: (input: WriteDraftInput) => Promise<WriteDraftOutput>
-  publishDocument: (input: PublishInput) => Promise<HMDocument>
-  discardDraft: (input: DiscardDraftInput) => Promise<void>
-  renameDocument: (input: RenameDocumentInput) => Promise<RenameDocumentOutput>
-  renameDraft: (input: RenameDraftInput) => Promise<{path: string[]}>
-}
 
 // -- React context --
 
@@ -548,23 +529,6 @@ export function useDraftResolutionSync(
 }
 
 /**
- * @deprecated Use `useDraftResolutionSync` instead. This hook sends `draft.existing`
- * which doesn't wait for draft content to load, causing race conditions on reload.
- */
-export function useExistingDraftSync(existingDraft: {id: string} | false | undefined) {
-  const actorRef = useDocumentMachineRef()
-  const prevDraftIdRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    const draftId = existingDraft ? existingDraft.id : null
-    if (draftId && draftId !== prevDraftIdRef.current) {
-      prevDraftIdRef.current = draftId
-      actorRef.send({type: 'draft.existing', draftId})
-    }
-  }, [actorRef, existingDraft])
-}
-
-/**
  * Sync transient resource fetch state (refetch errors, discovery flapping, transient
  * not-found) into the machine. Dispatches `resource.transientError` when a non-null
  * error appears or changes, and `resource.recovered` once the resource fetch is healthy
@@ -600,29 +564,9 @@ function sameTransientError(a: TransientResourceError, b: TransientResourceError
 
 // -- Selectors --
 
-/** Whether the machine is in the `loading` state. */
-export function selectIsLoading(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('loading')
-}
-
-/** Whether the machine is in the `loaded` state. */
-export function selectIsLoaded(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('loaded')
-}
-
 /** Whether the machine is in any `editing` sub-state. */
 export function selectIsEditing(snapshot: DocumentMachineSnapshot): boolean {
   return snapshot.matches('editing')
-}
-
-/** Whether the machine is in any `publishing` sub-state. */
-export function selectIsPublishing(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('publishing')
-}
-
-/** Whether the machine is in the `error` state. */
-export function selectIsError(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('error')
 }
 
 /** Whether the current user can edit this document. */
@@ -669,11 +613,6 @@ export function selectBindingSchemaDrafts(
   snapshot: DocumentMachineSnapshot,
 ): DocumentMachineContext['bindingSchemaDrafts'] {
   return snapshot.context.bindingSchemaDrafts
-}
-
-/** Whether there are unsaved changes (draft created + in editing state). */
-export function selectHasUnsavedChanges(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.context.draftCreated && snapshot.matches('editing')
 }
 
 /** The current document data. */
@@ -742,23 +681,9 @@ export function selectNavigation(snapshot: DocumentMachineSnapshot): HMNavigatio
   return snapshot.context.navigation
 }
 
-/** Non-fatal resource fetch state surfaced by the consumer; `null` when the resource is healthy. */
-export function selectTransientResourceError(snapshot: DocumentMachineSnapshot): TransientResourceError {
-  return snapshot.context.transientResourceError
-}
-
-export function selectError(snapshot: DocumentMachineSnapshot): unknown {
-  return snapshot.context.error
-}
-
 /** The full machine context. */
 export function selectContext(snapshot: DocumentMachineSnapshot): DocumentMachineContext {
   return snapshot.context
-}
-
-/** The type derived by the document machine from effective content. */
-export function selectDocumentType(snapshot: DocumentMachineSnapshot) {
-  return snapshot.context.documentType
 }
 
 /** Whether the document machine has a loaded document in its context. */
@@ -848,9 +773,6 @@ export function selectRenderableBlocks(snapshot: DocumentMachineSnapshot): HMBlo
   return ctx.document?.content ?? []
 }
 
-/** The blocks the editor should render: draft content (if available) or published document content. */
-export const selectBlocks = selectRenderableBlocks
-
 /**
  * The draft's blocks regardless of the hidden preview flag: draft content whenever the current
  * route allows the draft, otherwise the published document's content. Unlike `selectBlocks`,
@@ -863,21 +785,11 @@ export function selectDraftBlocks(snapshot: DocumentMachineSnapshot): HMBlockNod
   return ctx.document?.content ?? []
 }
 
-/** Published content in editor-block format. Baseline for unpublished-change diffs. */
-export function selectEditorBaseline(snapshot: DocumentMachineSnapshot): EditorBlock[] | null {
-  return snapshot.context.editorBaseline
-}
-
-/** Cursor position saved in the draft file, or null if none. */
-export function selectDraftCursorPosition(snapshot: DocumentMachineSnapshot): number | null {
-  return snapshot.context.draftCursorPosition
-}
-
 /** Save status derived from editing sub-states. */
 export function selectSaveStatus(snapshot: DocumentMachineSnapshot): 'idle' | 'changed' | 'saving' | 'saved' {
-  if (snapshot.matches({editing: {draft: 'creating'}}) || snapshot.matches({editing: {draft: 'saving'}}))
-    return 'saving'
-  if (snapshot.matches({editing: {draft: 'changed'}})) return 'changed'
+  if (snapshot.matches({editing: {draft: 'saving'}})) return 'saving'
+  if (snapshot.matches({editing: {draft: 'changed'}}) || snapshot.matches({editing: {draft: 'failed'}}))
+    return 'changed'
   if (snapshot.context.draftCreated && snapshot.matches({editing: {draft: 'idle'}})) return 'saved'
   return 'idle'
 }
@@ -887,16 +799,6 @@ export function selectSaveIndicatorStatus(snapshot: DocumentMachineSnapshot): 'h
   if (snapshot.matches({editing: {saveIndicator: 'saving'}})) return 'saving'
   if (snapshot.matches({editing: {saveIndicator: 'saved'}})) return 'saved'
   return 'hidden'
-}
-
-/** The snapshot'd base blocks (set when entering editing). */
-export function selectBaseBlocks(snapshot: DocumentMachineSnapshot): HMBlockNode[] | null {
-  return snapshot.context.baseBlocks
-}
-
-/** Block IDs touched locally during this editing session. */
-export function selectMineTouchedIds(snapshot: DocumentMachineSnapshot): string[] {
-  return snapshot.context.mineTouchedIds
 }
 
 // Cached so `useDocumentSelector` sees a stable reference across unchanged snapshots.
@@ -910,16 +812,6 @@ export function selectDiscardChildDraftIds(snapshot: DocumentMachineSnapshot): s
     !Array.from(ids).every((id, index) => id === lastDiscardChildDraftIds[index])
   if (changed) lastDiscardChildDraftIds = Array.from(ids)
   return lastDiscardChildDraftIds
-}
-
-/** Remote document stashed while editing (null when no pending update). */
-export function selectPendingRemoteDocument(snapshot: DocumentMachineSnapshot): HMDocument | null {
-  return snapshot.context.pendingRemoteDocument
-}
-
-/** Pending rebase classification (auto/conflict/null). */
-export function selectPendingRebase(snapshot: DocumentMachineSnapshot): PendingRebase | null {
-  return snapshot.context.pendingRebase
 }
 
 /** Whether the draft machine is in the editing.draft.idle sub-state (safe-to-apply rebase gate). */
@@ -1493,10 +1385,4 @@ export function useAutoRebase({
 
 // Re-export machine and types for convenience
 export {documentMachine} from './document-machine'
-export type {
-  DocumentMachineContext,
-  DocumentMachineEvent,
-  DocumentMachineInput,
-  DiscardDraftInput,
-  PendingRebase,
-} from './document-machine'
+export type {DocumentMachineContext, DocumentMachineInput} from './document-machine'

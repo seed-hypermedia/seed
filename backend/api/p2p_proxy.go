@@ -29,39 +29,95 @@ func (p *p2pProxy) RegisterServer(srv grpc.ServiceRegistrar) {
 	p2p.RegisterSyncingServer(srv, p)
 }
 
-func (p *p2pProxy) AnnounceBlobs(in *p2p.AnnounceBlobsRequest, stream p2p.Syncing_AnnounceBlobsServer) error {
+func (p *p2pProxy) Summarize(ctx context.Context, in *p2p.SummarizeRequest) (*p2p.SummarizeResponse, error) {
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.Summarize(ctx, in)
+}
+
+func (p *p2pProxy) Resolve(ctx context.Context, in *p2p.ResolveRequest) (*p2p.ResolveResponse, error) {
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return client.Resolve(ctx, in)
+}
+
+func (p *p2pProxy) Fetch(in *p2p.FetchRequest, stream p2p.Syncing_FetchServer) error {
 	ctx := stream.Context()
+
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return err
+	}
+
+	resp, err := client.Fetch(ctx, in)
+	if err != nil {
+		return err
+	}
+
+	return forwardStream(resp.Recv, stream.Send)
+}
+
+func (p *p2pProxy) Put(stream p2p.Syncing_PutServer) error {
+	ctx := stream.Context()
+
+	client, err := p.syncingClient(ctx)
+	if err != nil {
+		return err
+	}
+
+	out, err := client.Put(ctx)
+	if err != nil {
+		return err
+	}
+
+	sendErr := make(chan error, 1)
+	go func() {
+		if err := forwardStream(stream.Recv, out.Send); err != nil {
+			sendErr <- err
+			return
+		}
+
+		sendErr <- out.CloseSend()
+	}()
+
+	if err := forwardStream(out.Recv, stream.Send); err != nil {
+		return err
+	}
+
+	return <-sendErr
+}
+
+func (p *p2pProxy) syncingClient(ctx context.Context) (p2p.SyncingClient, error) {
 	pid, err := p.targetPeer(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	client, err := p.node.SyncingClient(ctx, pid)
-	if err != nil {
-		return err
-	}
+	return p.node.SyncingClient(ctx, pid)
+}
 
-	resp, err := client.AnnounceBlobs(ctx, in)
-	if err != nil {
-		return err
-	}
-
+func forwardStream[T any](recv func() (T, error), send func(T) error) error {
 	for {
-		msg, err := resp.Recv()
+		msg, err := recv()
 		if errors.Is(err, io.EOF) {
-			break
+			return nil
 		}
 		if err != nil {
 			return err
 		}
 
-		if err := stream.Send(msg); err != nil {
+		if err := send(msg); err != nil {
 			return err
 		}
 	}
-
-	return nil
 }
+
 func (p *p2pProxy) ListBlobs(in *p2p.ListBlobsRequest, stream p2p.P2P_ListBlobsServer) error {
 	ctx := stream.Context()
 
@@ -111,20 +167,6 @@ func (p *p2pProxy) ListPeers(ctx context.Context, in *p2p.ListPeersRequest) (*p2
 	return client.ListPeers(ctx, in)
 }
 
-func (p *p2pProxy) ListSpaces(ctx context.Context, in *p2p.ListSpacesRequest) (*p2p.ListSpacesResponse, error) {
-	pid, err := p.targetPeer(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	client, err := p.node.Client(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-
-	return client.ListSpaces(ctx, in)
-}
-
 func (p *p2pProxy) RequestInvoice(ctx context.Context, in *p2p.RequestInvoiceRequest) (*p2p.RequestInvoiceResponse, error) {
 	pid, err := p.targetPeer(ctx)
 	if err != nil {
@@ -137,20 +179,6 @@ func (p *p2pProxy) RequestInvoice(ctx context.Context, in *p2p.RequestInvoiceReq
 	}
 
 	return client.RequestInvoice(ctx, in)
-}
-
-func (p *p2pProxy) ReconcileBlobs(ctx context.Context, in *p2p.ReconcileBlobsRequest) (*p2p.ReconcileBlobsResponse, error) {
-	pid, err := p.targetPeer(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	client, err := p.node.SyncingClient(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
-
-	return client.ReconcileBlobs(ctx, in)
 }
 
 func (p *p2pProxy) Authenticate(ctx context.Context, in *p2p.AuthenticateRequest) (*p2p.AuthenticateResponse, error) {

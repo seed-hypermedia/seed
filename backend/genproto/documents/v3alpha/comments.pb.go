@@ -491,9 +491,9 @@ type Comment struct {
 	Version string `protobuf:"bytes,11,opt,name=version,proto3" json:"version,omitempty"`
 	// Timestamp when the comment was last updated.
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
-	// Visibility of the comment, inherited from the target document at creation time.
-	// Empty string means public visibility.
-	Visibility    string `protobuf:"bytes,15,opt,name=visibility,proto3" json:"visibility,omitempty"`
+	// Visibility of the comment: the area it's in, usually the one of the document it's on.
+	// Field 15 held it as the blob's raw string, which was empty for the default area.
+	Visibility    ResourceVisibility `protobuf:"varint,16,opt,name=visibility,proto3,enum=com.seed.documents.v3alpha.ResourceVisibility" json:"visibility,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -626,11 +626,11 @@ func (x *Comment) GetUpdateTime() *timestamppb.Timestamp {
 	return nil
 }
 
-func (x *Comment) GetVisibility() string {
+func (x *Comment) GetVisibility() ResourceVisibility {
 	if x != nil {
 		return x.Visibility
 	}
-	return ""
+	return ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT
 }
 
 // Request to update a comment.
@@ -966,7 +966,7 @@ const file_documents_v3alpha_comments_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"\x7f\n" +
 	"\x14ListCommentsResponse\x12?\n" +
 	"\bcomments\x18\x01 \x03(\v2#.com.seed.documents.v3alpha.CommentR\bcomments\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xdb\x04\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x91\x05\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0etarget_account\x18\x02 \x01(\tR\rtargetAccount\x12\x1f\n" +
@@ -988,10 +988,10 @@ const file_documents_v3alpha_comments_proto_rawDesc = "" +
 	"capability\x12\x18\n" +
 	"\aversion\x18\v \x01(\tR\aversion\x12;\n" +
 	"\vupdate_time\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\x12\x1e\n" +
+	"updateTime\x12N\n" +
 	"\n" +
-	"visibility\x18\x0f \x01(\tR\n" +
-	"visibility\"\x7f\n" +
+	"visibility\x18\x10 \x01(\x0e2..com.seed.documents.v3alpha.ResourceVisibilityR\n" +
+	"visibilityJ\x04\b\x0f\x10\x10\"\x7f\n" +
 	"\x14UpdateCommentRequest\x12=\n" +
 	"\acomment\x18\x01 \x01(\v2#.com.seed.documents.v3alpha.CommentR\acomment\x12(\n" +
 	"\x10signing_key_name\x18\x02 \x01(\tR\x0esigningKeyName\"P\n" +
@@ -1049,7 +1049,8 @@ var file_documents_v3alpha_comments_proto_goTypes = []any{
 	(*ListCommentVersionsResponse)(nil),  // 13: com.seed.documents.v3alpha.ListCommentVersionsResponse
 	(*BlockNode)(nil),                    // 14: com.seed.documents.v3alpha.BlockNode
 	(*timestamppb.Timestamp)(nil),        // 15: google.protobuf.Timestamp
-	(*emptypb.Empty)(nil),                // 16: google.protobuf.Empty
+	(ResourceVisibility)(0),              // 16: com.seed.documents.v3alpha.ResourceVisibility
+	(*emptypb.Empty)(nil),                // 17: google.protobuf.Empty
 }
 var file_documents_v3alpha_comments_proto_depIdxs = []int32{
 	14, // 0: com.seed.documents.v3alpha.CreateCommentRequest.content:type_name -> com.seed.documents.v3alpha.BlockNode
@@ -1058,31 +1059,32 @@ var file_documents_v3alpha_comments_proto_depIdxs = []int32{
 	14, // 3: com.seed.documents.v3alpha.Comment.content:type_name -> com.seed.documents.v3alpha.BlockNode
 	15, // 4: com.seed.documents.v3alpha.Comment.create_time:type_name -> google.protobuf.Timestamp
 	15, // 5: com.seed.documents.v3alpha.Comment.update_time:type_name -> google.protobuf.Timestamp
-	7,  // 6: com.seed.documents.v3alpha.UpdateCommentRequest.comment:type_name -> com.seed.documents.v3alpha.Comment
-	7,  // 7: com.seed.documents.v3alpha.ListCommentVersionsResponse.versions:type_name -> com.seed.documents.v3alpha.Comment
-	0,  // 8: com.seed.documents.v3alpha.Comments.CreateComment:input_type -> com.seed.documents.v3alpha.CreateCommentRequest
-	1,  // 9: com.seed.documents.v3alpha.Comments.GetComment:input_type -> com.seed.documents.v3alpha.GetCommentRequest
-	2,  // 10: com.seed.documents.v3alpha.Comments.BatchGetComments:input_type -> com.seed.documents.v3alpha.BatchGetCommentsRequest
-	4,  // 11: com.seed.documents.v3alpha.Comments.ListComments:input_type -> com.seed.documents.v3alpha.ListCommentsRequest
-	5,  // 12: com.seed.documents.v3alpha.Comments.ListCommentsByAuthor:input_type -> com.seed.documents.v3alpha.ListCommentsByAuthorRequest
-	8,  // 13: com.seed.documents.v3alpha.Comments.UpdateComment:input_type -> com.seed.documents.v3alpha.UpdateCommentRequest
-	9,  // 14: com.seed.documents.v3alpha.Comments.DeleteComment:input_type -> com.seed.documents.v3alpha.DeleteCommentRequest
-	10, // 15: com.seed.documents.v3alpha.Comments.GetCommentReplyCount:input_type -> com.seed.documents.v3alpha.GetCommentReplyCountRequest
-	12, // 16: com.seed.documents.v3alpha.Comments.ListCommentVersions:input_type -> com.seed.documents.v3alpha.ListCommentVersionsRequest
-	7,  // 17: com.seed.documents.v3alpha.Comments.CreateComment:output_type -> com.seed.documents.v3alpha.Comment
-	7,  // 18: com.seed.documents.v3alpha.Comments.GetComment:output_type -> com.seed.documents.v3alpha.Comment
-	3,  // 19: com.seed.documents.v3alpha.Comments.BatchGetComments:output_type -> com.seed.documents.v3alpha.BatchGetCommentsResponse
-	6,  // 20: com.seed.documents.v3alpha.Comments.ListComments:output_type -> com.seed.documents.v3alpha.ListCommentsResponse
-	6,  // 21: com.seed.documents.v3alpha.Comments.ListCommentsByAuthor:output_type -> com.seed.documents.v3alpha.ListCommentsResponse
-	7,  // 22: com.seed.documents.v3alpha.Comments.UpdateComment:output_type -> com.seed.documents.v3alpha.Comment
-	16, // 23: com.seed.documents.v3alpha.Comments.DeleteComment:output_type -> google.protobuf.Empty
-	11, // 24: com.seed.documents.v3alpha.Comments.GetCommentReplyCount:output_type -> com.seed.documents.v3alpha.GetCommentReplyCountResponse
-	13, // 25: com.seed.documents.v3alpha.Comments.ListCommentVersions:output_type -> com.seed.documents.v3alpha.ListCommentVersionsResponse
-	17, // [17:26] is the sub-list for method output_type
-	8,  // [8:17] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	16, // 6: com.seed.documents.v3alpha.Comment.visibility:type_name -> com.seed.documents.v3alpha.ResourceVisibility
+	7,  // 7: com.seed.documents.v3alpha.UpdateCommentRequest.comment:type_name -> com.seed.documents.v3alpha.Comment
+	7,  // 8: com.seed.documents.v3alpha.ListCommentVersionsResponse.versions:type_name -> com.seed.documents.v3alpha.Comment
+	0,  // 9: com.seed.documents.v3alpha.Comments.CreateComment:input_type -> com.seed.documents.v3alpha.CreateCommentRequest
+	1,  // 10: com.seed.documents.v3alpha.Comments.GetComment:input_type -> com.seed.documents.v3alpha.GetCommentRequest
+	2,  // 11: com.seed.documents.v3alpha.Comments.BatchGetComments:input_type -> com.seed.documents.v3alpha.BatchGetCommentsRequest
+	4,  // 12: com.seed.documents.v3alpha.Comments.ListComments:input_type -> com.seed.documents.v3alpha.ListCommentsRequest
+	5,  // 13: com.seed.documents.v3alpha.Comments.ListCommentsByAuthor:input_type -> com.seed.documents.v3alpha.ListCommentsByAuthorRequest
+	8,  // 14: com.seed.documents.v3alpha.Comments.UpdateComment:input_type -> com.seed.documents.v3alpha.UpdateCommentRequest
+	9,  // 15: com.seed.documents.v3alpha.Comments.DeleteComment:input_type -> com.seed.documents.v3alpha.DeleteCommentRequest
+	10, // 16: com.seed.documents.v3alpha.Comments.GetCommentReplyCount:input_type -> com.seed.documents.v3alpha.GetCommentReplyCountRequest
+	12, // 17: com.seed.documents.v3alpha.Comments.ListCommentVersions:input_type -> com.seed.documents.v3alpha.ListCommentVersionsRequest
+	7,  // 18: com.seed.documents.v3alpha.Comments.CreateComment:output_type -> com.seed.documents.v3alpha.Comment
+	7,  // 19: com.seed.documents.v3alpha.Comments.GetComment:output_type -> com.seed.documents.v3alpha.Comment
+	3,  // 20: com.seed.documents.v3alpha.Comments.BatchGetComments:output_type -> com.seed.documents.v3alpha.BatchGetCommentsResponse
+	6,  // 21: com.seed.documents.v3alpha.Comments.ListComments:output_type -> com.seed.documents.v3alpha.ListCommentsResponse
+	6,  // 22: com.seed.documents.v3alpha.Comments.ListCommentsByAuthor:output_type -> com.seed.documents.v3alpha.ListCommentsResponse
+	7,  // 23: com.seed.documents.v3alpha.Comments.UpdateComment:output_type -> com.seed.documents.v3alpha.Comment
+	17, // 24: com.seed.documents.v3alpha.Comments.DeleteComment:output_type -> google.protobuf.Empty
+	11, // 25: com.seed.documents.v3alpha.Comments.GetCommentReplyCount:output_type -> com.seed.documents.v3alpha.GetCommentReplyCountResponse
+	13, // 26: com.seed.documents.v3alpha.Comments.ListCommentVersions:output_type -> com.seed.documents.v3alpha.ListCommentVersionsResponse
+	18, // [18:27] is the sub-list for method output_type
+	9,  // [9:18] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_documents_v3alpha_comments_proto_init() }

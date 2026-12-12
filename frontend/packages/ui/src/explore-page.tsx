@@ -38,6 +38,7 @@ import {packHmId} from '@shm/shared/utils/entity-id-url'
 import {Check, FileText, Globe, Loader2, MessageSquare, Pilcrow, Search, User} from 'lucide-react'
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {Button} from './button'
+import {SpacePrivateBadge} from './space-private-badge'
 import {Input} from './components/input'
 import {
   ActiveFilterChip,
@@ -772,6 +773,7 @@ function ExploreResultRow({
             <span className="text-muted-foreground text-[10px] font-semibold tracking-widest uppercase">
               {result.type}
             </span>
+            {result.type === 'space' ? <SpacePrivateBadge uid={result.id.uid} size="sm" /> : null}
           </span>
           <span className="text-muted-foreground mt-1 block text-xs">
             {result.breadcrumb?.join(' · ') || 'Explore result'}

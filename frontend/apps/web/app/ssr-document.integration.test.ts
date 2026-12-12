@@ -163,7 +163,7 @@ function createTestDocument(content: string): HMDocument {
     createTime: new Date().toISOString(),
     updateTime: new Date().toISOString(),
     genesis: false,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     metadata: {
       name: 'Test Document Title',
     },

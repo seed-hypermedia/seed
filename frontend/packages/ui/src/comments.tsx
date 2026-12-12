@@ -35,14 +35,24 @@ import {
   useDocumentComments,
   useDocumentDiscussions,
 } from '@shm/shared/models/comments'
-import {useIsCurrentUser, useResource} from '@shm/shared/models/entity'
+import {useAccount, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {Bookmark, Link, MessageSquare, Pencil, Trash2, X} from 'lucide-react'
-import {memo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {
+  type ComponentProps,
+  memo,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {SelectionContent} from './accessories'
 import {AccountAvatar} from './account-avatar'
 import {getBlockNodeById} from './blocks-content-utils'
@@ -159,6 +169,21 @@ export function CommentDiscussions({
 
   const selectedCommentLoaded =
     thread?.root.id === highlightedCommentId || thread?.replies.some((comment) => comment.id === highlightedCommentId)
+  // The document's comment list is cached with no expiry. A comment published after the list was
+  // fetched (a reply the reader was just notified about) is missing from it, so the thread showed
+  // only its older comments. Fetch the list again, once per requested comment: one that is still
+  // missing afterwards is deleted or not available here.
+  const refetchedForCommentRef = useRef<string | null>(null)
+  const commentsLoaded = !!commentsService.data
+  const commentsFetching = !!commentsService.isFetching
+  const refetchComments = commentsService.refetch
+  useEffect(() => {
+    if (!highlightedCommentId || !commentsLoaded || commentsFetching || selectedCommentLoaded) return
+    if (refetchedForCommentRef.current === highlightedCommentId) return
+    refetchedForCommentRef.current = highlightedCommentId
+    refetchComments?.()
+  }, [highlightedCommentId, commentsLoaded, commentsFetching, selectedCommentLoaded, refetchComments])
+
   useLayoutEffect(() => {
     const focusedElement = focusedCommentRef.current
     if (!focusedElement) return
@@ -334,6 +359,7 @@ export const Discussions = memo(function Discussions({
     acknowledgedRoots.current,
   )
   const groups = sortCommentGroupsByCreation(rootGroups)
+  const submittedIds = new Set(submittedRoots.map((root) => root.id))
   const {listRef, hasNewComments, scrollToBottom, heights} = useCommentsScroll(
     scrollKey ?? targetId.id,
     groups.map((group) => group.id),
@@ -378,6 +404,7 @@ export const Discussions = memo(function Discussions({
           {groups.map((group) => {
             const comment = group.comments[0]
             if (!comment) return null
+            const RootComment = submittedIds.has(comment.id) ? SubmittedRootComment : Comment
 
             return (
               <LazyCommentGroup
@@ -395,7 +422,7 @@ export const Discussions = memo(function Discussions({
                     targetDomain={targetDomain}
                   />
                 ) : (
-                  <Comment
+                  <RootComment
                     comment={comment}
                     authorId={comment.author}
                     authorMetadata={discussionsService.data?.authors?.[comment.author]?.metadata}
@@ -624,6 +651,21 @@ export const CommentGroup = memo(function CommentGroup({
     </div>
   )
 })
+
+// The composer warms this same account query. If it has not resolved yet, wait
+// for either it or the listing instead of briefly rendering the ID as a name.
+function SubmittedRootComment(props: ComponentProps<typeof Comment>) {
+  const account = useAccount(props.authorId)
+  const authorMetadata = account.data?.metadata?.name ? account.data.metadata : props.authorMetadata
+  if (!authorMetadata?.name && account.isFetching) {
+    return (
+      <div className="flex justify-center p-3" role="status">
+        <Spinner />
+      </div>
+    )
+  }
+  return <Comment {...props} authorMetadata={authorMetadata} />
+}
 
 export const Comment = memo(function Comment({
   comment,

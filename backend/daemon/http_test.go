@@ -6,12 +6,13 @@ import (
 	"net/http/httptest"
 	"seed/backend/blob"
 	"seed/backend/config"
+	"seed/backend/core/coretest"
 	"seed/backend/hmnet"
 	"seed/backend/storage"
 	"seed/backend/util/cleanup"
-	"seed/backend/util/sqlite/sqlitex"
 	"strings"
 	"testing"
+	"time"
 
 	"seed/backend/util/must"
 
@@ -191,30 +192,22 @@ func TestMakeBlobDAGJSONHandler_ServerMode(t *testing.T) {
 	// Offline exchange = local-only lookups, same wiring as cfg.Syncing.NoDiscovery.
 	fm := hmnet.NewFileManager(zap.NewNop(), idx, offline.Exchange(idx), idx)
 
-	// Create two blocks and store them.
+	// A blob stored but placed nowhere is served to nobody. A Profile placed
+	// in its space's public area is served to everyone.
 	privateData := []byte("private blob content")
-	publicData := []byte("public blob content")
-
 	privateCID := makeCID(t, privateData)
-	publicCID := makeCID(t, publicData)
-
 	privateBlk, err := blocks.NewBlockWithCid(privateData, privateCID)
 	require.NoError(t, err)
-	publicBlk, err := blocks.NewBlockWithCid(publicData, publicCID)
-	require.NoError(t, err)
-
 	require.NoError(t, idx.Put(context.Background(), privateBlk))
-	require.NoError(t, idx.Put(context.Background(), publicBlk))
 
-	// Mark the public blob as public via blob_visibility.
-	conn, release, err := db.WriteConn(context.Background())
+	alice := coretest.NewTester("alice").Account
+	profile, err := blob.NewProfile(alice, "Alice", "", "", blob.ProfileSettings{}, time.Now().Round(blob.ClockPrecision))
 	require.NoError(t, err)
-	require.NoError(t, sqlitex.Exec(conn,
-		`INSERT INTO blob_visibility (id, space) SELECT id, 0 FROM blobs WHERE multihash = ?`,
-		nil, publicCID.Hash()))
-	release()
-
-	// The private blob has no blob_visibility entry, so it's not in public_blobs.
+	publicCID := profile.CID
+	require.NoError(t, idx.Place(context.Background(), blob.Send{
+		Area:   blob.Area{Space: alice.Principal(), Kind: blob.AreaPublic},
+		Origin: blob.OriginLocal,
+	}, []blocks.Block{profile}))
 
 	t.Run("ServerMode=true blocks private blobs", func(t *testing.T) {
 		handler := serverModeMiddleware(true)(makeBlobDAGJSONHandler(fm))
@@ -223,10 +216,8 @@ func TestMakeBlobDAGJSONHandler_ServerMode(t *testing.T) {
 		rec := serveBlobDAGJSON(t, handler, privateCID.String())
 		require.Equal(t, http.StatusNotFound, rec.Code, "private blob must be blocked when ServerMode=true")
 
-		// Public blob should succeed (will fail at IPLD decode since raw codec, but not 404).
+		// The public blob is found.
 		rec = serveBlobDAGJSON(t, handler, publicCID.String())
-		// Raw codec blocks fail at the IPLD decode step with 400, not at the blockstore level.
-		// The key assertion is that it does NOT return 404 — the blob was found.
 		require.NotEqual(t, http.StatusNotFound, rec.Code, "public blob must be accessible when ServerMode=true")
 	})
 

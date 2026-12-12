@@ -606,7 +606,7 @@ func TestGetResource(t *testing.T) {
 func mustCreateComment(ctx context.Context, t *testing.T, idx *blob.Index, u *coretest.Tester, id blob.TSID, space core.Principal, path string, version []cid.Cid, threadRoot, replyParent cid.Cid, body []blob.CommentBlock, ts time.Time) blob.Encoded[*blob.Comment] {
 	t.Helper()
 
-	eb, err := blob.NewComment(u.Account, id, u.Account.Principal(), space, path, version, threadRoot, replyParent, body, blob.VisibilityPublic, ts.Round(blob.ClockPrecision))
+	eb, err := blob.NewComment(u.Account, id, u.Account.Principal(), space, path, version, threadRoot, replyParent, body, blob.VisibilityDefault, ts.Round(blob.ClockPrecision))
 	require.NoError(t, err)
 
 	// eb implements blocks.Block directly

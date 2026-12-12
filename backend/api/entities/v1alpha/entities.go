@@ -18,6 +18,7 @@ import (
 	"seed/backend/hlc"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/llm"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/dqb"
 	"seed/backend/util/errutil"
@@ -86,60 +87,18 @@ func isValidIriFilter(s string) bool {
 	return validIriFilterRe.MatchString(s)
 }
 
-func (srv *Server) shouldFilterPrivateForIRIGlob(ctx context.Context, iriGlob string) (bool, error) {
+// readableAreas returns what the caller may see, to bind for blob.SQLBlobReadable.
+func (srv *Server) readableAreas(ctx context.Context) (areas any, err error) {
 	if !srv.cfg.ServerMode {
-		return false, nil
+		return nil, nil
 	}
 
-	iriRaw := strings.TrimSuffix(iriGlob, "*")
-	return srv.shouldFilterPrivateForEntity(ctx, strings.TrimSuffix(iriRaw, "/"))
-}
+	err = srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err = blob.ReadableAreas(ctx, conn, true)
+		return err
+	})
 
-func (srv *Server) shouldFilterPrivateForEntity(ctx context.Context, entityID string) (bool, error) {
-	if !srv.cfg.ServerMode {
-		return false, nil
-	}
-
-	caller, ok := blob.GetAuthenticatedCaller(ctx)
-	if !ok {
-		return true, nil
-	}
-
-	account, _, ok := entityAccountPath(entityID)
-	if !ok {
-		return true, nil
-	}
-
-	allowed := false
-	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		ok, err := blob.CanWriteRootInDB(conn, account, caller)
-		if err != nil {
-			return err
-		}
-		allowed = ok
-		return nil
-	}); err != nil {
-		return true, err
-	}
-
-	return !allowed, nil
-}
-
-func entityAccountPath(entityID string) (core.Principal, string, bool) {
-	const prefix = "hm://"
-	if !strings.HasPrefix(entityID, prefix) {
-		return nil, "", false
-	}
-	rest := strings.TrimPrefix(entityID, prefix)
-	accountRaw, path, _ := strings.Cut(rest, "/")
-	account, err := core.DecodePrincipal(accountRaw)
-	if err != nil {
-		return nil, "", false
-	}
-	if path != "" {
-		path = "/" + strings.Trim(path, "/")
-	}
-	return account, path, true
+	return areas, err
 }
 
 const (
@@ -473,6 +432,8 @@ fts_data AS MATERIALIZED (
 -- documents that happen to share a genesis (republish, takeover, the old
 -- home-genesis bug) can no longer claim each other's hits.
 -- Contacts and profiles resolve through structural_blobs below, unchanged.
+-- The CROSS JOINs keep the picked rows as the outer loop: left to itself the
+-- planner scans every blob link in the database and probes the picked rows.
 seed_resources (rowid, kind, resource, generation) AS (
   SELECT f.rowid, 'c', f.resource, NULL
   FROM fts_data f
@@ -482,8 +443,8 @@ seed_resources (rowid, kind, resource, generation) AS (
 
   SELECT f.rowid, 'd', sb_ref.resource, sb_ref.extra_attrs->>'generation'
   FROM fts_data f
-  JOIN blob_links bl ON bl.target = f.blob_id AND bl.type = 'ref/head'
-  JOIN structural_blobs sb_ref ON sb_ref.id = bl.source
+  CROSS JOIN blob_links bl INDEXED BY blob_backlinks ON bl.target = f.blob_id AND bl.type = 'ref/head'
+  CROSS JOIN structural_blobs sb_ref ON sb_ref.id = bl.source
   WHERE f.type IN ('title', 'document') AND sb_ref.resource IS NOT NULL
 ),
 -- Follow move redirects to the address that currently serves the document.
@@ -623,31 +584,77 @@ FROM fts_data AS f
 WHERE (f.type = 'profile' OR COALESCE(resolved.is_deleted, document_generations.is_deleted) = False)
 `)
 
-// keywordSearchHead is the matched_fts CTE of the keyword search: FTS5 hits
-// for the query, filtered to the supplied content types and optional
-// visibility, sorted and limited *before* the expensive cross-table joins, so
-// the post-join work is bounded by the oversample budget regardless of how
-// many FTS rows the MATCH produced. The tails below order by the same key, so
-// the inner top-N is the outer top-N modulo the few outer-only filters (IRI
-// resolution + GLOB).
+// qKeywordSearchRankedTexts is the first step of a keyword search: the texts
+// that match the query, best first, ranked by FTS5 from its own index.
 //
-// Args: query, type1, type2, type3, type4, type5, filterPrivate, rootDocumentsOnly,
-// oversample.
-const keywordSearchHead = `
+// The search used to join every matched text to its occurrences and their blobs
+// and only then keep the best ones, which reads about two pages per matched
+// text. A prefix or a common word matches tens of thousands of texts, so a
+// search read tens of megabytes: on a 9 GB desktop database with the file out
+// of the OS cache, "ju"* (11,580 texts) took 5.7 s and "the"* 10.8 s. Ranking
+// here first and looking up only the texts it returns reads what the best
+// matches need, whatever the query matches: 1.3 s and 2.7 s for those two, and
+// 115 ms -> 36 ms and 590 ms -> 194 ms with the file cached. A query that
+// matches fewer texts than are looked up returns the same rows in the same
+// order as before.
+//
+// bm25(fts) is what the rank column holds. Ordering by the column makes FTS5
+// sort every match, while ordering by the function lets SQLite keep only the
+// best ones as it goes, which is a quarter faster on queries that match most
+// of the table ("a"*: 360 ms against 300 ms).
+//
+// Args: query, how many texts.
+var qKeywordSearchRankedTexts = dqb.Str(`
+SELECT rowid
+FROM fts
+WHERE raw_content MATCH ?
+ORDER BY bm25(fts)
+LIMIT ?
+`)
+
+// qKeywordSearchNewestTexts is qKeywordSearchRankedTexts by age: the texts that
+// match the query, newest first, which FTS5 returns without reading them all.
+//
+// Args: query, how many texts.
+var qKeywordSearchNewestTexts = dqb.Str(`
+SELECT rowid
+FROM fts
+WHERE raw_content MATCH ?
+ORDER BY rowid DESC
+LIMIT ?
+`)
+
+// keywordSearchHead is the matched_fts CTE of the keyword search: the
+// occurrences of the given texts, filtered to the supplied content types and
+// optional visibility, sorted and limited *before* the expensive cross-table
+// joins, so the post-join work is bounded by the oversample budget. The tails
+// below order by the same key, so the inner top-N is the outer top-N modulo the
+// few outer-only filters (IRI resolution + GLOB).
+//
+// The texts are the outer loop, in the order given, and that position is the
+// rank. Each text's occurrences are looked up in fts_index_by_text, which holds
+// the type, so the type filter reads no table row. The hints are load-bearing:
+//
+//   - CROSS JOIN keeps the texts as the outer loop.
+//   - The unary + on fi.type: without it the index is probed once per requested
+//     type instead of once per text.
+//   - blobs_metadata holds the size, so the 9 GB of blob data is not touched.
+//
+// Args: texts (a JSON array of fts rowids, best first), type1, type2, type3,
+// type4, type5, readable areas, rootDocumentsOnly, oversample.
+var keywordSearchHead = `
 WITH RECURSIVE
 matched_fts AS MATERIALIZED (
   SELECT
     fi.id AS rowid,
-    fts.rank,
+    texts.key AS rank,
     fi.blob_id,
     fi.type
-  FROM fts
-  JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = fts.rowid
-  JOIN blobs ON blobs.id = fi.blob_id AND blobs.size > 0
-  WHERE fts.raw_content MATCH ?
-    AND fi.type IN (?, ?, ?, ?, ?)
-    AND (? = 0
-         OR EXISTS (SELECT 1 FROM blob_visibility v WHERE v.id = fi.blob_id AND v.space = 0))
+  FROM json_each(?) texts
+  CROSS JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = texts.value
+  JOIN blobs INDEXED BY blobs_metadata ON blobs.id = fi.blob_id AND blobs.size > 0
+  WHERE +fi.type IN (?, ?, ?, ?, ?)
+    AND ` + sqlaccess.BlobReadable("fi.blob_id", "?7") + `
     AND (? = 0
          OR EXISTS (
            SELECT 1
@@ -690,89 +697,7 @@ matched_fts AS MATERIALIZED (
          ))
   ORDER BY
     (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,
-    fts.rank ASC
-  LIMIT ?
-),
-`
-
-// keywordSearchNamesHead is keywordSearchHead for searches over name types only
-// (title, contact, profile: the mention picker's path).
-//
-// The head above probes the occurrences of every text the MATCH produced. A
-// two-letter prefix such as "is"* matches 100k texts on a desktop database to
-// keep a few hundred, and from a cold page cache that walk took 10 s when the
-// type was read from the FTS content row. Here the filter is the set of texts
-// with a name-type occurrence (materialized once per query), tested in memory
-// per matched text, and occurrences are read for the survivors only. The second
-// type test (?2 to ?6, the same arguments) drops a survivor's occurrences of
-// other types. Measured on the same database under the vendored SQLite 3.45,
-// before texts were deduplicated: "is"* 82 ms -> 34 ms warm and 10 s -> 0.7 s
-// cold, "a"* 555 ms -> 391 ms, at the price of ~2 ms of fixed set-up on rare
-// prefixes.
-//
-// The unary + on fts.rowid is load-bearing: without it the planner may drive
-// from fts_index and probe the FTS table once per rowid, and FTS5 evaluates a
-// prefix MATCH per probe by re-merging every indexed term sharing the prefix
-// (133 s for the same search). The set is not worth building when document or
-// comment rows are requested too: it then covers nearly the whole table and
-// costs more than it saves, so those searches keep keywordSearchHead.
-//
-// Args: same as keywordSearchHead.
-const keywordSearchNamesHead = `
-WITH RECURSIVE
-matched_fts AS MATERIALIZED (
-  SELECT
-    fi.id AS rowid,
-    fts.rank,
-    fi.blob_id,
-    fi.type
-  FROM fts
-  CROSS JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = fts.rowid
-  JOIN blobs ON blobs.id = fi.blob_id AND blobs.size > 0
-  WHERE fts.raw_content MATCH ?
-    AND +fts.rowid IN (SELECT text FROM fts_index WHERE type IN (?, ?, ?, ?, ?) AND text IS NOT NULL)
-    AND fi.type IN (?2, ?3, ?4, ?5, ?6)
-    AND (? = 0
-         OR EXISTS (SELECT 1 FROM blob_visibility v WHERE v.id = fi.blob_id AND v.space = 0))
-    AND (? = 0
-         OR EXISTS (
-           SELECT 1
-           FROM structural_blobs root_sb
-           JOIN resources root_r ON root_r.id = root_sb.resource
-           WHERE root_sb.id = fi.blob_id
-             AND root_r.iri GLOB 'hm://*'
-             AND root_r.iri NOT GLOB 'hm://*/*'
-         )
-         OR EXISTS (
-           SELECT 1
-           FROM blob_links root_bl
-           JOIN structural_blobs root_ref ON root_ref.id = root_bl.source
-           JOIN resources root_r ON root_r.id = root_ref.resource
-           WHERE root_bl.target = fi.blob_id
-             AND root_bl.type = 'ref/head'
-             AND root_r.iri GLOB 'hm://*'
-             AND root_r.iri NOT GLOB 'hm://*/*'
-         ))
-    -- See keywordSearchHead: only the account's own newest Profile counts.
-    AND (fi.type != 'profile'
-         OR EXISTS (
-           SELECT 1
-           FROM structural_blobs mine
-           JOIN resources mine_r ON mine_r.id = mine.resource
-           WHERE mine.id = fi.blob_id
-             AND mine.author = mine_r.owner
-             AND NOT EXISTS (
-               SELECT 1
-               FROM structural_blobs newer
-               WHERE newer.type = 'Profile'
-                 AND newer.resource = mine.resource
-                 AND newer.author = mine.author
-                 AND (newer.ts > mine.ts OR (newer.ts = mine.ts AND newer.id > mine.id))
-             )
-         ))
-  ORDER BY
-    (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,
-    fts.rank ASC
+    texts.key ASC
   LIMIT ?
 ),
 `
@@ -794,6 +719,9 @@ latest_document_generations AS (
 -- Only seed the recursive redirect walk with comments whose resource actually
 -- has a known redirect entry. The other 99%+ of comments fall through to
 -- r1.iri via the COALESCE in the outer SELECT, skipping the CTE entirely.
+-- The CROSS JOINs keep the comment hits as the outer loop. Left to itself the
+-- planner walks every redirected document in the database and looks for a
+-- comment hit on each, which a search with no comment hits pays in full.
 comment_resource_chain(origin_resource, resource, iri, depth) AS (
   SELECT DISTINCT
     sb.resource,
@@ -801,8 +729,8 @@ comment_resource_chain(origin_resource, resource, iri, depth) AS (
     resources.iri,
     0
   FROM matched_fts mf
-  JOIN structural_blobs sb ON sb.id = mf.blob_id
-  JOIN resources ON resources.id = sb.resource
+  CROSS JOIN structural_blobs sb ON sb.id = mf.blob_id
+  CROSS JOIN resources ON resources.id = sb.resource
   WHERE mf.type = 'comment'
   AND sb.resource IS NOT NULL
   AND sb.resource IN (
@@ -847,7 +775,8 @@ effective_comment_resources AS (
 const keywordSearchTail = `
 SELECT
     mf.rowid,
-    mf.rank
+    mf.rank,
+    mf.type
 FROM matched_fts mf
 JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
@@ -873,7 +802,8 @@ LIMIT ?
 const keywordSearchTailGlob = `
 SELECT
     mf.rowid,
-    mf.rank
+    mf.rank,
+    mf.type
 FROM matched_fts mf
 JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
@@ -894,15 +824,13 @@ ORDER BY
 LIMIT ?
 `
 
-// The keyword search variants: {every content type, name types only} x
-// {per-row IRI GLOB, every IRI}. The GLOB is skipped when the caller passes
-// the catch-all default (`hm://*` or empty): every resource in our schema has
-// an `hm://` IRI, and the predicate would just be paid for nothing.
+// The keyword search variants: per-row IRI GLOB, or every IRI. The GLOB is
+// skipped when the caller passes the catch-all default (`hm://*` or empty):
+// every resource in our schema has an `hm://` IRI, and the predicate would
+// just be paid for nothing.
 var (
-	qKeywordSearch             = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTailGlob)
-	qKeywordSearchAllIRIs      = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTail)
-	qKeywordSearchNames        = dqb.Str(keywordSearchNamesHead + keywordSearchBody + keywordSearchTailGlob)
-	qKeywordSearchNamesAllIRIs = dqb.Str(keywordSearchNamesHead + keywordSearchBody + keywordSearchTail)
+	qKeywordSearch        = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTailGlob)
+	qKeywordSearchAllIRIs = dqb.Str(keywordSearchHead + keywordSearchBody + keywordSearchTail)
 )
 
 // keywordSearchOversampleFactor is how much more we ask the inner FTS+visibility
@@ -920,9 +848,40 @@ const keywordSearchMaxOversample = 5000
 // headroom for the outer filters to drop a few rows.
 const keywordSearchMinOversample = 200
 
+// keywordSearchMinRankedTexts is the fewest best-ranked texts a search looks
+// up. It is more than the oversample because the content types are only known
+// after the lookup: a search for names needs enough texts for names to be among
+// them. On a 9 GB desktop database 1,000 texts give the same first results as
+// ranking every match for ordinary queries, and each text costs about two page
+// reads.
+const keywordSearchMinRankedTexts = 1000
+
+// keywordSearchNameFill is how many names a search for names returns at least,
+// when that many match. A very common prefix or word ("the"*, "e"*) matches so
+// many short texts that no name is among the best-ranked ones; the search then
+// adds the newest names that match, so that names do not vanish from it.
+const keywordSearchNameFill = 40
+
+// keywordSearchNewestTexts is how many of the newest matching texts are looked
+// up to find those names. They sit together at the end of fts_index_by_text, so
+// they cost few page reads; 10,000 is what it takes to find 40 names for "th"*
+// on a 9 GB desktop database.
+const keywordSearchNewestTexts = 10000
+
+// keywordHit is an occurrence found by the keyword search.
+type keywordHit struct {
+	rowID int64
+	name  bool
+}
+
 // keywordSearch performs minimal FTS search returning SearchResultMap.
 // This is a standalone function (not Server method) used for hybrid search.
-func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[string]bool, iriGlob string, filterPrivate, rootDocumentsOnly bool) (llm.SearchResultMap, error) {
+//
+// Names (titles, contacts, profiles) come before text, and within each the best
+// match first. FTS5 ranks the matches, and only the best-ranked texts are looked
+// up (see qKeywordSearchRankedTexts), so names that rank below them are found by
+// age and not by rank (see keywordSearchNameFill).
+func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[string]bool, iriGlob string, readable any, rootDocumentsOnly bool) (llm.SearchResultMap, error) {
 	results := make(llm.SearchResultMap)
 	var entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile interface{}
 	supportedType := false
@@ -952,7 +911,6 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 	if len(contentTypes) == 0 {
 		return nil, errors.New("at least one content type is required. Otherwise there is nothing to search :)")
 	}
-	score := float32(999999.9)
 
 	// Oversample the inner CTE so the post-join filters (IRI resolution, GLOB)
 	// can drop a few rows without shrinking the top-N visible to the caller.
@@ -964,48 +922,127 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 		oversample = keywordSearchMaxOversample
 	}
 
-	cb := func(stmt *sqlite.Stmt) error {
-		// The query already handles proper ordering and limit. The order depends on type and rank.
-		// We assign scores in decreasing order to be consistent with other search methods.
-		results[stmt.ColumnInt64(0)] = score
-		score--
-		return nil
-	}
-
-	// Name-type searches filter by type through fts_index instead of the FTS
-	// content rows; see keywordSearchNamesHead.
-	namesOnly := entityTypeDoc == nil && entityTypeComment == nil
-
-	// Skip the per-row IRI GLOB when the caller passes the catch-all default —
-	// every resource has an `hm://` IRI, so the predicate would just be evaluated
-	// for nothing on every joined row.
-	if iriGlob == "" || iriGlob == "hm://*" {
-		q := qKeywordSearchAllIRIs
-		if namesOnly {
-			q = qKeywordSearchNamesAllIRIs
+	// texts returns the fts rowids a statement yields, as the JSON the head takes.
+	texts := func(q string, count int) (string, int, error) {
+		ids := make([]int64, 0, count)
+		if err := sqlitex.Exec(conn, q, func(stmt *sqlite.Stmt) error {
+			ids = append(ids, stmt.ColumnInt64(0))
+			return nil
+		}, query, count); err != nil {
+			return "", 0, fmt.Errorf("keyword search failed: %w", err)
 		}
 
-		if err := sqlitex.Exec(conn, q(), cb,
-			query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
-			filterPrivate, rootDocumentsOnly, oversample, rootDocumentsOnly, limit); err != nil {
+		out, err := json.Marshal(ids)
+
+		return string(out), len(ids), err
+	}
+
+	// hits returns the occurrences of the given texts that the caller asked for
+	// and may see, names first and then in the order of the texts.
+	hits := func(texts string, title, contact, doc, comment, profile any, limit int) ([]keywordHit, error) {
+		var out []keywordHit
+
+		cb := func(stmt *sqlite.Stmt) error {
+			out = append(out, keywordHit{rowID: stmt.ColumnInt64(0), name: isNameType(stmt.ColumnText(2))})
+			return nil
+		}
+
+		// Skip the per-row IRI GLOB when the caller passes the catch-all default —
+		// every resource has an `hm://` IRI, so the predicate would just be evaluated
+		// for nothing on every joined row.
+		if iriGlob == "" || iriGlob == "hm://*" {
+			if err := sqlitex.Exec(conn, qKeywordSearchAllIRIs(), cb,
+				texts, title, contact, doc, comment, profile,
+				readable, rootDocumentsOnly, oversample, rootDocumentsOnly, limit); err != nil {
+				return nil, fmt.Errorf("keyword search failed: %w", err)
+			}
+
+			return out, nil
+		}
+
+		if err := sqlitex.Exec(conn, qKeywordSearch(), cb,
+			texts, title, contact, doc, comment, profile,
+			readable, rootDocumentsOnly, oversample, rootDocumentsOnly, iriGlob, limit); err != nil {
 			return nil, fmt.Errorf("keyword search failed: %w", err)
 		}
 
+		return out, nil
+	}
+
+	wanted := max(oversample, keywordSearchMinRankedTexts)
+
+	ranked, count, err := texts(qKeywordSearchRankedTexts(), wanted)
+	if err != nil {
+		return nil, err
+	}
+
+	if count == 0 {
 		return results, nil
 	}
 
-	q := qKeywordSearch
-	if namesOnly {
-		q = qKeywordSearchNames
+	found, err := hits(ranked, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile, limit)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := sqlitex.Exec(conn, q(), cb,
-		query, entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
-		filterPrivate, rootDocumentsOnly, oversample, rootDocumentsOnly, iriGlob, limit); err != nil {
-		return nil, fmt.Errorf("keyword search failed: %w", err)
+	names := 0
+	for names < len(found) && found[names].name {
+		names++
+	}
+
+	// More texts match than were looked up, and too few of the best ones are
+	// names: add the newest names that match.
+	fill := min(limit, keywordSearchNameFill)
+	wantsNames := entityTypeTitle != nil || entityTypeContact != nil || entityTypeProfile != nil
+
+	if count == wanted && wantsNames && names < fill {
+		newest, _, err := texts(qKeywordSearchNewestTexts(), keywordSearchNewestTexts)
+		if err != nil {
+			return nil, err
+		}
+
+		added, err := hits(newest, entityTypeTitle, entityTypeContact, nil, nil, entityTypeProfile, fill)
+		if err != nil {
+			return nil, err
+		}
+
+		seen := make(map[int64]bool, names)
+		for _, hit := range found[:names] {
+			seen[hit.rowID] = true
+		}
+
+		merged := append([]keywordHit(nil), found[:names]...)
+		for _, hit := range added {
+			if len(merged) == fill {
+				break
+			}
+
+			if !seen[hit.rowID] {
+				merged = append(merged, hit)
+			}
+		}
+
+		found = append(merged, found[names:]...)
+		if len(found) > limit {
+			found = found[:limit]
+		}
+	}
+
+	// The order is the result. Scores decrease along it to be consistent with
+	// the other search methods.
+	score := float32(999999.9)
+	for _, hit := range found {
+		results[hit.rowID] = score
+		score--
 	}
 
 	return results, nil
+}
+
+// isNameType reports whether a content type names something (a document, an
+// account, a contact), as opposed to being text inside a document or comment.
+func isNameType(contentType string) bool {
+	return contentType == "title" || contentType == "contact" || contentType == "profile"
 }
 
 type blendedResult struct {
@@ -1557,7 +1594,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		iriGlob = "hm://*"
 	}
 
-	filterPrivate, err := srv.shouldFilterPrivateForIRIGlob(ctx, iriGlob)
+	readable, err := srv.readableAreas(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1592,13 +1629,13 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			semanticResults, semanticErr = srv.embedder.SemanticSearch(ctx, query, resultsLmit*3, contentTypes, iriGlob, semanticThreshold, filterPrivate, rootDocumentsOnly)
+			semanticResults, semanticErr = srv.embedder.SemanticSearch(ctx, query, resultsLmit*3, contentTypes, iriGlob, semanticThreshold, readable, rootDocumentsOnly)
 		}()
 		go func() {
 			defer wg.Done()
 			keywordErr = srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 				var err error
-				keywordResults, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit*3, contentTypes, iriGlob, filterPrivate, rootDocumentsOnly)
+				keywordResults, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit*3, contentTypes, iriGlob, readable, rootDocumentsOnly)
 				return err
 			})
 		}()
@@ -1623,7 +1660,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		// is no keyword leg to fall back to.
 		var err error
 
-		winners, err = srv.embedder.SemanticSearch(ctx, query, resultsLmit*2, contentTypes, iriGlob, semanticThreshold, filterPrivate, rootDocumentsOnly)
+		winners, err = srv.embedder.SemanticSearch(ctx, query, resultsLmit*2, contentTypes, iriGlob, semanticThreshold, readable, rootDocumentsOnly)
 		if err != nil {
 			return nil, fmt.Errorf("semantic search failed: %w", err)
 		}
@@ -1632,7 +1669,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 		// Keyword only search:
 		err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 			var err error
-			winners, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit, contentTypes, iriGlob, filterPrivate, rootDocumentsOnly)
+			winners, err = keywordSearch(conn, ftsStrKeySearch, resultsLmit, contentTypes, iriGlob, readable, rootDocumentsOnly)
 			return err
 		})
 		if err != nil {
@@ -2345,7 +2382,7 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 	var genesisBlobIDs []string
 	var deletedList []string
 
-	filterPrivate, err := srv.shouldFilterPrivateForEntity(ctx, in.Id)
+	readable, err := srv.readableAreas(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -2431,7 +2468,7 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			})
 
 			return nil
-		}, eid, filterPrivate, cursor.BlobID, in.PageSize); err != nil {
+		}, eid, readable, cursor.BlobID, in.PageSize); err != nil {
 			return err
 		}
 
@@ -2483,7 +2520,7 @@ var qEntitiesLookupID = dqb.Str(`
 	LIMIT 1
 `)
 
-const qListMentionsTpl = `
+var qListMentionsTpl = `
 WITH RECURSIVE
 latest_document_generations AS (
   SELECT
@@ -2532,10 +2569,9 @@ FROM resource_links
 JOIN structural_blobs ON structural_blobs.id = resource_links.source
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = structural_blobs.author
-LEFT JOIN public_blobs pb3 ON pb3.id = blobs.id
 WHERE resource_links.target = :target
 AND structural_blobs.type IN ('Change')
-AND (:filterPrivate = 0 OR pb3.id IS NOT NULL)
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 )
 SELECT
     (SELECT iri FROM redirect_ancestors WHERE depth = 0) AS source_iri,
@@ -2559,10 +2595,9 @@ CROSS JOIN resource_links ON resource_links.target = ra.resource
 CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
-LEFT JOIN public_blobs pb ON pb.id = blobs.id
 WHERE blobs.id %s :blob_id
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR pb.id IS NOT NULL)
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL
@@ -2587,10 +2622,9 @@ FROM structural_blobs
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 LEFT JOIN resources ON resources.id = structural_blobs.resource
-LEFT JOIN public_blobs pb2 ON pb2.id = blobs.id
 JOIN changes ON (((changes.genesis_blob = structural_blobs.genesis_blob OR changes.id = structural_blobs.genesis_blob) AND structural_blobs.type = 'Ref') OR (changes.id = structural_blobs.id AND structural_blobs.type = 'Comment'))
 AND blobs.id %s :blob_id
-AND (:filterPrivate = 0 OR pb2.id IS NOT NULL)
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY resources.iri, changes.link_id, target_version, target_fragment
 ORDER BY blobs.id %s
 LIMIT :page_size + 1;

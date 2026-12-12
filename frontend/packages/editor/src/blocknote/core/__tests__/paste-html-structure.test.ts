@@ -201,3 +201,81 @@ describe('stripBlockWhitespaces', () => {
     expect(stripBlockWhitespaces(html)).toBe(html)
   })
 })
+
+describe('Pasting content copied from a Seed list', () => {
+  // Source doc:
+  //   "Create a list" (childrenType Ordered)
+  //     1. Item one
+  //     2. Item two (childrenType Unordered)
+  //         - bullet one
+  function createListEditor() {
+    return createEditor([
+      {
+        id: 'l',
+        type: 'paragraph',
+        props: {childrenType: 'Ordered'},
+        content: 'Create a list',
+        children: [
+          {id: 'i1', type: 'paragraph', content: 'Item one'},
+          {
+            id: 'i2',
+            type: 'paragraph',
+            props: {childrenType: 'Unordered'},
+            content: 'Item two',
+            children: [{id: 'b1', type: 'paragraph', content: 'bullet one'}],
+          },
+        ],
+      },
+    ])
+  }
+
+  // Copy the text between `from` and `to` in `source` the way ProseMirror does on Ctrl+C:
+  // set a TextSelection, take selection.content(), and serialize it for the clipboard.
+  function copyRange(source: BlockNoteEditor<any>, from: number, to: number) {
+    const {view: sourceView} = source._tiptapEditor
+    const {doc} = sourceView.state
+    sourceView.dispatch(sourceView.state.tr.setSelection(TextSelection.create(doc, from, to)))
+    return sourceView.serializeForClipboard(sourceView.state.selection.content())
+  }
+
+  it('pastes just the copied nested bullet as a single paragraph', () => {
+    const source = createListEditor()
+    const b1 = blockPos(source, 'b1')
+    const copied = copyRange(source, b1 + 2, b1 + 2 + 'bullet one'.length)
+
+    const editor = createEditor()
+    pasteHtml(editor, copied.dom.innerHTML, copied.text)
+
+    expect(outline(editor.topLevelBlocks)).toEqual(['paragraph: bullet one'])
+  })
+
+  it('pastes a range from a parent item through its nested bullet without the numbered parent', () => {
+    const source = createListEditor()
+    const i2 = blockPos(source, 'i2')
+    const b1 = blockPos(source, 'b1')
+    const copied = copyRange(source, i2 + 2, b1 + 2 + 'bullet one'.length)
+
+    const editor = createEditor()
+    pasteHtml(editor, copied.dom.innerHTML, copied.text)
+
+    expect(outline(editor.topLevelBlocks)).toEqual(['paragraph [Unordered]: Item two', '  paragraph: bullet one'])
+  })
+
+  it('keeps the numbered list when copying multiple items in it', () => {
+    const source = createListEditor()
+    const i1 = blockPos(source, 'i1')
+    const i2 = blockPos(source, 'i2')
+    const copied = copyRange(source, i1 + 2, i2 + 2 + 'Item two'.length)
+
+    const editor = createEditor()
+    pasteHtml(editor, copied.dom.innerHTML, copied.text)
+
+    // Multi-item selections keep their list wrapper; recorded before the fix so the
+    // fix (which only peels single-child ancestor wrappers) does not change it.
+    expect(outline(editor.topLevelBlocks)).toEqual([
+      'slot [Ordered]: ',
+      '  paragraph: Item one',
+      '  paragraph: Item two',
+    ])
+  })
+})

@@ -26,18 +26,19 @@ Sometimes the daemon starts to answer in seconds what it normally answers in mil
 
 **What starts it.** Any database operation that lasts 5 seconds or more. `-debug.perf-debug-threshold` changes that time, and `0` turns the whole feature off: nothing is detected, recorded or written.
 
-**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. After that it writes one line a minute for an hour, to show whether the daemon recovers. It does this at most once every 10 minutes, and a new capture ends the timeline of the one before.
+**What it costs.** Nothing until the daemon gets slow. Then it takes one CPU profile of 10 seconds with five goroutine dumps, and for two minutes it records SQLite's own counters for every SQL statement. On macOS it also runs a few system programs once and a scheduling test that uses a CPU for about two and a half seconds. After that it writes one line a minute for an hour, to show whether the daemon recovers. It does this at most once every 10 minutes, and a new capture ends the timeline of the one before.
 
 **What it writes.** One file, `debug/perf_debug/perf_debug-<date>-<time>.zip`, in the daemon's data directory. The 10 newest are kept. The file holds:
 
 - `goroutines-1.txt` to `goroutines-5.txt`, what every part of the daemon was doing at five moments spread over 10 seconds. A part that is at the same place in all five is stuck there.
 - `cpu.pprof`, `mutex.pprof` and `block.pprof`, profiles for `go tool pprof`.
 - `process.txt`, with the CPU use of the daemon and of the whole machine during the profile, the memory the machine had left, and how long the Go runtime made work wait. It also holds what the operating system counted over the same time: how much the daemon really read from the disk, what each disk of the machine did and how long a read took, the volume the data directory is on, and the processes that used the most CPU.
+- On macOS, the output of system programs as they print it: `processes-start.txt` and `processes-end.txt` (`ps`, every process of every user), `threads-start.txt` and `threads-end.txt` (the daemon's threads and the priority of each), `top.txt`, and `system.txt` (the Mac model and macOS version, the power source, low power mode, the limits macOS puts on the CPUs when the machine is hot, and whether the machine is fully awake). They are there so that a question nobody asked when the capture was designed can be answered without a new capture.
 - `sqlite.html`, a copy of `/debug/sqlite` taken when the two minutes end.
-- `timeline.txt`, one line a minute for up to an hour after the two minutes: CPU use, disk and memory figures, the size of the WAL, and how many sync scopes are stale.
+- `timeline.txt`, one line a minute for up to an hour after the two minutes: CPU use of the daemon, of the machine and of each CPU, on macOS how long the daemon's threads waited for a CPU and its time on performance cores, disk and memory figures, the size of the WAL, and how many sync scopes are stale.
 - `sqlite-end.html`, a copy of `/debug/sqlite` taken when the timeline ends.
 
-The file contains the SQL statements and their arguments, such as document addresses and peer ids, and the names of the eight processes that used the most CPU on the machine. It stays on the machine until somebody sends it.
+The file contains the SQL statements and their arguments, such as document addresses and peer ids, and the names of the eight processes that used the most CPU on the machine. On macOS it also contains the name, user and CPU time of every process running on the machine, but not their arguments. It stays on the machine until somebody sends it.
 
 **If you use the [desktop app](../software/desktop.md) and it got slow:** open Settings, find "App info", open the data directory, go to `daemon/debug/perf_debug` and send the newest zip file to the Seed team. You do not need to save any page or catch the slow moment.
 
@@ -57,7 +58,27 @@ When the daemon is slow and uses little CPU, `process.txt` tells the possible ca
 | The daemon read a lot from disk, and the disk needed many milliseconds for each read | The disk is slow or busy. The volume line says whether it is an external or network disk; swap and compression figures say whether the machine is busy moving memory to disk. |
 | The daemon read a lot from disk, and the disk was fast for each read | The amount read is the problem: the database file does not fit in the memory the machine has left. |
 | The disk was fast for each read, and the statements on the debug page still needed milliseconds for each page they read | The operating system holds the daemon's reads back. On macOS the disk priority and background lines say so. |
-| The daemon's threads waited for a CPU for a time close to the length of the capture, or longer | The daemon does not get to run. The process list says who uses the CPUs; on macOS the scheduling class lines say whether the daemon runs in a low class. |
+| The daemon's threads waited for a CPU for a time close to the length of the capture, or longer | The daemon does not get to run. The lines below say why. |
+
+When the daemon does not get to run, three lines of `process.txt` say which case it is:
+
+- **Each CPU, % busy.** The CPUs are listed in the order the operating system numbers them. On a Mac with Apple silicon the efficiency cores normally come first, and the cores line gives how many there are of each kind.
+- **Threads running or waiting for a CPU.** A number well above the number of CPUs means the whole machine has more work than CPUs; the process list says whose.
+- **On macOS, the CPU time the daemon spent on performance cores.** If it is a small part of the daemon's CPU time while the efficiency cores are full and the performance cores are not, macOS keeps the daemon on the slow cores. The scheduling class lines say whether it runs in a low class.
+
+On macOS three more sections say why, so that one capture is enough:
+
+- **Processes of every user by CPU.** The daemon can only read the processes of its own user; this list comes from `ps` and has all of them, with the priority of each. The last line sums up what the processes of other users used, which is the system's own work: indexing, backups, scans.
+- **How the operating system treats this process.** The kind of program macOS takes the daemon for, whether App Nap holds it back, the class its main thread was started in, the thermal pressure of the machine and low power mode. A machine that is hot or in low power mode can close its performance cores for everybody.
+- **What one thread of this process got.** A test, not a reading: six threads, one after the other, each try to use a CPU for 400 ms. The first asks for no scheduling class, as every thread of the daemon does; the others ask for each class from background to user-interactive. Compare the first with the higher classes:
+
+| What the test shows | Cause |
+|---|---|
+| The thread with no class got little CPU and no performance-core time; the user-initiated one got nearly all it asked for | macOS holds the daemon back because its threads have no class. Giving them one is the fix. |
+| Every thread got little CPU, whatever its class | The machine has no CPU to spare. The process list says who uses it, and `system.txt` whether macOS closed cores. |
+| Every thread got nearly all it asked for | The daemon could have had a CPU. The time is lost inside the daemon; look at the goroutine dumps again. |
+
+If the CPUs were idle and the daemon still did not run, the cause is not the CPU; look at the goroutine dumps again.
 
 The counters of the operating system are complete on macOS and partial on Linux, where the daemon reports its own disk reads and the pressure figures of the kernel. Windows has none of them.
 

@@ -17,6 +17,7 @@ import {
   hostListsChild,
   hostToolReference,
   hostToolReferences,
+  type HostToolReference,
   isRunnableType,
   isToolHostType,
   parentDocumentId,
@@ -369,6 +370,34 @@ async function loadReferencedTool(
 }
 
 /**
+ * The reference by which `host` uses the tool at `toolId`, or null when it has none.
+ *
+ * A card that pins nothing follows its tool when it moves, so a host has a moved tool at both of its
+ * addresses: the one its card names, and the one the tool lives at now. Reading the tool gives the
+ * new address, and that is the address a caller uses next. A card that pins a version names that
+ * version at the address it was published at, and nothing else.
+ */
+async function referenceOfHost(
+  client: SeedClient,
+  hostId: UnpackedHypermediaId,
+  host: HMDocument | null,
+  toolId: UnpackedHypermediaId,
+): Promise<HostToolReference | null> {
+  const named = hostToolReference(hostId, host, toolId)
+  if (named || !host || !isToolHostType(host.metadata?.type)) return named
+  const following = hostToolReferences(hostId, host.content).filter((reference) => !reference.version)
+  const movedHere = await Promise.all(
+    following.map(async (reference) => {
+      const resource = await client.request('Resource', reference.id).catch(() => null)
+      if (resource?.type !== 'redirect') return false
+      const followed = await followRedirects(client, reference.id).catch(() => null)
+      return !!followed && versionless(packHmId(followed.targetId), 'tool').id === toolId.id
+    }),
+  )
+  return following.find((_reference, index) => movedHere[index]) ?? null
+}
+
+/**
  * Finds a tool's host. `rawAppId` is the host the caller names: an app or agent that lists the tool
  * as its own or references it, or the tool's own id for a tool that stands on its own. Without it
  * the host is worked out from the documents: the tool's parent when that lists it, else `preferHost`
@@ -390,7 +419,7 @@ async function resolveToolHost(
       const tool = await loadDocument(deps.client, toolId, HM_TOOL_TYPE, 'tool')
       return {appId: named, app, toolId, tool, standalone: false, referenced: false}
     }
-    const reference = hostToolReference(named, app, toolId)
+    const reference = await referenceOfHost(deps.client, named, app, toolId)
     if (!reference) throw new AppRunError(404, `${toolId.id} is not a tool of this app`)
     const tool = await loadReferencedTool(deps, toolId, reference.version)
     return {appId: named, app, toolId: tool.id, tool: tool.document, standalone: false, referenced: true}
@@ -406,7 +435,7 @@ async function resolveToolHost(
     const hostId = versionless(packHmId(calling), 'app')
     const host = await deps.client.request('Resource', hostId).catch(() => null)
     const document = host?.type === 'document' ? (host.document as HMDocument) : null
-    const reference = hostToolReference(hostId, document, toolId)
+    const reference = await referenceOfHost(deps.client, hostId, document, toolId)
     if (document && reference) {
       const tool = await loadReferencedTool(deps, toolId, reference.version)
       return {appId: hostId, app: document, toolId: tool.id, tool: tool.document, standalone: false, referenced: true}

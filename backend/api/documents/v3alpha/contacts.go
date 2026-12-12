@@ -59,7 +59,7 @@ func (srv *Server) CreateContact(ctx context.Context, in *documents.CreateContac
 		return nil, status.Errorf(codes.Internal, "failed to create contact: %v", err)
 	}
 
-	if err := srv.idx.Put(ctx, eb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, eb); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to store contact: %v", err)
 	}
 
@@ -411,7 +411,7 @@ func (srv *Server) UpdateContact(ctx context.Context, in *documents.UpdateContac
 		return nil, status.Errorf(codes.Internal, "failed to update contact: %v", err)
 	}
 
-	if err := srv.idx.Put(ctx, encoded); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, encoded); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to store contact update: %v", err)
 	}
 
@@ -450,7 +450,7 @@ func (srv *Server) DeleteContact(ctx context.Context, in *documents.DeleteContac
 		return nil, status.Errorf(codes.Internal, "failed to delete contact: %v", err)
 	}
 
-	if err := srv.idx.Put(ctx, encoded); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, encoded); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to store contact deletion: %v", err)
 	}
 

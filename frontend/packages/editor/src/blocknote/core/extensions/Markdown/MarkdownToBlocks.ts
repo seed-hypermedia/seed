@@ -1,4 +1,4 @@
-import {DAEMON_FILE_UPLOAD_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {DOMParser as ProseMirrorDOMParser} from '@tiptap/pm/model'
 import rehypeStringify from 'rehype-stringify'
 import remarkGfm from 'remark-gfm'
@@ -22,7 +22,7 @@ const uploadToIpfs = async (file: File): Promise<string> => {
     formData.append('file', file)
 
     try {
-      const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+      const response = await fetch(daemonFileUploadUrl(), {
         method: 'POST',
         body: formData,
       })

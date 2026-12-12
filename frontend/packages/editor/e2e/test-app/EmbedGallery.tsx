@@ -101,7 +101,7 @@ const document: HMDocument = {
   authors: [account],
   metadata: {name: 'Notes on shared context'},
   content: blocks,
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
   createTime: '2026-10-20T12:00:00Z',
   updateTime: '2026-10-20T12:00:00Z',
 } as HMDocument
@@ -115,7 +115,7 @@ const comment: HMComment = {
   content: blocks,
   createTime: '2026-10-20T12:00:00Z',
   updateTime: '2026-10-20T12:00:00Z',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 }
 const threadComments: HMComment[] = [
   {

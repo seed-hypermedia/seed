@@ -1,3 +1,4 @@
+import {publishInUploadArea} from '@shm/shared/upload-area'
 import {createSeedClient} from '@seed-hypermedia/client'
 import type {JsonValue} from '@bufbuild/protobuf'
 import type {HMSigner, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
@@ -211,7 +212,7 @@ export const webUniversalClient = createWebUniversalClient({
     return response.json()
   },
   request: seedClient.request as UniversalClient['request'],
-  publish: seedClient.publish,
+  publish: publishInUploadArea(seedClient.publish),
   queryDocuments: async (request: QueryDocumentsRequest, options) => {
     return postDocumentRpc('QueryDocuments', request, QueryDocumentsResponse.fromJson, options?.signal)
   },

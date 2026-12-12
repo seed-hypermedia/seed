@@ -20,6 +20,8 @@ test('follows Card order and opens the latest whole document', async ({page}) =>
     'aria-current',
     'page',
   )
+  await expect(sidebar.getByRole('link', {name: 'Unpublished draft Working draft', exact: true})).toBeHidden()
+  await sidebar.getByRole('button', {name: 'Drafts', exact: true}).click()
   await expect(sidebar.getByRole('link', {name: 'Unpublished draft Working draft', exact: true})).toBeVisible()
   await sidebar.getByRole('button', {name: 'Expand Guides'}).click()
   await expect(sidebar.getByRole('link', {name: 'Document Archive', exact: true})).toBeVisible()

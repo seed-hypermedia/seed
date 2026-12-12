@@ -272,7 +272,8 @@ export type ExecStreamEventLike =
   | {kind: 'exited'; code: number}
 
 export type ExecStreamHandleLike = {
-  recv(): Promise<ExecStreamEventLike | null>
+  /** Resolves `null` once the stream ends; `undefined` for an event type the SDK does not know. */
+  recv(): Promise<ExecStreamEventLike | null | undefined>
   kill(): Promise<void>
 }
 
@@ -1568,6 +1569,9 @@ async function runStreamingExec(
         return timedOutResult(timeoutSecs, stdout.text(), stderr.text())
       }
       if (event === null) break
+      // microsandbox maps an event type it does not know to undefined instead of throwing; skip it
+      // rather than crash the whole call on `event.kind`. The deadline still bounds the loop.
+      if (event === undefined) continue
       if (event.kind === 'stdout' || event.kind === 'stderr') {
         ;(event.kind === 'stdout' ? stdout : stderr).push(event.data)
         tail = (tail + tailDecoders[event.kind].decode(event.data, {stream: true})).slice(-EXEC_OUTPUT_TAIL_CHARS)

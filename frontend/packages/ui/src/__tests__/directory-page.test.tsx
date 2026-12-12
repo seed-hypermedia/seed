@@ -7,7 +7,6 @@ import {hmId} from '@shm/shared'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {DirectoryPageContent, useDirectoryDataWithActivity, type DirectoryItemWithActivity} from '../directory-page'
-import {DirectoryPanel} from '../directory-panel'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {queryKeys} from '@shm/shared/models/query-keys'
 ;(globalThis as typeof globalThis & {React?: typeof React}).React = React
@@ -117,7 +116,7 @@ function makeDoc(
     },
     generationInfo: {genesis: 'genesis', generation: 1n},
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     isPublished: true,
   } as HMDocumentInfo & DirectoryItemWithActivity
 }
@@ -219,9 +218,9 @@ describe('directory activity order', () => {
     makeDoc('New comment', ['comment'], {latestCommentTime: '2024-07-01T00:00:00Z'}),
   ]
 
-  it.each(['page', 'panel'])('orders the %s by most recent activity', (view) => {
+  it('orders the page by most recent activity', () => {
     setDocs(docs())
-    renderContent(view === 'page' ? <DirectoryPageContent docId={parentId} /> : <DirectoryPanel docId={parentId} />)
+    renderContent(<DirectoryPageContent docId={parentId} />)
     expect(visibleDocuments()).toEqual(['New comment', 'New change', 'Old change'])
   })
 
@@ -242,10 +241,5 @@ describe('directory activity order', () => {
     }
     renderContent(<ReadDirectory />)
     expect(container.querySelector('output')?.textContent).toBe('Fallback,New comment,Draft,New change,Old change')
-  })
-
-  it('keeps pins in an otherwise empty panel', () => {
-    renderContent(<DirectoryPanel docId={parentId} />, true)
-    expect(visibleDocuments()).toEqual(['Pinned guide'])
   })
 })

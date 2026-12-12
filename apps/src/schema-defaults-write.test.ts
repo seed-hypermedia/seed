@@ -71,7 +71,7 @@ function serve(accountId: string, documents: Record<string, Record<string, unkno
           createTime: '',
           updateTime: '',
           genesis: VERSION,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: documents[hit],
           content: [],
         },

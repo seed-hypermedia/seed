@@ -37,7 +37,7 @@ function setup() {
           document: {
             authors: [ownerId],
             genesis: 'test-genesis',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             metadata: {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: 'Helper'},
           },
         }),

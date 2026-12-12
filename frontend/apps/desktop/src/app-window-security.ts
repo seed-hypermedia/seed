@@ -3,6 +3,7 @@ import {
   appContentSecurityPolicy,
   isAllowedFrameURL,
   isEmbedFrameURL,
+  isEmbedProviderLink,
   parseWebURL,
   type AppWindowPolicy,
 } from './app-window-policy'
@@ -59,9 +60,47 @@ export async function openAppExternalLink(
   const activated =
     (await hasMainFrameActivation(contents, sourceURL)) || (afterRecentInput && hadRecentInput(contents, sourceURL))
   if (!activated) return false
-  if (policy.openInApp?.(url.href, contents)) return true
-  await shell.openExternal(url.href)
+  return deliverLink(contents, url.href, policy)
+}
+
+async function deliverLink(contents: WebContents, href: string, policy: AppWindowPolicy): Promise<boolean> {
+  if (policy.openInApp?.(href, contents)) return true
+  await shell.openExternal(href)
   return true
+}
+
+/**
+ * How long after a real mouse or key press a link from an embed frame may open. Clicking a link
+ * inside a cross-origin embed (an X post, say) makes Chromium consume the click's activation in
+ * the whole frame tree when the embed calls window.open, so by the time the popup handler runs
+ * there is no activation left to check, and the window's `input-event` does not see input routed
+ * to the embed's out-of-process frame. `before-mouse-event` does, about 150 ms before the popup.
+ */
+export const embedGestureWindow = 1_000
+const lastGesture = new WeakMap<WebContents, number>()
+
+/** Spend the window's latest real press if it is fresh, so one press opens at most one link. */
+function takeGesture(contents: WebContents): boolean {
+  const at = lastGesture.get(contents)
+  lastGesture.delete(contents)
+  return at !== undefined && Date.now() - at <= embedGestureWindow
+}
+
+/**
+ * Open a link an approved embed frame asked for: only right after a real press in this window,
+ * only to the embed's own provider (an X embed opens x.com, t.co or twitter.com, nothing else),
+ * and only while the window shows the app.
+ */
+async function openEmbedLink(
+  contents: WebContents,
+  link: string,
+  frameURL: string,
+  policy: AppWindowPolicy,
+): Promise<boolean> {
+  if (!isEmbedProviderLink(link, frameURL)) return false
+  if (!policy.appOrigin || parseWebURL(contents.getURL())?.origin !== policy.appOrigin) return false
+  if (!takeGesture(contents)) return openAppExternalLink(contents, link, policy, false)
+  return deliverLink(contents, parseWebURL(link)!.href, policy)
 }
 
 /** Install the same navigation guards on app windows and the hostile-page fixture. */
@@ -70,26 +109,36 @@ export function installWindowGuards(window: BrowserWindow, policy: AppWindowPoli
   contents.on('input-event', (_event, input) => {
     if (['mouseDown', 'keyDown', 'rawKeyDown', 'touchStart'].includes(input.type)) lastInput.set(contents, Date.now())
   })
+  contents.on('before-mouse-event', (_event, mouse) => {
+    if (mouse.type === 'mouseDown' || mouse.type === 'mouseUp') lastGesture.set(contents, Date.now())
+  })
+  contents.on('before-input-event', (_event, input) => {
+    if (input.type === 'keyDown') lastGesture.set(contents, Date.now())
+  })
   contents.setWindowOpenHandler(({url, disposition, referrer}) => {
     // Disposition/referrer are filters, not evidence of a gesture. Electron 39
-    // has no userGesture field here, so also check Chromium's isolated-world
-    // activation and fail closed if window.open has already consumed it.
-    // Embed subframes (tweets, Instagram posts) open their content in new tabs;
-    // a user's click there activates the main frame too, so the same gate holds.
+    // has no userGesture field here, so the app's own frame needs Chromium's
+    // isolated-world activation (failing closed), and an embed frame a fresh
+    // real press plus a link to its own provider (see `openEmbedLink`).
+    if (!['foreground-tab', 'background-tab', 'new-window'].includes(disposition)) return {action: 'deny'}
     const fromAppFrame = !!policy.appOrigin && parseWebURL(referrer.url)?.origin === policy.appOrigin
     // noreferrer links (including X embeds) carry an empty referrer. In that case,
     // use Chromium's focused frame as provenance, never the requested destination.
     const focusedFrame = contents.focusedFrame
-    const fromFocusedFrame =
+    const embedFrameURL = isEmbedFrameURL(referrer.url)
+      ? referrer.url
+      : !referrer.url && focusedFrame && focusedFrame !== contents.mainFrame && isEmbedFrameURL(focusedFrame.url)
+        ? focusedFrame.url
+        : null
+    const fromFocusedAppFrame =
       !referrer.url &&
       !!focusedFrame &&
-      (focusedFrame === contents.mainFrame
-        ? !!policy.appOrigin && parseWebURL(focusedFrame.url)?.origin === policy.appOrigin
-        : isEmbedFrameURL(focusedFrame.url))
-    if (
-      ['foreground-tab', 'background-tab', 'new-window'].includes(disposition) &&
-      (fromAppFrame || isEmbedFrameURL(referrer.url) || fromFocusedFrame)
-    ) {
+      focusedFrame === contents.mainFrame &&
+      !!policy.appOrigin &&
+      parseWebURL(focusedFrame.url)?.origin === policy.appOrigin
+    if (embedFrameURL) {
+      void openEmbedLink(contents, url, embedFrameURL, policy).catch(console.warn)
+    } else if (fromAppFrame || fromFocusedAppFrame) {
       void openAppExternalLink(contents, url, policy, false).catch(console.warn)
     }
     return {action: 'deny'}

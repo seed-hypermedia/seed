@@ -1,7 +1,7 @@
 import type {MentionThreadContext} from '@shm/shared/models/mention-ranking'
 import type {DomainResolverFn} from '@seed-hypermedia/client'
 import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
-import {HMBlockNode, HMMetadata, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {HMBlockNode, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useCommentDraftReferences, type CommentDraftReference} from '@shm/shared/comments-service-provider'
 import {blocksHaveDraftContent} from './comment-editor-draft-content'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
@@ -217,16 +217,6 @@ export function useCommentEditor(
   }
 }
 
-export interface CommentEditorProps {
-  draft: Array<HMBlockNode>
-  onSubmit: (content: Array<HMBlockNode>) => Promise<void>
-  onDelete: (draftKey: string) => Promise<void>
-  onMedia: () => Promise<void>
-  /** Focus the editor on mount. Renamed from `autoFocus` to avoid the `jsx-a11y/no-autofocus` rule; focus is driven imperatively via effect. */
-  focusOnMount?: boolean
-  signer?: HMMetadata
-}
-
 /**
  * CommentEditor
  * props:
@@ -273,6 +263,8 @@ function toBlockNoteSlashMenuItems(items: CommentEditorSlashMenuItem[]) {
 export type CommentEditorSubmitHandle = {
   submit: () => void
   reset: () => void
+  /** Replaces the editor content, e.g. to put back a comment whose publish failed. */
+  setContent: (blocks: HMBlockNode[]) => void
   focus: (options?: {moveCursorToEnd?: boolean}) => void
   /** Emits any pending (debounced) onContentChange synchronously. */
   flush: () => void
@@ -584,6 +576,71 @@ export function CommentEditor({
     )
   }
 
+  // Replaces the editor content with `blocks`, rehydrating draft media from IndexedDB.
+  // `isStale` is checked after the async rehydration, to drop content the user has since replaced.
+  const applyBlocks = async (blocks: HMBlockNode[], isStale: () => boolean) => {
+    const editorBlocks = hmBlocksToEditorContent(blocks, {
+      childrenType: 'Group',
+    })
+
+    if (getDraftMediaBlob) {
+      const rehydrateEditorBlocks = async (blocks: any[]): Promise<void> => {
+        for (const block of blocks) {
+          if ((block.type === 'image' || block.type === 'video' || block.type === 'file') && block.props?.mediaRef) {
+            // Parse mediaRef from JSON string
+            let mediaRef
+            try {
+              mediaRef =
+                typeof block.props.mediaRef === 'string' ? JSON.parse(block.props.mediaRef) : block.props.mediaRef
+            } catch (e) {
+              console.error('Failed to parse mediaRef:', e)
+              continue
+            }
+
+            const {draftId, mediaId} = mediaRef
+            try {
+              const blob = await getDraftMediaBlob(draftId, mediaId)
+              if (blob) {
+                // Clear any old url and set a new blob url
+                block.props.url = ''
+                block.props.displaySrc = URL.createObjectURL(blob)
+              } else {
+                console.warn(`Media blob not found in IndexedDB for rehydration: ${draftId}/${mediaId}`)
+              }
+            } catch (error) {
+              console.error(`Failed to rehydrate media ${mediaId}:`, error)
+            }
+          }
+
+          // Process children recursively
+          if (block.children && block.children.length > 0) {
+            await rehydrateEditorBlocks(block.children)
+          }
+        }
+      }
+
+      await rehydrateEditorBlocks(editorBlocks)
+    }
+
+    if (isStale()) return
+
+    isApplyingInitialBlocksRef.current = true
+    try {
+      editor.removeBlocks(editor.topLevelBlocks)
+      // @ts-expect-error - EditorBlock type mismatch with BlockNote
+      editor.replaceBlocks(editor.topLevelBlocks, editorBlocks)
+    } finally {
+      isApplyingInitialBlocksRef.current = false
+    }
+  }
+
+  const setContent = (blocks: HMBlockNode[]) => {
+    setIsExpanded(true)
+    applyBlocks(blocks, () => false).catch((error) => {
+      console.error('Failed to restore editor content:', error)
+    })
+  }
+
   // Initialize editor with draft content and rehydrate media
   useEffect(() => {
     if (!editor || isInitializedRef.current) return
@@ -599,73 +656,13 @@ export function CommentEditor({
 
     isInitializedRef.current = true
 
-    const initializeWithRehydration = async () => {
-      try {
-        const editorBlocks = hmBlocksToEditorContent(initialBlocks, {
-          childrenType: 'Group',
-        })
-
-        // Rehydrate media blocks from IndexedDB
-        if (getDraftMediaBlob) {
-          const rehydrateEditorBlocks = async (blocks: any[]): Promise<void> => {
-            for (const block of blocks) {
-              if (
-                (block.type === 'image' || block.type === 'video' || block.type === 'file') &&
-                block.props?.mediaRef
-              ) {
-                // Parse mediaRef from JSON string
-                let mediaRef
-                try {
-                  mediaRef =
-                    typeof block.props.mediaRef === 'string' ? JSON.parse(block.props.mediaRef) : block.props.mediaRef
-                } catch (e) {
-                  console.error('Failed to parse mediaRef:', e)
-                  continue
-                }
-
-                const {draftId, mediaId} = mediaRef
-                try {
-                  const blob = await getDraftMediaBlob(draftId, mediaId)
-                  if (blob) {
-                    // Clear any old url and set a new blob url
-                    block.props.url = ''
-                    block.props.displaySrc = URL.createObjectURL(blob)
-                  } else {
-                    console.warn(`Media blob not found in IndexedDB for rehydration: ${draftId}/${mediaId}`)
-                  }
-                } catch (error) {
-                  console.error(`Failed to rehydrate media ${mediaId}:`, error)
-                }
-              }
-
-              // Process children recursively
-              if (block.children && block.children.length > 0) {
-                await rehydrateEditorBlocks(block.children)
-              }
-            }
-          }
-
-          await rehydrateEditorBlocks(editorBlocks)
-        }
-
-        if (hasLocalEditsRef.current) {
-          return
-        }
-
-        isApplyingInitialBlocksRef.current = true
-        editor.removeBlocks(editor.topLevelBlocks)
-        // @ts-expect-error - EditorBlock type mismatch with BlockNote
-        editor.replaceBlocks(editor.topLevelBlocks, editorBlocks)
-        isApplyingInitialBlocksRef.current = false
-      } catch (error) {
-        isApplyingInitialBlocksRef.current = false
+    applyBlocks(initialBlocks, () => hasLocalEditsRef.current)
+      .catch((error) => {
         console.error('Failed to initialize editor with draft content:', error)
-      } finally {
+      })
+      .finally(() => {
         setIsDraftReady(true)
-      }
-    }
-
-    initializeWithRehydration()
+      })
   }, [initialBlocks, editor, getDraftMediaBlob])
 
   // Cleanup object URLs on unmount to prevent memory leaks
@@ -1018,6 +1015,7 @@ export function CommentEditor({
     submitHandleRef.current = {
       submit: () => submitCallbackRef.current?.(),
       reset,
+      setContent,
       focus: focusEditor,
       flush: flushContentChange,
       getContent,

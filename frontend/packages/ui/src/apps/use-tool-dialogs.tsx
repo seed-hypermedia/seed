@@ -5,8 +5,14 @@ import {
   isToolHostType,
   setToolReferenceOps,
 } from '@seed-hypermedia/client/apps'
-import {unpackHmId, type HMDocument, type HMMetadata, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {hmId, useUniversalClient} from '@shm/shared'
+import {
+  entityQueryPathToHmIdPath,
+  unpackHmId,
+  type HMDocument,
+  type HMMetadata,
+  type UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
+import {hmId, useUniversalClient, type UniversalClient} from '@shm/shared'
 import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {useDirectory, useResource, useResources} from '@shm/shared/models/entity'
 import {useSearch} from '@shm/shared/models/search'
@@ -51,11 +57,52 @@ export function SpaceName({uid}: {uid: string}) {
   return <>{name || abbreviateUid(uid)}</>
 }
 
+/** A document's address on a Seed site: the site's domain, and the document's path and version there. */
+type SiteAddress = {domain: string; path: string[]; version: string | null}
+
+/**
+ * Reads the web address of a document on a Seed site, such as `https://site.example/tools/convert`.
+ * It is read with or without its scheme, and as `hm://site.example/tools/convert`. Null for any
+ * other text, and for a site's home, which is neither a tool nor a host.
+ */
+export function siteAddressOf(text: string): SiteAddress | null {
+  const address = text.startsWith('hm://')
+    ? `https://${text.slice('hm://'.length)}`
+    : /^https?:\/\//i.test(text)
+      ? text
+      : /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/\S+$/i.test(text)
+        ? `https://${text}`
+        : null
+  if (!address || /\s/.test(address)) return null
+  let url: URL
+  try {
+    url = new URL(address)
+  } catch {
+    return null
+  }
+  const path = entityQueryPathToHmIdPath(url.pathname)
+  // An account key has no dot, so this is never taken for hm://ACCOUNT/path.
+  if (!url.hostname.includes('.') || !path.length) return null
+  return {domain: url.hostname, path, version: url.searchParams.get('v')}
+}
+
+/**
+ * Asks the node which account a site's domain is registered to. A site the node never visited is
+ * not in its cache, so it is then checked now. Null when the domain is not a Seed site.
+ */
+export async function accountOfSite(client: Pick<UniversalClient, 'request'>, domain: string): Promise<string | null> {
+  const known = await client.request('GetDomain', {domain}).catch(() => null)
+  if (known?.registeredAccountUid) return known.registeredAccountUid
+  const checked = await client.request('GetDomain', {domain, forceCheck: true}).catch(() => null)
+  return checked?.registeredAccountUid ?? null
+}
+
 /**
  * The documents of the wanted kind a person can pick from. Before anything is typed they are the
  * ones in `spaces`. Typing narrows those by name and description and adds what search finds
- * anywhere. A pasted hm:// link names one document outright. Search says nothing of a document's
- * type, so its first results are read to keep the ones `accepts` takes.
+ * anywhere. A pasted link names one document outright: its hm:// address, or its web address on a
+ * Seed site, which names the document once the site's account is known. Search says nothing of a
+ * document's type, so its first results are read to keep the ones `accepts` takes.
  */
 function useCandidates({
   spaces,
@@ -68,14 +115,29 @@ function useCandidates({
   accepts: (type: unknown) => boolean
   excludes: (id: UnpackedHypermediaId) => boolean
 }): {items: Candidate[]; isLoading: boolean; refused: string | null} {
+  const client = useUniversalClient()
   const text = query.trim()
-  const pasted = unpackHmId(text)
+  const address = unpackHmId(text)
+  // An hm:// address with a domain where the account goes is a site address too.
+  const site = address && !address.uid.includes('.') ? null : siteAddressOf(text)
+  const siteAccount = useQuery({
+    queryKey: ['site-domain-account', site?.domain ?? null],
+    enabled: !!site,
+    useErrorBoundary: false,
+    staleTime: 60_000,
+    queryFn: () => accountOfSite(client, site!.domain),
+  })
+  const pasted = site
+    ? siteAccount.data
+      ? hmId(siteAccount.data, {path: site.path, version: site.version})
+      : null
+    : address
   const linked = pasted?.path?.length ? pasted : null
   const [first, second] = Array.from(new Set(spaces.filter(Boolean)))
   const firstDirectory = useDirectory(first ? hmId(first) : null, {mode: 'AllDescendants'})
   const secondDirectory = useDirectory(second ? hmId(second) : null, {mode: 'AllDescendants'})
   const linkedResource = useResource(linked)
-  const searching = !linked && text.length >= 2
+  const searching = !linked && !site && text.length >= 2
   const search = useSearch(text, {enabled: searching})
 
   const wanted = text.toLowerCase()
@@ -105,6 +167,8 @@ function useCandidates({
     return [{id, metadata: resource.document.metadata, version: resource.document.version}]
   })
 
+  if (site && !linked)
+    return {items: [], isLoading: siteAccount.isLoading, refused: siteAccount.isLoading ? null : 'no-site'}
   if (linked) {
     const resource = linkedResource.data
     const id = hmId(linked.uid, {path: linked.path})
@@ -428,7 +492,7 @@ export function AddExistingToolDialog({input, onClose}: {input: {host: AppRef}; 
       </DialogDescription>
       <CandidatePicker
         label="Find a tool"
-        placeholder="Name of a tool, or its hm:// link"
+        placeholder="Name of a tool, or its link"
         query={query}
         onQuery={setQuery}
         candidates={candidates}
@@ -437,6 +501,7 @@ export function AddExistingToolDialog({input, onClose}: {input: {host: AppRef}; 
         empty={query.trim() ? 'No tool found by that name.' : 'No tools here yet. Type a name, or paste a tool’s link.'}
         refusals={{
           'not-found': 'Nothing is published at that link.',
+          'no-site': 'That address is not on a Seed site.',
           'wrong-kind': 'That link is not a tool.',
           excluded: `This ${noun} already has that tool.`,
         }}
@@ -497,7 +562,7 @@ export function UseToolInHostDialog({
       </DialogDescription>
       <CandidatePicker
         label="Find an app or agent"
-        placeholder="Name of an app or agent, or its hm:// link"
+        placeholder="Name of an app or agent, or its link"
         query={query}
         onQuery={setQuery}
         candidates={candidates}
@@ -510,6 +575,7 @@ export function UseToolInHostDialog({
         }
         refusals={{
           'not-found': 'Nothing is published at that link.',
+          'no-site': 'That address is not on a Seed site.',
           'wrong-kind': 'That link is not an app or an agent.',
           excluded: 'You cannot write that app or agent.',
         }}

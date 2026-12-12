@@ -1,16 +1,7 @@
-import {
-  inspectChildDeletions,
-  validateConfirmedChildDeletions,
-  type ConfirmChildDeletionInput,
-  type ConfirmedChildDeletion,
-} from '@shm/shared/utils/confirmed-child-deletion'
-import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
-import {getDraftOverridesAfterPublish, hasDraftCards} from '@shm/shared/utils/document-changes'
 import {useAppContext} from '@/app-context'
 import {CommentBox, renderDesktopInlineEditor, triggerCommentDraftFocus} from '@/components/commenting'
 import {useCopyReferenceUrl} from '@/components/copy-reference-url'
 import {DesktopDocumentCreateButton, useCreateDocumentMenuItem} from '@/components/create-doc-button'
-import {appResourceKind} from '@shm/ui/apps/tabs'
 import {useDeleteDialog} from '@/components/delete-dialog'
 import {DesktopDraftActionsProvider} from '@/components/desktop-draft-actions-provider'
 import {DesktopDraftBreadcrumbProvider} from '@/components/desktop-draft-breadcrumb-provider'
@@ -19,13 +10,24 @@ import {DesktopDocumentActionsProvider} from '@/components/document-actions-prov
 import {EditNavHeaderPane} from '@/components/edit-nav-header-pane'
 import {useEditProfileDialog} from '@/components/edit-profile-dialog'
 import {EditingDocToolsRight, useDesktopToolbarCallbacks} from '@/components/editing-toolbar'
+import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import {
+  inspectChildDeletions,
+  validateConfirmedChildDeletions,
+  type ConfirmChildDeletionInput,
+  type ConfirmedChildDeletion,
+} from '@shm/shared/utils/confirmed-child-deletion'
+import {getDraftOverridesAfterPublish, hasDraftCards} from '@shm/shared/utils/document-changes'
+import {getDocumentReferenceLinks} from '@shm/shared/utils/document-card-cleanup'
+import {appResourceKind} from '@shm/ui/apps/tabs'
 // import {InlineNewDocumentCard} from '@/components/inline-new-document-card'
 import {useFollowProfileIntent} from '@/components/desktop-intents'
 import {DocumentDestinationDialog} from '@/components/document-destination-dialog'
 import {JoinButton} from '@/components/join-button'
-import {SpaceHeaderTools} from '@/components/titlebar-common'
 import {usePublishSite} from '@/components/publish-site'
 import {SearchInput} from '@/components/search-input'
+import {SpaceHeaderTools} from '@/components/titlebar-common'
+import {WorldBuilderDialog} from '@/components/world-builder-dialog'
 import {domainResolver, grpcClient} from '@/grpc-client'
 import {roleCanWrite, useSelectedAccountCapability} from '@/models/access-control'
 import {useDraft} from '@/models/accounts'
@@ -41,38 +43,38 @@ import {useGatewayUrl, useGatewayUrlStream} from '@/models/gateway-settings'
 import {useHostSession} from '@/models/host'
 import {usePushAfterAction} from '@/models/push-after-action'
 import {useOpenUrl} from '@/open-url'
+import {prefetchSeedSiteLinks} from '@/seed-site-links'
 import {useSelectedAccount, useSelectedAccountId} from '@/selected-account'
 import {reportTelemetry, telemetryKeyForId, TelemetryStage} from '@/telemetry'
 import {client} from '@/trpc'
-import {DesktopShapeHomeHelper} from '../components/shape-home-helper'
 import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
 import {convertBlocksToMarkdown} from '@/utils/blocks-to-markdown'
 import {getPublishedResourceIdForDraftRoute} from '@/utils/draft-route'
 import {fileUpload} from '@/utils/file-upload'
+import {areaForVisibility} from '@seed-hypermedia/client/areas'
+import {setUploadArea} from '@shm/shared/upload-area'
 import {useNavigate} from '@/utils/useNavigate'
 import {useBroadcastWindowEvent, useListenAppEvent} from '@/utils/window-events'
 import {
   DOCUMENT_ATTRIBUTE_DESCRIPTIONS,
   HMBlockNode,
-  HMDocument,
   HMComment,
+  HMDocument,
   HMDocumentInfo,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {DocumentAttributeKind} from '@shm/shared/client/grpc-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {DocumentEditor} from '@shm/editor/document-editor'
 import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, hostnameStripProtocol, unpackHmId, useUniversalAppContext, useUniversalClient} from '@shm/shared'
+import {DocumentAttributeKind} from '@shm/shared/client/grpc-types'
 import {CommentsProvider} from '@shm/shared/comments-service-provider'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
+import {hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import type {LinkExtensionOptions} from '@shm/shared/document-content-props'
 import {canCreateChildDocuments} from '@shm/shared/document-utils'
 import {useIsSiteOwner} from '@shm/shared/models/capabilities'
 import {isDocumentCardCleanupJobActive} from '@shm/shared/models/document-card-cleanup-machine'
-import {draftBindingSchemaDrafts, draftSchemaDraft, splitLegacySchemaDraft} from '@shm/shared/models/schema-draft'
-import {createEmailSubscribersMenuItem} from '@shm/ui/site-email-subscribers'
-import {hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import {
   DiscardDraftInput,
   documentMachine,
@@ -88,6 +90,7 @@ import {useDocumentInspector} from '@shm/shared/models/document-machine-inspect'
 import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import {draftBindingSchemaDrafts, draftSchemaDraft, splitLegacySchemaDraft} from '@shm/shared/models/schema-draft'
 import {selectContext, useDocumentMachineRef, useOnDocumentRenamed} from '@shm/shared/models/use-document-machine'
 import {QueryBlockDraftsProvider} from '@shm/shared/query-block-drafts-context'
 import {getDraftIdFromDraftPathSegment, isPrivateDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
@@ -97,7 +100,7 @@ import {displayHostname, hmIdToURL} from '@shm/shared/utils/entity-id-url'
 import {useNavigationDispatch, useNavRoute} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {isReservedLazyDraftId} from '@shm/shared/utils/reserved-draft-ids'
-import {schemaCid} from '@shm/ui/schema/index'
+import {pageFrameStyles} from '@shm/ui/container'
 import {createCopyLinkMenuItem} from '@shm/ui/copy-link-menu'
 import {copyUrlToClipboardWithFeedback} from '@shm/ui/copy-to-clipboard'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
@@ -105,17 +108,18 @@ import {Download, Trash, UploadCloud} from '@shm/ui/icons'
 import {MenuItemType} from '@shm/ui/options-dropdown'
 import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
 import {ResourcePage} from '@shm/ui/resource-page-common'
-import type {AttributeAutocomplete, AttributeSuggestionKind} from '@shm/ui/value-editor'
+import {createEmailSubscribersMenuItem} from '@shm/ui/site-email-subscribers'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
-import {pageFrameStyles} from '@shm/ui/container'
 import {useAppDialog} from '@shm/ui/universal-dialog'
+import type {AttributeAutocomplete, AttributeSuggestionKind} from '@shm/ui/value-editor'
 import {useMutation, useQuery} from '@tanstack/react-query'
-import {Braces, Copy, FileCode2, FileInput, History, Layers, LayoutList, Split, Globe} from 'lucide-react'
-import {WorldBuilderDialog} from '@/components/world-builder-dialog'
+import {Copy, FileInput, Globe, History, Layers, LayoutList, Split} from 'lucide-react'
 import {nanoid} from 'nanoid'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {fromPromise} from 'xstate'
+import {DesktopShapeHomeHelper} from '../components/shape-home-helper'
+import {DesktopSpaceOnboardingBlock} from '../components/space-onboarding-block'
 
 const CLEANUP_LOG_PREFIX = '[Document embed cleanup]'
 
@@ -595,7 +599,7 @@ export default function DesktopResourcePage() {
           editUid: isReservedPublicDraft ? undefined : input.editUid || undefined,
           editPath: isReservedRouteDraft ? (isReservedPrivateDraft ? currentPath : []) : input.editPath,
         }
-        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'PUBLIC')
+        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'DEFAULT')
         const anchors = resolveDraftWriteAnchors(existingDraft, {
           locationUid: defaultAnchors.locationUid,
           locationPath: defaultAnchors.locationPath,
@@ -900,6 +904,22 @@ export default function DesktopResourcePage() {
   // Hooks for options dropdown
   const resource = useResource(documentResourceId)
   const doc = resource.data?.type === 'document' ? resource.data.document : undefined
+  // Look up linked Seed sites as soon as the document loads, so clicking a link never waits.
+  useEffect(() => {
+    if (doc?.content) prefetchSeedSiteLinks(getDocumentReferenceLinks(doc.content))
+  }, [doc?.content])
+
+  // Files uploaded while editing go into the document's area: the private
+  // area for a private document, the default area otherwise.
+  const uploadSpace = existingDraftRecord?.locationUid || docId.uid
+  const uploadPrivate =
+    doc?.visibility === 'PRIVATE' ||
+    draftData?.visibility === 'PRIVATE' ||
+    isPrivateDraftPathSegment(docId.path?.at(-1))
+  useEffect(() => {
+    setUploadArea(areaForVisibility(uploadSpace, uploadPrivate ? 'Private' : undefined))
+    return () => setUploadArea(null)
+  }, [uploadSpace, uploadPrivate])
   lastPublishedContentRef.current = useMemo(
     () => (doc?.content ? hmBlocksToEditorContent(doc.content, {childrenType: 'Group'}) : null),
     [doc],
@@ -915,6 +935,8 @@ export default function DesktopResourcePage() {
     canEdit &&
     !docId.path?.length &&
     (!!shapeHomeState.data?.needsShaping.includes(docId.uid) || shapeHomeRecord?.status === 'adding')
+  // A new space's home stays a draft until its first publish. Until then it offers how to start.
+  const homeUnpublished = resource.isFetched && !doc?.version
 
   // Key off the route's docId rather than the resolved doc.{account,path,version}
   // so this stamp matches what useNavigate/navigation-container emit for
@@ -1433,7 +1455,18 @@ export default function DesktopResourcePage() {
                     fileUpload={fileUpload}
                     editNavPane={<EditNavHeaderPane homeId={hmId(docId.uid)} />}
                     contentTopInsert={
-                      showShapeHomeHelper ? <DesktopShapeHomeHelper uid={docId.uid} record={shapeHomeRecord} /> : null
+                      canEdit && !docId.path?.length ? (
+                        <>
+                          <DesktopSpaceOnboardingBlock
+                            uid={docId.uid}
+                            homeUnpublished={homeUnpublished}
+                            getEditor={getEditor}
+                          />
+                          {showShapeHomeHelper && !homeUnpublished ? (
+                            <DesktopShapeHomeHelper uid={docId.uid} record={shapeHomeRecord} />
+                          ) : null}
+                        </>
+                      ) : null
                     }
                   />
                   {draftVersionDeleteDraftDialog.content}

@@ -1,4 +1,6 @@
 import {fetchResource} from '@/models/entities'
+import {updateProfile} from '@seed-hypermedia/client/blobs'
+import {loadProfile} from '@seed-hypermedia/client/profile'
 import {useSelectedAccountId} from '@/selected-account'
 import {client} from '@/trpc'
 import {fileUpload} from '@/utils/file-upload'
@@ -12,11 +14,12 @@ import {CreateSpaceForm, type CreateSpaceFormState} from '@shm/ui/create-space-f
 import {createSpaceMetadata} from '@shm/ui/create-space-platform'
 import {AVATAR_IMAGE_POLICY, COVER_IMAGE_POLICY} from '@shm/ui/image-processing'
 import {Spinner} from '@shm/ui/spinner'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {nanoid} from 'nanoid'
 import {useCallback, useState, type ReactNode} from 'react'
-import {useCreateAccountDialog} from './create-account'
+import {useCreateIdentityDialog} from './desktop-auth-dialog'
 import {useDesktopAccountIntent} from './desktop-intents'
 
 // Imperative opener for the "Create a space" panel.
@@ -50,7 +53,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
   const selectedAccountId = useSelectedAccountId()
   const home = useResource(selectedAccountId ? hmId(selectedAccountId) : undefined)
   const accountIntent = useDesktopAccountIntent()
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const [busy, setBusy] = useState(false)
 
   async function writeHomeDraft(state: CreateSpaceFormState, accountUid: string) {
@@ -61,11 +64,32 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         setBusy(false)
         return
       }
+      // A private space says so in its Profile, which only the space's own key
+      // signs. It goes out first: the default area's readers follow from it, so
+      // nothing of the space is ever served to everyone.
+      if (state.access === 'private') {
+        // Loaded here, not up front: the client pulls in the editor.
+        const {desktopUniversalClient} = await import('@/desktop-universal-client')
+        const signer = desktopUniversalClient.getSigner!(accountUid)
+        // The new Profile replaces the account's current one, so it keeps every field
+        // and only adds privacy: the space's name lives in its home document, not here.
+        const previous = await loadProfile(desktopUniversalClient, accountUid)
+        const profile = await updateProfile(
+          signer,
+          previous,
+          // An account without a Profile yet still needs a name; the space's is the only one at hand.
+          {private: true, ...(previous ? {} : {name: state.name})},
+          Date.now(),
+        )
+        await desktopUniversalClient.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+      }
       // Upload images to IPFS, then write a populated home draft for the identity.
+      // The home document lives in the space's default area, and so do its images.
+      const homeArea = {space: accountUid, area: 'default' as const}
       const [coverCid, logoCid, faviconCid] = await Promise.all([
-        state.cover ? fileUpload(state.cover, COVER_IMAGE_POLICY) : Promise.resolve(undefined),
-        state.logo ? fileUpload(state.logo, AVATAR_IMAGE_POLICY) : Promise.resolve(undefined),
-        state.favicon ? fileUpload(state.favicon, AVATAR_IMAGE_POLICY) : Promise.resolve(undefined),
+        state.cover ? fileUpload(state.cover, COVER_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
+        state.logo ? fileUpload(state.logo, AVATAR_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
+        state.favicon ? fileUpload(state.favicon, AVATAR_IMAGE_POLICY, homeArea) : Promise.resolve(undefined),
       ])
       const metadata = createSpaceMetadata(state, {coverCid, logoCid, faviconCid})
       await client.drafts.write.mutate({
@@ -75,8 +99,9 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
         metadata,
         content: [],
         deps: [],
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       })
+      queueSpaceSettingsTip(accountUid)
       // Open the home editor so the user can add content and publish.
       navigate({key: 'document', id: hmId(accountUid, {path: []})})
       onClose()
@@ -95,7 +120,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
   } else if (selectedAccountId && (homeType === 'document' || homeType === 'redirect')) {
     body = (
       <SpaceExists
-        onUseDifferentAccount={() => createAccountDialog.open({})}
+        onUseDifferentAccount={createIdentityDialog.open}
         onGoToSpace={() => {
           navigate({key: 'document', id: hmId(selectedAccountId)})
           onClose()
@@ -106,7 +131,8 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
     body = (
       <CreateSpaceForm
         onComplete={(state) => accountIntent.requireAccount((accountUid) => writeHomeDraft(state, accountUid))}
-        onClose={onClose}
+        accountUid={selectedAccountId}
+        allowPrivate
       />
     )
   }
@@ -115,7 +141,7 @@ export function CreateSpaceFlow({onClose}: {onClose: () => void}) {
     <>
       {body}
       {accountIntent.content}
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
     </>
   )
 }

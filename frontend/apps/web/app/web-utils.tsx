@@ -21,7 +21,7 @@ import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {createDefaultCollectionQueryBlock, deriveDocumentType} from '@shm/shared/models/document-machine'
 import {useDraftActions} from '@shm/editor/draft-actions-context'
-import {appendDraftCardToEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
+import {appendDraftCardToEditorBlocks, insertDraftCardEmbed} from '@shm/shared/utils/document-card-cleanup'
 import {useAccount, useResource, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
@@ -89,9 +89,9 @@ import {LogoutDialog, useCreateAccount, useLocalKeyPair} from './auth'
 import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './document-edit/web-create-draft'
 import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-edit/web-draft-db'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
-import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
+import {WebSpaceSettingsButton, WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
-import {useCreateSpaceDialog, useHasExistingSpace} from './web-create-space-dialog'
+import {useHasExistingSpace, useOpenCreateSpacePage} from './web-create-space-dialog'
 import {useWebNotificationInbox, useWebNotificationReadState} from './web-notifications'
 
 export function useWebMenuItems(docId: UnpackedHypermediaId, options?: {includeInspect?: boolean}): MenuItemType[] {
@@ -243,13 +243,13 @@ export function useWebCreateDocumentMenuItem({
           key: 'new-document',
           label: 'Document',
           icon: <FilePlus2 className="size-4" />,
-          onClick: () => createDraft('PUBLIC'),
+          onClick: () => createDraft('DEFAULT'),
         },
         {
           key: 'new-collection',
           label: 'Collection',
           icon: <Grid3X3 className="size-4" />,
-          onClick: () => createDraft('PUBLIC', true),
+          onClick: () => createDraft('DEFAULT', true),
         },
         ...(createAgent.open
           ? [
@@ -337,17 +337,10 @@ function useWebCreateAgentAtLocation(
  * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
  * published-preview / metadata state on an editable published doc).
  */
-function appendWebDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+export function appendWebDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
   const editor = getEditor()
   if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
-    const blocks = editor.topLevelBlocks
-    const lastBlock = blocks[blocks.length - 1]
-    const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}} as any
-    if (lastBlock) {
-      editor.insertBlocks([embedBlock], lastBlock, 'after')
-    } else {
-      editor.insertBlocks([embedBlock], blocks[0] ?? {id: ''}, 'before')
-    }
+    insertDraftCardEmbed(editor, draftId)
     return
   }
   if (!parentDraftId) return
@@ -459,7 +452,7 @@ function WebActorCreateButton({
           client,
           locationId: request.destination,
           signingAccountId,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: {...seed?.metadata, ...request.metadata},
           content: seed ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))]) : undefined,
           capabilityCid,
@@ -660,7 +653,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ? 'Member'
       : undefined
   const logoutDialog = useAppDialog(LogoutDialog, {showCloseButton: false})
-  const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   const universalClient = useUniversalClient()
   const {data: existingSpace} = useHasExistingSpace(accountId, universalClient)
   const canCreateSpace = !existingSpace?.exists
@@ -842,11 +835,11 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
           className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left font-normal text-green-600 dark:text-green-500"
           onClick={() => {
             setMobileMenuOpen(false)
-            openCreateSpaceDialog()
+            openCreateSpacePage()
           }}
         >
           <Plus className="size-4" />
-          <span className="text-sm">Create new space</span>
+          <span className="text-sm">Create space</span>
         </button>
       ) : (
         <>
@@ -882,6 +875,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       {isMobile ? (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <button
             ref={accountMenuTriggerRef}
             aria-label="Account menu"
@@ -902,6 +896,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ) : (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -973,11 +968,11 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
               <AccountMenuSection>My spaces</AccountMenuSection>
               {canCreateSpace ? (
                 <DropdownMenuItem
-                  onClick={openCreateSpaceDialog}
+                  onClick={openCreateSpacePage}
                   className="font-normal text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
                 >
                   <Plus className="size-4 text-green-600 dark:text-green-500" />
-                  Create new space
+                  Create space
                 </DropdownMenuItem>
               ) : (
                 <>
@@ -1000,7 +995,6 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       )}
       {logoutDialog.content}
       {createAccountContent}
-      {createSpaceDialogContent}
     </>
   )
 }

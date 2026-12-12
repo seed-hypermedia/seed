@@ -65,7 +65,7 @@ A connection opens **only when needed, and only for one run**. Nothing opens whe
   2. Check the grant itself (`definition.mcpServers` includes the tool document's server). The projection is a cached copy of the grant. It is not the grant. A server that is not enabled is refused with a 403. <!-- id:0K8mZwC3 -->
   3. Pass the call to the server over the pool, with a 120 second timeout. <!-- id:OMcO8pAO -->
   4. An error the server reports (`isError`, status 400) and any connection failure (status 502) are **thrown**. They land on the [log](./log.md) as `tool_result.error`, which the model can react to. <!-- id:TmDelVzG -->
-  5. The result is `{summary, argument?, text?, result?, images?, durationMs}`. <!-- id:tSB7qBHL -->
+  5. The result is `{summary, argument?, text?, result?, images?, files?, filesAt?, durationMs}`. <!-- id:tSB7qBHL -->
 
 The fields of the result:
 
@@ -73,7 +73,7 @@ The fields of the result:
 - `summary` is `<tool> · <argument>`, where `<tool>` is the tool's remote name, without the server prefix. With no argument it is "Ran \<tool> on the \<server> MCP server".
 - `text` is the text content joined together, limited to 256 KiB.
 - `result` is the server's `structuredContent`.
-- Image content goes to models that can view images. The saved event keeps only the count.
+- Image content goes to models that can view images, in the turn right after the call. Each image is also kept like a [tool resource's files](./call.md#input): as an attachment of the session (or under `saveTo`, when the call names a memory folder), listed in `files` as `{name, mimeType, size, attachment}` (or `path`). So the agent can embed a screenshot in a document or [comment](../protocol/comments.md) after the turn in which it saw it. A `{name, mimeType, data}` file anywhere in the structured result is stored the same way and replaced there by its location. The saved event keeps no bytes.
 - The chat row shows `summary` on a `call` row. On a promoted row it shows only `argument`, because the row's label already names the server and tool. A `description` on the `call` wins over both.
 
 **Promotion** covers remote tools. Once `read ~/tools/github__create_issue` or a `call` of it has entered the transcript, the next turn gives the provider that tool document's name, description, and schema as a provider tool (`toolMetadataFromDocument`). The promotion filter lets through the enabled callable set and the agent's own enabled tool documents that are not builtins, worked out again from the definition when the run starts. A name the model invented, which matches nothing, does nothing. <!-- id:vlilaTLx -->

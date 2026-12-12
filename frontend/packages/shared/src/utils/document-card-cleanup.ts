@@ -1,8 +1,8 @@
 import {
   type HMBlockNode,
   type HMDocument,
-  type UnpackedHypermediaId,
   type HMRequest,
+  type UnpackedHypermediaId,
   unpackHmId,
 } from '@seed-hypermedia/client/hm-types'
 import {Block, DocumentChange} from '../client/.generated/documents/v3alpha/documents_pb'
@@ -801,6 +801,34 @@ export function appendDraftCardToEditorBlocks(
       },
     ],
     addedBlockIds: [newBlockId],
+  }
+}
+
+/** The part of a mounted BlockNote editor used to add a draft card. */
+export type DraftCardEditorLike = {
+  topLevelBlocks: EditorDraftCardBlockLike[]
+  insertBlocks: (
+    blocks: EditorDraftCardBlockLike[],
+    reference: EditorDraftCardBlockLike,
+    placement: 'before' | 'after',
+  ) => unknown
+}
+
+function isEmptyParagraph(block: EditorDraftCardBlockLike) {
+  return block.type === 'paragraph' && !block.content?.length && !block.children?.length
+}
+
+/** Adds a draft-card embed at the end of a mounted editor. */
+export function insertDraftCardEmbed(editor: DraftCardEditorLike, draftId: string) {
+  const blocks = editor.topLevelBlocks
+  const lastBlock = blocks[blocks.length - 1]
+  const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}}
+  if (!lastBlock) {
+    editor.insertBlocks([embedBlock], {id: ''}, 'before')
+  } else if (isEmptyParagraph(lastBlock)) {
+    editor.insertBlocks([embedBlock], lastBlock, 'before')
+  } else {
+    editor.insertBlocks([embedBlock], lastBlock, 'after')
   }
 }
 

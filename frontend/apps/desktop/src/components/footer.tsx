@@ -64,31 +64,6 @@ export default function Footer({children}: {children?: ReactNode}) {
   )
 }
 
-/** Renders a footer action button with optional active styling. */
-export function FooterButton({
-  active,
-  label,
-  icon,
-  onPress,
-}: {
-  active?: boolean
-  label: string
-  icon?: ReactNode
-  onPress: () => void
-}) {
-  return (
-    <Button
-      size="sm"
-      variant={active ? 'default' : 'ghost'}
-      className={cn('px-2', active && 'bg-link hover:bg-link-hover')}
-      onClick={onPress}
-    >
-      {icon}
-      {label}
-    </Button>
-  )
-}
-
 function FooterNetworkingButton() {
   const route = useNavRoute()
   const networkDialog = useNetworkDialog()

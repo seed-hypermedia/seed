@@ -58,13 +58,6 @@ export type HMNewBlobEvent = {
   // For citations, store the mention data
   mention?: Mention
 }
-
-export type HMResourceItem = {
-  id: UnpackedHypermediaId
-  type: 'contact' | 'capability' | 'comment' | 'document'
-  metadata?: HMMetadata
-}
-
 export type LoadedContactEvent = {
   id: string
   type: 'contact'

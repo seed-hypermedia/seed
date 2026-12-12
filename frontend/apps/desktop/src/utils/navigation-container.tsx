@@ -3,6 +3,7 @@ import {desktopUniversalClient} from '@/desktop-universal-client'
 import {domainResolver} from '@/grpc-client'
 import {type BrowserLocation} from '@/browser-navigation'
 import {ipc} from '@/ipc'
+import {resolveSeedSiteLinkRoute} from '@/seed-site-links'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
 import {useGatewayUrl} from '@/models/gateway-settings'
 import {reportTelemetry, TelemetryStage, telemetryKeyForRoute} from '@/telemetry'
@@ -119,6 +120,16 @@ function reportRouteLinkClick(route: NavRoute) {
   reportTelemetry(telemetryKeyForRoute(route), TelemetryStage.LinkClick)
 }
 
+function openRouteInNewWindow(route: NavRoute) {
+  reportRouteLinkClick(route)
+  const currentState = navigation.state.get()
+  ipc.invoke('plugin:window|open', {
+    path: encodeRouteToPath(route),
+    selectedIdentity: currentState.selectedIdentity,
+    accessoryWidth: currentState.accessoryWidth,
+  })
+}
+
 export function NavigationContainer({children}: {children: ReactNode}) {
   const committedState = useStream(navState)
   useEffect(() => {
@@ -129,7 +140,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       ipc.send('navigation_ack', requestId)
     }
   }, [committedState])
-  const {externalOpen} = useAppContext()
+  const {externalOpen, saveCidAsFile} = useAppContext()
 
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
 
@@ -170,36 +181,26 @@ export function NavigationContainer({children}: {children: ReactNode}) {
         const route = hypermediaUrlToRoute(url)
         if (route) {
           if (newWindow) {
-            reportRouteLinkClick(route)
-            const path = encodeRouteToPath(route)
-            const currentState = navigation.state.get()
-            ipc.invoke('plugin:window|open', {
-              path,
-              selectedIdentity: currentState.selectedIdentity,
-              accessoryWidth: currentState.accessoryWidth,
-            })
+            openRouteInNewWindow(route)
           } else {
             navigation.dispatch({type: 'push', route})
           }
           return
         }
         if (isHttpUrl(url)) {
-          // The main process decides, so the answer is never a stale cache from before a toggle.
-          void readWebBrowserEnabled().then((browserEnabled) => {
-            if (!browserEnabled) {
-              externalOpen(url)
+          void resolveSeedSiteLinkRoute(url).then(async (route) => {
+            if (route) {
+              if (newWindow) openRouteInNewWindow(route)
+              else navigation.dispatch({type: 'push', route})
               return
             }
-            const route: NavRoute = {key: 'web', url}
-            if (newWindow) {
-              const state = navigation.state.get()
-              ipc.invoke('plugin:window|open', {
-                path: encodeRouteToPath(route),
-                selectedIdentity: state.selectedIdentity,
-                accessoryWidth: state.accessoryWidth,
-              })
+            // The main process decides, so the answer is never a stale cache from before a toggle.
+            if (await readWebBrowserEnabled()) {
+              const webRoute = {key: 'web' as const, url}
+              if (newWindow) openRouteInNewWindow(webRoute)
+              else navigation.dispatch({type: 'push', route: webRoute})
             } else {
-              navigation.dispatch({type: 'push', route})
+              externalOpen(url)
             }
           })
           return
@@ -229,6 +230,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       onPushPublished={(id: UnpackedHypermediaId) => {
         pushAfterActionRef.current?.({id, trigger: 'publish'})
       }}
+      saveCidAsFile={saveCidAsFile}
     >
       <SelectedAccountContactsProvider>
         <NavContextProvider value={navigation}>

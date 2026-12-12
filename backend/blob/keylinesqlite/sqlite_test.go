@@ -785,3 +785,33 @@ func TestSQLiteEnumerationDanglingNodes(t *testing.T) {
 		})
 	}
 }
+
+// Replacing an implied delegation can take authority away, which the stored
+// edges must follow, down to grants that depended on the old audience.
+func TestSQLiteReplacedImpliedDelegationShrinksEdges(t *testing.T) {
+	ctx := t.Context()
+	store := newSQLiteTestStore(t, keyline.Batch{Delegations: []keyline.Delegation{
+		{"server", "area", "old.example", "area", keyline.Read, 0},
+		{"relay", "old.example", "mirror", "area", keyline.Sync, 1},
+	}})
+
+	_, err := store.Apply(ctx, keyline.Batch{Delegations: []keyline.Delegation{
+		{"server", "area", "new.example", "area", keyline.Read, 0},
+	}})
+	require.NoError(t, err)
+
+	require.NoError(t, store.Pool.WithTx(ctx, func(conn *sqlite.Conn) error {
+		tx := keylinesqlite.Tx{Conn: conn}
+		for audience, want := range map[keyline.Node]bool{"old.example": false, "mirror": false, "new.example": true} {
+			got, err := tx.Allows(ctx, "area", audience, keyline.Sync)
+			require.NoError(t, err)
+			require.Equal(t, want, got, "stored edges for %s", audience)
+
+			core, err := keyline.Allows(ctx, tx, "area", audience, keyline.Sync)
+			require.NoError(t, err)
+			require.Equal(t, core, got, "stored edges must match the core for %s", audience)
+		}
+
+		return nil
+	}))
+}

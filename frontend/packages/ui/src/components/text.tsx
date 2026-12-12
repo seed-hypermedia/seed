@@ -67,6 +67,3 @@ function Text({
 const SizableText = Text
 
 export {SizableText, Text, textVariants}
-
-export type SizableTextProps = React.ComponentProps<typeof SizableText>
-export type TextProps = React.ComponentProps<typeof Text>

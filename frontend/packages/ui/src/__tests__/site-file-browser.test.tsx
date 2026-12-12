@@ -4,6 +4,7 @@ import {hmId} from '@shm/shared'
 import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
 import {latestId} from '@shm/shared/utils/entity-id-url'
 import {UniversalAppContext} from '@shm/shared/routing'
+import {PendingDocumentHighlightContext} from '@shm/shared/pending-document-highlight'
 import {useContext, type ReactNode} from 'react'
 import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
@@ -59,7 +60,7 @@ const refetchInfo = vi.fn()
 function makeDoc(
   path: string[],
   name: string,
-  visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC',
+  visibility: 'DEFAULT' | 'PRIVATE' = 'DEFAULT',
   {space = 'site', navigationCards = []}: {space?: string; navigationCards?: string[]} = {},
 ) {
   const id = hmId(space, {path})
@@ -76,7 +77,7 @@ function redirect(from: string, to: string, republish = false) {
     id,
     path: id.path,
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     redirectInfo: {type: 'redirect', target: to, republish},
   } as unknown as HMDocumentInfo)
 }
@@ -105,12 +106,17 @@ function setCards(parent: string, links: string[]) {
   infos.set(parent, {...info, navigationCards: links})
 }
 
-function render(activeDocumentId: ReturnType<typeof hmId> | null = null) {
+function render(
+  activeDocumentId: ReturnType<typeof hmId> | null = null,
+  pendingId: ReturnType<typeof hmId> | null = null,
+) {
   act(() =>
     root.render(
       <TooltipProvider>
         <Routing>
-          <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+          <PendingDocumentHighlightContext.Provider value={pendingId}>
+            <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+          </PendingDocumentHighlightContext.Provider>
         </Routing>
       </TooltipProvider>,
     ),
@@ -147,13 +153,32 @@ afterEach(() => {
 
 describe('SiteFileBrowser', () => {
   it('builds navigation from indexed Cards', () => {
-    makeDoc([], 'Home', 'PUBLIC', {navigationCards: ['hm://site/zebra', 'hm://site/alpha']})
-    makeDoc(['zebra'], 'Zebra', 'PUBLIC', {navigationCards: ['hm://site/zebra/child']})
+    makeDoc([], 'Home', 'DEFAULT', {navigationCards: ['hm://site/zebra', 'hm://site/alpha']})
+    makeDoc(['zebra'], 'Zebra', 'DEFAULT', {navigationCards: ['hm://site/zebra/child']})
     makeDoc(['alpha'], 'Alpha')
     makeDoc(['zebra', 'child'], 'Child')
     render(hmId('site', {path: ['zebra', 'child']}))
     const links = Array.from(container.querySelectorAll('[role="treeitem"] > div > a'))
     expect(links.map((link) => link.textContent)).toEqual(['Zebra', 'Child', 'Alpha'])
+  })
+
+  it('highlights the pending nested document without changing the committed route or remounting the branch', () => {
+    makeDoc(['product'], 'Product', 'DEFAULT', {navigationCards: ['hm://site/product/stories']})
+    makeDoc(['product', 'stories'], 'Stories')
+    setCards('hm://site', ['hm://site/product'])
+    const home = hmId('site')
+    const stories = hmId('site', {path: ['product', 'stories']})
+    render(home)
+    act(() => container.querySelector<HTMLElement>('[aria-label="Expand Product"]')!.click())
+    const branch = container.querySelector('[role="treeitem"] [role="group"]')
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Home')
+    render(home, stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
+    expect(openRoute).not.toHaveBeenCalled()
+    render(stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
   })
 
   it('resolves a domain-based Card target before loading it', () => {
@@ -229,7 +254,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('opens the target of a moved Card and shows its Cards', () => {
-    const moved = makeDoc(['new', 'page'], 'Moved page', 'PUBLIC', {navigationCards: ['hm://site/guides']})
+    const moved = makeDoc(['new', 'page'], 'Moved page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
     redirect('hm://site/old/page', moved.id.id)
     setCards('hm://site', ['hm://site/old/page'])
     render(hmId('site', {path: ['old', 'page']}))
@@ -241,7 +266,7 @@ describe('SiteFileBrowser', () => {
   })
 
   it('keeps a republished Card on its own address while showing the target', () => {
-    const target = makeDoc(['target'], 'Target page', 'PUBLIC', {navigationCards: ['hm://site/guides']})
+    const target = makeDoc(['target'], 'Target page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
     redirect('hm://site/republished', target.id.id, true)
     setCards('hm://site', ['hm://site/republished'])
     render()
@@ -274,8 +299,8 @@ describe('SiteFileBrowser', () => {
   })
 
   it('follows Cards into another space', () => {
-    const step = makeDoc(['guide', 'step'], 'Other step', 'PUBLIC', {space: 'other'})
-    const guide = makeDoc(['guide'], 'Other guide', 'PUBLIC', {space: 'other', navigationCards: [step.id.id]})
+    const step = makeDoc(['guide', 'step'], 'Other step', 'DEFAULT', {space: 'other'})
+    const guide = makeDoc(['guide'], 'Other guide', 'DEFAULT', {space: 'other', navigationCards: [step.id.id]})
     setCards('hm://site', [guide.id.id])
     render()
     act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Other guide"]')!.click())
@@ -292,8 +317,8 @@ describe('SiteFileBrowser', () => {
     makeDoc(['guides', 'intro'], 'Intro')
     makeDoc(['tools', 'convert'], 'Convert')
     makeDoc(['deep', 'page'], 'Deep page')
-    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'PUBLIC', {space: 'other'})
-    const otherHome = makeDoc([], 'Other space', 'PUBLIC', {space: 'other'})
+    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'DEFAULT', {space: 'other'})
+    const otherHome = makeDoc([], 'Other space', 'DEFAULT', {space: 'other'})
     // A tool that moved from this space into another one.
     redirect('hm://site/moved', theirs.id.id)
     setCards('hm://site', ['hm://site/guides', 'hm://site/deep/page', 'hm://site/moved', otherHome.id.id])
@@ -343,6 +368,18 @@ describe('SiteFileBrowser', () => {
     expect(container.textContent).not.toContain('Could not load page.')
   })
 
+  it('opens the Drafts section when the active document is an unpublished draft', () => {
+    const draftId = hmId('site', {path: ['unlinked', '-draft-1']})
+    setDirectory({
+      directory: [],
+      drafts: [
+        {id: 'draft-1', locationId: hmId('site', {path: ['unlinked']}), editId: draftId, metadata: {name: 'New draft'}},
+      ],
+    })
+    render(draftId)
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
+  })
+
   it('keeps unlinked unpublished drafts accessible without creating path-tree entries', () => {
     setDirectory({
       directory: [],
@@ -357,6 +394,8 @@ describe('SiteFileBrowser', () => {
       ],
     })
     render()
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')).toBeNull()
+    click('Drafts')
     expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
     expect(container.textContent).toContain('Untitled Document')
     expect(container.textContent).not.toContain('-draft-2')
@@ -374,6 +413,22 @@ describe('SiteFileBrowser', () => {
     expect(container.querySelector('[role="treeitem"]')).toBeNull()
     click('Retry')
     expect(refetchInfo).toHaveBeenCalledOnce()
+  })
+
+  it('tells where categories will appear while Home has never been published', () => {
+    infos.delete('hm://site')
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('Categories you create on Home will appear here.')
+    expect(container.textContent).not.toContain('Could not load navigation')
+    expect(container.textContent).not.toContain('No pages in navigation')
+  })
+
+  it('drops the categories hint once Home is published', () => {
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('No pages in navigation')
+    expect(container.textContent).not.toContain('Categories you create on Home')
   })
 
   it('shows loading rather than an empty sidebar while the root is loading', () => {
@@ -622,7 +677,7 @@ describe('SiteFileBrowser', () => {
   it('renders the All documents entry with a count', () => {
     setDirectory({directory: [makeDoc(['a'], 'A'), makeDoc(['b'], 'B')], drafts: []})
     render()
-    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('All documents'))
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
     expect(entry).toBeTruthy()
     expect(entry?.getAttribute('href')).toContain(':all-documents')
     expect(entry?.textContent).toContain('2')
@@ -648,7 +703,7 @@ describe('SiteFileBrowser', () => {
       ],
     })
     render()
-    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('All documents'))
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
     // Count = 2 published (A, B) + 1 new draft (draft-new) = 3
     // Home excluded; draft-edit (editing published A) excluded because it's not a placeholder path
     expect(entry?.textContent).toContain('3')
@@ -658,7 +713,7 @@ describe('SiteFileBrowser', () => {
     useNavRouteOrNullMock.mockReturnValue({key: 'all-documents', id: hmId('site')} as never)
     render()
     const allDocumentsEntry = Array.from(container.querySelectorAll('a')).find(
-      (a) => a.textContent?.includes('All documents'),
+      (a) => a.textContent?.includes('Library'),
     )
     expect(allDocumentsEntry?.getAttribute('aria-current')).toBe('page')
     const homeEntry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Home')
@@ -714,7 +769,7 @@ describe('sidebar pins', () => {
   })
 
   it('offers pinning only for documents in the space that stores the pins', () => {
-    const external = makeDoc(['guide'], 'Other guide', 'PUBLIC', {space: 'other'})
+    const external = makeDoc(['guide'], 'Other guide', 'DEFAULT', {space: 'other'})
     setCards('hm://site', [external.id.id])
     renderBrowser({pinDocument: vi.fn()})
     expect(container.textContent).toContain('Other guide')

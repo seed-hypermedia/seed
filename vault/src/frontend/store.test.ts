@@ -1,4 +1,5 @@
 import * as base64 from '@seed-hypermedia/client/base64'
+import type {HMArea} from '@seed-hypermedia/client/areas'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
 import {Struct} from '@bufbuild/protobuf'
@@ -1623,19 +1624,39 @@ describe('Store', () => {
   })
 
   describe('updateAccountProfile', () => {
-    test('publishes an updated profile and preserves cached avatar data', async () => {
+    test('publishes an updated profile and keeps the fields it does not change', async () => {
+      const kp = blobs.generateNobleKeyPair()
+      const principal = blobs.principalToString(kp.principal)
+
+      // The server's current Profile has fields the vault doesn't show.
+      const current = await blobs.createProfile(
+        kp,
+        {
+          name: 'Alice',
+          avatar: 'ipfs://avatar',
+          description: 'Old bio',
+          private: true,
+          siteUrl: 'https://alice.example',
+        },
+        Date.now() - 1000,
+      )
+
       const published: Array<{cid: unknown; data: Uint8Array}> = []
       const {state, actions} = createStore(
-        createMockClient(),
+        createMockClient({
+          getAccount: async () =>
+            new Account({id: principal, profile: new Profile({name: 'Alice', version: current.cid.toString()})}),
+        }),
         createMockBlockstore({
+          get: async (cid) => {
+            if (!cid.equals(current.cid)) throw new Error(`Blockstore: block not found for CID ${cid}`)
+            return current.data
+          },
           put: async (cid, data) => {
             published.push({cid, data})
           },
         }),
       )
-
-      const kp = blobs.generateNobleKeyPair()
-      const principal = blobs.principalToString(kp.principal)
 
       state.decryptedDEK = new Uint8Array(32)
       state.vaultData = {
@@ -1674,22 +1695,27 @@ describe('Store', () => {
       expect(decoded.decoded.name).toBe('Alice Updated')
       expect(decoded.decoded.description).toBe('New bio')
       expect(decoded.decoded.avatar).toBe('ipfs://avatar')
+      expect(decoded.decoded.private).toBe(true)
+      expect(decoded.decoded.siteUrl).toBe('https://alice.example')
       expect(blobs.principalToString(decoded.decoded.signer)).toBe(principal)
     })
 
     test('uploads a replacement avatar and publishes its ipfs URI', async () => {
+      const kp = blobs.generateNobleKeyPair()
+      const principal = blobs.principalToString(kp.principal)
+
       const published: Array<{cid: string; data: Uint8Array}> = []
       const {state, actions} = createStore(
-        createMockClient(),
+        // An older server, which doesn't give the version of the account's Profile.
+        createMockClient({
+          getAccount: async () => new Account({id: principal, profile: new Profile({name: 'Alice'})}),
+        }),
         createMockBlockstore({
           put: async (cid, data) => {
             published.push({cid: cid.toString(), data})
           },
         }),
       )
-
-      const kp = blobs.generateNobleKeyPair()
-      const principal = blobs.principalToString(kp.principal)
 
       state.decryptedDEK = new Uint8Array(32)
       state.vaultData = {
@@ -1994,7 +2020,7 @@ describe('delegation flow', () => {
   async function setupDelegationState(
     store: ReturnType<typeof createStore>,
     delegationUrl: URL,
-    blockstore: {put: (cid: any, data: Uint8Array) => Promise<void>},
+    blockstore: {put: (cid: any, data: Uint8Array, area: HMArea) => Promise<void>},
   ) {
     store.actions.parseDelegationFromUrl(delegationUrl)
 
@@ -2003,7 +2029,7 @@ describe('delegation flow', () => {
     const profile = await blobs.createProfile(kp, {name: 'Test'}, ts)
 
     // Pre-populate the blockstore so completeDelegation can fetch the profile blob.
-    await blockstore.put(profile.cid, profile.data)
+    await blockstore.put(profile.cid, profile.data, {space: 'z6Mkfixture', area: 'public'})
     serverAccount = new Account({
       id: blobs.principalToString(kp.principal),
       profile: new Profile({name: 'Test', version: profile.cid.toString()}),
@@ -2116,7 +2142,7 @@ describe('delegation flow', () => {
         futureField: 'keep me',
       } as blobs.Profile),
     )
-    await bs.put(edited.cid, edited.data)
+    await bs.put(edited.cid, edited.data, {space: 'z6Mkfixture', area: 'public'})
     serverAccount.profile = new Profile({name: 'New name', version: edited.cid.toString()})
 
     expect(await store.actions.completeDelegation()).toBe(true)
@@ -2409,6 +2435,46 @@ describe('vault connection flow', () => {
 
     expect(state.vaultConnectionRequest).toBeNull()
     expect(state.error).toContain('Invalid vault connection fragment')
+  })
+
+  function createSignedUpStore() {
+    const putVaultConnect = mock(async () => ({success: true, expireTime: Date.now() + 120_000}))
+    const store = createStore(
+      createMockClient({
+        addSecretCredential: async () => ({success: true, credentialId: 'secret-credential'}),
+        putVaultConnect,
+      }),
+      createMockBlockstore(),
+    )
+    const navigate = mock()
+    store.navigator.setNavigate(navigate)
+    store.state.decryptedDEK = new Uint8Array(64).fill(9)
+    store.state.session = {authenticated: true, relyingPartyOrigin: 'https://example.com', userId: 'user-123'}
+    return {...store, navigate, putVaultConnect}
+  }
+
+  test('connects the desktop app right after sign-up when it brings its own identities', async () => {
+    const {state, actions, navigate, putVaultConnect} = createSignedUpStore()
+    actions.parseVaultConnectionFromUrl(
+      `https://example.com/vault/connect#token=${encodeURIComponent(connectToken)}&localAccounts=1`,
+    )
+    expect(state.vaultConnectionRequest).toEqual({connectToken, hasLocalAccounts: true})
+
+    await actions.continueAfterSecuring()
+
+    expect(putVaultConnect).toHaveBeenCalledTimes(1)
+    expect(navigate).toHaveBeenCalledWith('/connect/success')
+    expect(navigate).not.toHaveBeenCalledWith('/profile/create')
+  })
+
+  test('asks for a profile after sign-up when the desktop app has no identities of its own', async () => {
+    const {actions, navigate, putVaultConnect} = createSignedUpStore()
+    actions.parseVaultConnectionFromUrl(`https://example.com/vault/connect#token=${encodeURIComponent(connectToken)}`)
+
+    await actions.continueAfterSecuring()
+
+    expect(putVaultConnect).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('/profile/create')
   })
 
   test('keeps pending request when mailbox post fails', async () => {

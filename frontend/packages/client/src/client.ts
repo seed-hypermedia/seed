@@ -1,5 +1,13 @@
+import {areaOfBlobs, type HMArea} from './areas'
 import {z} from 'zod'
-import {type HMPrepareDocumentChangeInput, type HMRequest, HMActionSchema, HMRequestSchema, packHmId} from './hm-types'
+import {
+  type HMAction,
+  type HMPrepareDocumentChangeInput,
+  type HMRequest,
+  HMActionSchema,
+  HMRequestSchema,
+  packHmId,
+} from './hm-types'
 import {encode as cborEncode} from '@ipld/dag-cbor'
 import {blake2b} from '@noble/hashes/blake2.js'
 import {CID} from 'multiformats/cid'
@@ -104,7 +112,52 @@ export type PublishDocumentInput = {
 export type SeedClientOptions = {
   fetch?: typeof globalThis.fetch
   headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
+  /**
+   * How the client retries a request the server refused as overloaded (HTTP 429 or 503). Only
+   * requests that are safe to repeat are retried: GET queries, the actions in
+   * `IDEMPOTENT_ACTIONS`, and `putBlob`. Pass `false` to surface every refusal at once.
+   */
+  retry?: SeedClientRetryOptions | false
 }
+
+/** Bounds for retrying requests refused with HTTP 429 or 503. */
+export type SeedClientRetryOptions = {
+  /** Retries after the first attempt. Default 3. */
+  retries?: number
+  /** First backoff ceiling; it doubles on each retry and the wait is jittered below it. Default 250 ms. */
+  baseDelayMs?: number
+  /** Largest backoff wait when the server gives no `Retry-After`. Default 4000 ms. */
+  maxDelayMs?: number
+  /**
+   * Longest `Retry-After` the client will wait. A server asking for longer gets the error back
+   * at once, so a caller is not held for minutes. Default 30000 ms.
+   */
+  maxRetryAfterMs?: number
+}
+
+const DEFAULT_RETRY: Required<SeedClientRetryOptions> = {
+  retries: 3,
+  baseDelayMs: 250,
+  maxDelayMs: 4_000,
+  maxRetryAfterMs: 30_000,
+}
+
+/** Statuses that mean the server did not handle the request and asks the client to come back. */
+const RETRYABLE_STATUSES = new Set([429, 503])
+
+/**
+ * Actions (POST) that may be sent again without changing the result. The document queries only
+ * read, `PrepareDocumentChange` returns an unsigned change without storing anything, and
+ * `PublishBlobs` stores content-addressed blobs, so storing one twice is a no-op. An action not
+ * listed here is never retried.
+ */
+const IDEMPOTENT_ACTIONS: ReadonlySet<string> = new Set<HMAction['key']>([
+  'PublishBlobs',
+  'PrepareDocumentChange',
+  'QueryDocuments',
+  'ListDocumentAttributeNames',
+  'ListDocumentAttributeValues',
+])
 
 /** Options that control an individual Seed API request. */
 export type SeedClientRequestOptions = {
@@ -166,7 +219,7 @@ export type SeedClient = {
    * site routes to its daemon with a file-sized body limit. The daemon recomputes the hash and
    * refuses bytes that do not match the CID; a stored blob is indexed like one from `PublishBlobs`.
    */
-  putBlob(blob: {cid: string; data: Uint8Array}, options?: SeedClientRequestOptions): Promise<void>
+  putBlob(blob: {cid: string; data: Uint8Array}, area: HMArea, options?: SeedClientRequestOptions): Promise<void>
   /** The CID the daemon assigns a DAG-CBOR blob published without one (blake2b-256). */
   daemonBlobCid(data: Uint8Array): string
   publishDocument(input: PublishDocumentInput, signer: AnySigner): Promise<PublishDocumentResult>
@@ -178,6 +231,34 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
   const fetchFn = options?.fetch ?? globalThis.fetch
   const getDefaultHeaders = async () =>
     typeof options?.headers === 'function' ? await options.headers() : options?.headers ?? {}
+  const retry = options?.retry === false ? null : {...DEFAULT_RETRY, ...options?.retry}
+
+  /**
+   * Sends one request, and when `repeatable` sends it again after a 429 or 503 within the retry
+   * bounds. Returns the last response, which may still be an error for the caller to report.
+   */
+  async function send(label: string, url: string, init: RequestInit, repeatable: boolean): Promise<Response> {
+    for (let attempt = 0; ; attempt++) {
+      let response: Response
+      try {
+        response = await fetchFn(url, init)
+      } catch (err) {
+        if (isAbortError(err)) throw err
+        throw new SeedNetworkError(
+          `Network error fetching ${label}: ${err instanceof Error ? err.message : String(err)}`,
+          {cause: err},
+        )
+      }
+      if (!retry || !repeatable || attempt >= retry.retries || !RETRYABLE_STATUSES.has(response.status)) {
+        return response
+      }
+      const delay = retryDelayMs(response.headers.get('retry-after'), attempt, retry)
+      if (delay === null) return response
+      // Release the refused response's connection before waiting.
+      await response.body?.cancel().catch(() => {})
+      await abortableSleep(delay, init.signal ?? undefined)
+    }
+  }
 
   async function request<Req extends HMRequest>(
     key: Req['key'],
@@ -203,8 +284,10 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
     const isAction = HMActionSchema.options.some((s) => s.shape.key.value === key)
     if (isAction) {
       const url = `${normalizedBaseUrl}/api/${key}`
-      try {
-        response = await fetchFn(url, {
+      response = await send(
+        key,
+        url,
+        {
           method: 'POST',
           headers: {
             Accept: 'application/json',
@@ -213,14 +296,9 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
           },
           body: new Uint8Array(cborEncode(stripUndefined(validatedInput))) as unknown as BodyInit,
           signal: options?.signal,
-        })
-      } catch (err) {
-        if (isAbortError(err)) throw err
-        throw new SeedNetworkError(
-          `Network error fetching ${key}: ${err instanceof Error ? err.message : String(err)}`,
-          {cause: err},
-        )
-      }
+        },
+        IDEMPOTENT_ACTIONS.has(key),
+      )
     } else {
       // Serialize input to query string (same logic as create-web-universal-client)
       const inputToParams = QUERY_PARAM_SERIALIZERS[key as keyof typeof QUERY_PARAM_SERIALIZERS]
@@ -237,22 +315,19 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
 
       // Fetch
       const url = `${normalizedBaseUrl}/api/${key}${queryString}`
-      try {
-        response = await fetchFn(url, {
+      response = await send(
+        key,
+        url,
+        {
           method: 'GET',
           headers: {
             Accept: 'application/json',
             ...defaultHeaders,
           },
           signal: options?.signal,
-        })
-      } catch (err) {
-        if (isAbortError(err)) throw err
-        throw new SeedNetworkError(
-          `Network error fetching ${key}: ${err instanceof Error ? err.message : String(err)}`,
-          {cause: err},
-        )
-      }
+        },
+        true,
+      )
     }
 
     if (!response.ok) {
@@ -289,24 +364,26 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
     return CID.createV1(DAG_CBOR_CODEC, Digest.create(BLAKE2B_256_CODE, blake2b(data, {dkLen: 32}))).toString()
   }
 
-  async function putBlob(blob: {cid: string; data: Uint8Array}, options?: SeedClientRequestOptions): Promise<void> {
-    const url = `${normalizedBaseUrl}/ipfs/${blob.cid}`
+  async function putBlob(
+    blob: {cid: string; data: Uint8Array},
+    area: HMArea,
+    options?: SeedClientRequestOptions,
+  ): Promise<void> {
+    const params = new URLSearchParams({space: area.space, area: area.area})
+    const url = `${normalizedBaseUrl}/ipfs/${blob.cid}?${params}`
     const defaultHeaders = await getDefaultHeaders()
-    let response: Response
-    try {
-      response = await fetchFn(url, {
+    // The daemon checks the bytes against the CID, so storing the same blob again is harmless.
+    const response = await send(
+      `blob ${blob.cid}`,
+      url,
+      {
         method: 'POST',
         headers: {'Content-Type': 'application/octet-stream', ...defaultHeaders},
         body: new Uint8Array(blob.data) as unknown as BodyInit,
         signal: options?.signal,
-      })
-    } catch (err) {
-      if (isAbortError(err)) throw err
-      throw new SeedNetworkError(
-        `Network error storing blob ${blob.cid}: ${err instanceof Error ? err.message : String(err)}`,
-        {cause: err},
-      )
-    }
+      },
+      true,
+    )
     if (!response.ok) {
       let errorBody: string | undefined
       try {
@@ -329,10 +406,12 @@ export function createSeedClient(baseUrl: string, options?: SeedClientOptions): 
       if (!(err instanceof SeedClientError && err.status === 413)) throw err
       // The site's API body limit is not the daemon's: deliver the blobs through its blob endpoint,
       // naming an unaddressed blob the way the daemon would have.
+      const area = input.space && input.area ? {space: input.space, area: input.area} : areaOfBlobs(input.blobs)
+      if (!area) throw err
       const cids: string[] = []
       for (const blob of input.blobs) {
         const cid = blob.cid || daemonBlobCid(blob.data)
-        await putBlob({cid, data: blob.data})
+        await putBlob({cid, data: blob.data}, area)
         cids.push(cid)
       }
       return {cids}
@@ -466,11 +545,51 @@ function formatHTTPErrorMessage(key: string, status: number, statusText: string,
   return trimmed ? `${base}: ${trimmed}` : base
 }
 
-/** Remove undefined values from an object so CBOR encoding doesn't choke. */
+/**
+ * How long to wait before retry number `attempt + 1`, or null to give up. A `Retry-After` header
+ * (seconds or an HTTP date) is honoured up to `maxRetryAfterMs`; without one the wait is a random
+ * share of an exponentially growing ceiling, so clients refused together do not return together.
+ */
+function retryDelayMs(
+  retryAfter: string | null,
+  attempt: number,
+  bounds: Required<SeedClientRetryOptions>,
+): number | null {
+  if (retryAfter !== null) {
+    const asked = parseRetryAfterMs(retryAfter)
+    if (asked !== null) return asked > bounds.maxRetryAfterMs ? null : asked
+  }
+  const ceiling = Math.min(bounds.maxDelayMs, bounds.baseDelayMs * 2 ** attempt)
+  return ceiling / 2 + Math.random() * (ceiling / 2)
+}
+
+function parseRetryAfterMs(value: string): number | null {
+  const trimmed = value.trim()
+  if (/^\d+$/.test(trimmed)) return Number(trimmed) * 1000
+  const date = Date.parse(trimmed)
+  return Number.isNaN(date) ? null : Math.max(0, date - Date.now())
+}
+
+function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal!.reason)
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, {once: true})
+  })
+}
+
 function isAbortError(err: unknown): boolean {
   return typeof DOMException !== 'undefined' && err instanceof DOMException && err.name === 'AbortError'
 }
 
+/** Remove undefined values from an object so CBOR encoding doesn't choke. */
 function stripUndefined(obj: unknown): unknown {
   if (obj === null || obj === undefined || typeof obj !== 'object') return obj
   if (ArrayBuffer.isView(obj) || obj instanceof ArrayBuffer) return obj

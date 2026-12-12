@@ -202,15 +202,18 @@ function protoChangesToOps(changes: HMPrepareDocumentChangeInput['changes']): Do
   })
 }
 
-/** Proto ResourceVisibility value for private documents. */
+/** Proto ResourceVisibility values for the private area and the public area. */
 const RESOURCE_VISIBILITY_PRIVATE = 2
+const RESOURCE_VISIBILITY_PUBLIC = 3
 
 /**
- * Map a proto ResourceVisibility enum value to the CBOR string used in Ref blobs.
- * Returns "Private" for private documents, undefined otherwise (omitted from CBOR = public).
+ * Map a proto ResourceVisibility enum value to the CBOR string used in Ref blobs: "Private" for the private area,
+ * "Public" for the public area, and undefined for the default area, which a Ref names by omitting the field.
  */
-export function visibilityToCbor(protoVisibility?: number): string | undefined {
-  return protoVisibility === RESOURCE_VISIBILITY_PRIVATE ? 'Private' : undefined
+export function visibilityToCbor(protoVisibility?: number): 'Private' | 'Public' | undefined {
+  if (protoVisibility === RESOURCE_VISIBILITY_PRIVATE) return 'Private'
+  if (protoVisibility === RESOURCE_VISIBILITY_PUBLIC) return 'Public'
+  return undefined
 }
 
 function timestampToNumber(ts: unknown): number | undefined {
@@ -232,7 +235,7 @@ export type SignDocumentChangeInput = {
   generation?: number | bigint
   /** Optional capability CID string */
   capability?: string
-  /** Proto ResourceVisibility enum value (0=unspecified, 1=public, 2=private) */
+  /** Proto ResourceVisibility enum value (0=default, 2=private, 3=public) */
   visibility?: number
 }
 

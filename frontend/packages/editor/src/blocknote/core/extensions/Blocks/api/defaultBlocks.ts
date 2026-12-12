@@ -19,9 +19,6 @@ export const defaultProps = {
     values: ['Group', 'Unordered', 'Ordered', 'Blockquote', 'Grid'] as const,
   },
 } satisfies PropSchema
-
-export type DefaultProps = typeof defaultProps
-
 export const defaultBlockSchema = {
   paragraph: {
     propSchema: {

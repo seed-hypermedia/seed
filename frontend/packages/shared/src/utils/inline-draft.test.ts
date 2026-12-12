@@ -15,7 +15,7 @@ describe('buildInlineDraftWrite', () => {
       metadata: {name: ''},
       content: [],
       deps: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     })
   })
 

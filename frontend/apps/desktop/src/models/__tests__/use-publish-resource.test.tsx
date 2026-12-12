@@ -11,6 +11,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 
 const {
   inviteToPublishDomainMock,
+  releaseDomainPublishingInvitationMock,
   requestResourceMock,
   invalidateQueriesMock,
   setQueriesDataByKeyMock,
@@ -25,6 +26,7 @@ const {
   prepareHMDocumentMock,
 } = vi.hoisted(() => ({
   inviteToPublishDomainMock: vi.fn(),
+  releaseDomainPublishingInvitationMock: vi.fn(),
   requestResourceMock: vi.fn(),
   invalidateQueriesMock: vi.fn(),
   setQueriesDataByKeyMock: vi.fn(),
@@ -39,7 +41,10 @@ const {
   prepareHMDocumentMock: vi.fn((raw: any) => raw),
 }))
 
-vi.mock('@/models/domain-publishing-invitation', () => ({inviteToPublishDomain: inviteToPublishDomainMock}))
+vi.mock('@/models/domain-publishing-invitation', () => ({
+  inviteToPublishDomain: inviteToPublishDomainMock,
+  releaseDomainPublishingInvitation: releaseDomainPublishingInvitationMock,
+}))
 
 vi.mock('@shm/shared/models/query-client', () => ({
   invalidateQueries: invalidateQueriesMock,
@@ -99,7 +104,6 @@ vi.mock('@shm/shared/document-utils', async (orig) => {
 // runtime) and only needs the hooks under test.
 vi.mock('@shm/editor/blocknote/core', () => ({BlockNoteEditor: class {}}))
 vi.mock('../../editor', () => ({hmBlockSchema: {}}))
-vi.mock('@/components/onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => null}))
 vi.mock('@/models/accounts', () => ({useDraft: () => ({data: undefined})}))
 vi.mock('./gateway-settings', () => ({useGatewayUrl: () => ({data: ''}), useGatewayUrlStream: () => ({data: ''})}))
@@ -142,7 +146,7 @@ function makeDraft(overrides: Partial<HMDraft> = {}): HMDraft {
     metadata: {name: 'My Cool Doc'},
     content: [],
     deps: [],
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     navigation: undefined,
   } as unknown as HMDraft & typeof overrides
 }
@@ -195,9 +199,10 @@ async function renderHarness(editId: UnpackedHypermediaId | undefined): Promise<
 describe('usePublishResource path resolution', () => {
   beforeEach(() => {
     inviteToPublishDomainMock.mockReset()
+    releaseDomainPublishingInvitationMock.mockReset()
     requestResourceMock
       .mockReset()
-      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'PUBLIC'}})
+      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'DEFAULT'}})
     invalidateQueriesMock.mockReset()
     setQueriesDataByKeyMock.mockReset()
     getDocumentMock.mockReset()
@@ -372,7 +377,7 @@ describe('usePublishResource path resolution', () => {
     const arg = publishCalls[0][0]
     expect(arg.path).toBe('/parent/my-cool-doc')
     expect(arg.account).toBe('acct-1')
-    expect(arg.visibility).toBe(ResourceVisibility.UNSPECIFIED)
+    expect(arg.visibility).toBe(ResourceVisibility.DEFAULT)
   })
 
   it('retargets self query blocks from the placeholder path to the published path on first publish', async () => {
@@ -620,7 +625,7 @@ describe('first space publication invitation', () => {
     path: '',
     content: [],
     metadata: {name: 'My Space'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
   function homeDraft(): HMDraft {
     return {...makeDraft(), locationPath: [], editPath: [], metadata: {name: 'My Space'}}
@@ -727,6 +732,8 @@ describe('first space publication invitation', () => {
         await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'acct-1'})
       })
       expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
+      // An update of Home shows an invitation held back from an automatic first publish.
+      expect(releaseDomainPublishingInvitationMock).toHaveBeenCalledExactlyOnceWith(homeId.uid)
     } finally {
       cleanup()
     }
@@ -761,7 +768,7 @@ describe('first space publication invitation', () => {
     const childId = hmId('acct-1', {path: ['child']})
     requestResourceMock.mockResolvedValue({
       type: 'document',
-      document: {version: 'parent-version', visibility: 'PUBLIC'},
+      document: {version: 'parent-version', visibility: 'DEFAULT'},
     })
     getDocumentMock
       .mockReset()

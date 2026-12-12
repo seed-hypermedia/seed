@@ -113,7 +113,7 @@ function resource(id: ReturnType<typeof hmId>, name: string) {
       id,
       document: {
         metadata: {name},
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         version: 'v1',
       },
     },
@@ -167,7 +167,7 @@ describe('DocumentDestinationDialog', () => {
     writableDocumentsMock.splice(0, writableDocumentsMock.length, {
       entity: {
         id: hmId('alice'),
-        document: {metadata: {name: 'Alice Site'}, visibility: 'PUBLIC', version: 'v1'},
+        document: {metadata: {name: 'Alice Site'}, visibility: 'DEFAULT', version: 'v1'},
       },
       accountsWithWrite: ['alice'],
     })
@@ -197,7 +197,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs']}),
               path: ['docs'],
               metadata: {name: 'Docs'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],
@@ -211,7 +211,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs', 'api', 'child']}),
               path: ['docs', 'api', 'child'],
               metadata: {name: 'Child'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],
@@ -225,7 +225,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs', 'guide']}),
               path: ['docs', 'guide'],
               metadata: {name: 'Guide'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],

@@ -1,5 +1,6 @@
 import {Database} from 'bun:sqlite'
 import {describe, expect, mock, test} from 'bun:test'
+import * as nodeCrypto from 'node:crypto'
 import * as apisvc from '@/api-service'
 import * as auth from '@/auth'
 import * as cbor from '@/cbor'
@@ -11,6 +12,7 @@ import {serialize} from 'superjson'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import * as zlib from 'node:zlib'
 import {z} from 'zod/v3'
 import {
   AGENTS_PROTOCOL_HEADER,
@@ -65,7 +67,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: validDocument
                 ? {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: 'Document helper'}
                 : {},
@@ -220,7 +222,7 @@ describe('api service', () => {
             createTime: '',
             updateTime: '',
             genesis: 'test-genesis',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             metadata,
           },
         }),
@@ -334,7 +336,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {type: 'hm://hyper.media/agent', name: 'Helper', agentServerUrl: 'https://agent.example'},
             },
           }),
@@ -853,7 +855,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Space'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -872,7 +874,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Employees', summary: 'Team roster'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -944,7 +946,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Agent Guide'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1016,7 +1018,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Document History'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1092,7 +1094,7 @@ describe('api service', () => {
     content,
     createTime,
     updateTime: createTime,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   })
   const threadComments = [
     commentFixture(ROOT_ID, '2026-09-07T23:15:28.169Z', [paragraph('r1', 'hey @ion make a library-themed picture')]),
@@ -1334,7 +1336,7 @@ describe('api service', () => {
                 },
                 generationInfo: {genesis: 'gen', generation: 1n},
                 metadata: {name: 'Alpha', summary: 'First child'},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             ],
           }),
@@ -3362,6 +3364,81 @@ describe('api service', () => {
     }
   })
 
+  test('Codex subscription requests carry the system prompt as a cacheable developer message', async () => {
+    // gpt-6.2 models never serve `instructions` from the prompt cache, so the prompt rides in `input`.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {subscriptionAuth: true})
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetSecret',
+            name: 'openai-subscription-oauth',
+            value: new TextEncoder().encode(
+              JSON.stringify({access: fakeCodexToken('access'), refresh: 'refresh-1', expires: Date.now() + 3600_000}),
+            ),
+            metadata: {provider: 'openai', kind: 'provider-oauth'},
+          },
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'ChatGPT',
+            provider: {type: 'openai', authMode: 'subscription', secretRefs: {oauth: 'openai-subscription-oauth'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {
+              name: 'Agent',
+              systemPrompt: 'Distinctive agent prompt',
+              modelProvider: 'ChatGPT',
+              model: 'gpt-6.2-sol',
+            },
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdSession = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'CreateSession', agentId: createdAgent.agentId}}),
+      )
+      if (createdSession._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+
+      const bodies: Record<string, unknown>[] = []
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
+        const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
+        const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? zlib.zstdDecompressSync(raw) : raw)))
+        return codexStreamResponse([{text: 'Hello'}])
+      }) as unknown as typeof fetch
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'MessageSession', sessionId: createdSession.sessionId, content: [{type: 'text', text: 'Hi'}]},
+        }),
+      )
+
+      expect(bodies).toHaveLength(1)
+      const body = bodies[0]!
+      expect(body.instructions).toBe(apisvc.CODEX_PLACEHOLDER_INSTRUCTIONS)
+      const [first] = body.input as Array<{role?: string; content?: unknown}>
+      expect(first?.role).toBe('developer')
+      expect(String(first?.content)).toContain('Distinctive agent prompt')
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('rejects subscription auth for provider types without OAuth support and without an oauth secret ref', async () => {
     const {db, dataDir, cleanup} = createTestState()
     try {
@@ -3709,7 +3786,12 @@ describe('api service', () => {
     const originalFetch = globalThis.fetch
     try {
       const publishedBodies: Uint8Array[] = []
-      globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        // Profile updates read the current Profile first; this identity has none yet.
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
         return Response.json(serialize({cids: ['profile-cid']}))
       }) as never
@@ -4613,7 +4695,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Prompt'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5608,7 +5690,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Doc'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5960,7 +6042,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6109,7 +6191,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6404,6 +6486,10 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        // Profile updates read the current Profile first; the identity has none yet.
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
@@ -6426,7 +6512,7 @@ describe('api service', () => {
               content: [],
               createTime: '',
               updateTime: '',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             }),
           )
         }
@@ -6451,7 +6537,7 @@ describe('api service', () => {
                   generation: 1,
                   genesis: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
                 },
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6974,7 +7060,7 @@ describe('api service', () => {
                   ...(dataCollection ? {childAttributesSchema: 'hm://hyper.media/example/person'} : {}),
                 },
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7219,7 +7305,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: version,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7348,7 +7434,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'v1',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7505,7 +7591,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7775,7 +7861,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Weekly Report'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8019,7 +8105,7 @@ describe('api service', () => {
                 metadata: {name: 'Notes'},
                 genesis,
                 generationInfo: {genesis, generation: DOCUMENT_GENERATION},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8116,7 +8202,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Test Doc'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8346,7 +8432,7 @@ describe('api service', () => {
               metadata: {name: 'Agent Guide'},
               genesis: targetGenesis,
               generationInfo: {genesis: targetGenesis, generation: 1000},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }
           if (requestedId.includes('/agent-guide') || requestedId.includes('/old-link')) {
@@ -8593,7 +8679,7 @@ describe('api service', () => {
                   metadata: {name: 'Agent Guide'},
                   genesis: targetGenesis,
                   generationInfo: {genesis: targetGenesis, generation: 1000},
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 },
               }),
             )
@@ -13614,6 +13700,91 @@ describe('mcp servers', () => {
     } finally {
       cleanup()
       await mcpServer.close()
+    }
+  })
+
+  test('images and files a remote tool returns become session attachments the agent can read later', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const log = Buffer.from('build ok\n')
+    const originalFetch = globalThis.fetch
+    const mcpServer = await startTestMcpServer({
+      tools: (server) => {
+        ;(server.tool as any)('snap', 'Screenshot and log.', {} as any, async () => ({
+          content: [
+            {type: 'text', text: 'captured'},
+            {type: 'image', data: png.toString('base64'), mimeType: 'image/png'},
+          ],
+          structuredContent: {log: {name: 'build.log', mimeType: 'text/plain', data: log.toString('base64')}},
+        }))
+      },
+    })
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {})
+      const send = async (action: Parameters<typeof apisvc.createSignedEnvelope>[1]['action']) =>
+        svc.message(await apisvc.createSignedEnvelope(account, {action}))
+      await send({_: 'SetSecret', name: 'openai-key', value: enc('sk-test')})
+      await send({
+        _: 'SetModelProvider',
+        name: 'openai',
+        provider: {type: 'openai', secretRefs: {apiKey: 'openai-key'}},
+      })
+      await send({_: 'SetMcpServer', name: 'ws', config: {url: mcpServer.url, transport: 'http'}})
+      // The palette call queues a turn; the model just acknowledges it.
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url instanceof Request ? url.url : url).startsWith(mcpServer.url)) return originalFetch(url, init)
+        return openAIStreamResponse([
+          {id: 'chat-1', choices: [{delta: {content: 'Noted.'}}]},
+          {id: 'chat-1', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+      const created = await send({
+        _: 'CreateAgent',
+        definition: {
+          name: 'Agent',
+          systemPrompt: 'p',
+          modelProvider: 'openai',
+          model: 'gpt-test',
+          tools: [],
+          mcpServers: ['ws'],
+        },
+      })
+      if (created._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const session = await send({_: 'CreateSession', agentId: created.agentId})
+      if (session._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+      const invoked = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'call',
+        input: {tool: 'ws__snap', input: {}},
+      })
+      if (invoked._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${invoked._}`)
+      expect(invoked.error).toBeUndefined()
+      const sha = (bytes: Buffer) => nodeCrypto.createHash('sha256').update(bytes).digest('hex')
+      expect(invoked.output).toMatchObject({
+        text: 'captured',
+        images: 1,
+        files: [
+          {name: 'snap-1.png', mimeType: 'image/png', size: png.byteLength, attachment: `attachment:${sha(png)}`},
+        ],
+        result: {log: {name: 'build.log', size: log.byteLength, attachment: `attachment:${sha(log)}`}},
+      })
+      // No bytes in the durable result: the files live on as attachments, readable after the turn.
+      expect(JSON.stringify(invoked.output)).not.toContain(png.toString('base64'))
+      await svc.awaitQueueIdle()
+      const read = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'read',
+        input: {address: `attachment:${sha(log)}`},
+      })
+      if (read._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${read._}`)
+      expect(JSON.stringify(read.output)).toContain('build ok')
+    } finally {
+      globalThis.fetch = originalFetch
+      await mcpServer.close()
+      cleanup()
     }
   })
 
