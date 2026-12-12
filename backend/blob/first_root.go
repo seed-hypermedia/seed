@@ -42,6 +42,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if len(blks) != 3 {
 		return fmt.Errorf("%w: expected genesis, change and ref", ErrInvalidFirstRoot)
 	}
+
 	for _, b := range blks {
 		codec, _ := ipfs.DecodeCID(b.Cid())
 		if multicodec.Code(codec) != multicodec.DagCbor {
@@ -56,6 +57,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if err := cbornode.DecodeInto(blks[0].RawData(), &genesis); err != nil {
 		return fmt.Errorf("%w: decode genesis: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if err := cbornode.DecodeInto(blks[1].RawData(), &change); err != nil {
 		return fmt.Errorf("%w: decode change: %w", ErrInvalidFirstRoot, err)
 	}
@@ -68,6 +70,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 		genesis.Genesis.Defined() || len(genesis.Deps) != 0 || genesis.Depth != 0 || genesis.Body.OpCount != 0 || len(genesis.Body.Ops) != 0 {
 		return fmt.Errorf("%w: expected an empty owner-signed home genesis", ErrInvalidFirstRoot)
 	}
+
 	if change.Type != TypeChange || !change.Signer.Equal(space) || !change.Genesis.Equals(root.genesis) ||
 		len(change.Deps) != 1 || !change.Deps[0].Equals(root.genesis) || change.Depth != 1 || !change.Ts.After(genesis.Ts) {
 		return fmt.Errorf("%w: expected a first change on that genesis", ErrInvalidFirstRoot)
@@ -85,6 +88,7 @@ func (idx *Index) CreateRootIfAbsent(ctx context.Context, space core.Principal, 
 	if err := Verify(space, &change, change.Sig); err != nil {
 		return fmt.Errorf("%w: verify change: %w", ErrInvalidFirstRoot, err)
 	}
+
 	if err := Verify(space, &ref, ref.Sig); err != nil {
 		return fmt.Errorf("%w: verify ref: %w", ErrInvalidFirstRoot, err)
 	}
