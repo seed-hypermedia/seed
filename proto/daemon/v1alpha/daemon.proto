@@ -90,6 +90,11 @@ service Daemon {
   // The request may fail if blobs can't be recognized by the daemon.
   rpc StoreBlobs(StoreBlobsRequest) returns (StoreBlobsResponse);
 
+  // Atomically creates an owner-signed space root if this node has none.
+  // The exact signed attempt can be retried while it remains current.
+  // A different current root or redirect returns ALREADY_EXISTS.
+  rpc CreateRootIfAbsent(CreateRootIfAbsentRequest) returns (CreateRootIfAbsentResponse);
+
   // Sign arbitrary data with an existing signing key.
   rpc SignData(SignDataRequest) returns (SignDataResponse);
 
@@ -375,6 +380,17 @@ message StoreBlobsResponse {
   // List of CIDs for the stored blobs.
   // The order is the same as in the request.
   repeated string cids = 1;
+}
+
+// A complete, signed first home, in genesis, first change, ref order.
+message CreateRootIfAbsentRequest {
+  string space = 1;
+  repeated Blob blobs = 2;
+}
+
+message CreateRootIfAbsentResponse {
+  // CID of the first content Change.
+  string version = 1;
 }
 
 // Request to sign data.

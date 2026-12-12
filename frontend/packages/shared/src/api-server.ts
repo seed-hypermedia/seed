@@ -101,7 +101,7 @@ function applyJSONSchemaOverrides(jsonSchema: any, key: string, definitionName: 
   }
 
   // JSON Schema cannot infer the binary shape from z.custom refinements.
-  if (key === 'PublishBlobs' && direction === 'input') {
+  if ((key === 'PublishBlobs' || key === 'CreateRootIfAbsent') && direction === 'input') {
     const blobProperties = rootDefinition.properties?.blobs?.items?.properties
     if (blobProperties) {
       blobProperties.data = binaryJSONSchema()

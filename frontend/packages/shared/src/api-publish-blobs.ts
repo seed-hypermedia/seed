@@ -1,5 +1,6 @@
 import {HMRequestImplementation} from './api-types'
-import {HMPublishBlobsInput, HMPublishBlobsRequest} from '@seed-hypermedia/client/hm-types'
+import {Code, ConnectError} from '@connectrpc/connect'
+import {HMCreateRootIfAbsentRequest, HMPublishBlobsInput, HMPublishBlobsRequest} from '@seed-hypermedia/client/hm-types'
 import {areaOfBlobs} from '@seed-hypermedia/client/areas'
 import type {GRPCClient} from './grpc-client'
 
@@ -31,5 +32,20 @@ export const PublishBlobs: HMRequestImplementation<HMPublishBlobsRequest> = {
   async getData(grpcClient, input) {
     const result = await storeBlobsInArea(grpcClient, input)
     return {cids: result.cids}
+  },
+}
+
+export const CreateRootIfAbsent: HMRequestImplementation<HMCreateRootIfAbsentRequest> = {
+  async getData(grpcClient, input) {
+    try {
+      const {version} = await grpcClient.daemon.createRootIfAbsent({
+        space: input.space,
+        blobs: input.blobs.map((b) => ({cid: b.cid, data: normalizeBytes(b.data)})),
+      })
+      return {kind: 'created', version}
+    } catch (error) {
+      if (ConnectError.from(error).code === Code.AlreadyExists) return {kind: 'exists'}
+      throw error
+    }
   },
 }

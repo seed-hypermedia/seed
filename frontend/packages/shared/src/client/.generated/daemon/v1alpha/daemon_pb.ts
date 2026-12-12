@@ -1790,6 +1790,90 @@ export class StoreBlobsResponse extends Message<StoreBlobsResponse> {
 }
 
 /**
+ * A complete, signed first home, in genesis, first change, ref order.
+ *
+ * @generated from message com.seed.daemon.v1alpha.CreateRootIfAbsentRequest
+ */
+export class CreateRootIfAbsentRequest extends Message<CreateRootIfAbsentRequest> {
+  /**
+   * @generated from field: string space = 1;
+   */
+  space = "";
+
+  /**
+   * @generated from field: repeated com.seed.daemon.v1alpha.Blob blobs = 2;
+   */
+  blobs: Blob[] = [];
+
+  constructor(data?: PartialMessage<CreateRootIfAbsentRequest>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.CreateRootIfAbsentRequest";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "space", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 2, name: "blobs", kind: "message", T: Blob, repeated: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateRootIfAbsentRequest {
+    return new CreateRootIfAbsentRequest().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateRootIfAbsentRequest {
+    return new CreateRootIfAbsentRequest().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateRootIfAbsentRequest {
+    return new CreateRootIfAbsentRequest().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateRootIfAbsentRequest | PlainMessage<CreateRootIfAbsentRequest> | undefined, b: CreateRootIfAbsentRequest | PlainMessage<CreateRootIfAbsentRequest> | undefined): boolean {
+    return proto3.util.equals(CreateRootIfAbsentRequest, a, b);
+  }
+}
+
+/**
+ * @generated from message com.seed.daemon.v1alpha.CreateRootIfAbsentResponse
+ */
+export class CreateRootIfAbsentResponse extends Message<CreateRootIfAbsentResponse> {
+  /**
+   * CID of the first content Change.
+   *
+   * @generated from field: string version = 1;
+   */
+  version = "";
+
+  constructor(data?: PartialMessage<CreateRootIfAbsentResponse>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.daemon.v1alpha.CreateRootIfAbsentResponse";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): CreateRootIfAbsentResponse {
+    return new CreateRootIfAbsentResponse().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): CreateRootIfAbsentResponse {
+    return new CreateRootIfAbsentResponse().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): CreateRootIfAbsentResponse {
+    return new CreateRootIfAbsentResponse().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: CreateRootIfAbsentResponse | PlainMessage<CreateRootIfAbsentResponse> | undefined, b: CreateRootIfAbsentResponse | PlainMessage<CreateRootIfAbsentResponse> | undefined): boolean {
+    return proto3.util.equals(CreateRootIfAbsentResponse, a, b);
+  }
+}
+
+/**
  * Request to sign data.
  *
  * @generated from message com.seed.daemon.v1alpha.SignDataRequest
