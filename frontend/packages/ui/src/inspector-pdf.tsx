@@ -1,5 +1,5 @@
-import type {PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask} from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type {PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask} from 'pdfjs-dist-inspector'
+import workerUrl from 'pdfjs-dist-inspector/build/pdf.worker.min.mjs?url'
 import {useEffect, useRef, useState} from 'react'
 import {Button} from './button'
 import {Spinner} from './spinner'
@@ -13,7 +13,7 @@ export function InspectorPdf({blob}: {blob: Blob}) {
     let active = true
     let task: PDFDocumentLoadingTask | undefined
     let port: Worker | undefined
-    void Promise.all([import('pdfjs-dist'), blob.arrayBuffer()])
+    void Promise.all([import('pdfjs-dist-inspector'), blob.arrayBuffer()])
       .then(async ([pdfjs, data]) => {
         if (!active) return
         // A bundled app asset, never a worker from the file's URL. Canvas-only:

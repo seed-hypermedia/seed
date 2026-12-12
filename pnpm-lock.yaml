@@ -2016,9 +2016,9 @@ importers:
       pele:
         specifier: 1.6.0
         version: 1.6.0
-      pdfjs-dist:
-        specifier: 6.5.438
-        version: 6.5.438
+      pdfjs-dist-inspector:
+        specifier: npm:pdfjs-dist@6.5.438
+        version: pdfjs-dist@6.5.438
       prettier:
         specifier: 3.1.1
         version: 3.1.1
