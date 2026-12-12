@@ -2,6 +2,7 @@
 // The inspector is THE blob page: `new` is a blank draft, `new/<schemaCid>`
 // seeds an instance (or, for the meta-schema, a new schema), a published CID
 // is viewed, and publishing a draft stores one blob and replaces the route.
+import {readFileSync} from 'node:fs'
 import * as cbor from '@ipld/dag-cbor'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {UniversalAppProvider} from '@shm/shared/routing'
@@ -59,6 +60,7 @@ describe('InspectIpfsPage as the blob editor', () => {
   afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
   })
 
   function mount(
@@ -101,6 +103,39 @@ describe('InspectIpfsPage as the blob editor', () => {
     )
     return {client, published}
   }
+
+  it.each([
+    ['PDF', 200, 'application/pdf', 'PDF document'],
+    ['retrieval error', 502, 'text/plain', 'Could not load file'],
+  ])('shows a %s without displaying the response as a text file', async (_, status, contentType, label) => {
+    const cid = 'bafkreihvw3vzk4zapmvcatkzn6gcqa6fyqidj5bce5j2fxni34i74ihedy'
+    const control = new Uint8Array(readFileSync('src/__tests__/fixtures/inspector-control.pdf'))
+    expect(CID.createV1(0x55, await sha256.digest(control)).toString()).toBe(cid)
+    vi.stubGlobal(
+      'Image',
+      class {
+        onerror?: () => void
+        set src(_url: string) {
+          queueMicrotask(() => this.onerror?.())
+        }
+      },
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(status === 200 ? control : 'failed to fetch all nodes', {
+            status,
+            headers: {'Content-Type': contentType},
+          }),
+      ),
+    )
+    mount(cid)
+    await waitFor(() => container.textContent!.includes(label))
+    expect(container.textContent).not.toContain('Text file')
+    expect(container.textContent).not.toContain('%PDF-1.4')
+    if (status !== 200) expect(container.querySelector('[role="alert"]')?.textContent).toContain('Could not load file')
+  })
 
   it('`new` is a blank draft that publishes one DAG-CBOR blob and replaces the route with its CID', async () => {
     const {published} = mount('new')

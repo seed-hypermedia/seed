@@ -25,3 +25,8 @@ and is distributed under the
 [Creative Commons Attribution 4.0 International License (CC-BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
 
 Upstream source: <https://github.com/jdecked/twemoji>
+
+## PDF.js
+
+The IPFS inspector renders PDF pages with [PDF.js](https://github.com/mozilla/pdf.js) by Mozilla and contributors.
+PDF.js is distributed under the [Apache License 2.0](https://github.com/mozilla/pdf.js/blob/master/LICENSE).
