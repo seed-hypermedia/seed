@@ -1,3 +1,4 @@
+import {Code, ConnectError} from '@connectrpc/connect'
 import {serializeSuperJSON} from './fast-superjson'
 import {decode as cborDecode} from '@ipld/dag-cbor'
 import {HMActionSchema, HMGetRequestSchema} from '@seed-hypermedia/client/hm-types'
@@ -234,7 +235,15 @@ export async function handleApiRequest(
       url.searchParams.forEach((value, key) => {
         params[key] = value
       })
-      input = apiParams.paramsToInput(params)
+      try {
+        input = apiParams.paramsToInput(params)
+      } catch (error) {
+        return {
+          status: 400,
+          body: JSON.stringify({error: error instanceof Error ? error.message : 'Invalid query parameters'}),
+          headers: CORS_HEADERS,
+        }
+      }
     } else {
       input = deserializeQueryString(url.search, requestSchema.shape.input as any)
     }
@@ -244,6 +253,9 @@ export async function handleApiRequest(
     const validatedOutput = requestSchema.shape.output.parse(output)
     return {status: 200, body: JSON.stringify(serializeSuperJSON(validatedOutput)), headers: CORS_HEADERS}
   } catch (error) {
+    if (key === 'ListCitations' && error instanceof ConnectError && error.code === Code.InvalidArgument) {
+      return {status: 400, body: JSON.stringify({error: error.rawMessage}), headers: CORS_HEADERS}
+    }
     console.error('API error:', error)
     return {
       status: 500,

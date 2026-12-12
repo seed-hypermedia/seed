@@ -2,6 +2,7 @@ package documents
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -540,4 +541,77 @@ func TestListCitations_CommentOnSameDocumentReportsItAsSource(t *testing.T) {
 		require.Equal(t, "hm://"+commentID, c.Source)
 		require.Equal(t, a.iri(), c.SourceDocument, "a comment on A reports A as its source document")
 	}
+}
+
+func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "first revision")...)
+	old := target.head.String()
+	target.edit(t, clock, citBlockOps("para", "second revision")...)
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock,
+		slices.Concat(
+			citLinkOps("L1", "document only", target.iri()),
+			citLinkOps("L2", "old revision", target.iri()+"?v="+old+"#para[1:2]"),
+			citLinkOps("L3", "new revision", target.iri()+"?v="+target.head.String()+"#para+"),
+			citLinkOps("L4", "different block", target.iri()+"#paraLong"),
+		)...)
+	commentBody := []blob.CommentBlock{{Block: blob.Block{ID_Good: "comment", Type: "paragraph", Text: "see paragraph", Link: target.iri() + "#para"}}}
+	comment := mustCreateComment(ctx, t, srv.idx, &srv.me, "", kp.Principal(), "/source", []cid.Cid{source.head}, cid.Undef, cid.Undef, commentBody, clock.next())
+	commentID := kp.Principal().String() + "/" + blob.NewTSID(comment.Decoded.BlobTime(), comment.Data).String()
+
+	for _, reverse := range []bool{false, true} {
+		var token string
+		var fragments []string
+
+		for range 3 {
+			res, err := srv.ListCitations(ctx, &pb.ListCitationsRequest{
+				Iri: target.iri() + "?v=" + old + "#para", PageSize: 1, PageToken: token, ReverseOrder: reverse,
+			})
+			require.NoError(t, err)
+			require.Len(t, res.Citations, 1)
+			c := res.Citations[0]
+			fragments = append(fragments, c.TargetFragment)
+
+			if c.SourceType == "Comment" {
+				require.Equal(t, "hm://"+commentID, c.Source)
+				require.Equal(t, source.iri(), c.SourceDocument)
+			}
+
+			token = res.NextPageToken
+		}
+
+		require.Empty(t, token)
+		require.ElementsMatch(t, []string{"para[1:2]", "para+", "para"}, fragments)
+	}
+}
+
+func TestListCitations_SourceVersionOpensCitingBlock(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the original link", target.iri())...)
+	wantVersion := source.head.String()
+	source.edit(t, clock, citBlockOps("L1", "replaced the link")...)
+
+	citations := refCitations(listCitationsAll(t, srv, target.iri()))
+	require.Len(t, citations, 1)
+	c := citations[0]
+	require.Equal(t, source.iri(), c.Source)
+	require.Equal(t, "L1", c.SourceContext)
+	require.Equal(t, wantVersion, c.GetSourceVersion())
+	require.NotEqual(t, c.SourceBlob.Cid, c.GetSourceVersion())
+	doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{
+		Account: kp.Principal().String(), Path: "/source", Version: c.GetSourceVersion(),
+	})
+	require.NoError(t, err)
+	require.Len(t, doc.Content, 1)
+	require.Equal(t, c.SourceContext, doc.Content[0].Block.Id)
+	require.Equal(t, "the original link", doc.Content[0].Block.Text)
 }

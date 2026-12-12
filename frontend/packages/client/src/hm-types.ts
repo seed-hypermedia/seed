@@ -2120,6 +2120,7 @@ export type HMListCommentsByAuthorRequest = z.infer<typeof HMListCommentsByAutho
 // ListCitations - lists raw citations of a resource.
 export const HMRawCitationSchema = z.object({
   source: z.string(),
+  sourceVersion: z.string().optional(),
   sourceType: z.string().optional(),
   sourceContext: z.string().optional(),
   sourceBlob: z
@@ -2144,13 +2145,24 @@ export type HMRawCitation = z.infer<typeof HMRawCitationSchema>
 
 export const HMListCitationsOutputSchema = z.object({
   citations: z.array(HMRawCitationSchema),
+  nextPageToken: z.string().optional(),
 })
 export type HMListCitationsOutput = z.infer<typeof HMListCitationsOutputSchema>
 
+export const MAX_CITATIONS_PAGE_SIZE = 500
 export const HMListCitationsInputSchema = z.object({
   targetId: unpackedHmIdSchema,
+  pageSize: z.number().int().positive().max(MAX_CITATIONS_PAGE_SIZE).optional(),
+  pageToken: z.string().optional(),
 })
 export type HMListCitationsInput = z.infer<typeof HMListCitationsInputSchema>
+
+export function listCitationsQueryParams(input: HMListCitationsInput): Record<string, string> {
+  const params: Record<string, string> = {targetId: packHmId(input.targetId)}
+  if (input.pageSize !== undefined) params.pageSize = String(input.pageSize)
+  if (input.pageToken !== undefined) params.pageToken = input.pageToken
+  return params
+}
 
 export const HMListCitationsRequestSchema = z.object({
   key: z.literal('ListCitations'),
