@@ -87,6 +87,8 @@ type ToolCallRow = {
   app_id: string
   tool_id: string
   caller: string
+  origin_kind: string | null
+  origin_document_id: string | null
   tool_version: string | null
   input_json: string
   output_json: string | null
@@ -622,6 +624,9 @@ function toCallInfo(row: ToolCallRow): api.AppToolCallInfo {
     appId: row.app_id,
     toolId: row.tool_id,
     caller: row.caller,
+    ...(row.origin_document_id && (row.origin_kind === 'agent' || row.origin_kind === 'trigger')
+      ? {origin: {kind: row.origin_kind, documentId: row.origin_document_id}}
+      : {}),
     ...(row.tool_version ? {toolVersion: row.tool_version} : {}),
     input: JSON.parse(row.input_json),
     ...(row.output_json !== null ? {output: JSON.parse(row.output_json)} : {}),
@@ -785,6 +790,8 @@ export async function callAppTool(
     /** A host to try when none is named: the agent that is calling, which may reference the tool. */
     preferHost?: string
   },
+  // Passed separately by trusted server dispatchers, never read from the signed action.
+  origin?: api.AppToolCallOrigin,
 ): Promise<api.AppToolCallInfo> {
   const toolId = versionless(action.toolId, 'tool')
   // A host that does not run here is refused before any document is fetched.
@@ -842,6 +849,8 @@ export async function callAppTool(
     // The tool that ran. After a move that is not the address that was called.
     tool_id: host.toolId.id,
     caller,
+    origin_kind: origin?.kind ?? null,
+    origin_document_id: origin?.documentId ?? null,
     tool_version: tool.version ?? null,
     input_json: recordedJson(action.input),
     output_json: error === undefined ? recordedJson(output) : null,
@@ -851,14 +860,17 @@ export async function callAppTool(
   }
   deps.db
     .query(
-      `INSERT INTO app_tool_calls (id, app_id, tool_id, caller, tool_version, input_json, output_json, error, duration_ms, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO app_tool_calls (id, app_id, tool_id, caller, origin_kind, origin_document_id,
+         tool_version, input_json, output_json, error, duration_ms, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       row.id,
       row.app_id,
       row.tool_id,
       row.caller,
+      row.origin_kind,
+      row.origin_document_id,
       row.tool_version,
       row.input_json,
       row.output_json,

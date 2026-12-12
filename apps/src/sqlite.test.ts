@@ -41,6 +41,25 @@ describe('sqlite', () => {
     }
   })
 
+  test('recorded-call provenance migration preserves previous calls', () => {
+    const db = createMemoryDatabase()
+    try {
+      db.run(sqlite.schema.replace(/,\n    origin_kind TEXT,\n    origin_document_id TEXT/u, ''))
+      db.run(`INSERT INTO server_config (key, value) VALUES (?, ?)`, [
+        sqlite.SCHEMA_MIGRATION_VERSION_KEY,
+        String(sqlite.desiredVersion - 1),
+      ])
+      db.run(`INSERT INTO app_tool_calls (id, app_id, tool_id, caller, input_json, created_at)
+              VALUES ('old', 'app', 'tool', 'account', '{}', 1)`)
+      expect(sqlite.openWithDatabase(db).ok).toBe(true)
+      expect(
+        db.query('SELECT caller, origin_kind, origin_document_id FROM app_tool_calls WHERE id = ?').get('old'),
+      ).toEqual({caller: 'account', origin_kind: null, origin_document_id: null})
+    } finally {
+      sqlite.closeDatabase(db)
+    }
+  })
+
   test('rejects non-empty databases without server_config', () => {
     const db = createMemoryDatabase()
     try {
