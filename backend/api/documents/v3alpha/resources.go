@@ -66,6 +66,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 	if targetURL.Fragment != "" && blockID == "" {
 		return nil, status.Error(codes.InvalidArgument, "citation fragment must name a block")
 	}
+
 	targetIRI, err := blob.NewIRI(targetAccount, targetURL.Path)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid citation target path: %v", err)
@@ -150,9 +151,11 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 				source = "hm://" + author + "/" + tsid.String()
 			} else {
 				var ok bool
+
 				sourceVersion, ok = sourceVersions[lastCursor.BlobID]
 				if !ok {
 					var heads []cid.Cid
+
 					if err := sqlitex.Exec(conn, qCitationSourceHeads(), func(stmt *sqlite.Stmt) error {
 						heads = append(heads, cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)))
 						return nil

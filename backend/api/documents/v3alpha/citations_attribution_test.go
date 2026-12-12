@@ -545,7 +545,7 @@ func TestListCitations_CommentOnSameDocumentReportsItAsSource(t *testing.T) {
 
 func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	srv := newTestDocsAPI(t, "alice")
 	kp := srv.me.Account
 	clock := newCitClock()
@@ -566,6 +566,7 @@ func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
 	for _, reverse := range []bool{false, true} {
 		var token string
 		var fragments []string
+
 		for range 3 {
 			res, err := srv.ListCitations(ctx, &pb.ListCitationsRequest{
 				Iri: target.iri() + "?v=" + old + "#para", PageSize: 1, PageToken: token, ReverseOrder: reverse,
@@ -574,12 +575,14 @@ func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
 			require.Len(t, res.Citations, 1)
 			c := res.Citations[0]
 			fragments = append(fragments, c.TargetFragment)
+
 			if c.SourceType == "Comment" {
 				require.Equal(t, "hm://"+commentID, c.Source)
 				require.Equal(t, source.iri(), c.SourceDocument)
 			}
 			token = res.NextPageToken
 		}
+
 		require.Empty(t, token)
 		require.ElementsMatch(t, []string{"para[1:2]", "para+", "para"}, fragments)
 	}
@@ -587,7 +590,7 @@ func TestListCitations_ParagraphScopeAcrossVersions(t *testing.T) {
 
 func TestListCitations_SourceVersionOpensCitingBlock(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
+	ctx := t.Context()
 	srv := newTestDocsAPI(t, "alice")
 	kp := srv.me.Account
 	clock := newCitClock()

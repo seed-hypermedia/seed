@@ -15,10 +15,13 @@ function setup() {
   const daemon = {resources: {listCitations}} as unknown as GRPCClient
   const url = new URL('http://localhost/api/ListCitations')
   const client = createSeedClient(url.origin, {
-    fetch: async (uri) => {
-      const result = await handleApiRequest(new URL(String(uri)), daemon, vi.fn())
-      return new Response(result.body, {status: result.status, headers: result.headers})
-    },
+    fetch: Object.assign(
+      async (uri: Parameters<typeof fetch>[0]) => {
+        const result = await handleApiRequest(new URL(String(uri)), daemon, vi.fn())
+        return new Response(result.body, {status: result.status, headers: result.headers})
+      },
+      {preconnect: vi.fn()},
+    ),
   })
   return {listCitations, client, url, daemon}
 }
