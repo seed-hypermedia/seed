@@ -2,6 +2,7 @@ package documents
 
 import (
 	"context"
+	"google.golang.org/protobuf/proto"
 	"slices"
 	"testing"
 	"time"
@@ -646,6 +647,21 @@ func TestListCitations_ParagraphSkipsDeletedCommentBeforePaging(t *testing.T) {
 	}
 }
 
+func TestListCitations_MovedTargetKeepsExactDocumentLinks(t *testing.T) {
+	t.Parallel()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "target paragraph")...)
+	old := target.iri()
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", old+"#para")...)
+	target.moveTo(t, clock, "/moved")
+	rows := listCitationsAll(t, srv, old+"#para")
+	require.Len(t, rows, 1)
+	require.Equal(t, old, rows[0].Target)
+	require.Equal(t, source.iri(), rows[0].Source)
+}
+
 func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -657,6 +673,8 @@ func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
 	other := createCitDoc(t, srv.idx, kp, "/other", 1, clock, citLinkOps("L1", "another link", target.iri()+"#para")...)
 	source.moveTo(t, clock, "/moved")
 	source.edit(t, clock, citLinkOps("L1", "edited citation text", target.iri()+"#para")...)
+	var asc, desc []*pb.Citation
+
 	for _, reverse := range []bool{false, true} {
 		req := &pb.ListCitationsRequest{Iri: target.iri() + "#para", PageSize: 1, ReverseOrder: reverse}
 		var sources []string
@@ -666,11 +684,22 @@ func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, res.Citations, 1)
 			sources = append(sources, res.Citations[0].Source)
+
+			if reverse {
+				desc = append(desc, res.Citations[0])
+			} else {
+				asc = append(asc, res.Citations[0])
+			}
+
 			req.PageToken = res.NextPageToken
 		}
 
 		require.Empty(t, req.PageToken)
 		require.ElementsMatch(t, []string{source.iri(), other.iri()}, sources)
+	}
+
+	for i, row := range asc {
+		require.True(t, proto.Equal(row, desc[len(desc)-1-i]), "ascending %v did not match descending %v", asc, desc)
 	}
 }
 

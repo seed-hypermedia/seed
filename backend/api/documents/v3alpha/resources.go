@@ -874,18 +874,20 @@ candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, ancho
     changes.link_id,
     NULL,
     changes.type,
-    ra.iri,
+    target.iri,
     changes.id
   FROM visible_changes AS changes
   CROSS JOIN change_refs cr ON cr.change_id = changes.id
   CROSS JOIN live_sources ls ON ls.ref_blob = cr.ref_blob
-  CROSS JOIN redirect_ancestors ra ON ra.resource = :target
+  -- Document links match the requested IRI even when it now redirects.
+  CROSS JOIN resources target ON target.id = :target
 ),
 ranked AS (
   SELECT candidates.*, ROW_NUMBER() OVER (
     PARTITION BY blob_type, CASE WHEN blob_type = 'Ref' THEN source_iri ELSE '' END,
       CASE WHEN blob_type = 'Comment' THEN author END, tsid, anchor, target_iri, target_version, target_fragment, is_pinned
-    ORDER BY blob_id %s, link_id %s
+    -- Keep the same representative in either traversal direction.
+    ORDER BY blob_id ASC, link_id ASC
   ) AS occurrence
   FROM candidates
 ),
@@ -916,11 +918,11 @@ func qListCitations(desc bool) string {
 }
 
 var qListCitationsAsc = dqb.Q(func() string {
-	return fmt.Sprintf(qListCitationsTpl, "ASC", "ASC", ">", ">", "ASC", "ASC", "ASC", "ASC")
+	return fmt.Sprintf(qListCitationsTpl, ">", ">", "ASC", "ASC", "ASC", "ASC")
 })
 
 var qListCitationsDesc = dqb.Q(func() string {
-	return fmt.Sprintf(qListCitationsTpl, "DESC", "DESC", "<", "<", "DESC", "DESC", "DESC", "DESC")
+	return fmt.Sprintf(qListCitationsTpl, "<", "<", "DESC", "DESC", "DESC", "DESC")
 })
 
 type snapshotBlob struct {
