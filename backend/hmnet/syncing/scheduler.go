@@ -204,10 +204,20 @@ func (task *taskHandle) isActivelyProgressing(now time.Time) bool {
 }
 
 func (task *taskHandle) Info() TaskInfo {
+	result := task.result
+	// A running task reports the version as soon as the resource resolves
+	// locally. The run itself goes on, so callers are not kept waiting for the
+	// rest of the peers, the comments and the media.
+	if task.state == TaskStateInProgress && task.progress != nil {
+		if v := task.progress.Resolved(); v != "" {
+			result = v
+		}
+	}
+
 	return TaskInfo{
 		State:          task.state,
 		Progress:       task.progress,
-		Result:         task.result,
+		Result:         result,
 		LastErr:        task.lastErr,
 		LastResultTime: task.lastRunTime,
 	}
