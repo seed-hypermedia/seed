@@ -375,7 +375,7 @@ func TestListCitations_UnheadedChangeResolvesThroughDescendant(t *testing.T) {
 	ch1, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{OpCount: len(ops1), Ops: ops1}, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, ch1))
-	ops2 := citBlockOps("x", "later")
+	ops2 := citBlockOps("L1", "replaced the link")
 	ch2, err := blob.NewChange(kp, ch1.CID, []cid.Cid{ch1.CID}, 1, blob.ChangeBody{OpCount: len(ops2), Ops: ops2}, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, ch2))
@@ -387,6 +387,11 @@ func TestListCitations_UnheadedChangeResolvesThroughDescendant(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, citIRI(kp, "/s"), got[0].Source)
 	require.Equal(t, ref.CID.String(), got[0].SourceBlob.Cid, "attributed through the Ref heading the descendant")
+	require.Equal(t, ch1.CID.String(), got[0].GetSourceVersion())
+	doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: "/s", Version: got[0].GetSourceVersion()})
+	require.NoError(t, err)
+	require.Len(t, doc.Content, 1)
+	require.Equal(t, a.iri()+"#b1", doc.Content[0].Block.Link)
 
 	// A Change that no local document's history contains is not a citation.
 	ops3 := citLinkOps("L9", "orphan link", a.iri()+"#b1")
@@ -614,4 +619,74 @@ func TestListCitations_SourceVersionOpensCitingBlock(t *testing.T) {
 	require.Len(t, doc.Content, 1)
 	require.Equal(t, c.SourceContext, doc.Content[0].Block.Id)
 	require.Equal(t, "the original link", doc.Content[0].Block.Text)
+}
+
+func TestListCitations_ParagraphSkipsDeletedCommentBeforePaging(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "target paragraph")...)
+	host := createCitDoc(t, srv.idx, kp, "/host", 1, clock, citTitleOp(t, "Discussion"))
+	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "link", Type: "paragraph", Text: "see paragraph", Link: target.iri() + "#para"}}}
+	comment := mustCreateComment(ctx, t, srv.idx, &srv.me, "", kp.Principal(), host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, clock.next())
+	req := &pb.ListCitationsRequest{Iri: target.iri() + "#para", PageSize: 1}
+	before, err := srv.ListCitations(ctx, req)
+	require.NoError(t, err)
+	require.Len(t, before.Citations, 1)
+	id := blob.NewTSID(comment.Decoded.BlobTime(), comment.Data)
+	mustCreateComment(ctx, t, srv.idx, &srv.me, id, kp.Principal(), host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, nil, clock.next())
+	for _, reverse := range []bool{false, true} {
+		req.ReverseOrder = reverse
+		after, err := srv.ListCitations(ctx, req)
+		require.NoError(t, err)
+		require.Empty(t, after.Citations)
+		require.Empty(t, after.NextPageToken)
+	}
+}
+
+func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "target paragraph")...)
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", target.iri()+"#para")...)
+	other := createCitDoc(t, srv.idx, kp, "/other", 1, clock, citLinkOps("L1", "another link", target.iri()+"#para")...)
+	source.moveTo(t, clock, "/moved")
+	source.edit(t, clock, citLinkOps("L1", "edited citation text", target.iri()+"#para")...)
+	for _, reverse := range []bool{false, true} {
+		req := &pb.ListCitationsRequest{Iri: target.iri() + "#para", PageSize: 1, ReverseOrder: reverse}
+		var sources []string
+
+		for range 2 {
+			res, err := srv.ListCitations(ctx, req)
+			require.NoError(t, err)
+			require.Len(t, res.Citations, 1)
+			sources = append(sources, res.Citations[0].Source)
+			req.PageToken = res.NextPageToken
+		}
+
+		require.Empty(t, req.PageToken)
+		require.ElementsMatch(t, []string{source.iri(), other.iri()}, sources)
+	}
+}
+
+func TestListCitations_ParagraphTargetUsesCitationFields(t *testing.T) {
+	t.Parallel()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "old paragraph")...)
+	old := target.head.String()
+	target.edit(t, clock, citBlockOps("para", "new paragraph")...)
+	latest := target.head.String()
+	createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", target.iri()+"?v="+latest+"#para+")...)
+	rows := listCitationsAll(t, srv, target.iri()+"?v="+old+"#para")
+	require.Len(t, rows, 1)
+	require.Equal(t, target.iri(), rows[0].Target)
+	require.Equal(t, latest, rows[0].TargetVersion)
+	require.Equal(t, "para+", rows[0].TargetFragment)
 }

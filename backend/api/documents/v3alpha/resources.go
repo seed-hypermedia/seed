@@ -87,7 +87,6 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 	srv.clampPageSize("ListCitations", &in.PageSize, 10)
 
 	resp := &documents.ListCitationsResponse{}
-	var deletedList []string
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		readable, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
 		if err != nil {
@@ -113,7 +112,6 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 
 		var lastCursor citationsCursor
 		var count int32
-		sourceVersions := make(map[int64]string)
 		if err := sqlitex.Exec(conn, qListCitations(in.ReverseOrder), func(stmt *sqlite.Stmt) error {
 			if count == in.PageSize {
 				resp.NextPageToken = lastCursor.String()
@@ -136,7 +134,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 				fragment      = stmt.ColumnText(9)
 				tsid          = blob.TSID(stmt.ColumnText(12))
 				citationType  = stmt.ColumnText(13)
-				isDeleted     = stmt.ColumnText(14) == "1"
+				target        = stmt.ColumnText(14)
 			)
 			lastCursor.BlobID = stmt.ColumnInt64(10)
 			lastCursor.LinkID = stmt.ColumnInt64(11)
@@ -150,28 +148,9 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 				sourceDoc = source
 				source = "hm://" + author + "/" + tsid.String()
 			} else {
-				var ok bool
-
-				sourceVersion, ok = sourceVersions[lastCursor.BlobID]
-				if !ok {
-					var heads []cid.Cid
-
-					if err := sqlitex.Exec(conn, qCitationSourceHeads(), func(stmt *sqlite.Stmt) error {
-						heads = append(heads, cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)))
-						return nil
-					}, lastCursor.BlobID, readable); err != nil {
-						return err
-					}
-
-					sourceVersion = blob.NewVersion(heads...).String()
-					sourceVersions[lastCursor.BlobID] = sourceVersion
-				}
-			}
-			// Only Comment tombstones set extra_attrs.deleted (see blob_comment.go); a Ref
-			// tombstone is recorded as `tombstone` and document deletions are handled in
-			// SQL through document_generations.is_deleted instead.
-			if isDeleted && blobType == "Comment" {
-				deletedList = append(deletedList, source)
+				// The owning Ref may head a later Change. Only the Change
+				// that contains this link guarantees the reader can see it.
+				sourceVersion = cid.NewCidV1(uint64(stmt.ColumnInt64(15)), stmt.ColumnBytesUnsafe(16)).String()
 			}
 
 			resp.Citations = append(resp.Citations, &documents.Citation{
@@ -185,7 +164,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 					CreateTime: timestamppb.New(ts),
 				},
 				SourceDocument: sourceDoc,
-				Target:         in.Iri,
+				Target:         target,
 				TargetVersion:  targetVersion,
 				IsExactVersion: isPinned,
 				TargetFragment: fragment,
@@ -205,22 +184,6 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 		return nil, err
 	}
 
-	// One citation per citing block. The query emits a row per link, and a block
-	// edited in later Changes carries its link again under a Ref of the same
-	// document, so rows that share the source, the citing block and the target
-	// collapse. The citing block has to stay in the key: a document that links one
-	// target block from many blocks (a paper citing its bibliography) is one
-	// citation per paragraph, not one per document.
-	seenCitations := make(map[string]bool)
-	uniqueCitations := make([]*documents.Citation, 0, len(resp.Citations))
-	for _, citation := range resp.Citations {
-		key := fmt.Sprintf("%s|%s|%s|%s|%s|%t", citation.Source, citation.SourceType, citation.SourceContext, citation.TargetVersion, citation.TargetFragment, citation.IsExactVersion)
-		if !seenCitations[key] && !slices.Contains(deletedList, citation.Source) {
-			seenCitations[key] = true
-			uniqueCitations = append(uniqueCitations, citation)
-		}
-	}
-	resp.Citations = uniqueCitations
 	if err := srv.addTargetBlockRevisions(ctx, targetIRI.String(), targetAccount, targetURL.Path, resp.Citations); err != nil {
 		return nil, err
 	}
@@ -705,17 +668,6 @@ var qCitationCommentExists = dqb.Str(`
 	LIMIT 1
 `)
 
-// Use the Ref's Change heads, not the CID of the Ref itself. The reader's
-// version format is the sorted dot-separated head set (including merged Refs).
-var qCitationSourceHeads = dqb.Str(`
-	SELECT b.codec, b.multihash
-	FROM blob_links l
-	JOIN blobs b ON b.id = l.target
-	WHERE l.source = :ref
-	AND l.type = 'ref/head'
-	AND ` + sqlaccess.BlobReadable("b.id", ":readable_areas") + `
-`)
-
 // Match one block ID, optionally followed by an expanded or range suffix.
 // Compare the fragment before paging, not a prefix or a specific target version.
 const citationBlockFilter = `(:target_block = '' OR
@@ -862,67 +814,97 @@ live_sources AS MATERIALIZED (
     AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
     AND da.kind = 's'
   )
-)
-SELECT
-    -- The comment's own target document, not the requested resource. A Comment blob's
-    -- structural_blobs.resource is set to its target IRI at index time (blob_comment.go:
-    -- iri = NewIRI(v.Space(), v.Path)), so this is the document the comment was written on.
-    -- Known limitation: it is the location at write time, so a document that has since
-    -- moved reports its old path here; that path still resolves through the document's
-    -- redirect, and it is strictly better than the requested IRI the old select returned.
-    -- A LEFT JOIN keeps a row whose resource is somehow null as a citation with an empty
-    -- source document (the frontend tolerates that via sourceDocument || source).
-    src.iri AS source_iri,
+),
+candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, anchor,
+    target_version, target_fragment, blob_id, link_id, tsid, link_type, target_iri, change_id) AS (
+  SELECT
+    -- A Comment's resource is its host document, not the citation target.
+    src.iri,
     blobs.codec,
     blobs.multihash,
-	public_keys.principal AS author,
+    public_keys.principal,
     structural_blobs.ts,
-    structural_blobs.type AS blob_type,
+    'Comment',
     resource_links.is_pinned,
-    resource_links.extra_attrs->>'a' AS anchor,
-	resource_links.extra_attrs->>'v' AS target_version,
-	resource_links.extra_attrs->>'f' AS target_fragment,
-    blobs.id AS blob_id,
-    resource_links.id AS link_id,
-	structural_blobs.extra_attrs->>'tsid' AS tsid,
-	resource_links.type AS link_type,
-	structural_blobs.extra_attrs->>'deleted' AS is_deleted
-FROM redirect_ancestors ra
-CROSS JOIN resource_links ON resource_links.target = ra.resource
-CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
-LEFT JOIN resources src ON src.id = structural_blobs.resource
-JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
-JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
-WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
-AND structural_blobs.type IN ('Comment')
-AND ` + citationBlockFilter + `
-AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
-GROUP BY source_iri, link_id, target_version, target_fragment
+    resource_links.extra_attrs->>'a',
+    resource_links.extra_attrs->>'v',
+    resource_links.extra_attrs->>'f',
+    blobs.id,
+    resource_links.id,
+    structural_blobs.extra_attrs->>'tsid',
+    resource_links.type,
+    ra.iri,
+    NULL
+  FROM redirect_ancestors ra
+  CROSS JOIN resource_links ON resource_links.target = ra.resource
+  CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
+  LEFT JOIN resources src ON src.id = structural_blobs.resource
+  JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
+  JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
+  WHERE structural_blobs.type = 'Comment'
+  AND ` + citationBlockFilter + `
+  AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
+  -- The deletion marker need not contain a link to this target at all. Resolve
+  -- it by the same indexed (authority, TSID) identity and version order as GetComment.
+  AND COALESCE((
+    SELECT latest.extra_attrs->>'deleted'
+    FROM structural_blobs latest INDEXED BY structural_blobs_by_tsid
+    WHERE latest.type = 'Comment'
+    AND latest.extra_attrs->>'tsid' = structural_blobs.extra_attrs->>'tsid'
+    AND COALESCE(latest.extra_attrs->>'account', latest.author) = +public_keys.id
+    AND ` + sqlaccess.BlobReadable("latest.id", ":readable_areas") + `
+    ORDER BY latest.ts DESC, latest.extra_attrs->>'hash' DESC
+    LIMIT 1
+  ), 0) != 1
+  AND structural_blobs.extra_attrs->>'deleted' IS NOT TRUE
 
-UNION ALL
-SELECT
+  UNION ALL
+  SELECT
     ls.iri,
     ls.codec,
     ls.multihash,
     ls.author,
     changes.ts,
-    'Ref' AS blob_type,
+    'Ref',
     changes.is_pinned,
     changes.anchor,
     changes.target_version,
     changes.target_fragment,
-    ls.ref_blob AS blob_id,
+    ls.ref_blob,
     changes.link_id,
-    NULL AS tsid,
-    changes.type AS link_type,
-    NULL AS is_deleted
-FROM visible_changes AS changes
-CROSS JOIN change_refs cr ON cr.change_id = changes.id
-CROSS JOIN live_sources ls ON ls.ref_blob = cr.ref_blob
-WHERE (ls.ref_blob %s :blob_id OR (ls.ref_blob = :blob_id AND changes.link_id %s :link_id))
-GROUP BY ls.iri, changes.link_id, target_version, target_fragment
-ORDER BY blob_id %s, link_id %s
-LIMIT :page_size + 1;
+    NULL,
+    changes.type,
+    ra.iri,
+    changes.id
+  FROM visible_changes AS changes
+  CROSS JOIN change_refs cr ON cr.change_id = changes.id
+  CROSS JOIN live_sources ls ON ls.ref_blob = cr.ref_blob
+  CROSS JOIN redirect_ancestors ra ON ra.resource = :target
+),
+ranked AS (
+  SELECT candidates.*, ROW_NUMBER() OVER (
+    PARTITION BY blob_type, CASE WHEN blob_type = 'Ref' THEN source_iri ELSE '' END,
+      CASE WHEN blob_type = 'Comment' THEN author END, tsid, anchor, target_iri, target_version, target_fragment, is_pinned
+    ORDER BY blob_id %s, link_id %s
+  ) AS occurrence
+  FROM candidates
+),
+page AS MATERIALIZED (
+  SELECT *
+  FROM ranked
+  -- Choose one row per occurrence before applying the cursor. Otherwise an
+  -- older Ref or an edit of the same block can reappear on a later page.
+  WHERE occurrence = 1
+  AND (blob_id %s :blob_id OR (blob_id = :blob_id AND link_id %s :link_id))
+  ORDER BY blob_id %s, link_id %s
+  LIMIT :page_size + 1
+)
+SELECT page.source_iri, page.codec, page.multihash, page.author, page.ts,
+       page.blob_type, page.is_pinned, page.anchor, page.target_version, page.target_fragment,
+       page.blob_id, page.link_id, page.tsid, page.link_type, page.target_iri, b.codec, b.multihash
+FROM page
+LEFT JOIN blobs b ON b.id = page.change_id
+ORDER BY page.blob_id %s, page.link_id %s;
 `
 
 func qListCitations(desc bool) string {
@@ -934,11 +916,11 @@ func qListCitations(desc bool) string {
 }
 
 var qListCitationsAsc = dqb.Q(func() string {
-	return fmt.Sprintf(qListCitationsTpl, ">", ">", ">", ">", "ASC", "ASC")
+	return fmt.Sprintf(qListCitationsTpl, "ASC", "ASC", ">", ">", "ASC", "ASC", "ASC", "ASC")
 })
 
 var qListCitationsDesc = dqb.Q(func() string {
-	return fmt.Sprintf(qListCitationsTpl, "<", "<", "<", "<", "DESC", "DESC")
+	return fmt.Sprintf(qListCitationsTpl, "DESC", "DESC", "<", "<", "DESC", "DESC", "DESC", "DESC")
 })
 
 type snapshotBlob struct {
