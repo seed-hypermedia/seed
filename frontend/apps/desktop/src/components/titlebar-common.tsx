@@ -392,7 +392,6 @@ export function AccountProfileButton() {
                   onSelect={() => {
                     setMenuOpen(false)
                     setSelectedIdentity?.(option.id.uid)
-                    navigate({key: 'document', id: hmId(option.id.uid)})
                   }}
                 >
                   <AccountAvatar id={option.id} name={option.metadata?.name} icon={option.metadata?.icon} size={24} />

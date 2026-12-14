@@ -275,11 +275,11 @@ describe('titlebar account switching', () => {
     expect(state.get().selectedIdentity).toBe('account-1')
   })
 
-  it('opens the new account home when switching from another site', () => {
+  it('keeps the current document when switching account', () => {
     const state = renderAccountMenu()
     selectAccount('account-2')
     expect(state.get().selectedIdentity).toBe('account-2')
-    expect(state.get().routes[state.get().routeIndex]).toEqual({key: 'document', id: hmId('account-2')})
+    expect(state.get().routes).toEqual([{key: 'document', id: hmId('site-1')}])
   })
 
   function finishExitAnimations() {
