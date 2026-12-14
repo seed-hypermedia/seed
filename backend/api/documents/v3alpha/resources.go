@@ -516,39 +516,37 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 const maxTargetVersionLoads = 16
 
 func (srv *Server) addTargetBlockRevisions(ctx context.Context, target string, account core.Principal, path string, citations []*documents.Citation) error {
-	cache := make(map[string]map[string]string)
+	// Pick the same versions for the same page members in either traversal
+	// direction. Block revisions are optional; bound full document loads.
+	versions := make(map[string]struct{})
 	for _, citation := range citations {
-		if citation.TargetVersion == "" || citation.TargetFragment == "" {
-			continue
+		if citation.TargetVersion != "" && blockIDFromCitationFragment(citation.TargetFragment) != "" {
+			versions[citation.TargetVersion] = struct{}{}
+		}
+	}
+
+	ordered := make([]string, 0, len(versions))
+	for version := range versions {
+		ordered = append(ordered, version)
+	}
+
+	slices.Sort(ordered)
+	cache := make(map[string]map[string]string, min(len(ordered), maxTargetVersionLoads))
+	for _, version := range ordered[:min(len(ordered), maxTargetVersionLoads)] {
+		revisions, err := srv.targetBlockRevisionsAtVersion(ctx, account, path, version)
+		if err != nil && !isUnresolvableTarget(err) {
+			return fmt.Errorf("failed to load target block revisions for %s at %s: %w", target, version, err)
 		}
 
-		blockID := blockIDFromCitationFragment(citation.TargetFragment)
-		if blockID == "" {
-			continue
+		if err == nil {
+			cache[version] = revisions
 		}
+	}
 
-		revisions, ok := cache[citation.TargetVersion]
-		if !ok {
-			// Block revisions only decorate citations (see [isUnresolvableTarget]),
-			// so past the load budget we leave them blank instead of loading
-			// yet another version of the document.
-			if len(cache) == maxTargetVersionLoads {
-				continue
-			}
-
-			var err error
-			revisions, err = srv.targetBlockRevisionsAtVersion(ctx, account, path, citation.TargetVersion)
-			if err != nil {
-				if isUnresolvableTarget(err) {
-					revisions = map[string]string{}
-				} else {
-					return fmt.Errorf("failed to load target block revisions for %s at %s: %w", target, citation.TargetVersion, err)
-				}
-			}
-			cache[citation.TargetVersion] = revisions
+	for _, citation := range citations {
+		if revisions, ok := cache[citation.TargetVersion]; ok {
+			citation.TargetBlockRevision = revisions[blockIDFromCitationFragment(citation.TargetFragment)]
 		}
-
-		citation.TargetBlockRevision = revisions[blockID]
 	}
 
 	return nil
@@ -844,15 +842,14 @@ candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, ancho
   WHERE structural_blobs.type = 'Comment'
   AND ` + citationBlockFilter + `
   AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
-  -- A later edit or deletion need not contain a link to this target. Resolve
-  -- the current comment by the same indexed identity and order as GetComment.
+  -- Match GetComment's canonical lookup before checking readability. The
+  -- settled comments_live index can omit versions GetComment sees.
   AND structural_blobs.id = (
     SELECT latest.id
     FROM structural_blobs latest INDEXED BY structural_blobs_by_tsid
     WHERE latest.type = 'Comment'
     AND latest.extra_attrs->>'tsid' = structural_blobs.extra_attrs->>'tsid'
     AND COALESCE(latest.extra_attrs->>'account', latest.author) = +public_keys.id
-    AND ` + sqlaccess.BlobReadable("latest.id", ":readable_areas") + `
     ORDER BY latest.ts DESC, latest.extra_attrs->>'hash' DESC
     LIMIT 1
   )
