@@ -3,7 +3,7 @@
  *
  * Boots the actual Agents daemon as a child process (the same `main.ts` the deployment image runs),
  * points its activity monitor at a local stand-in for hyper.media's `/api/ListEvents`, then drives the
- * full production path over the wire: signed CBOR API to create an agent + user-mention trigger, the
+ * full production path over the wire: signed CBOR API to create an agent whose document lists a user-mention trigger document, the
  * daemon's own monitor polling the feed, matching, and firing a session — observed through the signed
  * `GetAgentTrigger` action (the sessions it fired) and `ListSessions`.
  *
@@ -42,7 +42,13 @@ const hmServer = Bun.serve({
   port: 0,
   fetch(req) {
     const url = new URL(req.url)
-    const answer = answerSmokeAgentDocument(req, accountId, 'Teal Scribe')
+    const answer = answerSmokeAgentDocument(req, accountId, 'Teal Scribe', [
+      {
+        name: 'Mentions of Teal Scribe',
+        message: 'Respond to the mention.',
+        source: {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]},
+      },
+    ])
     if (answer) return answer
     if (url.pathname === '/api/ListEvents') return Response.json(serialize(feed))
     return new Response('not found', {status: 404})
@@ -79,19 +85,16 @@ try {
     mount: {documentId: smokeAgentDocumentId(accountId)},
   })
   if (created._ !== 'CreateAgentResponse') throw new Error(`unexpected CreateAgent response: ${created._}`)
-  const createdTrigger = await action({
-    _: 'CreateAgentTrigger',
-    agentId: String(created.agentId),
-    trigger: {
-      name: 'Mentions of Teal Scribe',
-      prompt: 'Respond to the mention.',
-      source: {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]},
-    },
-  })
-  if (createdTrigger._ !== 'CreateAgentTriggerResponse') {
-    throw new Error(`unexpected CreateAgentTrigger response: ${createdTrigger._}`)
-  }
-  const triggerId = String((createdTrigger.trigger as {id: string}).id)
+  // The trigger is a document under the agent; the server projects it when it syncs the agent.
+  const projected = await waitFor(async () => {
+    // Listing a host's triggers syncs its documents first.
+    await action({_: 'ListHostTriggers', hostId: smokeAgentDocumentId(accountId)})
+    const listed = await action({_: 'ListAgentTriggers', agentId: String(created.agentId)})
+    if (listed._ !== 'ListAgentTriggersResponse') return null
+    const trigger = (listed.triggers as {id: string; documentId?: string}[]).find((item) => item.documentId)
+    return trigger ?? null
+  }, 30_000)
+  const triggerId = String(projected.id)
 
   // Serve only the citation twin of the mention (fresh). The daemon must fire on it.
   feed = {events: [citationEvent(COMMENT_CID, Date.now())], nextPageToken: ''}

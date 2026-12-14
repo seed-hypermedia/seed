@@ -127,12 +127,8 @@ Reference: [triggers](./signed-api-triggers.md).
 | --- | --- | --- |
 | `ListAgentTriggers` | reader | Lists an agent's triggers. |
 | `GetAgentTrigger` | reader | Returns one trigger with its sessions and recent firings. |
-| `CreateAgentTrigger` | writer | Creates a trigger. |
-| `UpdateAgentTrigger` | writer | Patches a trigger. |
-| `CombineAgentTriggers` | writer | Merges one activity trigger into another. |
-| `DeleteAgentTrigger` | writer | Deletes a trigger. |
 | `ListHostTriggers` | none | Lists the triggers that an app's or agent's trigger documents define on this server. |
-| `RunTriggerNow` | writer (of the agent, or of the space holding the trigger document) | Fires a schedule trigger once, now. |
+| `RunTriggerNow` | writer (of the space holding the trigger document) | Fires a schedule trigger once, now. |
 
 ## Sessions and runs
 

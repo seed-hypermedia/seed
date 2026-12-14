@@ -63,7 +63,7 @@ The tabs: <!-- id:vzOPua2M -->
   - **People** lists who can use the agent and shows what the agent itself can write. See [sharing an agent](./sharing.md) and [what the agent can write](./mounting.md).
   - **Settings** edits the model, the [reasoning level](./reasoning-levels.md) and the [thoroughness](./delegation-budgets.md), shows the server, names the agent's [tools](../tool.md) with **Add existing tool** to give it one that lives elsewhere, asks for the secrets and settings those tools declare, and has one row for each of the pages below. Each row summarises its page: the enabled grants, the granted identities, the number of servers. The owner also finds **Model providers** and **Server accounts** there.
 
-An agent without a document that someone shared with you has a page of its own with the tabs **Sessions**, **Triggers**, **Memory**, **Collaborators** and **Settings**. Only its owner's app can give it a document.
+An agent without a document that someone shared with you has a page of its own with the tabs **Sessions**, **Triggers**, **Memory**, **Collaborators** and **Settings**. Its Settings has no instructions to edit, and its triggers are read-only. Only its owner's app can give it a document.
 
 ## Settings: Permissions <!-- id:vvqbSEIH -->
 

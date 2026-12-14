@@ -44,15 +44,13 @@ async function harness() {
     sqlite.closeDatabase(db)
     fs.rmSync(directory, {recursive: true, force: true})
   })
-  const create = async (source: api.AgentTriggerSource, name = 'Respond') => {
-    const result = await send({
-      _: 'CreateAgentTrigger',
-      agentId: created.agentId,
-      trigger: {name, source, prompt: `Instructions for ${name}`, continuation: {kind: 'wake', signal: name}},
-    })
-    if (result._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
-    return result.trigger
-  }
+  const create = async (source: api.AgentTriggerSource, name = 'Respond') =>
+    apisvc.storeAgentTrigger(db, accountId, created.agentId, {
+      name,
+      source,
+      prompt: `Instructions for ${name}`,
+      continuation: {kind: 'wake', signal: name},
+    }).trigger
   return {db, service, send, create, accountId, agentId: created.agentId}
 }
 
@@ -74,7 +72,7 @@ function citation(cid: string) {
   }
 }
 
-describe('activity conditions and combination', () => {
+describe('activity conditions', () => {
   test('one firing across matching conditions, sibling order, raw mentions, and replay', async () => {
     const h = await harness()
     const trigger = await h.create(compound)
@@ -102,7 +100,7 @@ describe('activity conditions and combination', () => {
     expect(h.db.query('SELECT id FROM trigger_firings').all()).toHaveLength(4)
   })
 
-  test('combining preserves duplicate histories and inherits all previous event claims', async () => {
+  test("a survivor holding a combined trigger's claims does not refire, even after a restart", async () => {
     const h = await harness()
     const target = await h.create(comments, 'Comments')
     const other = await h.create(mentions, 'Mentions')
@@ -110,66 +108,46 @@ describe('activity conditions and combination', () => {
     await h.service.processActivityEvent(h.accountId, comment('only-other', 'hm://elsewhere'))
     const before = h.db.query('SELECT id, trigger_id FROM trigger_firings ORDER BY id').all()
     expect(before).toHaveLength(3)
-    const action: api.CombineAgentTriggers = {
-      _: 'CombineAgentTriggers',
-      triggerId: target.id,
-      otherTriggerId: other.id,
-      expectedUpdatedAt: target.updatedAt,
-      otherExpectedUpdatedAt: other.updatedAt,
-      useOtherAction: true,
-    }
-    const combined = await h.send(action)
-    if (combined._ !== 'UpdateAgentTriggerResponse') throw new Error('unexpected response')
-    expect(combined.trigger.source.type).toBe('activity')
-    expect(combined.trigger.continuation).toEqual(other.continuation)
-    expect(await h.send(action)).toEqual(combined)
-    expect(h.db.query('SELECT id, trigger_id FROM trigger_firings ORDER BY id').all()).toEqual(before)
+    // A combined pair, as stored: the survivor matches both sources and holds every claim, and the
+    // other is disabled and points at it.
+    h.db.run('UPDATE agent_triggers SET source_cbor = ? WHERE id = ?', [cbor.encode(compound), target.id])
+    h.db.run(
+      `INSERT OR IGNORE INTO trigger_event_claims (account_id, trigger_id, activity_key)
+       SELECT account_id, ?, activity_key FROM trigger_event_claims WHERE trigger_id = ?`,
+      [target.id, other.id],
+    )
+    h.db.run('UPDATE agent_triggers SET enabled = 0, merged_into = ? WHERE id = ?', [target.id, other.id])
     const old = await h.send({_: 'GetAgentTrigger', triggerId: other.id})
     if (old._ !== 'GetAgentTriggerResponse') throw new Error('unexpected response')
     expect(old.trigger).toMatchObject({enabled: false, mergedInto: target.id})
-    await expect(h.send({_: 'UpdateAgentTrigger', triggerId: other.id, patch: {enabled: true}})).rejects.toThrow(
-      'cannot be edited',
-    )
     await h.service.processActivityEvent(h.accountId, comment('both'))
     await h.service.processActivityEvent(h.accountId, comment('only-other', 'hm://elsewhere'))
-    expect(h.db.query('SELECT id FROM trigger_firings').all()).toHaveLength(3)
-    // Imported claims survive deletion of the historical trigger and restart of the service.
-    await h.send({_: 'DeleteAgentTrigger', triggerId: other.id})
+    expect(h.db.query('SELECT id, trigger_id FROM trigger_firings ORDER BY id').all()).toEqual(before)
+    // Inherited claims live in the database, not in the running service.
     h.service.stopRunQueue()
     const restarted = new apisvc.Service(h.db, os.tmpdir(), {})
     try {
       await restarted.processActivityEvent(h.accountId, comment('only-other', 'hm://elsewhere'))
       await restarted.processActivityEvent(h.accountId, comment('new'))
-      expect(h.db.query('SELECT id FROM trigger_firings').all()).toHaveLength(2)
+      expect(h.db.query('SELECT trigger_id FROM trigger_firings WHERE activity_key = ?').all('blob-new')).toEqual([
+        {trigger_id: target.id},
+      ])
+      expect(h.db.query('SELECT id FROM trigger_firings').all()).toHaveLength(4)
     } finally {
       restarted.stopRunQueue()
     }
   })
 
-  test('firing attribution survives edits and stale edits fail without losing conditions', async () => {
+  test('firing attribution survives later changes to the trigger', async () => {
     const h = await harness()
-    const trigger = await h.create(compound, 'Original')
+    await h.create(compound, 'Original')
     await h.service.processActivityEvent(h.accountId, comment('snapshot'))
     const before = h.db.query<{context_cbor: Uint8Array}, []>('SELECT context_cbor FROM trigger_firings').get()!
-    const updated = await h.send({
-      _: 'UpdateAgentTrigger',
-      triggerId: trigger.id,
-      expectedUpdatedAt: trigger.updatedAt,
-      patch: {
-        name: 'Changed',
-        source: {type: 'activity', conditions: [{id: 'different', source: comments}]},
-        prompt: 'Changed instructions',
-      },
-    })
-    expect(updated._).toBe('UpdateAgentTriggerResponse')
-    await expect(
-      h.send({
-        _: 'UpdateAgentTrigger',
-        triggerId: trigger.id,
-        expectedUpdatedAt: trigger.updatedAt,
-        patch: {source: mentions},
-      }),
-    ).rejects.toThrow('changed elsewhere')
+    // What projecting an edited trigger document does to the engine row.
+    h.db.run('UPDATE agent_triggers SET name = ?, source_cbor = ?, updated_at = updated_at + 1', [
+      'Changed',
+      cbor.encode({type: 'activity', conditions: [{id: 'different', source: comments}]}),
+    ])
     const after = h.db.query<{context_cbor: Uint8Array}, []>('SELECT context_cbor FROM trigger_firings').get()!
     expect(after.context_cbor).toEqual(before.context_cbor)
     expect(cbor.decode(after.context_cbor)).toMatchObject({
@@ -179,7 +157,7 @@ describe('activity conditions and combination', () => {
     })
   })
 
-  test('legacy clients keep single sources and cannot read or overwrite a compound trigger', async () => {
+  test('legacy clients keep single sources and cannot read a compound trigger', async () => {
     const h = await harness()
     const single = await h.create(comments)
     expect((await h.send({_: 'GetAgentTrigger', triggerId: single.id}, 2))._).toBe('GetAgentTriggerResponse')
@@ -187,26 +165,14 @@ describe('activity conditions and combination', () => {
     // Their lists leave out what they cannot render rather than failing outright.
     const listed = await h.send({_: 'ListAgentTriggers', agentId: h.agentId}, 2)
     expect(listed._ === 'ListAgentTriggersResponse' && listed.triggers.map(({id}) => id)).toEqual([single.id])
-    for (const action of [
-      {_: 'GetAgentTrigger', triggerId: multi.id},
-      {
-        _: 'CreateAgentTrigger',
-        agentId: h.agentId,
-        trigger: {
-          name: 'Replies',
-          enabled: true,
-          prompt: 'Reply.',
-          source: {type: 'comment-reply', repliedToAccounts: ['z6Mkagent']},
-        },
-      },
-      {_: 'UpdateAgentTrigger', triggerId: multi.id, patch: {source: comments}},
-    ] as api.UnsignedAgentAction[]) {
-      await expect(h.send(action, 2)).rejects.toMatchObject({status: 426, code: 'protocol_too_old'})
-    }
+    await expect(h.send({_: 'GetAgentTrigger', triggerId: multi.id}, 2)).rejects.toMatchObject({
+      status: 426,
+      code: 'protocol_too_old',
+    })
     expect(h.db.query('SELECT id FROM agent_triggers').all()).toHaveLength(2)
   })
 
-  test('rejects invalid groups and combining standalone or stale triggers', async () => {
+  test('rejects invalid condition groups and sources that match the whole network', async () => {
     const h = await harness()
     for (const conditions of [
       [],
@@ -231,28 +197,6 @@ describe('activity conditions and combination', () => {
         'must name an account or document',
       )
     }
-    const target = await h.create(comments)
-    const schedule = await h.create({type: 'schedule', schedule: {kind: 'interval', every: 1, unit: 'hours'}})
-    await expect(
-      h.send({
-        _: 'CombineAgentTriggers',
-        triggerId: target.id,
-        otherTriggerId: schedule.id,
-        expectedUpdatedAt: target.updatedAt,
-        otherExpectedUpdatedAt: schedule.updatedAt,
-      }),
-    ).rejects.toThrow('Only activity')
-    const other = await h.create(mentions)
-    await expect(
-      h.send({
-        _: 'CombineAgentTriggers',
-        triggerId: target.id,
-        otherTriggerId: other.id,
-        expectedUpdatedAt: target.updatedAt - 1,
-        otherExpectedUpdatedAt: other.updatedAt,
-      }),
-    ).rejects.toThrow('changed elsewhere')
-    expect(h.db.query('SELECT id FROM agent_triggers WHERE merged_into IS NOT NULL').all()).toHaveLength(0)
   })
 
   test('migrates existing firing identities without changing configuration or replaying events', async () => {

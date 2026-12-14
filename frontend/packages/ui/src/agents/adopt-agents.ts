@@ -1,3 +1,4 @@
+import {markdownBlockNodesToHMBlockNodes, parseMarkdown} from '@seed-hypermedia/client'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {hmId, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {invalidateQueries} from '@shm/shared/models/query-client'
@@ -104,11 +105,8 @@ export async function adoptAgentIntoOwnSpace({
       serverUrl,
       to,
       name,
-      // The agent's instructions become its document's body, which is its prompt from then on. A
-      // prompt kept as plain text stays in the definition, where the server still reads it.
-      content: Array.isArray(agent.definition.systemPrompt)
-        ? (agent.definition.systemPrompt as unknown as HMBlockNode[])
-        : undefined,
+      // The agent's instructions become its document's body, which is its prompt from then on.
+      content: storedPromptBlocks(agent.definition.systemPrompt),
     })
     documentId = prepared.id
     preparedBlobs.set(documentId, prepared)
@@ -269,4 +267,13 @@ export function resetAdoptLegacyAgentsForTests(): void {
   failures.clear()
   failureList = []
   running = Promise.resolve()
+}
+
+/** A stored prompt as document blocks: blocks as they are, plain text parsed as markdown. */
+function storedPromptBlocks(prompt: AgentInfo['definition']['systemPrompt']): HMBlockNode[] | undefined {
+  if (Array.isArray(prompt)) return prompt.length ? (prompt as unknown as HMBlockNode[]) : undefined
+  if (!prompt?.trim()) return undefined
+  return markdownBlockNodesToHMBlockNodes(
+    parseMarkdown(prompt, {strictFrontmatter: false, strictResolvedRanges: false}).tree,
+  )
 }

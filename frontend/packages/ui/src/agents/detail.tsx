@@ -4,7 +4,6 @@ import {
   type AgentDefinition,
   type AgentModelRef,
   type AgentTriggerInfo,
-  type AgentTriggerInput,
   type AgentTriggerSource,
   type TriggerContinuation,
   type TriggerFiringInfo,
@@ -24,15 +23,11 @@ import {
   useAgentServerUrl,
   describeAgentServer,
   useLocalAgentServerUrl,
-  useAgentTools,
   useAgentTrigger,
   useAgentTriggers,
   useAgentWebSocketSubscription,
-  useCreateAgentTrigger,
-  useCombineAgentTriggers,
   useCreateSigningIdentity,
   useDeleteAgent,
-  useDeleteAgentTrigger,
   useInviteAgentCollaborator,
   useModelProviders,
   useProviderModels,
@@ -41,7 +36,6 @@ import {
   useSetAgentPublicRead,
   useSigningIdentities,
   useUpdateAgent,
-  useUpdateAgentTrigger,
   useUpdateSigningIdentity,
 } from './models'
 import {describeAgentError} from './errors'
@@ -82,9 +76,8 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@shm/ui/components/alert-dialog'
-import {DialogDescription, DialogTitle} from '@shm/ui/components/dialog'
+import {DialogTitle} from '@shm/ui/components/dialog'
 import {Input} from '@shm/ui/components/input'
-import {SelectDropdown} from '@shm/ui/select-dropdown'
 import {Switch} from '@shm/ui/components/switch'
 import {AccountSearchInput, type SearchResult} from '@shm/ui/collaborators-page'
 import {Container} from '@shm/ui/container'
@@ -107,7 +100,6 @@ import {
   Pencil,
   Plug,
   Plus,
-  ScrollText,
   Settings,
   Shield,
   Trash2,
@@ -117,7 +109,7 @@ import {AccountAvatar} from '@shm/ui/account-avatar'
 import {AgentPrivateConfigPage} from './private-config'
 import {SigningIdentityIcon} from './signing-identity-icon'
 import React, {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
-import {activityConditions, getSeedTool} from '@seed-hypermedia/apps-protocol'
+import {getSeedTool} from '@seed-hypermedia/apps-protocol'
 import {
   AGENT_PUBLISH_GRANT,
   DEFAULT_AGENT_TOOLS,
@@ -134,10 +126,7 @@ import {
 } from './settings-summaries'
 import {AgentMcpServersSection} from './mcp-servers'
 import {
-  TriggerContinuationFields,
   TriggerRunsAgentContext,
-  TriggerSourceFields,
-  isTriggerSourceReady,
   isHeadlessContinuation,
   triggerUsesPrompt,
   summarizeTriggerContinuation,
@@ -162,11 +151,10 @@ import {ProviderModelSelect} from './provider-model-select'
 import {coerceReasoningLevel, ReasoningSlider} from './reasoning-select'
 import {ThoroughnessPicker} from './thoroughness-select'
 import {pickDefaultProviderModel} from './model-utils'
-import {AgentPromptEditor, promptBlocksForRequest, promptBlocksToMarkdown} from './prompt-editor'
+import {promptBlocksToMarkdown} from './prompt-editor'
 import {AgentsNoAccountPage} from './no-account'
 import {agentAccessCanChat, agentAccessCanWrite} from './access'
 import {NewSessionComposer} from './new-session-composer'
-import {randomUUID} from './random-id'
 
 /** Agent controls, optionally embedded below a mounted document's tabs. */
 export function AgentDetailPage({
@@ -192,8 +180,10 @@ export function AgentDetailPage({
    */
   documentName?: string
 }) {
-  // The Tools tab became the Permissions page under Settings; older routes still land there.
-  const tab: AgentPageTab = routeTab === 'tools' ? 'permissions' : routeTab
+  // The Tools tab became the Permissions page under Settings; older routes still land there. The
+  // stored system prompt is gone (an agent's instructions are its document), so its page's older
+  // links land on Settings.
+  const tab: AgentPageTab = routeTab === 'tools' ? 'permissions' : routeTab === 'prompt' ? 'settings' : routeTab
   const selectedAccountId = useSelectedAccountId()
   const navigate = useNavigate()
   const replaceRoute = useNavigate('replace')
@@ -221,7 +211,6 @@ export function AgentDetailPage({
   const deleteAgentDialog = useAppDialog(DeleteAgentDialog, {isAlert: true})
   const signingIdentities = useSigningIdentities(serverUrl, selectedAccountId, agentId)
   const createSigningIdentity = useCreateSigningIdentity(serverUrl, selectedAccountId)
-  const createTriggerDialog = useAppDialog(CreateAgentTriggerDialog)
   const agentDocId = useMemo(() => (agentId.startsWith('hm://') ? unpackHmId(agentId) : null), [agentId])
   const agentDocument = useResource(agentDocId)
   const agentHost =
@@ -251,17 +240,9 @@ export function AgentDetailPage({
   const [enabledModels, setEnabledModels] = useState<AgentModelRef[]>([])
   const providerModels = useProviderModels(serverUrl, selectedAccountId, modelProvider, agentId)
   const selectedProviderType = modelProviders.data?.find((provider) => provider.name === modelProvider)?.type
-  const [systemPrompt, setSystemPrompt] = useState<HMBlockNode[]>([])
-  const [promptEditorKey, setPromptEditorKey] = useState(0)
   const [nameModelDirty, setNameModelDirty] = useState(false)
-  const [promptDirty, setPromptDirty] = useState(false)
   const [settingsSaveState, setSettingsSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [promptSaveState, setPromptSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const settingsSaveIdRef = useRef(0)
-  const promptSaveIdRef = useRef(0)
-  const loadedPromptKeyRef = useRef<string | null>(null)
-  /** Request-shaped key of the last prompt this page saved successfully; see the prompt autosave effect. */
-  const lastSavedPromptKeyRef = useRef<string | null>(null)
 
   // Showing the list is what closes the open session: back from a transcript, or Sessions clicked
   // while already active, both land here and the tab goes back to leading to the list.
@@ -280,15 +261,7 @@ export function AgentDetailPage({
       setThoroughness(agent.data.agent.definition.thoroughness)
       setEnabledModels(agent.data.agent.definition.enabledModels ?? [])
     }
-    if (!promptDirty) {
-      const nextPromptKey = agentPromptStableKey(agent.data.agent.definition.systemPrompt)
-      if (loadedPromptKeyRef.current !== nextPromptKey) {
-        loadedPromptKeyRef.current = nextPromptKey
-        setSystemPrompt(agentPromptToBlocks(agent.data.agent.definition.systemPrompt))
-        setPromptEditorKey((key) => key + 1)
-      }
-    }
-  }, [agent.data, nameModelDirty, promptDirty])
+  }, [agent.data, nameModelDirty])
 
   // After the user switches provider (which clears the model), pick a sensible
   // default from the new provider's curated list once it loads.
@@ -422,11 +395,6 @@ export function AgentDetailPage({
             setReasoningLevel(result.agent.definition.reasoningLevel)
             setThoroughness(result.agent.definition.thoroughness)
             setEnabledModels(result.agent.definition.enabledModels ?? [])
-            if (!promptDirty) {
-              loadedPromptKeyRef.current = agentPromptStableKey(result.agent.definition.systemPrompt)
-              setSystemPrompt(agentPromptToBlocks(result.agent.definition.systemPrompt))
-              setPromptEditorKey((key) => key + 1)
-            }
             setNameModelDirty(false)
             setSettingsSaveState('saved')
             setTimeout(() => {
@@ -451,65 +419,8 @@ export function AgentDetailPage({
     reasoningLevel,
     enabledModels,
     selectedProviderType,
-    promptDirty,
     updateAgent.mutateAsync,
   ])
-
-  const promptEditorDisabled = !selectedAccountId || serverHealth.isError || agent.isError || !canWrite
-
-  // Prompt autosave. Never schedules while a save is in flight: the mutation's optimistic cache
-  // write (and later the server's response) both change `agent.data`, and re-scheduling on those
-  // re-runs used to supersede the in-flight save so its completion was ignored, the dirty flag was
-  // never cleared, and the same prompt saved again every 800ms with "Saving…" shown forever.
-  // Once the save lands the effect re-runs (state leaves 'saving') and compares the latest editor
-  // blocks in request shape, so edits typed during the save get their own follow-up save.
-  useEffect(() => {
-    if (!agent.data || !promptDirty || promptEditorDisabled || promptSaveState === 'saving') return
-    if (!hasPromptContent(systemPrompt)) {
-      setPromptSaveState('error')
-      return
-    }
-
-    const currentDefinition = agent.data.agent.definition
-    // Compare what would actually be sent: the request trims trailing empty blocks, and the editor
-    // keeps them, so the raw editor blocks never equal a saved prompt that ended with a blank line.
-    const nextPromptBlocks = promptBlocksForRequest(systemPrompt)
-    const nextPromptKey = agentPromptStableKey(nextPromptBlocks)
-    if (
-      nextPromptKey === agentPromptStableKey(currentDefinition.systemPrompt) ||
-      nextPromptKey === lastSavedPromptKeyRef.current
-    ) {
-      setPromptDirty(false)
-      if (promptSaveState === 'error') setPromptSaveState('idle')
-      return
-    }
-
-    const saveId = promptSaveIdRef.current + 1
-    promptSaveIdRef.current = saveId
-    const timer = setTimeout(() => {
-      setPromptSaveState('saving')
-      void updateAgent
-        .mutateAsync({
-          agentId,
-          definition: {...currentDefinition, systemPrompt: nextPromptBlocks},
-        })
-        .then((result) => {
-          if (result._ !== 'GetAgentResponse') throw new Error('Unexpected update response')
-          loadedPromptKeyRef.current = agentPromptStableKey(result.agent.definition.systemPrompt)
-          lastSavedPromptKeyRef.current = nextPromptKey
-          setPromptSaveState('saved')
-          setTimeout(() => {
-            if (promptSaveIdRef.current === saveId) setPromptSaveState('idle')
-          }, 1800)
-        })
-        .catch((error) => {
-          setPromptSaveState('error')
-          const message = error instanceof Error ? error.message : 'Could not save prompt'
-          if (message !== 'System prompt is required') toast.error(message)
-        })
-    }, 800)
-    return () => clearTimeout(timer)
-  }, [agent.data, agentId, promptDirty, promptEditorDisabled, promptSaveState, systemPrompt, updateAgent.mutateAsync])
 
   const selectedTriggerName = triggerId ? triggers.data?.find((trigger) => trigger.id === triggerId)?.name : undefined
   const isTriggerDetail = tab === 'triggers' && !!triggerId
@@ -533,18 +444,8 @@ export function AgentDetailPage({
         local: isLocalAgentServer(serverUrl, localServerUrl.data),
       }
     : undefined
-  // A subpage (one trigger, the system prompt) replaces the agent header and the tabs' Container
+  // A subpage (one trigger, a settings page) replaces the agent header and the tabs' Container
   // with its own back bar and scrolling body, the way a session does.
-  const promptStatus =
-    promptSaveState === 'saving'
-      ? 'Saving…'
-      : promptSaveState === 'saved'
-        ? 'Saved'
-        : promptSaveState === 'error'
-          ? hasPromptContent(systemPrompt)
-            ? 'Save failed'
-            : 'System prompt is required'
-          : null
   const breadcrumbItems = isTriggerDetail
     ? [
         {label: 'Triggers', route: {key: 'agent' as const, agentId, serverUrl, tab: 'triggers' as const}},
@@ -569,15 +470,8 @@ export function AgentDetailPage({
       activeTab={tab}
       sessionsCount={sessionCount}
       triggersCount={triggers.data?.length}
-      onCreateTrigger={
-        canWrite
-          ? () =>
-              // A mounted agent's triggers are documents under it.
-              agentHost
-                ? createTriggerDocumentDialog.open({host: agentHost})
-                : createTriggerDialog.open({serverUrl, selectedAccountId, agentId})
-          : undefined
-      }
+      // Every trigger is a document under its agent, so only an agent with a document can get one.
+      onCreateTrigger={canWrite && agentHost ? () => createTriggerDocumentDialog.open({host: agentHost}) : undefined}
       canCreateTrigger={!!selectedAccountId && canWrite}
       // A mounted agent (embedded in its document) has no menu of its own: deleting the document
       // deletes the agent.
@@ -615,7 +509,6 @@ export function AgentDetailPage({
     <AgentPane embedded={embedded} className="flex flex-col overflow-hidden">
       {agent.data ? (
         <>
-          {createTriggerDialog.content}
           {deleteAgentDialog.content}
           {addProviderDialog.content}
           {providersDialog.content}
@@ -631,63 +524,7 @@ export function AgentDetailPage({
           selectedTriggerId={triggerId}
           triggers={triggers.data || []}
           isLoading={triggers.isLoading}
-          readOnly={!canWrite}
         />
-      ) : agent.data && tab === 'prompt' ? (
-        // Like a session: the back bar sits flush under the tabs and the editor scrolls below it.
-        <>
-          <AgentSubpageHeader
-            title="System prompt"
-            placeholder="System prompt"
-            backLabel="Back to agent settings"
-            onBack={() => navigate({key: 'agent', agentId, serverUrl, tab: 'settings'})}
-            actions={
-              promptStatus ? (
-                <SizableText size="sm" color={promptSaveState === 'error' ? 'destructive' : 'muted'} role="status">
-                  {promptStatus}
-                </SizableText>
-              ) : undefined
-            }
-          />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto w-full max-w-4xl px-4 py-4">
-              {agentId.startsWith('hm://') ? (
-                // A mounted agent's instructions are its document, read at the start of each turn.
-                <div className="border-border bg-muted/40 flex flex-col items-start gap-3 rounded-lg border p-6">
-                  <SizableText>
-                    This agent’s system prompt is its document. Edit it on the Home tab like any document; tools are the
-                    card embeds in it.
-                  </SizableText>
-                  <Button
-                    size="sm"
-                    variant="default"
-                    onClick={() => {
-                      const id = unpackHmId(agentId)
-                      if (id) navigate({key: 'document', id})
-                    }}
-                  >
-                    Open Home
-                  </Button>
-                </div>
-              ) : promptEditorDisabled ? (
-                <pre className="border-input bg-muted/40 text-muted-foreground min-h-80 rounded-lg border p-4 text-sm break-words whitespace-pre-wrap">
-                  {!canWrite
-                    ? promptBlocksToMarkdown(systemPrompt) || 'No system prompt configured.'
-                    : 'Connect to the app environment to edit this prompt.'}
-                </pre>
-              ) : (
-                <AgentPromptEditor
-                  key={promptEditorKey}
-                  initialBlocks={systemPrompt}
-                  onChange={(blocks) => {
-                    setSystemPrompt(blocks)
-                    setPromptDirty(true)
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        </>
       ) : agent.data && settingsPage ? (
         <>
           <AgentSubpageHeader
@@ -712,7 +549,6 @@ export function AgentDetailPage({
                     webCapabilities={webCapabilities}
                     onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
                     saving={updateAgent.isLoading}
-                    readOnly={!canWrite}
                     onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'config'})}
                   />
                 </>
@@ -745,7 +581,6 @@ export function AgentDetailPage({
                   definition={agent.data.agent.definition}
                   onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
                   saving={updateAgent.isLoading}
-                  readOnly={!canWrite}
                 />
               )}
             </div>
@@ -856,7 +691,6 @@ export function AgentDetailPage({
                             selectedTriggerId={triggerId}
                             triggers={(triggers.data || []).filter((item) => !item.documentId)}
                             isLoading={triggers.isLoading}
-                            readOnly={!canWrite}
                           />
                         </div>
                       ) : null}
@@ -869,7 +703,6 @@ export function AgentDetailPage({
                       selectedTriggerId={triggerId}
                       triggers={triggers.data || []}
                       isLoading={triggers.isLoading}
-                      readOnly={!canWrite}
                     />
                   )}
                 </TriggerRunsAgentContext.Provider>
@@ -885,7 +718,6 @@ export function AgentDetailPage({
                     onOpenPathChange={(path) =>
                       replaceRoute({key: 'agent', agentId, serverUrl, tab: 'memory', memoryPath: path})
                     }
-                    readOnly={!canWrite}
                   />
                 </div>
               ) : null}
@@ -941,29 +773,6 @@ export function AgentDetailPage({
                   {/* What the agent's tools need from it: their secrets, kept by the server above, and
                       their settings. */}
                   {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}
-                  {/* A mounted agent's instructions are its document, on the Home tab: no row for them here. */}
-                  {agentDocId ? null : (
-                    <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                      <div className="min-w-0">
-                        <SizableText size="sm" weight="bold" className="block">
-                          Instructions
-                        </SizableText>
-                        <SizableText size="xs" color="muted" className="block truncate">
-                          {hasPromptContent(systemPrompt)
-                            ? 'Instructions the agent starts every session with.'
-                            : 'Not set yet.'}
-                        </SizableText>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => navigate({key: 'agent', agentId, serverUrl, tab: 'prompt'})}
-                      >
-                        <ScrollText className="size-4" />
-                        {canWrite ? 'Edit prompt' : 'View prompt'}
-                      </Button>
-                    </div>
-                  )}
                   <AgentSettingsPageRow
                     title="Permissions"
                     description={describeAgentPermissions(agent.data.agent.definition)}
@@ -1114,44 +923,13 @@ function sameModelRefs(a: AgentModelRef[], b: AgentModelRef[]): boolean {
   )
 }
 
-function agentPromptToBlocks(prompt: AgentDefinition['systemPrompt']): HMBlockNode[] {
+/** A trigger's stored prompt as blocks, for display. */
+function agentPromptToBlocks(prompt: AgentTriggerInfo['prompt']): HMBlockNode[] {
   if (Array.isArray(prompt)) return prompt as HMBlockNode[]
   // Display path: a prompt that happens to start with a broken `---` block still has to render.
   return markdownBlockNodesToHMBlockNodes(
     parseMarkdown(prompt || '', {strictFrontmatter: false, strictResolvedRanges: false}).tree,
   )
-}
-
-/**
- * Identity of a prompt for change detection. Blocks go to the server and come back through CBOR,
- * which re-sorts object keys, so the comparison must not depend on key order.
- */
-function agentPromptStableKey(prompt: AgentDefinition['systemPrompt']): string {
-  return typeof prompt === 'string' ? prompt : stableStringify(prompt)
-}
-
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, entry) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
-    const record = entry as Record<string, unknown>
-    return Object.fromEntries(
-      Object.keys(record)
-        .sort()
-        .map((key) => [key, record[key]]),
-    )
-  })
-}
-
-function hasPromptContent(blocks: HMBlockNode[]): boolean {
-  return blocks.some((node) => {
-    const block = node.block as {text?: unknown; type?: unknown; link?: unknown; url?: unknown}
-    const type = typeof block.type === 'string' ? block.type.toLowerCase() : ''
-    if (typeof block.text === 'string' && block.text.trim()) return true
-    if (typeof block.link === 'string' && block.link.trim()) return true
-    if (typeof block.url === 'string' && block.url.trim()) return true
-    if (type && type !== 'paragraph' && type !== 'heading' && type !== 'code' && type !== 'math') return true
-    return node.children ? hasPromptContent(node.children) : false
-  })
 }
 
 /**
@@ -2264,6 +2042,12 @@ function NewAgentAccountPanel({
   )
 }
 
+/**
+ * The agent's trigger rows, read-only. Every trigger is a trigger document under its agent or app
+ * document and is edited there; a row without a document is a stored trigger the server has not yet
+ * published as one (a new agent's default mention trigger, for a short while). Selecting such a
+ * row shows what it does and every time it fired.
+ */
 function AgentTriggersTab({
   agentId,
   serverUrl,
@@ -2271,7 +2055,6 @@ function AgentTriggersTab({
   selectedTriggerId,
   triggers,
   isLoading,
-  readOnly = false,
 }: {
   agentId: string
   serverUrl: string
@@ -2279,213 +2062,33 @@ function AgentTriggersTab({
   selectedTriggerId?: string
   triggers: AgentTriggerInfo[]
   isLoading: boolean
-  readOnly?: boolean
 }) {
   const navigate = useNavigate()
   const trigger = useAgentTrigger(serverUrl, selectedAccountId, selectedTriggerId)
   const gatewayUrl = useAgentsGatewayUrl()
-  const updateTrigger = useUpdateAgentTrigger(serverUrl, selectedAccountId)
-  const deleteTrigger = useDeleteAgentTrigger(serverUrl, selectedAccountId)
   const selected = trigger.data?.trigger
-  const archived = Boolean(selected?.mergedInto)
-  const combineDialog = useAppDialog(CombineAgentTriggersDialog)
-  const [name, setName] = useState('')
-  const [nameDirty, setNameDirty] = useState(false)
-  const [nameSaveState, setNameSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const nameSaveIdRef = useRef(0)
-  const [enabled, setEnabled] = useState(true)
-  const [prompt, setPrompt] = useState<HMBlockNode[]>([])
-  const [source, setSource] = useState<AgentTriggerSource>({type: 'document-comment', resource: ''})
-  const [continuation, setContinuation] = useState<TriggerContinuation>({kind: 'newThread'})
-  const agentTools = useAgentTools(serverUrl, selectedAccountId, agentId)
-  const [detailsDirty, setDetailsDirty] = useState(false)
-  const [sourceDraftOpen, setSourceDraftOpen] = useState(false)
-  const [sourceEditorRevision, setSourceEditorRevision] = useState(0)
-  const [detailsSaveState, setDetailsSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const detailsSaveIdRef = useRef(0)
-  const selectedTriggerRef = useRef<string | null>(null)
-  const editRevisionRef = useRef<number>()
-  const lastSavedDetailsKeyRef = useRef('')
-  const currentDetailsKey = useMemo(() => {
-    return JSON.stringify({prompt, source, continuation})
-  }, [prompt, source, continuation])
-  const currentDetailsKeyRef = useRef(currentDetailsKey)
-  currentDetailsKeyRef.current = currentDetailsKey
   const nextScheduledFire = useMemo(
     () =>
       selected
-        ? nextScheduleFire({source, createdAt: selected.createdAt, lastFiredAt: selected.lastFiredAt, enabled})
+        ? nextScheduleFire({
+            source: selected.source,
+            createdAt: selected.createdAt,
+            lastFiredAt: selected.lastFiredAt,
+            enabled: selected.enabled,
+          })
         : null,
-    [enabled, selected, source],
+    [selected],
   )
 
-  useEffect(() => {
-    if (!selected) return
-    const triggerChanged = selectedTriggerRef.current !== selected.id
-    selectedTriggerRef.current = selected.id
-    if (triggerChanged || !nameDirty) setName(selected.name)
-    if (!triggerChanged && (detailsDirty || nameDirty || sourceDraftOpen)) return
-    editRevisionRef.current = selected.updatedAt
-    const nextPrompt = agentPromptToBlocks(selected.prompt)
-    const nextSource = selected.source
-    const nextContinuation: TriggerContinuation = selected.continuation ?? {kind: 'newThread'}
-    setEnabled(selected.enabled)
-    setPrompt(nextPrompt)
-    setSource(nextSource)
-    setContinuation(nextContinuation)
-    lastSavedDetailsKeyRef.current = JSON.stringify({
-      prompt: nextPrompt,
-      source: nextSource,
-      continuation: nextContinuation,
-    })
-    setDetailsDirty(false)
-    setDetailsSaveState('idle')
-  }, [detailsDirty, nameDirty, selected, sourceDraftOpen])
-
-  useEffect(() => {
-    if (readOnly || archived || !selectedTriggerId || !selected || !nameDirty || nameSaveState === 'error') return
-    const draftName = name.trim()
-    if (!draftName) return
-    if (draftName === selected.name) {
-      setNameSaveState('idle')
-      setNameDirty(false)
-      return
-    }
-    const saveId = nameSaveIdRef.current + 1
-    nameSaveIdRef.current = saveId
-    const timer = setTimeout(() => {
-      setNameSaveState('saving')
-      void updateTrigger
-        .mutateAsync({
-          triggerId: selectedTriggerId,
-          patch: {name: draftName},
-          expectedUpdatedAt: editRevisionRef.current,
-        })
-        .then((result) => {
-          if (nameSaveIdRef.current !== saveId) return
-          if (result._ !== 'UpdateAgentTriggerResponse') throw new Error('Unexpected trigger update response')
-          editRevisionRef.current = result.trigger.updatedAt
-          setName(draftName)
-          setNameDirty(false)
-          setNameSaveState('saved')
-          setTimeout(() => {
-            if (nameSaveIdRef.current === saveId) setNameSaveState('idle')
-          }, 1800)
-        })
-        .catch((error) => {
-          if (nameSaveIdRef.current !== saveId) return
-          setNameSaveState('error')
-          toast.error(error instanceof Error ? error.message : 'Could not rename trigger')
-        })
-    }, 600)
-    return () => clearTimeout(timer)
-  }, [name, nameDirty, readOnly, selected, selectedTriggerId, updateTrigger])
-
-  async function handleEnabledChange(nextEnabled: boolean) {
-    if (!selectedTriggerId || !selected) return
-    const previousEnabled = enabled
-    setEnabled(nextEnabled)
-    try {
-      const result = await updateTrigger.mutateAsync({
-        triggerId: selectedTriggerId,
-        patch: {enabled: nextEnabled},
-        expectedUpdatedAt: editRevisionRef.current,
-      })
-      if (result._ !== 'UpdateAgentTriggerResponse') throw new Error('Unexpected trigger update response')
-      editRevisionRef.current = result.trigger.updatedAt
-    } catch (error) {
-      setEnabled(previousEnabled)
-      toast.error(error instanceof Error ? error.message : 'Could not update trigger enabled state')
-    }
-  }
-
-  useEffect(() => {
-    if (
-      readOnly ||
-      archived ||
-      !selectedTriggerId ||
-      !selected ||
-      !detailsDirty ||
-      detailsSaveState === 'saving' ||
-      detailsSaveState === 'error' ||
-      !isTriggerSourceReady(source)
-    )
-      return
-    const detailsKey = currentDetailsKey
-    if (detailsKey === lastSavedDetailsKeyRef.current) {
-      setDetailsDirty(false)
-      setDetailsSaveState('idle')
-      return
-    }
-    const saveId = detailsSaveIdRef.current + 1
-    detailsSaveIdRef.current = saveId
-    const timer = setTimeout(() => {
-      setDetailsSaveState('saving')
-      void updateTrigger
-        .mutateAsync({
-          triggerId: selectedTriggerId,
-          patch: {prompt: promptBlocksForRequest(prompt), source, continuation},
-          expectedUpdatedAt: editRevisionRef.current,
-        })
-        .then((result) => {
-          if (detailsSaveIdRef.current !== saveId) return
-          if (result._ !== 'UpdateAgentTriggerResponse') throw new Error('Unexpected trigger update response')
-          editRevisionRef.current = result.trigger.updatedAt
-          lastSavedDetailsKeyRef.current = detailsKey
-          if (currentDetailsKeyRef.current === detailsKey) {
-            setDetailsDirty(false)
-            setDetailsSaveState('saved')
-            setTimeout(() => {
-              if (detailsSaveIdRef.current === saveId) setDetailsSaveState('idle')
-            }, 1800)
-          } else {
-            setDetailsDirty(true)
-            setDetailsSaveState('idle')
-          }
-        })
-        .catch((error) => {
-          if (detailsSaveIdRef.current !== saveId) return
-          setDetailsSaveState('error')
-          toast.error(error instanceof Error ? error.message : 'Could not save trigger')
-        })
-    }, 800)
-    return () => clearTimeout(timer)
-  }, [
-    continuation,
-    currentDetailsKey,
-    detailsDirty,
-    detailsSaveState,
-    prompt,
-    readOnly,
-    selected,
-    selectedTriggerId,
-    source,
-  ])
-
-  async function handleDeleteTrigger() {
-    if (!selectedTriggerId) return
-    try {
-      const result = await deleteTrigger.mutateAsync(selectedTriggerId)
-      if (result._ !== 'DeleteAgentTriggerResponse') throw new Error('Unexpected trigger delete response')
-      toast.success('Trigger deleted')
-      navigate({key: 'agent', agentId, serverUrl, tab: 'triggers'})
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not delete trigger')
-    }
-  }
-
   if (selectedTriggerId) {
+    const continuation: TriggerContinuation = selected?.continuation ?? {kind: 'newThread'}
+    const prompt = selected ? agentPromptToBlocks(selected.prompt) : []
     return (
       <>
         <AgentSubpageHeader
-          title={name}
+          title={selected?.name ?? ''}
           placeholder="Untitled trigger"
-          onTitleChange={(value) => {
-            setName(value)
-            setNameDirty(true)
-          }}
-          saveState={nameSaveState}
-          disabled={!selected || readOnly || archived}
+          loading={trigger.isLoading}
           backLabel="Back to agent triggers"
           onBack={() => navigate({key: 'agent', agentId, serverUrl, tab: 'triggers'})}
           actions={
@@ -2508,48 +2111,10 @@ function AgentTriggersTab({
                       'Trigger link',
                     ),
                 },
-                ...(!readOnly
-                  ? [
-                      {
-                        key: 'delete-trigger',
-                        icon: <Trash2 className="size-4" />,
-                        label: 'Delete trigger',
-                        variant: 'destructive' as const,
-                        onClick: () => void handleDeleteTrigger(),
-                      },
-                    ]
-                  : []),
-                ...(!readOnly &&
-                !archived &&
-                selected &&
-                activityConditions(selected.source).length &&
-                triggers.some(
-                  (item) => item.id !== selected.id && !item.mergedInto && activityConditions(item.source).length,
-                )
-                  ? [
-                      {
-                        key: 'combine-triggers',
-                        icon: <Plus className="size-4" />,
-                        label: 'Combine with another trigger',
-                        disabled: detailsDirty || nameDirty || sourceDraftOpen,
-                        onClick: () =>
-                          combineDialog.open({
-                            serverUrl,
-                            selectedAccountId,
-                            target: selected,
-                            others: triggers.filter(
-                              (item) =>
-                                item.id !== selected.id && !item.mergedInto && activityConditions(item.source).length,
-                            ),
-                          }),
-                      },
-                    ]
-                  : []),
               ]}
             />
           }
         />
-        {combineDialog.content}
         <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
           {trigger.isLoading ? <SizableText color="muted">Loading trigger…</SizableText> : null}
           {trigger.isError ? (
@@ -2562,153 +2127,49 @@ function AgentTriggersTab({
           ) : null}
           {selected ? (
             <>
-              {selected.mergedInto ? (
-                <Notice title="Combined trigger">
-                  <p>This trigger is retired. Its original history is retained.</p>
-                  <Button
-                    variant="link"
-                    onClick={() =>
-                      navigate({key: 'agent', agentId, serverUrl, tab: 'triggers', triggerId: selected.mergedInto})
-                    }
-                  >
-                    Open the combined trigger
-                  </Button>
+              {selected.documentId ? null : (
+                <Notice title="Not a document yet">
+                  <p>
+                    This trigger is stored on the server and cannot be edited here. The server publishes it as a trigger
+                    document under this agent, where it can be edited.
+                  </p>
                 </Notice>
-              ) : null}
-              {detailsSaveState === 'error' || nameSaveState === 'error' ? (
-                <Notice title="Changes could not be saved">
-                  <p>Your draft is still here. Reload the saved version to resolve a conflicting edit.</p>
-                  <Button
-                    variant="outline"
-                    onClick={async () => {
-                      const result = await trigger.refetch()
-                      if (result.data?.trigger) {
-                        selectedTriggerRef.current = null
-                        setSourceDraftOpen(false)
-                        setSourceEditorRevision((revision) => revision + 1)
-                        setDetailsDirty(false)
-                        setNameDirty(false)
-                        setNameSaveState('idle')
-                        setDetailsSaveState('idle')
-                      }
-                    }}
-                  >
-                    Reload saved version
-                  </Button>
-                </Notice>
-              ) : null}
-              {readOnly || archived ? (
-                <div className="grid gap-4">
-                  <div className="border-border bg-muted/40 rounded-lg border p-3">
-                    <SizableText size="sm" weight="bold" className="block">
-                      Source
-                    </SizableText>
-                    <SizableText size="sm" color="muted">
-                      {<TriggerSourceSummary source={source} />}
-                    </SizableText>
-                  </div>
-                  <div className="border-border bg-muted/40 rounded-lg border p-3">
-                    <SizableText size="sm" weight="bold" className="block">
-                      Then
-                    </SizableText>
-                    <SizableText size="sm" color="muted">
-                      {summarizeTriggerContinuation(continuation)}
-                    </SizableText>
-                  </div>
-                  {source.type === 'webhook' ? (
-                    <WebhookEndpointSection
-                      serverUrl={serverUrl}
-                      triggerId={selected.id}
-                      secret={trigger.data?.webhookSecret}
-                    />
-                  ) : null}
-                  {triggerUsesPrompt(continuation) ? (
-                    <div className="flex flex-col gap-1">
-                      <SizableText size="sm" weight="bold">
-                        {isHeadlessContinuation(continuation) ? 'Recovery prompt' : 'Prompt'}
-                      </SizableText>
-                      <pre className="border-border bg-muted/40 min-h-40 rounded-lg border p-3 text-sm break-words whitespace-pre-wrap">
-                        {promptBlocksToMarkdown(prompt) || 'No prompt configured.'}
-                      </pre>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  <TriggerSourceFields
-                    key={`${selected.id}:${sourceEditorRevision}`}
-                    onDraftChange={setSourceDraftOpen}
-                    source={source}
-                    lockSourceType={source.type === 'webhook'}
-                    allowWebhook={false}
-                    onChange={(nextSource) => {
-                      setSource(nextSource)
-                      setDetailsDirty(true)
-                      setDetailsSaveState('idle')
-                    }}
-                    trailing={
-                      <label className="flex h-9 items-center gap-2 text-base">
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          disabled={updateTrigger.isLoading}
-                          onChange={(event) => void handleEnabledChange(event.target.checked)}
-                        />
-                        Enable Trigger
-                      </label>
-                    }
-                  />
-                  {source.type === 'webhook' ? (
-                    <WebhookEndpointSection
-                      serverUrl={serverUrl}
-                      triggerId={selected.id}
-                      secret={trigger.data?.webhookSecret}
-                    />
-                  ) : null}
-                  <TriggerContinuationFields
-                    continuation={continuation}
-                    tools={agentTools.data?.tools}
-                    onChange={(next) => {
-                      setContinuation(next)
-                      setDetailsDirty(true)
-                      setDetailsSaveState('idle')
-                    }}
-                  />
-                  {triggerUsesPrompt(continuation) ? (
-                    <div className="flex flex-col gap-1">
-                      <SizableText size="sm" weight="bold">
-                        {isHeadlessContinuation(continuation) ? 'Recovery prompt' : 'Prompt'}
-                      </SizableText>
-                      {isHeadlessContinuation(continuation) ? (
-                        <SizableText size="xs" color="muted">
-                          Starts the session a model gets when the tool or script fails; the failure and the run are
-                          attached as context.
-                        </SizableText>
-                      ) : null}
-                      <AgentPromptEditor
-                        key={selected.id}
-                        initialBlocks={prompt}
-                        onChange={(blocks) => {
-                          setPrompt(blocks)
-                          setDetailsDirty(true)
-                          setDetailsSaveState('idle')
-                        }}
-                      />
-                    </div>
-                  ) : null}
-                  <div className="flex flex-col gap-1">
-                    <SizableText size="xs" color={detailsSaveState === 'error' ? undefined : 'muted'}>
-                      {detailsSaveState === 'saving'
-                        ? 'Saving…'
-                        : detailsSaveState === 'saved'
-                          ? 'Saved.'
-                          : detailsSaveState === 'error'
-                            ? 'Save failed.'
-                            : ''}
-                    </SizableText>
-                  </div>
-                </div>
               )}
+              <div className="grid gap-4">
+                <div className="border-border bg-muted/40 rounded-lg border p-3">
+                  <SizableText size="sm" weight="bold" className="block">
+                    Source
+                  </SizableText>
+                  <SizableText size="sm" color="muted">
+                    {<TriggerSourceSummary source={selected.source} />}
+                  </SizableText>
+                </div>
+                <div className="border-border bg-muted/40 rounded-lg border p-3">
+                  <SizableText size="sm" weight="bold" className="block">
+                    Then
+                  </SizableText>
+                  <SizableText size="sm" color="muted">
+                    {summarizeTriggerContinuation(continuation)}
+                  </SizableText>
+                </div>
+                {selected.source.type === 'webhook' ? (
+                  <WebhookEndpointSection
+                    serverUrl={serverUrl}
+                    triggerId={selected.id}
+                    secret={trigger.data?.webhookSecret}
+                  />
+                ) : null}
+                {triggerUsesPrompt(continuation) ? (
+                  <div className="flex flex-col gap-1">
+                    <SizableText size="sm" weight="bold">
+                      {isHeadlessContinuation(continuation) ? 'Recovery prompt' : 'Prompt'}
+                    </SizableText>
+                    <pre className="border-border bg-muted/40 min-h-40 rounded-lg border p-3 text-sm break-words whitespace-pre-wrap">
+                      {promptBlocksToMarkdown(prompt) || 'No prompt configured.'}
+                    </pre>
+                  </div>
+                ) : null}
+              </div>
               <TriggerFiringsSection
                 firings={trigger.data?.firings ?? []}
                 sessions={trigger.data?.sessions ?? []}
@@ -2718,7 +2179,9 @@ function AgentTriggersTab({
               <div className="border-border grid gap-3 border-t pt-5 text-sm md:grid-cols-3">
                 <TriggerMeta label="Last checked" value={selected.lastCheckedAt} />
                 <TriggerMeta label="Last fired" value={selected.lastFiredAt} />
-                {source.type === 'schedule' ? <TriggerMeta label="Next fire" value={nextScheduledFire} /> : null}
+                {selected.source.type === 'schedule' ? (
+                  <TriggerMeta label="Next fire" value={nextScheduledFire} />
+                ) : null}
                 <div className="flex flex-col gap-1">
                   <SizableText size="sm" weight="bold">
                     Last error
@@ -2735,9 +2198,6 @@ function AgentTriggersTab({
     )
   }
 
-  // A mounted agent's triggers are documents under it; any still stored only on the server are
-  // published as documents once the agent can write its document.
-  const mounted = agentId.startsWith('hm://')
   const stored = triggers.filter((item) => !item.documentId)
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 pb-4">
@@ -2751,10 +2211,10 @@ function AgentTriggersTab({
           </SizableText>
         </div>
       ) : null}
-      {mounted && stored.length ? (
+      {stored.length ? (
         <SizableText size="xs" color="muted" className="px-3">
-          Triggers marked “On the server” are not documents yet. They move under this agent’s document once the agent
-          can write it (People tab).
+          Triggers marked “On the server” are not documents yet and cannot be edited. The server publishes them as
+          trigger documents under this agent.
         </SizableText>
       ) : null}
       {triggers.map((item) => (
@@ -2770,14 +2230,14 @@ function AgentTriggersTab({
           <div className="flex w-full items-center justify-between gap-3">
             <SizableText weight="bold">
               {item.name}
-              {mounted && !item.documentId ? (
+              {!item.documentId ? (
                 <span className="bg-muted text-muted-foreground ml-2 rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
                   On the server
                 </span>
               ) : null}
             </SizableText>
             <SizableText size="xs" color={item.enabled ? undefined : 'muted'}>
-              {item.mergedInto ? 'Combined' : item.enabled ? 'Enabled' : 'Disabled'}
+              {item.enabled ? 'Enabled' : 'Disabled'}
             </SizableText>
           </div>
           <SizableText size="sm" color="muted">
@@ -2803,241 +2263,6 @@ function TriggerMeta({label, value}: {label: string; value?: number | string | n
       </SizableText>
     </div>
   )
-}
-
-function CombineAgentTriggersDialog({
-  input,
-  onClose,
-}: {
-  input: {
-    serverUrl: string
-    selectedAccountId: string | null | undefined
-    target: AgentTriggerInfo
-    others: AgentTriggerInfo[]
-  }
-  onClose: () => void
-}) {
-  const combine = useCombineAgentTriggers(input.serverUrl, input.selectedAccountId)
-  const [otherId, setOtherId] = useState(input.others[0]?.id ?? '')
-  const [useOtherAction, setUseOtherAction] = useState(false)
-  const [error, setError] = useState<string>()
-  const other = input.others.find(({id}) => id === otherId)
-  const action = useOtherAction && other ? other : input.target
-  return (
-    <div className="grid gap-4">
-      <DialogTitle>Combine activity triggers</DialogTitle>
-      <DialogDescription>
-        Conditions will share one action in “{input.target.name}”. The other trigger will be retired, with its history
-        retained. Existing runs continue.
-      </DialogDescription>
-      <label className="grid gap-1">
-        <SizableText size="sm" weight="bold">
-          Combine with
-        </SizableText>
-        <SelectDropdown
-          value={otherId}
-          options={input.others.map(({id, name}) => ({value: id, label: name}))}
-          onValue={setOtherId}
-          disabled={combine.isLoading}
-        />
-      </label>
-      <div className="bg-muted/40 border-border grid gap-2 rounded-lg border p-3">
-        <SizableText size="sm">{<TriggerSourceSummary source={input.target.source} />}</SizableText>
-        <SizableText size="xs" color="muted">
-          OR
-        </SizableText>
-        {other ? <SizableText size="sm">{<TriggerSourceSummary source={other.source} />}</SizableText> : null}
-      </div>
-      <label className="grid gap-1">
-        <SizableText size="sm" weight="bold">
-          Use the action and instructions from
-        </SizableText>
-        <SelectDropdown
-          value={useOtherAction ? 'other' : 'target'}
-          options={[
-            {value: 'target', label: input.target.name},
-            ...(other ? [{value: 'other', label: other.name}] : []),
-          ]}
-          onValue={(value) => setUseOtherAction(value === 'other')}
-          disabled={combine.isLoading}
-        />
-      </label>
-      <SizableText size="sm">{summarizeTriggerContinuation(action.continuation)}</SizableText>
-      <pre className="bg-muted/40 max-h-48 overflow-auto rounded-lg p-3 text-sm whitespace-pre-wrap">
-        {promptBlocksToMarkdown(agentPromptToBlocks(action.prompt))}
-      </pre>
-      <SizableText size="sm" color="muted">
-        Previously handled events stay handled. The combined trigger will be{' '}
-        {input.target.enabled ? 'enabled' : 'disabled'}.
-      </SizableText>
-      {error ? <Notice title="Could not combine triggers">{error}</Notice> : null}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose} disabled={combine.isLoading}>
-          Cancel
-        </Button>
-        <Button
-          variant="ghost"
-          disabled={!other || combine.isLoading}
-          onClick={async () => {
-            if (!other) return
-            try {
-              await combine.mutateAsync({
-                triggerId: input.target.id,
-                otherTriggerId: other.id,
-                expectedUpdatedAt: input.target.updatedAt,
-                otherExpectedUpdatedAt: other.updatedAt,
-                useOtherAction,
-              })
-              toast.success('Triggers combined')
-              onClose()
-            } catch (error) {
-              setError(error instanceof Error ? error.message : 'Could not combine triggers')
-            }
-          }}
-        >
-          {combine.isLoading ? 'Combining…' : 'Combine triggers'}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function CreateAgentTriggerDialog({
-  input,
-  onClose,
-}: {
-  input: {serverUrl: string; selectedAccountId: string | null | undefined; agentId: string}
-  onClose: () => void
-}) {
-  const navigate = useNavigate()
-  const createTrigger = useCreateAgentTrigger(input.serverUrl, input.selectedAccountId)
-  const [sourceDraftOpen, setSourceDraftOpen] = useState(false)
-  const [source, setSource] = useState<AgentTriggerSource>({type: 'document-comment', resource: ''})
-  const [name, setName] = useState(() => defaultTriggerName(source.type))
-  const nameEdited = useRef(false)
-  const [prompt, setPrompt] = useState<HMBlockNode[]>(() =>
-    agentPromptToBlocks('Respond to the event, performing the action requested.'),
-  )
-  const [continuation, setContinuation] = useState<TriggerContinuation>({kind: 'newThread'})
-  const agentTools = useAgentTools(input.serverUrl, input.selectedAccountId, input.agentId)
-  const createRequestId = useRef(randomUUID())
-  const createRequestKey = useRef('')
-
-  async function handleCreateTrigger() {
-    try {
-      const trigger: AgentTriggerInput = {
-        name,
-        enabled: true,
-        source,
-        // A headless trigger that does not escalate has no use for a prompt, and the field is not
-        // shown for it; leaving it out lets the server store its default recovery prompt.
-        ...(triggerUsesPrompt(continuation) ? {prompt: promptBlocksForRequest(prompt)} : {}),
-        ...(continuation.kind === 'newThread' ? {} : {continuation}),
-      }
-      const requestKey = JSON.stringify(trigger)
-      if (createRequestKey.current && createRequestKey.current !== requestKey) {
-        createRequestId.current = randomUUID()
-      }
-      createRequestKey.current = requestKey
-      const result = await createTrigger.mutateAsync({
-        agentId: input.agentId,
-        trigger,
-        clientRequestId: createRequestId.current,
-      })
-      if (result._ !== 'CreateAgentTriggerResponse') throw new Error('Unexpected trigger create response')
-      toast.success('Trigger created')
-      onClose()
-      // A webhook's page is where its delivery URL lives, and a headless trigger's page is where its
-      // runs show up, so land there straight away.
-      if (source.type === 'webhook' || isHeadlessContinuation(continuation)) {
-        navigate({
-          key: 'agent',
-          agentId: input.agentId,
-          serverUrl: input.serverUrl,
-          tab: 'triggers',
-          triggerId: result.trigger.id,
-        })
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create trigger')
-    }
-  }
-
-  return (
-    <div className="flex w-full max-w-full min-w-0 flex-col gap-5">
-      <div>
-        <DialogTitle>New trigger</DialogTitle>
-        <DialogDescription>
-          When the selected event occurs, start a session for the agent — or run a tool or script with no model
-          involved.
-        </DialogDescription>
-      </div>
-      <label className="flex flex-col gap-1">
-        <SizableText size="sm" weight="bold">
-          Name
-        </SizableText>
-        <Input
-          value={name}
-          onChange={(event) => {
-            nameEdited.current = true
-            setName(event.target.value)
-          }}
-        />
-      </label>
-      <TriggerSourceFields
-        source={source}
-        onDraftChange={setSourceDraftOpen}
-        onChange={(nextSource) => {
-          setSource(nextSource)
-          if (!nameEdited.current) setName(defaultTriggerName(nextSource.type))
-        }}
-      />
-      <TriggerContinuationFields
-        continuation={continuation}
-        tools={agentTools.data?.tools}
-        onChange={setContinuation}
-      />
-      {triggerUsesPrompt(continuation) ? (
-        <div className="flex flex-col gap-1">
-          <SizableText size="sm" weight="bold">
-            {isHeadlessContinuation(continuation) ? 'Recovery prompt' : 'Prompt'}
-          </SizableText>
-          <AgentPromptEditor initialBlocks={prompt} onChange={setPrompt} />
-          {isHeadlessContinuation(continuation) ? (
-            <SizableText size="xs" color="muted">
-              Starts the session a model gets when the tool or script fails; the failure and the run are attached as
-              context.
-            </SizableText>
-          ) : null}
-          {source.type === 'webhook' && !isHeadlessContinuation(continuation) ? (
-            <SizableText size="xs" color="muted">
-              This prompt tells the agent how to handle each delivery. The posted JSON is supplied separately as
-              untrusted trigger data.
-            </SizableText>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() => void handleCreateTrigger()}
-          disabled={createTrigger.isLoading || sourceDraftOpen || !isTriggerSourceReady(source) || !name.trim()}
-        >
-          Create trigger
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-/** The name a new trigger starts with; the user replaces it, but it should already say what it is. */
-function defaultTriggerName(sourceType: AgentTriggerSource['type']): string {
-  if (sourceType === 'webhook') return 'New webhook trigger'
-  if (sourceType === 'schedule') return 'New scheduled trigger'
-  return 'New activity trigger'
 }
 
 /** The gateway the platform shares links through; the web UI's own origin when it has none. */

@@ -150,27 +150,19 @@ describe('comment/citation mention race (real monitor + HTTP + service)', () => 
       }),
     )
     if (created._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-    await svc.message(
-      await apisvc.createSignedEnvelope(account, {
-        action: {
-          _: 'CreateAgentTrigger',
-          agentId: created.agentId,
-          trigger: {
-            name: 'Mentions of Teal Scribe',
-            prompt: 'Respond to the mention.',
-            source: includeComments
-              ? {
-                  type: 'activity',
-                  conditions: [
-                    {id: 'mentions', source: {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]}},
-                    {id: 'comments', source: {type: 'document-comment', resource: `hm://${TARGET_DOC}`}},
-                  ],
-                }
-              : {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]},
-          },
-        },
-      }),
-    )
+    apisvc.storeAgentTrigger(db, accountId, created.agentId, {
+      name: 'Mentions of Teal Scribe',
+      prompt: 'Respond to the mention.',
+      source: includeComments
+        ? {
+            type: 'activity',
+            conditions: [
+              {id: 'mentions', source: {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]}},
+              {id: 'comments', source: {type: 'document-comment', resource: `hm://${TARGET_DOC}`}},
+            ],
+          }
+        : {type: 'user-mention', mentionedAccounts: [MENTIONED_ACCOUNT]},
+    })
 
     // No `client` override: the monitor builds a real createSeedClient(hmBase) and polls over HTTP.
     const monitor = new ActivityMonitor(db, svc, {

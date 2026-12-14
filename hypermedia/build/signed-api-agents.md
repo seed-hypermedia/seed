@@ -182,7 +182,7 @@ The server refuses `SaveAgentTool` with 410. An agent does not hold private code
 ```ts <!-- id:iQMhgrPv -->
 type AgentDefinition = {
   name: string
-  systemPrompt: string | AgentPromptBlock[]
+  systemPrompt?: string | AgentPromptBlock[] // absent for an agent that is a document
   modelProvider: string
   model: string
   reasoningLevel?: ReasoningLevel
@@ -203,7 +203,7 @@ type AgentPromptBlock = {
 
 The [agent](../agent.md) page explains what an agent is. The server applies these rules to the fields:
 
-- `systemPrompt` is stored as a tree of [blocks](../protocol/blocks.md), in the [block node](../block/node.md) shape. The server parses a string as markdown. <!-- id:lhfIMIOl -->
+- `systemPrompt` is not used for an agent that is a document: its instructions are the document. `CreateAgent` with a `mount` drops it, and `UpdateAgent` on an `hm://` agent ignores it. Where it is given, it is stored as a tree of [blocks](../protocol/blocks.md), in the [block node](../block/node.md) shape, and the server parses a string as markdown. <!-- id:lhfIMIOl -->
 - `reasoningLevel` applies to models that can reason. It must be one of the levels that `modelReasoningSupport` reports for the model (`apps/protocol/src/reasoning.ts`). Without it, reasoning is off, or at the provider's default where reasoning cannot be turned off. <!-- id:MeW0UZKi -->
 - `tools` is a list of [grants](../agent/grants.md). It does not decide which verbs the agent has: the verbs are never granted or taken away. With no array, the agent may call every tool and may publish. With an array, the agent keeps only the names in it, and `publish` is the name that allows signed public writing. <!-- id:69h9HRvq -->
 - `mcpServers` lists the account's [MCP servers](../agent/mcp.md) this agent may call, at most 16 names. <!-- id:O34ZBJJq -->

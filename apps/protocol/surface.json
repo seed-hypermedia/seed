@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "protocol": 4,
+  "protocol": 5,
   "minClientProtocol": 1,
   "envelope": {
     "fields": {
@@ -68,16 +68,6 @@
         "appId": "string"
       }
     },
-    "CombineAgentTriggers": {
-      "fields": {
-        "_": "\"CombineAgentTriggers\"",
-        "expectedUpdatedAt": "number",
-        "otherExpectedUpdatedAt": "number",
-        "otherTriggerId": "string",
-        "triggerId": "string",
-        "useOtherAction?": "boolean"
-      }
-    },
     "CommitFileUpload": {
       "fields": {
         "_": "\"CommitFileUpload\"",
@@ -97,14 +87,6 @@
         "clientRequestId?": "string",
         "definition": "AgentDefinition",
         "mount?": "Pick<MountAgent, \"blobs\" | \"documentId\">"
-      }
-    },
-    "CreateAgentTrigger": {
-      "fields": {
-        "_": "\"CreateAgentTrigger\"",
-        "agentId": "string",
-        "clientRequestId?": "string",
-        "trigger": "AgentTriggerInput"
       }
     },
     "CreateSession": {
@@ -148,12 +130,6 @@
         "_": "\"DeleteAgentTool\"",
         "agentId": "string",
         "name": "string"
-      }
-    },
-    "DeleteAgentTrigger": {
-      "fields": {
-        "_": "\"DeleteAgentTrigger\"",
-        "triggerId": "string"
       }
     },
     "DeleteMcpServer": {
@@ -600,14 +576,6 @@
         "definition": "AgentDefinition"
       }
     },
-    "UpdateAgentTrigger": {
-      "fields": {
-        "_": "\"UpdateAgentTrigger\"",
-        "expectedUpdatedAt?": "number",
-        "patch": "AgentTriggerPatch",
-        "triggerId": "string"
-      }
-    },
     "UpdateSession": {
       "fields": {
         "_": "\"UpdateSession\"",
@@ -729,13 +697,6 @@
         "agentId": "string"
       }
     },
-    "CreateAgentTriggerResponse": {
-      "fields": {
-        "_": "\"CreateAgentTriggerResponse\"",
-        "trigger": "AgentTriggerInfo",
-        "webhookSecret?": "string"
-      }
-    },
     "CreateSessionResponse": {
       "fields": {
         "_": "\"CreateSessionResponse\"",
@@ -774,12 +735,6 @@
         "agentId": "string",
         "deleted": "boolean",
         "name": "string"
-      }
-    },
-    "DeleteAgentTriggerResponse": {
-      "fields": {
-        "_": "\"DeleteAgentTriggerResponse\"",
-        "triggerId": "string"
       }
     },
     "DeleteMcpServerResponse": {
@@ -1156,12 +1111,6 @@
         "_": "\"SubmitProviderOAuthCodeResponse\""
       }
     },
-    "UpdateAgentTriggerResponse": {
-      "fields": {
-        "_": "\"UpdateAgentTriggerResponse\"",
-        "trigger": "AgentTriggerInfo"
-      }
-    },
     "UpdateSessionResponse": {
       "fields": {
         "_": "\"UpdateSessionResponse\"",
@@ -1285,7 +1234,7 @@
         "reasoningLevel?": "ReasoningLevel",
         "signingKey?": "string",
         "signingKeys?": "string[]",
-        "systemPrompt": "AgentPromptBlock[] | string",
+        "systemPrompt?": "AgentPromptBlock[] | string",
         "thoroughness?": "Thoroughness",
         "tools?": "string[]"
       }
@@ -1465,24 +1414,6 @@
         "prompt": "AgentPromptBlock[] | string",
         "source": "AgentTriggerSource",
         "updatedAt": "number"
-      }
-    },
-    "AgentTriggerInput": {
-      "fields": {
-        "continuation?": "TriggerContinuation",
-        "enabled?": "boolean",
-        "name": "string",
-        "prompt?": "AgentPromptBlock[] | string",
-        "source": "AgentTriggerSource"
-      }
-    },
-    "AgentTriggerPatch": {
-      "fields": {
-        "continuation?": "TriggerContinuation",
-        "enabled?": "boolean",
-        "name?": "string",
-        "prompt?": "AgentPromptBlock[] | string",
-        "source?": "AgentTriggerSource"
       }
     },
     "AgentTriggerSource": {

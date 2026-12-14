@@ -4,7 +4,7 @@ summary: A firing is one time a trigger goes off, and the server records it exac
 ---
 A **firing** is one time a [trigger](../trigger.md) goes off. For example, an hourly trigger has 24 firings a day. The server records each firing exactly once, so one event never starts the same work twice. <!-- id:rN8IYrE0 -->
 
-This page explains how the server does that, what a firing's status means, and how loops are stopped. It applies to both forms of trigger: trigger [documents](../protocol/documents.md) and triggers stored on an [agent](../agent.md)'s server. The [trigger reference](./triggers.md) has the sources and continuations.
+This page explains how the server does that, what a firing's status means, and how loops are stopped. It applies to every trigger, each of which is a [document](../protocol/documents.md) under an app or an [agent](../agent.md). The [trigger reference](./triggers.md) has the sources and continuations.
 
 # Recorded exactly once
 
@@ -18,7 +18,7 @@ The key depends on the source:
 | `schedule` | `schedule:<triggerId>:<scheduledAt>` |
 | `webhook` | `webhook:<key>`, where the key is the idempotency key the sender supplies. Without one, each delivery gets a new key. See [webhooks](./webhooks.md) |
 
-For activity sources, the server admits an event in two steps inside one transaction. The matcher first inserts a **claim** into `trigger_event_claims` for `(account, trigger, firing key)`. Only a new claim creates the firing row. Claims survive a Combine, because the trigger that stays imports both sets. Claims are deleted with the trigger. Schedule, webhook and run-completed firings use no claims. The unique firing row alone stops a repeat.
+For activity sources, the server admits an event in two steps inside one transaction. The matcher first inserts a **claim** into `trigger_event_claims` for `(account, trigger, firing key)`. Only a new claim creates the firing row. Claims are deleted with the trigger. Schedule, webhook and run-completed firings use no claims. The unique firing row alone stops a repeat.
 
 A [comment](../protocol/comments.md) that mentions someone produces two feed events: the comment and a [citation](../protocol/links-and-citations.md). The monitor gives both the same key, `blob-<cid>` of the comment version. So a mention fires exactly once, whichever of the two arrives first.
 

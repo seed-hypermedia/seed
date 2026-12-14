@@ -366,23 +366,13 @@ describe('main routes', () => {
       // Keep the monitor assertion focused on the webhook source rather than the default mention trigger.
       db.run(`UPDATE agent_triggers SET enabled = 0 WHERE agent_id = ?`, [createdAgent.agentId])
 
-      const createAction = {
-        _: 'CreateAgentTrigger' as const,
-        agentId: createdAgent.agentId,
-        clientRequestId: 'webhook-create-1',
-        trigger: {name: 'Inbound', prompt: 'Process payload.', source: {type: 'webhook' as const}},
-      }
-      const created = await svc.message(await apisvc.createSignedEnvelope(account, {action: createAction}))
-      if (created._ !== 'CreateAgentTriggerResponse' || !created.webhookSecret) throw new Error('unexpected response')
+      const created = apisvc.storeAgentTrigger(db, blobs.principalToString(account.principal), createdAgent.agentId, {
+        name: 'Inbound',
+        prompt: 'Process payload.',
+        source: {type: 'webhook'},
+      })
+      if (!created.webhookSecret) throw new Error('expected a webhook secret')
       expect(created.webhookSecret).toMatch(/^[A-Za-z0-9_-]{43}$/)
-      const retried = await svc.message(await apisvc.createSignedEnvelope(account, {action: createAction}))
-      expect(retried).toEqual(created)
-      const idempotency = db
-        .query<{response_cbor: Uint8Array}, []>(`SELECT response_cbor FROM action_idempotency`)
-        .get()
-      expect(idempotency).toBeTruthy()
-      expect(new TextDecoder().decode(idempotency!.response_cbor)).not.toContain(created.webhookSecret)
-      expect(cbor.decode(idempotency!.response_cbor)).toHaveProperty('encryptedIdempotencyResponse')
 
       const listed = await svc.message(
         await apisvc.createSignedEnvelope(account, {
@@ -532,38 +522,12 @@ describe('main routes', () => {
       expect(malformedPathSecret.status).toBe(401)
       expect(firingCount()).toBe(4)
 
-      await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'UpdateAgentTrigger', triggerId: created.trigger.id, patch: {enabled: false}},
-        }),
-      )
+      // A disabled trigger (its document turned it off) no longer accepts deliveries.
+      db.run(`UPDATE agent_triggers SET enabled = 0 WHERE id = ?`, [created.trigger.id])
       const disabled = await deliver('{}', 'delivery-disabled')
       expect(disabled.status).toBe(401)
       expect(await disabled.json()).toEqual({error: 'Invalid webhook credentials'})
-      await expect(
-        svc.message(
-          await apisvc.createSignedEnvelope(account, {
-            action: {
-              _: 'UpdateAgentTrigger',
-              triggerId: created.trigger.id,
-              patch: {source: {type: 'site-update', resourcePrefix: 'hm://example'}},
-            },
-          }),
-        ),
-      ).rejects.toMatchObject({status: 400})
       await svc.drainTriggerSessions()
-      await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'DeleteAgentTrigger', triggerId: created.trigger.id},
-        }),
-      )
-      expect(
-        db
-          .query<{count: number}, [string]>(
-            `SELECT count(*) AS count FROM webhook_trigger_credentials WHERE trigger_id = ?`,
-          )
-          .get(created.trigger.id)?.count,
-      ).toBe(0)
     } finally {
       svc.stopRunQueue()
       sqlite.closeDatabase(db)
@@ -593,21 +557,13 @@ describe('webhook tool continuation', () => {
       )
       if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
       db.run(`UPDATE agent_triggers SET enabled = 0 WHERE agent_id = ?`, [createdAgent.agentId])
-      const created = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId: createdAgent.agentId,
-            trigger: {
-              name: 'Read what they say',
-              source: {type: 'webhook'},
-              // No prompt: a headless trigger does not need one.
-              continuation: {kind: 'tool', tool: 'read', input: {address: '$event.payload.address'}},
-            },
-          },
-        }),
-      )
-      if (created._ !== 'CreateAgentTriggerResponse' || !created.webhookSecret) throw new Error('unexpected response')
+      const created = apisvc.storeAgentTrigger(db, blobs.principalToString(account.principal), createdAgent.agentId, {
+        name: 'Read what they say',
+        source: {type: 'webhook'},
+        // No prompt: a headless trigger does not need one.
+        continuation: {kind: 'tool', tool: 'read', input: {address: '$event.payload.address'}},
+      })
+      if (!created.webhookSecret) throw new Error('expected a webhook secret')
       // The canonical mount: the path the trigger's endpointPath advertises.
       const handler = getPostHandler(createAPIRoutes(svc), '/hm/api/agents/webhooks/:triggerId/:secret')
       const req = new Request(
@@ -664,13 +620,13 @@ describe('trigger creation under concurrent requests', () => {
     if (!sqlite.openWithDatabase(db).ok) throw new Error('unexpected schema mismatch')
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-agents-concurrency-test-'))
     const account = blobs.generateNobleKeyPair()
-    let agentId = ''
     let burst: Promise<api.AgentResponse[]> | null = null
     // The desktop refetches (and may create sessions) the instant it receives account-change, which
-    // the server emits from inside trigger creation.
+    // the server emits from inside agent creation when it adds the agent's default mention trigger.
     const svc = new apisvc.Service(db, dataDir, {
       onEvent: (event) => {
-        if (event.type !== 'account-change' || event.reason !== 'trigger-created') return
+        if (event.type !== 'account-change' || event.reason !== 'trigger-created' || !event.agentId) return
+        const agentId = event.agentId
         burst = Promise.all(
           [
             {_: 'GetAgent' as const, agentId},
@@ -681,29 +637,21 @@ describe('trigger creation under concurrent requests', () => {
       },
     })
     try {
-      await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'SetModelProvider', name: 'openai', provider: {type: 'openai'}},
-        }),
-      )
-      const createdAgent = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {_: 'CreateAgent', definition: {name: 'A', systemPrompt: 'x', modelProvider: 'openai', model: 'gpt'}},
-        }),
-      )
-      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
-      agentId = createdAgent.agentId
-      const created = await svc.message(
-        await apisvc.createSignedEnvelope(account, {
-          action: {
-            _: 'CreateAgentTrigger',
-            agentId,
-            clientRequestId: 'concurrent-create',
-            trigger: {name: 'Inbound', prompt: 'p', source: {type: 'webhook'}},
-          },
-        }),
-      )
-      expect(created._).toBe('CreateAgentTriggerResponse')
+      const send = async (action: api.UnsignedAgentAction) =>
+        svc.message(await apisvc.createSignedEnvelope(account, {action}))
+      await send({_: 'SetModelProvider', name: 'openai', provider: {type: 'openai'}})
+      // An agent with an account of its own gets a default mention trigger.
+      await send({
+        _: 'SetSecret',
+        name: 'agent-key',
+        value: new TextEncoder().encode('mnemonic words'),
+        metadata: {kind: 'hm-account-key', accountId: 'z6MkconcurrentAgent', label: 'A'},
+      })
+      const createdAgent = await send({
+        _: 'CreateAgent',
+        definition: {name: 'A', systemPrompt: 'x', modelProvider: 'openai', model: 'gpt', signingKeys: ['agent-key']},
+      })
+      expect(createdAgent._).toBe('CreateAgentResponse')
       expect(burst).not.toBeNull()
       const results = await burst!
       expect(results.map((r) => r._)).toEqual([

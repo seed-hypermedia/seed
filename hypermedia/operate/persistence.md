@@ -162,7 +162,7 @@ Columns, besides `id`, `created_at` and `updated_at`: <!-- id:SZNhzQWh -->
   - `account_id` <!-- id:Hjoch3-2 -->
   - `agent_id`: the agent the trigger belongs to, or NULL for an app's trigger <!-- id:1FRCuhrX -->
   - `app_id`: the app the trigger belongs to, or NULL for an agent's trigger
-  - `document_id`, `document_version`: the trigger document this row was made from and its version. `document_id` is NULL for a trigger stored only on this server, and it is unique
+  - `document_id`, `document_version`: the trigger document this row was made from and its version. `document_id` is NULL only for a new agent's default trigger until the server publishes it as a document, and it is unique
   - `author`: the account whose trigger it is
   - `name` <!-- id:yhvT7nLH -->
   - `enabled` <!-- id:jLPXT2nW -->
@@ -179,17 +179,18 @@ Columns, besides `id`, `created_at` and `updated_at`: <!-- id:SZNhzQWh -->
 - An activity source holds a list of one or more `{id, source}` alternatives, limited to the activity filters. Older rows with a single source stay valid as they are.
 - A schedule trigger keeps its interval, its weekly days and time, or its one-time run inside this value. There is no separate schedule table.
 
-`merged_into` marks a trigger that was combined into another one. Such a row is disabled and cannot be changed, and it keeps its own firing history. The trigger that survives gets the combined conditions and the chosen action in one transaction. <!-- id:O7fVX4T5 -->
+`merged_into` marked a trigger that was combined into another one, when triggers could be combined. The server deleted such rows when it retired stored triggers. <!-- id:O7fVX4T5 -->
 
-`continuation_cbor` holds what a firing does: `{kind: 'newThread', …}`, `{kind: 'wake', signal, runId?, payload?}`, `{kind: 'tool', tool, input?, onFailure?}`, or `{kind: 'script', script, input?, onFailure?}`. NULL means start a new thread. See [triggers](../agent/triggers.md). <!-- id:k2ecZ612 -->
+`continuation_cbor` holds what a firing does: `{kind: 'newThread', …}` or `{kind: 'tool', tool, input?, onFailure?}`. NULL means start a new thread. See [triggers](../agent/triggers.md). <!-- id:k2ecZ612 -->
 
-Three things write rows: <!-- id:G0Ps3gr8 -->
+Two things write rows: <!-- id:G0Ps3gr8 -->
 
-- the signed create, update and delete actions;
-- the agent itself, through `write ~/triggers/<name>` (`writeTriggerAddress`), which keeps `enabled` as the agent wrote it;
-- the trigger document task, which turns a trigger document under an agent or an app on this server into a row.
+- the trigger document task, which turns a trigger document under an agent or an app on this server into a row;
+- creating an agent, which stores its default mention trigger until the server publishes it as a document.
 
-An agent manages its own triggers directly; see [security](../agent/security.md).
+An agent manages its own triggers by publishing trigger documents; see [security](../agent/security.md).
+
+Every minute, the server retires each row with no document. It publishes the ones a document can express under their agent, and deletes the rest. A mounted agent keeps a copy of each deleted trigger in its memory under `retired-triggers/`. See [triggers from before documents](../trigger.md#triggers-from-before-documents).
 
 Nothing reads or writes `cooldown_ms`. No protocol field sets it and no monitor looks at it. <!-- id:FMdhJkiz -->
 
@@ -435,7 +436,6 @@ Lets a client send the same request twice without doing the work twice. Columns:
 
 These fields fill `client_request_id`: <!-- id:1-pLN2bq -->
   - `CreateAgent.clientRequestId` <!-- id:5S91YEt2 -->
-  - `CreateAgentTrigger.clientRequestId` <!-- id:ECizc0Ax -->
   - `CreateSigningIdentity.clientRequestId` <!-- id:b9ZgTYVF -->
   - `CreateSession.clientRequestId` <!-- id:4UzSr3of -->
   - `MessageSession.clientMessageId` <!-- id:iwI-KDbN -->
