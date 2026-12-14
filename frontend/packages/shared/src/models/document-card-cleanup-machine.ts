@@ -72,6 +72,8 @@ export type DocumentCardCleanupJob = {
   signingAccountUid: string
   capabilityId?: string
   /** Temporary child draft identity, used to preserve its card placement. */
+  /** Versioned latest-following Card URL, retained across retries and draft reconciliation. */
+  targetLink?: string
   cardBlockId?: string
   targetBlockId?: string
   childDraftId?: string
@@ -125,6 +127,7 @@ type CleanupDocument = {
 }
 
 type CleanupJobPlan = {
+  targetLink?: string
   changes: unknown[]
   removedBlockIds: string[]
   addedTargetIds?: string[]
@@ -443,6 +446,7 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
                   requestedDocumentId: event.output.document.requestedDocumentId,
                   resolvedDocumentId: event.output.document.resolvedDocumentId,
                   redirectHops: event.output.document.redirectHops,
+                  ...(plan?.targetLink ? {targetLink: plan.targetLink} : {}),
                   ...(shouldRecordResults
                     ? {
                         addedTargetIds: plan.addedTargetIds,
@@ -574,7 +578,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
           src: 'publishParentUpdate',
           input: ({context}) => context,
           onDone: [{guard: ({event}) => event.output === 'missing-parent', target: 'skipped'}, {target: 'verifying'}],
-          onError: {target: 'failed', actions: 'failure'},
+          onError: [
+            {guard: 'terminalMutationFailure', target: 'declined', actions: 'terminalFailure'},
+            {target: 'failed', actions: 'failure'},
+          ],
         },
       },
       verifying: {
@@ -640,6 +647,7 @@ function supersedePendingReferenceJobs(
       return {
         ...job,
         target: next.target,
+        targetLink: undefined,
         publishedVersion: undefined,
         primaryConfirmed: true,
         state: 'idle' as const,
@@ -652,6 +660,7 @@ function supersedePendingReferenceJobs(
         ...job,
         operation: 'remove' as const,
         target: undefined,
+        targetLink: undefined,
         publishedVersion: undefined,
         primaryConfirmed: true,
         state: 'idle' as const,

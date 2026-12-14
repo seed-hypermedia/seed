@@ -40,12 +40,12 @@ describe('documentHasSelfQuery', () => {
 })
 
 describe('shouldAutoLinkParent', () => {
-  it('leaves a typed collection alone: it lists its records itself', () => {
+  it('adds a Card to a schema-only parent without a child listing', () => {
     const child = unpackHmId('hm://alice/notes/n1')!
     const plain = {content: [], metadata: {}} as any
     const typed = {content: [], metadata: {childAttributesSchema: 'hm://alice/types/note'}} as any
     expect(shouldAutoLinkParent(false, plain, child, documentId)).toBe(true)
-    expect(shouldAutoLinkParent(false, typed, child, documentId)).toBe(false)
+    expect(shouldAutoLinkParent(false, typed, child, documentId)).toBe(true)
   })
 })
 
@@ -57,8 +57,8 @@ describe('parentPlacementStatus', () => {
     const status = (document: unknown) => parentPlacementStatus(document as any, documentId, child)
     expect(status({content: [], metadata: {}})).toBe('place')
     expect(status({content: [card], metadata: {}})).toBe('listed')
-    expect(status(documentWithIncludes([{}]))).toBe('query')
-    expect(status({content: [], metadata: {childAttributesSchema: 'hm://alice/types/note'}})).toBe('collection')
+    expect(status(documentWithIncludes([{}]))).toBe('collection')
+    expect(status({content: [], metadata: {childAttributesSchema: 'hm://alice/types/note'}})).toBe('place')
     expect(status({content: [], metadata: {type: 'hm://hyper.media/app'}})).toBe('host')
     expect(status({content: [], metadata: {type: 'hm://hyper.media/agent'}})).toBe('host')
   })
@@ -69,7 +69,7 @@ describe('planParentPlacement', () => {
     request: vi.fn(async (_key: string, id: any) => resources[id.id] ?? {type: 'not-found'}),
   })
   const plain = {type: 'document', document: {content: [], metadata: {}}}
-  const collection = {type: 'document', document: {content: [], metadata: {childAttributesSchema: 'hm://a/t'}}}
+  const collection = {type: 'document', document: documentWithIncludes([{}])}
 
   it('places a nested document in its path parent and a top-level one in the home', async () => {
     const client = clientFor({'hm://alice/notes': plain, 'hm://alice': plain})
@@ -91,15 +91,17 @@ describe('planParentPlacement', () => {
     })
   })
 
-  it('gives a chosen parent the Card even when it is a collection, unless it already shows the child', async () => {
+  it('preserves an explicitly chosen own Collection and refuses an unrelated Collection', async () => {
     const child = unpackHmId('hm://alice/reports/q3')!
     const parentId = unpackHmId('hm://bob/projects/tb')!
     const client = clientFor({'hm://alice/reports': collection, 'hm://bob/projects/tb': collection})
     expect(await planParentPlacement({client: client as any, childId: child})).toMatchObject({status: 'collection'})
-    expect(await planParentPlacement({client: client as any, childId: child, parentId})).toMatchObject({
-      status: 'place',
-      parentId: {id: 'hm://bob/projects/tb'},
-    })
+    expect(
+      await planParentPlacement({client: client as any, childId: child, parentId: unpackHmId('hm://alice/reports')!}),
+    ).toMatchObject({status: 'collection'})
+    await expect(planParentPlacement({client: client as any, childId: child, parentId})).rejects.toThrow(
+      'Choose its own Collection',
+    )
     const linked = {
       type: 'document',
       document: {

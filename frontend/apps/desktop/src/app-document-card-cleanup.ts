@@ -6,13 +6,13 @@ import {contentReferencesDocument, executeConfirmedChildDeletion} from '@shm/sha
 import type {UniversalClient} from '@shm/shared/universal-client'
 import {rebaseDocumentReferenceDraft} from '@shm/shared/utils/document-reference-rebase'
 import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {unpackHmId} from '@seed-hypermedia/client/hm-types'
+import {packHmId, unpackHmId} from '@seed-hypermedia/client/hm-types'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {prepareHMDocument} from '@shm/shared/document-utils'
 import {
   verifyDocumentCleanupPrimary,
-  planDocumentCardAppend,
+  planPublishedDocumentCardAppend,
   planAddCardsJob,
   planDocumentCardRemoval,
   planDocumentCardRewrite,
@@ -127,9 +127,8 @@ async function resolveContentMutationTarget(requestedDocumentId: string) {
   }
 }
 
-async function loadParentDocument(parentDocumentId: string, job: DocumentCardCleanupJob) {
+async function loadParentDocument(parentDocumentId: string) {
   const resolution = await resolveContentMutationTarget(parentDocumentId)
-  await resolveParentCapability(job, resolution.resolved)
   const doc = prepareHMDocument(
     await grpcClient.documents.getDocument({
       account: resolution.resolved.uid,
@@ -164,7 +163,7 @@ async function resolveParentCapability(
     path: hmIdPathToEntityQueryPath(parent.path || []),
   })
   const capability = capabilities.capabilities.find((cap) => cap.delegate === job.signingAccountUid)
-  const capabilityId = capability?.id || job.capabilityId
+  const capabilityId = capability?.id
   if (!capabilityId) {
     throw new DocumentContentMutationDeclinedError(
       'permission_denied',
@@ -183,7 +182,8 @@ function getJobSourceDocumentId(job: DocumentCardCleanupJob) {
 }
 
 function getJobTargetDocumentId(job: DocumentCardCleanupJob) {
-  return job.target?.id || job.source?.id
+  const target = job.target || job.source
+  return job.targetLink || (target && (job.operation === 'add' ? packHmId(target) : target.id))
 }
 
 async function loadParentDraft(parentDocumentId: string, jobId?: string) {
@@ -240,7 +240,7 @@ async function reconcileParentDraft(
     {
       ...job,
       sourceDocumentId: job.source?.id,
-      targetDocumentId: job.target?.id,
+      targetDocumentId: job.targetLink || job.target?.id,
       cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
     },
     base,
@@ -293,6 +293,9 @@ async function publishParentUpdate(
   if (!parentDocument) return 'missing-parent' as const
   const resolvedParent = unpackHmId(parentDocument.resolvedDocumentId || parent.id)
   if (!resolvedParent) throw new Error(`Invalid parent document id: ${parentDocument.resolvedDocumentId || parent.id}`)
+  const live = await resolveContentMutationTarget(parent.id)
+  if (live.resolved.id !== resolvedParent.id)
+    throw new Error('Parent moved while planning; retry with its current address')
   await seedClient.publishDocument(
     {
       account: resolvedParent.uid,
@@ -326,7 +329,7 @@ function createCleanupActor() {
       const resolution = await resolveContentMutationTarget(getCleanupJobParent(job).id)
       return loadParentDraft(resolution.resolved.id, job.id)
     },
-    loadParentDocument: (job) => loadParentDocument(getCleanupJobParent(job).id, job),
+    loadParentDocument: (job) => loadParentDocument(getCleanupJobParent(job).id),
     cleanupParentDraft: async () => [],
     verifyPrimaryOutcome: (job) =>
       verifyDocumentCleanupPrimary({request: seedClient.request as UniversalClient['request']}, job.awaitingPrimary!),
@@ -376,11 +379,14 @@ function createCleanupActor() {
       }
       const plan =
         operation === 'add' && targetDocumentId
-          ? planDocumentCardAppend(
+          ? await planPublishedDocumentCardAppend(
+              seedClient.request.bind(seedClient) as any,
               parentDocument as any,
-              getCleanupJobParent(job).id,
+              (parentDocument.resolvedDocumentId as string) || getCleanupJobParent(job).id,
               targetDocumentId,
               job.cardBlockId || nanoid(10),
+              job.targetLink,
+              (link) => contentReferencesDocument((parentDocument as HMDocument).content || [], link),
             )
           : operation === 'rewrite' && sourceDocumentId && targetDocumentId
             ? planDocumentCardRewrite(parentDocument as any, sourceDocumentId, targetDocumentId)
@@ -397,12 +403,8 @@ function createCleanupActor() {
         changeCount: plan.changes.length,
         removedBlockIds: 'removedBlockIds' in plan ? plan.removedBlockIds : [],
       })
-      if (operation === 'add' && plan.changes.length && targetDocumentId) {
-        if (await contentReferencesDocument((parentDocument as HMDocument).content || [], targetDocumentId))
-          return {changes: [], removedBlockIds: []}
-      }
       const targetIdentity = job.target || (operation === 'add' ? job.source : undefined)
-      if ((operation === 'add' || operation === 'rewrite') && plan.changes.length && targetIdentity) {
+      if (operation === 'rewrite' && plan.changes.length && targetIdentity) {
         const target = await seedClient.request('Resource', {...targetIdentity, version: null, latest: true})
         if (target.type !== 'document')
           throw new Error(
@@ -411,6 +413,7 @@ function createCleanupActor() {
       }
       return {
         changes: plan.changes,
+        ...('targetLink' in plan ? {targetLink: plan.targetLink} : {}),
         removedBlockIds:
           'removedBlockIds' in plan
             ? plan.removedBlockIds

@@ -1,3 +1,4 @@
+import {executePublication} from '@seed-hypermedia/client/publication'
 /**
  * Document commands — get, create, update, delete, fork, move, redirect, changes, stats, cid.
  */
@@ -545,7 +546,9 @@ export function registerDocumentCommands(program: Command) {
           chosenParent = unpackHmId(options.parent)
           if (!chosenParent) throw new Error(`--parent is not an hm:// document id: ${options.parent}`)
         }
-        const placement = childId ? await planParentPlacement({client, childId, parentId: chosenParent}) : null
+        const placement = childId
+          ? await planParentPlacement({client, childId, parentId: chosenParent, childType: resolvedMeta.type})
+          : null
         if (placement?.status === 'missing' && (chosenParent || (placement.parentId.path ?? []).length)) {
           throw new Error(
             `No document is published at ${packHmId(placement.parentId)}, where the new document would be placed. ` +
@@ -553,31 +556,6 @@ export function registerDocumentCommands(program: Command) {
           )
         }
         let parentBlobs: {data: Uint8Array; cid: string}[] = []
-        if (placement?.status === 'place' && childId) {
-          let parentCapability: string | undefined
-          if (placement.parentId.uid !== key.accountId) {
-            const parentPath = placement.parentId.path?.length ? `/${placement.parentId.path.join('/')}` : ''
-            parentCapability = await resolveCapability(client, placement.parentId.uid, key.accountId, parentPath)
-            if (!parentCapability) {
-              throw new Error(
-                `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
-                  key.accountId
-                } cannot write ${packHmId(placement.parentId)}. ` +
-                  'Name a document this key can write with --parent, or get write access to the parent. ' +
-                  'Pass --no-parent only when no document should show the new one.',
-              )
-            }
-          }
-          parentBlobs =
-            (await parentPlacementBlobs({
-              client,
-              signer,
-              parentId: placement.parentId,
-              parentDocument: placement.parentDocument,
-              childId,
-              capability: parentCapability,
-            })) ?? []
-        }
         const {unsignedBytes, ts} = createChangeOps({ops})
         const changeBlock = await createChange(unsignedBytes, signer)
         const generation = Number(ts)
@@ -593,16 +571,48 @@ export function registerDocumentCommands(program: Command) {
           signer,
         )
 
-        await client.publish({
-          blobs: [
-            {data: new Uint8Array(changeBlock.bytes), cid: changeBlock.cid.toString()},
-            ...refInput.blobs,
-            ...(schemaBlob ? [schemaBlob] : []),
-            ...input.fileBlobs.map((b) => ({data: b.data, cid: b.cid})),
-            ...metaBlobs.map((b) => ({data: b.data, cid: b.cid})),
-            ...parentBlobs,
-          ],
+        const outcome = await executePublication({
+          profile: 'strict',
+          prepare: async () => {
+            if (placement?.status === 'place' && childId) {
+              let parentCapability: string | undefined
+              if (placement.parentId.uid !== key.accountId) {
+                const parentPath = placement.parentId.path?.length ? `/${placement.parentId.path.join('/')}` : ''
+                parentCapability = await resolveCapability(client, placement.parentId.uid, key.accountId, parentPath)
+                if (!parentCapability) {
+                  throw new Error(
+                    `Nothing was published. A new document is placed in a parent, which gets a Card of it, and key ${
+                      key.accountId
+                    } cannot write ${packHmId(placement.parentId)}. ` +
+                      'Name a document this key can write with --parent, or get write access to the parent. ' +
+                      'Pass --no-parent only when no document should show the new one.',
+                  )
+                }
+              }
+              parentBlobs =
+                (await parentPlacementBlobs({
+                  client,
+                  signer,
+                  parentId: placement.parentId,
+                  parentDocument: placement.parentDocument,
+                  childId,
+                  capability: parentCapability,
+                })) ?? []
+            }
+          },
+          publish: () =>
+            client.publish({
+              blobs: [
+                {data: new Uint8Array(changeBlock.bytes), cid: changeBlock.cid.toString()},
+                ...refInput.blobs,
+                ...(schemaBlob ? [schemaBlob] : []),
+                ...input.fileBlobs.map((b) => ({data: b.data, cid: b.cid})),
+                ...metaBlobs.map((b) => ({data: b.data, cid: b.cid})),
+                ...parentBlobs,
+              ],
+            }),
         })
+        if (outcome.status !== 'published') throw outcome.error
 
         if (!globalOpts.quiet) {
           const webUrl = `${getServerUrl(globalOpts)}/hm/${account}${path}`
@@ -614,7 +624,7 @@ export function registerDocumentCommands(program: Command) {
               place: `Placed in ${parentUrl}: a Card of the new document was added at its end`,
               listed: `${parentUrl} already links the new document`,
               query: `${parentUrl} lists its children with a Query block`,
-              collection: `${parentUrl} is a typed collection, which lists its records`,
+              collection: `${parentUrl} is a Collection, which lists its records through its Query`,
               host: `Not placed: ${parentUrl} is an app or an agent. Use --parent to place a document like this`,
               missing: `Not placed: the space has no home document to show it`,
             }

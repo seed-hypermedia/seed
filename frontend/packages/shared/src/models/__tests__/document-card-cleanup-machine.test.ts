@@ -293,7 +293,14 @@ describe('primary intents and supersession', () => {
   })
   it('retargets an uncompleted first-publication addition when the child is renamed', () => {
     const actor = coordinator(
-      [job({id: 'add', operation: 'add', targetDocumentId: 'hm://alice/parent/child'})],
+      [
+        job({
+          id: 'add',
+          operation: 'add',
+          targetDocumentId: 'hm://alice/parent/child',
+          targetLink: 'hm://alice/parent/child?v=v1&l',
+        }),
+      ],
       () => 1000,
     )
     actor.start()
@@ -306,6 +313,7 @@ describe('primary intents and supersession', () => {
       signingAccountUid: 'alice',
     })
     expect(actor.getSnapshot().context.jobs[0]?.target?.id).toBe('hm://alice/parent/renamed')
+    expect(actor.getSnapshot().context.jobs[0]?.targetLink).toBeUndefined()
     actor.stop()
   })
   it('surfaces an unprovable recovered primary without touching the parent', async () => {

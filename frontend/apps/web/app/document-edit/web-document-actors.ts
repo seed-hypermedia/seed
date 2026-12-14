@@ -1,3 +1,5 @@
+import {executePublication, type PublicationOutcome} from '@seed-hypermedia/client/publication'
+import {preflightPublicationPlacement} from '@shm/shared/utils/publication-maintenance'
 import {
   inspectChildDeletions,
   validateConfirmedChildDeletions,
@@ -303,7 +305,7 @@ function makeDiscardDraftActor(deps: CreateWebDocumentMachineDeps) {
 export async function publishWebDocument(
   input: PublishInput,
   deps: CreateWebDocumentMachineDeps,
-): Promise<HMDocument & {keptDraftContent?: HMBlockNode[]}> {
+): Promise<HMDocument & {keptDraftContent?: HMBlockNode[]; publicationOutcome?: PublicationOutcome<unknown>}> {
   const draft = await getWebDocDraft(input.draftId)
   if (!draft) throw new Error(`web publish: draft ${input.draftId} not found`)
 
@@ -471,7 +473,6 @@ export async function publishWebDocument(
     signer,
   )
 
-  const pendingJobs: string[] = []
   const primaryProof = {
     documentId: publishedDocId.id,
     expectedType: 'document' as const,
@@ -488,31 +489,51 @@ export async function publishWebDocument(
       authorizingParentVersion: changeCid.toString(),
     })),
   ]
-  for (const followup of followups) {
-    try {
-      const queued = await enqueueWebDocumentCardCleanup(
-        {
-          ...followup,
-          parentDocumentId:
-            followup.operation === 'add'
-              ? hmId(publishedDocId.uid, {path: publishPath.slice(0, -1)}).id
-              : publishedDocId.id,
-          signingAccountUid: signerAccountUid,
-          capabilityId: capabilityCid || undefined,
-          awaitingPrimary: primaryProof,
-        },
-        {client: deps.client},
-      )
-      if (queued.jobId) pendingJobs.push(queued.jobId)
-    } catch (error) {
-      console.error('Could not persist publication maintenance intent', error)
-      toast.error(
-        'Parent maintenance could not be saved. Publication will continue; please review document references manually.',
-      )
-    }
-  }
-  await (deps.client as any).publish(publishInput)
-  for (const jobId of pendingJobs) await releaseWebDocumentCardCleanup(jobId).catch(console.error)
+  let placement: Awaited<ReturnType<typeof preflightPublicationPlacement>> | undefined
+  const publicationOutcome = await executePublication({
+    profile: 'durable-follow-up',
+    prepare: async () => {
+      if (!editDocument && !isPrivate)
+        placement = await preflightPublicationPlacement(deps.client, publishedDocId, draft.metadata?.type)
+      const pendingJobs: string[] = []
+      for (const followup of followups) {
+        const queued = await enqueueWebDocumentCardCleanup(
+          {
+            ...followup,
+            parentDocumentId:
+              followup.operation === 'add'
+                ? hmId(publishedDocId.uid, {path: publishPath.slice(0, -1)}).id
+                : publishedDocId.id,
+            signingAccountUid: signerAccountUid,
+            capabilityId: capabilityCid || undefined,
+            awaitingPrimary: primaryProof,
+          },
+          {client: deps.client},
+        )
+        if (!queued.jobId)
+          throw new Error('Document maintenance could not be saved. Nothing was published; retry publication.')
+        pendingJobs.push(queued.jobId)
+      }
+      return pendingJobs
+    },
+    publish: async () => {
+      await (deps.client as any).publish(publishInput)
+      return {
+        documentId: publishedDocId.id,
+        version: changeCid.toString(),
+        genesis: signedGenesis,
+        generation: signedGeneration,
+      }
+    },
+    release: releaseWebDocumentCardCleanup,
+  })
+  if (publicationOutcome.status !== 'published') throw publicationOutcome.error
+  if (placement === 'host')
+    toast.info(
+      'Document published. This app or agent does not list ordinary documents. Add its Card to an ordinary document to make it visible there.',
+    )
+  if (publicationOutcome.maintenance.status === 'needs-attention')
+    toast.error('Document published. Parent maintenance needs attention and will be recovered separately.')
 
   // The blob is now published. Refetch by explicit version CID to get the
   // resulting document — but the daemon may not have indexed the new version
@@ -612,9 +633,13 @@ export async function publishWebDocument(
   ) {
     inviteWebDomainPublication(hmId(publishedDocId.uid), signerAccountUid)
   }
-  deps.onPublishSuccess?.(publishedDocument)
+  try {
+    deps.onPublishSuccess?.(publishedDocument)
+  } catch (error) {
+    console.error('Document published, but its success notification failed', error)
+  }
 
-  return keptDraftContent ? {...publishedDocument, keptDraftContent} : publishedDocument
+  return {...publishedDocument, publicationOutcome, ...(keptDraftContent ? {keptDraftContent} : {})}
 }
 
 /**

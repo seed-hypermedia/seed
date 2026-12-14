@@ -1,3 +1,4 @@
+import {executePublication} from '@seed-hypermedia/client/publication'
 import * as publicationAssets from '@/publication-assets'
 import {envVar} from '@/config'
 import type {Database} from 'bun:sqlite'
@@ -19294,30 +19295,40 @@ async function publishDocumentCreate(
   // The child and its card on the app publish together; the card is computed from the app as it is
   // inside the app's lock, so parallel writes under one app each keep their card.
   const publishWithCard = async () => {
-    const appBlobs =
-      app && childId
-        ? await missingCardBlobs({
-            client,
-            signer: signer.signer,
-            childId,
-            type: metadata.type,
-            capability: appCapability,
-          })
-        : null
-    // The parent is read again inside its lock: another child may have been placed since the check.
-    const fresh = placedIn && childId ? await planParentPlacement({client, childId, parentId: placedIn.parentId}) : null
-    const parentBlobs =
-      fresh?.status === 'place' && childId
-        ? await parentPlacementBlobs({
-            client,
-            signer: signer.signer,
-            parentId: fresh.parentId,
-            parentDocument: fresh.parentDocument,
-            childId,
-            capability: placement?.capability,
-          })
-        : null
-    return client.publish({blobs: [...created.blobs, ...extraBlobs, ...(appBlobs ?? []), ...(parentBlobs ?? [])]})
+    let blobs: Parameters<typeof client.publish>[0]['blobs'] = []
+    const outcome = await executePublication({
+      profile: 'strict',
+      prepare: async () => {
+        const appBlobs =
+          app && childId
+            ? await missingCardBlobs({
+                client,
+                signer: signer.signer,
+                childId,
+                type: metadata.type,
+                capability: appCapability,
+              })
+            : null
+        // The parent is read again inside its lock: another child may have been placed since the check.
+        const fresh =
+          placedIn && childId ? await planParentPlacement({client, childId, parentId: placedIn.parentId}) : null
+        const parentBlobs =
+          fresh?.status === 'place' && childId
+            ? await parentPlacementBlobs({
+                client,
+                signer: signer.signer,
+                parentId: fresh.parentId,
+                parentDocument: fresh.parentDocument,
+                childId,
+                capability: placement?.capability,
+              })
+            : null
+        blobs = [...created.blobs, ...extraBlobs, ...(appBlobs ?? []), ...(parentBlobs ?? [])]
+      },
+      publish: () => client.publish({blobs}),
+    })
+    if (outcome.status !== 'published') throw outcome.error
+    return outcome.receipt
   }
   const lockId = app?.id.id ?? placedIn?.parentId.id
   const published = lockId ? await withHostLock(lockId, publishWithCard) : await publishWithCard()
@@ -19344,7 +19355,7 @@ type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
  * Decides where a new document is placed: the document that will show a Card of it. That is
  * `parent` (the write's `options.parent`) when the author names one, and the path parent
  * otherwise. A path parent that already shows its children (it links this one, lists its children
- * with a Query, is a typed collection, or is an app or agent) needs no Card.
+ * with a Query, is a Collection, or is an app or agent) needs no Card.
  *
  * A document is not created unplaced by accident: when a Card is needed and the signer cannot
  * write the parent, the create is refused before anything is published. The caller skips this
@@ -19412,7 +19423,7 @@ function documentPlacementReport(plan: ParentPlacementPlan, dryRun: boolean): Re
     case 'query':
       return {placedIn: parent, placement: `${parent} lists its children with a Query block.`}
     case 'collection':
-      return {placedIn: parent, placement: `${parent} is a typed collection, which lists its records.`}
+      return {placedIn: parent, placement: `${parent} is a Collection, which lists its records through its Query.`}
     case 'host':
       return {
         placement: `Not placed: ${parent} is an app or an agent, which lists only its tools, pages, triggers and apps. No document shows this one. Pass options.parent on create to place a document like this, or add a Card of it to a document that should show it.`,
