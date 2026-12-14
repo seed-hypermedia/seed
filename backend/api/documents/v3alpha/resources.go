@@ -844,10 +844,10 @@ candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, ancho
   WHERE structural_blobs.type = 'Comment'
   AND ` + citationBlockFilter + `
   AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
-  -- The deletion marker need not contain a link to this target at all. Resolve
-  -- it by the same indexed (authority, TSID) identity and version order as GetComment.
-  AND COALESCE((
-    SELECT latest.extra_attrs->>'deleted'
+  -- A later edit or deletion need not contain a link to this target. Resolve
+  -- the current comment by the same indexed identity and order as GetComment.
+  AND structural_blobs.id = (
+    SELECT latest.id
     FROM structural_blobs latest INDEXED BY structural_blobs_by_tsid
     WHERE latest.type = 'Comment'
     AND latest.extra_attrs->>'tsid' = structural_blobs.extra_attrs->>'tsid'
@@ -855,7 +855,7 @@ candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, ancho
     AND ` + sqlaccess.BlobReadable("latest.id", ":readable_areas") + `
     ORDER BY latest.ts DESC, latest.extra_attrs->>'hash' DESC
     LIMIT 1
-  ), 0) != 1
+  )
   AND structural_blobs.extra_attrs->>'deleted' IS NOT TRUE
 
   UNION ALL
