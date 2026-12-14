@@ -2,18 +2,20 @@ package documents
 
 import (
 	"context"
-	"google.golang.org/protobuf/proto"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
 
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
 	pb "seed/backend/genproto/documents/v3alpha"
 
 	"github.com/ipfs/go-cid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 // These tests pin how a document citation is attributed to its source document.
@@ -759,10 +761,20 @@ func TestListCitations_MovedTargetKeepsExactDocumentLinks(t *testing.T) {
 	old := target.iri()
 	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", old+"#para")...)
 	target.moveTo(t, clock, "/moved")
+	host := createCitDoc(t, srv.idx, kp, "/host", 1, clock, citTitleOp(t, "Discussion"))
+	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "link", Type: "paragraph", Link: old + "#para", Text: "see target"}}}
+	mustCreateComment(t.Context(), t, srv.idx, &srv.me, "", kp.Principal(), host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, clock.next())
 	rows := listCitationsAll(t, srv, old+"#para")
 	require.Len(t, rows, 1)
-	require.Equal(t, old, rows[0].Target)
+	require.Equal(t, "Ref", rows[0].SourceType)
 	require.Equal(t, source.iri(), rows[0].Source)
+	require.Equal(t, old, rows[0].Target)
+	// Only comment citations also follow the alias to the new address; their
+	// Target still describes the URL actually present in the citing body.
+	rows = listCitationsAll(t, srv, target.iri()+"#para")
+	require.Len(t, rows, 1)
+	require.Equal(t, "Comment", rows[0].SourceType)
+	require.Equal(t, old, rows[0].Target)
 }
 
 func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
@@ -851,4 +863,54 @@ func TestListCitations_EditedCommentUsesCurrentLinks(t *testing.T) {
 	require.Empty(t, after.Citations, "editing a comment must remove citations from its superseded body")
 	require.Empty(t, after.NextPageToken)
 	require.Len(t, list(newTarget.iri()).Citations, 1)
+}
+
+func TestListCitations_UnreadableCurrentCommentDoesNotRestoreOldLinks(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	kp := srv.me.Account
+	owner := kp.Principal()
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+	host := createCitDoc(t, srv.idx, kp, "/host", 1, clock, citTitleOp(t, "Discussion"))
+	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "link", Type: "paragraph", Link: target.iri(), Text: "see target"}}}
+	first := mustCreateComment(ctx, t, srv.idx, &srv.me, "", owner, host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, clock.next())
+	require.Len(t, listCitationsAll(t, srv, target.iri()), 1)
+	edit, err := blob.NewComment(kp, first.TSID(), owner, owner, host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, blob.VisibilityPrivate, clock.next())
+	require.NoError(t, err)
+	require.NoError(t, srv.idx.Put(ctx, edit))
+	require.Empty(t, listCitationsAll(t, srv, target.iri()))
+}
+
+func TestListCitations_PinnedEnrichmentIndependentOfOrder(t *testing.T) {
+	t.Parallel()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("para", "target paragraph")...)
+	var ops []blob.OpMap
+
+	for i := range maxTargetVersionLoads + 1 {
+		ops = append(ops, citLinkOps(fmt.Sprintf("link%d", i), "see pinned version", target.iri()+"?v="+target.head.String()+"#para")...)
+		target.edit(t, clock, citBlockOps("para", fmt.Sprintf("updated target %d", i))...)
+	}
+
+	createCitDoc(t, srv.idx, kp, "/source", 1, clock, ops...)
+	asc, err := srv.ListCitations(t.Context(), &pb.ListCitationsRequest{Iri: target.iri() + "#para", PageSize: 50})
+	require.NoError(t, err)
+	desc, err := srv.ListCitations(t.Context(), &pb.ListCitationsRequest{Iri: target.iri() + "#para", PageSize: 50, ReverseOrder: true})
+	require.NoError(t, err)
+	require.Len(t, asc.Citations, maxTargetVersionLoads+1)
+	require.Len(t, desc.Citations, len(asc.Citations))
+	enriched := 0
+	for i, row := range asc.Citations {
+		require.True(t, proto.Equal(row, desc.Citations[len(desc.Citations)-1-i]), "enrichment differs at %s", row.TargetVersion)
+
+		if row.TargetBlockRevision != "" {
+			enriched++
+		}
+	}
+
+	require.Equal(t, maxTargetVersionLoads, enriched)
 }
