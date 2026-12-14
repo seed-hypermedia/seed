@@ -521,9 +521,17 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 
 	var history []cid.Cid
 
+	// A server takes Refs from anyone, so there a Ref brings along only the
+	// history its uploader could have sent: what already sits in the Ref's
+	// space, and what everyone reads.
+	query := qLocalHistory()
+	if IsServerMode(ctx) {
+		query = qLocalHistoryServer()
+	}
+
 	if err := idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		for _, root := range roots {
-			if err := sqlitex.Exec(conn, qLocalHistory(), func(stmt *sqlite.Stmt) error {
+			if err := sqlitex.Exec(conn, query, func(stmt *sqlite.Stmt) error {
 				c := cid.NewCidV1(uint64(stmt.ColumnInt64(0)), stmt.ColumnBytes(1)) //nolint:gosec
 				if _, ok := have[string(c.Hash())]; ok {
 					return nil
@@ -546,7 +554,11 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 		return blks, nil
 	}
 
-	held, err := idx.GetMany(ctx, history)
+	// The node reads the history for itself, to place it. Most of it isn't
+	// live yet, because the Ref being placed is what makes it live, so a
+	// server would refuse it to the caller. The query above has already
+	// chosen what the caller may bring along.
+	held, err := idx.GetMany(serverModeCtxKey.WithValue(ctx, false), history)
 	if err != nil {
 		return nil, err
 	}
@@ -561,7 +573,30 @@ func (idx *Index) withRefHistory(ctx context.Context, space core.Principal, blks
 // JOIN drives the query from the history, which otherwise SQLite looks up for
 // every row of blobs, and blobs_metadata holds what it needs in fewer pages.
 var qLocalHistory = dqb.Q(func() string {
-	return `
+	return localHistoryQuery(false)
+})
+
+// qLocalHistory for a server, which places history for callers it doesn't
+// trust: it keeps only the blobs placed in an area of the space ?2, live or
+// not, and the blobs everyone reads. Without that, a Ref naming another
+// space's private Change would publish it.
+var qLocalHistoryServer = dqb.Q(func() string {
+	return localHistoryQuery(true)
+})
+
+func localHistoryQuery(server bool) string {
+	inSpace := func(blob string) string {
+		return `EXISTS (
+			SELECT 1
+			FROM blob_placements p
+			JOIN areas a ON a.id = p.area
+			JOIN public_keys pk ON pk.id = a.space
+			WHERE p.blob = ` + blob + `
+			AND pk.principal = ?2
+		)`
+	}
+
+	q := `
 	WITH RECURSIVE history (id) AS (
 		SELECT id FROM blobs WHERE multihash = ?1 AND size >= 0
 		UNION
@@ -573,21 +608,21 @@ var qLocalHistory = dqb.Q(func() string {
 			AND (bvr.link_type = bl.link_type OR bvr.link_type = '*')
 			AND (bvr.target_type = bl.target_type OR bvr.target_type = '*')
 		WHERE bl.target_type = 'Change'
-		OR EXISTS (
-			SELECT 1
-			FROM blob_placements p
-			JOIN areas a ON a.id = p.area
-			JOIN public_keys pk ON pk.id = a.space
-			WHERE p.blob = bl.target
-			AND pk.principal = ?2
-		)
+		OR ` + inSpace("bl.target") + `
 		OR ` + SQLBlobOpen("bl.target") + `
 	)
 	SELECT b.codec, b.multihash
 	FROM history h
 	CROSS JOIN blobs b INDEXED BY blobs_metadata ON b.id = h.id AND b.size >= 0
 `
-})
+	if server {
+		q += `	WHERE ` + inSpace("h.id") + `
+	OR ` + SQLBlobOpen("h.id") + `
+`
+	}
+
+	return q
+}
 
 // HeldFiles loads the blobs this node holds under the roots, following the
 // links of UnixFS directories and chunked files, so a whole file can be
