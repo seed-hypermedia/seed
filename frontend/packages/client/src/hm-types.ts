@@ -1632,10 +1632,16 @@ export const HMDocumentInfoRequestSchema = z.object({
 })
 export type HMDocumentInfoRequest = z.infer<typeof HMDocumentInfoRequestSchema>
 
-/**
- * A document's indexed info, or a tombstone for a confirmed deletion; null when it cannot be read.
- */
+/** A document's indexed info, or a tombstone for a confirmed deletion; null when it cannot be read. */
 export type HMDocumentInfoResult = HMDocumentInfoRequest['output']
+
+/** Latest indexed information in input order. Missing and unreadable documents yield null. */
+export const HMBatchDocumentInfoRequestSchema = z.object({
+  key: z.literal('BatchDocumentInfo'),
+  input: z.object({ids: z.array(unpackedHmIdSchema)}),
+  output: z.array(z.union([HMDocumentInfoSchema, HMResourceTombstoneSchema]).nullable()),
+})
+export type HMBatchDocumentInfoRequest = z.infer<typeof HMBatchDocumentInfoRequestSchema>
 
 export const HMAccountRequestSchema = z.object({
   key: z.literal('Account'),
@@ -2569,7 +2575,7 @@ export const HMDiscoveryStatusRequestSchema = z.object({
 })
 export type HMDiscoveryStatusRequest = z.infer<typeof HMDiscoveryStatusRequestSchema>
 
-// GET request union — all read-only API endpoints
+// GET request union — read-only API endpoints with URL-sized input
 export const HMGetRequestSchema = z.discriminatedUnion('key', [
   HMResourceRequestSchema,
   HMResourceMetadataRequestSchema,
@@ -2603,11 +2609,12 @@ export const HMGetRequestSchema = z.discriminatedUnion('key', [
 ])
 export type HMGetRequest = z.infer<typeof HMGetRequestSchema>
 
-// POST (action) union — all write/mutation API endpoints
+// POST (action) union — mutations and reads that need a request body
 export const HMActionSchema = z.discriminatedUnion('key', [
   HMPublishBlobsRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
   HMQueryDocumentsRequestSchema,
+  HMBatchDocumentInfoRequestSchema,
   HMListDocumentAttributeNamesRequestSchema,
   HMListDocumentAttributeValuesRequestSchema,
 ])
@@ -2617,6 +2624,7 @@ export type HMAction = z.infer<typeof HMActionSchema>
 export const HMRequestSchema = z.discriminatedUnion('key', [
   HMResourceRequestSchema,
   HMQueryDocumentsRequestSchema,
+  HMBatchDocumentInfoRequestSchema,
   HMListDocumentAttributeNamesRequestSchema,
   HMListDocumentAttributeValuesRequestSchema,
   HMResourceMetadataRequestSchema,

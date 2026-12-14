@@ -1,3 +1,4 @@
+import type {UniversalClientRequestOptions} from './universal-client'
 import {GRPCClient} from './grpc-client'
 import {HMRequest} from '@seed-hypermedia/client/hm-types'
 export type HMRequestParams<Request extends HMRequest> = {
@@ -8,5 +9,10 @@ export type HMRequestParams<Request extends HMRequest> = {
 export type QueryDaemonFn = <T>(pathAndQuery: string) => Promise<T>
 
 export type HMRequestImplementation<Request extends HMRequest> = {
-  getData: (grpcClient: GRPCClient, input: Request['input'], queryDaemon: QueryDaemonFn) => Promise<Request['output']>
+  getData: (
+    grpcClient: GRPCClient,
+    input: Request['input'],
+    queryDaemon: QueryDaemonFn,
+    options?: UniversalClientRequestOptions,
+  ) => Promise<Request['output']>
 }

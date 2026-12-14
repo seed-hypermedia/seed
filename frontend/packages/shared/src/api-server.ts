@@ -5,6 +5,7 @@ import {HMActionSchema, HMGetRequestSchema} from '@seed-hypermedia/client/hm-typ
 import {APIParams, APIQueries, APIActions} from './api'
 import {deserializeQueryString} from './input-querystring'
 import type {GRPCClient} from './grpc-client'
+import type {UniversalClientRequestOptions} from './universal-client'
 import type {QueryDaemonFn} from './api-types'
 import {z} from 'zod'
 
@@ -271,6 +272,7 @@ export async function handleApiAction(
   body: Uint8Array,
   grpcClient: GRPCClient,
   queryDaemon: QueryDaemonFn,
+  options?: UniversalClientRequestOptions,
 ): Promise<ApiResponse> {
   if (!key) {
     return {status: 400, body: JSON.stringify({error: 'Missing API key'}), headers: CORS_HEADERS}
@@ -299,7 +301,7 @@ export async function handleApiAction(
       }
     }
 
-    const output = await apiDefinition.getData(grpcClient, validatedInput as any, queryDaemon)
+    const output = await apiDefinition.getData(grpcClient, validatedInput as any, queryDaemon, options)
     const validatedOutput = requestSchema.shape.output.parse(output)
     return {status: 200, body: JSON.stringify(serializeSuperJSON(validatedOutput)), headers: CORS_HEADERS}
   } catch (error) {

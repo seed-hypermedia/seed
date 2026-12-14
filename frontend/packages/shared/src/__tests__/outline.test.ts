@@ -1,6 +1,7 @@
-import {HMBlockNode} from '@seed-hypermedia/client/hm-types'
+import {HMBlockNode, HMResourceFetchResult} from '@seed-hypermedia/client/hm-types'
 import {describe, expect, it} from 'vitest'
 import {getDraftMentionRefs, getDraftNodesOutline, getNodesOutline} from '../outline'
+import {hmId} from '../utils'
 
 function getDraftOutline(blocks: any[], resolvedNames?: Record<string, string>) {
   return getDraftNodesOutline(blocks, undefined, undefined, resolvedNames)
@@ -276,5 +277,37 @@ describe('getNodesOutline', () => {
     ]
     const names = {'account:hm://alice': 'Alice', 'hm://site/doc': 'Roadmap'}
     expect(getNodesOutline(blocks, undefined, undefined, names)[0]!.title).toBe('🌱 Alice and Roadmap')
+  })
+
+  const embedBlock = (link: string): HMBlockNode => ({
+    block: {id: 'embed-1', type: 'Embed', link, text: '', attributes: {view: 'Content'}},
+    children: [],
+  })
+
+  it('leaves out an embed whose document is not loaded, such as a comment', () => {
+    const blocks: HMBlockNode[] = [
+      {block: {id: 'h1', type: 'Heading', text: 'Notes', attributes: {}}, children: []},
+      embedBlock('hm://z6MkAuthor/z6KaComment'),
+    ]
+    expect(getNodesOutline(blocks)).toEqual([expect.objectContaining({id: 'h1', title: 'Notes'})])
+  })
+
+  it('lists an embedded document by its name, with its headings', () => {
+    const embedded = {
+      id: hmId('z6MkSite', {path: ['plan']}),
+      document: {
+        metadata: {name: 'Plan'},
+        content: [{block: {id: 'p1', type: 'Heading', text: 'Goals', attributes: {}}, children: []}],
+      },
+    } as unknown as HMResourceFetchResult
+    const [entry] = getNodesOutline([embedBlock('hm://z6MkSite/plan')], undefined, [embedded])
+    expect(entry).toMatchObject({id: 'embed-1', title: 'Plan', children: [{id: 'p1', title: 'Goals'}]})
+  })
+})
+
+describe('getDraftNodesOutline embeds', () => {
+  it('leaves out an embed whose document is not loaded', () => {
+    const blocks = [{id: 'embed-1', type: 'embed', props: {url: 'hm://z6MkAuthor/z6KaComment', view: 'Content'}}]
+    expect(getDraftOutline(blocks)).toEqual([])
   })
 })
