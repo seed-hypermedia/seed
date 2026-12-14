@@ -822,3 +822,33 @@ func TestListCitations_ParagraphTargetUsesCitationFields(t *testing.T) {
 	require.Equal(t, latest, rows[0].TargetVersion)
 	require.Equal(t, "para+", rows[0].TargetFragment)
 }
+
+func TestListCitations_EditedCommentUsesCurrentLinks(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	oldTarget := createCitDoc(t, srv.idx, kp, "/old", 1, clock, citTitleOp(t, "Old target"))
+	newTarget := createCitDoc(t, srv.idx, kp, "/new", 1, clock, citTitleOp(t, "New target"))
+	host := createCitDoc(t, srv.idx, kp, "/host", 1, clock, citTitleOp(t, "Discussion"))
+	save := func(id blob.TSID, link string) {
+		t.Helper()
+		body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "link", Type: "paragraph", Text: "see target", Link: link}}}
+		mustCreateComment(ctx, t, srv.idx, &srv.me, id, kp.Principal(), host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, clock.next())
+	}
+	body := []blob.CommentBlock{{Block: blob.Block{ID_Good: "link", Type: "paragraph", Text: "see target", Link: oldTarget.iri()}}}
+	original := mustCreateComment(ctx, t, srv.idx, &srv.me, "", kp.Principal(), host.path, []cid.Cid{host.head}, cid.Undef, cid.Undef, body, clock.next())
+	list := func(iri string) *pb.ListCitationsResponse {
+		t.Helper()
+		result, err := srv.ListCitations(ctx, &pb.ListCitationsRequest{Iri: iri, PageSize: 1})
+		require.NoError(t, err)
+		return result
+	}
+	require.Len(t, list(oldTarget.iri()).Citations, 1)
+	save(blob.NewTSID(original.Decoded.BlobTime(), original.Data), newTarget.iri())
+	after := list(oldTarget.iri())
+	require.Empty(t, after.Citations, "editing a comment must remove citations from its superseded body")
+	require.Empty(t, after.NextPageToken)
+	require.Len(t, list(newTarget.iri()).Citations, 1)
+}
