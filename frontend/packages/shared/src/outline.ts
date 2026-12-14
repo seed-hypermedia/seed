@@ -76,12 +76,13 @@ function getEmbedOutline(
             : [],
         })
       }
-    } else {
+    } else if (embedEntity?.document) {
+      // Only a loaded document has a name and headings to show.
       outline.push({
         id: blockId,
-        title: getMetadataName(embedEntity?.document?.metadata),
-        children: embedEntity?.document?.content
-          ? getNodesOutline(embedEntity?.document?.content, embedId, embedEntities, resolvedNames, newVisitedEmbedIds)
+        title: getMetadataName(embedEntity.document.metadata),
+        children: embedEntity.document.content
+          ? getNodesOutline(embedEntity.document.content, embedId, embedEntities, resolvedNames, newVisitedEmbedIds)
           : [],
       })
     }
