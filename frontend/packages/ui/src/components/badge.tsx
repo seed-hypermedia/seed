@@ -17,6 +17,7 @@ const badgeVariants = cva(
         outline: 'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         warning:
           'border-current bg-transparent text-yellow-500 focus-visible:ring-yellow-300 dark:focus-visible:ring-yellow-500/40 dark:border-yellow-500/60',
+        draft: 'border-transparent bg-[#ffe9a1] text-foreground dark:bg-[#5c4813]',
       },
     },
     defaultVariants: {
