@@ -307,6 +307,29 @@ describe('EditableDocumentMetadataFields', () => {
     expect(onMetadata).toHaveBeenLastCalledWith({intro: 'Hello there'})
   })
 
+  it('shows the space name as the title of a published home without an introduction', async () => {
+    const {onMetadata} = await renderFields({name: 'xLavapies', isHomeDocument: true, showEmptySummary: false})
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    expect(title.value).toBe('xLavapies')
+    expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('9/40')
+
+    act(() => {
+      title.value = 'xLavapies news'
+      title.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(onMetadata).toHaveBeenLastCalledWith({intro: 'xLavapies news'})
+
+    await renderFields({name: 'xLavapies', intro: '', isHomeDocument: true, showEmptySummary: false})
+    expect(container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!.value).toBe('')
+  })
+
+  it('leaves the introduction empty before the first home publication', async () => {
+    await renderFields({name: 'New Space', isHomeDocument: true, showEmptySummary: true})
+    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+    expect(title.value).toBe('')
+    expect(title.placeholder).toBe('Introduce your space here')
+  })
+
   it('limits the home introduction to 40 and the summary to 60, with counters', async () => {
     await renderFields({name: 'My Space', intro: 'Hello', summary: '', isHomeDocument: true, showEmptySummary: true})
     const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
