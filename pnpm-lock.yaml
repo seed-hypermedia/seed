@@ -1615,6 +1615,9 @@ importers:
       '@mantine/utils':
         specifier: 6.0.22
         version: 6.0.22(react@18.2.0)
+      '@ramka/react':
+        specifier: 0.1.0
+        version: 0.1.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       '@seed-hypermedia/client':
         specifier: workspace:*
         version: link:../client
@@ -5666,6 +5669,12 @@ packages:
 
   '@radix-ui/rect@1.1.1':
     resolution: {integrity: sha512-HPwpGIzkl28mWyZqG52jiqDJ12waP11Pa1lGoiyUkIEuMLBP0oeK/C89esbXrxsky5we7dfd8U58nm0SgAWpVw==}
+
+  '@ramka/react@0.1.0':
+    resolution: {integrity: sha512-m/zSsCGk6LLbZJ0ePi+1LvLEyQVDj7FhPmMdzSD34QfYVNPZ/LqnrUYzoWBZc2OHtbQGEJuYdg8RXjRibqYz9g==}
+    peerDependencies:
+      react: 18.2.0
+      react-dom: 18.2.0
 
   '@reforged/maker-appimage@5.1.1':
     resolution: {integrity: sha512-KjuMp2UXY2Tca/82J+ocWfNFCULBgBPJugDFn/qOgMfT9rPwmvTMjjJpc4AgtTWIpYJ2eytYbGdi1HLx/pvGQg==}
@@ -19686,6 +19695,11 @@ snapshots:
       '@babel/runtime': 7.29.2
 
   '@radix-ui/rect@1.1.1': {}
+
+  '@ramka/react@0.1.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)':
+    dependencies:
+      react: 18.2.0
+      react-dom: 18.2.0(react@18.2.0)
 
   '@reforged/maker-appimage@5.1.1(bluebird@3.7.2)(supports-color@7.2.0)':
     dependencies:

@@ -304,7 +304,7 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     {
       id: 'blk-video',
       type: 'video',
-      props: {url: '', name: ''},
+      props: {url: '', displaySrc: '/lightbox-test.mp4', name: 'lightbox-test.mp4'},
       content: [],
       children: [],
     } as any,
