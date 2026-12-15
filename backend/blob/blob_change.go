@@ -465,6 +465,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 	ftsWritten := map[string]struct{}{}
 	movedSeen := map[string]struct{}{}
 	var movedBlocks []string
+	deletedBlocks := map[string]struct{}{}
 
 	for op, err := range v.Ops() {
 		opIndex++
@@ -543,6 +544,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			ftsWritten[blk.ID()] = struct{}{}
 		case OpMoveBlocks:
 			for _, blk := range op.Blocks {
+				delete(deletedBlocks, blk)
 				if _, seen := movedSeen[blk]; seen {
 					continue
 				}
@@ -552,6 +554,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 
 		case OpDeleteBlocks:
 			for _, blk := range op.Blocks {
+				deletedBlocks[blk] = struct{}{}
 				if _, done := ftsWritten[blk]; done {
 					continue
 				}
@@ -562,6 +565,20 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			}
 
 		}
+	}
+
+	// A replacement changes content, not placement. A block whose final
+	// placement in this Change is deleted cannot be opened at this revision.
+	if len(deletedBlocks) != 0 {
+		sb.ResourceLinks = slices.DeleteFunc(sb.ResourceLinks, func(link resourceLink) bool {
+			meta, ok := link.Meta.(DocLinkMeta)
+			if !ok {
+				return false
+			}
+
+			_, deleted := deletedBlocks[meta.Anchor]
+			return deleted
+		})
 	}
 
 	// Blocks that were only moved keep their latest indexed text, recorded as an

@@ -775,44 +775,60 @@ change_refs AS MATERIALIZED (
   WHERE sb.type = 'Ref'
   AND sb.resource IS NOT NULL
 ),
-resolved(ref_blob, resource, depth) AS (
-  SELECT DISTINCT sr.ref_blob, sr.resource, 0
+source_redirects AS (
+  SELECT resource, value FROM document_attributes
+  WHERE key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+  AND kind = 's'
+),
+resolved(change_id, ref_blob, resource, depth) AS (
+  SELECT sr.change_id, sr.ref_blob, sr.resource, 0
   FROM change_refs sr
   WHERE sr.generation IS NULL OR EXISTS (
     SELECT 1 FROM document_generations g
     WHERE g.resource = sr.resource AND g.generation = sr.generation AND g.is_deleted = 0
-  )
+  ) OR EXISTS (SELECT 1 FROM source_redirects da WHERE da.resource = sr.resource)
 
   UNION ALL
 
-  SELECT r.ref_blob, target.id, r.depth + 1
+  SELECT r.change_id, r.ref_blob, target.id, r.depth + 1
   FROM resolved r
-  CROSS JOIN document_attributes da
-    ON da.resource = r.resource
-    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
-    AND da.kind = 's'
+  CROSS JOIN source_redirects da ON da.resource = r.resource
   CROSS JOIN resources target ON target.iri = da.value
   WHERE target.id != r.resource
   AND r.depth < 16
 ),
-live_sources AS MATERIALIZED (
-  SELECT r.ref_blob, res.iri, blobs.codec, blobs.multihash, public_keys.principal AS author
+live_destinations AS MATERIALIZED (
+  SELECT DISTINCT r.change_id, r.ref_blob, r.resource
   FROM resolved r
+  WHERE NOT EXISTS (SELECT 1 FROM source_redirects da WHERE da.resource = r.resource)
+  AND EXISTS (
+    SELECT 1 FROM document_generations dg
+    WHERE dg.resource = r.resource
+    AND dg.generation = (SELECT MAX(g2.generation) FROM document_generations g2 WHERE g2.resource = r.resource)
+    AND dg.is_deleted = 0
+    -- A redirect can point at an unrelated document. Only use a destination
+    -- that can actually serve the pinned Change, not merely the live address.
+    AND (r.depth = 0 OR rb64_and_count(dg.changes, rb64_create(r.change_id)) > 0)
+  )
+),
+source_addresses AS (
+  SELECT change_id, ref_blob, resource FROM live_destinations
+  UNION ALL
+  SELECT cr.change_id, cr.ref_blob, cr.resource
+  FROM change_refs cr
+  WHERE EXISTS (SELECT 1 FROM source_redirects da WHERE da.resource = cr.resource)
+  AND NOT EXISTS (
+    SELECT 1 FROM live_destinations d WHERE d.change_id = cr.change_id AND d.ref_blob = cr.ref_blob
+  )
+),
+live_sources AS MATERIALIZED (
+  SELECT r.change_id, r.ref_blob, res.iri, blobs.codec, blobs.multihash, public_keys.principal AS author
+  FROM source_addresses r
   JOIN resources res ON res.id = r.resource
   JOIN structural_blobs sb ON sb.id = r.ref_blob
   JOIN blobs INDEXED BY blobs_metadata ON blobs.id = r.ref_blob
   JOIN public_keys ON public_keys.id = sb.author
-  CROSS JOIN document_generations dg
-    ON dg.resource = r.resource
-    AND dg.generation = (SELECT MAX(g2.generation) FROM document_generations g2 WHERE g2.resource = r.resource)
-  WHERE dg.is_deleted = 0
-  AND ` + sqlaccess.BlobReadable("r.ref_blob", ":readable_areas") + `
-  AND NOT EXISTS (
-    SELECT 1 FROM document_attributes da
-    WHERE da.resource = r.resource
-    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
-    AND da.kind = 's'
-  )
+  WHERE ` + sqlaccess.BlobReadable("r.ref_blob", ":readable_areas") + `
 ),
 candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, anchor,
     target_version, target_fragment, blob_id, link_id, tsid, link_type, target_iri, change_id) AS (
@@ -875,8 +891,7 @@ candidates(source_iri, codec, multihash, author, ts, blob_type, is_pinned, ancho
     target.iri,
     changes.id
   FROM visible_changes AS changes
-  CROSS JOIN change_refs cr ON cr.change_id = changes.id
-  CROSS JOIN live_sources ls ON ls.ref_blob = cr.ref_blob
+  CROSS JOIN live_sources ls ON ls.change_id = changes.id
   -- Document links match the requested IRI even when it now redirects.
   CROSS JOIN resources target ON target.id = :target
 ),
