@@ -11,7 +11,8 @@ export type SeedAgentTab =
   | 'tools'
   | 'prompt'
   | 'permissions'
-  | 'identities'
+  | 'config'
+  | 'identities' // older links; opens the config page
   | 'mcp'
   | 'collaborators'
   | 'settings'

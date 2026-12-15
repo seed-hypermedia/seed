@@ -462,8 +462,10 @@ describe('agent mounting', () => {
     // The prompt page is a subpage of Settings: a back button, and Settings stays the lit tab.
     await page.getByRole('button', {name: 'Back to agent settings', exact: true}).click()
     await page.waitForURL(`${env!.web.baseUrl}/new-local-helper/:settings`)
-    // Settings' Instructions row opens the agent's Home: its instructions are its document.
-    await page.getByRole('button', {name: 'Open Home', exact: true}).click()
+    // Settings has no Instructions row for a mounted agent: its instructions are its document, on Home.
+    await page.getByText('Permissions', {exact: true}).first().waitFor()
+    expect(await page.getByRole('button', {name: 'Open Home', exact: true}).count()).toBe(0)
+    await page.getByTestId('main').getByRole('link', {name: 'Home', exact: true}).click()
     await page.waitForURL(`${env!.web.baseUrl}/new-local-helper`)
     await page.screenshot({path: path.join(tmpdir(), 'seed-agent-prompt.png')})
     expect(await page.getByText('failed to parse account hyper.media', {exact: false}).count()).toBe(0)

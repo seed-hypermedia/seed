@@ -3,35 +3,29 @@ import type {DocumentDestinationSubmitInput} from '../document-destination-dialo
 import {AgentMountDestination, findFreeAgentMountPath, prepareAgentMount, type PreparedAgentMount} from './mount'
 import {type AgentModelRef, type ModelProviderType, type SigningIdentity} from './client'
 import {
-  isLocalAgentServer,
   prefetchAgentDetail,
   useAgentServerHealth,
   useCreateAgent,
   useCreateSigningIdentity,
   useDeleteModelProvider,
   useDeleteSigningIdentity,
-  useImportSigningIdentity,
   useModelProviders,
   useProviderModels,
   useRefreshProviderModels,
   useSaveModelProvider,
-  useLocalAgentServerUrl,
   useRememberAgentServer,
-  useSigningIdentities,
   useUpdateSigningIdentity,
 } from './models'
 import {useNavigate} from './navigation'
 import {CreateServerChoice, useCreateServerChoice} from './server-picker'
 import {AgentWriteScopePicker, grantAgentWriteAccess, type AgentWriteScope} from './write-access'
-import {keyfile} from '@seed-hypermedia/client'
 import type {HMBlockNode, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {getDocumentTitle} from '@shm/shared/content'
-import {useAccount, useResource} from '@shm/shared/models/entity'
+import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
-import {queryAccount} from '@shm/shared/models/queries'
-import {queryClient, useQueryClient} from '@shm/shared/models/query-client'
+import {useQueryClient} from '@shm/shared/models/query-client'
 import {useUniversalAppContext, useUniversalClient} from '@shm/shared/routing'
 import {Button} from '@shm/ui/button'
 import {
@@ -41,10 +35,7 @@ import {
   AlertDialogTitle,
 } from '@shm/ui/components/alert-dialog'
 import {DialogDescription, DialogTitle} from '@shm/ui/components/dialog'
-import {ImportKeyDialog} from '@shm/ui/components/import-key-dialog'
 import {Input} from '@shm/ui/components/input'
-import {Label} from '@shm/ui/components/label'
-import {HMIcon} from '@shm/ui/hm-icon'
 import {SigningIdentityIcon} from './signing-identity-icon'
 import {AVATAR_IMAGE_POLICY, IMAGE_FILE_ACCEPT, processImage} from '@shm/ui/image-processing'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@shm/ui/select-dropdown'
@@ -53,7 +44,7 @@ import {Notice} from '@shm/ui/notice'
 import {SizableText} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
-import {Camera, ChevronDown, ChevronRight, Copy, ExternalLink, FileKey, Plus, RefreshCw, Trash2} from 'lucide-react'
+import {Camera, ChevronDown, ChevronRight, Copy, Plus, RefreshCw, Trash2} from 'lucide-react'
 import {useEffect, useRef, useState} from 'react'
 import {generateAgentName} from './agent-name'
 import {DEFAULT_AGENT_TOOLS} from './agent-tools'
@@ -474,269 +465,6 @@ function AddModelProviderForm({
   )
 }
 
-/** Hostname shown in the remote-import warning; falls back to the raw URL when unparseable. */
-function describeServerHost(serverUrl: string): string {
-  try {
-    return new URL(serverUrl).host
-  } catch {
-    return serverUrl
-  }
-}
-
-export function ManageAgentAccountsDialog({
-  input,
-}: {
-  input: {serverUrl: string; selectedAccountId: string | null | undefined}
-  onClose: () => void
-}) {
-  const identities = useSigningIdentities(input.serverUrl, input.selectedAccountId)
-  const updateIdentity = useUpdateSigningIdentity(input.serverUrl, input.selectedAccountId)
-  const importIdentity = useImportSigningIdentity(input.serverUrl, input.selectedAccountId)
-  const universalClient = useUniversalClient()
-  const localServerUrl = useLocalAgentServerUrl()
-  const isLocalServer = isLocalAgentServer(input.serverUrl, localServerUrl.data)
-  const newAccountDialog = useAppDialog(NewAgentAccountDialog)
-  const deleteAccountDialog = useAppDialog(DeleteAgentAccountDialog, {isAlert: true})
-  const [names, setNames] = useState<Record<string, string>>({})
-  const [saveStates, setSaveStates] = useState<Record<string, 'idle' | 'saving' | 'saved' | 'error'>>({})
-  const [importOpen, setImportOpen] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const importFileInputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    const next: Record<string, string> = {}
-    for (const identity of identities.data || [])
-      next[identity.name] = identity.label || identity.accountId || identity.name
-    setNames(next)
-  }, [identities.data])
-
-  useEffect(() => {
-    const timers: ReturnType<typeof setTimeout>[] = []
-    for (const identity of identities.data || []) {
-      const label = names[identity.name]?.trim()
-      const persisted = identity.label || identity.accountId || identity.name
-      if (!label || label === persisted) continue
-      timers.push(
-        setTimeout(() => {
-          setSaveStates((current) => ({...current, [identity.name]: 'saving'}))
-          void updateIdentity
-            .mutateAsync({name: identity.name, label})
-            .then((result) => {
-              if (result._ !== 'UpdateSigningIdentityResponse') throw new Error('Unexpected update response')
-              setSaveStates((current) => ({...current, [identity.name]: 'saved'}))
-              setTimeout(() => {
-                setSaveStates((current) =>
-                  current[identity.name] === 'saved' ? {...current, [identity.name]: 'idle'} : current,
-                )
-              }, 1800)
-            })
-            .catch((error) => {
-              setSaveStates((current) => ({...current, [identity.name]: 'error'}))
-              toast.error(error instanceof Error ? error.message : 'Could not rename agent account')
-            })
-        }, 1200),
-      )
-    }
-    return () => timers.forEach((timer) => clearTimeout(timer))
-  }, [identities.data, names, updateIdentity])
-
-  async function handleIconSelect(identity: SigningIdentity, file: File) {
-    const label = names[identity.name]?.trim() || identity.label || identity.accountId || identity.name
-    setSaveStates((current) => ({...current, [identity.name]: 'saving'}))
-    try {
-      const data = new Uint8Array(await file.arrayBuffer())
-      const result = await updateIdentity.mutateAsync({
-        name: identity.name,
-        label,
-        icon: {data, mimeType: file.type || undefined, fileName: file.name},
-      })
-      if (result._ !== 'UpdateSigningIdentityResponse') throw new Error('Unexpected update response')
-      setSaveStates((current) => ({...current, [identity.name]: 'saved'}))
-      setTimeout(() => {
-        setSaveStates((current) =>
-          current[identity.name] === 'saved' ? {...current, [identity.name]: 'idle'} : current,
-        )
-      }, 1800)
-    } catch (error) {
-      setSaveStates((current) => ({...current, [identity.name]: 'error'}))
-      toast.error(error instanceof Error ? error.message : 'Could not update agent account icon')
-    }
-  }
-
-  /** Imports the chosen `.hmkey.json`: decrypts client-side, ships only the raw seed. */
-  async function handleImportKey(password: string | undefined) {
-    if (!importFile) throw new Error('Key file is required')
-    if (!importFile.name.endsWith('.hmkey.json')) throw new Error('Key file must end with .hmkey.json')
-    const loaded = await keyfile.load(await importFile.text(), password)
-    // The stored label is a snapshot of the account's REAL profile name, never an invention: the
-    // import publishes nothing, so a made-up label would contradict what the profile actually
-    // says. The key file may carry the name; otherwise the local node usually knows the account
-    // (it is typically the user's own identity being handed to the server). If neither does, the
-    // label stays unset and the row shows the account id until the profile resolves.
-    let label = loaded.payload.profile?.name
-    if (!label) {
-      try {
-        const profile = await queryClient.fetchQuery(queryAccount(universalClient, loaded.publicKey))
-        label = profile?.metadata?.name || undefined
-      } catch {
-        // Unresolvable profile — import without a label rather than storing a fake name.
-      }
-    }
-    const identity = await importIdentity.mutateAsync({seed: loaded.seed, label})
-    toast.success(`Imported ${identity.label || identity.accountId}`)
-  }
-
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-5">
-      <div className="flex flex-col gap-3">
-        <DialogTitle>App environment accounts</DialogTitle>
-        <DialogDescription>
-          Hypermedia accounts that can be used by your agents on this server to write content.
-        </DialogDescription>
-        <DialogDescription>
-          To give an agent access to write content, invite these accounts as collaborators on your spaces or documents.
-        </DialogDescription>
-      </div>
-      <div className="grid gap-3">
-        {identities.data?.map((identity) => (
-          <AgentAccountRow
-            key={identity.id}
-            identity={identity}
-            name={names[identity.name] || ''}
-            saveState={saveStates[identity.name] || 'idle'}
-            onNameChange={(value) => setNames((current) => ({...current, [identity.name]: value}))}
-            onIconSelect={(file) => void handleIconSelect(identity, file)}
-            onDelete={() =>
-              deleteAccountDialog.open({
-                serverUrl: input.serverUrl,
-                selectedAccountId: input.selectedAccountId,
-                name: identity.name,
-                label: names[identity.name]?.trim() || identity.label || identity.accountId || identity.name,
-              })
-            }
-          />
-        ))}
-        {!identities.isLoading && !identities.data?.length ? (
-          <SizableText color="muted">No agent accounts exist on this server yet.</SizableText>
-        ) : null}
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={() => setImportOpen(true)}>
-          <FileKey className="size-4" />
-          Import key
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() =>
-            newAccountDialog.open({serverUrl: input.serverUrl, selectedAccountId: input.selectedAccountId})
-          }
-        >
-          <Plus className="size-4" />
-          New account
-        </Button>
-      </div>
-      {newAccountDialog.content}
-      {deleteAccountDialog.content}
-      <ImportKeyDialog
-        open={importOpen}
-        onOpenChange={(open) => {
-          setImportOpen(open)
-          if (!open) setImportFile(null)
-        }}
-        title="Import Account Key"
-        description="Choose an exported `.hmkey.json` file for this server to sign with. Enter a password only if the key file was exported with encryption."
-        hasFile={!!importFile}
-        renderFileField={({clearError}) => (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="agent-import-key-file">Key file</Label>
-            <input
-              ref={importFileInputRef}
-              id="agent-import-key-file"
-              type="file"
-              accept=".json,application/json"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0] ?? null
-                setImportFile(file)
-                if (file) clearError()
-              }}
-            />
-            <Button type="button" variant="outline" onClick={() => importFileInputRef.current?.click()}>
-              <FileKey className="size-4" />
-              <span className="min-w-0 truncate">{importFile ? importFile.name : 'Choose key file…'}</span>
-            </Button>
-          </div>
-        )}
-        warning={
-          // The key is decrypted locally either way; what differs is where the seed then goes. On
-          // the local server it stays on this machine — a remote server is a trust decision.
-          isLocalServer ? undefined : (
-            <>
-              This will send the account's secret key to <b>{describeServerHost(input.serverUrl)}</b>. That server
-              stores the key and can sign as this account — anyone who controls the server gains full control of the
-              account. Only import a key you are willing to entrust to it.
-            </>
-          )
-        }
-        onImport={handleImportKey}
-      />
-    </div>
-  )
-}
-
-function NewAgentAccountDialog({
-  onClose,
-  input,
-}: {
-  onClose: () => void
-  input: {serverUrl: string; selectedAccountId: string | null | undefined}
-}) {
-  const createIdentity = useCreateSigningIdentity(input.serverUrl, input.selectedAccountId)
-  const [name, setName] = useState('Agent publisher')
-
-  async function handleCreate() {
-    const label = name.trim()
-    if (!label) {
-      toast.error('Account name is required')
-      return
-    }
-    try {
-      const result = await createIdentity.mutateAsync(label)
-      if (result._ !== 'CreateSigningIdentityResponse') throw new Error('Unexpected create response')
-      toast.success('Agent account created')
-      onClose()
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not create agent account')
-    }
-  }
-
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
-      <DialogTitle>New agent account</DialogTitle>
-      <DialogDescription>
-        Create a new server-side HM account key. You can rename it and set up its profile afterward.
-      </DialogDescription>
-      <Input
-        autoFocus
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder="Account name"
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') void handleCreate()
-        }}
-      />
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="ghost" onClick={() => void handleCreate()} disabled={createIdentity.isLoading || !name.trim()}>
-          Create account
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 /** Renames a single agent account and/or uploads a new profile photo. */
 export function EditAgentAccountDialog({
   onClose,
@@ -849,7 +577,8 @@ export function EditAgentAccountDialog({
   )
 }
 
-function DeleteAgentAccountDialog({
+/** Confirms deleting a key from the server for good. */
+export function DeleteAgentAccountDialog({
   onClose,
   input,
 }: {
@@ -862,19 +591,19 @@ function DeleteAgentAccountDialog({
     try {
       const result = await deleteIdentity.mutateAsync(input.name)
       if (result._ !== 'DeleteSigningIdentityResponse') throw new Error('Unexpected delete response')
-      toast.success('Agent account deleted')
+      toast.success('Key deleted')
       onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not delete agent account')
+      toast.error(error instanceof Error ? error.message : 'Could not delete the key')
     }
   }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
-      <AlertDialogTitle>Delete “{input.label}”?</AlertDialogTitle>
+      <AlertDialogTitle>Delete the key “{input.label}”?</AlertDialogTitle>
       <AlertDialogDescription>
-        This agent account will be permanently deleted from this server. This action cannot be undone, and may prevent
-        any agent that signs with this account from writing.
+        The server deletes this key for good. Nothing can publish as this account again, unless you kept an exported key
+        file. What it already published stays.
       </AlertDialogDescription>
       <div className="flex justify-end gap-2">
         <AlertDialogCancel asChild>
@@ -889,122 +618,6 @@ function DeleteAgentAccountDialog({
         >
           Delete account
         </AlertDialogAction>
-      </div>
-    </div>
-  )
-}
-
-function AgentAccountRow({
-  identity,
-  name,
-  saveState,
-  onNameChange,
-  onIconSelect,
-  onDelete,
-}: {
-  identity: SigningIdentity
-  name: string
-  saveState: 'idle' | 'saving' | 'saved' | 'error'
-  onNameChange: (value: string) => void
-  onIconSelect: (file: File) => void
-  onDelete: () => void
-}) {
-  const spawn = useNavigate('spawn')
-  const accountId = identity.accountId
-  const account = useAccount(accountId, {subscribe: true, enabled: !!accountId})
-  const profileId = accountId ? hmId(accountId) : undefined
-  const metadata = account.data
-  // Optimistic local preview of a just-picked image so the new icon shows instantly while the
-  // server uploads, publishes, and the account metadata round-trips back.
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [processingIcon, setProcessingIcon] = useState(false)
-  const uploading = saveState === 'saving' || processingIcon
-
-  // Drop the optimistic preview if the upload failed, reverting to the published icon.
-  useEffect(() => {
-    if (saveState === 'error') setPreviewUrl(null)
-  }, [saveState])
-
-  // Release the object URL when this row unmounts or the preview is replaced.
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
-    }
-  }, [previewUrl])
-
-  async function handleFile(file: File) {
-    setProcessingIcon(true)
-    try {
-      const icon = await processImage(file, AVATAR_IMAGE_POLICY)
-      setPreviewUrl(URL.createObjectURL(icon))
-      onIconSelect(icon)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not process account icon')
-    } finally {
-      setProcessingIcon(false)
-    }
-  }
-
-  return (
-    <div className="border-border flex min-w-0 items-center gap-3 rounded-lg border p-3">
-      <label
-        className="group/icon relative shrink-0 cursor-pointer overflow-hidden rounded-full"
-        style={{width: 36, height: 36}}
-        aria-label="Upload account icon"
-      >
-        <input
-          type="file"
-          accept={IMAGE_FILE_ACCEPT}
-          disabled={uploading}
-          className="absolute inset-0 z-10 cursor-pointer opacity-0 disabled:cursor-default"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            event.target.value = ''
-            if (file) void handleFile(file)
-          }}
-        />
-        {uploading ? (
-          <div className="pointer-events-none absolute inset-0 z-[6] flex items-center justify-center bg-black/40">
-            <Spinner className="text-white" />
-          </div>
-        ) : (
-          <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center bg-black/40 opacity-0 group-hover/icon:opacity-100">
-            <Camera className="size-4 text-white" />
-          </div>
-        )}
-        {previewUrl ? (
-          <img src={previewUrl} alt="" className="h-full w-full object-cover" />
-        ) : (
-          <HMIcon id={profileId} name={metadata?.metadata?.name || name} icon={metadata?.metadata?.icon} size={36} />
-        )}
-      </label>
-      <div className="min-w-0 flex-1">
-        <Input value={name} onChange={(event) => onNameChange(event.target.value)} />
-      </div>
-      <div className="flex min-w-0 flex-none items-center gap-1">
-        {saveState !== 'idle' ? (
-          <SizableText
-            size="xs"
-            color={saveState === 'error' ? undefined : 'muted'}
-            className={saveState === 'error' ? 'text-destructive whitespace-nowrap' : 'whitespace-nowrap'}
-          >
-            {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save failed'}
-          </SizableText>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Open profile in new window"
-          onClick={() => {
-            if (profileId) spawn({key: 'profile', id: profileId})
-          }}
-          disabled={!profileId}
-        >
-          <ExternalLink className="size-4" />
-        </Button>
-        <Button variant="ghost" size="icon" aria-label="Delete account" onClick={onDelete}>
-          <Trash2 className="size-4" />
-        </Button>
       </div>
     </div>
   )

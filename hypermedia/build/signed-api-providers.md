@@ -175,7 +175,7 @@ Request: <!-- id:cIsPq69D -->
 }
 ```
 
-Deletes the encrypted account key that the server holds. The key is also taken away from every agent that could sign with it. An agent that had only this key is left with no signing identity. Profile blobs that were published stay on the network, because published blobs are never removed. Response: `{_: 'DeleteSigningIdentityResponse'; name}`. <!-- id:eeDtnuRx -->
+Deletes the encrypted account key that the server holds. The key is also taken away from every agent that could sign with it and from every host whose private config names it. An agent that had only this key is left with no signing identity. Profile blobs that were published stay on the network, because published blobs are never removed. Response: `{_: 'DeleteSigningIdentityResponse'; name}`. <!-- id:eeDtnuRx -->
 
 # Secrets
 

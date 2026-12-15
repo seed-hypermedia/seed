@@ -64,7 +64,8 @@ function withoutLongStrings(value: unknown): unknown {
 }
 
 /**
- * What a call record keeps of an input or an output, as JSON text. Call records are public, so a
+ * What a call record keeps of an input or an output, as JSON text. A record is kept for the host's
+ * writers and the caller to read, and it should stay small, so a
  * file is recorded as its name, type and size, never its bytes. A value still longer than
  * {@link MAX_RECORDED_VALUE_BYTES} loses its long strings, and one that is long even then is
  * recorded as its size alone.
