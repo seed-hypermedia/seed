@@ -91,6 +91,48 @@ describe('planParentPlacement', () => {
     })
   })
 
+  it('allows ordinary unplaced documents without reading or requiring a parent', async () => {
+    const client = clientFor({})
+    expect(
+      await planParentPlacement({
+        client: client as any,
+        childId: unpackHmId('hm://alice/missing/child')!,
+        unplaced: true,
+      }),
+    ).toMatchObject({status: 'none'})
+    expect(client.request).not.toHaveBeenCalled()
+  })
+
+  it('validates trigger location even when no placement was requested', async () => {
+    for (const [id, resources] of [
+      ['hm://alice', {}],
+      ['hm://alice/missing/trigger', {}],
+      ['hm://alice/notes/trigger', {'hm://alice/notes': plain}],
+    ] as const) {
+      await expect(
+        planParentPlacement({
+          client: clientFor(resources) as any,
+          childId: unpackHmId(id)!,
+          childType: 'hm://hyper.media/trigger',
+          unplaced: true,
+        }),
+      ).rejects.toThrow('A trigger must live directly under an app or an agent')
+    }
+    for (const type of ['app', 'agent']) {
+      const client = clientFor({
+        'hm://alice/host': {type: 'document', document: {content: [], metadata: {type: `hm://hyper.media/${type}`}}},
+      })
+      expect(
+        await planParentPlacement({
+          client: client as any,
+          childId: unpackHmId('hm://alice/host/trigger')!,
+          childType: 'hm://hyper.media/trigger',
+          unplaced: true,
+        }),
+      ).toMatchObject({status: 'none'})
+    }
+  })
+
   it('preserves an explicitly chosen own Collection and refuses an unrelated Collection', async () => {
     const child = unpackHmId('hm://alice/reports/q3')!
     const parentId = unpackHmId('hm://bob/projects/tb')!
@@ -195,12 +237,12 @@ describe('autoLinkChildToParent', () => {
     expect(await autoLinkChildToParent({client: seedClient, ...options})).toBe(true)
 
     const keys = seedClient.request.mock.calls.map((call: unknown[]) => call[0])
-    // The parent, its heads, the change.
-    expect(keys).toEqual(['Resource', 'ListChanges', 'PrepareDocumentChange'])
-    const prepare = seedClient.request.mock.calls[2][1]
+    // The parent, the published child version, the parent's heads, and the change.
+    expect(keys).toEqual(['Resource', 'Resource', 'ListChanges', 'PrepareDocumentChange'])
+    const prepare = seedClient.request.mock.calls[3][1]
     expect(prepare).toMatchObject({account, path: '/notes', baseVersion: head})
     expect(prepare.changes).toHaveLength(2)
-    expect(prepare.changes[0].op.value).toMatchObject({type: 'Embed', link: options.childHmUrl})
+    expect(prepare.changes[0].op.value).toMatchObject({type: 'Embed', link: `${options.childHmUrl}?v=${head}&l`})
     const newBlockId = prepare.changes[0].op.value.id
     expect(prepare.changes[1]).toEqual({
       op: {case: 'moveBlock', value: {blockId: newBlockId, parent: '', leftSibling: 'b'}},
@@ -223,12 +265,13 @@ describe('autoLinkChildToParent', () => {
       parentId: unpackHmId(`hm://${account}`)!,
       parentDocument: parentDocument.document as any,
       childId: unpackHmId(`hm://${account}/plan`)!,
+      childVersion: genesis,
     })
     expect(blobs).toHaveLength(2)
     expect(seedClient.publish).not.toHaveBeenCalled()
     const prepare = seedClient.request.mock.calls.find((call: unknown[]) => call[0] === 'PrepareDocumentChange')[1]
     expect(prepare).toMatchObject({account, path: ''})
-    expect(prepare.changes[0].op.value).toMatchObject({type: 'Embed', link: `hm://${account}/plan`})
+    expect(prepare.changes[0].op.value).toMatchObject({type: 'Embed', link: `hm://${account}/plan?v=${genesis}&l`})
     expect((cborDecode(blobs![1]!.data) as Record<string, any>).path ?? '').toBe('')
   })
 

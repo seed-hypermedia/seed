@@ -56,9 +56,17 @@ export function isCollectionContent(
   )
 }
 
-function includesOrImplicit(includes: unknown): unknown[] {
+export function queryIncludesOrImplicit(includes: unknown): unknown[] {
   if (includes == null || (Array.isArray(includes) && !includes.length)) return [{}]
   return Array.isArray(includes) ? includes : []
+}
+
+/** Shared self-query recognition for persisted blocks and editor/view adapters. */
+export function queryTargetsDocument(includes: unknown, documentId: DocumentAddress): boolean {
+  return queryIncludesOrImplicit(includes).some((include) => {
+    const mode = (include as QueryInclude | null)?.mode || 'Children'
+    return (mode === 'Children' || mode === 'AllDescendants') && queryIncludeTargetsDocument(include, documentId)
+  })
 }
 
 /** Query scope coverage ignores filters, sorting and pagination: those are author choices. */
@@ -71,7 +79,7 @@ export function documentQueryCoversChild(
     return nodes.some((node) => {
       const covered =
         node.block.type === 'Query' &&
-        includesOrImplicit(queryIncludes(node)).some((include) => {
+        queryIncludesOrImplicit(queryIncludes(node)).some((include) => {
           const target = resolveQueryInclude(include, documentId)
           if (!target || target.uid !== childId.uid) return false
           const path = target.path ?? []
@@ -95,13 +103,7 @@ export function documentHasSelfQuery(document: Pick<HMDocument, 'content'>, docu
   function walk(nodes: HMBlockNode[]): boolean {
     return nodes.some(
       (node) =>
-        (node.block.type === 'Query' &&
-          includesOrImplicit(queryIncludes(node)).some((include) => {
-            const mode = (include as QueryInclude | null)?.mode || 'Children'
-            return (
-              (mode === 'Children' || mode === 'AllDescendants') && queryIncludeTargetsDocument(include, documentId)
-            )
-          })) ||
+        (node.block.type === 'Query' && queryTargetsDocument(queryIncludes(node), documentId)) ||
         walk(node.children ?? []),
     )
   }

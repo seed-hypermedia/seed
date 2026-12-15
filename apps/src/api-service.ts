@@ -19320,6 +19320,7 @@ async function publishDocumentCreate(
                 parentId: fresh.parentId,
                 parentDocument: fresh.parentDocument,
                 childId,
+                childVersion: created.version,
                 capability: placement?.capability,
               })
             : null

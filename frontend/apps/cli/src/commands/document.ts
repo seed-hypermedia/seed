@@ -540,14 +540,14 @@ export function registerDocumentCommands(program: Command) {
         // top-level path). Decided before anything is published, so a document that cannot be
         // placed is not created. --no-parent is the author's explicit choice of no place.
         const unplaced = options.parent === false
-        const childId = unplaced ? null : unpackHmId(`hm://${account}${path}`)
+        const childId = unpackHmId(`hm://${account}${path}`)
         let chosenParent: UnpackedHypermediaId | null = null
         if (typeof options.parent === 'string') {
           chosenParent = unpackHmId(options.parent)
           if (!chosenParent) throw new Error(`--parent is not an hm:// document id: ${options.parent}`)
         }
         const placement = childId
-          ? await planParentPlacement({client, childId, parentId: chosenParent, childType: resolvedMeta.type})
+          ? await planParentPlacement({client, childId, parentId: chosenParent, childType: resolvedMeta.type, unplaced})
           : null
         if (placement?.status === 'missing' && (chosenParent || (placement.parentId.path ?? []).length)) {
           throw new Error(
@@ -596,6 +596,7 @@ export function registerDocumentCommands(program: Command) {
                   parentId: placement.parentId,
                   parentDocument: placement.parentDocument,
                   childId,
+                  childVersion: changeBlock.cid.toString(),
                   capability: parentCapability,
                 })) ?? []
             }

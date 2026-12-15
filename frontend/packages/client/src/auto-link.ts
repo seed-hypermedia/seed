@@ -12,14 +12,21 @@
 
 import type {HMDocument, UnpackedHypermediaId} from './hm-types'
 import type {AnySigner} from './signer'
-import {packHmId, unpackHmId} from './hm-types'
+import {unpackHmId} from './hm-types'
 import type {SeedClient} from './client'
 import type {DocumentOperation} from './change'
 import {resolveDocumentState} from './document-state'
 import {documentUpdateBlobs} from './prepare-change'
 import type {CollectedBlob} from './file-to-ipfs'
 import {parentDocumentId} from './apps'
-import {parentPlacementStatus, type ParentPlacementStatus} from './document-placement'
+import {
+  DocumentPlacementRefusedError,
+  parentPlacementStatus,
+  TRIGGER_OUTSIDE_HOST_ERROR,
+  type ParentPlacementStatus,
+} from './document-placement'
+import {HM_TRIGGER_TYPE} from './app-types'
+import {embedReferenceUrl} from './embed-reference'
 export {
   documentContainsLinkToChild,
   documentHasSelfQuery,
@@ -102,14 +109,26 @@ export async function planParentPlacement(opts: {
   childId: UnpackedHypermediaId
   parentId?: UnpackedHypermediaId | null
   childType?: unknown
+  /** Skip placement, while still enforcing structural requirements such as trigger location. */
+  unplaced?: boolean
 }): Promise<ParentPlacementPlan> {
+  const none = {status: 'none', parentId: null, parentDocument: null} as const
+  const isTrigger = opts.childType === HM_TRIGGER_TYPE
+  if (opts.unplaced && !isTrigger) return none
   const chosen = opts.parentId ?? null
-  const parentId = chosen ?? parentDocumentId(opts.childId)
-  if (!parentId) return {status: 'none', parentId: null, parentDocument: null}
+  const parentId = (opts.unplaced ? null : chosen) ?? parentDocumentId(opts.childId)
+  if (!parentId) {
+    if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
+    return none
+  }
   const resource = await opts.client.request('Resource', {...parentId, version: null, latest: true})
-  if (resource.type !== 'document') return {status: 'missing', parentId, parentDocument: null}
+  if (resource.type !== 'document') {
+    if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
+    return {status: 'missing', parentId, parentDocument: null}
+  }
   const parentDocument = resource.document
   const status = parentPlacementStatus(parentDocument, parentId, opts.childId, opts.childType)
+  if (opts.unplaced) return none
   return {status, parentId, parentDocument}
 }
 
@@ -126,9 +145,11 @@ export async function parentPlacementBlobs(opts: {
   parentId: UnpackedHypermediaId
   parentDocument: HMDocument
   childId: UnpackedHypermediaId
+  /** The child's prepared or already-published version; it need not be readable yet. */
+  childVersion: string
   capability?: string
 }): Promise<CollectedBlob[] | null> {
-  const {client, signer, parentId, parentDocument, childId, capability} = opts
+  const {client, signer, parentId, parentDocument, childId, childVersion, capability} = opts
   const parentPath = parentId.path?.length ? `/${parentId.path.join('/')}` : ''
   // The heads to build on. When they are not the version just read, the helper builds the
   // Change itself rather than ask the daemon to place blocks against content that has moved on.
@@ -141,7 +162,7 @@ export async function parentPlacementBlobs(opts: {
     state,
     ops: createAutoLinkOps(
       parentDocument,
-      packHmId({...childId, version: null, latest: null, blockRef: null, blockRange: null}),
+      embedReferenceUrl({...childId, version: null, latest: true, blockRef: null, blockRange: null}, childVersion),
       generateBlockId(),
     ),
     content: parentDocument.content ?? [],
@@ -198,12 +219,16 @@ export async function autoLinkChildToParent(opts: AutoLinkChildToParentOptions):
   }
   if (plan.status !== 'place') return false
 
+  const child = await client.request('Resource', {...childId, version: null, latest: true})
+  if (child.type !== 'document') return false
+
   const blobs = await parentPlacementBlobs({
     client,
     signer,
     parentId: plan.parentId,
     parentDocument: plan.parentDocument,
     childId,
+    childVersion: child.document.version,
     capability,
   })
   if (!blobs) return false

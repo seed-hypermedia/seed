@@ -12,7 +12,6 @@ import {serialize} from 'superjson'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import * as zlib from 'node:zlib'
 import {z} from 'zod/v3'
 import {
   AGENTS_PROTOCOL_HEADER,
@@ -3357,7 +3356,7 @@ describe('api service', () => {
         if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
         const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
         const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
-        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? zlib.zstdDecompressSync(raw) : raw)))
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? Bun.zstdDecompressSync(raw) : raw)))
         return codexStreamResponse([{text: 'Hello'}])
       }) as unknown as typeof fetch
       await svc.message(
@@ -7906,14 +7905,14 @@ describe('api service', () => {
       expect(publishes).toHaveLength(1)
       expect(prepares).toHaveLength(1)
       expect(prepares[0]).toMatchObject({account: signerPublicKey, path: '/notes'})
-      expect(cardLinks(publishes[0]!)).toEqual([report])
+      expect(cardLinks(publishes[0]!)).toEqual([`${report}?v=${created.version}&l`])
 
       // A top-level document is placed in the home document.
       const plan = await write({address: `hm://${signerPublicKey}/plan`, content: 'Plan.', options: {name: 'Plan'}})
       expect(plan.error).toBeUndefined()
       expect(plan.placedIn).toBe(`hm://${signerPublicKey}`)
       expect(prepares[1]).toMatchObject({path: ''})
-      expect(cardLinks(publishes[1]!)).toEqual([`hm://${signerPublicKey}/plan`])
+      expect(cardLinks(publishes[1]!)).toEqual([`hm://${signerPublicKey}/plan?v=${plan.version}&l`])
 
       // A parent that lists its children with a Query needs no Card...
       const entry = `hm://${signerPublicKey}/log/entry`
@@ -7931,7 +7930,7 @@ describe('api service', () => {
       expect(chosen.error).toBeUndefined()
       expect(chosen.placedIn).toBe(notes)
       expect(prepares[2]).toMatchObject({path: '/notes'})
-      expect(cardLinks(publishes[3]!)).toEqual([`hm://${signerPublicKey}/log/other`])
+      expect(cardLinks(publishes[3]!)).toEqual([`hm://${signerPublicKey}/log/other?v=${chosen.version}&l`])
 
       // A parent this signer cannot write refuses the create: nothing is published.
       const refused = await write({

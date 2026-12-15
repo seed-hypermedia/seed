@@ -2,6 +2,7 @@ import {hmId, unpackHmId} from '../utils/entity-id-url'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {nanoid} from 'nanoid'
 import {assign, createActor, fromPromise, setup, toPromise} from 'xstate'
+import {DocumentCleanupPrimaryUnconfirmedError} from '../utils/document-cleanup-primary'
 
 /** Legacy snapshot key, read only when migrating an installation without a durable job store. */
 export const CLEANUP_MACHINE_STORAGE_KEY = 'DocumentCardCleanupMachineSnapshot-v001'
@@ -218,7 +219,9 @@ function migrateCleanupJob(raw: LegacyCleanupJob): DocumentCardCleanupJob {
     ...(container ? {container} : {}),
     state: ['awaitingPrimary', 'loadingParent', 'updating', 'publishing', 'verifying', 'failed'].includes(job.state)
       ? 'idle'
-      : job.state,
+      : job.state === 'skippedTerminal' && job.failureReason === 'permission_denied'
+        ? 'failedNeedsAttention'
+        : job.state,
     maxRetries: job.maxRetries ?? 3,
     ...(job.operation === 'add' ? {cardBlockId: job.cardBlockId || nanoid(10)} : {}),
   }
@@ -388,7 +391,8 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
     },
     actors: {
       verifyPrimary: fromPromise(async ({input}: {input: JobContext}) => {
-        if (!effects.verifyPrimaryOutcome) throw new Error('Confirmation required: primary action outcome is unknown')
+        if (!effects.verifyPrimaryOutcome)
+          throw new DocumentCleanupPrimaryUnconfirmedError('Confirmation required: primary action outcome is unknown')
         await effects.verifyPrimaryOutcome(input.job)
       }),
       findTemporaryCard: fromPromise(async ({input}: {input: JobContext}) => effects.findTemporaryCard?.(input.job)),
@@ -423,6 +427,7 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
     },
     guards: {
       terminalMutationFailure: ({event}) => isTerminalMutationError(event.error),
+      primaryNeedsReview: ({event}) => event.error instanceof DocumentCleanupPrimaryUnconfirmedError,
     },
     actions: {
       state: assign(({context}, params: {state: DocumentCardCleanupJobState}) => ({
@@ -470,7 +475,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
         job: updateJob(
           context.job,
           {
-            state: 'skippedTerminal',
+            state:
+              isTerminalMutationError(event.error) && event.error.reason === 'permission_denied'
+                ? 'failedNeedsAttention'
+                : 'skippedTerminal',
             lastError: toErrorMessage(event.error),
             failureReason: isTerminalMutationError(event.error) ? event.error.reason : undefined,
             nextRunAt: undefined,
@@ -539,7 +547,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
             target: 'routing',
             actions: [assign(({context}) => ({job: {...context.job, primaryConfirmed: true}})), 'progress'],
           },
-          onError: {target: 'attention', actions: 'failure'},
+          onError: [
+            {guard: 'primaryNeedsReview', target: 'attention', actions: 'failure'},
+            {target: 'failed', actions: 'failure'},
+          ],
         },
       },
       attention: {type: 'final', entry: [{type: 'state', params: {state: 'failedNeedsAttention'}}, 'progress']},
