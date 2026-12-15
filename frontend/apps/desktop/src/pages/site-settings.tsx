@@ -1,4 +1,4 @@
-import {MembersSettings} from '@/components/site-settings-members'
+import {AccessSettings} from '@/components/site-settings-access'
 import {WebDomainSettings} from '@/components/site-settings-web-domain'
 import {useUpdateHomeDocument} from '@/models/site'
 import {fileUpload} from '@/utils/file-upload'
@@ -32,7 +32,7 @@ import {Globe, Image as ImageIcon, MonitorCog, Navigation as NavigationIcon, Use
 import {type ReactNode, useState} from 'react'
 
 // Tabs of the site settings page
-type SiteSettingsSection = 'general' | 'identity' | 'navigation' | 'web-domain' | 'members'
+type SiteSettingsSection = 'general' | 'identity' | 'navigation' | 'web-domain' | 'access'
 
 type SiteSettingsTabConfig = {
   key: SiteSettingsSection
@@ -44,8 +44,8 @@ const SITE_SETTINGS_TAB_CONFIG: SiteSettingsTabConfig[] = [
   {key: 'general', icon: MonitorCog, label: 'General'},
   {key: 'identity', icon: ImageIcon, label: 'Identity'},
   {key: 'navigation', icon: NavigationIcon, label: 'Navigation'},
+  {key: 'access', icon: Users, label: 'Access'},
   {key: 'web-domain', icon: Globe, label: 'Web Domain'},
-  {key: 'members', icon: Users, label: 'Members'},
 ]
 
 /** Map a URL subpath to its tab. */
@@ -53,7 +53,7 @@ function sectionForTab(tab: SiteSettingsTab | undefined): SiteSettingsSection {
   if (tab === 'identity') return 'identity'
   if (tab === 'navigation') return 'navigation'
   if (tab === 'web-domain') return 'web-domain'
-  if (tab === 'members' || tab === 'writers' || tab === 'email-subscribers') return 'members'
+  if (tab === 'access' || tab === 'members' || tab === 'writers' || tab === 'email-subscribers') return 'access'
   return 'general'
 }
 
@@ -127,7 +127,7 @@ export default function SiteSettings() {
                   </OwnerTab>
                 )}
                 {activeSection === 'web-domain' && <WebDomainSettings siteId={route.id} />}
-                {activeSection === 'members' && <MembersSettings siteId={route.id} activeTab={route.tab} />}
+                {activeSection === 'access' && <AccessSettings siteId={route.id} activeTab={route.tab} />}
               </div>
             </ScrollArea>
           </div>

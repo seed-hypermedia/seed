@@ -825,6 +825,7 @@ export function useSiteMembers(id: UnpackedHypermediaId | null | undefined) {
     accounts,
     isLoading: collaborators.isLoading,
     isInitialLoading: collaborators.isInitialLoading,
+    isError: collaborators.isError,
   }
 }
 

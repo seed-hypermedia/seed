@@ -394,6 +394,7 @@ export const siteSettingsTabSchema = z.enum([
   'identity',
   'navigation',
   'web-domain',
+  'access',
   'members',
   'writers',
   'email-subscribers',

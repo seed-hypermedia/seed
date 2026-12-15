@@ -99,6 +99,7 @@ describe('hypermediaUrlToRoute', () => {
     // Plain settings are untouched, and the site's own settings page keeps its tabs.
     expect(hypermediaUrlToRoute('hm://alice/team/helper/:settings')).toMatchObject({agentView: 'settings'})
     expect(hypermediaUrlToRoute('hm://alice/:settings/members')).toMatchObject({key: 'site-settings', tab: 'members'})
+    expect(hypermediaUrlToRoute('hm://alice/:settings/access')).toMatchObject({key: 'site-settings', tab: 'access'})
   })
 
   test('a run of a mounted agent has the same document URL on the web and in the desktop omnibar', () => {

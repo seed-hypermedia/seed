@@ -596,6 +596,7 @@ export function orderDocumentMenuItems(items: MenuItemType[]): MenuItemType[] {
     'app-revoke',
     'new',
     'add-raw-field',
+    'share-access',
     'space-settings',
     'versions',
     'convert-to-collection',
@@ -3105,6 +3106,16 @@ function DocumentBody({
       onClick: () => navigate({key: 'site-settings', id: hmId(docId.uid), tab: 'general'}),
     }
   }, [isHomeDoc, isSiteOwner, isAgentDocument, navigate, docId.uid])
+  // Opens the Access section of Space Settings, so it is offered exactly where Space Settings is.
+  const shareAccessMenuItem = useMemo<MenuItemType | null>(() => {
+    if (!spaceSettingsMenuItem) return null
+    return {
+      key: 'share-access',
+      label: 'Share space access',
+      icon: <Users className="size-4" />,
+      onClick: () => navigate({key: 'site-settings', id: hmId(docId.uid), tab: 'access'}),
+    }
+  }, [spaceSettingsMenuItem, navigate, docId.uid])
   // On the Attributes page, a field outside the attributes schema is added from the options menu.
   const addRawFieldMenuItem = useMemo<MenuItemType | null>(() => {
     if (!canEditCurrentRoute || route.key !== 'metadata') return null
@@ -3180,6 +3191,7 @@ function DocumentBody({
         onClick: managePagePermissions,
       })
     if (inspectMenuItem) unorderedItems.push(inspectMenuItem)
+    if (shareAccessMenuItem) unorderedItems.push(shareAccessMenuItem)
     if (spaceSettingsMenuItem) unorderedItems.push(spaceSettingsMenuItem)
     // An agent's tab bar has no Attributes tab; the options menu opens that panel instead.
     if (isAgentDocument && !documentPage)
@@ -3215,6 +3227,7 @@ function DocumentBody({
     extraMenuItems,
     citationFragmentToggleMenuItem,
     inspectMenuItem,
+    shareAccessMenuItem,
     spaceSettingsMenuItem,
     isAgentDocument,
     addRawFieldMenuItem,

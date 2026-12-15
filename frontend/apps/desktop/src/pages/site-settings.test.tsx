@@ -6,7 +6,7 @@ import {expect, test, vi} from 'vitest'
 import SiteSettings from './site-settings'
 
 const mocks = vi.hoisted(() => ({process: vi.fn(), prepare: vi.fn(), crop: vi.fn(), upload: vi.fn(), save: vi.fn()}))
-vi.mock('@/components/site-settings-members', () => ({MembersSettings: () => null}))
+vi.mock('@/components/site-settings-access', () => ({AccessSettings: () => null}))
 vi.mock('@/components/site-settings-web-domain', () => ({WebDomainSettings: () => null}))
 vi.mock('@/models/site', () => ({useUpdateHomeDocument: () => ({mutateAsync: mocks.save, isPending: false})}))
 vi.mock('@/utils/file-upload', () => ({fileUpload: mocks.upload}))

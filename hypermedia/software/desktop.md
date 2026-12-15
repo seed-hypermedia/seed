@@ -142,6 +142,14 @@ The inbox page reads a local copy of the account's notification state. The main 
 
 A link to a site's `/hm/create-site` page opens the app's own **Create a space** panel instead of a page. As on the [web app](./web.md), the form comes first. Without an identity, the app asks you to sign in or create one when you submit. If the account already has a [space](../protocol/spaces.md), the panel offers **Go to your space** or **Use a different account**, which creates a new identity.
 
+## Sharing access to a space
+
+The owner of a [space](../protocol/spaces.md) manages who has access in the **Access** section of the space settings. Open it from the gear in the top bar, or with **Share space access** in the options menu of the space's home document. Only the desktop app has this section, because a grant is signed with the space's own key.
+
+- The section says whether the space is public or [private](../protocol/privacy.md). It can't be switched there.
+- **People with access** lists the owner, the writers and, in a public space, the members who joined. Joining a private space does not let anyone read it.
+- **Share access** finds people who already have a Seed account and makes them writers of the whole space at once. They can edit everything in it and, in a private space, they can read it. There is no read-only access, and access can't be removed later, because [capabilities](../capability.md) have no reader role and no revocation.
+
 ## Publishing to a domain
 
 After you first publish a new [space](../protocol/spaces.md) in public, the app offers to publish it to a web domain. The space settings also have a **Web Domain** page. The [web app](./web.md) has the same flow, and one page describes it: [Publishing a space to a domain](../operate/publishing-to-a-domain.md).

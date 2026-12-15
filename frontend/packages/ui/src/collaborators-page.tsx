@@ -1,5 +1,6 @@
 import * as Ariakit from '@ariakit/react'
 import {CompositeInput} from '@ariakit/react-core/composite/composite-input'
+import {resolveHypermediaUrl, type DomainResolverFn} from '@seed-hypermedia/client'
 import {
   HMCapability,
   HMListDocumentCollaboratorsOutput,
@@ -9,11 +10,9 @@ import {
   HMSiteMember,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {resolveHypermediaUrl, type DomainResolverFn} from '@seed-hypermedia/client'
 import {useRouteLink} from '@shm/shared'
+import {getProfileName, UNKNOWN_PROFILE_NAME} from '@shm/shared/content'
 import {useAddCapabilities, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
-import {useInlineMentions} from '@shm/shared/models/inline-mentions'
-import {mentionCandidateSubtitle} from '@shm/shared/models/mention-ranking'
 import {
   useAccount,
   useCapabilities,
@@ -21,12 +20,13 @@ import {
   useSelectedAccountId,
   useSiteMembers,
 } from '@shm/shared/models/entity'
-import {getProfileName, UNKNOWN_PROFILE_NAME} from '@shm/shared/content'
+import {useInlineMentions} from '@shm/shared/models/inline-mentions'
+import {mentionCandidateSubtitle} from '@shm/shared/models/mention-ranking'
 import {hmId, hmIdToURL, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState} from 'react'
+import {AccountAvatar, LoadedAccountAvatar} from './account-avatar'
 import {Button} from './button'
 import './combobox.css'
-import {AccountAvatar, LoadedAccountAvatar} from './account-avatar'
 import {ArrowRight, X} from './icons'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
@@ -158,6 +158,7 @@ export function AccountSearchInput({
   excludeUids,
   domainResolver,
   siteUid,
+  listPosition,
 }: {
   label: string
   placeholder?: string
@@ -167,6 +168,8 @@ export function AccountSearchInput({
   excludeUids?: string[]
   domainResolver?: DomainResolverFn
   siteUid?: string
+  /** 'auto' moves the results above the field when they don't fit under it. 'below' scrolls them instead. */
+  listPosition?: 'auto' | 'below'
 }) {
   const [search, setSearch] = useState('')
   const selectedAccountId = useSelectedAccountId()
@@ -224,6 +227,7 @@ export function AccountSearchInput({
         values={values}
         onValuesChange={onValuesChange}
         placeholder={placeholder}
+        listPosition={listPosition}
       >
         {mentionResults.isFetching && !matches.length ? (
           <div className="text-muted-foreground px-4 py-2 text-sm">Searching…</div>
@@ -568,11 +572,22 @@ interface TagInputProps extends Omit<Ariakit.ComboboxProps, 'onChange'> {
   values?: Array<SearchResult>
   onValuesChange?: (values: Array<SearchResult>) => void
   defaultValues?: Array<SearchResult>
+  listPosition?: 'auto' | 'below'
 }
 
 const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function TagInput(props, ref) {
-  const {label, defaultValue, value, onChange, defaultValues, values, onValuesChange, children, ...comboboxProps} =
-    props
+  const {
+    label,
+    defaultValue,
+    value,
+    onChange,
+    defaultValues,
+    values,
+    onValuesChange,
+    listPosition = 'auto',
+    children,
+    ...comboboxProps
+  } = props
 
   const comboboxRef = useRef<HTMLInputElement>(null)
   const defaultComboboxId = useId()
@@ -608,6 +623,20 @@ const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function TagInput(p
   })
 
   const selectedValues = select.useState('value')
+  const isListOpen = combobox.useState('open')
+
+  // A modal dialog closes on Escape from a document-level capture listener, before the list sees the
+  // key. Catch it on the window first, so Escape closes the list and keeps the people already picked.
+  useEffect(() => {
+    if (!isListOpen) return
+    const closeListOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      combobox.hide()
+    }
+    window.addEventListener('keydown', closeListOnEscape, {capture: true})
+    return () => window.removeEventListener('keydown', closeListOnEscape, {capture: true})
+  }, [isListOpen, combobox])
 
   // Reset the combobox value whenever an item is checked or unchecked.
   useEffect(() => combobox.setValue(''), [selectedValues, combobox])
@@ -700,13 +729,19 @@ const TagInput = forwardRef<HTMLInputElement, TagInputProps>(function TagInput(p
           portal
           sameWidth
           gutter={8}
+          flip={listPosition === 'auto'}
           className="pointer-events-auto"
           render={
             <Ariakit.SelectList
               // @ts-expect-error
               store={select}
               render={
-                <div className="border-border z-100 max-h-96 overflow-y-auto rounded-md border bg-white shadow-lg dark:bg-black" />
+                <div
+                  className="border-border z-100 max-h-96 overflow-y-auto rounded-md border bg-white shadow-lg dark:bg-black"
+                  style={
+                    listPosition === 'below' ? {maxHeight: 'min(24rem, var(--popover-available-height))'} : undefined
+                  }
+                />
               }
             />
           }

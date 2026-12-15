@@ -158,9 +158,10 @@ describe('orderDocumentMenuItems', () => {
         item('directory'),
         item('versions'),
         item('space-settings'),
+        item('share-access'),
         item('new'),
       ]).map(({key}) => key),
-    ).toEqual(['new', 'space-settings', 'versions', 'copy-link', 'move', 'export', 'inspect', 'delete'])
+    ).toEqual(['new', 'share-access', 'space-settings', 'versions', 'copy-link', 'move', 'export', 'inspect', 'delete'])
   })
 })
 

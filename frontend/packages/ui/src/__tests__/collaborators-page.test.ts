@@ -259,6 +259,37 @@ describe('collaborator invitations', () => {
     expect(document.body.querySelector('.max-h-96.overflow-y-auto.border.shadow-lg')).not.toBeNull()
   })
 
+  it('closes the results on Escape before a surrounding dialog hears the key', async () => {
+    selectedCapabilityState.value = capability('publisher', id('publisher'))
+    act(() => {
+      root.render(React.createElement(CollaboratorsPage, {docId: id('publisher')}))
+    })
+    const input = container.querySelector<HTMLInputElement>('input[placeholder="Invite members"]')!
+    await act(async () => {
+      input.focus()
+      input.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}))
+      await Promise.resolve()
+    })
+    expect(input.getAttribute('aria-expanded')).toBe('true')
+
+    // Dialogs listen for Escape here.
+    const dialogListener = vi.fn()
+    document.addEventListener('keydown', dialogListener, {capture: true})
+    const pressEscape = () =>
+      act(async () => {
+        input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+        await Promise.resolve()
+      })
+
+    await pressEscape()
+    expect(input.getAttribute('aria-expanded')).toBe('false')
+    expect(dialogListener).not.toHaveBeenCalled()
+
+    await pressEscape()
+    expect(dialogListener).toHaveBeenCalledTimes(1)
+    document.removeEventListener('keydown', dialogListener, {capture: true})
+  })
+
   it('maps only canonical account candidates and respects identity names', () => {
     const candidates: HMMentionCandidate[] = [
       {
