@@ -863,3 +863,103 @@ func TestListCitations_SkipsBlockDeletedInCitingEdit(t *testing.T) {
 	require.Len(t, citations, 1)
 	require.Equal(t, "L2", citations[0].SourceContext)
 }
+
+func TestListCitations_SkipsLinksAbsentFromPinnedRevision(t *testing.T) {
+	for _, tc := range []string{"parent-deleted", "replacement-overwritten"} {
+		t.Run(tc, func(t *testing.T) {
+			ctx := t.Context()
+			srv := newTestDocsAPI(t, "alice")
+			kp := srv.me.Account
+			clock := newCitClock()
+			target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+			source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citBlockOps("ROOT", "root")...)
+
+			id := "ROOT"
+			if tc == "parent-deleted" {
+				id = "KID"
+			}
+
+			put := func(link string) blob.OpMap {
+				return blob.NewOpReplaceBlock(blob.Block{ID_Good: id, Type: "paragraph", Text: "updated", Link: link})
+			}
+			if tc == "parent-deleted" {
+				source.edit(t, clock, blob.NewOpMoveBlocks("ROOT", []string{id}, nil), put(target.iri()), blob.NewOpDeleteBlocks([]string{"ROOT"}))
+			} else {
+				source.edit(t, clock, put(target.iri()), put(""))
+			}
+
+			doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: source.path, Version: source.head.String()})
+			require.NoError(t, err)
+
+			if tc == "parent-deleted" {
+				require.Empty(t, doc.Content)
+			} else {
+				require.Len(t, doc.Content, 1)
+				require.Empty(t, doc.Content[0].Block.Link)
+			}
+
+			require.Empty(t, refCitations(listCitationsAll(t, srv, target.iri())), "revision has no visible backlink")
+		})
+	}
+}
+
+func TestListCitations_UsesCanonicalInheritedPlacement(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		attach     bool
+		deleteRoot bool
+		tryCycle   bool
+		want       bool
+	}{
+		{name: "ancestor already deleted", attach: true, deleteRoot: true},
+		{name: "detached", attach: false},
+		{name: "cyclic move cannot restore deleted parent", attach: true, deleteRoot: true, tryCycle: true},
+		{name: "reachable by inherited placement", attach: true, want: true},
+		{name: "cyclic move preserves reachable placement", attach: true, tryCycle: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			srv := newTestDocsAPI(t, "alice")
+			kp := srv.me.Account
+			clock := newCitClock()
+			target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+
+			source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citBlockOps("ROOT", "root")...)
+			if tc.attach {
+				source.edit(t, clock, blob.NewOpMoveBlocks("ROOT", []string{"MID"}, nil), blob.NewOpMoveBlocks("MID", []string{"KID"}, nil))
+			}
+
+			if tc.deleteRoot {
+				source.edit(t, clock, blob.NewOpDeleteBlocks([]string{"ROOT"}))
+			}
+
+			ops := []blob.OpMap{blob.NewOpReplaceBlock(blob.Block{ID_Good: "KID", Type: "paragraph", Text: "link", Link: target.iri()})}
+			if tc.tryCycle {
+				ops = append(ops, blob.NewOpMoveBlocks("KID", []string{"ROOT"}, nil))
+			}
+
+			source.edit(t, clock, ops...)
+			doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: source.path, Version: source.head.String()})
+			require.NoError(t, err)
+
+			citations := refCitations(listCitationsAll(t, srv, target.iri()))
+			if tc.want {
+				require.Len(t, doc.Content, 1)
+				kid := doc.Content[0].Children[0].Children[0].Block
+				require.Equal(t, "KID", kid.Id)
+				require.Equal(t, target.iri(), kid.Link)
+				require.Len(t, citations, 1)
+				require.Equal(t, kid.Id, citations[0].SourceContext)
+				require.Equal(t, source.head.String(), citations[0].SourceVersion)
+			} else {
+				for _, root := range doc.Content {
+					require.NotEqual(t, "KID", root.Block.Id)
+					require.Empty(t, root.Children)
+				}
+
+				require.Empty(t, citations)
+			}
+		})
+	}
+}
