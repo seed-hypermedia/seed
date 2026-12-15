@@ -307,27 +307,20 @@ describe('EditableDocumentMetadataFields', () => {
     expect(onMetadata).toHaveBeenLastCalledWith({intro: 'Hello there'})
   })
 
-  it('shows the space name as the title of a published home without an introduction', async () => {
-    const {onMetadata} = await renderFields({name: 'xLavapies', isHomeDocument: true, showEmptySummary: false})
-    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
-    expect(title.value).toBe('xLavapies')
-    expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('9/40')
+  it('prompts editors for an introduction instead of showing the space name', async () => {
+    for (const showEmptySummary of [false, true]) {
+      const {onMetadata} = await renderFields({name: 'xLavapies', isHomeDocument: true, showEmptySummary})
+      const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
+      expect(title.value).toBe('')
+      expect(title.placeholder).toBe('Introduce your space here')
+      expect(document.getElementById(title.getAttribute('aria-describedby')!)?.textContent).toBe('0/40')
 
-    act(() => {
-      title.value = 'xLavapies news'
-      title.dispatchEvent(new Event('input', {bubbles: true}))
-    })
-    expect(onMetadata).toHaveBeenLastCalledWith({intro: 'xLavapies news'})
-
-    await renderFields({name: 'xLavapies', intro: '', isHomeDocument: true, showEmptySummary: false})
-    expect(container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!.value).toBe('')
-  })
-
-  it('leaves the introduction empty before the first home publication', async () => {
-    await renderFields({name: 'New Space', isHomeDocument: true, showEmptySummary: true})
-    const title = container.querySelector<HTMLTextAreaElement>('[aria-label="Document title"]')!
-    expect(title.value).toBe('')
-    expect(title.placeholder).toBe('Introduce your space here')
+      act(() => {
+        title.value = 'News from Lavapiés'
+        title.dispatchEvent(new Event('input', {bubbles: true}))
+      })
+      expect(onMetadata).toHaveBeenLastCalledWith({intro: 'News from Lavapiés'})
+    }
   })
 
   it('limits the home introduction to 40 and the summary to 60, with counters', async () => {
