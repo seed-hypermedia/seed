@@ -1,6 +1,7 @@
 package documents
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -960,6 +961,73 @@ func TestListCitations_UsesCanonicalInheritedPlacement(t *testing.T) {
 
 				require.Empty(t, citations)
 			}
+		})
+	}
+}
+
+func TestListCitations_MergeReindexParity(t *testing.T) {
+	for _, escape := range []bool{false, true} {
+		name := "parent stays deleted"
+		if escape {
+			name = "child moved back to root"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			srv := newTestDocsAPI(t, "alice")
+			kp := srv.me.Account
+			clock := newCitClock()
+			target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citBlockOps("TARGET", "target")...)
+			src := createCitDoc(t, srv.idx, kp, "/source", 1, clock, append(citBlockOps("ROOT", "root"), blob.NewOpMoveBlocks("ROOT", []string{"KID"}, nil))...)
+			genesis := src.genesis
+			makeChange := func(depth int, deps []cid.Cid, ops ...blob.OpMap) blob.Encoded[*blob.Change] {
+				slices.SortFunc(deps, func(a, b cid.Cid) int { return cmp.Compare(a.KeyString(), b.KeyString()) })
+				ch, err := blob.NewChange(kp, genesis, deps, depth, blob.ChangeBody{OpCount: len(ops), Ops: ops}, clock.next())
+				require.NoError(t, err)
+				return ch
+			}
+			a := makeChange(1, []cid.Cid{genesis}, blob.NewOpDeleteBlocks([]string{"ROOT"}))
+
+			bOps := []blob.OpMap{citTitleOp(t, "branch B")}
+			if escape {
+				bOps = append(bOps, blob.NewOpMoveBlocks("", []string{"KID"}, nil))
+			}
+
+			b := makeChange(1, []cid.Cid{genesis}, bOps...)
+			merge := makeChange(2, []cid.Cid{b.CID, a.CID}, blob.NewOpReplaceBlock(blob.Block{ID_Good: "KID", Type: "paragraph", Text: "link", Link: target.iri() + "#TARGET"}))
+			// Store in noncausal order to exercise the stash path and a rebuild with the same input order.
+			for _, ch := range []blob.Encoded[*blob.Change]{b, merge, a} {
+				require.NoError(t, srv.idx.Put(ctx, ch))
+			}
+
+			src.head = merge.CID
+			src.depth = 2
+			src.publishRef(t, clock)
+			req := &pb.ListCitationsRequest{Iri: target.iri() + "#TARGET", PageSize: 1}
+			before, err := srv.ListCitations(ctx, req)
+			require.NoError(t, err)
+
+			expected := 0
+			if escape {
+				expected = 1
+			}
+
+			require.Len(t, before.Citations, expected)
+			doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: src.path, Version: merge.CID.String()})
+			require.NoError(t, err)
+			require.Len(t, doc.Content, expected)
+
+			if escape {
+				require.Equal(t, "KID", doc.Content[0].Block.Id)
+				require.Equal(t, req.Iri, doc.Content[0].Block.Link)
+				require.Equal(t, merge.CID.String(), before.Citations[0].SourceVersion)
+				require.Equal(t, "KID", before.Citations[0].SourceContext)
+			}
+
+			require.NoError(t, srv.idx.Reindex(ctx))
+			after, err := srv.ListCitations(ctx, req)
+			require.NoError(t, err)
+			require.True(t, proto.Equal(before, after), "before=%v after=%v", before, after)
 		})
 	}
 }
