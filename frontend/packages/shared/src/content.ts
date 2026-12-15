@@ -12,11 +12,11 @@ import type {
 import {entityQueryPathToHmIdPath, normalizeDate, unpackHmId} from './utils'
 import {queryTargetsDocument} from '@seed-hypermedia/client/document-placement'
 
-/** Placeholder shown for a person (account) whose profile has no name. */
-export const UNKNOWN_PROFILE_NAME = 'Unknown Profile'
+/** Placeholder shown for a person (account) whose profile has no name (legacy accounts). */
+export const UNKNOWN_PROFILE_NAME = 'Empty Profile Name'
 
-/** Placeholder shown for a space whose home document has no name. */
-export const UNKNOWN_SPACE_NAME = 'Unknown Space'
+/** Placeholder shown for a space whose home document has no name (legacy spaces). */
+export const UNKNOWN_SPACE_NAME = 'Empty Space Name'
 
 /** A person's display name: the profile name, or the placeholder when missing. */
 export function getProfileName(metadata?: HMMetadata | null): string {
