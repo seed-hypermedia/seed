@@ -934,7 +934,7 @@ export const Comment = memo(function Comment({
           <CommentContent comment={comment} selection={selection} />
         )}
 
-        {!isEntirelyHighlighted && !isEditing && enableReplies && (
+        {!isEditing && enableReplies && (
           <div className="flex items-center gap-2 py-1">
             {commentsContext.onReplyClick ? (
               <Button
