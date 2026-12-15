@@ -62,6 +62,11 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Previously indexed Changes can cite a block deleted by the same Change.
+	// Rebuild resource links from signed history with the corrected indexer.
+	{Version: "2026-12-15.005700", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return scheduleReindex(conn)
+	}},
 	// Stashed blobs are woken through what they wait for, instead of by
 	// searching the JSON of every stashed blob each time a Change, a Comment,
 	// a placement or a signer's authority arrives. Indexing works the same, so

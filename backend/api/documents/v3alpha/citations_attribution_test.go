@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -810,4 +811,55 @@ func TestListCitations_PinnedEnrichmentIndependentOfOrder(t *testing.T) {
 	}
 
 	require.Equal(t, maxTargetVersionLoads, enriched)
+}
+
+func TestListCitations_RedirectOnlySourceKeepsReadableRevision(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citLinkOps("L1", "the link", target.iri())...)
+	destination := createCitDoc(t, srv.idx, kp, "/destination", 1, clock, citBlockOps("different", "Unrelated history")...)
+	redirect, err := blob.NewRefRedirect(kp, source.generation+1, source.genesis, kp.Principal(), source.path, blob.RedirectTarget{Space: kp.Principal(), Path: destination.path}, clock.next())
+	require.NoError(t, err)
+	require.NoError(t, srv.idx.Put(ctx, redirect))
+
+	// The original path can serve the pinned change even after the redirect.
+	original, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: source.path, Version: source.head.String()})
+	require.NoError(t, err)
+	require.Equal(t, "L1", original.Content[0].Block.Id)
+	citations := refCitations(listCitationsAll(t, srv, target.iri()))
+	require.Len(t, citations, 1)
+	c := citations[0]
+	path := strings.TrimPrefix(c.Source, citIRI(kp, ""))
+	doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: path, Version: c.GetSourceVersion()})
+	require.NoError(t, err, "citation should open at its returned address and revision")
+	require.Len(t, doc.Content, 1)
+	require.Equal(t, c.SourceContext, doc.Content[0].Block.Id)
+	require.Equal(t, target.iri(), doc.Content[0].Block.Link)
+}
+
+func TestListCitations_SkipsBlockDeletedInCitingEdit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+	target := createCitDoc(t, srv.idx, kp, "/target", 1, clock, citTitleOp(t, "Target"))
+	source := createCitDoc(t, srv.idx, kp, "/source", 1, clock, citBlockOps("L1", "before")...)
+	ops := []blob.OpMap{
+		blob.NewOpReplaceBlock(blob.Block{ID_Good: "L1", Type: "paragraph", Text: "deleted link", Link: target.iri()}),
+		blob.NewOpDeleteBlocks([]string{"L1"}),
+	}
+	source.edit(t, clock, append(ops, citLinkOps("L2", "surviving link", target.iri())...)...)
+	doc, err := srv.GetDocument(ctx, &pb.GetDocumentRequest{Account: kp.Principal().String(), Path: source.path, Version: source.head.String()})
+	require.NoError(t, err)
+	require.Len(t, doc.Content, 1)
+	require.Equal(t, "L2", doc.Content[0].Block.Id)
+
+	citations := refCitations(listCitationsAll(t, srv, target.iri()))
+	require.Len(t, citations, 1)
+	require.Equal(t, "L2", citations[0].SourceContext)
 }
