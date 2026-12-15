@@ -62,9 +62,9 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
-	// Previously indexed Changes can cite a block deleted by the same Change.
-	// Rebuild resource links from signed history with the corrected indexer.
-	{Version: "2026-12-15.005700", Run: func(_ *Store, conn *sqlite.Conn) error {
+	// Previously indexed Changes can cite overwritten links or blocks absent
+	// from their pinned revision. Rebuild resource links from signed history.
+	{Version: "2026-12-15.015300", Run: func(_ *Store, conn *sqlite.Conn) error {
 		return scheduleReindex(conn)
 	}},
 	// Bare hosts were polled over HTTPS. If both forms exist, the latest

@@ -390,6 +390,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 	// Dependencies must be older, shallower indexed Changes of the same
 	// document. Refs rely on it: they check only their heads, and the history
 	// below is then indexed and consistent. See crossLinkRefMaybe.
+	depIDs := make([]int64, 0, len(v.Deps))
 	if len(v.Deps) > 0 {
 		genesis, err := ictx.ensureBlob(v.Genesis)
 		if err != nil {
@@ -441,6 +442,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 				}
 			}
 
+			depIDs = append(depIDs, depChange.ID)
 			sb.AddBlobLink("change/dep", dep)
 		}
 	}
@@ -465,7 +467,7 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 	ftsWritten := map[string]struct{}{}
 	movedSeen := map[string]struct{}{}
 	var movedBlocks []string
-	deletedBlocks := map[string]struct{}{}
+	lastReplacementLinks := map[string]int{}
 
 	for op, err := range v.Ops() {
 		opIndex++
@@ -529,6 +531,9 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			}
 		case OpReplaceBlock:
 			blk := op.Block
+			// The last replacement owns the block's content, even if it has
+			// no links. Keep raw blob edges from every op for traversal.
+			lastReplacementLinks[blk.ID()] = len(sb.ResourceLinks)
 			if err := indexURL(&sb, ictx.log, blk.ID(), "doc/"+blk.Type, blk.Link); err != nil {
 				return err
 			}
@@ -544,7 +549,6 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 			ftsWritten[blk.ID()] = struct{}{}
 		case OpMoveBlocks:
 			for _, blk := range op.Blocks {
-				delete(deletedBlocks, blk)
 				if _, seen := movedSeen[blk]; seen {
 					continue
 				}
@@ -554,7 +558,6 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 
 		case OpDeleteBlocks:
 			for _, blk := range op.Blocks {
-				deletedBlocks[blk] = struct{}{}
 				if _, done := ftsWritten[blk]; done {
 					continue
 				}
@@ -567,18 +570,8 @@ func indexChange(ictx *indexingCtx, id int64, eb Encoded[*Change]) error {
 		}
 	}
 
-	// A replacement changes content, not placement. A block whose final
-	// placement in this Change is deleted cannot be opened at this revision.
-	if len(deletedBlocks) != 0 {
-		sb.ResourceLinks = slices.DeleteFunc(sb.ResourceLinks, func(link resourceLink) bool {
-			meta, ok := link.Meta.(DocLinkMeta)
-			if !ok {
-				return false
-			}
-
-			_, deleted := deletedBlocks[meta.Anchor]
-			return deleted
-		})
+	if err := ictx.filterChangeResourceLinks(&sb, eb, depIDs, lastReplacementLinks); err != nil {
+		return err
 	}
 
 	// Blocks that were only moved keep their latest indexed text, recorded as an
