@@ -927,6 +927,9 @@ func TestDiscoverHomeDocument(t *testing.T) {
 
 func TestSubscriptions(t *testing.T) {
 	t.Parallel()
+	const syncTimeout = 5 * time.Second
+	const syncPollInterval = 100 * time.Millisecond
+
 	// Test subscription system: verify that nodes only sync documents they explicitly subscribe to,
 	// and that subscriptions propagate updates and enable collaborative features (comments).
 	// Participants: Alice (document author), Bob (subscriber), Carol (discoverer).
@@ -1178,11 +1181,18 @@ func TestSubscriptions(t *testing.T) {
 	require.Error(t, err)
 
 	// After subscription, Bob should now have aliceToyota via syncing.
-	bobGotAliceToyota, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: aliceToyota.Account,
-		Path:    aliceToyota.Path,
-	})
-	require.NoError(t, err)
+	var bobGotAliceToyota *documents.Document
+
+	require.Eventually(t, func() bool {
+		var err error
+
+		bobGotAliceToyota, err = bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
+			Account: aliceToyota.Account,
+			Path:    aliceToyota.Path,
+		})
+
+		return err == nil
+	}, syncTimeout, syncPollInterval, "Bob should receive aliceToyota via subscription")
 	require.Equal(t, aliceToyota.Content, bobGotAliceToyota.Content)
 
 	// Phase 4: Verify non-recursive subscription behavior.
@@ -1239,14 +1249,19 @@ func TestSubscriptions(t *testing.T) {
 	require.Contains(t, subscriptionPaths, "/cars/tesla")
 	require.Contains(t, subscriptionPaths, "/cars")
 
-	time.Sleep(time.Millisecond * 200)
-
 	// Recursive subscription to /cars should allow Bob to receive aliceHonda (/cars/honda).
-	bobGotAliceHonda, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: aliceHonda.Account,
-		Path:    aliceHonda.Path,
-	})
-	require.NoError(t, err)
+	var bobGotAliceHonda *documents.Document
+
+	require.Eventually(t, func() bool {
+		var err error
+
+		bobGotAliceHonda, err = bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
+			Account: aliceHonda.Account,
+			Path:    aliceHonda.Path,
+		})
+
+		return err == nil
+	}, syncTimeout, syncPollInterval, "Bob should receive aliceHonda via subscription")
 	require.Equal(t, aliceHonda.Content, bobGotAliceHonda.Content)
 
 	// Verify Bob is connected to Alice before testing update propagation.
@@ -1335,14 +1350,16 @@ func TestSubscriptions(t *testing.T) {
 	require.Equal(t, "", res.Subscriptions[0].Path)
 	require.True(t, res.Subscriptions[0].Recursive)
 
-	time.Sleep(time.Millisecond * 300)
 	// Now Alice should see Bob's comment.
-	comments, err = alice.RPC.DocumentsV3.ListComments(ctx, &documents.ListCommentsRequest{
-		TargetAccount: aliceHondaUpdated.Account,
-		TargetPath:    aliceHondaUpdated.Path,
-	})
-	require.NoError(t, err)
-	require.Len(t, comments.Comments, 1)
+	require.Eventually(t, func() bool {
+		var err error
+
+		comments, err = alice.RPC.DocumentsV3.ListComments(ctx, &documents.ListCommentsRequest{
+			TargetAccount: aliceHondaUpdated.Account,
+			TargetPath:    aliceHondaUpdated.Path,
+		})
+		return err == nil && len(comments.Comments) == 1 && comments.Comments[0].Id == bobComment.Id
+	}, syncTimeout, syncPollInterval, "Alice should receive Bob's comment after subscribing to her own space")
 	require.Equal(t, bobComment.Content, comments.Comments[0].Content)
 
 	// Phase 10: Test comment replies.
@@ -1461,7 +1478,7 @@ func TestSubscriptions(t *testing.T) {
 			Id: carolComment.Id,
 		})
 		return err == nil
-	}, time.Second*1, time.Millisecond*100, "Alice should get Carol's comment")
+	}, syncTimeout, syncPollInterval, "Alice should get Carol's comment")
 
 	// Bob should eventually see all three comments (Bob's, Alice's reply, and Carol's).
 	require.Eventually(t, func() bool {
