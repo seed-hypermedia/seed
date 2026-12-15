@@ -663,6 +663,30 @@ function EmbedGallery() {
                           ]}
                         />
                       </section>
+                      <section data-case="Read-only web link" style={{minWidth: 0}}>
+                        <h2 style={{fontSize: 13, fontWeight: 600, marginBottom: 12}}>Read-only web link</h2>
+                        <ReadOnlyViewer
+                          blocks={[
+                            {
+                              block: {
+                                id: 'web-link',
+                                type: 'Paragraph',
+                                text: 'Read the PR: Embed without automatic version pinning for details.',
+                                attributes: {},
+                                annotations: [
+                                  {
+                                    type: 'Link',
+                                    starts: [13],
+                                    ends: [52],
+                                    link: 'https://example.com/pr/1590',
+                                  },
+                                ],
+                              },
+                              children: [],
+                            },
+                          ]}
+                        />
+                      </section>
                     </div>
                   </main>
                 )}
