@@ -10,111 +10,31 @@
  * - Full I/O convenience: fetch parent, check, build the change, sign, publish
  */
 
-import type {HMBlockNode, HMDocument, UnpackedHypermediaId} from './hm-types'
+import type {HMDocument, UnpackedHypermediaId} from './hm-types'
 import type {AnySigner} from './signer'
-import {entityQueryPathToHmIdPath, packHmId, unpackHmId} from './hm-types'
+import {unpackHmId} from './hm-types'
 import type {SeedClient} from './client'
 import type {DocumentOperation} from './change'
 import {resolveDocumentState} from './document-state'
 import {documentUpdateBlobs} from './prepare-change'
 import type {CollectedBlob} from './file-to-ipfs'
-import {isToolHostType, parentDocumentId} from './apps'
+import {parentDocumentId} from './apps'
+import {
+  DocumentPlacementRefusedError,
+  parentPlacementStatus,
+  TRIGGER_OUTSIDE_HOST_ERROR,
+  type ParentPlacementStatus,
+} from './document-placement'
+import {HM_TRIGGER_TYPE} from './app-types'
+import {embedReferenceUrl} from './embed-reference'
+export {
+  documentContainsLinkToChild,
+  documentHasSelfQuery,
+  parentPlacementStatus,
+  type ParentPlacementStatus,
+} from './document-placement'
 
 // ── Layer 1: Pure decision logic (no I/O) ────────────────────────────────────
-
-/**
- * Check if a document contains a link/embed to a specific child document.
- * Compares URLs ignoring version and latest flags.
- */
-export function documentContainsLinkToChild(document: HMDocument, childId: UnpackedHypermediaId): boolean {
-  const childUrlNormalized = packHmId({...childId, version: null, latest: null})
-
-  function searchBlocks(nodes: HMBlockNode[]): boolean {
-    for (const node of nodes) {
-      if (node.block.type === 'Embed') {
-        const linkId = unpackHmId(node.block.link)
-        if (linkId) {
-          const linkUrl = packHmId({...linkId, version: null, latest: null})
-          if (linkUrl === childUrlNormalized) return true
-        }
-      }
-      const annotations = 'annotations' in node.block ? node.block.annotations : undefined
-      if (annotations) {
-        for (const ann of annotations) {
-          if (ann.type === 'Link' || ann.type === 'Embed') {
-            const linkId = unpackHmId(ann.link)
-            if (linkId) {
-              const linkUrl = packHmId({...linkId, version: null, latest: null})
-              if (linkUrl === childUrlNormalized) return true
-            }
-          }
-        }
-      }
-      if (node.children && searchBlocks(node.children)) return true
-    }
-    return false
-  }
-  return searchBlocks(document.content || [])
-}
-
-/**
- * Check if a document has a self-referential Query block
- * (a query to itself that would automatically include children).
- *
- * A query block is self-referential when its target is implicit/empty or one
- * of its `query.includes` entries targets the document. New Collections use
- * the implicit empty target until it is resolved against their published ID.
- */
-export function documentHasSelfQuery(document: HMDocument, documentId: UnpackedHypermediaId): boolean {
-  const parentPathStr = (documentId.path || []).join('/')
-
-  function isSelfMatch(include: {space?: string; path?: string} | undefined): boolean {
-    if (!include) return false
-    if (!include.space && !include.path) return true
-    if (include.space !== documentId.uid) return false
-    const includePath = entityQueryPathToHmIdPath(include.path)
-    return (includePath || []).join('/') === parentPathStr
-  }
-
-  function searchBlocks(nodes: HMBlockNode[]): boolean {
-    for (const node of nodes) {
-      if (node.block.type === 'Query') {
-        const includes = node.block.attributes?.query?.includes
-        if (!includes || includes.length === 0) return true
-        if (includes?.some(isSelfMatch)) return true
-      }
-      if (node.children && searchBlocks(node.children)) return true
-    }
-    return false
-  }
-  return searchBlocks(document.content || [])
-}
-
-/**
- * Whether a parent has to receive a Card of a new child, or why it does not:
- *
- * - `place`: the parent does not show the child yet, so a Card is added.
- * - `listed`: the parent already links or embeds the child.
- * - `query`: the parent lists its own children with a Query block.
- * - `collection`: the parent is a typed collection (`childAttributesSchema`), which lists its
- *   records itself; a Card for each record would bury it.
- * - `host`: the parent is an app or an agent. It is shown as tabs, not as a text document, and
- *   lists only its tools, pages, triggers and apps.
- */
-export type ParentPlacementStatus = 'place' | 'listed' | 'query' | 'collection' | 'host'
-
-/** Decides whether `parentDocument` needs a Card of `childId` (see {@link ParentPlacementStatus}). */
-export function parentPlacementStatus(
-  parentDocument: HMDocument,
-  parentId: UnpackedHypermediaId,
-  childId: UnpackedHypermediaId,
-): ParentPlacementStatus {
-  if (documentContainsLinkToChild(parentDocument, childId)) return 'listed'
-  if (isToolHostType(parentDocument.metadata?.type)) return 'host'
-  if (documentHasSelfQuery(parentDocument, parentId)) return 'query'
-  if (parentDocument.metadata?.childAttributesSchema) return 'collection'
-  return 'place'
-}
 
 /**
  * Determine whether a parent auto-link should be added on first publish.
@@ -178,9 +98,8 @@ export type ParentPlacementPlan =
  *
  * `parentId` is the document chosen to show the child; left out, it is the child's path parent
  * (the document one path segment up, which for a top-level document is
- * the space's home). A parent that was chosen always gets the Card unless it already shows
- * the child: the checks that spare a path parent (its own Query, a typed collection, an app or
- * agent) are about a parent nobody chose.
+ * the space's home). Explicit selection uses the same policy: a Collection never receives
+ * a redundant Card, and an unrelated Collection is refused with a compatible-destination message.
  *
  * `status` is `none` for a home document and `missing` when no document is published at the
  * parent's address. Network errors are thrown, never read as a missing parent.
@@ -189,24 +108,34 @@ export async function planParentPlacement(opts: {
   client: Pick<SeedClient, 'request'>
   childId: UnpackedHypermediaId
   parentId?: UnpackedHypermediaId | null
+  childType?: unknown
+  /** Skip placement, while still enforcing structural requirements such as trigger location. */
+  unplaced?: boolean
 }): Promise<ParentPlacementPlan> {
+  const none = {status: 'none', parentId: null, parentDocument: null} as const
+  const isTrigger = opts.childType === HM_TRIGGER_TYPE
+  if (opts.unplaced && !isTrigger) return none
   const chosen = opts.parentId ?? null
-  const parentId = chosen ?? parentDocumentId(opts.childId)
-  if (!parentId) return {status: 'none', parentId: null, parentDocument: null}
+  const parentId = (opts.unplaced ? null : chosen) ?? parentDocumentId(opts.childId)
+  if (!parentId) {
+    if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
+    return none
+  }
   const resource = await opts.client.request('Resource', {...parentId, version: null, latest: true})
-  if (resource.type !== 'document') return {status: 'missing', parentId, parentDocument: null}
+  if (resource.type !== 'document') {
+    if (isTrigger) throw new DocumentPlacementRefusedError(TRIGGER_OUTSIDE_HOST_ERROR)
+    return {status: 'missing', parentId, parentDocument: null}
+  }
   const parentDocument = resource.document
-  const status = chosen
-    ? documentContainsLinkToChild(parentDocument, opts.childId)
-      ? 'listed'
-      : 'place'
-    : parentPlacementStatus(parentDocument, parentId, opts.childId)
+  const status = parentPlacementStatus(parentDocument, parentId, opts.childId, opts.childType)
+  if (opts.unplaced) return none
   return {status, parentId, parentDocument}
 }
 
 /**
  * Signed blobs that append a Card of `childId` to `parentDocument`, to publish in the same call as
- * the child so that the child never exists without its place. Null when the daemon finds nothing
+ * the child in the strict submission profile. This is not a guarantee of transaction atomicity.
+ * Null when the daemon finds nothing
  * to change. `capability` is the writer capability when the signer writes into another account's
  * space.
  */
@@ -216,9 +145,11 @@ export async function parentPlacementBlobs(opts: {
   parentId: UnpackedHypermediaId
   parentDocument: HMDocument
   childId: UnpackedHypermediaId
+  /** The child's prepared or already-published version; it need not be readable yet. */
+  childVersion: string
   capability?: string
 }): Promise<CollectedBlob[] | null> {
-  const {client, signer, parentId, parentDocument, childId, capability} = opts
+  const {client, signer, parentId, parentDocument, childId, childVersion, capability} = opts
   const parentPath = parentId.path?.length ? `/${parentId.path.join('/')}` : ''
   // The heads to build on. When they are not the version just read, the helper builds the
   // Change itself rather than ask the daemon to place blocks against content that has moved on.
@@ -231,7 +162,7 @@ export async function parentPlacementBlobs(opts: {
     state,
     ops: createAutoLinkOps(
       parentDocument,
-      packHmId({...childId, version: null, latest: null, blockRef: null, blockRange: null}),
+      embedReferenceUrl({...childId, version: null, latest: true, blockRef: null, blockRange: null}, childVersion),
       generateBlockId(),
     ),
     content: parentDocument.content ?? [],
@@ -265,7 +196,7 @@ export type AutoLinkChildToParentOptions = {
  * ({@link parentPlacementStatus}), and if so publishes an Embed Card block to the parent. A
  * top-level document is not placed in its space's home by this function. New code that creates
  * a document should publish {@link parentPlacementBlobs} together with the child instead, so the
- * child cannot exist unplaced.
+ * placement is prepared before submitting the child.
  *
  * Returns true if a link was added, false otherwise. Throws on network errors.
  */
@@ -288,12 +219,16 @@ export async function autoLinkChildToParent(opts: AutoLinkChildToParentOptions):
   }
   if (plan.status !== 'place') return false
 
+  const child = await client.request('Resource', {...childId, version: null, latest: true})
+  if (child.type !== 'document') return false
+
   const blobs = await parentPlacementBlobs({
     client,
     signer,
     parentId: plan.parentId,
     parentDocument: plan.parentDocument,
     childId,
+    childVersion: child.document.version,
     capability,
   })
   if (!blobs) return false

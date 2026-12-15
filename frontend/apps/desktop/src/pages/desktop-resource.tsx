@@ -689,42 +689,18 @@ export default function DesktopResourcePage() {
         // inside `usePublishResource` so both the unified-editor flow and the
         // legacy draft-route flow share the same logic. We just hand it the
         // raw route id.
-        const pendingDeletionJobs: string[] = []
-        for (const confirmation of input.confirmedChildDeletions || []) {
-          const queued = await client.documentCardCleanup.enqueue
-            .mutate({
-              operation: 'delete-child',
-              sourceDocumentId: confirmation.childId.id,
-              parentDocumentId: input.documentId.id,
-              approvedSubtree: confirmation.documents,
-              authorizingParentVersion: 'pending-publication',
-              awaitingPrimary: {documentId: input.documentId.id, expectedType: 'document'},
-              signingAccountUid: input.publishAccountUid || '',
-              capabilityId: capability?.role === 'owner' ? undefined : capability?.id,
-            })
-            .catch((error) => {
-              console.error('Parent published, but confirmed deletion could not be queued', error)
-              toast.error(
-                'Parent published. Confirmed child deletions need manual review because maintenance could not be saved.',
-              )
-            })
-          if (queued?.jobId) pendingDeletionJobs.push(queued.jobId)
-        }
         const result = await publishResourceRef.current.mutateAsync({
           draft: draftData,
           destinationId: input.documentId,
           accountId: input.publishAccountUid || '',
           pathOverride: input.pathOverride,
+          confirmedChildDeletions: input.confirmedChildDeletions,
         })
 
         const oldRouteId = input.documentId
         const newRouteId = hmId(result.account, {
           path: entityQueryPathToHmIdPath(result.path),
         })
-        for (const jobId of pendingDeletionJobs)
-          await client.documentCardCleanup.release
-            .mutate({jobId, authorizingParentVersion: result.version})
-            .catch(console.error)
         const pathChanged = oldRouteId.id !== newRouteId.id
 
         // If the URL changed (first publish from `-${draftId}` → real slug),

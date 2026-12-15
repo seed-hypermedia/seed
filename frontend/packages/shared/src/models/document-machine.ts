@@ -1,3 +1,5 @@
+import type {PublicationOutcome} from '@seed-hypermedia/client/publication'
+import {isCollectionContent, queryIncludeTargetsDocument} from '@seed-hypermedia/client/document-placement'
 import {HM_APP_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
 import {
   draftBindingSchemaDrafts,
@@ -10,7 +12,6 @@ import {
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
 import {
-  entityQueryPathToHmIdPath,
   HMBlockChildrenType,
   HMBlockNode,
   HMDocument,
@@ -152,48 +153,15 @@ export function shouldAllowDraftOverlay(
 }
 
 function includeTargetsDocument(include: QueryInclude, documentId: UnpackedHypermediaId) {
-  if (include.space !== documentId.uid) return false
-  const includePath = entityQueryPathToHmIdPath(typeof include.path === 'string' ? include.path : '')
-  return includePath.join('/') === (documentId.path ?? []).join('/')
+  return queryIncludeTargetsDocument(include, documentId)
 }
 
-function includeIsEmpty(include: QueryInclude) {
-  const space = typeof include.space === 'string' ? include.space : ''
-  const path = typeof include.path === 'string' ? include.path : ''
-  return space === '' && path === ''
-}
-
-/** Derives whether top-level content represents a normal document or a Collection. */
+/** Derives Collection layout using the same policy as publication maintenance and the SDK. */
 export function deriveDocumentType(
   content: HMBlockNode[] | EditorBlock[] | null | undefined,
   documentId: UnpackedHypermediaId,
 ): DerivedDocumentType {
-  if (!Array.isArray(content) || content.length !== 1) return 'document'
-
-  const root = content[0]
-  let includes: unknown
-  if (root && 'block' in root) {
-    if (root.block.type !== 'Query') return 'document'
-    includes = root.block.attributes?.query?.includes
-  } else {
-    if (!root || root.type !== 'query') return 'document'
-    const rawIncludes = root.props.queryIncludes
-    if (!rawIncludes) return 'collection'
-    try {
-      includes = JSON.parse(rawIncludes)
-    } catch {
-      return 'document'
-    }
-  }
-
-  if (includes == null) return 'collection'
-  if (!Array.isArray(includes)) return 'document'
-  if (includes.length === 0) return 'collection'
-  if (includes.length !== 1) return 'document'
-  const include = includes[0]
-  if (!include || typeof include !== 'object') return 'document'
-  const queryInclude = include as QueryInclude
-  return includeIsEmpty(queryInclude) || includeTargetsDocument(queryInclude, documentId) ? 'collection' : 'document'
+  return isCollectionContent(content, documentId) ? 'collection' : 'document'
 }
 
 function retargetQueryBlock(block: EditorBlock, fromId: UnpackedHypermediaId, toId: UnpackedHypermediaId) {
@@ -393,6 +361,8 @@ export type DocumentMachineContext = {
    * Cleared on entry to `publishing` so a second publish click does not double-fire.
    */
   pendingPublish: boolean
+  /** Child receipt plus initial follow-up state; durable job snapshots carry subsequent progress. */
+  publicationOutcome?: PublicationOutcome<unknown>
   pendingExitEditingAfterSave: boolean
   error: unknown
   /**
@@ -1409,6 +1379,7 @@ export const documentMachine = setup({
       // Provided via .provide() in the React layer (editor handlers ref)
     },
     updatePublishedVersion: assign({
+      publicationOutcome: ({event}) => (event as any).output?.publicationOutcome,
       documentType: ({context, event}) => {
         const doc = (event as any).output as HMDocument
         return deriveDocumentType(doc?.content ?? [], context.documentId)

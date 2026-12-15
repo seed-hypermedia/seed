@@ -259,7 +259,9 @@ describe('document updates through PrepareDocumentChange', () => {
     ])
     await createDocument('/parent/child', [{type: 'SetAttributes', attrs: [{key: ['name'], value: 'Child'}]}])
     const before = await readDocument('/parent')
+    const child = await readDocument('/parent/child')
     const childHmUrl = `hm://${account.accountId}/parent/child`
+    const childCardUrl = `${childHmUrl}?v=${child.version}&l`
 
     const linked = await autoLinkChildToParent({
       client,
@@ -277,7 +279,7 @@ describe('document updates through PrepareDocumentChange', () => {
     expect(blocks.map((block) => block.id).slice(0, 4)).toEqual(roots)
     expect(blocks).toHaveLength(5)
     const card = blocks[4]!
-    expect(card).toMatchObject({type: 'Embed', link: childHmUrl, attributes: {view: 'Card'}})
+    expect(card).toMatchObject({type: 'Embed', link: childCardUrl, attributes: {view: 'Card'}})
 
     // The stored Change: the new block placed once, and its content. No root block is re-moved.
     const ops = await storedOps(after.version)
@@ -288,7 +290,7 @@ describe('document updates through PrepareDocumentChange', () => {
     expect(ops.find((op) => op.type === 'ReplaceBlock')!.block).toEqual({
       id: card.id,
       type: 'Embed',
-      link: childHmUrl,
+      link: childCardUrl,
       view: 'Card',
     })
 

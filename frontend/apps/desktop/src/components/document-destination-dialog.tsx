@@ -1,3 +1,5 @@
+import {createDefaultCollectionQueryBlock} from '@shm/shared/models/document-machine'
+import {nanoid} from 'nanoid'
 import {useSelectedAccountWritableDocuments} from '@/models/access-control'
 import {useCreateDraft, useMoveDocument, useMoveDraft, useRepublishDocument} from '@/models/documents'
 import {useMoveChildrenAndDeleteDocument} from '@/models/entities'
@@ -54,6 +56,9 @@ export function DocumentDestinationDialog({
       await createDraft({
         location: {locationUid: submitInput.to.uid, locationPath: submitInput.to.path?.slice(0, -1) ?? []},
         initialMetadata: {name: submitInput.name || 'Untitled', [bindingKey]: schemaUrl},
+        ...(submitInput.mode === 'new-typed-collection'
+          ? {initialContent: [createDefaultCollectionQueryBlock(nanoid(10))]}
+          : {}),
       })
       return
     }

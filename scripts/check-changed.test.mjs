@@ -316,3 +316,18 @@ test('scripts/docs-coupling.json: docs exist and code globs match tracked files'
     }
   }
 })
+
+test('publication policy changes check platform consumers as well as the client', () => {
+  const steps = planChecks(['frontend/packages/client/src/document-placement.ts'], {base: BASE})
+  for (const name of [
+    'test @seed-hypermedia/client',
+    'test @shm/shared',
+    'test @shm/desktop',
+    'test @shm/web',
+    'apps test',
+  ])
+    assert.ok(
+      steps.some((step) => step.name === name),
+      name,
+    )
+})

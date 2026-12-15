@@ -1458,6 +1458,84 @@ describe('CLI Full Integration Tests', () => {
     // --- Document Update with file ---
 
     test(
+      'document create places a Card with the prepared child version and latest',
+      async () => {
+        const parent = `card-version-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-card-version-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Publication Card regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', parent, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+          const childId = `hm://${FIXTURE_ACCOUNT_ID}/${parent}/child`
+          expect((await runCli(['document', 'create', '-p', `${parent}/child`, '-f', mdFile], options)).exitCode).toBe(
+            0,
+          )
+          const read = async (id: string) => {
+            const value = await fetch(`${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(id)}`).then((r) =>
+              r.json(),
+            )
+            return (value.json ?? value).document
+          }
+          const child = await read(childId)
+          const placed = await read(`hm://${FIXTURE_ACCOUNT_ID}/${parent}`)
+          const card = placed.content.find((node: any) => node.block.type === 'Embed').block
+          expect(card.link).toBe(`${childId}?v=${child.version}&l`)
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
+    test(
+      'document create --no-parent still enforces trigger location',
+      async () => {
+        const parent = `trigger-location-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-trigger-location-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Trigger location regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', parent, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+          const trigger = await runCli(
+            [
+              'document',
+              'create',
+              '-p',
+              `${parent}/trigger`,
+              '-f',
+              mdFile,
+              '--metadata',
+              '{"type":"hm://hyper.media/trigger"}',
+              '--no-parent',
+            ],
+            options,
+          )
+          expect(trigger.exitCode).not.toBe(0)
+          expect(trigger.stderr).toContain('A trigger must live directly under an app or an agent')
+          const value = await fetch(
+            `${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(`hm://${FIXTURE_ACCOUNT_ID}/${parent}/trigger`)}`,
+          ).then((r) => r.json())
+          expect((value.json ?? value).type).not.toBe('document')
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
+    test(
       'document update -f appends content from file',
       async () => {
         const slug = `update-file-${Date.now()}`

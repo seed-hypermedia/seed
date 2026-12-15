@@ -1,3 +1,6 @@
+import {executePublication, type PublicationOutcome} from '@seed-hypermedia/client/publication'
+import type {ConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
+import {preflightPublicationPlacement} from '@shm/shared/utils/publication-maintenance'
 import {
   canUseDocumentDestination,
   getChildMoveDestinationPath,
@@ -201,6 +204,7 @@ type PublishDraftInput = {
    * it wins over the inline first-publish slug rename below.
    */
   pathOverride?: string[]
+  confirmedChildDeletions?: ConfirmedChildDeletion[]
 }
 export function usePublishResource(
   editId: UnpackedHypermediaId | undefined | null,
@@ -215,7 +219,13 @@ export function usePublishResource(
     mutationFn: (signingKeyName: string) => client.recentSigners.writeRecentSigner.mutate(signingKeyName),
   })
   return useMutation<HMDocument, any, PublishDraftInput>({
-    mutationFn: async ({draft, destinationId, accountId, pathOverride}: PublishDraftInput): Promise<HMDocument> => {
+    mutationFn: async ({
+      draft,
+      destinationId,
+      accountId,
+      pathOverride,
+      confirmedChildDeletions,
+    }: PublishDraftInput): Promise<HMDocument & {publicationOutcome?: PublicationOutcome<unknown>}> => {
       const blocksMap = editId ? createBlocksMap(editDocument?.content || [], '') : {}
       let newContent = removeTrailingBlocks(draft.content || [])
 
@@ -416,30 +426,71 @@ export function usePublishResource(
               releaseDomainPublishingInvitation(resolvedDestinationId.uid)
             }
           }
-          let parentMaintenanceJobId: string | undefined
-          if (!existingDocVersion && draft.visibility !== 'PRIVATE' && resolvedPath.length) {
-            try {
-              const queued = await client.documentCardCleanup.enqueue.mutate({
-                operation: 'add',
-                parentDocumentId: hmId(resolvedDestinationId.uid, {path: resolvedPath.slice(0, -1)}).id,
-                targetDocumentId: resolvedDestinationId.id,
-                childDraftId: draft.id,
-                signingAccountUid: accountId,
-                awaitingPrimary: {documentId: resolvedDestinationId.id, expectedType: 'document'},
+          let placement: Awaited<ReturnType<typeof preflightPublicationPlacement>> | undefined
+          const deletionJobs = new Set<string>()
+          const publicationOutcome = await executePublication({
+            profile: 'durable-follow-up',
+            prepare: async () => {
+              const pendingJobs: string[] = []
+              const awaitingPrimary = {documentId: resolvedDestinationId.id, expectedType: 'document' as const}
+              if (!existingDocVersion && draft.visibility !== 'PRIVATE') {
+                placement = await preflightPublicationPlacement(
+                  desktopUniversalClient,
+                  resolvedDestinationId,
+                  draft.metadata?.type,
+                )
+                if (resolvedPath.length) {
+                  const queued = await client.documentCardCleanup.enqueue.mutate({
+                    operation: 'add',
+                    parentDocumentId: hmId(resolvedDestinationId.uid, {path: resolvedPath.slice(0, -1)}).id,
+                    targetDocumentId: resolvedDestinationId.id,
+                    childDraftId: draft.id,
+                    signingAccountUid: accountId,
+                    awaitingPrimary,
+                  })
+                  if (!queued.jobId)
+                    throw new Error('Parent maintenance could not be saved. Nothing was published; retry publication.')
+                  pendingJobs.push(queued.jobId)
+                }
+              }
+              for (const confirmation of confirmedChildDeletions || []) {
+                const queued = await client.documentCardCleanup.enqueue.mutate({
+                  operation: 'delete-child',
+                  sourceDocumentId: confirmation.childId.id,
+                  parentDocumentId: resolvedDestinationId.id,
+                  approvedSubtree: confirmation.documents,
+                  authorizingParentVersion: 'pending-publication',
+                  awaitingPrimary,
+                  signingAccountUid: accountId,
+                  capabilityId,
+                })
+                if (!queued.jobId)
+                  throw new Error(
+                    'Child deletion maintenance could not be saved. Nothing was published; retry publication.',
+                  )
+                pendingJobs.push(queued.jobId)
+                deletionJobs.add(queued.jobId)
+              }
+              return pendingJobs
+            },
+            publish: () => desktopUniversalClient.publishDocument!(publishInput),
+            release: (jobId, receipt) => {
+              if (deletionJobs.has(jobId) && !receipt?.version)
+                throw new Error('Missing publication receipt for confirmed child deletion')
+              return client.documentCardCleanup.release.mutate({
+                jobId,
+                ...(deletionJobs.has(jobId) ? {authorizingParentVersion: receipt?.version} : {}),
               })
-              parentMaintenanceJobId = queued.jobId
-            } catch (error) {
-              console.error('Could not persist first publication maintenance intent', error)
-              toast.error(
-                'Parent maintenance could not be saved. Publication will continue; please review parent links manually.',
-              )
-            }
-          }
-          const publication = await desktopUniversalClient.publishDocument!(publishInput)
-          if (parentMaintenanceJobId)
-            await client.documentCardCleanup.release.mutate({jobId: parentMaintenanceJobId}).catch((error) => {
-              console.error('Published document maintenance awaits recovery', error)
-            })
+            },
+          })
+          if (publicationOutcome.status !== 'published') throw publicationOutcome.error
+          const publication = publicationOutcome.receipt
+          if (placement === 'host')
+            toast.info(
+              'Document published. This app or agent does not list ordinary documents. Add its Card to an ordinary document to make it visible there.',
+            )
+          if (publicationOutcome.maintenance.status === 'needs-attention')
+            toast.error('Document published. Parent maintenance needs attention and will be recovered separately.')
 
           let updatedDoc
           try {
@@ -456,6 +507,7 @@ export function usePublishResource(
             inviteAfterPublication()
             return {
               ...editDocument,
+              publicationOutcome,
               account: resolvedDestinationId.uid,
               path: docPath,
               version: publication.version,
@@ -493,7 +545,7 @@ export function usePublishResource(
           }
           const resultDoc: HMDocument = prepareHMDocument(updatedDoc)
           inviteAfterPublication()
-          return resultDoc
+          return {...resultDoc, publicationOutcome}
         } else {
           throw Error('PUBLISH ERROR: Please select an account to sign first')
         }
