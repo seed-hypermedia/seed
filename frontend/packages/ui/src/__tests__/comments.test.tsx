@@ -15,6 +15,7 @@ const {
   useDocumentCommentsMock,
   useDocumentDiscussionsMock,
   onBookmarkToggleMock,
+  onReplyClickMock,
   currentRoute,
   resourceState,
   accountState,
@@ -48,6 +49,7 @@ const {
       isLoading: false,
     })),
     onBookmarkToggleMock: vi.fn(),
+    onReplyClickMock: vi.fn(),
   }
 })
 
@@ -61,7 +63,7 @@ vi.mock('@shm/shared', async (importOriginal) => {
 })
 
 vi.mock('@shm/shared/comments-service-provider', () => ({
-  useCommentsServiceContext: () => ({}),
+  useCommentsServiceContext: () => ({onReplyClick: onReplyClickMock}),
   useDeleteComment: () => ({mutate: vi.fn(), isLoading: false}),
   useHackyAuthorsSubscriptions: () => {},
   useUpdateComment: () => ({mutate: vi.fn(), isLoading: false}),
@@ -208,6 +210,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis as any, 'ResizeObserver')
   Reflect.deleteProperty(navigator, 'clipboard')
   onBookmarkToggleMock.mockReset()
+  onReplyClickMock.mockReset()
   resourceState.missing = false
   currentRoute.value = {key: 'document', panel: null}
 })
@@ -427,6 +430,54 @@ describe('CommentDiscussions', () => {
       targetUrl: 'hm://alice/doc',
       authorAccountId: 'alice',
     })
+  })
+
+  it('shows the Reply button on the highlighted reply when the thread is opened on it', () => {
+    const reply = {
+      ...focusedComment,
+      id: 'bob/reply',
+      author: 'bob',
+      replyParent: focusedComment.id,
+      threadRoot: focusedComment.id,
+      content: [{block: {id: 'reply-text', type: 'Paragraph', text: 'A distinct reply text'}}],
+    }
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment, reply], authors: {}},
+      error: null,
+      isLoading: false,
+    })
+    const id = hmId('alice', {path: ['doc']})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <TooltipProvider>
+          <CommentDiscussions targetId={id} commentId={reply.id} isEntirelyHighlighted />
+        </TooltipProvider>,
+      )
+    })
+
+    // The opened/highlighted reply shows a Reply button.
+    const highlighted = container!.querySelector<HTMLElement>('.bg-highlight')
+    expect(highlighted).not.toBeNull()
+    const replyButton = Array.from(highlighted!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(replyButton).toBeDefined()
+    act(() => replyButton!.click())
+    expect(onReplyClickMock).toHaveBeenCalledWith(reply)
+
+    // The root comment still has no Reply button (enableReplies is false for index 0).
+    const rootContainer = Array.from(container!.querySelectorAll<HTMLElement>('[data-resourceid]')).find(
+      (el) => !el.classList.contains('bg-highlight'),
+    )
+    expect(rootContainer).toBeDefined()
+    const rootReplyButton = Array.from(rootContainer!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(rootReplyButton).toBeUndefined()
   })
 })
 
