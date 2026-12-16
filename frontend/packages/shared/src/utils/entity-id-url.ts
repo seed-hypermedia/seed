@@ -1253,6 +1253,15 @@ export function packReferenceUrl(hmId: UnpackedHypermediaId): string {
 /** @deprecated Import from `@seed-hypermedia/client/hm-types` instead. */
 export const parseCustomURL = _parseCustomURL
 
+/**
+ * The resource an embed link loads. A text range is only valid in the version it was made in: later
+ * edits shift it onto other text. So a link with a range uses its pinned version even when it also
+ * asks for the latest one.
+ */
+export function getEmbedResourceId<T extends UnpackedHypermediaId | null | undefined>(id: T): T {
+  return id?.blockRange && id.version ? {...id, latest: false} : id
+}
+
 // this is used to convert an object that is a superset of HMId to an exact HMId. This is used in the case of embed props (but maybe we should reconsider this approach of spreading id directly into embed props)
 export function hmId(
   idPath: string | null | undefined,

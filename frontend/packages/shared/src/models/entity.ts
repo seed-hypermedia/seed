@@ -312,7 +312,7 @@ export function useDomain(
 }
 
 /** Resolves domain-based HM references before they reach account-based resource and discovery APIs. */
-function useDomainIdQuery() {
+export function useDomainIdQuery() {
   const {domainResolver, universalClient: client} = useUniversalAppContext()
   const cache = useQueryClient()
   return (url: string | undefined) => ({

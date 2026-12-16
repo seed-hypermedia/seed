@@ -22,9 +22,6 @@ import {
   extractRefs,
   findContentBlock,
   getBlockText,
-  getDraftMentionRefs,
-  getDraftNodesOutline,
-  getNodesOutline,
   getSpaceName,
   hmId,
   NavRoute,
@@ -218,7 +215,13 @@ import {
 import {useDocumentLayout} from './layout'
 import {MergedBadge} from './merged-badge'
 import {MobilePanelSheet} from './mobile-panel-sheet'
-import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHeaderItem} from './navigation'
+import {
+  DocNavigationItem,
+  DocNavigationWrapper,
+  DocumentOutline,
+  isValidSiteHeaderItem,
+  useNodesOutline,
+} from './navigation'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
@@ -5487,24 +5490,7 @@ function ContentViewWithOutline({
     requiredAttrMetadata,
     draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
-  // existingDraftContent may arrive in HMBlockNode[] or
-  // EditorBlock[] shape. Pick the outline builder that matches.
-  const outlineSource = existingDraftContent ?? document.content ?? []
-  const firstOutlineBlock = outlineSource[0] as any
-  const isEditorFormat = firstOutlineBlock != null && 'type' in firstOutlineBlock && !('block' in firstOutlineBlock)
-  const outlineMentionNames = useMentionNames(
-    useMemo(
-      () => (isEditorFormat ? getDraftMentionRefs(outlineSource as any) : extractRefs(outlineSource)),
-      [outlineSource, isEditorFormat],
-    ),
-  )
-  const outline = useMemo(
-    () =>
-      isEditorFormat
-        ? getDraftNodesOutline(outlineSource as any, docId, undefined, outlineMentionNames)
-        : getNodesOutline(outlineSource, docId, undefined, outlineMentionNames),
-    [outlineSource, isEditorFormat, docId, outlineMentionNames],
-  )
+  const outline = useNodesOutline(existingDraftContent ?? document.content, docId)
   const handleFileAttachment = useMemo<DocumentContentProps['handleFileAttachment'] | undefined>(() => {
     if (!fileUpload) return undefined
     return async (file: File) => {

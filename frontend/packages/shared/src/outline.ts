@@ -1,6 +1,6 @@
 import {HMInlineContent} from '@seed-hypermedia/client/editor-types'
-import {HMBlockNode, HMDraft, HMResourceFetchResult, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {getMetadataName} from './content'
+import {HMBlockNode, HMDocument, HMDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {getDocumentTitle} from './content'
 import {blockToPlainText} from './content-to-text'
 import type {MentionRef} from './models/inline-mentions'
 import {unpackHmId} from './utils'
@@ -12,18 +12,22 @@ export type NodeOutline = {
   id: string
   entityId?: UnpackedHypermediaId
   parentBlockId?: string
+  embedBlockId?: string
   children?: NodeOutline[]
   icon?: IconDefinition
 }
 export type NodesOutline = NodeOutline[]
 
+/** Documents embedded in the content, keyed by embed link. */
+export type OutlineEmbeds = Readonly<Record<string, HMDocument>>
+
 /** Builds the heading outline of published block content. */
 export function getNodesOutline(
   children: HMBlockNode[],
   entityId?: UnpackedHypermediaId,
-  embeds?: HMResourceFetchResult[],
+  embeds?: OutlineEmbeds,
   resolvedNames: Readonly<Record<string, string>> = {},
-  visitedEmbedIds: Set<string> = new Set(),
+  visitedEmbedIds: Set<string> = new Set(entityId ? [entityId.id] : []),
 ): NodesOutline {
   const outline: NodesOutline = []
   children.forEach((child) => {
@@ -34,7 +38,7 @@ export function getNodesOutline(
         entityId: entityId,
         children: child.children && getNodesOutline(child.children, entityId, embeds, resolvedNames, visitedEmbedIds),
       })
-    } else if (child.block.type === 'Embed' && child.block.attributes?.view !== 'Card') {
+    } else if (child.block.type === 'Embed' && isContentView(child.block.attributes?.view)) {
       outline.push(...getEmbedOutline(child.block.id, child.block.link, embeds, resolvedNames, visitedEmbedIds))
     } else if (child.children) {
       outline.push(...getNodesOutline(child.children, entityId, embeds, resolvedNames, visitedEmbedIds))
@@ -43,52 +47,72 @@ export function getNodesOutline(
   return outline
 }
 
+/** Card, Link and Comments embeds do not show the document's content, so they have nothing to outline. */
+function isContentView(view: string | null | undefined) {
+  return !view || view === 'Content'
+}
+
+/** Outlines an embed by what it shows on the page. An embed whose document is not loaded is left out. */
 function getEmbedOutline(
   blockId: string,
   link: string,
-  embedEntities: HMResourceFetchResult[] | undefined,
+  embeds: OutlineEmbeds | undefined,
   resolvedNames: Readonly<Record<string, string>>,
   visitedEmbedIds: Set<string>,
 ): NodesOutline {
-  const outline: NodesOutline = []
   const embedId = unpackHmId(link)
-  if (embedId) {
-    // Check if we've already processed this embed to prevent circular references
-    const embedKey = embedId.id + (embedId.blockRef || '')
-    if (visitedEmbedIds.has(embedKey)) {
-      return outline // Return empty outline to break the cycle
-    }
+  const document = embeds?.[link]
+  if (!embedId || !document) return []
 
-    // Mark this embed as visited
-    const newVisitedEmbedIds = new Set(visitedEmbedIds)
-    newVisitedEmbedIds.add(embedKey)
+  // Documents can embed each other, so stop at one that is already being outlined.
+  const embedKey = embedId.id + (embedId.blockRef || '')
+  if (visitedEmbedIds.has(embedKey)) return []
+  const visited = new Set(visitedEmbedIds).add(embedKey)
+  const getChildren = (content: HMBlockNode[] | undefined) =>
+    setEmbedBlockId(getNodesOutline(content ?? [], embedId, embeds, resolvedNames, visited), blockId)
 
-    const embedEntity = embedEntities?.find((e) => e.id.id === embedId.id)
-    if (embedId.blockRef && embedEntity?.document?.content) {
-      const embedBn = findContentBlock(embedEntity.document.content, embedId.blockRef)
-      if (embedBn && embedBn.block.type === 'Heading') {
-        outline.push({
-          id: blockId,
-          title: blockToPlainText(embedBn.block, resolvedNames),
-          entityId: embedId,
-          children: embedBn.children
-            ? getNodesOutline(embedBn.children, embedId, embedEntities, resolvedNames, newVisitedEmbedIds)
-            : [],
-        })
-      }
-    } else if (embedEntity?.document) {
-      // Only a loaded document has a name and headings to show.
-      outline.push({
-        id: blockId,
-        title: getMetadataName(embedEntity.document.metadata),
-        children: embedEntity.document.content
-          ? getNodesOutline(embedEntity.document.content, embedId, embedEntities, resolvedNames, newVisitedEmbedIds)
-          : [],
-      })
-    }
+  if (!embedId.blockRef) {
+    return [
+      {id: blockId, title: getDocumentTitle(document, 'Untitled Document'), children: getChildren(document.content)},
+    ]
   }
 
-  return outline
+  const embedded = findContentBlock(document.content ?? [], embedId.blockRef)
+  if (embedded?.block.type !== 'Heading') return []
+  // A block embed shows the blocks under it only when its link is expanded.
+  const isExpanded = !!embedId.blockRange && 'expanded' in embedId.blockRange && embedId.blockRange.expanded
+  return [
+    {
+      id: blockId,
+      title: blockToPlainText(embedded.block, resolvedNames),
+      entityId: embedId,
+      children: isExpanded ? getChildren(embedded.children) : [],
+    },
+  ]
+}
+
+function setEmbedBlockId(outline: NodesOutline, embedBlockId: string): NodesOutline {
+  return outline.map((node) => ({
+    ...node,
+    embedBlockId,
+    children: node.children && setEmbedBlockId(node.children, embedBlockId),
+  }))
+}
+
+/** Collects the links of the embeds that an outline of published blocks or draft editor blocks needs loaded. */
+export function getOutlineEmbedLinks(blocks: HMBlockNode[] | HMDraft['content']): string[] {
+  const links = new Set<string>()
+  function walk(nodes: any[]) {
+    nodes.forEach((node) => {
+      const isEmbed = node.block ? node.block.type === 'Embed' : node.type === 'embed'
+      const view = node.block ? node.block.attributes?.view : node.props?.view
+      const link = node.block ? node.block.link : node.props?.url
+      if (isEmbed && link && isContentView(view)) links.add(link)
+      if (node.children) walk(node.children)
+    })
+  }
+  walk(blocks)
+  return Array.from(links)
 }
 
 export function findContentBlock(content: HMBlockNode[], blockRef: string): HMBlockNode | null {
@@ -110,9 +134,9 @@ export function findContentBlock(content: HMBlockNode[], blockRef: string): HMBl
 export function getDraftNodesOutline(
   children: HMDraft['content'],
   parentEntityId?: UnpackedHypermediaId,
-  embeds?: HMResourceFetchResult[],
+  embeds?: OutlineEmbeds,
   resolvedNames: Readonly<Record<string, string>> = {},
-  visitedEmbedIds: Set<string> = new Set(),
+  visitedEmbedIds: Set<string> = new Set(parentEntityId ? [parentEntityId.id] : []),
 ): NodesOutline {
   const outline: NodesOutline = []
   children.forEach((child) => {
@@ -126,7 +150,7 @@ export function getDraftNodesOutline(
           child.children &&
           getDraftNodesOutline(child.children, parentEntityId, embeds, resolvedNames, visitedEmbedIds),
       })
-    } else if (child.type === 'embed' && child.props?.view !== 'Card') {
+    } else if (child.type === 'embed' && isContentView(child.props?.view)) {
       outline.push(...getEmbedOutline(child.id, child.props.url, embeds, resolvedNames, visitedEmbedIds))
     } else if (child.children) {
       outline.push(...getDraftNodesOutline(child.children, parentEntityId, embeds, resolvedNames, visitedEmbedIds))
