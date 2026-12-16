@@ -7,7 +7,7 @@ interface DraftBadgeProps {
 
 export function DraftBadge({className}: DraftBadgeProps) {
   return (
-    <Badge variant="warning" className={cn('font-sans', className)}>
+    <Badge variant="draft" className={cn('font-sans', className)}>
       Draft
     </Badge>
   )
