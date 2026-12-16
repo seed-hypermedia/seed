@@ -672,14 +672,12 @@ var qCitationCommentExists = dqb.Str(`
 
 // qListCitationsTpl lists the blobs that link to a resource.
 //
-// The Comment arm walks redirect chains backwards from the target (the redirected CTE
-// selects only the flattened current attributes that carry a redirect, served by the
-// document_attributes_by_key index, instead of materializing the latest generation of
-// every document in the database). MATERIALIZED is required there: without it SQLite
-// 3.45 inlines the subquery and re-runs it on every recursion level. A resource whose
-// latest generation redirects elsewhere has a row in the CTE, so the seed's NOT IN
-// check preserves the "target is not itself redirected" behavior, including for
-// resources with no generations at all.
+// Both arms collect links to the target and to every address that redirects to it.
+// redirect_ancestors walks those chains backwards, one document_attributes_by_key probe
+// per address, so it costs almost nothing for a document nobody redirects to. Loading
+// every redirect in the database first cost each call 2.7ms with 4,400 of them.
+// A target that itself redirects elsewhere starts no walk: the NOT EXISTS keeps its
+// comments with the document it redirects to.
 //
 // The Ref (document) arm collects links to the target and to every path that redirects
 // to it, so a document that was linked before it moved keeps those citations. A
@@ -710,27 +708,27 @@ var qCitationCommentExists = dqb.Str(`
 // faster on every other target tried.
 var qListCitationsTpl = `
 WITH RECURSIVE
-redirected AS MATERIALIZED (
-  SELECT
-    da.resource AS resource,
-    da.value AS redirect_iri
-  FROM document_attributes da
-  JOIN document_attribute_keys dak ON dak.id = da.key AND dak.key = '$db.redirect'
-  WHERE da.kind = 's'
-  AND da.value IS NOT NULL
-),
 redirect_ancestors(resource, iri, depth) AS (
   SELECT r.id, r.iri, 0
   FROM resources r
   WHERE r.id = :target
-  AND r.id NOT IN (SELECT resource FROM redirected)
+  AND NOT EXISTS (
+    SELECT 1 FROM document_attributes da
+    WHERE da.resource = r.id
+    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
+    AND da.value IS NOT NULL
+  )
 
   UNION ALL
 
-  SELECT rd.resource, r.iri, ra.depth + 1
+  SELECT da.resource, r.iri, ra.depth + 1
   FROM redirect_ancestors ra
-  JOIN redirected rd ON rd.redirect_iri = ra.iri
-  JOIN resources r ON r.id = rd.resource
+  CROSS JOIN document_attributes da INDEXED BY document_attributes_by_key
+    ON da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
+    AND da.value = ra.iri
+  CROSS JOIN resources r ON r.id = da.resource
   WHERE r.iri != ra.iri
   AND ra.depth < 16
 ),
