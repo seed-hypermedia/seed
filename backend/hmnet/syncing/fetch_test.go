@@ -67,6 +67,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 	require.NoError(t, err)
 
 	prog := &Progress{}
+
 	parentTimeout := 3 * time.Second
 	if tc.mode == "parent_deadline" {
 		parentTimeout = 350 * time.Millisecond
@@ -95,6 +96,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 				<-ctx.Done()
 				return nil, ctx.Err()
 			}
+
 			return client, nil
 		},
 	}
@@ -118,6 +120,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 	if tc.mode != "cancel_parent" && tc.mode != "parent_deadline" {
 		require.NoError(t, parent.Err(), "a stalled peer must stop before the discovery budget ends")
 	}
+
 	if tc.mode == "cancel_parent" {
 		require.ErrorIs(t, parent.Err(), context.Canceled)
 	}
@@ -126,6 +129,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 	for _, b := range client.blocks {
 		has, err := idx.Has(t.Context(), b.Cid())
 		require.NoError(t, err)
+
 		if has {
 			persisted++
 		}
@@ -138,6 +142,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 		require.Zero(t, persisted)
 	} else {
 		require.EqualValues(t, prog.BlobsDownloaded.Load(), persisted, "received blocks must be persisted before returning")
+
 		if tc.mode == "parent_deadline" {
 			require.ErrorIs(t, parent.Err(), context.DeadlineExceeded)
 			require.Positive(t, persisted)
@@ -150,6 +155,7 @@ func testPeerFetch(t *testing.T, tc peerFetchCase) {
 	if tc.mode == "progress" {
 		require.Greater(t, time.Since(start), peerTimeout, "the fetch must outlive the original peer deadline")
 	}
+
 	if tc.mode == "progress_then_stall" || tc.mode == "duplicates" {
 		require.GreaterOrEqual(t, time.Since(client.firstBlock), peerTimeout, "progress must grant a fresh peer budget")
 	}
@@ -174,6 +180,7 @@ func (c *peerFetchClient) Summarize(_ context.Context, in *p2p.SummarizeRequest,
 	for range in.Checks {
 		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
 	}
+
 	return out, nil
 }
 
@@ -181,11 +188,13 @@ func (c *peerFetchClient) Fetch(ctx context.Context, in *p2p.FetchRequest, _ ...
 	if c.mode == "fetch_error" {
 		return nil, status.Error(codes.Unavailable, "fetch failed")
 	}
+
 	for _, r := range in.Ranges {
 		if r.Area.Name == string(blob.AreaPublic) {
 			return &peerFetchStream{ctx: ctx, client: c}, nil
 		}
 	}
+
 	return emptyFetch{}, nil
 }
 
@@ -201,15 +210,17 @@ func (s *peerFetchStream) Recv() (*p2p.FetchResponse, error) {
 	if c.mode == "empty" || (c.mode == "closed" && s.sent > 0) || s.sent == len(c.blocks) {
 		return nil, io.EOF
 	}
+
 	if c.mode == "stream_error" && s.sent > 0 {
 		return nil, status.Error(codes.Unavailable, "stream failed")
 	}
+
 	if c.mode == "stall" || (c.mode == "progress_then_stall" && s.sent > 0) {
 		<-s.ctx.Done()
 		return nil, status.FromContextError(s.ctx.Err()).Err()
 	}
 
-	timer := time.NewTicker(60 * time.Millisecond)
+	timer := time.NewTimer(60 * time.Millisecond)
 	defer timer.Stop()
 	for {
 		select {
@@ -217,10 +228,13 @@ func (s *peerFetchStream) Recv() (*p2p.FetchResponse, error) {
 			return nil, status.FromContextError(s.ctx.Err()).Err()
 		case <-timer.C:
 		}
+
 		if c.mode == "other_peer_progress" {
 			c.prog.BlobsDownloaded.Add(1)
+			timer.Reset(60 * time.Millisecond)
 			continue
 		}
+
 		break
 	}
 
@@ -228,11 +242,14 @@ func (s *peerFetchStream) Recv() (*p2p.FetchResponse, error) {
 	if c.firstBlock.IsZero() {
 		c.firstBlock = time.Now()
 	}
+
 	if c.mode != "duplicates" {
 		s.sent++
 	}
+
 	if c.mode == "cancel_parent" {
 		c.cancelParent()
 	}
+
 	return &p2p.FetchResponse{Cid: b.Cid().Bytes(), Data: b.RawData()}, nil
 }

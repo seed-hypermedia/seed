@@ -549,6 +549,7 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 
 		rq.prog.BlobsDownloaded.Add(1)
 		rq.prog.BytesDownloaded.Add(int64(len(msg.Data)))
+
 		if rq.progress != nil {
 			rq.progress()
 		}
@@ -985,6 +986,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			(errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled || status.Code(err) == codes.DeadlineExceeded) {
 			err = context.DeadlineExceeded
 		}
+
 		idle.Stop()
 		cancel(context.Canceled)
 	}()
