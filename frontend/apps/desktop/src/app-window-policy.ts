@@ -38,6 +38,31 @@ export function isEmbedFrameURL(value: string): boolean {
   return EMBED_DOMAINS.some((domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`))
 }
 
+/** Each embed provider's own sites: an embed may open links only within its provider's group. */
+const EMBED_PROVIDER_SITES = [
+  ['twitter.com', 'x.com', 't.co'],
+  ['instagram.com', 'cdninstagram.com'],
+  ['youtube.com', 'youtube-nocookie.com', 'youtu.be'],
+] as const
+
+function providerSites(hostname: string): readonly string[] | undefined {
+  return EMBED_PROVIDER_SITES.find((sites) =>
+    sites.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`)),
+  )
+}
+
+/**
+ * Whether `link` belongs to the same provider as the embed frame at `frameURL`, such as an X post
+ * opened from a tweet embed. Both must be http(s) and the frame a supported embed.
+ */
+export function isEmbedProviderLink(link: string, frameURL: string): boolean {
+  const target = parseWebURL(link)
+  const frame = parseWebURL(frameURL)
+  if (!target || !frame || !isEmbedFrameURL(frameURL)) return false
+  const sites = providerSites(frame.hostname)
+  return !!sites && sites.some((domain) => target.hostname === domain || target.hostname.endsWith(`.${domain}`))
+}
+
 /** Match whole DNS labels below explicit registrable domains, never URL substrings. */
 export function isAllowedFrameURL(value: string, policy: AppWindowPolicy): boolean {
   // A custom HTML page runs in a frame of its own scheme and origin (see app-document-pages.ts).

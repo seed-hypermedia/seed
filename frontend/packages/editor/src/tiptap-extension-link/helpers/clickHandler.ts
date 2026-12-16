@@ -36,6 +36,16 @@ export function clickHandler(options: ClickHandlerOptions): Plugin {
             return false
           }
 
+          // A mousedown that begins a drag-select collapses any prior selection,
+          // so a non-collapsed DOM selection at click time means this click ended
+          // a drag selection gesture. Suppress navigation so the selection is
+          // kept instead of opening the link.
+          const domSelection = view.dom.ownerDocument?.getSelection()
+          if (domSelection && !domSelection.isCollapsed) {
+            event.preventDefault()
+            return false
+          }
+
           // Shift-click extends the current text selection. If the endpoint is
           // a link, suppress anchor navigation without claiming the event so
           // ProseMirror can keep handling the selection gesture.

@@ -31,7 +31,7 @@ vi.mock('@shm/shared/models/entity', () => ({
         data: {
           type: 'document',
           id: sourceId,
-          document: {metadata: {name: 'Move me'}, version: 'v1', visibility: 'PUBLIC'},
+          document: {metadata: {name: 'Move me'}, version: 'v1', visibility: 'DEFAULT'},
         },
       }
     }
@@ -40,7 +40,7 @@ vi.mock('@shm/shared/models/entity', () => ({
         data: {
           type: 'document',
           id: siteId,
-          document: {metadata: {name: 'Docs'}, version: 'v1', visibility: 'PUBLIC'},
+          document: {metadata: {name: 'Docs'}, version: 'v1', visibility: 'DEFAULT'},
         },
       }
     }
@@ -334,7 +334,7 @@ describe('DocumentDestinationDialog', () => {
           id: sourceId,
           path: ['old-parent', 'move-me'],
           metadata: {name: 'Move me'},
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           version: 'v1',
         },
       ]

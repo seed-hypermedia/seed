@@ -25,7 +25,7 @@ function makeDoc(path: string[], name?: string): HMDocumentInfo {
     activitySummary: {commentCount: 0, changeCount: 0},
     generationInfo: {},
     metadata: {name: name ?? path[path.length - 1] ?? 'Home'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 

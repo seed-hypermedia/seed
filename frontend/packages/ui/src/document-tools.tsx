@@ -394,7 +394,7 @@ export function DocumentTools({
           // Subpages keep their tab lit: a transcript under Sessions, the settings pages under Settings.
           active:
             activeAgentView === view ||
-            (view === 'sessions' && activeAgentView === 'session') ||
+            (view === 'sessions' && (activeAgentView === 'session' || activeAgentView === 'run')) ||
             (view === 'settings' && (isAgentSettingsPage(activeAgentView) || activeAgentView === 'tools')),
           route: {...documentRoute, agentView: view},
         })),

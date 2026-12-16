@@ -29,6 +29,12 @@ func OpenSQLite(uri string, flags sqlite.OpenFlags, poolSize int) (*sqlitex.Pool
 		"PRAGMA journal_mode = WAL;",
 		"PRAGMA cache_size = -262144;",
 		"PRAGMA temp_store = MEMORY;",
+		// Scratch space for the live walk in blob/live.go. It is created here,
+		// outside any transaction, because creating it inside one changes the
+		// schema there, and SQLite then aborts every open statement of that
+		// transaction when any savepoint in it rolls back. A reindex reads all
+		// blobs with one statement while stashed blobs roll back theirs.
+		"CREATE TEMP TABLE IF NOT EXISTS live_walk (id INTEGER PRIMARY KEY);",
 	}
 	readPrelude := []string{
 		"PRAGMA foreign_keys = ON;",
@@ -49,19 +55,22 @@ func openSQLite(uri string, flags sqlite.OpenFlags, poolSize int, writePrelude, 
 		return nil, err
 	}
 
-	if err := pool.ForWrite(func(conn *sqlite.Conn) error {
-		if err := registerSQLiteFunctions(conn); err != nil {
-			return err
-		}
-		for _, stmt := range writePrelude {
-			if err := sqlitex.ExecTransient(conn, stmt, nil); err != nil {
+	// A read-only pool has no write connection to prepare.
+	if flags&sqlite.SQLITE_OPEN_READONLY == 0 {
+		if err := pool.ForWrite(func(conn *sqlite.Conn) error {
+			if err := registerSQLiteFunctions(conn); err != nil {
 				return err
 			}
-		}
+			for _, stmt := range writePrelude {
+				if err := sqlitex.ExecTransient(conn, stmt, nil); err != nil {
+					return err
+				}
+			}
 
-		return nil
-	}); err != nil {
-		return nil, err
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := pool.ForEachRead(func(conn *sqlite.Conn) error {

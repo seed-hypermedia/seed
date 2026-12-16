@@ -50,9 +50,26 @@ describe('republish ref operation', () => {
       republish: true,
       capability: 'bafy-capability',
     })
+    expect(operation.visibility).toBeUndefined()
     // A fresh generation — not the source document's — so the redirect occupies its own
     // generation row and any later publish at the destination supersedes it.
     expect(operation.generation).toBeGreaterThanOrEqual(before)
+  })
+})
+
+describe('Refs for private documents', () => {
+  it('marks a republish of a private document Private', () => {
+    const operation = createRepublishRefOperation({
+      sourceId: hmId('site', {path: ['secret']}),
+      destinationId: hmId('site', {path: ['copy']}),
+      sourceDocument: {
+        version: 'bafy-version',
+        visibility: 'PRIVATE',
+        generationInfo: {genesis: 'bafy-genesis', generation: 7},
+      } as any,
+    })
+
+    expect(operation.visibility).toBe('Private')
   })
 })
 
@@ -126,6 +143,19 @@ describe('getDocumentMoveRefOperations (what a move publishes)', () => {
       targetPath: '/moved-mirror',
     })
     expect(ops.sourceRedirect).not.toHaveProperty('republish')
+  })
+
+  it('keeps both Refs of a moved private document private', () => {
+    const ops = getDocumentMoveRefOperations({
+      sourceId: hmId('site', {path: ['secret']}),
+      targetId: hmId('site', {path: ['renamed']}),
+      doc: {...plainDoc, visibility: 'PRIVATE'},
+      sourceRedirect: null,
+      originalId: hmId('site', {path: ['secret']}),
+    })
+
+    expect(ops.destination.visibility).toBe('Private')
+    expect(ops.sourceRedirect.visibility).toBe('Private')
   })
 
   it('refuses to move a path that has itself already moved (a pointer, not content)', () => {

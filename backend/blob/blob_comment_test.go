@@ -56,7 +56,7 @@ func TestCommentCausality(t *testing.T) {
 			Type: "paragraph",
 			Text: "Hello World",
 		}},
-	}, VisibilityPublic, clock.MustNow())
+	}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	reply, err := NewComment(bob.Account, root.TSID(), bob.Account.Principal(), root.Decoded.Space(), root.Decoded.Path, root.Decoded.Version, root.CID, cid.Undef, []CommentBlock{
@@ -64,7 +64,7 @@ func TestCommentCausality(t *testing.T) {
 			Type: "paragraph",
 			Text: "I reply",
 		}},
-	}, VisibilityPublic, clock.MustNow())
+	}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	reply2, err := NewComment(bob.Account, root.TSID(), bob.Account.Principal(), root.Decoded.Space(), root.Decoded.Path, root.Decoded.Version, root.CID, reply.CID, []CommentBlock{
@@ -72,7 +72,7 @@ func TestCommentCausality(t *testing.T) {
 			Type: "paragraph",
 			Text: "I reply to reply",
 		}},
-	}, VisibilityPublic, clock.MustNow())
+	}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	blobs := colx.SlicePermutations([]struct {
@@ -93,6 +93,7 @@ func TestCommentCausality(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), target))
 			toPut := make([]blocks.Block, 0, len(test))
 			for _, blob := range test {
@@ -118,7 +119,7 @@ func TestStableCommentLinksAreIndexed(t *testing.T) {
 			Type: "paragraph",
 			Text: "Target comment",
 		}},
-	}, VisibilityPublic, clock.MustNow())
+	}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	source, err := NewComment(bob.Account, "", bob.Account.Principal(), alice.Account.Principal(), "", []cid.Cid{targetChange.CID}, cid.Undef, cid.Undef, []CommentBlock{
@@ -127,7 +128,7 @@ func TestStableCommentLinksAreIndexed(t *testing.T) {
 			Text: "Stable link",
 			Link: RecordID{Authority: target.Decoded.Signer, TSID: target.TSID()}.IRI().String() + "?v=" + target.CID.String(),
 		}},
-	}, VisibilityPublic, clock.MustNow())
+	}, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	blobs := colx.SlicePermutations([]struct {
@@ -150,6 +151,7 @@ func TestStableCommentLinksAreIndexed(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), targetChange))
 
 			toPut := make([]blocks.Block, 0, len(test))
@@ -187,6 +189,7 @@ func TestCommentTargetArrivalIndexesActivity(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			clock := cclock.New()
 			genesis, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -199,7 +202,7 @@ func TestCommentTargetArrivalIndexesActivity(t *testing.T) {
 			require.NoError(t, err)
 
 			body := []CommentBlock{{Block: Block{ID_Good: "body", Type: "paragraph", Text: "original"}}}
-			first, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/late", []cid.Cid{target.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+			first, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/late", []cid.Cid{target.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 			require.NoError(t, err)
 
 			body[0].Text = "edited"
@@ -207,7 +210,7 @@ func TestCommentTargetArrivalIndexesActivity(t *testing.T) {
 				body = nil
 			}
 
-			winner, err := NewComment(alice, first.TSID(), alice.Principal(), alice.Principal(), "/late", []cid.Cid{target.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+			winner, err := NewComment(alice, first.TSID(), alice.Principal(), alice.Principal(), "/late", []cid.Cid{target.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 			require.NoError(t, err)
 
 			require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{first, winner}))
@@ -262,6 +265,7 @@ func TestMixedGenesisCommentIsBadData(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			clock := cclock.New()
 			first, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
@@ -269,7 +273,7 @@ func TestMixedGenesisCommentIsBadData(t *testing.T) {
 			second, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 			require.NoError(t, err)
 			body := []CommentBlock{{Block: Block{ID_Good: "body", Type: "paragraph", Text: "mixed"}}}
-			comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/mixed", []cid.Cid{first.CID, second.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+			comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/mixed", []cid.Cid{first.CID, second.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 			require.NoError(t, err)
 
 			if commentFirst {
@@ -303,14 +307,15 @@ func TestCommentVersionNotChangeIsBadData(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/doc", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	body := []CommentBlock{{Block: Block{ID_Good: "body", Type: "paragraph", Text: "not a change"}}}
-	comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/doc", []cid.Cid{ref.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, clock.MustNow())
+	comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/doc", []cid.Cid{ref.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, clock.MustNow())
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref, comment}))
@@ -328,6 +333,7 @@ func TestCommentStatsLatestTieBreak(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, clock.MustNow())
@@ -337,7 +343,7 @@ func TestCommentStatsLatestTieBreak(t *testing.T) {
 	makeComment := func(text string) Encoded[*Comment] {
 		t.Helper()
 		body := []CommentBlock{{Block: Block{ID_Good: "body", Type: "paragraph", Text: text}}}
-		comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/target", []cid.Cid{change.CID}, cid.Undef, cid.Undef, body, VisibilityPublic, ts)
+		comment, err := NewComment(alice, "", alice.Principal(), alice.Principal(), "/target", []cid.Cid{change.CID}, cid.Undef, cid.Undef, body, VisibilityDefault, ts)
 		require.NoError(t, err)
 		return comment
 	}

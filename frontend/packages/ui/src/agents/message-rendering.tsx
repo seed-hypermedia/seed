@@ -133,7 +133,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           />
         ) : isUser ? (
           <div className="flex items-start gap-1">
-            <div className="ml-6 min-w-0 flex-1 rounded-lg border border-sky-200 bg-sky-100 px-3 py-2 text-[13px] break-words text-slate-950 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-50 [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
+            <div className="bg-muted text-foreground ml-6 min-w-0 flex-1 rounded-lg border px-3 py-2 text-[13px] break-words [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
               {resolvedBlocks?.length ? (
                 <div className="text-foreground rounded-md bg-transparent px-1 py-0.5 [&_.ProseMirror]:!bg-transparent [&_.bn-container]:!bg-transparent [&_.bn-editor]:!bg-transparent [&_.hm-prose]:!font-sans [&_.hm-prose]:!text-base">
                   <Suspense fallback={<Markdown>{message.content || ''}</Markdown>}>
@@ -2178,7 +2178,7 @@ function DelegateWorkDetails({
   // The panel does not thread a signing account through its bubbles, and the delegate view is the
   // only consumer that needs one — so it asks for itself rather than degrading silently.
   const selectedAccountId = useSelectedAccountId()
-  const {sessionId: transcriptSessionId} = React.useContext(ToolRowContext)
+  const {sessionId: transcriptSessionId, agentId} = React.useContext(ToolRowContext)
   const signingAccount = accountUid || selectedAccountId
   const reportedRunId = getToolString(item.rawOutput, 'runId') ?? item.child?.runId
   const brief = getToolString(item.args, 'brief')
@@ -2233,7 +2233,7 @@ function DelegateWorkDetails({
           {sessionId ? (
             <OpenTranscriptLink sessionId={sessionId} serverUrl={serverUrl} />
           ) : runId ? (
-            <OpenRunLink runId={runId} serverUrl={serverUrl} />
+            <OpenRunLink runId={runId} serverUrl={serverUrl} agentId={agentId} />
           ) : null}
         </div>
       ) : null}
@@ -2242,13 +2242,13 @@ function DelegateWorkDetails({
 }
 
 /** The child run's own page: the durable record of a child that has no transcript. */
-function OpenRunLink({runId, serverUrl}: {runId: string; serverUrl: string}) {
+function OpenRunLink({runId, serverUrl, agentId}: {runId: string; serverUrl: string; agentId?: string}) {
   const clickNavigate = useClickNavigate()
   return (
     <button
       type="button"
       className="text-primary self-start text-[11px] hover:underline"
-      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl}, event)}
+      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl, agentId}, event)}
     >
       Open run →
     </button>
@@ -2463,6 +2463,11 @@ export function ToolCallLine({
     isDelegateToolName(item.name) && isPending && !reportedSessionId && !item.child,
   )
   const childSessionId = reportedSessionId ?? spawnedChild?.sessionId
+  // A delegation with no transcript (a script) is read on its run page, which has an address.
+  const childRunId = isDelegateToolName(item.name)
+    ? getToolString(item.rawOutput, 'runId') ?? item.child?.runId ?? spawnedChild?.id
+    : undefined
+  const clickNavigate = useClickNavigate()
   const details = getToolDetails(item)
   const summary = getToolSummary(item)
   const links = getToolLinks(item)
@@ -2555,6 +2560,12 @@ export function ToolCallLine({
                     // clickNavigate honours cmd/shift-click into a new window, like every other
                     // session row in the app.
                     onOpen={(event) => openSession({sessionId: childSessionId, serverUrl, event})}
+                  />
+                ) : childRunId && serverUrl ? (
+                  <ToolRouteLink
+                    label={summary}
+                    title={`Open ${summary}`}
+                    onOpen={(event) => clickNavigate({key: 'agent-run', runId: childRunId, serverUrl, agentId}, event)}
                   />
                 ) : (
                   <span className="text-foreground/75 min-w-0 truncate">{summary}</span>

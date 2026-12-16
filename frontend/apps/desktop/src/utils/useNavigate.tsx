@@ -36,21 +36,3 @@ export function useNavigate(requestedMode: NavMode = 'push') {
     [dispatch, invoke, requestedMode],
   )
 }
-
-export function useClickNavigate() {
-  const navigate = useNavigate()
-  const spawn = useNavigate('spawn')
-
-  return (
-    route: NavRoute,
-    event: any, // GestureResponderEvent
-  ) => {
-    event.preventDefault()
-    event.stopPropagation()
-    if (event.metaKey || event.shiftKey) {
-      spawn(route)
-    } else {
-      navigate(route)
-    }
-  }
-}

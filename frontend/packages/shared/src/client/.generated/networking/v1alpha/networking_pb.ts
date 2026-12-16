@@ -119,6 +119,16 @@ export class ListPeersRequest extends Message<ListPeersRequest> {
    */
   pageToken = "";
 
+  /**
+   * Optional. Lists only the peers the node holds a connection to right now
+   * that speak the Hypermedia protocol. The answer comes from the live
+   * connections, without reading the stored peers, so it is cheap to poll.
+   * It is not paginated, and is_direct, created_at and updated_at are not set.
+   *
+   * @generated from field: bool connected_only = 3;
+   */
+  connectedOnly = false;
+
   constructor(data?: PartialMessage<ListPeersRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -129,6 +139,7 @@ export class ListPeersRequest extends Message<ListPeersRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "page_size", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
     { no: 2, name: "page_token", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "connected_only", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): ListPeersRequest {

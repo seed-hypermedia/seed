@@ -1,12 +1,7 @@
 import {NavContextProvider, NavigationContext, useNavigation} from '@shm/shared/utils/navigation'
-import * as React from 'react'
 import {FC, useMemo, useState} from 'react'
-
-import {ButtonProps} from './button'
 import * as AlertDialog from './components/alert-dialog'
 import * as Dialog from './components/dialog'
-
-export const dialogBoxShadow = 'hsl(206 22% 7% / 35%) 0px 10px 38px -10px, hsl(206 22% 7% / 20%) 0px 10px 20px -15px'
 
 function getComponent(isAlert?: boolean) {
   const Component = isAlert
@@ -25,63 +20,6 @@ function getComponent(isAlert?: boolean) {
         Content: Dialog.DialogContent,
       }
   return Component
-}
-
-export function AppDialog<TriggerComponentProps extends {}, ContentComponentProps extends {}>({
-  TriggerComponent,
-  ContentComponent,
-  isAlert,
-  triggerLabel,
-  triggerComponentProps,
-  contentComponentProps,
-}: {
-  TriggerComponent: React.FC<
-    {
-      onClick: ButtonProps['onClick']
-      children: React.ReactNode
-    } & TriggerComponentProps
-  >
-  ContentComponent: React.FC<{onClose: () => void; isOpen: boolean} & ContentComponentProps>
-  isAlert?: boolean
-  triggerLabel?: string
-  triggerComponentProps: TriggerComponentProps
-  contentComponentProps: ContentComponentProps
-}) {
-  const Component = getComponent(isAlert)
-  const [isOpen, setIsOpen] = useState(false)
-  const nav = useNavigation(undefined)
-  return (
-    <Component.Root onOpenChange={setIsOpen} open={isOpen}>
-      <Component.Trigger asChild>
-        <TriggerComponent
-          onClick={(e) => {
-            e.stopPropagation()
-            setIsOpen(true)
-          }}
-          {...triggerComponentProps}
-        >
-          {triggerLabel}
-        </TriggerComponent>
-      </Component.Trigger>
-      <Component.Portal>
-        {/* Stop React synthetic events from bubbling through portal to parent components */}
-        <div onClick={(e) => e.stopPropagation()}>
-          <NavContextProvider value={nav}>
-            <Component.Overlay onClick={() => setIsOpen(false)} />
-            <Component.Content>
-              <ContentComponent
-                isOpen={isOpen}
-                onClose={() => {
-                  setIsOpen(false)
-                }}
-                {...contentComponentProps}
-              />
-            </Component.Content>
-          </NavContextProvider>
-        </div>
-      </Component.Portal>
-    </Component.Root>
-  )
 }
 
 export function useAppDialog<DialogInput>(

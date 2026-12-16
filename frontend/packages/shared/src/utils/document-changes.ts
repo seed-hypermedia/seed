@@ -30,8 +30,6 @@ export function documentChangesToPlain(changes: (DocumentChange | PlainDocumentC
   })
 }
 
-export type AttributeValueType = 'boolValue' | 'nullValue' | 'intValue' | 'stringValue'
-
 export type BlocksMap = Record<string, BlocksMapItem>
 
 export type BlocksMapItem = {

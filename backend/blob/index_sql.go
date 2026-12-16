@@ -261,8 +261,8 @@ var qBlobsGetSizePublic = dqb.Str(`
 		blobs.id,
 		blobs.size
 	FROM blobs INDEXED BY blobs_metadata_by_hash
-	JOIN public_blobs ON blobs.id = public_blobs.id
 	WHERE blobs.multihash = :blobsMultihash
+	AND EXISTS (SELECT 1 FROM open_placements WHERE blob = blobs.id)
 `)
 
 var qBlobsGetSizeAll = dqb.Str(`

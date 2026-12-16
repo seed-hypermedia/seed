@@ -19,18 +19,6 @@ export type BreadcrumbItem = {
   isNotFound?: boolean
   crumbKey: string
 }
-
-export type RouteBreadcrumbsResult = {
-  items: BreadcrumbItem[]
-  icon: BreadcrumbIconKey
-  windowTitle: string | null
-  isDraft: boolean
-  isAllError: boolean
-  entityId: UnpackedHypermediaId | null
-  isLatest: boolean
-  hideControls: boolean
-}
-
 export type EntityContent = {
   id: UnpackedHypermediaId
   entity:
@@ -108,7 +96,7 @@ export function getWindowTitle(route: NavRoute, activeName?: string): string {
     case 'directory':
       return `${activeName} – Sub-documents`
     case 'all-documents':
-      return 'All documents'
+      return 'Library'
     case 'collaborators':
       return `${activeName} – Collaborators`
     case 'metadata':

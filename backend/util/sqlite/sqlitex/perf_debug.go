@@ -1,9 +1,9 @@
 package sqlitex
 
 import (
-	"strings"
 	"html/template"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"

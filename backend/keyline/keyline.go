@@ -57,13 +57,16 @@ type ID string
 
 // ErrConflict indicates reuse of an immutable record ID with different contents,
 // including provenance, or reuse of a fact ID across delegation and revocation.
+// Only an implied delegation may replace another, and only an implied one.
 // It also reports inconsistent timestamp or local blob ID for a node's selected
 // BlobKey. Metadata for unselected mentions is not retained or checked for reuse.
 var ErrConflict = errors.New("keyline: conflicting record")
 
 // Batch is an atomic collection of authenticated records. Exact duplicates are
 // idempotent; earlier node mentions improve provenance, and later ones are ignored.
-// Conflicts reject the whole batch. Node IDs have their own namespace;
+// An implied delegation replaces a stored implied delegation with the same ID
+// (see Delegation). Conflicts reject the whole batch, including two different
+// delegations with one ID in the same batch. Node IDs have their own namespace;
 // delegations and revocations share a fact-ID namespace. Missing references are
 // retained, so arrival order does not affect authority.
 type Batch struct {
@@ -134,6 +137,12 @@ func (p Power) String() string {
 // own rules, such as how nodes are named, rather than from a signed blob.
 // Evaluation treats it like any other delegation. Callers that transfer
 // records by their blobs skip implied ones, which each replica derives itself.
+//
+// Applying an implied delegation whose ID names a stored implied delegation
+// with other contents replaces it, so the caller can re-derive it when the
+// inputs of its rules change. A replacement may take authority away. The
+// caller must derive implied delegations from inputs that don't depend on
+// arrival order, or replicas stop converging.
 type Delegation struct {
 	ID       ID
 	Issuer   Node

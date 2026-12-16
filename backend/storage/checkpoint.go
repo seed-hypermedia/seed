@@ -302,9 +302,9 @@ func (c *walCheckpointer) checkpoint(mode checkpointMode) (busy, walFrames, chec
 	var query string
 	switch mode {
 	case checkpointTruncate:
-		query = "PRAGMA wal_checkpoint(TRUNCATE);"
+		query = "PRAGMA main.wal_checkpoint(TRUNCATE);"
 	default:
-		query = "PRAGMA wal_checkpoint(PASSIVE);"
+		query = "PRAGMA main.wal_checkpoint(PASSIVE);"
 	}
 
 	err = sqlitex.ExecTransient(c.conn, query, func(stmt *sqlite.Stmt) error {

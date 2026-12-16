@@ -16,16 +16,8 @@ import {
   DocumentMachineContext,
   DocumentMachineEvent,
   DocumentMachineInput,
-  DiscardDraftInput,
-  PendingRebase,
-  PublishInput,
-  RenameDocumentInput,
-  RenameDocumentOutput,
-  RenameDraftInput,
   shouldAllowDraftOverlay,
   TransientResourceError,
-  WriteDraftOutput,
-  WriteDraftInput,
 } from './document-machine'
 import {EditorHandlers, EditorHandlersContext} from './editor-handlers-context'
 import {useAccount, useChanges} from './entity'
@@ -37,17 +29,6 @@ export type DocumentMachineActorRef = ActorRefFrom<typeof documentMachine>
 
 /** Snapshot type for the document machine. */
 export type DocumentMachineSnapshot = SnapshotFrom<typeof documentMachine>
-
-// -- Provided actors interface --
-
-/** Actors that must be provided via `.provide()` before instantiating the machine. */
-export type DocumentMachineProvidedActors = {
-  writeDraft: (input: WriteDraftInput) => Promise<WriteDraftOutput>
-  publishDocument: (input: PublishInput) => Promise<HMDocument>
-  discardDraft: (input: DiscardDraftInput) => Promise<void>
-  renameDocument: (input: RenameDocumentInput) => Promise<RenameDocumentOutput>
-  renameDraft: (input: RenameDraftInput) => Promise<{path: string[]}>
-}
 
 // -- React context --
 
@@ -548,23 +529,6 @@ export function useDraftResolutionSync(
 }
 
 /**
- * @deprecated Use `useDraftResolutionSync` instead. This hook sends `draft.existing`
- * which doesn't wait for draft content to load, causing race conditions on reload.
- */
-export function useExistingDraftSync(existingDraft: {id: string} | false | undefined) {
-  const actorRef = useDocumentMachineRef()
-  const prevDraftIdRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    const draftId = existingDraft ? existingDraft.id : null
-    if (draftId && draftId !== prevDraftIdRef.current) {
-      prevDraftIdRef.current = draftId
-      actorRef.send({type: 'draft.existing', draftId})
-    }
-  }, [actorRef, existingDraft])
-}
-
-/**
  * Sync transient resource fetch state (refetch errors, discovery flapping, transient
  * not-found) into the machine. Dispatches `resource.transientError` when a non-null
  * error appears or changes, and `resource.recovered` once the resource fetch is healthy
@@ -600,29 +564,9 @@ function sameTransientError(a: TransientResourceError, b: TransientResourceError
 
 // -- Selectors --
 
-/** Whether the machine is in the `loading` state. */
-export function selectIsLoading(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('loading')
-}
-
-/** Whether the machine is in the `loaded` state. */
-export function selectIsLoaded(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('loaded')
-}
-
 /** Whether the machine is in any `editing` sub-state. */
 export function selectIsEditing(snapshot: DocumentMachineSnapshot): boolean {
   return snapshot.matches('editing')
-}
-
-/** Whether the machine is in any `publishing` sub-state. */
-export function selectIsPublishing(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('publishing')
-}
-
-/** Whether the machine is in the `error` state. */
-export function selectIsError(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.matches('error')
 }
 
 /** Whether the current user can edit this document. */
@@ -669,11 +613,6 @@ export function selectBindingSchemaDrafts(
   snapshot: DocumentMachineSnapshot,
 ): DocumentMachineContext['bindingSchemaDrafts'] {
   return snapshot.context.bindingSchemaDrafts
-}
-
-/** Whether there are unsaved changes (draft created + in editing state). */
-export function selectHasUnsavedChanges(snapshot: DocumentMachineSnapshot): boolean {
-  return snapshot.context.draftCreated && snapshot.matches('editing')
 }
 
 /** The current document data. */
@@ -742,23 +681,9 @@ export function selectNavigation(snapshot: DocumentMachineSnapshot): HMNavigatio
   return snapshot.context.navigation
 }
 
-/** Non-fatal resource fetch state surfaced by the consumer; `null` when the resource is healthy. */
-export function selectTransientResourceError(snapshot: DocumentMachineSnapshot): TransientResourceError {
-  return snapshot.context.transientResourceError
-}
-
-export function selectError(snapshot: DocumentMachineSnapshot): unknown {
-  return snapshot.context.error
-}
-
 /** The full machine context. */
 export function selectContext(snapshot: DocumentMachineSnapshot): DocumentMachineContext {
   return snapshot.context
-}
-
-/** The type derived by the document machine from effective content. */
-export function selectDocumentType(snapshot: DocumentMachineSnapshot) {
-  return snapshot.context.documentType
 }
 
 /** Whether the document machine has a loaded document in its context. */
@@ -848,9 +773,6 @@ export function selectRenderableBlocks(snapshot: DocumentMachineSnapshot): HMBlo
   return ctx.document?.content ?? []
 }
 
-/** The blocks the editor should render: draft content (if available) or published document content. */
-export const selectBlocks = selectRenderableBlocks
-
 /**
  * The draft's blocks regardless of the hidden preview flag: draft content whenever the current
  * route allows the draft, otherwise the published document's content. Unlike `selectBlocks`,
@@ -863,21 +785,11 @@ export function selectDraftBlocks(snapshot: DocumentMachineSnapshot): HMBlockNod
   return ctx.document?.content ?? []
 }
 
-/** Published content in editor-block format. Baseline for unpublished-change diffs. */
-export function selectEditorBaseline(snapshot: DocumentMachineSnapshot): EditorBlock[] | null {
-  return snapshot.context.editorBaseline
-}
-
-/** Cursor position saved in the draft file, or null if none. */
-export function selectDraftCursorPosition(snapshot: DocumentMachineSnapshot): number | null {
-  return snapshot.context.draftCursorPosition
-}
-
 /** Save status derived from editing sub-states. */
 export function selectSaveStatus(snapshot: DocumentMachineSnapshot): 'idle' | 'changed' | 'saving' | 'saved' {
-  if (snapshot.matches({editing: {draft: 'creating'}}) || snapshot.matches({editing: {draft: 'saving'}}))
-    return 'saving'
-  if (snapshot.matches({editing: {draft: 'changed'}})) return 'changed'
+  if (snapshot.matches({editing: {draft: 'saving'}})) return 'saving'
+  if (snapshot.matches({editing: {draft: 'changed'}}) || snapshot.matches({editing: {draft: 'failed'}}))
+    return 'changed'
   if (snapshot.context.draftCreated && snapshot.matches({editing: {draft: 'idle'}})) return 'saved'
   return 'idle'
 }
@@ -887,16 +799,6 @@ export function selectSaveIndicatorStatus(snapshot: DocumentMachineSnapshot): 'h
   if (snapshot.matches({editing: {saveIndicator: 'saving'}})) return 'saving'
   if (snapshot.matches({editing: {saveIndicator: 'saved'}})) return 'saved'
   return 'hidden'
-}
-
-/** The snapshot'd base blocks (set when entering editing). */
-export function selectBaseBlocks(snapshot: DocumentMachineSnapshot): HMBlockNode[] | null {
-  return snapshot.context.baseBlocks
-}
-
-/** Block IDs touched locally during this editing session. */
-export function selectMineTouchedIds(snapshot: DocumentMachineSnapshot): string[] {
-  return snapshot.context.mineTouchedIds
 }
 
 // Cached so `useDocumentSelector` sees a stable reference across unchanged snapshots.
@@ -912,19 +814,32 @@ export function selectDiscardChildDraftIds(snapshot: DocumentMachineSnapshot): s
   return lastDiscardChildDraftIds
 }
 
-/** Remote document stashed while editing (null when no pending update). */
-export function selectPendingRemoteDocument(snapshot: DocumentMachineSnapshot): HMDocument | null {
-  return snapshot.context.pendingRemoteDocument
-}
-
-/** Pending rebase classification (auto/conflict/null). */
-export function selectPendingRebase(snapshot: DocumentMachineSnapshot): PendingRebase | null {
-  return snapshot.context.pendingRebase
-}
-
 /** Whether the draft machine is in the editing.draft.idle sub-state (safe-to-apply rebase gate). */
 export function selectIsEditingIdle(snapshot: DocumentMachineSnapshot): boolean {
   return snapshot.matches({editing: {draft: 'idle'}})
+}
+
+/** Whether the rebase region is resolving a conflict with "Reload latest". */
+export function selectRebaseResolving(snapshot: DocumentMachineSnapshot): boolean {
+  return snapshot.matches({editing: {rebase: 'resolvingWithLatest'}})
+}
+
+/**
+ * Rebase conflict state for the publish popover, or null when there is no
+ * pending conflict. `resolving` is true while a "Reload latest" merge is in
+ * flight; `authorId` is the account id of the latest remote change author.
+ */
+export function selectRebaseConflict(
+  snapshot: DocumentMachineSnapshot,
+): {conflictedBlockIds: string[]; author: string | null; authorId: string | null; resolving: boolean} | null {
+  const pending = snapshot.context.pendingRebase
+  if (pending?.kind !== 'conflict') return null
+  return {
+    conflictedBlockIds: pending.conflictedBlockIds,
+    author: pending.author,
+    authorId: pending.authorId,
+    resolving: selectRebaseResolving(snapshot),
+  }
 }
 
 // -- React hook helpers --
@@ -1029,11 +944,17 @@ export type AutoRebaseOptions = {
   /** Called after a successful silent auto-merge. `author` may be null if unresolved. */
   onAutoMerged?: (author: string | null) => void
   /** Called when the merge can't be done automatically (Phase B will render UI). */
-  onConflictDetected?: (conflict: {conflictedBlockIds: string[]; author: string | null}) => void
+  onConflictDetected?: (conflict: {
+    conflictedBlockIds: string[]
+    author: string | null
+    authorId: string | null
+  }) => void
   /** Optional ref set to true while the hook is replacing editor content, so editor listeners can suppress `change` events. */
   suppressChangeRef?: {current: boolean}
   /** Debounce ms after the last `change` before attempting auto-rebase. Defaults to 1500. */
   idleDebounceMs?: number
+  /** Called after a "Reload latest" resolution merges the latest published version of the conflicted blocks. */
+  onResolvedWithLatest?: () => void
 }
 
 /**
@@ -1092,12 +1013,16 @@ function collectNewChangeCids(
  *    editor content under `suppressChangeRef`, send `rebase.apply`, call
  *    `onAutoMerged` with the author display name.
  * 5. Otherwise: send `rebase.detectConflict` and call `onConflictDetected`
- *    (Phase B renders UI; Phase A leaves the UI stubbed).
+ *    (Phase B renders UI; Phase A leaves the UI stubbed). When the user picks
+ *    "Reload latest" the machine enters `resolvingWithLatest`; this hook
+ *    re-runs the merge taking theirs for the conflicted blocks, sends
+ *    `rebase.apply`, and calls `onResolvedWithLatest`.
  */
 export function useAutoRebase({
   editor,
   onAutoMerged,
   onConflictDetected,
+  onResolvedWithLatest,
   suppressChangeRef,
   idleDebounceMs = 1500,
 }: AutoRebaseOptions) {
@@ -1105,6 +1030,7 @@ export function useAutoRebase({
   const ctx = useSelector(actorRef, selectContext)
   const isIdle = useSelector(actorRef, selectIsEditingIdle)
   const isEditing = useSelector(actorRef, selectIsEditing)
+  const resolving = useSelector(actorRef, selectRebaseResolving)
   const pendingRemoteDocument = ctx.pendingRemoteDocument
   const pendingRebase = ctx.pendingRebase
 
@@ -1148,7 +1074,10 @@ export function useAutoRebase({
     if (!isEditing) return
     if (!isIdle) return
     if (!pendingRemoteDocument) return
-    if (pendingRebase) return
+    // A conflict blocks resolution until the user picks a path; once they pick
+    // "Reload latest" the machine enters `resolvingWithLatest` and we re-run
+    // the merge taking theirs for the conflicted blocks.
+    if (pendingRebase && !resolving) return
     if (!editor) return
     if (!ctx.baseBlocks) return
     if (changesQuery.isLoading) return
@@ -1178,7 +1107,7 @@ export function useAutoRebase({
         console.log('[Rebase hook] skip: pendingRemoteDocument cleared while waiting')
         return
       }
-      if (snap.context.pendingRebase) {
+      if (snap.context.pendingRebase && !snap.matches({editing: {rebase: 'resolvingWithLatest'}})) {
         console.log('[Rebase hook] skip: pendingRebase already set')
         return
       }
@@ -1216,7 +1145,7 @@ export function useAutoRebase({
         theirsBlockIds: (remoteDoc.content ?? []).map((n) => n.block?.id),
       })
 
-      if (!classification.autoMergeable) {
+      if (!classification.autoMergeable && !resolving) {
         // Conflict diagnostic: for each conflicted block, dump base/mine/theirs
         // text + revision so we can see exactly why the classifier flagged it.
         const indexById = (nodes: HMBlockNode[]) => {
@@ -1270,29 +1199,33 @@ export function useAutoRebase({
           conflictDetail,
         })
 
-        // For now conflicts are non-blocking and must not mutate the user's
-        // in-progress editor state. Keep local content as-is, clear the
-        // pending remote update in the machine, and let publish continue from
-        // the draft's current base. We should only advance deps to a remote
-        // head after a real merge has been applied.
+        // Conflicts block publish until the user picks "Publish anyway" or
+        // "Reload latest" in the publish popover. Keep local content as-is
+        // and record the conflict so guards/selectors can read it.
         actorRef.send({
           type: 'rebase.detectConflict',
           conflictedBlockIds: classification.conflictedBlockIds,
           author: authorName,
+          authorId: latestAuthor.cid,
         })
         onConflictDetected?.({
           conflictedBlockIds: classification.conflictedBlockIds,
           author: authorName,
+          authorId: latestAuthor.cid,
         })
         return
       }
 
+      // When resolving ("Reload latest"), default picks take theirs for the
+      // conflicted blocks — the intended "reload latest" semantics — while
+      // keeping the user's other edits.
       const merged = applyRebasePlan(mineNodes, remoteDoc.content ?? [], classification.plan, {})
       console.log('[Rebase hook] applying merge', {
         mergedBlockIds: merged.map((n) => n.block?.id),
         author: authorName,
         autoMergeable: classification.autoMergeable,
         conflictedBlockIds: classification.conflictedBlockIds,
+        resolving,
       })
       // Peek the effective suppressRef on the editor right now. The one passed
       // as prop may have been captured as undefined if it was set on the editor
@@ -1468,7 +1401,8 @@ export function useAutoRebase({
         pendingRemoteDocument: !!postSnap.context.pendingRemoteDocument,
         pendingRebase: postSnap.context.pendingRebase,
       })
-      onAutoMerged?.(authorName)
+      if (resolving) onResolvedWithLatest?.()
+      else onAutoMerged?.(authorName)
     }, idleDebounceMs)
     return () => clearTimeout(timer)
   }, [
@@ -1477,6 +1411,7 @@ export function useAutoRebase({
     isIdle,
     pendingRemoteDocument,
     pendingRebase,
+    resolving,
     editor,
     ctx.baseBlocks,
     ctx.mineTouchedIds,
@@ -1487,16 +1422,11 @@ export function useAutoRebase({
     idleDebounceMs,
     onAutoMerged,
     onConflictDetected,
+    onResolvedWithLatest,
     suppressChangeRef,
   ])
 }
 
 // Re-export machine and types for convenience
 export {documentMachine} from './document-machine'
-export type {
-  DocumentMachineContext,
-  DocumentMachineEvent,
-  DocumentMachineInput,
-  DiscardDraftInput,
-  PendingRebase,
-} from './document-machine'
+export type {DocumentMachineContext, DocumentMachineInput} from './document-machine'

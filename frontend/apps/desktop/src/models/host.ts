@@ -28,8 +28,6 @@ export const AbsorbResponseSchema = z.discriminatedUnion('status', [
     status: z.literal('pending'),
   }),
 ])
-export type AbsorbResponse = z.infer<typeof AbsorbResponseSchema>
-
 export const CodeStartResponseSchema = z.object({
   status: z.literal('code-sent'),
   email: z.string(),
@@ -50,8 +48,6 @@ export const CreateSiteResponseSchema = z.object({
   registrationSecret: z.string(),
   setupUrl: z.string(),
 })
-export type CreateSiteResponse = z.infer<typeof CreateSiteResponseSchema>
-
 export const CreateSiteDomainRequestSchema = z.object({
   hostname: z.string(),
   currentSiteUrl: z.string(),
@@ -62,8 +58,6 @@ export const CreateSiteDomainResponseSchema = z.object({
   hostname: z.string(),
   domainId: z.string(),
 })
-export type CreateSiteDomainResponse = z.infer<typeof CreateSiteDomainResponseSchema>
-
 export const HostInfoResponseSchema = z.object({
   serviceErrorMessage: z.string().optional(),
   minimumAppVersion: z.string().optional(),

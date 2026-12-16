@@ -14,7 +14,7 @@ Start with [Contributing](./contribute/contributing.md). It gets the repository 
 
 # Setup and checks
 
-- [Contributing](./contribute/contributing.md) shows the layout of the repository, the setup, the development stack and the checks for each area. It also has the rules for storage migrations, protobuf and protocol changes.
+- [Contributing](./contribute/contributing.md) shows the layout of the repository, the setup, the development stack and the checks for each [area](./protocol/privacy.md). It also has the rules for storage migrations, protobuf and protocol changes.
 - [Local CI with agent-ci](./contribute/local-ci.md) runs the GitHub Actions workflows on your own machine before you push. Read it when a check fails only in CI, or when you want a faster loop.
 - [Editing these docs](./contribute/editing-these-docs.md) explains the `hypermedia/` folder, the checks it must pass, how to edit it locally, and when a change reaches the published site.
 

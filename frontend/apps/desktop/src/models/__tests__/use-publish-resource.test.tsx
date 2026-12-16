@@ -11,6 +11,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 
 const {
   inviteToPublishDomainMock,
+  releaseDomainPublishingInvitationMock,
   requestResourceMock,
   invalidateQueriesMock,
   setQueriesDataByKeyMock,
@@ -23,8 +24,13 @@ const {
   useMyAccountIdsMock,
   useResourceMock,
   prepareHMDocumentMock,
+  enqueueMaintenanceMock,
+  releaseMaintenanceMock,
 } = vi.hoisted(() => ({
+  enqueueMaintenanceMock: vi.fn(),
+  releaseMaintenanceMock: vi.fn(),
   inviteToPublishDomainMock: vi.fn(),
+  releaseDomainPublishingInvitationMock: vi.fn(),
   requestResourceMock: vi.fn(),
   invalidateQueriesMock: vi.fn(),
   setQueriesDataByKeyMock: vi.fn(),
@@ -39,7 +45,10 @@ const {
   prepareHMDocumentMock: vi.fn((raw: any) => raw),
 }))
 
-vi.mock('@/models/domain-publishing-invitation', () => ({inviteToPublishDomain: inviteToPublishDomainMock}))
+vi.mock('@/models/domain-publishing-invitation', () => ({
+  inviteToPublishDomain: inviteToPublishDomainMock,
+  releaseDomainPublishingInvitation: releaseDomainPublishingInvitationMock,
+}))
 
 vi.mock('@shm/shared/models/query-client', () => ({
   invalidateQueries: invalidateQueriesMock,
@@ -69,8 +78,8 @@ vi.mock('@/desktop-universal-client', () => ({
 vi.mock('@/trpc', () => ({
   client: {
     documentCardCleanup: {
-      enqueue: {mutate: vi.fn(async () => ({jobId: 'job'}))},
-      release: {mutate: vi.fn(async () => {})},
+      enqueue: {mutate: enqueueMaintenanceMock},
+      release: {mutate: releaseMaintenanceMock},
     },
     recentSigners: {
       writeRecentSigner: {mutate: writeRecentSignerMock},
@@ -99,7 +108,6 @@ vi.mock('@shm/shared/document-utils', async (orig) => {
 // runtime) and only needs the hooks under test.
 vi.mock('@shm/editor/blocknote/core', () => ({BlockNoteEditor: class {}}))
 vi.mock('../../editor', () => ({hmBlockSchema: {}}))
-vi.mock('@/components/onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => null}))
 vi.mock('@/models/accounts', () => ({useDraft: () => ({data: undefined})}))
 vi.mock('./gateway-settings', () => ({useGatewayUrl: () => ({data: ''}), useGatewayUrlStream: () => ({data: ''})}))
@@ -129,6 +137,7 @@ type PublishCall = {
     destinationId: UnpackedHypermediaId
     accountId: string
     pathOverride?: string[]
+    confirmedChildDeletions?: import('@shm/shared/utils/confirmed-child-deletion').ConfirmedChildDeletion[]
   }) => Promise<HMDocument>
 }
 
@@ -142,7 +151,7 @@ function makeDraft(overrides: Partial<HMDraft> = {}): HMDraft {
     metadata: {name: 'My Cool Doc'},
     content: [],
     deps: [],
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     navigation: undefined,
   } as unknown as HMDraft & typeof overrides
 }
@@ -194,10 +203,13 @@ async function renderHarness(editId: UnpackedHypermediaId | undefined): Promise<
 
 describe('usePublishResource path resolution', () => {
   beforeEach(() => {
+    enqueueMaintenanceMock.mockReset().mockResolvedValue({jobId: 'job'})
+    releaseMaintenanceMock.mockReset().mockResolvedValue(undefined)
     inviteToPublishDomainMock.mockReset()
+    releaseDomainPublishingInvitationMock.mockReset()
     requestResourceMock
       .mockReset()
-      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'PUBLIC'}})
+      .mockResolvedValue({type: 'document', document: {version: 'parent-version', visibility: 'DEFAULT'}})
     invalidateQueriesMock.mockReset()
     setQueriesDataByKeyMock.mockReset()
     getDocumentMock.mockReset()
@@ -216,6 +228,86 @@ describe('usePublishResource path resolution', () => {
     writeDraftMock.mockResolvedValue(undefined)
     listDocumentChangesMock.mockResolvedValue({changes: []})
   })
+
+  it.each(['add', 'delete-child'])('stops publication when %s intent cannot be saved', async (operation) => {
+    enqueueMaintenanceMock.mockImplementation(async (input) => {
+      if (input.operation === operation) throw new Error('disk full')
+      return {jobId: 'held-add'}
+    })
+    const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
+    const {call, cleanup} = await renderHarness(editId)
+    try {
+      await act(async () => {
+        await expect(
+          call.mutateAsync({
+            draft: makeDraft(),
+            destinationId: editId,
+            accountId: 'acct-1',
+            confirmedChildDeletions:
+              operation === 'delete-child'
+                ? [
+                    {
+                      childId: hmId('acct-1', {path: ['parent', 'my-cool-doc', 'child']}),
+                      documents: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+                    },
+                  ]
+                : [],
+          }),
+        ).rejects.toThrow('disk full')
+      })
+      expect(publishDocumentMock).not.toHaveBeenCalled()
+      expect(releaseMaintenanceMock).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it.each([false, true])(
+    'retains the signed receipt and confirmed deletion proof after release failure=%s',
+    async (fail) => {
+      enqueueMaintenanceMock.mockImplementation(async (input) => ({jobId: input.operation}))
+      if (fail) releaseMaintenanceMock.mockRejectedValue(new Error('storage unavailable'))
+      publishDocumentMock.mockResolvedValue({version: 'signed-version', genesis: 'signed-genesis', generation: 42})
+      getDocumentMock.mockRejectedValue(new Error('index unavailable'))
+      const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
+      const {call, cleanup} = await renderHarness(editId)
+      try {
+        let result: any
+        await act(async () => {
+          result = await call.mutateAsync({
+            draft: makeDraft(),
+            destinationId: editId,
+            accountId: 'acct-1',
+            confirmedChildDeletions: [
+              {
+                childId: hmId('acct-1', {path: ['parent', 'my-cool-doc', 'child']}),
+                documents: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+              },
+            ],
+          })
+        })
+        expect(result.publicationOutcome).toMatchObject({
+          status: 'published',
+          receipt: {version: 'signed-version'},
+          maintenance: {status: fail ? 'needs-attention' : 'pending', jobIds: ['add', 'delete-child']},
+        })
+        expect(releaseMaintenanceMock).toHaveBeenCalledWith({
+          jobId: 'delete-child',
+          authorizingParentVersion: 'signed-version',
+        })
+        expect(enqueueMaintenanceMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            operation: 'delete-child',
+            authorizingParentVersion: 'pending-publication',
+            approvedSubtree: [{id: 'hm://acct-1/parent/my-cool-doc/child', version: 'approved-version'}],
+          }),
+        )
+        expect(publishDocumentMock).toHaveBeenCalledTimes(1)
+      } finally {
+        cleanup()
+      }
+    },
+  )
 
   it('keeps successful publication successful when the indexed document reload fails', async () => {
     const editId = hmId('acct-1', {path: ['parent', '-draft-abc']})
@@ -372,7 +464,7 @@ describe('usePublishResource path resolution', () => {
     const arg = publishCalls[0][0]
     expect(arg.path).toBe('/parent/my-cool-doc')
     expect(arg.account).toBe('acct-1')
-    expect(arg.visibility).toBe(ResourceVisibility.UNSPECIFIED)
+    expect(arg.visibility).toBe(ResourceVisibility.DEFAULT)
   })
 
   it('retargets self query blocks from the placeholder path to the published path on first publish', async () => {
@@ -620,13 +712,15 @@ describe('first space publication invitation', () => {
     path: '',
     content: [],
     metadata: {name: 'My Space'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
   function homeDraft(): HMDraft {
     return {...makeDraft(), locationPath: [], editPath: [], metadata: {name: 'My Space'}}
   }
   beforeEach(() => {
     vi.resetAllMocks()
+    enqueueMaintenanceMock.mockResolvedValue({jobId: 'job'})
+    releaseMaintenanceMock.mockResolvedValue(undefined)
     useMyAccountIdsMock.mockReturnValue({data: ['acct-1']})
     useResourceMock.mockReturnValue({data: undefined, isFetched: true, isLoading: false})
     prepareHMDocumentMock.mockImplementation((raw: any) => raw)
@@ -727,6 +821,8 @@ describe('first space publication invitation', () => {
         await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'acct-1'})
       })
       expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
+      // An update of Home shows an invitation held back from an automatic first publish.
+      expect(releaseDomainPublishingInvitationMock).toHaveBeenCalledExactlyOnceWith(homeId.uid)
     } finally {
       cleanup()
     }
@@ -761,7 +857,7 @@ describe('first space publication invitation', () => {
     const childId = hmId('acct-1', {path: ['child']})
     requestResourceMock.mockResolvedValue({
       type: 'document',
-      document: {version: 'parent-version', visibility: 'PUBLIC'},
+      document: {version: 'parent-version', visibility: 'DEFAULT'},
     })
     getDocumentMock
       .mockReset()

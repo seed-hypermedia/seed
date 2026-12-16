@@ -95,7 +95,7 @@ The watermark is one time per account: everything before it is read. So "mark al
 | `NOTIFY_SMTP_HOST`, `NOTIFY_SMTP_PORT`, `NOTIFY_SMTP_USER`, `NOTIFY_SMTP_PASSWORD`, `NOTIFY_SENDER` | Outgoing mail over SMTP. The default is STARTTLS on port 587. Port 465 switches to implicit TLS, which is unreliable under Bun. Without a host, user and password, and without a relay, the service logs each email and does not send it. <!-- id:9NBHNLks --> |
 | `NOTIFY_EMAIL_RELAY_URL`, `NOTIFY_EMAIL_RELAY_TOKEN` | The Seed hosting email relay. Each email is one `POST <url>` with `Authorization: Bearer <token>` and a JSON body `{to, subject, text, html?, replyTo?}`. Any 2xx answer means the relay took it. Anything else fails the send. The relay sets the sender. When both variables are set, they win over the SMTP variables, so an [enterprise node](../operate/enterprise-node.md) needs no SMTP account. <!-- id:kPQbruXE --> |
 | `NOTIFY_TRUSTED_PREVALIDATORS` | The [vault](./vault.md) origins that this service trusts when they say an email address is already verified. <!-- id:IYib82x9 --> |
-| `NOTIFY_SENTRY_DSN` | Error reporting. <!-- id:uhMVrRkx --> |
+| `NOTIFY_SENTRY_DSN` | Error reporting to Sentry: exceptions, and the problems the notification loops meet, such as a failed send or a daemon unreachable for five minutes. Each kind of problem is sent at most once per ten minutes. Without it they are only logged. The service emails nobody about its own errors. <!-- id:uhMVrRkx --> |
 
 # Running it <!-- id:4HKQ7oti -->
 

@@ -48,12 +48,12 @@ vi.mock('./media-container', () => ({
 
 import {ImageBlock, ImageDisplay} from './image'
 
-function makeEditor(editorWidth = 390, importWebFile?: any) {
+function makeEditor(editorWidth = 390, importWebFile?: any, renderType = 'editor') {
   return {
     domElement: {firstElementChild: {clientWidth: editorWidth}},
     importWebFile,
-    isEditable: true,
-    renderType: 'editor',
+    isEditable: renderType !== 'viewer',
+    renderType,
     setTextCursorPosition: vi.fn(),
   } as any
 }
@@ -145,6 +145,31 @@ describe('ImageDisplay responsive sizing', () => {
     })
 
     expect(assign).not.toHaveBeenCalled()
+  })
+
+  it('registers an inert morph trigger while editing a document', () => {
+    act(() => {
+      root.render(<ImageDisplay editor={makeEditor(390, undefined, 'document')} block={makeBlock()} assign={vi.fn()} />)
+    })
+
+    const trigger = container.querySelector('[data-ramka-trigger]') as HTMLElement
+    expect(trigger.tagName).toBe('SPAN')
+    expect(trigger.querySelector('img')).not.toBeNull()
+  })
+
+  it('renders an accessible click trigger in read-only viewer surfaces', () => {
+    const editor = makeEditor(390, undefined, 'viewer')
+    const block = makeBlock()
+    block.props.alt = 'Read-only test image'
+
+    act(() => {
+      root.render(<ImageDisplay editor={editor} block={block} assign={vi.fn()} />)
+    })
+
+    const trigger = container.querySelector('[data-ramka-trigger]') as HTMLButtonElement
+    expect(trigger.tagName).toBe('BUTTON')
+    expect(trigger.getAttribute('aria-label')).toBe('Open image in gallery: Read-only test image')
+    expect(() => renderToStaticMarkup(<ImageDisplay editor={editor} block={block} assign={vi.fn()} />)).not.toThrow()
   })
 
   it('persists explicit resize as a percentage of the available width', () => {

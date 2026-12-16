@@ -9,19 +9,12 @@ import {
   getNotificationState,
   type NotificationSigner,
 } from './notification-service'
-import type {
-  NotificationConfigState,
-  NotificationMutationAction,
-  NotificationReadState,
-  NotificationStateSnapshot,
-} from './notification-state'
+import type {NotificationMutationAction, NotificationStateSnapshot} from './notification-state'
 
 const NOTIFICATION_REFETCH_MS = 15_000
 const DESKTOP_NOTIFICATION_CONFIG_REFETCH_MS = 30_000
 const DESKTOP_UNVERIFIED_NOTIFICATION_CONFIG_REFETCH_MS = 5_000
-
-export type NotificationConfig = NotificationConfigState
-export type {NotificationReadState, NotificationMutationAction, NotificationSigner, NotificationStateSnapshot}
+export type {NotificationSigner, NotificationStateSnapshot}
 
 function getNotificationStateQueryKey(notifyServiceHost: string | undefined, accountId: string | undefined) {
   return [queryKeys.NOTIFICATION_STATE, notifyServiceHost, accountId]

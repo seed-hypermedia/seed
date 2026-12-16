@@ -140,6 +140,7 @@ export default function SignInPage() {
           </SizableText>
         ) : null}
         <Button
+          variant="ghost"
           onClick={signIn}
           loading={busy || waitingOnSession}
           disabled={busy || waitingOnSession}

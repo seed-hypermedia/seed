@@ -1,4 +1,4 @@
-import {DAEMON_FILE_UPLOAD_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import type * as Ast from '@unified-latex/unified-latex-types'
 import {parse as parseLatex} from '@unified-latex/unified-latex-util-parse'
 import {visit} from '@unified-latex/unified-latex-util-visit'
@@ -23,7 +23,7 @@ const uploadToIpfs = async (file: File): Promise<string> => {
     const formData = new FormData()
     formData.append('file', file)
     try {
-      const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+      const response = await fetch(daemonFileUploadUrl(), {
         method: 'POST',
         body: formData,
       })

@@ -79,7 +79,7 @@ These types describe the data that the Hypermedia Network stores, and the docume
 - [Redirect Target](../ref/redirect-target.md) (`ref/redirect-target`): The destination carried by a redirect Ref, a space and path to send readers to, with a republish flag that keeps the content showing under the old address.
 - [Contact Subscription](../contact/subscribe.md) (`contact/subscribe`): The two follow flags on a [contact](../protocol/contacts.md): site means the account joined the subject's site, profile means it follows the subject as a person.
 - [Role](../role.md) (`role`): The kind of [capability](../protocol/permissions.md) being granted: WRITER may publish under a path, AGENT may act as the issuing account; no other role exists in data.
-- [Visibility](../visibility.md) (`visibility`): The visibility of a Ref or Comment, empty for public and "Private" for private, from which every Change and file it links inherits its own visibility.
+- [Visibility](../visibility.md) (`visibility`): The [area](../protocol/privacy.md) of its space a Ref or Comment is in: empty for the default area, "Private" for the private area and "Public" for the public area.
 
 ## Documents
 

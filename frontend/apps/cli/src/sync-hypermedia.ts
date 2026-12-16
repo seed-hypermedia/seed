@@ -183,7 +183,8 @@ async function pushTo(serverUrl: string, signer: HMSigner, account: string, dryR
     // One request per blob through the daemon's blob endpoint: a site's API may cap its request
     // bodies at a few KB (staging does, at 4 KB), and the daemon route carries file-sized bodies.
     console.log(`Publishing ${blobs.length} schema and icon blobs...`)
-    for (const blob of blobs) await client.putBlob(blob)
+    // The documents that use these blobs live in the space's default area.
+    for (const blob of blobs) await client.putBlob(blob, {space: account, area: 'default'})
     console.log('  done.\n')
   }
   const result = await importSpace({
@@ -350,6 +351,28 @@ function noSigner(): HMSigner {
   return {getPublicKey: fail, sign: fail}
 }
 
+/**
+ * The hyper.media documentation space is release-derived: refuse to publish to
+ * it directly unless the tagged-release workflow opted in with
+ * SEED_DOCS_RELEASE_PUBLISH=1 (set in sync-hypermedia.yml's publish step).
+ */
+export function assertMayPublish({
+  account,
+  dryRun,
+  env,
+}: {
+  account: string
+  dryRun: boolean
+  env: Record<string, string | undefined>
+}) {
+  if (dryRun) return
+  if (account !== 'z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB') return
+  if (env.SEED_DOCS_RELEASE_PUBLISH === '1') return
+  throw new Error(
+    'hm://z6MkfzKMhF9k1oPaQsShWAg8xJzbWf5kaZgn1MkeZvhcAsmB is the hyper.media documentation space. Its content comes only from hypermedia/ in a tagged Seed release (sync-hypermedia.yml). Edit the files and ship them in a release; use `pnpm hypermedia:dev` for previews.',
+  )
+}
+
 async function push(args: string[]) {
   const dryRun = args.includes('--dry-run')
   const serverUrl = argValue(args, '--server') ?? 'https://hyper.media'
@@ -372,6 +395,7 @@ async function push(args: string[]) {
   console.log(`Server:  ${serverUrl}`)
   console.log(`Mode:    ${dryRun ? 'DRY RUN' : 'PUBLISH'}\n`)
 
+  assertMayPublish({account, dryRun, env: process.env})
   await pushTo(serverUrl, signer, account, dryRun, args.includes('--keep-stale'))
   console.log(`Root: hm://${account}`)
 }

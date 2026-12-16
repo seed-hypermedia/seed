@@ -2,10 +2,6 @@ import {type ShapeHomePersisted, type ShapeHomeSiteRecord} from '@shm/shared/mod
 import {useSyncExternalStore} from 'react'
 
 const STORAGE_KEY = 'ShapeHomeState-v001'
-
-/** The persisted Shape Home state as stored in localStorage. */
-export type ShapeHomeBrowserState = ShapeHomePersisted
-
 const EMPTY_STATE: ShapeHomePersisted = {sites: {}}
 const listeners = new Set<() => void>()
 let cachedRaw: string | null | undefined

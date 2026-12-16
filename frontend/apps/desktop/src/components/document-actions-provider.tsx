@@ -99,7 +99,7 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
         metadata: {},
         content: [],
         deps: id.version ? [id.version] : [],
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       })
       navigate({key: 'document', id, panel: null})
     },
@@ -274,7 +274,8 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
           baseVersion: latestDocument.version,
           changes,
           capability,
-          visibility: ResourceVisibility.UNSPECIFIED,
+          // A restore is an edit: the Ref keeps the document in its area, so a private one stays private.
+          visibility: ResourceVisibility[latestDocument.visibility],
           genesis: latestDocument.genesis,
           generation: getRestoreVersionGeneration(latestDocument),
         })

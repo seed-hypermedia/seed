@@ -34,7 +34,9 @@ function TestDocumentHeader() {
   const showEmptySummary = isHomeDocument && !published
   const [metadata, setMetadata] = useState<HMMetadata>({
     name: params.has('empty') ? '' : 'My Space',
+    intro: params.has('empty') ? '' : 'My Space',
     summary: params.has('summary') ? 'Notes and ideas' : '',
+    icon: params.has('icon') ? 'ipfs://icon' : '',
     cover: params.has('cover') ? 'ipfs://cover' : '',
   })
   const [summaryRequested, setSummaryRequested] = useState(false)
@@ -99,6 +101,7 @@ function TestDocumentHeader() {
               {readOnly ? undefined : (
                 <EditableDocumentMetadataFields
                   name={metadata.name || ''}
+                  intro={metadata.intro || ''}
                   summary={metadata.summary || ''}
                   metadata={metadata}
                   isHomeDocument={isHomeDocument}

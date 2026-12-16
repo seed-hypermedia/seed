@@ -47,7 +47,7 @@ function item(updateTime: string): HMDocumentInfo {
     activitySummary: {commentCount: 0, latestCommentTime: null},
     generationInfo: {},
     metadata: {name: 'Note'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 

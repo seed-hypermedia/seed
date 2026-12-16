@@ -4,7 +4,6 @@ import {client} from '@/trpc'
 import {createTombstoneRef, followToDocument, type SeedClient} from '@seed-hypermedia/client'
 import {DiscoveryState, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {BIG_INT} from '@shm/shared/constants'
-import {createQueryResolver} from '@shm/shared/models/directory'
 import {prepareHMDocumentInfo} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
@@ -17,6 +16,7 @@ import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {StateStream, writeableStateStream} from '@shm/shared/utils/stream'
 import {useMutation, UseMutationOptions} from '@tanstack/react-query'
 import {resolveWriteCapabilityId, useMoveDocument, usePushResource} from './documents'
+import {refVisibilityFor} from './document-visibility'
 import {moveChildrenAndDelete, type MoveChildrenAndDeleteInput} from './move-children-and-delete'
 
 type DeleteEntitiesInput = {
@@ -88,6 +88,7 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
           // deleted instead of continuing to follow the target.
           let genesis: string
           let generation: number
+          let visibility: 'Private' | 'Public' | undefined
           if (resource.type === 'redirect') {
             const followed = await followToDocument(universalClient as unknown as SeedClient, id)
             genesis = followed.document.genesis
@@ -96,6 +97,8 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
             const doc = resource.document
             genesis = doc.genesis
             generation = doc.generationInfo ? Number(doc.generationInfo.generation) : 0
+            // Deleting a private document must not make it public.
+            visibility = refVisibilityFor(doc)
           }
           const refInput = await createTombstoneRef(
             {
@@ -104,6 +107,7 @@ export function useDeleteEntities(opts: UseMutationOptions<void, unknown, Delete
               genesis,
               generation,
               capability: capabilityId,
+              visibility,
             },
             signer,
           )
@@ -165,9 +169,6 @@ export function useMoveChildrenAndDeleteDocument(opts?: UseMutationOptions<void,
 
 // Use shared resource fetcher
 export const fetchResource = createResourceFetcher(grpcClient)
-
-export const fetchQuery = createQueryResolver(grpcClient)
-
 // Discovery state streams - managed locally but updated via tRPC subscriptions
 const discoveryStreams = new Map<
   string,
@@ -217,23 +218,7 @@ export function getAggregatedDiscoveryStream() {
 }
 
 // Active discoveries list - subscribe to main process
-const [writeActiveDiscoveries, activeDiscoveriesStream] = writeableStateStream<DiscoveryState[]>([])
-
 let activeDiscoveriesSubscription: {unsubscribe: () => void} | null = null
-
-function ensureActiveDiscoveriesSubscription() {
-  if (activeDiscoveriesSubscription) return
-  activeDiscoveriesSubscription = client.sync.activeDiscoveries.subscribe(undefined, {
-    onData: (discoveries) => {
-      writeActiveDiscoveries(discoveries)
-    },
-  })
-}
-
-export function getActiveDiscoveriesStream() {
-  ensureActiveDiscoveriesSubscription()
-  return activeDiscoveriesStream
-}
 
 /** Clean up all renderer-side subscriptions. Call on window unload to prevent leaks. */
 export function cleanupAllEntitySubscriptions() {

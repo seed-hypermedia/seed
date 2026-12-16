@@ -35,6 +35,8 @@ func TestAuthenticateValidToken(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Prepare authentication request: Alice authenticates to Bob with her account key.
 	now := time.Now().Round(ClockPrecision)
 	aliceAccount := alice.Account.Principal()
@@ -73,6 +75,8 @@ func TestAuthenticateInvalidSignature(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Create token with invalid signature.
 	now := time.Now().Round(ClockPrecision)
 	badSig := make([]byte, alice.Account.SignatureSize())
@@ -106,6 +110,8 @@ func TestAuthenticateExpiredToken(t *testing.T) {
 
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+
+	idx.PlaceOnPutForTests()
 
 	// Create a token with an old timestamp (more than authTokenTimeout in the past).
 	now := time.Now()
@@ -142,6 +148,8 @@ func TestAuthenticateFutureToken(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Create a token with a future timestamp (more than authTokenTimeout in the future).
 	now := time.Now()
 	futureTime := now.Add(2 * time.Minute).Round(ClockPrecision)
@@ -176,6 +184,8 @@ func TestClearPeerOnDisconnect(t *testing.T) {
 
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+
+	idx.PlaceOnPutForTests()
 
 	// Authenticate Alice.
 	now := time.Now().Round(ClockPrecision)
@@ -221,6 +231,8 @@ func TestAuthenticateWrongAudience(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Alice signs a token intended for Carol (audience = Carol's peer ID).
 	now := time.Now().Round(ClockPrecision)
 	aliceAccount := alice.Account.Principal()
@@ -260,6 +272,7 @@ func TestCanPeerAccessSpace_DirectAuthentication(t *testing.T) {
 	// Create blob index for Bob.
 	bobIndex, err := OpenIndex(ctx, bobDB, zap.NewNop())
 	require.NoError(t, err)
+	bobIndex.PlaceOnPutForTests()
 
 	// Alice authenticates with her account.
 	now := time.Now().Round(ClockPrecision)
@@ -272,12 +285,12 @@ func TestCanPeerAccessSpace_DirectAuthentication(t *testing.T) {
 	require.NoError(t, err)
 
 	// Test: Alice can access her own space via authentication.
-	canAccess, err := bobIndex.canPeerAccessSpace(ctx, alicePeerID, aliceAccount)
+	canAccess, err := bobIndex.PeerIsPrivateMember(ctx, alicePeerID, aliceAccount)
 	require.NoError(t, err, "Must not error checking authenticated space")
 	require.True(t, canAccess, "Alice must be able to access her own space via authentication")
 
 	// Test: Bob cannot access Alice's space (he hasn't authenticated).
-	canAccess, err = bobIndex.canPeerAccessSpace(ctx, bobPeerID, aliceAccount)
+	canAccess, err = bobIndex.PeerIsPrivateMember(ctx, bobPeerID, aliceAccount)
 	require.NoError(t, err, "Must not error checking unauthenticated space")
 	require.False(t, canAccess, "Bob must not be able to access Alice's space without authentication")
 }
@@ -294,6 +307,7 @@ func TestGetSpacesByAccount(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", clock.MustNow())

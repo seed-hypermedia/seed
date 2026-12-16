@@ -13,22 +13,6 @@ import type {HMBlockSchema} from './schema'
 type ButtonAlignment = 'flex-start' | 'center' | 'flex-end'
 
 /**
- * Mutable shape passed to `editor.updateBlock` when the button block's props
- * (url, name, alignment) change.
- */
-export type ButtonType = {
-  id: string
-  props: {
-    url: string
-    name: string
-    alignment?: string
-  }
-  children: []
-  content: []
-  type: string
-}
-
-/**
  * React view for the button block. Exported separately from
  * `createReactBlockSpec` so it can be unit-tested without pulling in the
  * (circular) full block-schema graph.

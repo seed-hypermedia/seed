@@ -46,9 +46,3 @@ export const TitleText = (props: React.ComponentProps<typeof SizableText>) => (
 //   padding: '$1',
 //   borderRadius: '$1',
 // })
-
-export const TitleTextButton = ({className, children, ...props}: React.ComponentProps<'button'>) => (
-  <button className={cn(titleTextClasses, className)} {...props}>
-    {children}
-  </button>
-)

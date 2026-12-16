@@ -4,21 +4,7 @@ import {
 } from '@seed-hypermedia/client'
 import {useMutation} from '@tanstack/react-query'
 import {createContext, PropsWithChildren, ReactNode, useContext, useMemo, useCallback, useState} from 'react'
-import {
-  HMBlockNode,
-  HMComment,
-  HMListCommentsByReferenceInput,
-  HMListCommentsInput,
-  HMListDiscussionsInput,
-  UnpackedHypermediaId,
-} from '@seed-hypermedia/client/hm-types'
-import {
-  useBlockDiscussions,
-  useCommentReplyCount as useModelCommentReplyCount,
-  useCommentVersions as useModelCommentVersions,
-  useDocumentComments,
-  useDocumentDiscussions,
-} from './models/comments'
+import {blobVisibility, HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {invalidateQueries} from './models/query-client'
 import {queryKeys} from './models/query-keys'
 import {useUniversalClient} from './routing'
@@ -39,14 +25,35 @@ const CommentDraftReferencesContext = createContext<{
 } | null>(null)
 
 /** Keeps reference requests available until the matching comment editor is ready. */
-export function CommentDraftReferenceProvider({children}: PropsWithChildren) {
-  const [references, setReferences] = useState<CommentDraftReference[]>([])
-  const appendReference = useCallback((reference: CommentDraftReference) => {
-    setReferences((pending) => [...pending, reference])
-  }, [])
-  const consumeReference = useCallback((reference: CommentDraftReference) => {
-    setReferences((pending) => pending.filter((item) => item !== reference))
-  }, [])
+export function CommentDraftReferenceProvider({children, documentId}: PropsWithChildren<{documentId?: string}>) {
+  // Reset during render so children never see an old queue, even on A → B → A.
+  // The visit scope also prevents a callback from a previous page from touching this queue.
+  const [pending, setPending] = useState(() => ({
+    scope: {documentId},
+    references: [] as CommentDraftReference[],
+  }))
+  if (pending.scope.documentId !== documentId) {
+    setPending({scope: {documentId}, references: []})
+  }
+  const {scope, references} = pending
+  const appendReference = useCallback(
+    (reference: CommentDraftReference) => {
+      setPending((previous) =>
+        previous.scope === scope ? {...previous, references: [...previous.references, reference]} : previous,
+      )
+    },
+    [scope],
+  )
+  const consumeReference = useCallback(
+    (reference: CommentDraftReference) => {
+      setPending((previous) =>
+        previous.scope === scope
+          ? {...previous, references: previous.references.filter((item) => item !== reference)}
+          : previous,
+      )
+    },
+    [scope],
+  )
   const value = useMemo(
     () => ({references, appendReference, consumeReference}),
     [references, appendReference, consumeReference],
@@ -150,18 +157,6 @@ export function useCommentsServiceContext() {
   return context
 }
 
-export function useCommentsService(params: HMListCommentsInput) {
-  return useDocumentComments(params.targetId)
-}
-
-export function useDiscussionsService(params: HMListDiscussionsInput) {
-  return useDocumentDiscussions(params.targetId, params.commentId)
-}
-
-export function useBlockDiscussionsService(params: HMListCommentsByReferenceInput) {
-  return useBlockDiscussions(params.targetId)
-}
-
 export function useHackyAuthorsSubscriptions(authorIds: string[]) {
   const context = useCommentsServiceContext()
   context.useHackyAuthorsSubscriptions?.(authorIds)
@@ -203,7 +198,7 @@ export function useDeleteComment() {
           targetAccount: params.comment.targetAccount,
           targetPath: params.comment.targetPath || '',
           targetVersion: params.comment.targetVersion,
-          visibility: params.comment.visibility === 'PRIVATE' ? 'Private' : '',
+          visibility: blobVisibility(params.comment.visibility),
         },
         signer,
       )
@@ -248,7 +243,7 @@ export function useUpdateComment() {
           content: params.newContent,
           replyParentVersion: params.comment.replyParentVersion || null,
           rootReplyCommentVersion: params.comment.threadRootVersion || null,
-          visibility: params.comment.visibility === 'PRIVATE' ? 'Private' : '',
+          visibility: blobVisibility(params.comment.visibility),
         },
         signer,
       )
@@ -268,13 +263,4 @@ export function useUpdateComment() {
       )
     },
   })
-}
-
-/** Query hook to fetch all versions (edit history) of a comment. */
-export function useCommentVersions(commentId: string | null | undefined) {
-  return useModelCommentVersions(commentId)
-}
-
-export function useCommentReplyCount({id}: {id: string}) {
-  return useModelCommentReplyCount({id})
 }

@@ -11,6 +11,7 @@ import (
 	"seed/backend/ipfs"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/dqb"
+	"slices"
 	"strings"
 
 	"seed/backend/util/sqlite"
@@ -101,6 +102,10 @@ var qListPeers = dqb.Str(`
 // ListPeers filters peers by status. If no status provided, it lists all peers.
 func (srv *Server) ListPeers(ctx context.Context, in *networking.ListPeersRequest) (*networking.ListPeersResponse, error) {
 	net := srv.net
+
+	if in.ConnectedOnly {
+		return &networking.ListPeersResponse{Peers: connectedPeers(net)}, nil
+	}
 
 	out := &networking.ListPeersResponse{}
 
@@ -193,6 +198,40 @@ func (srv *Server) ListPeers(ctx context.Context, in *networking.ListPeersReques
 	}
 
 	return out, nil
+}
+
+// connectedPeers lists the peers the node holds a connection to that speak the
+// Hypermedia protocol, ordered by peer ID. It reads libp2p's in-memory state
+// only: the status bar of every desktop window polls it, and reading the
+// peers table for that walked thousands of rows on each poll.
+func connectedPeers(net *hmnet.Node) []*networking.PeerInfo {
+	host := net.Libp2p()
+	live := host.Network().Peers()
+	out := make([]*networking.PeerInfo, 0, len(live))
+
+	for _, pid := range live {
+		// Bootstrap, relay and DHT peers are connected too, but they are not
+		// Seed peers.
+		protos, err := host.Peerstore().GetProtocols(pid)
+		if err != nil {
+			continue
+		}
+
+		pinfo, ok := hmnet.FindHypermediaProtocol(protos)
+		if !ok {
+			continue
+		}
+
+		out = append(out, &networking.PeerInfo{
+			Id:               pid.String(),
+			Protocol:         string(pinfo.ID),
+			ConnectionStatus: networking.ConnectionStatus_CONNECTED,
+		})
+	}
+
+	slices.SortFunc(out, func(a, b *networking.PeerInfo) int { return strings.Compare(a.Id, b.Id) })
+
+	return out
 }
 
 // GetPeerInfo gets info about a peer in the IPFS peer store.

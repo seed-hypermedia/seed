@@ -3,10 +3,10 @@
 `hostile-page.e2e.ts` bundles a small Electron main process and preload with esbuild, starts a local HTTP server, and
 installs the production `installWindowGuards` and `installAppSessionGuards` on a BrowserWindow using the default
 session. The implementations live outside `app-windows.ts` so importing them does not start the daemon, open the app
-database, or initialize application state. `app-windows.ts` also re-exports the window installer. The fixture stubs only
-OS browser launching, uses a temporary user-data directory, and needs no packaged app, daemon, accounts, or Internet
-service. The test has a 30-second deadline and uses events/assertions rather than sleeps. This is a deadline, not a
-measured runtime guarantee until run on the target machine.
+database, or initialize application state. The fixture stubs only OS browser launching, uses a temporary user-data
+directory, and needs no packaged app, daemon, accounts, or Internet service. The test has a 30-second deadline and uses
+events/assertions rather than sleeps. This is a deadline, not a measured runtime guarantee until run on the target
+machine.
 
 From the repo root:
 

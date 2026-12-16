@@ -63,6 +63,15 @@ vi.mock('./universal-client', () => ({
   },
 }))
 
+vi.mock('./document-edit/web-create-space-draft', () => ({
+  adoptPendingSpaceDraft: async (_draftId: string, accountUid: string) => ({uid: accountUid, path: []}),
+  discardSpaceHomeDraft: vi.fn(),
+  repointSpaceHomeDraftToAccount: vi.fn(),
+}))
+
+vi.mock('./document-edit/web-document-actors', () => ({publishWebDocument: vi.fn()}))
+
+import {isSpaceSettingsTipQueued} from '@shm/ui/space-settings-tip'
 import {getSiteMembershipStatus, processPendingIntent} from './pending-intent'
 
 const docId = {
@@ -104,6 +113,23 @@ describe('pending-intent', () => {
     mocks.commentRecordIdFromBlobMock.mockResolvedValue('comment-record-id')
     mocks.publishMock.mockResolvedValue({cids: ['published-version']})
     mocks.createCommentMock.mockResolvedValue({blobs: [{data: new Uint8Array([1, 2, 3])}]})
+  })
+
+  it('has a space created before signing up point out its settings gear once published', async () => {
+    const stored = new Map<string, string>()
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
+      },
+    })
+    mocks.getPendingIntentMock.mockResolvedValue({type: 'publish-draft', draftId: 'draft-1'})
+    mocks.requestMock.mockResolvedValue({type: 'not-found'})
+
+    await expect(processPendingIntent()).resolves.toEqual({type: 'publish-draft', spaceUrl: '/hm/account-1'})
+    expect(isSpaceSettingsTipQueued('account-1')).toBe(true)
   })
 
   it('reuses in-flight comment processing so the comment is only created once', async () => {

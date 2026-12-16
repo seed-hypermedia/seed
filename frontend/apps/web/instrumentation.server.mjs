@@ -36,6 +36,17 @@ if (dsn) {
   })
 }
 
+// On SIGTERM remix-serve stops accepting connections, but the process stays alive: connections to the daemon and
+// Sentry's timers keep it running. Docker then waits out its stop timeout (30 seconds on our servers) and kills it.
+// Give requests in flight a moment to finish, send what Sentry has buffered, and exit.
+const shutdownGraceMs = 2000
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, async () => {
+    await Promise.all([Sentry.close(shutdownGraceMs), new Promise((resolve) => setTimeout(resolve, shutdownGraceMs))])
+    process.exit(0)
+  })
+}
+
 function readFileFirstLine(name) {
   try {
     const p = path.join(process.cwd(), name)

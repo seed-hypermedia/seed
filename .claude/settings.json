@@ -10,7 +10,6 @@
       "Bash(sqlite3 -readonly:*)",
       "Bash(go tool pprof:*)",
       "Bash(bash .agents/skills/security-audit/scripts/probes/*)",
-      "Bash(scripts/crawler-load-test.py:*)",
       "Bash(bun scripts/profile-daemon.ts:*)",
       "Bash(direnv exec . node scripts/hypermedia/publish.mjs)",
       "Bash(gh issue list:*)",

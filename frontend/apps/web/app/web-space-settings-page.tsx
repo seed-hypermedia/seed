@@ -49,7 +49,7 @@ function SettingsScreenContent({payload}: {payload: WebSpaceSettingsPayload}) {
   const viewedMetadata = resource.data?.type === 'document' ? resource.data.document.metadata : null
   return (
     <WebSidebarLayout siteHomeId={siteId}>
-      <GeneralPageSurface className="h-dvh min-h-0 overflow-hidden">
+      <GeneralPageSurface className="h-(--web-main-frame-content-height) min-h-0 overflow-hidden">
         <div className="shrink-0">
           <WebSiteHeader
             homeMetadata={viewedMetadata ?? (originHomeId?.uid === siteUid ? homeMetadata : null)}

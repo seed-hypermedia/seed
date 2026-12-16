@@ -44,8 +44,9 @@ export function DocumentCreateButton({
   const primary = options ? options[0]?.onSelect : () => onCreate('document')
 
   return (
-    <div className="bg-background flex items-center overflow-hidden rounded-md border border-neutral-500 shadow-xs">
+    <div className="bg-background flex items-center overflow-hidden rounded-md border shadow-xs">
       <Button
+        variant="ghost"
         type="button"
         size="sm"
         disabled={disabled || !primary}
@@ -59,11 +60,12 @@ export function DocumentCreateButton({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            variant="ghost"
             type="button"
             size="icon"
             disabled={disabled}
             aria-label="Choose what to create"
-            className="h-8 w-7 min-w-7 rounded-none border-l border-neutral-500 px-0 has-[>svg]:px-0"
+            className="h-8 w-7 min-w-7 rounded-none border-l px-0 has-[>svg]:px-0"
           >
             <ChevronDown className="size-3.5" />
           </Button>

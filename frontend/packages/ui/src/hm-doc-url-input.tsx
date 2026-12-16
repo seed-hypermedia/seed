@@ -59,7 +59,7 @@ export function HMDocURLInput({
         <Icon className="text-muted-foreground absolute top-1/2 left-3 size-4 -translate-y-1/2" />
         <Input
           aria-label="Link"
-          className={cn('pl-9', link ? 'text-primary' : 'text-muted-foreground')}
+          className={cn('pl-9 dark:border-white/15', link ? 'text-primary' : 'text-muted-foreground')}
           value={query}
           placeholder="Search documents or paste URL"
           onFocus={() => {

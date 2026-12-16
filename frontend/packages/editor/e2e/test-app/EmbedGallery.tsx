@@ -101,7 +101,7 @@ const document: HMDocument = {
   authors: [account],
   metadata: {name: 'Notes on shared context'},
   content: blocks,
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
   createTime: '2026-10-20T12:00:00Z',
   updateTime: '2026-10-20T12:00:00Z',
 } as HMDocument
@@ -115,7 +115,7 @@ const comment: HMComment = {
   content: blocks,
   createTime: '2026-10-20T12:00:00Z',
   updateTime: '2026-10-20T12:00:00Z',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 }
 const threadComments: HMComment[] = [
   {
@@ -655,6 +655,30 @@ function EmbedGallery() {
                                     starts: [9],
                                     ends: [10],
                                     attributes: {mentionKind: 'account'},
+                                  },
+                                ],
+                              },
+                              children: [],
+                            },
+                          ]}
+                        />
+                      </section>
+                      <section data-case="Read-only web link" style={{minWidth: 0}}>
+                        <h2 style={{fontSize: 13, fontWeight: 600, marginBottom: 12}}>Read-only web link</h2>
+                        <ReadOnlyViewer
+                          blocks={[
+                            {
+                              block: {
+                                id: 'web-link',
+                                type: 'Paragraph',
+                                text: 'Read the PR: Embed without automatic version pinning for details.',
+                                attributes: {},
+                                annotations: [
+                                  {
+                                    type: 'Link',
+                                    starts: [13],
+                                    ends: [52],
+                                    link: 'https://example.com/pr/1590',
                                   },
                                 ],
                               },

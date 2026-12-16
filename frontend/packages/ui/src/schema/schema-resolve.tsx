@@ -22,7 +22,7 @@ import {HM_SCHEMAS, type HypermediaSchema, loadFrom, type SchemaRegistry, schema
 import {useSchemaRegistry} from './schema-registry-cid'
 import {schemaDefinitionCid} from './schema-document'
 
-export {bareCid, classifyRef, metadataSchemaOf, type RefKind} from '@seed-hypermedia/client/schema-resolve'
+export {bareCid, classifyRef, metadataSchemaOf} from '@seed-hypermedia/client/schema-resolve'
 import {
   classifyRef,
   externalSchemaRefs,

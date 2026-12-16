@@ -434,24 +434,6 @@ export function resolveToolRowSummary(item: ChatToolPart): ToolRowSummary | unde
   return item.name === 'read' ? readSummary(item, parsed) : writeSummary(item, parsed)
 }
 
-/**
- * The source chip for any tool row, including the write commands that keep their own purpose-built
- * summary (a published document is still an `hm doc`).
- */
-export function toolRowSourceChip(item: ChatToolPart): string | undefined {
-  const address = toolCallAddress(item)
-  if (address) {
-    const parsed = parseToolAddress(address)
-    if (parsed.kind === 'web' && getToolString(item.rawOutput, 'type') === 'hypermedia_document') {
-      return CHIP_BY_KIND.hm
-    }
-    return parsed.chip || undefined
-  }
-  // Pre-verb transcripts: hypermedia writes carried a dotted command instead of an address.
-  const command = getFirstToolString(item.args, ['command']) ?? getFirstToolString(item.rawOutput, ['command'])
-  return command ? CHIP_BY_KIND.hm : undefined
-}
-
 /** A string worth rendering as a link in expanded details, rather than as flat text. */
 export function detailLinkTarget(value: string): ToolLinkTarget | undefined {
   const trimmed = value.trim()

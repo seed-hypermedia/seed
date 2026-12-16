@@ -62,6 +62,119 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Stashed blobs are woken through what they wait for, instead of by
+	// searching the JSON of every stashed blob each time a Change, a Comment,
+	// a placement or a signer's authority arrives. Indexing works the same, so
+	// no reindex: the keys come from the metadata the stash already holds.
+	{Version: "2026-12-11.170704", Run: func(_ *Store, conn *sqlite.Conn) error {
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			CREATE TABLE IF NOT EXISTS stash_waits (
+				key TEXT NOT NULL,
+				blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+				PRIMARY KEY (key, blob)
+			) WITHOUT ROWID;
+
+			CREATE INDEX IF NOT EXISTS stash_waits_by_blob ON stash_waits (blob);
+
+			INSERT OR IGNORE INTO stash_waits (key, blob)
+			SELECT key, id FROM (
+				SELECT json_extract(j.value, '$."/"') AS key, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.missingBlobs') j
+				UNION ALL
+				SELECT j.value, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.missingPlacements') j
+				UNION ALL
+				SELECT j.value, sb.id
+				FROM stashed_blobs sb, json_each(sb.extra_attrs, '$.deniedSigners') j
+			)
+			WHERE key IS NOT NULL;
+		`))
+	}},
+	// Areas replace link-based visibility. Each blob now sits in the areas of
+	// its space it was deliberately sent into, recorded in blob_placements, and
+	// is live only where a claim reaches it inside the same area. Placements
+	// are primary data: the reindex this schedules works them out once from the
+	// signed data we hold (see the placements_upgrade key), and never again.
+	// A document's visibility is no longer stored; it follows from where its
+	// Refs sit. Sync reads ranges of keys per area, which sync_indexes and
+	// sync_items keep with a sum per index; the reindex fills them too.
+	//
+	// Builds of the private spaces branch ran earlier versions of this
+	// migration under other numbers. This number is new, so their data
+	// directories are refused instead of half migrated.
+	{Version: "2026-12-11.071927", Run: func(_ *Store, conn *sqlite.Conn) error {
+		if err := scheduleReindex(conn); err != nil {
+			return err
+		}
+
+		if err := SetKV(context.Background(), conn, PlacementsUpgradeKey, "pending", true); err != nil {
+			return err
+		}
+
+		return sqlitex.ExecScript(conn, sqlfmt(`
+			DROP VIEW IF EXISTS public_blobs;
+			DROP TABLE IF EXISTS blob_visibility;
+			DROP TABLE IF EXISTS rbsr_item;
+			DROP TABLE IF EXISTS rbsr_scope;
+
+			CREATE TABLE IF NOT EXISTS areas (
+				id INTEGER PRIMARY KEY,
+				node TEXT UNIQUE NOT NULL CHECK (node != ''),
+				space INTEGER REFERENCES public_keys (id) NOT NULL,
+				kind TEXT NOT NULL CHECK (kind != ''),
+				UNIQUE (space, kind)
+			);
+
+			CREATE TABLE IF NOT EXISTS blob_placements (
+				blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+				area INTEGER REFERENCES areas (id) NOT NULL,
+				live INTEGER NOT NULL DEFAULT 0,
+				origin TEXT NOT NULL,
+				peer TEXT,
+				ts INTEGER NOT NULL,
+				PRIMARY KEY (blob, area)
+			) WITHOUT ROWID;
+
+			CREATE INDEX IF NOT EXISTS blob_placements_by_area ON blob_placements (area, live, blob);
+
+			CREATE VIEW IF NOT EXISTS open_placements (blob, area) AS
+			SELECT p.blob, p.area
+			FROM blob_placements p
+			JOIN areas a ON a.id = p.area
+			JOIN keyline_nodes kn ON kn.name = a.node
+			JOIN keyline_edges e ON e.subject = kn.id
+			WHERE p.live
+			AND e.audience = (SELECT id FROM keyline_nodes WHERE name = 'anyone')
+			AND e.power >= 2;
+
+			CREATE TABLE IF NOT EXISTS sync_indexes (
+				id INTEGER PRIMARY KEY,
+				area INTEGER REFERENCES areas (id) NOT NULL,
+				key BLOB NOT NULL,
+				sum BLOB NOT NULL,
+				count INTEGER NOT NULL,
+				UNIQUE (area, key)
+			);
+
+			CREATE TABLE IF NOT EXISTS sync_items (
+				idx INTEGER REFERENCES sync_indexes (id) ON DELETE CASCADE NOT NULL,
+				tail BLOB NOT NULL,
+				blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+				hash BLOB NOT NULL,
+				PRIMARY KEY (idx, tail)
+			) WITHOUT ROWID;
+
+			CREATE INDEX IF NOT EXISTS sync_items_by_blob ON sync_items (blob);
+
+			ALTER TABLE document_generations DROP COLUMN visibility;
+			ALTER TABLE document_generations DROP COLUMN visibility_timestamp;
+
+			ALTER TABLE spaces ADD COLUMN private INTEGER NOT NULL DEFAULT (0);
+			ALTER TABLE spaces ADD COLUMN site_url TEXT;
+			ALTER TABLE spaces ADD COLUMN site_url_ts INTEGER NOT NULL DEFAULT (0);
+			ALTER TABLE spaces ADD COLUMN site_url_profile TEXT NOT NULL DEFAULT ('');
+		`))
+	}},
 	// Let unsigned DAG-CBOR data, such as a schema, take the visibility of the
 	// blobs that link to it. The migration before this one stopped typing every
 	// blob we hadn't indexed as Raw, and a schema is neither a signed blob nor
@@ -979,6 +1092,11 @@ func init() {
 	// but for humans it's easier to write them the other way around, to prevent having to scroll the list to the bottom when it grows.
 	slices.Reverse(migrations)
 }
+
+// PlacementsUpgradeKey is the kv key that asks the next reindex to work out
+// blob placements from the signed data, once, as the upgrade to areas did.
+// The reindex deletes it when it's done.
+const PlacementsUpgradeKey = "placements_upgrade"
 
 func scheduleReindex(conn *sqlite.Conn) error {
 	return SetKV(context.Background(), conn, "last_reindex_time", "", true)

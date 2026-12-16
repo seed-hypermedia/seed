@@ -55,6 +55,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     activityFilter,
     feedTab,
     commentId,
+    attributeKey,
     accountUid,
     settingsTab,
     settingsDomain,
@@ -62,6 +63,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     appView,
     toolCallId,
     agentSessionId,
+    agentRunId,
     agentTriggerId,
   } = extractViewTermFromUrl(url)
   const routeKey = viewTermToRouteKey(viewTerm)
@@ -78,6 +80,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       id: {...id, version: null, latest: true, blockRef: null, blockRange: null},
       agentView: agentView || 'settings',
       ...(agentSessionId ? {agentSessionId} : {}),
+      ...(agentRunId ? {agentRunId} : {}),
       ...(agentTriggerId || params.get('trigger') ? {agentTriggerId: agentTriggerId || params.get('trigger')!} : {}),
       ...(params.get('file') ? {agentMemoryPath: params.get('file')!} : {}),
     }
@@ -136,6 +139,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       accountUid,
       commentVersion,
       query?.reply,
+      attributeKey,
     )
     if (route.key === 'comments' && query?.quote) {
       const range = query.quoteRange?.match(/^(\d+):(\d+)$/)

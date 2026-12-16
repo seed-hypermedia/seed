@@ -272,7 +272,7 @@ describe('read verb', () => {
               updateTime: '',
               metadata: {name: 'Notes'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -407,7 +407,13 @@ describe('write verb', () => {
     expect(publishBodies.length).toBeGreaterThan(1)
     const seenCids = new Set<string>()
     for (const body of publishBodies) {
-      const {blobs} = cborDecode<{blobs: Array<{cid: string; data: Uint8Array}>}>(body)
+      const {blobs, space, area} = cborDecode<{
+        blobs: Array<{cid: string; data: Uint8Array}>
+        space?: string
+        area?: string
+      }>(body)
+      // A file names no area, so the publish does: this agent has no identity, so its owner's default area.
+      expect({space, area}).toEqual({space: context.accountId, area: 'default'})
       const bytes = blobs.reduce((sum, blob) => sum + blob.data.byteLength, 0)
       expect(bytes).toBeLessThanOrEqual(apisvc.PUBLISH_BLOBS_BATCH_BYTES)
       for (const blob of blobs) seenCids.add(blob.cid)
@@ -826,6 +832,27 @@ describe('trigger introspection (~/triggers/ and ~/self)', () => {
     expect(String(one.summary)).toContain('active')
     expect(String(one.prompt)).toContain('Check the news')
     expect((one.source as {type: string}).type).toBe('schedule')
+  })
+
+  test('an edit by id keeps the name, and a name in the content renames the trigger', async () => {
+    const context = makeContext()
+    const saved = await executeWriteVerb(context, {address: '~/triggers/hourly', content: scheduleTrigger})
+    const id = String(saved.id)
+
+    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: scheduleTrigger})
+    expect((await executeReadVerb(context, {address: `~/triggers/${id}`})).name).toBe('hourly')
+
+    const renamed = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'Hourly news summary'})
+    await executeWriteVerb(context, {address: `~/triggers/${id}`, content: renamed})
+    const after = await executeReadVerb(context, {address: '~/triggers/Hourly news summary'})
+    expect(after.id).toBe(id)
+    expect(context.db.query<{n: number}, []>(`SELECT count(*) AS n FROM agent_triggers`).get()?.n).toBe(1)
+
+    await executeWriteVerb(context, {address: '~/triggers/other', content: scheduleTrigger})
+    const clash = JSON.stringify({...JSON.parse(scheduleTrigger), name: 'other'})
+    await expect(executeWriteVerb(context, {address: `~/triggers/${id}`, content: clash})).rejects.toThrow(
+      'Another trigger is already named "other"',
+    )
   })
 
   test('the agent can disable and re-enable a trigger by writing it', async () => {

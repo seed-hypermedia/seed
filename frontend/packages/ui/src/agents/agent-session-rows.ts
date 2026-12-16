@@ -77,8 +77,13 @@ function isOrchestrationRecord(run: RunInfo, plan?: RunPlan): boolean {
   return run.kind === 'workflow' || (run.childRunCount ?? 0) > 0 || (plan?.steps.length ?? 0) > 0
 }
 
-/** A plan with steps, none of which can move again. An empty plan has settled nothing. */
-function isPlanFullySettled(plan: RunPlan | undefined): boolean {
+/**
+ * A plan with steps, none of which can move again. An empty plan has settled nothing.
+ *
+ * This is the one definition of a complete checklist: the transcript inserts a plan's record when it
+ * holds, and the pinned card lets go of it at the same moment, so the two never show it together.
+ */
+export function isPlanFullySettled(plan: RunPlan | undefined): boolean {
   if (!plan?.steps.length) return false
   return plan.steps.every((step) => TERMINAL_STEP_STATUSES.has(step.status))
 }

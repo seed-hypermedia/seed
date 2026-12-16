@@ -68,7 +68,7 @@ describe('block references in rendered content', () => {
 
 describe('draft breadcrumb metadata', () => {
   const id = hmId('alice', {path: ['opaque-document-id']})
-  const draft = {id: 'draft-1', metadata: {}, visibility: 'PUBLIC', deps: [], lastUpdateTime: 0} as const
+  const draft = {id: 'draft-1', metadata: {}, visibility: 'DEFAULT', deps: [], lastUpdateTime: 0} as const
 
   it('retains the published title for a body-only draft, including ancestor breadcrumbs', () => {
     const entry = getDraftBreadcrumbEntry({
@@ -101,7 +101,7 @@ describe('draft breadcrumb metadata', () => {
 
   it('preserves a draft collection kind and allows live conversion to override it', () => {
     const input = {id, draft: {...draft, deps: [], isCollection: true}, isUnpublishedDraft: true, isLoading: false}
-    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'PUBLIC'})
+    expect(getDraftBreadcrumbEntry(input)).toMatchObject({isCollection: true, visibility: 'DEFAULT'})
     expect(getDraftBreadcrumbEntry({...input, isCollection: false})).toMatchObject({isCollection: false})
   })
 
@@ -111,7 +111,7 @@ describe('draft breadcrumb metadata', () => {
     ).toMatchObject({isLoading: true})
   })
 
-  it.each(['PUBLIC', 'PRIVATE'] as const)('uses a friendly label for an untitled %s draft', (visibility) => {
+  it.each(['DEFAULT', 'PRIVATE'] as const)('uses a friendly label for an untitled %s draft', (visibility) => {
     expect(
       getDraftBreadcrumbEntry({
         id,
@@ -855,7 +855,7 @@ describe('getCitationsTargetId', () => {
     expect(
       getCitationsTargetId({
         docId: hmId('alice', {path: ['new-doc']}),
-        documentVersion: '',
+        document: {account: 'alice', path: '/new-doc', version: ''},
       }),
     ).toBeNull()
   })
@@ -864,9 +864,18 @@ describe('getCitationsTargetId', () => {
     expect(
       getCitationsTargetId({
         docId: hmId('pending-123', {path: []}),
-        documentVersion: 'version-1',
+        document: {account: 'pending-123', path: '', version: 'version-1'},
       }),
     ).toBeNull()
+  })
+
+  it('fetches citations for the republished document so comment highlights appear on the republish', () => {
+    expect(
+      getCitationsTargetId({
+        docId: hmId('bob', {path: ['academic-papers', 'paper']}),
+        document: {account: 'alice', path: '/academic-papers/paper', version: 'version-1'},
+      }),
+    ).toEqual(hmId('alice', {path: ['academic-papers', 'paper']}))
   })
 
   it('fetches citations for published documents without block fragments', () => {
@@ -878,7 +887,7 @@ describe('getCitationsTargetId', () => {
           blockRef: 'block-1',
           blockRange: {expanded: true},
         }),
-        documentVersion: 'version-1',
+        document: {account: 'alice', path: '/doc', version: 'version-1'},
       }),
     ).toEqual(hmId('alice', {path: ['doc'], version: 'version-1', blockRef: null, blockRange: null}))
   })
@@ -898,7 +907,7 @@ describe('getRenderedDocumentId', () => {
       content: [],
       metadata: {},
       genesis: 'genesis1',
-      visibility: 'PUBLIC' as const,
+      visibility: 'DEFAULT' as const,
       createTime: '',
       updateTime: '',
     },

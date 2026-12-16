@@ -159,7 +159,7 @@ describe.skipIf(!agentsServerAvailable)('agents live integration: session titlin
                 version: 'test-version',
                 authors: [accountUid],
                 genesis: 'test-genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
                 content: [],
                 metadata: {type: 'hm://hyper.media/agent', agentServerUrl: SERVER_URL, name: 'UI Test'},
               },

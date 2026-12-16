@@ -6,6 +6,7 @@ import {
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {abbreviateUid, getProfileName, getSpaceName, useRouteLink} from '@shm/shared'
+import {IS_DESKTOP} from '@shm/shared/constants'
 import {useAccount} from '@shm/shared/models/entity'
 import type {NavRoute} from '@shm/shared/routes'
 import {useTx} from '@shm/shared/translation'
@@ -135,7 +136,7 @@ export function DocumentHeader({
       <div className="flex flex-col gap-2 md:gap-4">
         {docId && hasIcon ? (
           <div
-            className="group/icon relative -mb-2 flex w-fit md:-mb-4"
+            className={cn('group/icon relative flex w-fit', isHomeDocument ? 'mb-2 md:mb-0' : '-mb-2 md:-mb-4')}
             style={{
               marginTop: hasCover ? -DOCUMENT_ICON_HEADER_OVERLAP : 0,
             }}
@@ -198,7 +199,7 @@ export function DocumentHeader({
                   weight="bold"
                   {...highlighter(docId)}
                 >
-                  {isHomeDocument ? getSpaceName(docMetadata) : docMetadata?.name}
+                  {isHomeDocument ? docMetadata?.intro || getSpaceName(docMetadata) : docMetadata?.name}
                 </SizableText>
                 {titleAccessory}
               </div>
@@ -520,7 +521,8 @@ function BreadcrumbLink({
   isCurrent: boolean
   menuDepth?: number
 }) {
-  const route: NavRoute = crumb.draftId ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
+  const route: NavRoute =
+    crumb.draftId && IS_DESKTOP ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
   const linkProps = useRouteLink(route)
   const title = crumb.metadata?.name
   const fallbackName = crumb.fallbackName || crumb.id.path?.at(-1) || crumb.id.uid.slice(0, 8)

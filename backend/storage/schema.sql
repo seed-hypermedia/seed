@@ -105,30 +105,85 @@ CREATE TABLE blobs (
 CREATE INDEX blobs_metadata ON blobs (id, multihash, codec, size, insert_time);
 CREATE INDEX blobs_metadata_by_hash ON blobs (multihash, codec, size, insert_time);
 
--- Tracks the visibility of blobs per space.
--- For public blobs space is 0.
--- Same blob can be public and bound to a space, or even multiple spaces at the same time.
--- Space should be a foreign key to public_keys table,
--- but because it's optional and is part of the primary key on the WITHOUT ROWID table
--- it's impossible to make it work, because SQLite implicitly converts primary key components to NOT NULL columns,
--- so we can't express optionals, without doing some other hacks.
-CREATE TABLE blob_visibility (
-    id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
-    space INTEGER NOT NULL,
-    PRIMARY KEY (id, space)
+-- Areas of spaces. Every space has three: public, default and members.
+-- A blob sits in an area only through a send, recorded in blob_placements.
+-- Each area is also the Keyline node named in node, area:<space>/<kind>,
+-- and Keyline answers who reads it.
+CREATE TABLE areas (
+    id INTEGER PRIMARY KEY,
+    node TEXT UNIQUE NOT NULL CHECK (node != ''),
+    space INTEGER REFERENCES public_keys (id) NOT NULL,
+    kind TEXT NOT NULL CHECK (kind != ''),
+    UNIQUE (space, kind)
+);
+
+-- Which blobs this node holds in which area. Primary data, like the blobs:
+-- only a send adds a row, and a reindex never removes one.
+CREATE TABLE blob_placements (
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    area INTEGER REFERENCES areas (id) NOT NULL,
+    -- Whether this node gives the blob out from the area. Derived from the
+    -- placements, claims and links, and rebuilt by a reindex.
+    live INTEGER NOT NULL DEFAULT 0,
+    -- How the blob arrived: local, received, fetched or legacy. For debugging only.
+    origin TEXT NOT NULL,
+    -- The peer that sent the blob, if it came from one.
+    peer TEXT,
+    -- Unix milliseconds when the placement was made.
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (blob, area)
 ) WITHOUT ROWID;
 
--- Index for efficient lookup of blobs by space.
-CREATE INDEX blob_visibility_by_space ON blob_visibility (space, id);
+CREATE INDEX blob_placements_by_area ON blob_placements (area, live, blob);
 
--- Public blobs view for backwards compatibility.
--- When a blob has space = 0, it's public.
-CREATE VIEW public_blobs AS
-SELECT id FROM blob_visibility WHERE space = 0;
+-- Placements of blobs live in an area everyone reads: what a node gives to
+-- anyone who asks. Use it with EXISTS, since a blob can sit in several areas.
+CREATE VIEW open_placements (blob, area) AS
+SELECT p.blob, p.area
+FROM blob_placements p
+JOIN areas a ON a.id = p.area
+JOIN keyline_nodes kn ON kn.name = a.node
+JOIN keyline_edges e ON e.subject = kn.id
+WHERE p.live
+AND e.audience = (SELECT id FROM keyline_nodes WHERE name = 'anyone')
+AND e.power >= 2;
 
--- Stores the blob links patterns by which the visibility of blobs should propagate.
--- When we insert a blob, we first check if any parent according to these patters is public,
--- and if so, we propagate the visibility downstream recursively according to these rules.
+-- The sync indexes of each area: what peers reconcile. Within an area, every
+-- synced write has a key, index ‖ ts ‖ cid, where the index's key is its name
+-- and version, 00, a parameter such as a document's path, and 00. One row per
+-- index of an area, such as one document's doc.1, with the sum of its items'
+-- hashes, so a whole index summarizes from one row.
+CREATE TABLE sync_indexes (
+    id INTEGER PRIMARY KEY,
+    area INTEGER REFERENCES areas (id) NOT NULL,
+    -- name ‖ 00 ‖ param ‖ 00. Names and parameters never contain 00, so no
+    -- index key is a prefix of another.
+    key BLOB NOT NULL,
+    -- The 256-bit little-endian sum of the items' hashes, mod 2^256.
+    sum BLOB NOT NULL,
+    -- How many items the index holds.
+    count INTEGER NOT NULL,
+    UNIQUE (area, key)
+);
+
+-- The items of the sync indexes: one per write filed in an index. An item's
+-- key is its index's key followed by tail.
+CREATE TABLE sync_items (
+    idx INTEGER REFERENCES sync_indexes (id) ON DELETE CASCADE NOT NULL,
+    -- The write's timestamp in milliseconds as 8 bytes big-endian (0 for
+    -- unsigned blobs), then its CID in binary.
+    tail BLOB NOT NULL,
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    -- SHA-256 of the item's key.
+    hash BLOB NOT NULL,
+    PRIMARY KEY (idx, tail)
+) WITHOUT ROWID;
+
+CREATE INDEX sync_items_by_blob ON sync_items (blob);
+
+-- Stores the blob link patterns along which a claim makes the blobs it reaches live.
+-- A blob is live in an area when a live blob there links to it by one of
+-- these patterns, and the blob is placed in that same area.
 CREATE TABLE blob_visibility_rules (
     source_type TEXT NOT NULL,
     link_type TEXT NOT NULL,
@@ -136,7 +191,7 @@ CREATE TABLE blob_visibility_rules (
     PRIMARY KEY (source_type, link_type, target_type)
 ) WITHOUT ROWID;
 
--- The actual visibility rules for blob visibility propagation.
+-- The rules for making blobs live along links.
 INSERT INTO blob_visibility_rules VALUES
 -- Changes inherit visibility from the changes they depend on.
 ('Change', 'change/dep', 'Change'),
@@ -230,6 +285,17 @@ CREATE TABLE stashed_blobs (
     PRIMARY KEY (id, reason, extra_attrs)
 ) WITHOUT ROWID;
 
+-- What each stashed blob waits for, so whatever arrives wakes the blobs that
+-- wait for it without reading the whole stash: the CID of a blob it misses,
+-- a placement (CID@area), or the principal of a signer it lacks authority for.
+CREATE TABLE stash_waits (
+    key TEXT NOT NULL,
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    PRIMARY KEY (key, blob)
+) WITHOUT ROWID;
+
+CREATE INDEX stash_waits_by_blob ON stash_waits (blob);
+
 -- Stores hypermedia resources.
 -- All resources are identified by an IRI[iri],
 -- might have an owner identified by a public key.
@@ -259,7 +325,14 @@ CREATE TABLE spaces (
     last_comment INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE,
     last_comment_time INTEGER NOT NULL DEFAULT (0),
     comment_count INTEGER NOT NULL DEFAULT (0),
-    last_change_time INTEGER NOT NULL DEFAULT (0)
+    last_change_time INTEGER NOT NULL DEFAULT (0),
+    -- Whether any Profile of the space says it's private. Once set, it stays.
+    private INTEGER NOT NULL DEFAULT (0),
+    -- The siteUrl of the newest Profile that names one, and that Profile's
+    -- timestamp and CID, which order Profiles with the same timestamp.
+    site_url TEXT,
+    site_url_ts INTEGER NOT NULL DEFAULT (0),
+    site_url_profile TEXT NOT NULL DEFAULT ('')
 ) WITHOUT ROWID;
 
 -- Index to fullfill the rule of having an index on all foreign keys.
@@ -281,8 +354,6 @@ CREATE TABLE document_generations (
     authors JSON NOT NULL DEFAULT ('[]'),
     -- Roaring bitmap of change blob IDs.
     changes BLOB,
-    visibility TEXT NOT NULL DEFAULT '',
-    visibility_timestamp INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (resource, generation, genesis)
 ) WITHOUT ROWID;
 
@@ -586,38 +657,3 @@ CREATE TABLE embeddings_index (
     fts_id INTEGER PRIMARY KEY
 );
 
--- Maintained RBSR fingerprint index.
--- Each rbsr_scope is one reconciliation scope, identified by its resource IRI
--- and a single kind enum. The kind flattens what used to be separate recursion
--- flags and a blob-type allowlist into one dimension: anything we need to filter
--- is its own kind rather than a per-scope filter column. The wire protocol
--- version is intentionally NOT part of the identity — canonicalization only
--- changes advertised codecs, never which blobs belong to a scope, so it is
--- applied at serve time; a protocol bump just rebuilds the index.
--- rbsr_item holds the resolved blob set for the scope, maintained incrementally
--- by the syncing oracle so reconciliation no longer rebuilds the set per round.
-CREATE TABLE rbsr_scope (
-    id INTEGER PRIMARY KEY,
-    -- The discovery key's resource IRI.
-    iri TEXT NOT NULL,
-    -- Reconciliation scope kind: 0=exact (IRI only), 1=depth_one (direct
-    -- children), 2=recursive (full subtree), 3=dir_structure (depth_one
-    -- restricted to Ref+Change, the root-first directory pass).
-    kind INTEGER NOT NULL,
-    -- 1 once materialized from collectBlobs; 0 means it must be re-materialized
-    -- before serving (first use, post-reindex, or repair).
-    materialized INTEGER NOT NULL DEFAULT 0,
-    -- Unix seconds of last access, used to evict idle scopes from the working set.
-    last_access INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (iri, kind)
-);
-
--- The resolved blob set for each maintained scope.
-CREATE TABLE rbsr_item (
-    scope INTEGER NOT NULL REFERENCES rbsr_scope (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    blob INTEGER NOT NULL REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    PRIMARY KEY (scope, blob)
-) WITHOUT ROWID;
-
--- The scope column is covered by the primary key's leading column; index blob.
-CREATE INDEX rbsr_item_by_blob ON rbsr_item (blob);

@@ -109,7 +109,7 @@ func createCitDocOnGenesis(t *testing.T, idx *blob.Index, kp *core.KeyPair, path
 
 func (d *citDoc) publishRef(t *testing.T, clock *citClock) {
 	t.Helper()
-	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, []cid.Cid{d.head}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.idx.Put(context.Background(), ref))
 	d.ref = ref.CID
@@ -118,7 +118,7 @@ func (d *citDoc) publishRef(t *testing.T, clock *citClock) {
 // tombstone publishes a Ref with no heads for the current generation.
 func (d *citDoc) tombstone(t *testing.T, clock *citClock) {
 	t.Helper()
-	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, nil, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), d.path, nil, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.idx.Put(context.Background(), ref))
 }
@@ -138,7 +138,7 @@ func (d *citDoc) edit(t *testing.T, clock *citClock, ops ...blob.OpMap) {
 func (d *citDoc) moveTo(t *testing.T, clock *citClock, newPath string) {
 	t.Helper()
 	ctx := context.Background()
-	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), newPath, []cid.Cid{d.head}, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(d.kp, d.generation, d.genesis, d.kp.Principal(), newPath, []cid.Cid{d.head}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, d.idx.Put(ctx, ref))
 
@@ -232,7 +232,7 @@ func TestListCitations_SharedGenesisSelfLink(t *testing.T) {
 		home, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{}, blob.ZeroUnixTime())
 		require.NoError(t, err)
 		require.NoError(t, srv.idx.Put(ctx, home))
-		homeRef, err := blob.NewRef(kp, 0, home.CID, kp.Principal(), "", []cid.Cid{home.CID}, blob.ZeroUnixTime(), blob.VisibilityPublic)
+		homeRef, err := blob.NewRef(kp, 0, home.CID, kp.Principal(), "", []cid.Cid{home.CID}, blob.ZeroUnixTime(), blob.VisibilityDefault)
 		require.NoError(t, err)
 		require.NoError(t, srv.idx.Put(ctx, homeRef))
 
@@ -378,7 +378,7 @@ func TestListCitations_UnheadedChangeResolvesThroughDescendant(t *testing.T) {
 	ch2, err := blob.NewChange(kp, ch1.CID, []cid.Cid{ch1.CID}, 1, blob.ChangeBody{OpCount: len(ops2), Ops: ops2}, clock.next())
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, ch2))
-	ref, err := blob.NewRef(kp, 1, ch1.CID, kp.Principal(), "/s", []cid.Cid{ch2.CID}, clock.next(), blob.VisibilityPublic)
+	ref, err := blob.NewRef(kp, 1, ch1.CID, kp.Principal(), "/s", []cid.Cid{ch2.CID}, clock.next(), blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, srv.idx.Put(ctx, ref))
 

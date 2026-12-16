@@ -17,6 +17,7 @@ import (
 	entity_proto "seed/backend/genproto/entities/v1alpha"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/storage"
+	"seed/backend/storage/sqlaccess"
 	"slices"
 	"sort"
 	"strconv"
@@ -50,6 +51,11 @@ type Server struct {
 	sync      *syncing.Service
 	telemetry *telemetry.Server
 
+	// serverMode hides blobs that aren't open to everyone from callers who
+	// can't read them, as the other read endpoints do when the daemon backs
+	// a public site.
+	serverMode bool
+
 	// feedEmittedSeen bounds-deduplicates backend.feed_emitted stamps:
 	// the frontend polls ListEvents every few seconds, so without this
 	// cache the same blob would re-stamp the same key on every poll,
@@ -62,6 +68,36 @@ type Server struct {
 // backend.feed_emitted checkpoints for each new-blob event.
 func (srv *Server) SetTelemetry(t *telemetry.Server) {
 	srv.telemetry = t
+}
+
+// SetServerMode makes ListEvents show each caller only the blobs it may see:
+// open ones, and those in areas the caller reads.
+func (srv *Server) SetServerMode(on bool) {
+	srv.serverMode = on
+}
+
+// privateFilter returns an SQL condition on structural_blobs that keeps only
+// the blobs the caller may see, or "" when the caller sees everything.
+func (srv *Server) privateFilter(ctx context.Context) (filter string, err error) {
+	var areas any
+
+	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		areas, err = blob.ReadableAreas(ctx, conn, srv.serverMode)
+		return err
+	}); err != nil {
+		return "", err
+	}
+
+	if areas == nil {
+		return "", nil
+	}
+
+	// The feed builds its statements from parts with positional parameters,
+	// so the areas go in as a literal. They are a JSON array of integers
+	// from the database; quoting keeps it a string either way.
+	literal := "'" + strings.ReplaceAll(areas.(string), "'", "''") + "'"
+
+	return sqlaccess.BlobReadable("structural_blobs.id", literal), nil
 }
 
 type head struct {
@@ -310,6 +346,15 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 		default:
 			return nil, fmt.Errorf("invalid event type filter [%s]: only Capability | Ref | Comment | DagPB | Profile | Contact | Comment/Target | Comment/Embed | Doc/Embed | Doc/Link | Doc/Button | Metadata/Link are supported at the moment", eventType)
 		}
+	}
+
+	privateFilter, err := srv.privateFilter(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if privateFilter != "" {
+		filtersStr += privateFilter + " AND "
 	}
 
 	skipMainEvents := len(req.FilterEventType) > 0 && len(blobTypes) == 0
@@ -587,6 +632,10 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 			queryStr = strings.Replace(queryStr, "structural_blobs.id <= :idx", "structural_blobs.ts <= :idx", 1)
 		}
 
+		if privateFilter != "" {
+			queryStr += "\nAND " + privateFilter
+		}
+
 		if len(authorsJSON) > 2 {
 			queryStr += authorsFilterMentions
 			args = append(args, authorsJSON)
@@ -637,6 +686,10 @@ func (srv *Server) ListEvents(ctx context.Context, req *activity.ListEventsReque
 		// blobs of everybody, newest first, until it had a page of the author's.
 		if noResourceFilter && len(authorPrincipals) > 0 && !orderByObserved {
 			query := listMentionsCoreByAuthor
+			if privateFilter != "" {
+				query += "AND " + privateFilter + "\n"
+			}
+
 			if linkTypesJSON != "" {
 				query += linkTypesFilterMentions
 			}

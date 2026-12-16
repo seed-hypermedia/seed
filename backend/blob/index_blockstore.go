@@ -7,7 +7,6 @@ import (
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/syncperf"
-	"slices"
 	"time"
 
 	"seed/backend/util/sqlite/sqlitex"
@@ -57,10 +56,19 @@ func mayBeCapability(codec multicodec.Code, data []byte) bool {
 	return codec == multicodec.DagCbor && bytes.Contains(data, capabilityTypeMatch)
 }
 
-// PutMany adds multiple blocks to the blockstore.
+// PutMany adds multiple blocks to the blockstore and indexes them, but places
+// none of them in any area. It's the blockstore interface bitswap and the DAG
+// service use: a blob fetched that way is used locally and served to nobody.
+// Claims among them wait in the stash until a send places them. Use
+// [Index.Place] to deliver blobs into an area.
+func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
+	return idx.putMany(ctx, blks, nil)
+}
+
+// putMany stores and indexes blocks, and places them when send is not nil.
 // Blocks are processed in batches to avoid holding the SQLite write lock
 // for too long, which would block other writers (e.g. document publish).
-func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
+func (idx *Index) putMany(ctx context.Context, blks []blocks.Block, send *sendState) error {
 	// Chunk size caps how long a single write transaction holds the RESERVED
 	// SQLite lock, and amortizes the per-tx overhead (BEGIN/COMMIT, WriteConn
 	// acquire, and the coalesced visibility-propagation pass) across more blobs.
@@ -84,7 +92,15 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 	}
 	derive := idx.docFieldsDeriver()
 
-	for batch := range slices.Chunk(blks, batchSize) {
+	for start := 0; start < len(blks); start += batchSize {
+		batch := blks[start:min(start+batchSize, len(blks))]
+
+		var rules []claimRule
+
+		if send != nil {
+			rules = send.rules[start : start+len(batch)]
+		}
+
 		conn, release, err := idx.db.WriteConn(ctx)
 		if err != nil {
 			return err
@@ -100,10 +116,7 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 		// One indexing state per batch transaction, shared with the unstash
 		// cascades it triggers. See indexBatch.
 		wc := newIndexBatch(derive)
-		// hookIDs captures every blob indexed in this batch, including ones
-		// re-indexed by the unstash cascade, for the asynchronous RBSR index
-		// hook. Enqueued only after this batch's transaction commits.
-		hookIDs := make([]int64, 0, len(batch))
+		wc.legacy = send == nil && idx.placeOnPut.Load()
 		// putBlock already tells us which blobs actually reached the disk, so
 		// throughput accounting is a pair of adds in a loop we already run —
 		// no extra query, and blobs bounced as "exists" (which wrote nothing)
@@ -120,12 +133,60 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 			// Capabilities go first, so the batch's authority is in place
 			// before other blobs are authorized against it.
 			// Capabilities depend on no other blob, and the rest keep their order.
-			index := func(blk blocks.Block) error {
+			// Every blob is stored and placed before any is indexed, so claims
+			// see the placements of the history and files sent with them.
+			ids := make([]int64, len(batch))
+			exists := make([]bool, len(batch))
+			newlyPlaced := make([]bool, len(batch))
+			var wakes []stashWake
+
+			for i, blk := range batch {
 				codec, hash := ipfs.DecodeCID(blk.Cid())
-				id, exists, err := idx.bs.putBlock(conn, 0, uint64(codec), hash, blk.RawData())
+
+				id, existed, err := idx.bs.putBlock(conn, 0, uint64(codec), hash, blk.RawData())
 				if err != nil {
 					return err
 				}
+
+				ids[i], exists[i] = id, existed
+
+				if send == nil {
+					if !wc.legacy {
+						continue
+					}
+
+					// Tests that load fixtures with Put get each claim placed
+					// in the area it names, as if someone sent it there.
+					rule, err := claimRuleFor(blk.Cid(), blk.RawData())
+					if err != nil || !rule.claim {
+						continue
+					}
+
+					for _, area := range append([]Area{rule.home}, rule.also...) {
+						if _, err := wc.placeBlob(conn, id, area, rule, Send{Area: area, Origin: OriginLegacy}); err != nil {
+							return err
+						}
+					}
+
+					continue
+				}
+
+				area, _ := rules[i].placeIn(send.send.Area)
+
+				placed, err := wc.placeBlob(conn, id, area, rules[i], send.send)
+				if err != nil {
+					return err
+				}
+
+				if placed {
+					newlyPlaced[i] = true
+					wakes = append(wakes, stashWake{c: blk.Cid(), area: area})
+				}
+			}
+
+			index := func(i int, blk blocks.Block) error {
+				codec, _ := ipfs.DecodeCID(blk.Cid())
+				id, exists := ids[i], exists[i]
 				indexable := isIndexable(multicodec.Code(codec))
 				if !exists {
 					wroteBlobs++
@@ -142,34 +203,41 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 						})
 					}
 
-					// Nothing assigns visibility to a blob we don't have, so raw
-					// media takes it from the blobs linking to it once it's
-					// stored, as indexed blobs do once they're indexed.
-					if !indexable {
-						wc.indexed = append(wc.indexed, id)
-					}
 				}
 
-				if exists || !indexable {
+				// A blob we held before is indexed again only when this send
+				// placed it somewhere new: a claim may have waited for that.
+				if !indexable || (exists && !newlyPlaced[i]) {
 					return nil
 				}
 
-				return indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, wc, &hookIDs)
+				return indexBlob(opts, conn, id, blk.Cid(), blk.RawData(), idx.bs, idx.log, wc)
 			}
 
 			for _, capabilities := range []bool{true, false} {
-				for _, blk := range batch {
+				for i, blk := range batch {
 					codec, _ := ipfs.DecodeCID(blk.Cid())
 					if mayBeCapability(multicodec.Code(codec), blk.RawData()) != capabilities {
 						continue
 					}
 
-					if err := index(blk); err != nil {
+					if err := index(i, blk); err != nil {
 						return err
 					}
 				}
 
-				if err := wc.flush(opts, conn, idx.bs, idx.log, &hookIDs); err != nil {
+				// New placements wake the claims that waited for them: a Ref
+				// whose history was missing from its area, or a claim stored
+				// before anyone placed it.
+				if !capabilities {
+					for _, w := range wakes {
+						if err := wc.wakePlacement(opts, conn, idx.bs, w.c, w.area); err != nil {
+							return err
+						}
+					}
+				}
+
+				if err := wc.flush(opts, conn, idx.bs, idx.log); err != nil {
 					return err
 				}
 			}
@@ -186,8 +254,6 @@ func (idx *Index) PutMany(ctx context.Context, blks []blocks.Block) error {
 			syncperf.Default.RecordWrite(wroteBlobs, wroteBytes)
 			syncperf.Default.RecordKinds(kinds)
 		}
-
-		idx.enqueueIndexedHook(hookIDs)
 	}
 
 	return nil
@@ -209,7 +275,8 @@ func (idx *Index) Get(ctx context.Context, c cid.Cid) (blocks.Block, error) {
 	return idx.bs.Get(ctx, c)
 }
 
-// IsPublicCID reports whether a stored blob is marked as public.
+// IsPublicCID reports whether a stored blob is live in an area everyone
+// reads.
 func (idx *Index) IsPublicCID(ctx context.Context, c cid.Cid) (bool, error) {
 	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
 		res, err := dbBlobsGet(conn, c.Hash(), false)
@@ -218,6 +285,12 @@ func (idx *Index) IsPublicCID(ctx context.Context, c cid.Cid) (bool, error) {
 		}
 		return res.ID != 0 && res.IsPublic, nil
 	})
+}
+
+// stashWake is a new placement whose waiting claims a batch retries.
+type stashWake struct {
+	c    cid.Cid
+	area Area
 }
 
 // GetMany retrieves multiple blocks from the blockstore.

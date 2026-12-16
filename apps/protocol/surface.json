@@ -195,6 +195,13 @@
         "url": "string"
       }
     },
+    "ExplainRun": {
+      "fields": {
+        "_": "\"ExplainRun\"",
+        "refresh?": "boolean",
+        "runId": "string"
+      }
+    },
     "GetAgent": {
       "fields": {
         "_": "\"GetAgent\"",
@@ -790,6 +797,15 @@
         "message": "string"
       }
     },
+    "ExplainRunResponse": {
+      "fields": {
+        "_": "\"ExplainRunResponse\"",
+        "createdAt": "number",
+        "explanation": "string",
+        "model?": "string",
+        "runId": "string"
+      }
+    },
     "GetAgentResponse": {
       "fields": {
         "_": "\"GetAgentResponse\"",
@@ -816,6 +832,8 @@
     "GetRunResponse": {
       "fields": {
         "_": "\"GetRunResponse\"",
+        "input?": "unknown",
+        "output?": "unknown",
         "run": "RunInfo"
       }
     },

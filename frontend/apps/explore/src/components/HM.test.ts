@@ -24,7 +24,7 @@ function createComment(id: string, replyParent?: string): HMComment {
     content: [],
     createTime: '2026-01-01T00:00:00Z',
     updateTime: '2026-01-01T00:00:00Z',
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
 }
 

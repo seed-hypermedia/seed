@@ -16,7 +16,6 @@ import {Button} from './button'
 import {Input} from './components/input'
 import {DocumentListItem} from './document-list-item'
 import {DraftBadge} from './draft-badge'
-import {getSiteNavDirectory} from './navigation'
 import {PageLayout} from './page-layout'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
@@ -123,8 +122,6 @@ function DirectoryNoResults({searchQuery}: {searchQuery: string}) {
   )
 }
 
-export type DirectoryItem = ReturnType<typeof getSiteNavDirectory>[number]
-
 export function DirectoryEmpty({canCreate}: {canCreate?: boolean}) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-16">
@@ -139,23 +136,6 @@ export function DirectoryEmpty({canCreate}: {canCreate?: boolean}) {
       )}
     </div>
   )
-}
-
-/** Hook to fetch directory data with drafts */
-export function useDirectoryData(docId: UnpackedHypermediaId) {
-  const {directory, drafts, isInitialLoading} = useDirectoryWithDrafts(docId, {
-    mode: 'Children',
-  })
-  const canSeePrivate = useCanSeePrivateDocs(docId)
-
-  const directoryItems = getSiteNavDirectory({
-    id: docId,
-    directory,
-    drafts,
-    includePrivate: canSeePrivate,
-  })
-
-  return {directoryItems, isInitialLoading}
 }
 
 /** Directory item with activity data */

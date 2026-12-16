@@ -17,21 +17,3 @@ export function MainWrapper({
     </div>
   )
 }
-
-export function MainWrapperStandalone({children, className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div className={`flex flex-1 ${className || ''}`} {...props}>
-      {/* TODO: we cannot remove this ID here because the SlashMenu is referencing
-      this! */}
-      <ScrollArea id="scroll-page-wrapper">{children}</ScrollArea>
-    </div>
-  )
-}
-
-export function MainWrapperNoScroll({children, className, ...props}: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div className={`flex flex-1 ${className || ''}`} {...props}>
-      {children}
-    </div>
-  )
-}

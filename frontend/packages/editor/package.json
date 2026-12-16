@@ -26,6 +26,7 @@
     "@mantine/core": "6.0.22",
     "@mantine/hooks": "6.0.22",
     "@mantine/utils": "6.0.22",
+    "@ramka/react": "0.1.0",
     "@seed-hypermedia/client": "workspace:*",
     "@shm/shared": "workspace:*",
     "@shm/ui": "workspace:*",

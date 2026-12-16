@@ -33,6 +33,27 @@ func TestNetworkingGetPeerInfo(t *testing.T) {
 	require.NotNil(t, pinfo)
 }
 
+// TestListPeersConnectedOnly checks the connected-only list names the peers we
+// hold a connection to, with their protocol, and nothing else.
+func TestListPeersConnectedOnly(t *testing.T) {
+	alice := makeTestServer(t, coretest.NewTester("alice"))
+	bob := makeTestServer(t, coretest.NewTester("bob"))
+	ctx := t.Context()
+
+	list, err := alice.ListPeers(ctx, &networking.ListPeersRequest{ConnectedOnly: true})
+	require.NoError(t, err)
+	require.Empty(t, list.Peers)
+
+	require.NoError(t, alice.net.Connect(ctx, bob.net.AddrInfo()))
+
+	list, err = alice.ListPeers(ctx, &networking.ListPeersRequest{ConnectedOnly: true})
+	require.NoError(t, err)
+	require.Len(t, list.Peers, 1)
+	require.Equal(t, bob.net.Libp2p().ID().String(), list.Peers[0].Id)
+	require.Equal(t, networking.ConnectionStatus_CONNECTED, list.Peers[0].ConnectionStatus)
+	require.NotEmpty(t, list.Peers[0].Protocol)
+}
+
 func makeTestServer(t *testing.T, u coretest.Tester) *Server {
 	db := storage.MakeTestDB(t)
 	idx := must.Do2(blob.OpenIndex(context.Background(), db, logging.New("seed/hyper", "debug")))

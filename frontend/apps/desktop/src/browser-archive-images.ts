@@ -1,4 +1,5 @@
-import {DAEMON_FILE_UPLOAD_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
+import type {HMArea} from '@seed-hypermedia/client/areas'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import type {WebContents} from 'electron'
 import {fetchBrowserImage} from './browser-image'
@@ -7,6 +8,7 @@ import {fetchBrowserImage} from './browser-image'
 export async function localizeBrowserArchiveImages(
   guest: WebContents | undefined,
   blocks: HMBlockNode[],
+  area?: HMArea,
 ): Promise<void> {
   let remaining = 20 * 1024 * 1024
   let candidates = 0
@@ -18,14 +20,14 @@ export async function localizeBrowserArchiveImages(
         const url = block.link || ''
         if (!images.has(url)) {
           let local: string | null = null
-          if (guest && ++candidates <= 20 && remaining > 0) {
+          if (guest && area && ++candidates <= 20 && remaining > 0) {
             const image = await fetchBrowserImage(guest, url, Math.min(5 * 1024 * 1024, remaining))
             if (image) {
               remaining -= image.bytes.byteLength
               try {
                 const body = new FormData()
                 body.append('file', new Blob([new Uint8Array(image.bytes)], {type: image.type}), 'archived-image')
-                const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+                const response = await fetch(daemonFileUploadUrl(area), {
                   method: 'POST',
                   body,
                   signal: AbortSignal.timeout(10000),

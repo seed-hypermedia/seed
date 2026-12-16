@@ -1,4 +1,6 @@
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {BrowserWindow, WebContents} from 'electron'
+import {dropAccountActivityOrder} from './app-account-activity'
 
 const QUERY_INVALIDATION_CHANNEL = 'query_invalidation'
 
@@ -43,10 +45,16 @@ export function appInvalidateQueries(queryKey: any, opts?: {except?: WebContents
       `[SyncInvalidation] send key=${keyPrefix} queryKey=${serializedKey} windows=${getInvalidationTargetWindowCount()}`,
     )
   }
+  // The windows are about to ask for the account order again; what the main process read before is out of date.
+  // That includes the window that forwarded the key: it asked before this ran and may have been answered with
+  // the old read, so it is told as well.
+  const accountList = Array.isArray(queryKey) && queryKey[0] === queryKeys.LIST_ACCOUNTS
+  if (accountList) dropAccountActivityOrder()
+  const except = accountList ? undefined : opts?.except
   BrowserWindow.getAllWindows().forEach((window) => {
     if (window.isDestroyed()) return
     if (window.webContents.isDestroyed()) return
-    if (opts?.except && window.webContents.id === opts.except.id) return
+    if (except && window.webContents.id === except.id) return
     window.webContents.send(QUERY_INVALIDATION_CHANNEL, queryKey)
   })
 }

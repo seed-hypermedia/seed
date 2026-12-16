@@ -4,12 +4,15 @@ import React, {useEffect} from 'react'
 import {createRoot, Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
-import {useDomainsByPeerId} from '../networking'
+import {useConnectedPeers, useDomainsByPeerId, usePeers} from '../networking'
 
 vi.mock('@/grpc-client', () => ({
   grpcClient: {
     daemon: {
       listDomains: vi.fn(),
+    },
+    networking: {
+      listPeers: vi.fn(),
     },
   },
 }))
@@ -103,5 +106,76 @@ describe('useDomainsByPeerId', () => {
     expect(domainsByPeerId.get('peer-2')).toEqual(['peer-two.example'])
     expect(domainsByPeerId.has('peer-3')).toBe(false)
     expect(domainsByPeerId.has('')).toBe(false)
+  })
+})
+
+function PeersProbe({connected, onData}: {connected: boolean; onData: (peers: unknown) => void}) {
+  const all = usePeers(false, {enabled: !connected})
+  const live = useConnectedPeers({enabled: connected})
+  const data = connected ? live.data : all.data
+  useEffect(() => {
+    if (data) onData(data)
+  }, [onData, data])
+  return null
+}
+
+describe('usePeers', () => {
+  let container: HTMLDivElement | undefined
+  let root: Root | undefined
+
+  function render(connected: boolean, onData: (peers: unknown) => void) {
+    const queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => {
+      root?.render(
+        <QueryClientProvider client={queryClient}>
+          <PeersProbe connected={connected} onData={onData} />
+        </QueryClientProvider>,
+      )
+    })
+  }
+
+  beforeEach(() => {
+    vi.mocked(grpcClient.networking.listPeers).mockReset()
+    vi.mocked(grpcClient.networking.listPeers).mockResolvedValue({
+      peers: [
+        {id: 'peer-1', connectionStatus: 1},
+        {id: 'peer-2', connectionStatus: 0},
+      ],
+    } as any)
+  })
+
+  afterEach(() => {
+    if (root) {
+      act(() => {
+        root?.unmount()
+      })
+    }
+    container?.remove()
+    root = undefined
+    container = undefined
+  })
+
+  test('asks the daemon for connected peers only when that is all it shows', async () => {
+    const onData = vi.fn()
+    render(true, onData)
+
+    await waitForQueryData(onData)
+
+    expect(grpcClient.networking.listPeers).toHaveBeenCalledWith({connectedOnly: true})
+    expect((onData.mock.calls.at(-1)?.[0] as {id: string}[]).map((peer) => peer.id)).toEqual(['peer-1'])
+  })
+
+  test('lists every stored peer for the full list', async () => {
+    const onData = vi.fn()
+    render(false, onData)
+
+    await waitForQueryData(onData)
+
+    const request = vi.mocked(grpcClient.networking.listPeers).mock.calls[0]?.[0] as {connectedOnly?: boolean}
+    expect(request.connectedOnly).toBeUndefined()
+    expect((onData.mock.calls.at(-1)?.[0] as {id: string}[]).map((peer) => peer.id)).toEqual(['peer-1', 'peer-2'])
   })
 })

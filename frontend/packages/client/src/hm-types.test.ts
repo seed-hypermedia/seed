@@ -12,7 +12,7 @@ describe('HMListedDraftReadSchema', () => {
       id: 'draft-id',
       editUid: 'account-id',
       metadata: {},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       lastUpdateTime: 1,
       isFolder: true,

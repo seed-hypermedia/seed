@@ -2,12 +2,11 @@ import z from 'zod'
 import {
   getLocalNotificationInbox,
   getNotificationIngestStatus,
-  runNotificationIngestPoll,
   startNotificationInboxBackgroundIngestor,
 } from './app-notifications'
 import {t} from './app-trpc'
 
-export {runNotificationIngestPoll, startNotificationInboxBackgroundIngestor}
+export {startNotificationInboxBackgroundIngestor}
 
 export const notificationInboxApi = t.router({
   getLocalInbox: t.procedure

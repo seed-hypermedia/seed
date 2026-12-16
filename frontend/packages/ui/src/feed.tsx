@@ -974,6 +974,7 @@ function EventCommentWithReply({
           <EventContent size={size} event={event} />
           <div className="-ml-3">
             <Button
+              variant="ghost"
               size="xs"
               className="text-muted-foreground hover:text-muted-foreground active:text-muted-foreground"
             >
@@ -1104,17 +1105,10 @@ export function getEventRoute(event: LoadedEvent): NavRoute | null {
       }
     }
 
-    // For document citations, navigate to the target document
-    // If there's a target fragment (block ID), include it in the URL
-    const route = {
+    return {
       key: 'document' as const,
       id: event.source.id,
-      ...(event.targetFragment && {
-        fragment: event.targetFragment,
-      }),
     }
-
-    return route
   }
 
   return null
@@ -1185,6 +1179,7 @@ function EventItem({
             {event.type == 'comment' || (event.type == 'citation' && event.comment) ? (
               <div className="-ml-3">
                 <Button
+                  variant="ghost"
                   size="xs"
                   className="text-muted-foreground hover:text-muted-foreground active:text-muted-foreground"
                 >

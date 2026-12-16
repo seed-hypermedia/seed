@@ -272,4 +272,4 @@ const UniqueID = Extension.create({
   },
 })
 
-export {UniqueID as default, UniqueID}
+export {UniqueID}

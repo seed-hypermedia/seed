@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"seed/backend/daemon/taskmanager"
 	daemonpb "seed/backend/genproto/daemon/v1alpha"
 	"seed/backend/llm/backends"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -92,7 +94,7 @@ var gibberishEmbedding = []int8{
 // Returns the top limit results matching the query.
 // Threshold is the minimum similarity score (0.0 to 1.0) to include in results.
 type LightEmbedder interface {
-	SemanticSearch(ctx context.Context, query string, limit int, contentTypes map[string]bool, iriGlob string, threshold float32, filterPrivate, rootDocumentsOnly bool) (SearchResultMap, error)
+	SemanticSearch(ctx context.Context, query string, limit int, contentTypes map[string]bool, iriGlob string, threshold float32, readableAreas any, rootDocumentsOnly bool) (SearchResultMap, error)
 }
 
 // Embedder handles embedding generation and indexing.
@@ -417,7 +419,7 @@ func (srList SearchResultList) ToMap() SearchResultMap {
 // iriGlob filters results by IRI pattern. If empty, defaults to "*" (all).
 // Threshold filters results by minimum similarity score (0.0 to 1.0). Default is 0.0 (no filtering).
 // rootDocumentsOnly restricts results to resources whose IRI has no document path.
-func (e *Embedder) SemanticSearch(ctx context.Context, query string, limit int, contentTypes map[string]bool, iriGlob string, threshold float32, filterPrivate, rootDocumentsOnly bool) (SearchResultMap, error) {
+func (e *Embedder) SemanticSearch(ctx context.Context, query string, limit int, contentTypes map[string]bool, iriGlob string, threshold float32, readableAreas any, rootDocumentsOnly bool) (SearchResultMap, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -505,20 +507,89 @@ func (e *Embedder) SemanticSearch(ctx context.Context, query string, limit int, 
 		// Use pre-filtered query with fts_id IN (subquery).
 		if err := sqlitex.Exec(conn, qEmbeddingsSearchFiltered(), resultHandler,
 			queryEmbedding, maxDistance, limit,
-			entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile, iriGlob, rootDocumentsOnly, filterPrivate,
+			entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile, iriGlob, rootDocumentsOnly, readableAreas,
 		); err != nil {
 			return nil, fmt.Errorf("semantic search query failed: %w", err)
 		}
+	} else if readableAreas != nil {
+		types := []any{entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile}
+		if err := searchTrimmed(conn, ret, queryEmbedding, maxDistance, limit, types, readableAreas); err != nil {
+			return nil, fmt.Errorf("semantic search query failed: %w", err)
+		}
 	} else {
-		// Use unfiltered query for generic IRI patterns.
+		// Use unfiltered query for generic IRI patterns and a reader who sees everything.
 		if err := sqlitex.Exec(conn, qEmbeddingsSearchUnfiltered(), resultHandler,
 			queryEmbedding, maxDistance, limit,
-			entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile, filterPrivate,
+			entityTypeTitle, entityTypeContact, entityTypeDoc, entityTypeComment, entityTypeProfile,
 		); err != nil {
 			return nil, fmt.Errorf("semantic search query failed: %w", err)
 		}
 	}
 	return ret, nil
+}
+
+// trimOversample is how many more nearest texts than requested a trimmed
+// search fetches per round, expecting some to be unreadable.
+const trimOversample = 4
+
+// vecMaxK is the largest k sqlite-vec accepts (SQLITE_VEC_VEC0_K_MAX).
+const vecMaxK = 4096
+
+// searchTrimmed finds the limit nearest texts the reader may see, for a reader
+// who may not see everything. It takes several times limit nearest texts,
+// checks only those, and widens k until enough are readable or none are left,
+// so the check costs grow with k, not with the index. Only when even the
+// largest k is mostly unreadable does it fall back to checking every text
+// first, so private texts never leave the page short.
+func searchTrimmed(conn *sqlite.Conn, ret map[int64]float32, queryEmbedding []int8, maxDistance float64, limit int, types []any, readableAreas any) error {
+	k := limit * trimOversample
+	for {
+		k = min(k, vecMaxK)
+		args := append([]any{queryEmbedding, maxDistance, k}, types...)
+		args = append(args, readableAreas)
+
+		found := make(map[int64]float32)
+		seen := make(map[int64]struct{})
+		kept := make(map[int64]struct{})
+
+		if err := sqlitex.Exec(conn, qEmbeddingsSearchCandidates(), func(stmt *sqlite.Stmt) error {
+			text := stmt.ColumnInt64(0)
+			seen[text] = struct{}{}
+
+			if stmt.ColumnType(1) == sqlite.SQLITE_NULL {
+				return nil
+			}
+
+			if _, ok := kept[text]; !ok {
+				if len(kept) == limit {
+					return nil
+				}
+
+				kept[text] = struct{}{}
+			}
+
+			found[stmt.ColumnInt64(1)] = float32(max(0, 1-stmt.ColumnFloat(2)))
+			return nil
+		}, args...); err != nil {
+			return err
+		}
+
+		if len(kept) >= limit || len(seen) < k {
+			maps.Copy(ret, found)
+			return nil
+		}
+
+		if k == vecMaxK {
+			break
+		}
+
+		k *= trimOversample
+	}
+
+	return sqlitex.Exec(conn, qEmbeddingsSearchTrimmed(), func(stmt *sqlite.Stmt) error {
+		ret[stmt.ColumnInt64(0)] = float32(max(0, 1-stmt.ColumnFloat(1)))
+		return nil
+	}, append(append([]any{queryEmbedding, maxDistance, limit}, types...), readableAreas)...)
 }
 
 func (e *Embedder) runOnce(ctx context.Context) error {
@@ -905,8 +976,8 @@ var qEmbeddingsIndexInsert = dqb.Str(`
 	VALUES (?);
 `)
 
-// qEmbeddingsSearchUnfiltered searches embeddings without IRI filtering.
-// Used when iriGlob is generic (e.g., "*" or "hm://*"). An embedding belongs to
+// qEmbeddingsSearchUnfiltered searches embeddings without IRI filtering, for a
+// reader who sees everything. Used when iriGlob is generic (e.g., "*" or "hm://*"). An embedding belongs to
 // a text, so each match expands to the text's occurrences, which carry the type
 // and blob the filters need and the IDs search results use.
 var qEmbeddingsSearchUnfiltered = dqb.Str(`
@@ -921,9 +992,61 @@ FROM (
 	  AND k = ?
 ) m
 JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = m.fts_id
-LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
 WHERE fi.type IN (?, ?, ?, ?, ?)
-  AND (? = 0 OR pb.id IS NOT NULL)
+ORDER BY m.distance
+`)
+
+// qEmbeddingsSearchCandidates takes the k nearest texts and pairs each with
+// its occurrences of the wanted types that the reader may see. A text with
+// none comes back once with a NULL occurrence, so the caller can tell how
+// many texts sqlite-vec returned. Only those k texts are checked.
+//
+// Args: query embedding, max distance, k, five content types, readable areas
+// (see blob.ReadableAreas).
+var qEmbeddingsSearchCandidates = dqb.Str(`
+SELECT
+	m.fts_id,
+	fi.id,
+	m.distance
+FROM (
+	SELECT v.fts_id, v.distance
+	FROM embeddings v
+	WHERE v.multilingual_minilm_l12_v2 MATCH vec_int8(?1)
+	  AND v.distance < ?2
+	  AND k = ?3
+) m
+LEFT JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = m.fts_id
+	AND fi.type IN (?4, ?5, ?6, ?7, ?8)
+	AND ` + sqlaccess.BlobReadable("fi.blob_id", "?9") + `
+ORDER BY m.distance
+`)
+
+// qEmbeddingsSearchTrimmed is the fallback of searchTrimmed. It drops the
+// texts the reader can't see before sqlite-vec picks the k nearest, through
+// the same fts_id IN (...) metadata pre-filtering as
+// qEmbeddingsSearchFiltered, which checks every text in the index.
+//
+// Args: query embedding, max distance, k, five content types, readable areas
+// (see blob.ReadableAreas).
+var qEmbeddingsSearchTrimmed = dqb.Str(`
+WITH allowed AS MATERIALIZED (
+    SELECT fi.id, fi.text FROM fts_index fi
+    WHERE fi.text IS NOT NULL
+      AND fi.type IN (?4, ?5, ?6, ?7, ?8)
+      AND ` + sqlaccess.BlobReadable("fi.blob_id", "?9") + `
+)
+SELECT
+	a.id,
+	m.distance
+FROM (
+	SELECT v.fts_id, v.distance
+	FROM embeddings v
+	WHERE v.multilingual_minilm_l12_v2 MATCH vec_int8(?1)
+	  AND v.distance < ?2
+	  AND k = ?3
+	  AND v.fts_id IN (SELECT text FROM allowed)
+) m
+JOIN allowed a ON a.text = m.fts_id
 ORDER BY m.distance
 `)
 
@@ -936,29 +1059,27 @@ ORDER BY m.distance
 // then expands to its allowed occurrences.
 //
 // Args: query embedding, max distance, k, five content types, iriGlob,
-// rootDocumentsOnly, filterPrivate.
+// rootDocumentsOnly, readable areas (see blob.ReadableAreas).
 var qEmbeddingsSearchFiltered = dqb.Str(`
 WITH allowed AS MATERIALIZED (
     SELECT fi.id, fi.text FROM fts_index fi
     JOIN structural_blobs sb ON sb.id = fi.blob_id
     JOIN resources r ON r.id = sb.resource
-    LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
-    WHERE fi.text IS NOT NULL
+        WHERE fi.text IS NOT NULL
       AND fi.type IN (?4, ?5, ?6, ?7, ?8)
       AND r.iri GLOB ?9
       AND (?10 = 0 OR (r.iri GLOB 'hm://*' AND r.iri NOT GLOB 'hm://*/*'))
-      AND (?11 = 0 OR pb.id IS NOT NULL)
+      AND ` + sqlaccess.BlobReadable("fi.blob_id", "?11") + `
     UNION
     SELECT fi.id, fi.text FROM fts_index fi
     JOIN blob_links bl ON bl.target = fi.blob_id AND bl.type = 'ref/head'
     JOIN structural_blobs sb ON sb.id = bl.source
     JOIN resources r ON r.id = sb.resource
-    LEFT JOIN public_blobs pb ON pb.id = fi.blob_id
-    WHERE fi.text IS NOT NULL
+        WHERE fi.text IS NOT NULL
       AND fi.type IN (?4, ?5, ?6, ?7, ?8)
       AND r.iri GLOB ?9
       AND (?10 = 0 OR (r.iri GLOB 'hm://*' AND r.iri NOT GLOB 'hm://*/*'))
-      AND (?11 = 0 OR pb.id IS NOT NULL)
+      AND ` + sqlaccess.BlobReadable("fi.blob_id", "?11") + `
 )
 SELECT
 	a.id,

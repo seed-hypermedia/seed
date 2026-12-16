@@ -14,7 +14,7 @@ The first time you publish the home [document](../protocol/documents.md) of a pu
 
 - You can go straight on into Seed Hosting, or open **Web Domain** from the home document's options menu later.
 - The dialog stays open while you move around the app. It also stays open when publishing continues after you sign in through the vault.
-- The app does not invite you for a private space, for a child document, or for an update to a home document that already exists.
+- The app does not invite you for a [private space](../protocol/privacy.md), for a child document, or for an update to a home document that already exists.
 
 In the desktop app the invitation offers **Publish to a Domain**. It opens the hosting steps, where you choose a free Seed address or your own domain. **Not now** closes the invitation. The space's settings have a **Web Domain** page for publishing and removing a web domain. <!-- id:xI5Dn8Ok -->
 

@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -65,6 +64,8 @@ func newTestServices(t *testing.T, name string) testServices {
 
 	idx := must.Do2(blob.OpenIndex(context.Background(), db, logging.New("seed/index"+"/"+name, "debug")))
 
+	idx.PlaceOnPutForTests()
+
 	return testServices{
 		documents: documentsapi.NewServer(config.Base{}, ks, idx, db, logging.New("seed/documents"+"/"+name, "debug"), nil),
 		entities:  NewServer(config.Base{}, db, nil, nil, logging.New("seed/entities"+"/"+name, "debug")),
@@ -78,7 +79,7 @@ func newTestServices(t *testing.T, name string) testServices {
 func (svc testServices) publishDocument(t *testing.T, path string, ts time.Time) string {
 	t.Helper()
 
-	ctx := context.Background()
+	ctx := t.Context()
 	kp := svc.me.Account
 
 	change, err := blob.NewChange(kp, cid.Undef, nil, 0, blob.ChangeBody{}, ts)
@@ -332,42 +333,6 @@ func TestSearchEntitiesProfileRenameDropsOldName(t *testing.T) {
 	require.Len(t, current, 1)
 	require.Equal(t, "hm://"+account, current[0].Id)
 	require.Equal(t, "Douglas", current[0].Content)
-}
-
-// A Profile that an agent key signs for an account is ignored, like in GetAccount,
-// so search doesn't find the account by that name.
-func TestSearchEntitiesIgnoresAgentProfiles(t *testing.T) {
-	t.Parallel()
-
-	svc := newTestServices(t, "bob")
-	ctx := context.Background()
-	owner := svc.me.Account.Principal()
-	agent := coretest.NewTester("alice").Account
-	now := time.Now().Truncate(time.Millisecond)
-
-	_, err := svc.documents.UpdateProfile(ctx, &documents.UpdateProfileRequest{
-		Account:        owner.String(),
-		SigningKeyName: "main",
-		Profile:        &documents.Profile{Name: "Douglas"},
-	})
-	require.NoError(t, err)
-
-	agentCap, err := blob.NewCapability(svc.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", now)
-	require.NoError(t, err)
-	byAgent, err := blob.NewProfile(agent, "Zebediah", "", "", owner, now.Add(time.Second))
-	require.NoError(t, err)
-	require.NoError(t, svc.idx.PutMany(ctx, []blocks.Block{agentCap, byAgent}))
-
-	search := func(query string) []*entpb.Entity {
-		res, err := svc.entities.SearchEntities(ctx, &entpb.SearchEntitiesRequest{
-			Query:            query,
-			EntityKindFilter: []entpb.EntityKindFilter{entpb.EntityKindFilter_ENTITY_KIND_SPACE},
-		})
-		require.NoError(t, err)
-		return res.Entities
-	}
-	require.Empty(t, search("zebediah"), "a profile signed by an agent key must not match")
-	require.Len(t, search("douglas"), 1)
 }
 
 func TestBuildRankMap(t *testing.T) {

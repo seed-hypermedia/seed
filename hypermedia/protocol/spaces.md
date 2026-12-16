@@ -35,6 +35,21 @@ The home document is separate from the [profile](../profile.md). The profile giv
 
 A directory is the set of documents whose paths sit under a given path. A query by path prefix finds them. The daemon stores no tree, so a directory is only a listing. A [query block](./blocks.md) shows such a listing inside a document, and the `/:directory` view suffix in [URLs](./urls.md) asks for one.
 
+# Two kinds of parent
+
+A document has two kinds of parent, and they answer different questions.
+
+- The **path parent** is the document one path segment up. `/notes` is the path parent of `/notes/sushi`, and the home document is the path parent of every top-level document. The path decides the address, the breadcrumbs, which [capabilities](./permissions.md) apply and which `childAttributesSchema` a document inherits. It is a fact about a string, and a document has exactly one.
+- A **Card parent** is a document that holds a [Card embed](../block/embed-view.md) of it. The chain of Cards that starts at the home document is the **Card hierarchy**: it is how a reader finds a document, and what the [sidebar](../build/sidebar-navigation.md) shows. A document can have several Card parents, in any space, and they need not match its path.
+
+Seed is moving from the first kind to the second. New work should place and find documents through the Card hierarchy, and use paths only as addresses. The path parent stays for what a string can decide: addresses, access and schema inheritance.
+
+The rule that follows: **a new document is placed.** Publishing a document adds a Card of it to the document that should show it, in the same publish. By default that is the path parent, and the author can name another. A document that no Card reaches still has an address and is found by search, but it is in no navigation. The [agent write tool](../agent/write.md) and the [CLI](../build/cli.md) refuse to create a document they cannot place. An author who wants a document that no parent shows asks for it: `options.parent: false` in the write tool, `--no-parent` in the CLI.
+
+Three path parents already show their children and get no Card: one that lists its own children with a [Query block](../block/query.md), a typed collection (`childAttributesSchema`), and one that already links the child. An [app](../app.md) or an [agent](../agent.md) lists only its tools, pages and [triggers](../trigger.md).
+
+Nothing in the protocol enforces placement. A [Ref](../ref.md) is valid whether or not any Card points at its document. Placement is a rule that the tools follow.
+
 # Who may write in a space
 
 By default only the key that owns the space can publish into it. The owner lets other keys write with [capabilities](./permissions.md), each limited to a path. Joining or following a space grants nothing; see [Contacts](./contacts.md).
@@ -48,7 +63,7 @@ seed-cli query <uid> -p /notes -m AllDescendants                      # everythi
 seed-cli document get hm://<uid>/notes/:directory                     # the same listing as a document view
 ```
 
-- **Home appearance.** The home document uses the document header for its title, summary, icon and cover. Editors can add missing images above the title, or through **Add** on mobile, and change or remove existing images in place. Home documents omit the author/date byline and use larger titles and summaries. The Small/Medium/Large width setting gives Home a maximum column width of 700/900/1100 pixels; other documents use 600/700/900 pixels. Tools and content use that column width. On desktop, the Home header adds 32 pixels of outer width to compensate for its larger side padding, keeping its text aligned with the content. The header has extra vertical padding, and all columns shrink to fit smaller screens. An empty home title prompts “Name your space”. Before the first publication, the summary field stays visible with “Add a summary of what your space is about”; afterward, an empty summary is optional and available through **Add Summary**.
+- **Home appearance.** The home document uses the document header for its title, summary, icon and cover. Editors can add missing images above the title, or through **Add** on mobile, and change or remove existing images in place. On desktop, when an icon is set, the add buttons sit to its right, aligned with its bottom edge, on both home and normal documents. Home documents omit the author/date byline and use larger titles and summaries. The Small/Medium/Large width setting gives Home a maximum column width of 700/900/1100 pixels; other documents use 600/700/900 pixels. Tools and content use that column width. On desktop, the Home header adds 32 pixels of outer width to compensate for its larger side padding, keeping its text aligned with the content. The header has extra vertical padding, and all columns shrink to fit smaller screens. The home title is the space introduction, the `intro` [metadata](../metadata.md) key, not the space `name`; readers see the name when it is empty, and owners rename the space in space settings. An empty introduction prompts “Introduce your space here”. While editing, the introduction is limited to 40 characters and the summary to 60, each with a counter; stored values have no limit. Before the first publication, the summary field stays visible with “Add a summary of what your space is about”; afterward, an empty summary is optional and available through **Add Summary**.
 - **Seed app.** In the [Seed app](../software/desktop.md), the `/:directory` view of a document lists the documents under its path.
 - **CLI.** The commands above are in [Seed CLI](../build/cli.md).
 - **Seed API.** The `Query` request lists the documents of a space by path prefix, with a mode of `Children` or `AllDescendants`. See [Seed API](../build/web-api.md) and the [query](../query.md) type page.
@@ -57,6 +72,7 @@ seed-cli document get hm://<uid>/notes/:directory                     # the same
 
 - [Identity](./identity.md): the key behind a space.
 - [Documents](./documents.md): Changes, Refs, versions and generations.
+- [Sidebar navigation](../build/sidebar-navigation.md): how the Card hierarchy becomes the navigation tree.
 - [URLs](./urls.md): how a space and a path appear in a link.
 - [Permissions](./permissions.md): who may publish at a path.
 - [Sites](./sites.md): a space published at a web domain.

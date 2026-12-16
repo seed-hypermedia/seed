@@ -1,3 +1,4 @@
+import {storeBlobsInArea} from '@shm/shared/api-publish-blobs'
 import {grpcClient} from '@/client.server'
 import {decode as cborDecode} from '@ipld/dag-cbor'
 import {ActionFunction, json} from '@remix-run/node'
@@ -26,30 +27,12 @@ export const action: ActionFunction = async ({request}) => {
   const cborData = await request.arrayBuffer()
   const payload = cborDecode(new Uint8Array(cborData)) as UpdateDocumentPayload
 
-  if (payload.icon) {
-    const storedImageResult = await grpcClient.daemon.storeBlobs({
-      blobs: [
-        {
-          cid: payload.icon.cid,
-          data: payload.icon.data,
-        },
-      ],
-    })
-  }
-  const storedHomeResult = await grpcClient.daemon.storeBlobs({
+  // One store, so the icon and the Change go into the area the Ref names.
+  await storeBlobsInArea(grpcClient, {
     blobs: [
-      {
-        cid: payload.change.cid,
-        data: payload.change.data,
-      },
-    ],
-  })
-  const storedRefResult = await grpcClient.daemon.storeBlobs({
-    blobs: [
-      {
-        cid: payload.ref.cid,
-        data: payload.ref.data,
-      },
+      ...(payload.icon ? [{cid: payload.icon.cid, data: payload.icon.data}] : []),
+      {cid: payload.change.cid, data: payload.change.data},
+      {cid: payload.ref.cid, data: payload.ref.data},
     ],
   })
 

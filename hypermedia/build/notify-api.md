@@ -65,7 +65,7 @@ The Seed apps use the `notifications` route. A client works in four steps:
 3. It sends `apply-notification-actions`.
 4. It fetches the snapshot again.
 
-A client never decides what kind of notification an event is. It shows the `NotificationPayload` rows the service stored.
+A client never decides what kind of notification an event is. It shows the `NotificationPayload` rows the service stored. When the mention came from a [document](../protocol/documents.md) content [block](../protocol/blocks.md), the row's target also carries that document's `version` and the block's `blockRef`, so web and desktop open the exact block instead of only the document.
 
 # Links in emails
 

@@ -60,6 +60,20 @@ export const VIEW_TERMS = [
 ] as const
 export type ViewTerm = (typeof VIEW_TERMS)[number]
 
+/** Encodes one exact metadata attribute key for the `/:attributes/<key>` URL suffix. */
+export function encodeAttributeKey(key: string): string {
+  return encodeURIComponent(key)
+}
+
+/** Decodes the exact metadata attribute key carried by a `/:attributes/<key>` URL suffix. */
+export function decodeAttributeKey(key: string): string {
+  try {
+    return decodeURIComponent(key)
+  } catch {
+    return key
+  }
+}
+
 /** Parses agent views without confusing space settings with a mounted document's settings. */
 export function extractAgentDocumentView(parts: string[]): {
   path: string[]
@@ -67,6 +81,7 @@ export function extractAgentDocumentView(parts: string[]): {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
 } | null {
   if (parts.at(-2) === ':call' && parts.at(-1)) {
@@ -78,6 +93,9 @@ export function extractAgentDocumentView(parts: string[]): {
   }
   if (parts.at(-2) === ':session' && parts.at(-1)) {
     return {path: parts.slice(0, -2), agentView: 'session', agentSessionId: parts.at(-1)}
+  }
+  if (parts.at(-2) === ':run' && parts.at(-1)) {
+    return {path: parts.slice(0, -2), agentView: 'run', agentRunId: parts.at(-1)}
   }
   if (parts.at(-2) === ':triggers' && parts.at(-1)) {
     return {path: parts.slice(0, -2), agentView: 'triggers', agentTriggerId: parts.at(-1)}
@@ -109,9 +127,10 @@ export function isAgentSettingsPage(view: string | undefined): view is AgentSett
 
 /** Converts canonical agent IDs to document navigation; legacy server IDs retain their routes. */
 export function mountedAgentRoute(route: NavRoute): NavRoute {
-  if (route.key !== 'agent' && route.key !== 'agent-session') return route
+  if (route.key !== 'agent' && route.key !== 'agent-session' && route.key !== 'agent-run') return route
   const id = route.agentId ? unpackHmId(route.agentId) : null
   if (!id?.path?.length) return route
+  if (route.key === 'agent-run') return {key: 'document', id, agentView: 'run', agentRunId: route.runId}
   return route.key === 'agent-session'
     ? {key: 'document', id, agentView: 'session', agentSessionId: route.sessionId}
     : {
@@ -140,6 +159,10 @@ export function agentDocumentViewPath(route: DocumentRoute): string | undefined 
   // A session view with no id is the list; `:session/` would parse back as a document path.
   if (route.agentView === 'session') {
     return route.agentSessionId ? `:session/${encodeURIComponent(route.agentSessionId)}` : ':sessions'
+  }
+  // A run has no list of its own; without an id the address is the agent's sessions.
+  if (route.agentView === 'run') {
+    return route.agentRunId ? `:run/${encodeURIComponent(route.agentRunId)}` : ':sessions'
   }
   return `:${route.agentView}`
 }
@@ -172,7 +195,7 @@ export function isViewTermPath(pathOrUrl: string): boolean {
     .some(
       (segment) =>
         (VIEW_TERMS as readonly string[]).includes(segment) ||
-        [':sessions', ':session', ':tools', ':triggers', ':memory', ':prompt', ':access'].includes(segment),
+        [':sessions', ':session', ':run', ':tools', ':triggers', ':memory', ':prompt', ':access'].includes(segment),
     )
 }
 
@@ -223,6 +246,7 @@ export function extractViewTermFromUrl(url: string): {
   activityFilter?: string
   feedTab?: string
   commentId?: string
+  attributeKey?: string
   accountUid?: string
   settingsTab?: string
   settingsDomain?: string
@@ -230,6 +254,7 @@ export function extractViewTermFromUrl(url: string): {
   appView?: DocumentRoute['appView']
   toolCallId?: string
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
 } {
   const {url: inspectCleanUrl, isInspect} = extractInspectPrefixFromUrl(url)
@@ -252,7 +277,7 @@ export function extractViewTermFromUrl(url: string): {
     }
   }
   const agentMatch = inspectCleanUrl.match(
-    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+))(?=[?#]|$)/,
+    /\/(:(?:sessions|tools|triggers|memory|prompt|access)|:settings\/(?:prompt|permissions|identities|mcp)|:session\/([^/?#]+)|:triggers\/([^/?#]+)|:run\/([^/?#]+))(?=[?#]|$)/,
   )
   if (agentMatch) {
     try {
@@ -262,18 +287,35 @@ export function extractViewTermFromUrl(url: string): {
         viewTerm: null,
         agentView: (agentMatch[2]
           ? 'session'
-          : agentMatch[3]
-            ? 'triggers'
-            : agentMatch[1]!.startsWith(':settings/')
-              ? agentMatch[1]!.slice(':settings/'.length)
-              : agentMatch[1] === ':tools'
-                ? 'permissions'
-                : agentMatch[1]!.slice(1)) as DocumentRoute['agentView'],
+          : agentMatch[4]
+            ? 'run'
+            : agentMatch[3]
+              ? 'triggers'
+              : agentMatch[1]!.startsWith(':settings/')
+                ? agentMatch[1]!.slice(':settings/'.length)
+                : agentMatch[1] === ':tools'
+                  ? 'permissions'
+                  : agentMatch[1]!.slice(1)) as DocumentRoute['agentView'],
         ...(agentMatch[2] ? {agentSessionId: decodeURIComponent(agentMatch[2])} : {}),
         ...(agentMatch[3] ? {agentTriggerId: decodeURIComponent(agentMatch[3])} : {}),
+        ...(agentMatch[4] ? {agentRunId: decodeURIComponent(agentMatch[4])} : {}),
       }
     } catch {
       return {url: inspectCleanUrl, isInspect, viewTerm: null}
+    }
+  }
+
+  // Check for :attributes/<key> (and the legacy :metadata/<key>) before the bare
+  // view-term match. The remainder of the path is the exact metadata key; keys
+  // containing `/` are normally percent-encoded, but joining the remainder also
+  // accepts the unencoded form because no route exists below an attribute.
+  const attributeMatch = inspectCleanUrl.match(/\/\:(attributes|metadata)\/([^?#]+?)(?=[?#]|$)/)
+  if (attributeMatch) {
+    return {
+      url: inspectCleanUrl.replace(attributeMatch[0], ''),
+      isInspect,
+      viewTerm: `:${attributeMatch[1]}` as ViewTerm,
+      attributeKey: decodeAttributeKey(attributeMatch[2]!),
     }
   }
 
@@ -869,6 +911,9 @@ export function routeToUrl(
       viewTermPath = `:comments/${route.openComment}`
       commentPermalinkVersion = {version: route.openCommentVersion || null, latest: null}
     }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTermPath = `:attributes/${encodeAttributeKey(route.attribute)}`
+    }
     const effectivePanelParam = route.key === 'all-documents' ? null : panelParam
     const webUrl = createWebHMUrl(route.id.uid, {
       ...route.id,
@@ -997,6 +1042,9 @@ export function routeToHmUrl(route: NavRoute): string | null {
       viewTermPath = `:comments/${route.openComment}`
       versionQuery = {version: route.openCommentVersion || null}
     }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTermPath = `:attributes/${encodeAttributeKey(route.attribute)}`
+    }
 
     let url = packBaseId(route.id.uid, route.id.path)
     url += `/${viewTermPath}`
@@ -1065,7 +1113,8 @@ export function bookmarkUrlFromRoute(route: NavRoute): string | null {
     route.key === 'metadata'
   ) {
     const term = route.key === 'metadata' ? 'attributes' : route.key
-    const base = `${packBaseId(route.id.uid, route.id.path)}/:${term}`
+    const attribute = route.key === 'metadata' && route.attribute ? `/${encodeAttributeKey(route.attribute)}` : ''
+    const base = `${packBaseId(route.id.uid, route.id.path)}/:${term}${attribute}`
     if (route.key === 'all-documents') {
       const query = allDocumentsQueryString(route)
       return query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base
@@ -1351,13 +1400,6 @@ export function getVersionHeads(version: string | null | undefined): string[] {
   return version.split('.').filter(Boolean)
 }
 
-export function hmIdMatches(a: UnpackedHypermediaId, b: UnpackedHypermediaId) {
-  return (
-    // @ts-expect-error
-    a.type === b.type && a.uid === b.uid && a.version == b.version && pathMatches(a.path, b.path)
-  )
-}
-
 export function pathMatches(a: string[] | null, b: string[] | null | undefined) {
   // Handle cases where either value is null/undefined and the other is empty array
   if (!a && (!b || b.length === 0)) return true
@@ -1387,12 +1429,4 @@ export function latestId(id: UnpackedHypermediaId): UnpackedHypermediaId {
     latest: true,
     version: null,
   }
-}
-
-export function getParent(id: UnpackedHypermediaId | null | undefined): UnpackedHypermediaId | null {
-  if (!id) return null
-  const parentPath = id.path?.slice(0, -1) || []
-  return hmId(id.uid, {
-    path: parentPath,
-  })
 }

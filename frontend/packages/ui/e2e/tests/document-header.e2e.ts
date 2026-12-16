@@ -89,7 +89,7 @@ for (const width of [1280, 390]) {
   test(`first home publication at ${width}px`, async ({page}, testInfo) => {
     await page.setViewportSize({width, height: 900})
     await page.goto('/document-header.html?firstPublish&empty&temporary&cover')
-    const title = page.getByPlaceholder('Name your space')
+    const title = page.getByPlaceholder('Introduce your space here')
     const summary = page.getByPlaceholder('Add a summary of what your space is about')
     await expect(title).toBeVisible()
     await expect(summary).toBeVisible()

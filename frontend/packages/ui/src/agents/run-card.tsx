@@ -1,5 +1,6 @@
 import {type RunInfo, type RunJournalEntryInfo, type RunPlan, type RunStatus} from './client'
 import {ToolCallLine} from './message-rendering'
+import {isPlanFullySettled} from './agent-session-rows'
 import {ParkedRunActions} from './run-parked-actions'
 import {
   RunWorkHierarchy,
@@ -17,7 +18,8 @@ import {useServerNow} from './server-clock'
 import {formatElapsed, formatStepDuration, formatTokenCount} from './agent-run-status'
 import {DelayedSpinner} from './header'
 import {useCancelRun, useRun, useSessionRuns, type AgentRunTreeLiveState} from './models'
-import {useNavigate} from './navigation'
+import {useClickNavigate} from './navigation'
+import {useOpenAgentRun} from './open-session-context'
 import {Button} from '@shm/ui/button'
 import {ArrowUpRight, ChevronDown, ChevronRight, Loader2} from 'lucide-react'
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
@@ -61,11 +63,15 @@ function parkedLabel(run: RunInfo, childRuns: RunInfo[] = []): string | undefine
  */
 function cardTitle(run: RunInfo, plan: RunPlan | undefined, childRuns: RunInfo[]): string {
   if (plan?.title) return plan.title
+  return titleChild(run, plan, childRuns)?.title ?? runTitle(run)
+}
+
+/** The one child a chat turn's card is named after, when the turn did nothing but start it. */
+function titleChild(run: RunInfo, plan: RunPlan | undefined, childRuns: RunInfo[]): RunInfo | undefined {
+  if (plan?.title) return undefined
   const isUserTurn = run.origin === 'user' && !run.parentRunId
-  if (isUserTurn && !plan?.steps.length && childRuns.length === 1 && childRuns[0]!.title) {
-    return childRuns[0]!.title
-  }
-  return runTitle(run)
+  if (isUserTurn && !plan?.steps.length && childRuns.length === 1 && childRuns[0]!.title) return childRuns[0]
+  return undefined
 }
 
 /** A wake time as a person reads it: a clock time today, a date beyond that. */
@@ -179,12 +185,13 @@ export function SessionRunCard({
     )
   }
 
-  // Todo-list fallback. A plan with nothing left to do is just noise once its run is over.
+  // Todo-list fallback: pinned only while it is still active. A complete checklist (every step done,
+  // failed or skipped) belongs to the transcript, which inserts it by the same rule; pinning it too
+  // would show the one list twice. Likewise once the transcript holds the run that owns the plan.
   if (!sessionPlan?.steps.length) return null
   const settled = !!root
-  if (settled && sessionPlan.steps.every((step) => step.status === 'done' || step.status === 'skipped')) {
-    return null
-  }
+  if (settled && isPlanFullySettled(sessionPlan)) return null
+  if (sessionPlan.ownerRunId && frozenRunIds?.has(sessionPlan.ownerRunId)) return null
   return (
     <RunCardShell compact={compact}>
       <CardScrollArea compact={compact}>
@@ -317,7 +324,15 @@ function RunCardBody({
   }, [isTerminal])
 
   const headerTitle = (isParked ? parkedLabel(run, childRuns) : undefined) ?? cardTitle(run, plan, childRuns)
-  const navigate = useNavigate()
+  const clickNavigate = useClickNavigate()
+  const runRoute = {key: 'agent-run', runId: run.id, serverUrl, agentId: run.agentId} as const
+  const openRunFor = useOpenAgentRun()
+  // The title is the way into the run it names: the turn's one child when the card is named after
+  // it, otherwise this run — unless this run is the transcript the card already sits in.
+  const titleTarget = titleChild(run, plan, childRuns) ?? (run.sessionId ? undefined : run)
+  const openTitle = titleTarget
+    ? openRunFor({runId: titleTarget.id, sessionId: titleTarget.sessionId, agentId: titleTarget.agentId, serverUrl})
+    : undefined
 
   const workHierarchy = (
     <RunWorkHierarchy
@@ -341,9 +356,27 @@ function RunCardBody({
     <>
       <div className="group/runhead flex min-w-0 items-center gap-2">
         {showRunControls ? <Loader2 className="text-muted-foreground size-3.5 flex-none animate-spin" /> : null}
-        <span className="min-w-0 flex-1 truncate text-xs font-medium" title={headerTitle}>
-          {headerTitle}
-        </span>
+        {/* A run without a transcript is read on its own page, which has an address; its title is
+            the way there, as a child's title is the way into its transcript. */}
+        {!openTitle ? (
+          <span className="min-w-0 flex-1 truncate text-xs font-medium" title={headerTitle}>
+            {headerTitle}
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate">
+            <button
+              type="button"
+              title={`Open ${headerTitle}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                openTitle()
+              }}
+              className="max-w-full truncate text-left text-xs font-medium decoration-1 underline-offset-2 hover:underline"
+            >
+              {headerTitle}
+            </button>
+          </span>
+        )}
         {/* A script's technical detail lives on its run page; the card offers only the way there,
             in the same hover bubble every tool row uses for its quiet affordances. A run with a
             transcript has no run page: this card already sits in the session that records it. */}
@@ -358,7 +391,7 @@ function RunCardBody({
               type="button"
               title="Open run page"
               aria-label="Open run page"
-              onClick={() => navigate({key: 'agent-run', runId: run.id, serverUrl, agentId: run.agentId})}
+              onClick={(event) => clickNavigate(runRoute, event)}
               className="hover:bg-background/70 text-muted-foreground hover:text-foreground bg-background/60 rounded-full border p-0.75 opacity-0 transition-opacity group-hover/runhead:opacity-100 focus-visible:opacity-100"
             >
               <ArrowUpRight className="size-3" />
@@ -526,7 +559,14 @@ function journalEntryLine(entry: RunJournalEntryInfo): ActivityLine | null {
  * above this is to stay glanceable. Entries span every run in the tree, oldest first, so the newest
  * line sits at the bottom where the drawer is already scrolled.
  */
-export function RunActivityDrawer({journal}: {journal: RunJournalEntryInfo[]}) {
+export function RunActivityDrawer({
+  journal,
+  label = 'Activity',
+}: {
+  journal: RunJournalEntryInfo[]
+  /** The drawer's name; the run page calls it the raw journal, since it shows the trace above it. */
+  label?: string
+}) {
   const [open, setOpen] = useState(false)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const lines = useMemo(() => {
@@ -554,7 +594,7 @@ export function RunActivityDrawer({journal}: {journal: RunJournalEntryInfo[]}) {
         onClick={() => setOpen((current) => !current)}
       >
         {open ? <ChevronDown className="size-3 flex-none" /> : <ChevronRight className="size-3 flex-none" />}
-        Activity
+        {label}
         <span className="opacity-70">{lines.length}</span>
       </button>
       {open ? (

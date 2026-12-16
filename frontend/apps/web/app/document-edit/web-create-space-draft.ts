@@ -84,7 +84,7 @@ export async function createSpaceHomeDraft(
     editUid: uid,
     editPath: [], // home doc target for publish
     cursorPosition: null,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   })
   markSpaceHomeDraftId(draftId)
   return {draftId, id, webPath: `/hm/${uid}/-${draftId}`}

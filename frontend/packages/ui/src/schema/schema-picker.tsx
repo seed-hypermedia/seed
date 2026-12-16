@@ -110,8 +110,3 @@ export function SchemaPicker({
     </div>
   )
 }
-
-/** A short, human label for a schema reference — the ref itself (schemas carry no names). */
-export function schemaRefLabel(ref: string): string {
-  return ref
-}

@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
 import {NodeSelection, TextSelection} from 'prosemirror-state'
-import {describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it} from 'vitest'
 // BlockNoteEditor must load before the HM schema, which depends on it through a cycle.
 import {BlockNoteEditor} from '../BlockNoteEditor'
 import type {PartialBlock} from '../extensions/Blocks/api/blockTypes'
 import {getReferenceableRevisionByBlockId} from '../extensions/BlockRevision/BlockRevisionInvalidation'
 import {hmBlockSchema} from '../../../schema'
 
+const editors: BlockNoteEditor<any>[] = []
+
+afterEach(() => {
+  for (const editor of editors.splice(0)) editor._tiptapEditor.destroy()
+})
+
 function createEditor(initialContent: PartialBlock<any>[]) {
-  return new BlockNoteEditor({initialContent, blockSchema: hmBlockSchema})
+  const editor = new BlockNoteEditor({initialContent, blockSchema: hmBlockSchema})
+  editors.push(editor)
+  return editor
 }
 
 const items = (): PartialBlock<any>[] => [

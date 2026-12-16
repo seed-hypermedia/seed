@@ -159,6 +159,7 @@ Reference: [sessions and runs](./signed-api-sessions.md).
 | `CancelRun` | writer | Cancels a run and its descendants. |
 | `SignalRun` | writer | Delivers a named signal to a parked run. |
 | `GetRunJournal` | reader | Returns a script run's journal entries. |
+| `ExplainRun` | chat | Asks the run's agent to explain the run in plain language. |
 | `Subscribe` | reader, or account for an `account/` key | Opens a live subscription. Accepted only over WebSocket. |
 
 ## Memory and uploads

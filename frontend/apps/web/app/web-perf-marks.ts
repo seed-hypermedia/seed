@@ -75,11 +75,6 @@ export function markPanelOpenStart(): void {
   safeMark(PERF_MARKS.PANEL_OPEN_START)
 }
 
-export function markPanelOpenEnd(): PerformanceMeasure | undefined {
-  safeMark(PERF_MARKS.PANEL_OPEN_END)
-  return safeMeasure(PERF_MARKS.PANEL_OPEN, PERF_MARKS.PANEL_OPEN_START, PERF_MARKS.PANEL_OPEN_END)
-}
-
 // --- Comment submit ---
 
 export function markCommentSubmitStart(): void {
@@ -114,21 +109,6 @@ export function markNavStart(): void {
 export function markNavEnd(): PerformanceMeasure | undefined {
   safeMark(PERF_MARKS.NAV_END)
   return safeMeasure(PERF_MARKS.NAV, PERF_MARKS.NAV_START, PERF_MARKS.NAV_END)
-}
-
-// --- Utility ---
-
-/**
- * Get all perf measures collected during the session.
- * Useful for Playwright to read back results.
- */
-export function getAllPerfMeasures(): PerformanceMeasure[] {
-  if (typeof performance === 'undefined') return []
-  try {
-    return performance.getEntriesByType('measure').filter((e) => e.name.startsWith('perf:')) as PerformanceMeasure[]
-  } catch {
-    return []
-  }
 }
 
 export {PERF_MARKS}

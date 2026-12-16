@@ -85,7 +85,6 @@ explore feed, navigation/lists and dialog/toast actions. Saving and publishing a
 
 - Checkbox: components/checkbox.tsx, rounded-[4px].
 - Tooltip arrow: tooltip.tsx, rounded-[2px].
-- List skeletons: entity-card.tsx, explicit 28px/100px radii; legacy "$1" strings are not radius-variable references.
 - Dialog close button and menubar items: rounded-xs, the independent Tailwind 2px default.
 - API inspector and agents empty state: rounded-2xl, an independent Tailwind default.
 - Avatar, switch, account/navigation pills and several notice controls deliberately use rounded-full.

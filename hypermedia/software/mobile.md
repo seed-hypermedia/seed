@@ -6,23 +6,25 @@ Seed Exact is the Seed mobile app. Its Read, Activity, Agents and Me tabs let yo
 
 # Where the code is <!-- id:qaYxfJDr -->
 
-The app lives in `frontend/apps/mobile-exact`. Its layout and interactions are defined in Exact contracts. The TypeScript data modules in `src/` connect them to Seed services. Bun installs the app’s dependencies. The file `exact.rev` pins the Expo Exact runtime. [Mobile development guide](https://github.com/seed-hypermedia/seed/blob/main/frontend/apps/mobile-exact/README.md). <!-- id:XYdhlZ4S -->
+The app has its own repository, [seed-hypermedia/mobile](https://github.com/seed-hypermedia/mobile). It moved there from `frontend/apps/mobile-exact` in this repository on 2026-12-06, with its history. Its layout and interactions are defined in Exact contracts. The TypeScript data modules in `src/` connect them to Seed services. Bun installs the app’s dependencies. The file `exact.rev` pins the Expo Exact runtime. [Mobile development guide](https://github.com/seed-hypermedia/mobile/blob/main/README.md). <!-- id:XYdhlZ4S -->
 
 # Running it <!-- id:BXoG5SJY -->
 
-Run these commands from the Seed repository root. Install rustup first. The install command sets up the toolchain pinned by Expo Exact. Native development also requires Xcode with an iOS Simulator runtime. Set `EXACT_SIM` to the simulator UUID to select a specific iPhone.
+Clone the mobile repository and run these commands from its root. Install rustup and mise first. The install command clones Expo Exact beside the repository at the pinned revision and sets up its toolchain. Native development also requires Xcode with an iOS Simulator runtime. Set `EXACT_SIM` to the simulator UUID to select a specific iPhone.
 
 ```sh <!-- id:BE0BZAN9 -->
-pnpm mobile:install
-pnpm mobile             # Build and open Seed Exact in an iOS simulator
-pnpm mobile:web         # Start the web development server with live reload
-pnpm mobile:test        # Run the app and fixture tests
-pnpm mobile:typecheck   # Check the contracts and TypeScript data module
+git clone https://github.com/seed-hypermedia/mobile && cd mobile
+./dev install
+./dev exact.mjs ios --run    # Build and open Seed Exact in an iOS simulator
+./dev exact.mjs web          # Start the web development server with live reload
+./dev run test               # Run the app and fixture tests
+./dev exact.mjs test web     # Run the Contract tests in a browser
+./dev exact.mjs contract build app.contract --errors-only   # Check the contracts
 ```
 
 # Internal TestFlight
 
-Each push to `main` that changes the app runs the Seed Exact checks. Once they pass, Clipper signs and uploads the build to Mintter Technologies S.L.’s [Seed – Hypermedia TestFlight listing](https://appstoreconnect.apple.com/apps/6841023733/testflight) for `media.hyper.seed`. The **TestFlight / Clipper** commit status turns green when Apple makes the build available to internal testers.
+Each push to the mobile repository's `main` that changes the app runs its tests. Once they pass, Clipper signs and uploads the build to Mintter Technologies S.L.’s [Seed – Hypermedia TestFlight listing](https://appstoreconnect.apple.com/apps/6841023733/testflight) for `media.hyper.seed`. The **TestFlight / Clipper** commit status turns green when Apple makes the build available to internal testers.
 
 # Previous React Native app
 

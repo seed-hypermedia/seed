@@ -14,11 +14,16 @@ import {VaultConnectionStatus} from '@shm/shared/client/.generated/daemon/v1alph
 import {DAEMON_HTTP_URL, DEFAULT_DESKTOP_VAULT_URL, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {useStream} from '@shm/shared/use-stream'
 import {Button} from '@shm/ui/button'
+import {AccountProfileForm, type AccountProfileFormValues} from '@shm/ui/components/account-profile-form'
 import {DialogDescription, DialogTitle} from '@shm/ui/components/dialog'
 import {CreateAccountDialogContent, type CreateAccountDialogSubmit} from '@shm/ui/create-account-dialog'
 import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useCreateAccount, useCreateAccountDialog} from './create-account'
+
+// Where a new identity is created.
+type RegisterStep = 'choose' | 'local-profile'
 
 type DesktopAuthDialogInput = {
   initialSubmit?: CreateAccountDialogSubmit
@@ -27,6 +32,7 @@ type DesktopAuthDialogInput = {
   title?: string
   introDescription?: string
   siteName?: string
+  connectOnly?: boolean
 }
 
 /** Turns a raw daemon Vault Connect error into user-facing recovery guidance. */
@@ -66,11 +72,21 @@ function DesktopAuthDialogContent({
   const handledReadyRef = useRef(false)
   const handledInitialSubmitRef = useRef(false)
   const lastSubmitRef = useRef<CreateAccountDialogSubmit | null>(null)
+  const isRegister = input.initialSubmit?.type === 'register'
+  const [registerStep, setRegisterStep] = useState<RegisterStep | null>(isRegister ? 'choose' : null)
+  const {createAccount, isCreating: isCreatingLocalAccount} = useCreateAccount()
+  // Only while identities are stored on this device is there a choice to keep a new one here.
+  const asksWhereToSave = !input.connectOnly && !isConnected
+  // Sign-in requests open the browser right away. Registration waits for the user's choice.
+  const autoSubmit = isRegister && asksWhereToSave ? undefined : input.initialSubmit
+  // Moving this device's identities to the identity server: it brings them in on connect, so a
+  // new account there should not ask for a profile and add one more identity.
+  const bringsLocalAccounts = !!input.connectOnly && !isConnected && hasAccounts
 
   useLayoutEffect(() => {
-    const preventClose = (!!input.initialSubmit || !!browserUrl) && !connectError
+    const preventClose = (!!autoSubmit || !!browserUrl || isCreatingLocalAccount) && !connectError
     setDialogCloseProtection?.({preventClose, showCloseButton: !preventClose})
-  }, [browserUrl, connectError, input.initialSubmit, setDialogCloseProtection])
+  }, [autoSubmit, browserUrl, connectError, isCreatingLocalAccount, setDialogCloseProtection])
 
   useEffect(() => {
     if (!browserUrl || isReady) return
@@ -124,6 +140,8 @@ function DesktopAuthDialogContent({
 
   const handleSubmit = useCallback(
     async (submit: CreateAccountDialogSubmit) => {
+      // Once a sign-in starts, the request the dialog opened with is handled.
+      handledInitialSubmitRef.current = true
       lastSubmitRef.current = submit
       const rawVaultUrl = submit.type === 'custom-id-server' ? submit.url : defaultVaultUrl
       let normalizedVaultUrl = ''
@@ -143,7 +161,10 @@ function DesktopAuthDialogContent({
           vaultConnect.vaultUrl,
           vaultConnect.connectToken,
           DAEMON_HTTP_URL,
-          input.siteName,
+          {
+            siteName: input.siteName,
+            hasLocalAccounts: bringsLocalAccounts,
+          },
         )
         setBrowserUrl(nextBrowserUrl)
         openUrl(nextBrowserUrl)
@@ -151,25 +172,37 @@ function DesktopAuthDialogContent({
         toast.error('Failed to start identity sign-in: ' + (error instanceof Error ? error.message : String(error)))
       }
     },
-    [defaultVaultUrl, input.siteName, openUrl, startVaultConnection],
+    [bringsLocalAccounts, defaultVaultUrl, input.siteName, openUrl, startVaultConnection],
   )
 
   useEffect(() => {
-    if (!input.initialSubmit || handledInitialSubmitRef.current) return
+    if (!autoSubmit || handledInitialSubmitRef.current) return
     handledInitialSubmitRef.current = true
-    handleSubmit(input.initialSubmit)
-  }, [handleSubmit, input.initialSubmit])
+    handleSubmit(autoSubmit)
+  }, [handleSubmit, autoSubmit])
+
+  const handleCreateLocalAccount = useCallback(
+    async (values: AccountProfileFormValues) => {
+      const createdAccount = await createAccount({
+        name: values.name,
+        icon: values.imageFile ?? null,
+        description: '',
+      })
+      if (!createdAccount) return
+      client.selectIdentityForWindowsWithoutAccount.mutate(createdAccount.accountId).catch((error) => {
+        console.error('Failed to select local account for windows', error)
+      })
+      onClose()
+      try {
+        await input.onReady?.(createdAccount.accountId)
+      } catch (error) {
+        console.error('Failed to continue after local account creation', error)
+      }
+    },
+    [createAccount, input, onClose],
+  )
 
   if (isReady) return null
-
-  if (input.initialSubmit && !browserUrl) {
-    return (
-      <>
-        <DialogTitle>Opening identity sign-in</DialogTitle>
-        <DialogDescription>Opening your browser to continue.</DialogDescription>
-      </>
-    )
-  }
 
   if (browserUrl && connectError) {
     return (
@@ -216,6 +249,65 @@ function DesktopAuthDialogContent({
     )
   }
 
+  if (registerStep === 'local-profile') {
+    return (
+      <>
+        <DialogTitle className="max-sm:text-base">Create Account</DialogTitle>
+        <DialogDescription className="max-sm:text-sm">
+          Your identity will be stored only on this device. You can save it to use on other devices later, in Identity
+          Settings.
+        </DialogDescription>
+        <AccountProfileForm
+          showDescription={false}
+          submitLabel={isCreatingLocalAccount ? 'Creating…' : 'Create Account'}
+          loading={isCreatingLocalAccount}
+          onCancel={onClose}
+          onSubmit={handleCreateLocalAccount}
+        />
+      </>
+    )
+  }
+
+  if (registerStep === 'choose' && asksWhereToSave) {
+    return (
+      <>
+        <DialogTitle className="max-sm:text-base">Create identity</DialogTitle>
+        <DialogDescription className="max-sm:text-sm">
+          Save your identity now and access Hypermedia from your phone or browser too. Your email is all you need.
+        </DialogDescription>
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="default"
+            size="lg"
+            className="w-full"
+            loading={startVaultConnection.isPending}
+            onClick={() => handleSubmit({type: 'register'})}
+          >
+            Yes, save my identity
+          </Button>
+          <Button
+            variant="outline"
+            size="lg"
+            className="w-full border-emerald-600 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-700 dark:border-emerald-500 dark:text-emerald-300 dark:hover:bg-emerald-950 dark:hover:text-emerald-300"
+            disabled={startVaultConnection.isPending}
+            onClick={() => setRegisterStep('local-profile')}
+          >
+            No — just this device for now
+          </Button>
+        </div>
+      </>
+    )
+  }
+
+  if (autoSubmit && !browserUrl) {
+    return (
+      <>
+        <DialogTitle>Opening identity sign-in</DialogTitle>
+        <DialogDescription>Opening your browser to continue.</DialogDescription>
+      </>
+    )
+  }
+
   return (
     <CreateAccountDialogContent
       header={input.title ? 'Hypermedia' : undefined}
@@ -226,7 +318,10 @@ function DesktopAuthDialogContent({
       defaultCustomIdentityUrl={defaultVaultUrl}
       customIdentityPlaceholder={defaultVaultUrl}
       initialStep={input.initialStep}
-      onSubmit={handleSubmit}
+      onSubmit={(submit) => {
+        if (submit.type === 'register' && asksWhereToSave) setRegisterStep('choose')
+        else handleSubmit(submit)
+      }}
     />
   )
 }
@@ -235,7 +330,24 @@ function DesktopAuthDialogContent({
 export function useDesktopAuthDialog() {
   return useAppDialog(DesktopAuthDialogContent, {
     className: 'w-full sm:max-w-xl',
-    showCloseButton: (input) => !input.initialSubmit,
-    preventClose: (input) => !!input.initialSubmit,
+    showCloseButton: (input) => !input.initialSubmit || input.initialSubmit.type === 'register',
+    preventClose: (input) => !!input.initialSubmit && input.initialSubmit.type !== 'register',
   })
+}
+
+/** Opens account creation with local/remote selection */
+export function useCreateIdentityDialog() {
+  const vaultStatus = useVaultStatus()
+  const authDialog = useDesktopAuthDialog()
+  const profileDialog = useCreateAccountDialog()
+  const isConnected = vaultStatus.data?.connectionStatus === VaultConnectionStatus.CONNECTED
+  return {
+    open: () => (isConnected ? profileDialog.open({}) : authDialog.open({initialSubmit: {type: 'register'}})),
+    content: (
+      <>
+        {authDialog.content}
+        {profileDialog.content}
+      </>
+    ),
+  }
 }

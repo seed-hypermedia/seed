@@ -189,10 +189,8 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   const rect = hoverState.referenceRect
   const blockId = hoverState.blockId
   const scrollViewport = editor.prosemirrorView?.dom.closest('[data-slot="scroll-area-viewport"]')
-  if (scrollViewport) {
-    const viewportRect = scrollViewport.getBoundingClientRect()
-    if (rect.top < viewportRect.top || rect.top >= viewportRect.bottom) return null
-  }
+  const viewportRect = scrollViewport?.getBoundingClientRect()
+  if (viewportRect && (rect.top < viewportRect.top || rect.top >= viewportRect.bottom)) return null
   if (!canReferenceBlock) {
     return null
   }
@@ -206,13 +204,23 @@ export function BlockHoverActionsPositioner<BSchema extends BlockSchema = BlockS
   // in place; blocks without a badge get a small overlap on the content edge so
   // moving into the card does not cross an empty gap.
   const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : Infinity
+  // The overflow bound is the document scroll area's usable right edge, not
+  // the window: the Radix vertical scrollbar (z-index 50) sits inside the
+  // scroll area and would otherwise cover a card pinned to the window edge.
+  const verticalScrollbar = scrollViewport
+    ?.closest('[data-slot="scroll-area"]')
+    ?.querySelector(':scope > [data-slot="scroll-area-scrollbar"][data-orientation="vertical"]')
+  const rightBound = Math.min(
+    viewportWidth,
+    verticalScrollbar?.getBoundingClientRect().left ?? viewportRect?.right ?? viewportWidth,
+  )
   const anchorLeft = hasSupernumberBadge ? anchorRect.left : rect.right - CARD_OVERLAP_PX + HORIZONTAL_NUDGE_PX
-  const wouldOverflow = anchorLeft + VERTICAL_POPOVER_WIDTH_ESTIMATE_PX > viewportWidth - VIEWPORT_PADDING_PX
+  const wouldOverflow = anchorLeft + VERTICAL_POPOVER_WIDTH_ESTIMATE_PX > rightBound - VIEWPORT_PADDING_PX
   const style: React.CSSProperties = wouldOverflow
     ? {
         position: 'fixed',
         top: anchorRect.top,
-        right: VIEWPORT_PADDING_PX,
+        right: viewportWidth - rightBound + VIEWPORT_PADDING_PX,
         zIndex: 10,
       }
     : {

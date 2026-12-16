@@ -43,4 +43,9 @@ function PopoverAnchor({...props}: React.ComponentProps<typeof PopoverPrimitive.
   return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
 }
 
-export {Popover, PopoverAnchor, PopoverContent, PopoverTrigger}
+/** An arrow from the popover to what it points at. */
+function PopoverArrow({...props}: React.ComponentProps<typeof PopoverPrimitive.Arrow>) {
+  return <PopoverPrimitive.Arrow data-slot="popover-arrow" {...props} />
+}
+
+export {Popover, PopoverAnchor, PopoverArrow, PopoverContent, PopoverTrigger}

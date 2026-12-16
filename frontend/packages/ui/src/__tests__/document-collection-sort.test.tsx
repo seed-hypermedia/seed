@@ -62,7 +62,7 @@ function documentInfo(name: string) {
     version: 'version',
     breadcrumbs: [],
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     generationInfo: {genesis: 'genesis', generation: 1n},
     activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: '', isUnread: false},
   }

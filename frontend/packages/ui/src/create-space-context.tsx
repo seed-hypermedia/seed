@@ -1,11 +1,11 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
-import {useResource, useSelectedAccountId} from '@shm/shared/models/entity'
+import {useAccount, useResource, useSelectedAccountId} from '@shm/shared/models/entity'
 import {Plus} from 'lucide-react'
 import {createContext, useContext, type ReactNode} from 'react'
 import {Button} from './button'
-import {PageMessageBox, PageNotFound} from './page-message-states'
+import {PageMessageBox, PageNotFound, PagePrivateSpace} from './page-message-states'
 
 export const SPACE_EXISTS_TITLE = 'You already have a space'
 export const SPACE_EXISTS_BODY =
@@ -68,6 +68,12 @@ export function PageNotFoundOrCreateSpace({
   const accountUid = useSelectedAccountId()
   const openCreateSpace = useOpenCreateSpace()
   const ownSpaceMissing = useOwnSpaceMissing()
+  // A private space's Profile is public, so anyone can tell it's private
+  // even when they can't read a thing in it.
+  const space = useAccount(docId.uid)
+  if (space.data?.isPrivate && !searching) {
+    return <PagePrivateSpace />
+  }
   if (!openCreateSpace || !ownSpaceMissing || docId.uid !== accountUid || docId.path?.length) {
     return <PageNotFound searching={searching} />
   }

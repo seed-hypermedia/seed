@@ -1,6 +1,7 @@
 import {Block, BlockNoteEditor, defaultProps, getBlockInfoFromPos} from '@shm/editor/blocknote'
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
-import {DAEMON_FILE_UPLOAD_URL, DAEMON_FILE_URL} from '@shm/shared/constants'
+import {DAEMON_FILE_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@shm/ui/components/tabs'
@@ -159,6 +160,7 @@ function NostrComponent({
     >
       {replace && editor.isEditable ? (
         <Button
+          variant="ghost"
           className="absolute top-1.5 right-1.5 z-20 w-[60px]"
           size="sm"
           onClick={() =>
@@ -318,7 +320,7 @@ function NostrForm({
 
       const formData = new FormData()
       formData.append('file', blob, event.id)
-      const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+      const response = await fetch(daemonFileUploadUrl(), {
         method: 'POST',
         body: formData,
       })
@@ -392,7 +394,9 @@ function NostrForm({
                   autoFocus={true}
                 />
 
-                <Button type="submit">SEARCH</Button>
+                <Button variant="ghost" type="submit">
+                  SEARCH
+                </Button>
               </div>
               {state.name && (
                 <SizableText size="sm" style={{color: state.color}} className="pt-2">
@@ -413,7 +417,9 @@ function NostrForm({
                   autoFocus={true}
                 />
 
-                <Button type="submit">EMBED</Button>
+                <Button variant="ghost" type="submit">
+                  EMBED
+                </Button>
               </div>
               {state.name && (
                 <SizableText size="sm" style={{color: state.color}} className="pt-2">

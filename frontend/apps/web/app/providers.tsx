@@ -4,6 +4,7 @@ import {useLocation, useNavigate, useNavigation, useRouteLoaderData} from '@remi
 import {UnpackedHypermediaId} from '@seed-hypermedia/client'
 import {NavRoute, OptimizedImageSize, routeToHref, UniversalAppProvider} from '@shm/shared'
 import {DAEMON_FILE_URL, SEED_ASSET_HOST, SITE_BASE_URL} from '@shm/shared/constants'
+import {PendingDocumentHighlightContext} from '@shm/shared/pending-document-highlight'
 import {languagePacks} from '@shm/shared/language-packs'
 import {registerQueryClient} from '@shm/shared/models/query-client'
 import {ReadOnlyViewerComponent, ReadOnlyViewerProvider} from '@shm/shared/readonly-viewer-context'
@@ -37,6 +38,7 @@ import {NotificationInboxProvider} from '@shm/ui/activity-panel'
 import {TooltipProvider} from '@shm/ui/tooltip'
 import {DehydratedState, hydrate, QueryClient, QueryClientProvider, useQueryClient} from '@tanstack/react-query'
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react'
+import {createPortal} from 'react-dom'
 import {keyPairStore} from './auth'
 import {webUniversalClient} from './universal-client'
 import {WebNotificationInboxClientOnly} from './web-notification-inbox'
@@ -155,14 +157,6 @@ type ThemeContextType = {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined)
 
-export const useTheme = () => {
-  const context = useContext(ThemeContext)
-  if (!context) {
-    throw new Error('useTheme must be used within a ThemeProvider')
-  }
-  return context
-}
-
 function useClientReadOnlyViewer(): ReadOnlyViewerComponent | undefined {
   const [Component, setComponent] = useState<ReadOnlyViewerComponent | undefined>(undefined)
   useEffect(() => {
@@ -225,11 +219,20 @@ function NavigationLoadingProvider({children}: {children: React.ReactNode}) {
   return (
     <NavigationLoadingContext.Provider value={showLoading}>
       {children}
-      {showLoading && (
-        <div className="fixed right-4 bottom-16 z-50 sm:bottom-4">
-          <Spinner size="small" />
-        </div>
-      )}
+      {showLoading &&
+        (() => {
+          // The sidebar stays idle while Remix loads the next document.
+          const main =
+            document.getElementById('site-main-content') || document.querySelector('[data-document-page-main]')
+          return main
+            ? createPortal(
+                <div role="status" aria-label="Loading page" className="absolute right-4 bottom-4 z-50">
+                  <Spinner size="small" />
+                </div>,
+                main,
+              )
+            : null
+        })()}
     </NavigationLoadingContext.Provider>
   )
 }
@@ -362,6 +365,7 @@ export function WebSiteProvider(props: {
   // A route for another document, held until Remix commits its location (see shouldDeferNavRoute).
   const pendingNavRoute = useMemo(() => ({current: null as PendingNavRoute | null}), [])
   const routerLocation = useLocation()
+  const remixNavigation = useNavigation()
   const {pathname: routerPathname, search: routerSearch} = routerLocation
   const copyHmLink = useCopyHmLink()
   /** Pushes or replaces `route` in NavContext, now or once Remix lands `href`. */
@@ -477,6 +481,14 @@ export function WebSiteProvider(props: {
     }
   }, [routerPathname, routerSearch])
 
+  const pendingHighlight =
+    remixNavigation.state === 'loading' &&
+    pendingNavRoute.current?.route.key === 'document' &&
+    remixNavigation.location &&
+    pendingNavRoute.current.location === `${remixNavigation.location.pathname}${remixNavigation.location.search}`
+      ? pendingNavRoute.current.route.id
+      : null
+
   return (
     <UniversalAppProvider
       isGateway={rootData?.isGateway ?? false}
@@ -505,9 +517,13 @@ export function WebSiteProvider(props: {
     >
       <SelectedAccountContactsProvider>
         <NavContextProvider value={navigation}>
-          <SiteContextPublisher />
-          <WebRecentVisitRecorder />
-          <NotificationInboxProvider value={WebNotificationInboxClientOnly}>{props.children}</NotificationInboxProvider>
+          <PendingDocumentHighlightContext.Provider value={pendingHighlight}>
+            <SiteContextPublisher />
+            <WebRecentVisitRecorder />
+            <NotificationInboxProvider value={WebNotificationInboxClientOnly}>
+              {props.children}
+            </NotificationInboxProvider>
+          </PendingDocumentHighlightContext.Provider>
         </NavContextProvider>
       </SelectedAccountContactsProvider>
     </UniversalAppProvider>

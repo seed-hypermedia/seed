@@ -355,6 +355,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest('input,textarea,select,[contenteditable="true"]')
 }
 
+/** True when the event is not the value editor's to handle: another handler (such as the document editor, which can detach the target while handling it) already consumed it, or it targets an editable control. */
+function isHandledElsewhere(e: Event): boolean {
+  return e.defaultPrevented || isEditableTarget(e.target)
+}
+
 /** Registered rows in current DOM order (skips unmounted/collapsed-away rows). */
 function domOrderedRows(
   registry: Map<string, RowInfo>,
@@ -548,7 +553,7 @@ export function ValueEditorProvider({
     }
 
     const onCopy = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       // Don't hijack copying of regular text selections.
       if (document.getSelection()?.toString()) return
       const handlers = getSelectedHandlers()
@@ -558,7 +563,7 @@ export function ValueEditorProvider({
     }
 
     const onPaste = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       const handlers = getSelectedHandlers()
       if (!handlers) return
       const text = e.clipboardData?.getData('text/plain')
@@ -579,7 +584,7 @@ export function ValueEditorProvider({
         }
         return
       }
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       if (e.key === 'Escape') {
         setMenu(null)
         setSelectedId(null)
@@ -897,6 +902,7 @@ export function FieldRow({
   path,
   className,
   canRemove = true,
+  highlighted = false,
 }: {
   fieldKey: string
   value: unknown
@@ -917,6 +923,8 @@ export function FieldRow({
    * hides the Remove action and disables the selection/keyboard delete.
    */
   canRemove?: boolean
+  /** Whether this row is the URL-targeted attribute: scrolled into view and visually highlighted. */
+  highlighted?: boolean
 }) {
   const isContainer = isEditableContainer(value)
   const [collapsed, setCollapsed] = useState(false)
@@ -978,14 +986,29 @@ export function FieldRow({
     setCollapsed,
     getMenuActions,
   })
+  const rowElement = useRef<HTMLElement | null>(null)
+  const rowPropsRef = (rowProps as {ref?: (element: HTMLElement | null) => void}).ref
+  const setRowElement = useCallback(
+    (element: HTMLDivElement | null) => {
+      rowElement.current = element
+      rowPropsRef?.(element)
+    },
+    [rowPropsRef],
+  )
+  useEffect(() => {
+    if (highlighted) rowElement.current?.scrollIntoView?.({block: 'center'})
+  }, [highlighted])
 
   return (
     <div
       {...rowProps}
+      ref={setRowElement}
+      data-attribute-key={highlighted ? fieldKey : undefined}
       className={cn(
         'group/row relative flex items-start gap-2 outline-none',
         ROW_CLASS,
         isSelected && ROW_SELECTED_CLASS,
+        highlighted && 'bg-highlight ring-ring/25 ring-1',
         className,
       )}
     >
@@ -2894,7 +2917,7 @@ function FieldDialog({
           <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button size="sm" onClick={submit}>
+          <Button variant="ghost" size="sm" onClick={submit}>
             <Check className="size-4" />
             {mode === 'add' ? 'Add' : 'Save'}
           </Button>

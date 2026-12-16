@@ -1,9 +1,12 @@
 import {afterEach, beforeEach, describe, expect, test} from 'bun:test'
+import * as ed25519 from '@noble/ed25519'
 import {createServer, type Server} from 'http'
 import {decode as cborDecode} from '@ipld/dag-cbor'
 import {CID} from 'multiformats/cid'
 import * as superjson from 'superjson'
 import * as blobs from '@shm/shared/blobs'
+import {ipldToDagJson} from '@seed-hypermedia/client/dag-json'
+import {hmId} from '@shm/shared/utils/entity-id-url'
 import {deriveKeyPairFromMnemonic} from '../utils/key-derivation'
 import {runCli} from '../test/setup'
 
@@ -18,13 +21,32 @@ type MockPublishServer = {
   requests: Array<{method: string; url: string; blobs: PublishedBlob[]}>
   close: () => Promise<void>
   failNextPublish: (status: number, body: string) => void
+  /** The account's current Profile, served by the Account and GetCID reads. None by default. */
+  setCurrentProfile: (uid: string, profile: blobs.Encoded<blobs.Profile>) => void
 }
 
 async function startMockPublishServer(): Promise<MockPublishServer> {
   const requests: MockPublishServer['requests'] = []
   let nextFailure: {status: number; body: string} | undefined
+  let current: {uid: string; profile: blobs.Encoded<blobs.Profile>} | undefined
 
   const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (req.method === 'GET' && url.pathname === '/api/Account') {
+      const uid = url.searchParams.get('id')!
+      const account =
+        current?.uid === uid
+          ? {type: 'account', id: hmId(uid), metadata: null, profileVersion: current.profile.cid.toString()}
+          : {type: 'account-not-found', uid}
+      res.writeHead(200, {'Content-Type': 'application/json'})
+      res.end(JSON.stringify(superjson.serialize(account)))
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/GetCID' && current) {
+      res.writeHead(200, {'Content-Type': 'application/json'})
+      res.end(JSON.stringify(superjson.serialize({value: ipldToDagJson(current.profile.decoded)})))
+      return
+    }
     if (req.method !== 'POST' || req.url !== '/api/PublishBlobs') {
       res.writeHead(404)
       res.end('not found')
@@ -60,6 +82,9 @@ async function startMockPublishServer(): Promise<MockPublishServer> {
     requests,
     failNextPublish(status: number, body: string) {
       nextFailure = {status, body}
+    },
+    setCurrentProfile(uid, profile) {
+      current = {uid, profile}
     },
     close: () => closeServer(server),
   }
@@ -176,6 +201,51 @@ describe('account profile set', () => {
     expect(server.requests).toHaveLength(1)
     const decoded = decodePublishedProfile(server.requests[0].blobs[0])
     expect(decoded.decoded.description).toBe(description)
+  })
+
+  test('keeps every field of the current profile that is not given', async () => {
+    const key = deriveKeyPairFromMnemonic(TEST_MNEMONIC)
+    const signer: blobs.Signer = {
+      principal: key.publicKeyWithPrefix,
+      sign: async (data: Uint8Array) => ed25519.signAsync(data, key.privateKey),
+    }
+    const current = blobs.encode(
+      await blobs.sign(signer, {
+        type: 'Profile',
+        signer: signer.principal,
+        sig: new Uint8Array(blobs.ED25519_SIGNATURE_SIZE),
+        ts: 1000,
+        name: 'Current Name',
+        avatar: VALID_ICON,
+        description: 'Current description',
+        private: true,
+        futureField: 'kept',
+      } as blobs.Profile),
+    )
+    server.setCurrentProfile(keyAccountId, current)
+
+    const result = await runCli(['account', 'profile', 'set', '--description', 'New description', '--key', keyName], {
+      server: server.url,
+    })
+
+    expect(result.exitCode).toBe(0)
+    const decoded = decodePublishedProfile(server.requests[0]!.blobs[0]!)
+    expect(blobs.verify(decoded.decoded)).toBe(true)
+    expect(decoded.decoded).toMatchObject({
+      name: 'Current Name',
+      avatar: VALID_ICON,
+      description: 'New description',
+      private: true,
+      futureField: 'kept',
+    })
+  })
+
+  test('needs a name when the account has no profile yet', async () => {
+    const result = await runCli(['account', 'profile', 'set', '--description', 'No name', '--key', keyName], {
+      server: server.url,
+    })
+    expect(result.exitCode).not.toBe(0)
+    expect(server.requests).toHaveLength(0)
   })
 
   test('rejects invalid input before publishing', async () => {

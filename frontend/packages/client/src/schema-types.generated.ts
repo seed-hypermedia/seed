@@ -1431,7 +1431,11 @@ export type HMProfile = HMBlob & {
   avatar?: string
   /** A short description of the account. */
   description?: string
-  /** Account the profile is for, set only when a delegated key signs on its behalf. Readers ignore such profiles: only the account's own key sets its profile. */
+  /** Whether the space is private: only its private members and its site server read its default area. Once any profile of a space says so, the space stays private. */
+  private?: boolean
+  /** The URL of the site server the space syncs with. The newest profile that names one wins. That server reads every area of the space. */
+  siteUrl?: string
+  /** Account the profile is for, once set when a delegated key signed on its behalf. Nodes refuse such profiles: only the account's own key signs its profile. */
   account?: HMPrincipal
 }
 
@@ -1830,8 +1834,8 @@ export type HMValue = string | number | boolean | null
 
 /**
  * Visibility
- * The visibility of a Ref or Comment, empty for public and "Private" for private, from which every Change and file it links inherits its own visibility.
- * Who may see a Ref or Comment: empty for public, `Private` for the space owner, its writers and its site only.
+ * 'The area of its space a Ref or Comment is in: empty for the default area, "Private" for the private area and "Public" for the public area.'
+ * The area of its space a Ref or Comment is in: empty for the default area, `Private` for the private area, `Public` for the public area.
  * Schema: hm://hyper.media/visibility
  */
-export type HMVisibility = '' | 'Private'
+export type HMVisibility = '' | 'Private' | 'Public'

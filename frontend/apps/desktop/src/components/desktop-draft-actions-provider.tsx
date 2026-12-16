@@ -1,15 +1,32 @@
+import {DocumentDestinationDialog} from '@/components/document-destination-dialog'
 import {useDraft} from '@/models/accounts'
 import {client} from '@/trpc'
 import {useNavigate} from '@/utils/useNavigate'
-import {DocumentDestinationDialog} from '@/components/document-destination-dialog'
+import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {DraftActions, DraftActionsContext} from '@shm/editor/draft-actions-context'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {buildInlineDraftWrite} from '@shm/shared/utils/inline-draft'
-import {nanoid} from 'nanoid'
 import {useAppDialog} from '@shm/ui/universal-dialog'
+import {nanoid} from 'nanoid'
 import {PropsWithChildren, useMemo, useState} from 'react'
+
+/**
+ * Writes a draft for a new child of `parentId`. The parent must be
+ * published. Returns the draft's id and its placeholder path.
+ */
+export async function createInlineChildDraft(
+  parentId: UnpackedHypermediaId,
+  options?: Parameters<typeof buildInlineDraftWrite>[0]['options'],
+) {
+  // Mirrors useCreateInlineDraft, as a plain async function: the slash menu runs outside React.
+  const writeParams = buildInlineDraftWrite({parentId, draftId: nanoid(10), options})
+  await client.drafts.write.mutate(writeParams)
+  invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT, parentId.uid])
+  invalidateQueries([queryKeys.DRAFTS_LIST])
+  return {draftId: writeParams.id, draftPath: writeParams.editPath}
+}
 
 /**
  * Provides DraftActions to the editor: creates / fetches / deletes / navigates
@@ -30,16 +47,9 @@ export function DesktopDraftActionsProvider({
       // execute runs imperatively outside React, so it consumes a plain async function.
       onCreateInlineDraft: canCreateInlineDraft
         ? async (parentId, options) => {
-            const writeParams = buildInlineDraftWrite({
-              parentId,
-              draftId: nanoid(10),
-              options,
-            })
-            await client.drafts.write.mutate(writeParams)
-            invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT, parentId.uid])
-            invalidateQueries([queryKeys.DRAFTS_LIST])
-            setLastCreatedInlineDraftId(writeParams.id)
-            return {draftId: writeParams.id, draftPath: writeParams.editPath}
+            const created = await createInlineChildDraft(parentId, options)
+            setLastCreatedInlineDraftId(created.draftId)
+            return created
           }
         : undefined,
       useInlineDraft: useDraft,

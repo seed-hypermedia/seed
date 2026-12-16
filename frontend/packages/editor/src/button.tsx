@@ -4,9 +4,6 @@ import {defaultProps} from './blocknote/core/extensions/Blocks/api/defaultBlocks
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
 import {ButtonBlockView} from './button-view'
 import type {HMBlockSchema} from './schema'
-
-export {ButtonBlockView, type ButtonType} from './button-view'
-
 /**
  * BlockNote block spec for the URL button. Renders `ButtonBlockView` which
  * navigates to `block.props.url` on click in read-only mode.

@@ -56,7 +56,7 @@ describe('document route revalidation', () => {
   })
 
   it('uses the same version revalidation on the home document route', () => {
-    const indexRouteSource = readFileSync(join(import.meta.dirname, '_index.tsx'), 'utf8')
+    const indexRouteSource = readFileSync(join(import.meta.dirname, '_document._index.tsx'), 'utf8')
 
     expect(indexRouteSource).toContain('shouldRevalidateDocumentRoute')
   })

@@ -10,9 +10,9 @@ import {
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {useSelectedAccountContacts} from '@shm/shared/models/contacts'
 import {useDirectory, useSelectedAccountId, useSpacesHomeMetadata} from '@shm/shared/models/entity'
-import {queryKeys} from '@shm/shared/models/query-keys'
+import {ACCOUNT_ACTIVITY_ORDER_QUERY_KEY} from '@shm/shared/models/query-keys'
 import {useQuery} from '@tanstack/react-query'
-import {ChevronsUpDown, Plus, Search} from 'lucide-react'
+import {ChevronsUpDown, Search} from 'lucide-react'
 import {useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {
@@ -27,8 +27,16 @@ import {CreateSpaceCallToAction, useOpenCreateSpace, useOwnSpaceMissing} from '.
 import {focusExploreSearch} from './explore-search-focus'
 import {HMIcon} from './hm-icon'
 import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
+import {SpacePrivateBadge} from './space-private-badge'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
+
+// How often the sidebar re-reads the activity order where nothing tells it of changes: on the web, whose change
+// stream names the resources a page watches, not the spaces an account has joined.
+const ACTIVITY_ORDER_POLL_MS = 15_000
+// How old the activity order may be before a window that is shown again reads it once more. Nothing is asked on a
+// timer; this only covers a change the activity feed never reported.
+const ACTIVITY_ORDER_STALE_MS = 60_000
 
 /** Shared sidebar content for web and desktop; platform shells own its size and visibility. */
 export function SiteSidebar({
@@ -63,20 +71,25 @@ export function SiteSidebar({
     ),
   )
   const client = useUniversalClient()
+  // The desktop does not poll: its main process follows the activity feed, invalidates this query in every window
+  // when a document change, comment or profile arrives, and reads the order once for all of them.
+  const {listAccounts, listAccountActivityOrder} = client
   const activityOrder = useQuery({
-    queryKey: [queryKeys.LIST_ACCOUNTS, 'sidebar-activity-order'],
-    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!client.listAccounts,
+    queryKey: ACCOUNT_ACTIVITY_ORDER_QUERY_KEY,
+    enabled: (IS_DESKTOP || isGateway) && !!accountUid && !!(listAccountActivityOrder || listAccounts),
     queryFn: async () => {
+      if (listAccountActivityOrder) return listAccountActivityOrder()
       const uids: string[] = []
       let pageToken = ''
       do {
-        const response = await client.listAccounts!(new ListAccountsRequest({pageSize: 1000, pageToken}))
+        const response = await listAccounts!(new ListAccountsRequest({pageSize: 1000, pageToken}))
         uids.push(...response.accounts.map((account) => account.id))
         pageToken = response.nextPageToken
       } while (pageToken)
       return uids
     },
-    refetchInterval: 15_000,
+    staleTime: ACTIVITY_ORDER_STALE_MS,
+    refetchInterval: listAccountActivityOrder ? false : ACTIVITY_ORDER_POLL_MS,
   })
   const activityRanks = new Map(activityOrder.data?.map((uid, index) => [uid, index]))
   const spacesHomeMetadata = useSpacesHomeMetadata(siteUids)
@@ -110,6 +123,7 @@ export function SiteSidebar({
       >
         <HMIcon id={hmId(uid)} name={metadata?.name} icon={metadata?.icon} size={isOwn ? 40 : 24} />
         <span className="min-w-0 flex-1 truncate">{getSpaceName(metadata)}</span>
+        <SpacePrivateBadge uid={uid} size="sm" />
         {unreadCount > 0 && (
           <>
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-red-500" />
@@ -164,7 +178,7 @@ export function SiteSidebar({
                     <HMIcon id={siteId} name={currentHomeMetadata?.name} icon={currentHomeMetadata?.icon} size={36} />
                   )}
                   <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-                    <span className="w-full truncate text-sm font-semibold">
+                    <span className="w-full min-w-0 truncate text-sm font-semibold">
                       {showingMissingOwnSpace ? 'Select a space' : getSpaceName(currentHomeMetadata)}
                     </span>
                     {directory.data && !showingMissingOwnSpace && (
@@ -173,6 +187,7 @@ export function SiteSidebar({
                       </span>
                     )}
                   </span>
+                  {showingMissingOwnSpace ? null : <SpacePrivateBadge uid={siteId.uid} size="sm" />}
                   <ChevronsUpDown className="text-muted-foreground size-4 shrink-0" />
                 </Button>
               </DropdownMenuTrigger>
@@ -194,14 +209,13 @@ export function SiteSidebar({
                       My Space
                     </DropdownMenuLabel>
                     <DropdownMenuItem
-                      className="gap-3 rounded-lg px-2 py-2 font-semibold"
+                      className="border-brand mx-1 my-1 justify-center rounded-lg border bg-transparent px-2 py-2.5"
                       onSelect={() => {
                         openCreateSpace()
                         onAfterNavigate?.()
                       }}
                     >
-                      <Plus className="size-4" />
-                      Create my space
+                      Create space
                     </DropdownMenuItem>
                   </DropdownMenuGroup>
                 )}

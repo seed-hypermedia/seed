@@ -8,10 +8,6 @@ function Select({...props}: React.ComponentProps<typeof SelectPrimitive.Root>) {
   return <SelectPrimitive.Root data-slot="select" {...props} />
 }
 
-function SelectGroup({...props}: React.ComponentProps<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" {...props} />
-}
-
 function SelectValue({...props}: React.ComponentProps<typeof SelectPrimitive.Value>) {
   return <SelectPrimitive.Value data-slot="select-value" {...props} />
 }
@@ -77,16 +73,6 @@ function SelectContent({
   )
 }
 
-function SelectLabel({className, ...props}: React.ComponentProps<typeof SelectPrimitive.Label>) {
-  return (
-    <SelectPrimitive.Label
-      data-slot="select-label"
-      className={cn('text-muted-foreground px-2 py-1.5 text-xs', className)}
-      {...props}
-    />
-  )
-}
-
 function SelectItem({className, children, ...props}: React.ComponentProps<typeof SelectPrimitive.Item>) {
   return (
     <SelectPrimitive.Item
@@ -104,16 +90,6 @@ function SelectItem({className, children, ...props}: React.ComponentProps<typeof
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
     </SelectPrimitive.Item>
-  )
-}
-
-function SelectSeparator({className, ...props}: React.ComponentProps<typeof SelectPrimitive.Separator>) {
-  return (
-    <SelectPrimitive.Separator
-      data-slot="select-separator"
-      className={cn('bg-border pointer-events-none -mx-1 my-1 h-px', className)}
-      {...props}
-    />
   )
 }
 
@@ -141,18 +117,7 @@ function SelectScrollDownButton({className, ...props}: React.ComponentProps<type
   )
 }
 
-export {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectScrollDownButton,
-  SelectScrollUpButton,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-}
+export {Select, SelectContent, SelectItem, SelectScrollDownButton, SelectScrollUpButton, SelectTrigger, SelectValue}
 
 // Backward compatibility - wraps new components with old API
 export interface SelectDropdownProps<T extends {value: string; label: string}> {
@@ -164,8 +129,6 @@ export interface SelectDropdownProps<T extends {value: string; label: string}> {
   className?: string
   disabled?: boolean
 }
-
-export type SelectOptions = {value: string; label: string}
 
 export function SelectDropdown<T extends {value: string; label: string}>({
   options,

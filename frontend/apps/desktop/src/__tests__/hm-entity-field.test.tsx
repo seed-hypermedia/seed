@@ -23,6 +23,8 @@ vi.mock('@shm/shared/models/entity', () => ({
         ? {type: 'document', document: {metadata: {name: id.path?.length ? 'My Post' : 'Alice'}}}
         : null,
   }),
+  // The fields show a document's lock when its space is private; these spaces are not.
+  useAccount: () => ({data: undefined}),
 }))
 
 const searchState = vi.hoisted(() => ({

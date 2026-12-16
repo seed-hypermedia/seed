@@ -9,11 +9,26 @@ function stateWith(overrides: Partial<CreateSpaceFormState>): CreateSpaceFormSta
 
 describe('createSpaceMetadata', () => {
   it('maps the collected form fields onto home-doc metadata', () => {
-    const metadata = createSpaceMetadata(stateWith({name: 'My Space', contentWidth: 'M', showActivity: false}), {})
+    const metadata = createSpaceMetadata(
+      stateWith({
+        name: 'My Space',
+        contentWidth: 'M',
+        showConversations: false,
+        showActivity: false,
+        showOutline: false,
+        showDocumentBrowser: false,
+        showCollectionControls: false,
+      }),
+      {},
+    )
     expect(metadata).toEqual({
       name: 'My Space',
       contentWidth: 'M',
+      showConversations: false,
       showActivity: false,
+      showOutline: false,
+      showDocumentBrowser: false,
+      showCollectionControls: false,
       theme: {headerLayout: ''},
     })
   })

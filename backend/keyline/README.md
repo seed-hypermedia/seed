@@ -60,7 +60,8 @@ The authority rules match upstream. What differs is how facts are represented an
 - Upstream has no implied facts. Here a delegation with a zero blob ID is implied (`Delegation.Implied`): the
   application derives it from its own rules, such as how nodes are named, rather than from a signed blob, so each
   replica derives it instead of receiving it. Evaluation treats it like any other delegation. Revocations always have a
-  blob.
+  blob. Applying an implied delegation with a stored implied delegation's ID and other contents replaces it, so the
+  application can re-derive it when its inputs change; that can take authority away without a revocation.
 - `Digest` covers authority fields as well as fact IDs, because opaque IDs need not identify their contents. It is a
   local comparison fingerprint, not upstream's certificate-set digest. [TODO.md](TODO.md) tracks a reference digest for
   tests and whether fact IDs should be content-addressed.

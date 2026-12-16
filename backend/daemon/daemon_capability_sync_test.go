@@ -18,7 +18,6 @@ import (
 	"seed/backend/hmnet"
 	"seed/backend/hmnet/syncing"
 	"seed/backend/util/dqb"
-	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
 
 	"github.com/ipfs/go-cid"
@@ -46,155 +45,11 @@ func fastSyncConfig(t *testing.T) config.Config {
 	return cfg
 }
 
-// TestCapabilitySyncRecoversFromHookFailure is the end-to-end reproduction of
-// the field regression where writer capabilities stopped reaching subscribers:
-// a relay serving reconciliation from the maintained RBSR index loses the hook
-// batch that should have added freshly granted capabilities to its advertised
-// set (here: one injected transient failure, in production: writer contention,
-// disk pressure, a crash window). The subscriber only ever talks to the relay,
-// so a dropped batch is a hole it can never see past.
-//
-// Pre-fix, the failed chunk was logged and dropped: the relay advertises a set
-// without the capabilities, the subscriber never wants them, and the only
-// repair is the 30s shadow-verify rotation — which the field failure starved
-// via the serve-fallback/cold-skip trap, making the hole permanent. Post-fix,
-// applyIndexedHook retries the chunk, so the capabilities are advertised within
-// milliseconds and the subscriber's next wave fetches them.
-//
-// Topology: Alice (owner) -> Site (relay) -> Bob (subscriber). Bob never
-// connects to Alice. The assertion window is deliberately shorter than the
-// shadow-verify tick so the sweep cannot mask the dropped chunk.
-func TestCapabilitySyncRecoversFromHookFailure(t *testing.T) {
-	t.Parallel()
-
-	alice := makeTestApp(t, "alice", fastSyncConfig(t), true)
-	site := makeTestApp(t, "bob", fastSyncConfig(t), true)
-	bob := makeTestApp(t, "carol", fastSyncConfig(t), true)
-
-	aliceIdentity := coretest.NewTester("alice")
-	aliceAccount := aliceIdentity.Account.PublicKey.String()
-	writer := coretest.NewTester("david")
-
-	ctx := context.Background()
-
-	// Phase 1: Alice publishes her home document.
-	_, err := createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
-		Account:        aliceAccount,
-		Path:           "",
-		SigningKeyName: "main",
-		Changes: []*documents.DocumentChange{
-			{Op: &documents.DocumentChange_SetMetadata_{
-				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Alice Home"},
-			}},
-			{Op: &documents.DocumentChange_MoveBlock_{
-				MoveBlock: &documents.DocumentChange_MoveBlock{BlockId: "b1", Parent: "", LeftSibling: ""},
-			}},
-			{Op: &documents.DocumentChange_ReplaceBlock{
-				ReplaceBlock: &documents.Block{Id: "b1", Type: "paragraph", Text: "Hello"},
-			}},
-		},
-	})
-	require.NoError(t, err)
-
-	// Phase 2: the relay connects to Alice and subscribes to her space; Bob
-	// connects ONLY to the relay and subscribes too. Serving Bob materializes
-	// the relay's maintained scope for this discovery key.
-	_, err = site.RPC.Networking.Connect(ctx, &networking.ConnectRequest{
-		Addrs: hmnet.AddrInfoToStrings(alice.Net.AddrInfo()),
-	})
-	require.NoError(t, err)
-	_, err = site.RPC.Activity.Subscribe(ctx, &activity.SubscribeRequest{
-		Account:   aliceAccount,
-		Path:      "",
-		Recursive: true,
-	})
-	require.NoError(t, err)
-
-	_, err = bob.RPC.Networking.Connect(ctx, &networking.ConnectRequest{
-		Addrs: hmnet.AddrInfoToStrings(site.Net.AddrInfo()),
-	})
-	require.NoError(t, err)
-	_, err = bob.RPC.Activity.Subscribe(ctx, &activity.SubscribeRequest{
-		Account:   aliceAccount,
-		Path:      "",
-		Recursive: true,
-	})
-	require.NoError(t, err)
-
-	require.Eventually(t, func() bool {
-		_, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-			Account: aliceAccount,
-			Path:    "",
-		})
-		return err == nil
-	}, time.Second*10, time.Millisecond*200, "Bob must sync Alice's home through the relay")
-
-	// Phase 3: quiesce, so the relay's scopes are warm-materialized and no
-	// discovery is in flight before the failure is armed.
-	time.Sleep(time.Second)
-
-	// Phase 4: wrap the relay's indexed hook so the FIRST batch after arming —
-	// the one carrying the fresh capability — fails once. Everything else
-	// (including any retry of that same batch) behaves normally.
-	var failNext atomic.Bool
-	site.Index.SetIndexedHook(func(conn *sqlite.Conn, ids []int64) error {
-		if failNext.CompareAndSwap(true, false) {
-			return errTransientHook
-		}
-		return syncing.MaintainRBSRIndex(conn, ids)
-	})
-	failNext.Store(true)
-
-	// Phase 5: Alice grants a root-path WRITER capability (stored at the home
-	// document's IRI) and pushes it to the relay.
-	_, err = alice.RPC.DocumentsV3.CreateCapability(ctx, &documents.CreateCapabilityRequest{
-		SigningKeyName: "main",
-		Delegate:       writer.Account.String(),
-		Account:        aliceAccount,
-		Path:           "",
-		Role:           documents.Role_WRITER,
-	})
-	require.NoError(t, err)
-	pushDocuments(t, alice, site, "hm://"+aliceAccount)
-
-	// The relay itself holds the capability either way: structural indexing is
-	// unaffected by the hook — only the ADVERTISED set is at stake.
-	require.Eventually(t, func() bool {
-		list, err := site.RPC.DocumentsV3.ListCapabilities(ctx, &documents.ListCapabilitiesRequest{
-			Account: aliceAccount,
-			Path:    "",
-		})
-		return err == nil && len(list.Capabilities) == 1
-	}, time.Second*5, time.Millisecond*100, "the relay must hold the capability itself")
-
-	// Phase 6: Bob — who only talks to the relay — must still receive it. The
-	// 15s window is shorter than the 30s shadow-verify tick on purpose: only
-	// the hook (retried post-fix, dropped pre-fix) can advertise it in time.
-	require.Eventually(t, func() bool {
-		list, err := bob.RPC.DocumentsV3.ListCapabilities(ctx, &documents.ListCapabilitiesRequest{
-			Account: aliceAccount,
-			Path:    "",
-		})
-		return err == nil && len(list.Capabilities) == 1
-	}, time.Second*15, time.Millisecond*200,
-		"a capability whose index-hook batch failed once must still reach the subscriber")
-}
-
-// errTransientHook is the injected one-shot failure for the test above.
-var errTransientHook = errTransient{}
-
-type errTransient struct{}
-
-func (errTransient) Error() string { return "injected transient hook failure" }
-
-// TestCapabilitiesSyncAfterScopeQuiesced is the happy-path guard for the same
-// class of failure: writer capabilities granted AFTER the relay's serving
-// scope has materialized (and the subscriber's waves have gone quiet) must
-// still reach the subscriber through the relay's incrementally maintained
-// advertised set — no re-materialization, no failure injection. Where the
-// hook-failure test above pins the repair path, this one pins the everyday
-// incremental path (root grants live at the home document's IRI; sub-document
-// grants at their own; the sub-document listing walks ancestors).
+// TestCapabilitiesSyncAfterScopeQuiesced checks that writer capabilities
+// granted after the relay has synced (and the subscriber's waves have gone
+// quiet) still reach the subscriber through the relay's areas. Root grants
+// live at the home document's IRI, sub-document grants at their own, and the
+// sub-document listing walks ancestors.
 func TestCapabilitiesSyncAfterScopeQuiesced(t *testing.T) {
 	t.Parallel()
 
@@ -351,10 +206,6 @@ var (
 	qCountStoredBlobs = dqb.Str(`
 		SELECT COUNT(*) FROM blobs WHERE multihash = ? AND size >= 0;
 	`)
-
-	qMaterializedExactScope = dqb.Str(`
-		SELECT id FROM rbsr_scope WHERE iri = ? AND kind = 0 AND materialized = 1;
-	`)
 )
 
 func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
@@ -414,9 +265,9 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 	// first. Their local provenance must not become a sync dependency of grants.
 	privateOwner := publish("main", owner.String(), "/private", "Owner secret", documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE)
 	privateWriter := publish("writer", writer.String(), "/private", "Writer secret", documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE)
-	home := publish("main", owner.String(), "", "Podcast space", documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC)
-	parent := publish("main", owner.String(), "/podcasts", "Podcasts", documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC)
-	sibling := publish("main", owner.String(), "/podcasts/episode-2", "Unrequested sibling", documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC)
+	home := publish("main", owner.String(), "", "Podcast space", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT)
+	parent := publish("main", owner.String(), "/podcasts", "Podcasts", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT)
+	sibling := publish("main", owner.String(), "/podcasts/episode-2", "Unrequested sibling", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT)
 	siblingGrant := grant("main", owner.String(), coretest.NewTester("bob").Account.String(), sibling.Path, documents.Role_WRITER)
 
 	// Both AGENT capabilities live outside the owner's resource tree. The
@@ -426,7 +277,7 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 		grant("writer", writer.String(), agent.String(), "", documents.Role_AGENT),
 		grant("agent", agent.String(), session.String(), "", documents.Role_AGENT),
 	}
-	published := publish("session", owner.String(), "/podcasts/episode-1", "Delegated episode", documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC)
+	published := publish("session", owner.String(), "/podcasts/episode-1", "Delegated episode", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT)
 	childIRI := blob.IRI("hm://" + owner.String() + published.Path)
 
 	// Read raw storage rather than an access-filtered document listing: a
@@ -515,12 +366,10 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 	require.NoError(t, subscriber.Net.ForceConnect(ctx, relay.Net.AddrInfo()))
 	syncScope(subscriber, childIRI, false, published, capabilities)
 	assertAbsent(subscriber, parent, sibling, privateOwner, privateWriter)
+	// A document's sync carries every Capability live in its area, since
+	// they're the authority its blobs need.
 	_, err = subscriber.RPC.DocumentsV3.GetCapability(ctx, &documents.GetCapabilityRequest{Id: siblingGrant.Id})
-	require.Error(t, err, "an unrelated sibling grant must not replicate")
-
-	warmScope, err := sqlitex.QueryOnePool[int64](ctx, relay.Storage.DB(), qMaterializedExactScope(), string(childIRI))
-	require.NoError(t, err, "the relay's exact scope must be materialized before the late grant")
-	require.Positive(t, warmScope)
+	require.NoError(t, err, "the space's Capabilities come with any of its documents")
 
 	refRequest := func(key, path string) *documents.CreateRefRequest {
 		return &documents.CreateRefRequest{
@@ -563,8 +412,6 @@ func TestExactChildSyncWithTransitiveAgents(t *testing.T) {
 	require.NotEqual(t, published.Version, updated.Version)
 	require.Equal(t, "Edited through the late session", updated.Metadata.Fields["title"].GetStringValue())
 	assertAbsent(subscriber, parent, sibling, privateOwner, privateWriter)
-	_, err = subscriber.RPC.DocumentsV3.GetCapability(ctx, &documents.GetCapabilityRequest{Id: siblingGrant.Id})
-	require.Error(t, err)
 	require.False(t, contactedOtherPeer.Load(), "the subscriber must never contact the author or any peer except the relay")
 	require.ElementsMatch(t, []peer.ID{relay.Net.AddrInfo().ID}, subscriber.Net.Libp2p().Network().Peers())
 }

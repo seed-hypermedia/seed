@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   writeDraft: vi.fn(),
   requireAccount: vi.fn(),
   openCreateAccount: vi.fn(),
+  formState: {name: 'My space'} as Record<string, unknown>,
+  universalClient: null as unknown,
 }))
 
 vi.mock('@/selected-account', () => ({useSelectedAccountId: () => state.selectedAccountId}))
@@ -25,16 +27,25 @@ vi.mock('@shm/shared/models/entity', () => ({useResource: () => state.home}))
 vi.mock('../desktop-intents', () => ({
   useDesktopAccountIntent: () => ({content: null, requireAccount: state.requireAccount}),
 }))
-vi.mock('../create-account', () => ({
-  useCreateAccountDialog: () => ({open: state.openCreateAccount, content: null}),
+vi.mock('../desktop-auth-dialog', () => ({
+  useCreateIdentityDialog: () => ({open: state.openCreateAccount, content: null}),
 }))
 vi.mock('@shm/ui/create-space-form', () => ({
   CreateSpaceForm: ({onComplete}: {onComplete: (formState: unknown) => void}) => (
-    <button onClick={() => onComplete({name: 'My space'})}>Create space</button>
+    <button onClick={() => onComplete(state.formState)}>Create space</button>
   ),
+}))
+vi.mock('@/desktop-universal-client', () => ({
+  get desktopUniversalClient() {
+    return state.universalClient
+  },
 }))
 vi.mock('@shm/ui/create-space-platform', () => ({createSpaceMetadata: (formState: unknown) => formState}))
 
+import * as blobs from '@seed-hypermedia/client/blobs'
+import * as cbor from '@seed-hypermedia/client/cbor'
+import {ipldToDagJson} from '@seed-hypermedia/client/dag-json'
+import {isSpaceSettingsTipQueued} from '@shm/ui/space-settings-tip'
 import {CreateSpaceFlow} from '../create-space-dialog'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -55,6 +66,7 @@ async function click(label: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   state.selectedAccountId = null
   state.home = {isLoading: false, data: undefined}
   state.homeTypes = {}
@@ -62,6 +74,8 @@ beforeEach(() => {
   state.writeDraft.mockReset().mockResolvedValue(undefined)
   state.requireAccount.mockReset()
   state.openCreateAccount.mockReset()
+  state.formState = {name: 'My space'}
+  state.universalClient = null
   onClose.mockReset()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -86,6 +100,8 @@ describe('CreateSpaceFlow', () => {
     )
     expect(state.navigate).toHaveBeenCalledWith({key: 'document', id: expect.objectContaining({uid: 'new-account'})})
     expect(onClose).toHaveBeenCalled()
+    // The new space's settings gear points itself out once.
+    expect(isSpaceSettingsTipQueued('new-account')).toBe(true)
   })
 
   it('does not replace a space the identity signed in on submit already has', async () => {
@@ -97,6 +113,7 @@ describe('CreateSpaceFlow', () => {
 
     expect(state.writeDraft).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
+    expect(isSpaceSettingsTipQueued('existing-account')).toBe(false)
   })
 
   it('offers an account that already has a space its space or a different account', async () => {
@@ -122,5 +139,51 @@ describe('CreateSpaceFlow', () => {
 
     expect(button('Create space')).toBeUndefined()
     expect(container.textContent).toContain('Checking for your space')
+  })
+
+  it('makes a space private without renaming the profile or dropping its fields', async () => {
+    const kp = blobs.generateNobleKeyPair()
+    const current = blobs.encode(
+      await blobs.sign(kp, {
+        type: 'Profile',
+        signer: kp.principal,
+        sig: new Uint8Array(blobs.ED25519_SIGNATURE_SIZE),
+        ts: 1000,
+        name: 'Alice',
+        avatar: 'ipfs://bafyavatar',
+        description: 'Writes things',
+        futureField: 'kept',
+      } as blobs.Profile),
+    )
+    const published: Uint8Array[] = []
+    state.universalClient = {
+      getSigner: () => kp,
+      request: async (key: string) =>
+        key === 'Account'
+          ? {type: 'account', id: {uid: 'owner'}, metadata: null, profileVersion: current.cid.toString()}
+          : {value: JSON.parse(JSON.stringify(ipldToDagJson(current.decoded)))},
+      publish: async ({blobs: sent}: {blobs: {data: Uint8Array}[]}) => {
+        published.push(...sent.map((b) => b.data))
+      },
+    }
+    state.formState = {name: 'My space', access: 'private'}
+    state.requireAccount.mockImplementation((action: (uid: string) => Promise<void>) => action('owner'))
+    render()
+
+    await click('Create space')
+
+    expect(published).toHaveLength(1)
+    const profile = cbor.decode<blobs.Profile>(published[0]!)
+    expect(blobs.verify(profile)).toBe(true)
+    expect(profile).toMatchObject({
+      name: 'Alice',
+      avatar: 'ipfs://bafyavatar',
+      description: 'Writes things',
+      futureField: 'kept',
+      private: true,
+    })
+    expect(state.writeDraft).toHaveBeenCalledWith(
+      expect.objectContaining({metadata: expect.objectContaining({name: 'My space'})}),
+    )
   })
 })

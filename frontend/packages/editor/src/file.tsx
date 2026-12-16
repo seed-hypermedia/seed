@@ -2,7 +2,7 @@ import {useUniversalAppContext} from '@shm/shared'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {formatBytes} from '@shm/shared/utils/format-bytes'
 import {Button} from '@shm/ui/button'
-import {extractIpfsUrlCid, getDaemonFileUrl} from '@shm/ui/get-file-url'
+import {extractIpfsUrlCid, useFileProxyUrl} from '@shm/ui/get-file-url'
 import {File} from '@shm/ui/icons'
 import {SizableText} from '@shm/ui/text'
 import {cn} from '@shm/ui/utils'
@@ -63,9 +63,11 @@ const Render = (block: Block<HMBlockSchema>, editor: BlockNoteEditor<HMBlockSche
   )
 }
 
-const FileDisplay = ({editor, block, assign}: DisplayComponentProps) => {
+/** Renders a file block's name and size, with a download action outside edit mode. */
+export const FileDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const {saveCidAsFile} = useUniversalAppContext()
   const {isEditing} = useEditorGate()
+  const getFileUrl = useFileProxyUrl()
   const url: string = block.props.url || ''
   const fileCid = url ? extractIpfsUrlCid(url) : ''
   const fileName: string = block.props.name || 'File'
@@ -74,7 +76,7 @@ const FileDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   return (
     <MediaContainer editor={editor} block={block} mediaType="file" assign={assign}>
       <div className="group relative w-full">
-        <Button className="w-full justify-start px-4 py-3 select-none" disabled>
+        <Button variant="ghost" className="w-full justify-start px-4 py-3 select-none" disabled>
           <File className="size-4 shrink-0" />
           <SizableText size="md" className="min-w-0 flex-1 truncate overflow-hidden whitespace-nowrap">
             {block.props.name}
@@ -106,7 +108,7 @@ const FileDisplay = ({editor, block, assign}: DisplayComponentProps) => {
               </a>
             ) : (
               <a
-                href={getDaemonFileUrl(url, fileName)}
+                href={getFileUrl(url)}
                 onClick={(e) => {
                   e.stopPropagation()
                 }}

@@ -138,7 +138,7 @@ describe('SSR Redirect Routes', () => {
   const movedPath = `moved-${runId}`
 
   async function loaderData(path: string) {
-    const response = await fetch(`${env.web.baseUrl}/${path}?_data=${encodeURIComponent('routes/$')}`)
+    const response = await fetch(`${env.web.baseUrl}/${path}?_data=${encodeURIComponent('routes/_document.$')}`)
     expect(response.status).toBe(200)
     const body = (await response.json()) as {json: any}
     return body.json

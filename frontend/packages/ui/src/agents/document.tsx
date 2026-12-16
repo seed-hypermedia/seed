@@ -8,6 +8,7 @@ import type {AgentDocumentViewProps} from '../agent-document-view'
 import {isMountableAgentServerUrl} from '@seed-hypermedia/apps-protocol'
 import {AgentDetailPage} from './detail'
 import {AgentSessionPage} from './session'
+import {AgentRunView} from './run'
 import {AgentsNoAccountPage} from './no-account'
 import {getAgentsPlatform} from './platform'
 import {useEffect} from 'react'
@@ -132,6 +133,8 @@ export default function MountedAgentDocument({document, route, children}: AgentD
           routeAgentId={route.id.id}
           routeServerUrl={serverUrl}
         />
+      ) : route.agentView === 'run' && route.agentRunId ? (
+        <AgentRunView runId={route.agentRunId} routeAgentId={route.id.id} routeServerUrl={serverUrl} />
       ) : (
         <AgentDetailPage
           embedded
@@ -141,7 +144,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
           tab={
             route.agentView === 'access'
               ? 'collaborators'
-              : route.agentView === 'session'
+              : route.agentView === 'session' || route.agentView === 'run'
                 ? 'sessions'
                 : route.agentView === 'tools'
                   ? 'permissions'

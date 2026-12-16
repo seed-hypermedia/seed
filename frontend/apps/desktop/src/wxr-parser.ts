@@ -206,17 +206,6 @@ function getChildText(
 }
 
 /**
- * Build a map of author login to author info for quick lookup.
- */
-export function buildAuthorMap(authors: WXRAuthor[]): Map<string, WXRAuthor> {
-  const map = new Map<string, WXRAuthor>()
-  for (const author of authors) {
-    map.set(author.login, author)
-  }
-  return map
-}
-
-/**
  * Extract unique author logins from posts.
  */
 export function extractUniqueAuthors(posts: WXRPost[]): Set<string> {

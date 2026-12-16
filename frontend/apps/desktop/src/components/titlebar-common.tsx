@@ -71,6 +71,7 @@ import {
 import {LogoutVaultDialog} from '@shm/ui/components/logout-vault-dialog'
 import {Popover, PopoverContent, PopoverTrigger} from '@shm/ui/components/popover'
 import {focusExploreSearch} from '@shm/ui/explore-search-focus'
+import {SpaceSettingsButton} from '@shm/ui/space-settings-button'
 import {HMIcon} from '@shm/ui/hm-icon'
 import {Back, Forward} from '@shm/ui/icons'
 import {Spinner} from '@shm/ui/spinner'
@@ -107,8 +108,7 @@ import {BookmarkButton} from './bookmarking'
 import {useBookmarksPanel} from './bookmarks-panel'
 import {useCreateSpaceDialog} from './create-space-dialog'
 import {CopyReferenceButton} from './copy-reference-button'
-import {useCreateAccountDialog} from './create-account'
-import {useDesktopAuthDialog} from './desktop-auth-dialog'
+import {useCreateIdentityDialog, useDesktopAuthDialog} from './desktop-auth-dialog'
 import {usePublishSite} from './publish-site'
 import {SearchInput, SearchInputHandle} from './search-input'
 import {ShapeHomeAccountTag, useShapeHomeNeedsShaping} from './shape-home-account-tag'
@@ -141,6 +141,7 @@ function NotificationButtonForAccount({accountUid, spaceUid}: {accountUid: strin
   return (
     <Tooltip content="Activity" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 rounded-full border-1 p-0',
           isActive
@@ -211,7 +212,7 @@ export function AccountProfileButton() {
     () => (route.key === 'inspect' || route.key === 'inspect-ipfs' ? null : createInspectNavRouteFromRoute(route)),
     [route],
   )
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const authDialog = useDesktopAuthDialog()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const logout = useLogout({
@@ -276,6 +277,7 @@ export function AccountProfileButton() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              variant="ghost"
               aria-label="Account menu"
               className="window-no-drag relative size-8 overflow-hidden rounded-full border-1 border-transparent p-0"
             >
@@ -342,6 +344,7 @@ export function AccountProfileButton() {
       >
         <DropdownMenuTrigger asChild>
           <Button
+            variant="ghost"
             aria-label="Account menu"
             className="window-no-drag relative size-8 overflow-hidden rounded-full border-1 border-transparent p-0"
           >
@@ -389,7 +392,6 @@ export function AccountProfileButton() {
                   onSelect={() => {
                     setMenuOpen(false)
                     setSelectedIdentity?.(option.id.uid)
-                    navigate({key: 'document', id: hmId(option.id.uid)})
                   }}
                 >
                   <AccountAvatar id={option.id} name={option.metadata?.name} icon={option.metadata?.icon} size={24} />
@@ -402,7 +404,7 @@ export function AccountProfileButton() {
             <DropdownMenuItem
               onSelect={() => {
                 setMenuOpen(false)
-                createAccountDialog.open({})
+                createIdentityDialog.open()
               }}
             >
               <Plus className="size-4" />
@@ -481,7 +483,7 @@ export function AccountProfileButton() {
               onSelect={() => createSpaceDialog.open()}
             >
               <Plus className="size-5 text-green-600 dark:text-green-500" />
-              Create new space
+              Create space
             </DropdownMenuItem>
           )}
           {canLogOut ? (
@@ -509,7 +511,7 @@ export function AccountProfileButton() {
         onLogOut={() => logout.mutate()}
       />
       {authDialog.content}
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
       {createSpaceDialog.content}
       {routeDialog.content}
     </>
@@ -535,6 +537,7 @@ function AssistantChatButton() {
   return (
     <Tooltip content={ASSISTANT_TOGGLE_LABEL} asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 w-8 rounded-full border p-0',
           isActive
@@ -558,6 +561,7 @@ export function BookmarksButton() {
   return (
     <Tooltip content="Bookmarks" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 w-8 rounded-full border p-0',
           isActive
@@ -582,14 +586,31 @@ export function PageActionButtons() {
   )
 }
 
-/** The space's own tools in its header: Agents, Bookmarks, and the Activity bell. */
+/** The space's own tools in its header: Agents, Bookmarks, the Activity bell, and the owner's settings gear. */
 export function SpaceHeaderTools() {
   return (
     <div className="flex items-center gap-1">
       <AssistantChatButton />
       <BookmarksButton />
       <NotificationButton />
+      <SpaceSettingsGear />
     </div>
+  )
+}
+
+function SpaceSettingsGear() {
+  const route = useNavRoute()
+  const navigate = useNavigate()
+  const spaceUid = getRouteSpaceUid(route)
+  const {isSiteOwner} = useIsSiteOwner(spaceUid ?? undefined)
+  if (!spaceUid || !isSiteOwner) return null
+  return (
+    <SpaceSettingsButton
+      spaceUid={spaceUid}
+      className="window-no-drag border border-transparent"
+      isActive={route.key === 'site-settings'}
+      onOpen={() => navigate({key: 'site-settings', id: hmId(spaceUid)})}
+    />
   )
 }
 
@@ -609,6 +630,7 @@ export function ExploreButton({className}: {className?: string}) {
   return (
     <Tooltip content="Explore" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag h-10 w-full justify-start gap-3 rounded-xl border-0 px-3 text-sm font-semibold',
           isActive
@@ -646,6 +668,7 @@ export function NavigationButtons() {
       </Button>
 
       <Button
+        variant="ghost"
         size="iconSm"
         onClick={() => dispatch({type: 'forward'})}
         disabled={state.routeIndex >= state.routes.length - 1}
@@ -694,30 +717,20 @@ export function NavMenuButton({left}: {left?: ReactNode}) {
             content={tooltip}
             key={key} // use this key to make sure the component is unmounted when changes, to blur the button and make tooltip disappear
           >
-            <Button size="icon" key={key} aria-label={tooltip} className="shrink-0" onClick={handleClick}>
+            <Button
+              variant="ghost"
+              size="icon"
+              key={key}
+              aria-label={tooltip}
+              className="shrink-0"
+              onClick={handleClick}
+            >
               {icon}
             </Button>
           </Tooltip>
         </div>
       )}
     </div>
-  )
-}
-
-export function TitlebarTitle() {
-  const route = useNavRoute()
-  if (route.key !== 'document') return null
-  return (
-    // @ts-expect-error
-    <View userSelect="none" minWidth={100}>
-      {/* @ts-expect-error */}
-      <DocumentTitle
-        id={hmId(route.id.uid, {
-          path: route.id.path,
-        })}
-      />
-      {/* @ts-expect-error */}
-    </View>
   )
 }
 
@@ -975,9 +988,11 @@ function useCurrentRouteUrl(): {
       if (route.editField) {
         const docId = unpackHmId(route.editField.docUrl)
         if (docId) {
-          const attributesUrl = routeToUrl({key: 'metadata', id: docId}, {hostname: validatedSiteUrl || gwUrl})
-          const url = `${attributesUrl}/${route.editField.field}`
-          return {displayUrl: url, copyableUrl: attributesUrl}
+          const url = routeToUrl(
+            {key: 'metadata', id: docId, attribute: route.editField.field},
+            {hostname: validatedSiteUrl || gwUrl},
+          )
+          return {displayUrl: url, copyableUrl: url}
         }
       }
       const url = routeToUrl(route, {hostname: validatedSiteUrl || gwUrl})

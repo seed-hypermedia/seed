@@ -757,35 +757,6 @@ function LegacyDocumentPageView({
 }
 
 /**
- * A document page inside an agent's reply: the ```seed-page fence names the document by its hm://
- * URL, and the page runs here in the same sandbox, with the same bridge, as on the document page.
- */
-export function DocumentPageEmbed({url, height = 420}: {url: string; height?: number}) {
-  const id = React.useMemo(() => unpackHmId(url.trim()), [url])
-  const resource = useResource(id, {subscribed: true})
-  const viewer = useSelectedAccountId()
-  const document = resource.data?.type === 'document' ? resource.data.document : null
-  const cid = document ? documentPageCid(document) : null
-  if (!id) return <p className="text-destructive text-xs">Not an hm:// URL: {url}</p>
-  if (!document || !cid) {
-    return (
-      <div className="text-muted-foreground border-border my-2 rounded-lg border p-3 text-xs">
-        {resource.isLoading
-          ? 'Loading page…'
-          : document
-            ? 'This document is not a page.'
-            : `Document not found: ${url}`}
-      </div>
-    )
-  }
-  return (
-    <div className="my-2" style={{height}}>
-      <DocumentPageView docId={id} document={document} cid={cid} perspectiveAccountUid={viewer} fill />
-    </div>
-  )
-}
-
-/**
  * `seed.app.call(tool, input)`: runs a tool of the page's app on the app's server, signed as the
  * viewer, once the viewer allows it (this time, this tool, or every tool of the app).
  */

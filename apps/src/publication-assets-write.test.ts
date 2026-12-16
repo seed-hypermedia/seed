@@ -64,7 +64,7 @@ function resource(version = VERSION, url = URL) {
       createTime: '',
       updateTime: '',
       genesis: VERSION,
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       metadata: {name: 'Test'},
       content: [{block: {id: 'img', type: 'Image', link: url, attributes: {}}, children: []}],
     },

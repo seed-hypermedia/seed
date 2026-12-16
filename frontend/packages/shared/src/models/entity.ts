@@ -4,6 +4,7 @@ import {resolveHypermediaUrl, resolveId} from '@seed-hypermedia/client'
 import {
   HMAccountsMetadata,
   HMDocumentInfo,
+  HMDocumentInfoResult,
   HMDocumentInfoSchema,
   HMDocumentMetadataSchema,
   HMDomainInfo,
@@ -13,7 +14,6 @@ import {
   HMListEventsOutput,
   HMMetadata,
   HMMetadataPayload,
-  HMResolvedResource,
   HMResource,
   HMTimestamp,
   HMTimestampSchema,
@@ -24,8 +24,8 @@ import {useEffect, useMemo, useRef, useState} from 'react'
 import {DocumentInfo, RedirectErrorDetails} from '../client'
 import {DISCOVERY_TIMEOUT_MS} from '../constants'
 import {useDraftsForAccountSafe} from '../draft-breadcrumb-context'
-import {MAX_REDIRECT_HOPS} from '../redirects'
 import {useUniversalAppContext, useUniversalClient} from '../routing'
+import type {UniversalClient} from '../universal-client'
 import {useStream} from '../use-stream'
 import {createWebHMUrl, entityQueryPathToHmIdPath, extractViewTermFromUrl, hmId, latestId, unpackHmId} from '../utils'
 import {isPendingSpaceUid} from '../utils/pending-space'
@@ -312,67 +312,38 @@ export function useDomain(
 }
 
 /** Resolves domain-based HM references before they reach account-based resource and discovery APIs. */
-export function useResolvedHmId(url: string | undefined) {
+function useDomainIdQuery() {
   const {domainResolver, universalClient: client} = useUniversalAppContext()
-  const directId = useMemo(() => unpackHmId(url), [url])
-  const needsResolution = !!url?.startsWith('hm://') && !!directId?.uid.includes('.')
-  const resolution = useQuery({
+  const cache = useQueryClient()
+  return (url: string | undefined) => ({
     queryKey: ['resolved-hm-id', url],
-    enabled: needsResolution,
     queryFn: () =>
       resolveId(url!, {
         domainResolver:
           domainResolver ||
           (async (domain) => {
-            const info = await client.request('GetDomain', {domain})
-            return info.registeredAccountUid
+            // Concurrent paths on the same host share the daemon's domain lookup. resolveId
+            // still handles gateway paths and its URL-specific OPTIONS fallback.
+            const info = await cache.fetchQuery(queryDomain(client, domain))
+            return info?.registeredAccountUid
               ? {registeredAccountUid: info.registeredAccountUid, isGateway: info.isGateway}
               : null
           }),
       }),
     retry: false,
   })
+}
+
+export function useResolvedHmId(url: string | undefined) {
+  const query = useDomainIdQuery()
+  const directId = useMemo(() => unpackHmId(url), [url])
+  const needsResolution = !!url?.startsWith('hm://') && !!directId?.uid.includes('.')
+  const resolution = useQuery({...query(url), enabled: needsResolution})
   return {
     id: needsResolution ? resolution.data : directId,
     isLoading: needsResolution && resolution.isInitialLoading,
     error: needsResolution ? resolution.error : null,
   }
-}
-
-export function useResolvedResource(
-  id: UnpackedHypermediaId | null | undefined,
-  options?: UseQueryOptions<HMResolvedResource | null>,
-) {
-  const client = useUniversalClient()
-  const version = id?.version || undefined
-  return useQuery({
-    enabled: options?.enabled ?? !!id,
-    queryKey: [queryKeys.RESOLVED_ENTITY, id?.id, version],
-    queryFn: async ({signal}: {signal?: AbortSignal} = {}): Promise<HMResolvedResource | null> => {
-      if (!id) return null
-
-      // Redirects are daemon-served data, so the chain can be cyclic — bound the walk
-      // instead of recursing, or a cycle spins forever.
-      const visited = new Set<string>()
-      let current = id
-      while (true) {
-        if (visited.has(current.id)) {
-          throw new Error(`Redirect cycle detected while resolving ${id.id}`)
-        }
-        if (visited.size > MAX_REDIRECT_HOPS) {
-          throw new Error(`Too many redirects while resolving ${id.id} (limit ${MAX_REDIRECT_HOPS})`)
-        }
-        visited.add(current.id)
-        const resource = await client.request('Resource', current, {signal})
-        if (resource?.type === 'redirect') {
-          current = resource.redirectTarget
-          continue
-        }
-        return resource as HMResolvedResource
-      }
-    },
-    ...options,
-  })
 }
 
 type DiscoveryStateInfo = {
@@ -435,12 +406,12 @@ function useDiscoveryStates(entityIds: (string | undefined)[]): DiscoveryStateIn
 }
 
 /**
- * Indexed information about the latest published version of a document, without its content. Its query key sits
- * under the entity's key, so invalidating the entity refreshes it too. Resolves to null when it cannot be read.
+ * Indexed information about the latest published version of a document, without its content, or a tombstone for a confirmed deletion. Its query key sits under the
+ * entity's key, so invalidating the entity refreshes it too. Resolves to null when it cannot be read.
  */
 export function useDocumentInfo(
   id: UnpackedHypermediaId | null | undefined,
-  options?: UseQueryOptions<HMDocumentInfo | null>,
+  options?: UseQueryOptions<HMDocumentInfoResult>,
 ) {
   const client = useUniversalClient()
   const target = id ? hmId(id.uid, {path: id.path}) : null
@@ -450,6 +421,83 @@ export function useDocumentInfo(
     enabled: !!target,
     ...options,
   })
+}
+
+/** Coalesce query functions started by one frontier of observers. Each observer still
+ * owns its canonical cache entry, retry and invalidation. A disappearing observer
+ * cannot cancel a sibling's transport; collapsing the entire frontier can. */
+function documentInfoBatcher(client: UniversalClient) {
+  type Read = {
+    id: UnpackedHypermediaId
+    signal?: AbortSignal
+    resolve: (value: HMDocumentInfoResult) => void
+    reject: (cause: unknown) => void
+  }
+  let queue: Read[] = []
+  async function flush() {
+    const reads = queue.filter((read) => !read.signal?.aborted)
+    for (const read of queue) if (read.signal?.aborted) read.reject(read.signal.reason)
+    queue = []
+    if (!reads.length) return
+    const controller = new AbortController()
+    const cancel = () => {
+      if (reads.every((read) => read.signal?.aborted)) controller.abort()
+    }
+    for (const read of reads) read.signal?.addEventListener('abort', cancel)
+    try {
+      const infos = await client.request(
+        'BatchDocumentInfo',
+        {ids: reads.map((read) => read.id)},
+        {signal: controller.signal},
+      )
+      reads.forEach((read, i) => read.resolve(infos[i] ?? null))
+    } catch (error) {
+      reads.forEach((read) => read.reject(error))
+    } finally {
+      for (const read of reads) read.signal?.removeEventListener('abort', cancel)
+    }
+  }
+  return (id: UnpackedHypermediaId, signal?: AbortSignal) =>
+    new Promise<HMDocumentInfoResult>((resolve, reject) => {
+      queue.push({id, signal, resolve, reject})
+      if (queue.length === 1) queueMicrotask(flush)
+    })
+}
+
+/** Resolve the whole frontier before issuing any info reads: mixed domain/account Cards
+ * must neither fragment the batch nor send unresolved hostnames to the daemon. */
+export function useNavigationDocumentInfos(ids: UnpackedHypermediaId[]) {
+  const client = useUniversalClient()
+  const queryDomainId = useDomainIdQuery()
+  const domains = Array.from(new Set(ids.filter((id) => id.uid.includes('.')).map((id) => id.id)))
+  const resolutions = useQueries({queries: domains.map((url) => ({...queryDomainId(url), useErrorBoundary: false}))})
+  const resolving = resolutions.some((result) => result.isLoading)
+  const byUrl = new Map(domains.map((url, i) => [url, resolutions[i]!.data]))
+  const canonical = ids.map((id) => {
+    const target = id.uid.includes('.') ? byUrl.get(id.id) : id
+    return target && !target.uid.includes('.') ? hmId(target.uid, {path: target.path}) : null
+  })
+  const unique = resolving
+    ? []
+    : Array.from(new Map(canonical.filter((id): id is UnpackedHypermediaId => !!id).map((id) => [id.id, id])).values())
+  const load = useMemo(() => documentInfoBatcher(client), [client])
+  const results = useQueries({
+    queries: unique.map((id) => ({
+      queryKey: documentInfoQueryKey(id.id),
+      queryFn: ({signal}: {signal?: AbortSignal}) => load(id, signal),
+      // Independent retry timers would turn a transport failure into one request per row.
+      retry: false,
+      useErrorBoundary: false,
+    })),
+  })
+  const byId = new Map(unique.map((id, i) => [id.id, results[i]!]))
+  return {
+    isLoading: resolving || results.some((result) => result.isLoading),
+    rows: canonical.map((id) => {
+      const result = id && byId.get(id.id)
+      return {id: id && latestId(id), info: result?.data ?? null, retry: () => void result?.refetch()}
+    }),
+  }
 }
 
 export function useResources(

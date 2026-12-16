@@ -1,6 +1,5 @@
 import {isToolHostType} from '@seed-hypermedia/client/apps'
 import {roleCanWrite, useSelectedAccountCapability} from '@/models/access-control'
-import {useDeleteKey} from '@/models/daemon'
 import {useListSite} from '@/models/documents'
 
 import {hmId} from '@shm/shared'
@@ -12,21 +11,12 @@ import {useMountedAgentDeletion} from '@shm/ui/agents/delete-mounted-agent'
 import {useAppsPublisher, type AppRef} from '@shm/ui/apps/publish'
 import {appResourceKind} from '@shm/ui/apps/tabs'
 import {parentDocumentId} from '@seed-hypermedia/client/apps'
-import {Button, ButtonProps} from '@shm/ui/button'
 import {DeleteDocumentDialog as SharedDeleteDocumentDialog} from '@shm/ui/delete-document-dialog'
 import {Spinner} from '@shm/ui/spinner'
 import {Text} from '@shm/ui/text'
 import {useAppDialog} from '@shm/ui/universal-dialog'
-import React, {ReactNode} from 'react'
+import React from 'react'
 import {useDeleteEntities} from '../models/entities'
-
-export type DeleteDialogProps = {
-  trigger?: (props: {onClick: ButtonProps['onClick']}) => JSX.Element
-  cancelButton?: ReactNode
-  actionButton?: ReactNode
-  title: string
-  description: string
-}
 
 export function useDeleteDialog() {
   return useAppDialog(DeleteDocumentDialog, {isAlert: true})
@@ -106,46 +96,5 @@ export function DeleteDocumentDialog({
       onClose={onClose}
       onSuccess={onSuccess}
     />
-  )
-}
-
-export function useDeleteKeyDialog() {
-  const c = useAppDialog(DeleteKeyDialog, {isAlert: true})
-  return c
-}
-
-export function DeleteKeyDialog({
-  input: {accountId, onSuccess},
-  onClose,
-}: {
-  input: {accountId: string; onSuccess?: () => void}
-  onClose?: () => void
-}) {
-  const deleteKey = useDeleteKey()
-
-  return (
-    <div className="bg-background rounded-lg p-4">
-      <Text className="text-lg font-semibold">Delete Key</Text>
-      <Text className="text-muted-foreground text-sm">
-        Are you sure you want to delete this key from your computer? You will NOT be able to recover this neither sign
-        content with this identity.
-      </Text>
-
-      <div className="flex justify-end gap-3">
-        <Button onClick={onClose} variant="outline">
-          Cancel
-        </Button>
-        <Button
-          variant="destructive"
-          onClick={() => {
-            deleteKey.mutate({accountId})
-            onSuccess?.()
-            onClose?.()
-          }}
-        >
-          Delete Key
-        </Button>
-      </div>
-    </div>
   )
 }

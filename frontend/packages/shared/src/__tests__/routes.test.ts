@@ -17,7 +17,14 @@ import {
   type NavRoute,
 } from '../routes'
 import {routeToHref, UniversalAppContext, useRouteLink} from '../routing'
-import {extractViewTermFromUrl, hmId, routeToUrl, unpackHmId, viewTermToRouteKey} from '../utils/entity-id-url'
+import {
+  extractViewTermFromUrl,
+  hmId,
+  routeToHmUrl,
+  routeToUrl,
+  unpackHmId,
+  viewTermToRouteKey,
+} from '../utils/entity-id-url'
 import {appRouteOfId} from '../utils/navigation'
 import {hypermediaUrlToRoute} from '../utils/url-to-route'
 
@@ -619,6 +626,38 @@ describe('routeToHref', () => {
   test('metadata route is surfaced as the :attributes view term', () => {
     const href = routeToHref({key: 'metadata', id: hmId('uid1', {path: ['doc']})}, {originHomeId: originHome})
     expect(href).toBe('/doc/:attributes')
+  })
+
+  test('metadata route serializes and parses an exact highlighted attribute key', () => {
+    const route = {
+      key: 'metadata' as const,
+      id: hmId('uid1', {path: ['doc']}),
+      attribute: 'delivery date/ipfs://x',
+    }
+    const href = routeToHref(route, {originHomeId: originHome})
+    expect(href).toBe('/doc/:attributes/delivery%20date%2Fipfs%3A%2F%2Fx')
+    const hmUrl = routeToHmUrl(route)
+    expect(hmUrl).toBe('hm://uid1/doc/:attributes/delivery%20date%2Fipfs%3A%2F%2Fx')
+    expect(hypermediaUrlToRoute(hmUrl!)).toMatchObject({
+      key: 'metadata',
+      attribute: 'delivery date/ipfs://x',
+    })
+  })
+
+  test('metadata route round-trips literal percent signs in attribute keys', () => {
+    const route = {key: 'metadata' as const, id: hmId('uid1', {path: ['doc']}), attribute: '100% complete'}
+    const href = routeToHref(route, {originHomeId: originHome})
+    expect(href).toBe('/doc/:attributes/100%25%20complete')
+    expect(hypermediaUrlToRoute(routeToHmUrl(route)!)).toMatchObject({key: 'metadata', attribute: '100% complete'})
+  })
+
+  test('createDocumentNavRoute puts the attribute key on the metadata route', () => {
+    expect(createDocumentNavRoute(testDocId, 'metadata', null, null, null, null, null, 'status')).toEqual({
+      key: 'metadata',
+      id: testDocId,
+      panel: null,
+      attribute: 'status',
+    })
   })
 
   test('document (Content) route with latest and no version links to the base path (no ?v=)', () => {

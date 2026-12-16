@@ -61,8 +61,8 @@ describe('getWindowTitle', () => {
     expect(getWindowTitle({key: 'metadata', id}, 'Document A')).toBe('Document A – Metadata')
   })
 
-  it('uses "All documents" as the window title for the all-documents route', () => {
-    expect(getWindowTitle({key: 'all-documents', id}, 'Document A')).toBe('All documents')
+  it('uses "Library" as the window title for the all-documents route', () => {
+    expect(getWindowTitle({key: 'all-documents', id}, 'Document A')).toBe('Library')
   })
 
   it('uses Citations for the citations activity filter', () => {
@@ -394,7 +394,7 @@ describe('computeDraftEntityParams', () => {
   it('with locationId from draft data', () => {
     const locationId = makeId('uid1', ['path1'])
     const result = computeDraftEntityParams(
-      {metadata: {name: 'My Draft'}, visibility: 'PUBLIC'},
+      {metadata: {name: 'My Draft'}, visibility: 'DEFAULT'},
       draftRoute as any,
       locationId,
       undefined,

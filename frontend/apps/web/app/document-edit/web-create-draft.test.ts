@@ -8,7 +8,7 @@ import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './
 import {_resetWebDocDraftDBForTesting, getWebDocDraft} from './web-draft-db'
 
 const publishedParentClient = {
-  request: vi.fn(async () => ({type: 'document', document: {version: 'parent-v1', visibility: 'PUBLIC'}})),
+  request: vi.fn(async () => ({type: 'document', document: {version: 'parent-v1', visibility: 'DEFAULT'}})),
 } as any
 
 const DB_NAME = 'web-doc-drafts-01'
@@ -62,7 +62,7 @@ describe('createWebDocumentDraft', () => {
       client: publishedParentClient,
       locationId: makeDocId('site', ['parent']),
       signingAccountId: 'author',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       capabilityCid: 'cap-1',
       navigate,
       generateDraftId: () => 'draft-1',
@@ -81,7 +81,7 @@ describe('createWebDocumentDraft', () => {
       locationPath: ['parent'],
       editUid: null,
       editPath: null,
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     })
   })
 
@@ -128,7 +128,7 @@ describe('createWebDocumentDraft', () => {
       client: publishedParentClient,
       locationId: makeDocId('site', ['parent']),
       signingAccountId: 'author',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       navigate,
       persist: false,
       generateDraftId: () => 'lazy-draft',

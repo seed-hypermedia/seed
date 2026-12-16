@@ -15,7 +15,29 @@ linters:
     - revive
     - wsl_v5
     - nakedret
+    - depguard
+    - forbidigo
+    - usetesting
   settings:
+    depguard:
+      rules:
+        testify-require:
+          deny:
+            - pkg: github.com/stretchr/testify/assert
+              desc: use github.com/stretchr/testify/require
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.NewTicker$
+          msg: use a time.Timer and Reset it; start it at 0 to fire immediately
+        - pattern: ^time\.Tick$
+          msg: use a time.Timer and Reset it; start it at 0 to fire immediately
+        - pattern: ^time\.Sleep$
+          msg:
+            'a sleep does not fix a race; if one is truly needed, ask first and mark it //nolint:forbidigo // <reason>'
+    usetesting:
+      context-background: true
+      context-todo: true
     wsl_v5:
       default: none
       enable:
@@ -52,6 +74,10 @@ linters:
           - govet
         path: _test\.go
         text: struct literal uses unkeyed fields
+      - linters:
+          - forbidigo
+        path: _test\.go
+        text: time\.Sleep
       - linters:
           - revive
         text: if-return

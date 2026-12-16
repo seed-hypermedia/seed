@@ -55,6 +55,8 @@ type Pool struct {
 	freeWrite chan *sqlite.Conn
 	closed    chan struct{}
 	file      string
+	// readOnly pools have no write connection. See Open.
+	readOnly bool
 
 	all   map[*sqlite.Conn]context.CancelFunc
 	roles map[*sqlite.Conn]connRole
@@ -96,7 +98,12 @@ type ConnCacheStats struct {
 // their connections without being handed a pool.
 var openPools sync.Map // *Pool -> struct{}
 
-// Open opens a fixed-size pool of SQLite connections.
+// Open opens a pool of poolSize read-only SQLite connections, handed out by ReadConn,
+// and one read-write connection, handed out by WriteConn.
+//
+// With SQLITE_OPEN_READONLY in flags, the pool opens only the poolSize read-only connections,
+// and WriteConn and ForWrite panic.
+//
 // A flags value of 0 defaults to:
 //
 //	SQLITE_OPEN_READWRITE
@@ -149,17 +156,21 @@ func Open(uri string, flags sqlite.OpenFlags, poolSize int) (pool *Pool, err err
 
 	p.all = make(map[*sqlite.Conn]context.CancelFunc)
 	p.roles = make(map[*sqlite.Conn]connRole)
+	p.readOnly = flags&sqlite.SQLITE_OPEN_READONLY != 0
 	writeFlags := flags&^sqlite.SQLITE_OPEN_READONLY | sqlite.SQLITE_OPEN_READWRITE
 	readFlags := flags&^(sqlite.SQLITE_OPEN_READWRITE|sqlite.SQLITE_OPEN_CREATE) | sqlite.SQLITE_OPEN_READONLY
 
-	conn, err := sqlite.OpenConn(uri, writeFlags)
-	if err != nil {
-		return nil, err
+	if !p.readOnly {
+		conn, err := sqlite.OpenConn(uri, writeFlags)
+		if err != nil {
+			return nil, err
+		}
+
+		p.freeWrite <- conn
+		p.all[conn] = func() {}
+		p.roles[conn] = connWrite
+		p.cacheStats[conn] = &cacheSample{}
 	}
-	p.freeWrite <- conn
-	p.all[conn] = func() {}
-	p.roles[conn] = connWrite
-	p.cacheStats[conn] = &cacheSample{}
 
 	for range poolSize {
 		conn, err := sqlite.OpenConn(uri, readFlags)
@@ -231,7 +242,12 @@ func (p *Pool) ForEach(fn func(conn *sqlite.Conn) error) error {
 }
 
 // ForWrite applies fn to the pool's single write connection.
+// It panics if the pool is read-only.
 func (p *Pool) ForWrite(fn func(conn *sqlite.Conn) error) error {
+	if p.readOnly {
+		panic("BUG: sqlitex: ForWrite on a read-only pool")
+	}
+
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	for conn, role := range p.roles {
@@ -276,7 +292,12 @@ func (p *Pool) ReadConn(ctx context.Context) (*sqlite.Conn, context.CancelFunc, 
 }
 
 // WriteConn gets the single read-write SQLite connection from the pool.
+// It panics if the pool is read-only.
 func (p *Pool) WriteConn(ctx context.Context) (*sqlite.Conn, context.CancelFunc, error) {
+	if p.readOnly {
+		panic("BUG: sqlitex: WriteConn on a read-only pool")
+	}
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -530,6 +551,11 @@ func (p *Pool) Close() (err error) {
 			panic("not all connections returned to Pool before timeout")
 		}
 	}
+
+	if p.readOnly {
+		return err
+	}
+
 	select {
 	case conn := <-p.freeWrite:
 		err = errors.Join(err, closePoolConn(conn))

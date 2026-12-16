@@ -92,7 +92,7 @@ describe('Seed-backed page authoring recipe', () => {
             version: ref.heads.map(String).join('.'),
             genesis: String(ref.genesisBlob),
             generationInfo: {generation: BigInt(ref.generation)},
-            visibility: ref.visibility === 'Private' ? 'PRIVATE' : 'PUBLIC',
+            visibility: ref.visibility === 'Private' ? 'PRIVATE' : 'DEFAULT',
           },
         })
         return {cids: input.blobs.map((blob: any) => blob.cid)}

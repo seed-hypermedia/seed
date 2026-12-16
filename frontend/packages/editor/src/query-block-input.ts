@@ -10,6 +10,4 @@ export {
   defaultQueryIncludes,
   defaultQuerySort,
   defaultQueryFilters,
-  type QueryBlockInputProps,
-  type QueryBlockContainer,
 } from '@shm/shared/query-block-input'

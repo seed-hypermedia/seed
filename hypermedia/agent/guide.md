@@ -33,7 +33,8 @@ Start from these pages: <!-- id:TQBa8FA_ -->
 1. Understand the structure of the source first. For a PDF, an office file or a web page, convert it to markdown and save it under `~/memory/` before you publish anything. When one of your tools converts that kind of file, use it and follow its documentation. Otherwise convert it yourself with `execute`. <!-- id:o4ZTyWRn -->
 2. Put the source's facts into [metadata](../metadata.md): `name`, `summary`, `displayAuthor`, `displayPublishTime`, and `cover` or `icon` when the source has them. Don't invent values. <!-- id:Qtllnlo4 -->
 3. Upload images and files to IPFS and link them from the document. A file's bytes say what type it is, so don't add file name or type attributes to blocks. <!-- id:2mwmttFq -->
-4. Publish from the memory file, then read the result and check it against the source. <!-- id:MoZxcmAi -->
+4. Publish where the user said. When they name the destination by a web address, give [`write`](./write.md) that address as it is: `write` finds the space of the [site](../protocol/sites.md). Never move the path into another space. If the write is refused, stop. Tell the user which space the address is in, and that someone who can write there must give you access.
+5. Publish from the memory file, then read the result and check it against the source. In your report, give the address the write returned. <!-- id:MoZxcmAi -->
 
 # Memory, code and tools <!-- id:7arS60MY -->
 

@@ -30,7 +30,11 @@ export function notificationRouteForPayload(payload: NotificationPayload): NavRo
   if (payload.eventType === 'citation') {
     if (!payload.sourceId && !payload.target.uid) return null
     const sourceUid = payload.sourceId || payload.target.uid
-    const sourceId = hmId(sourceUid, {path: payload.target.path ?? undefined})
+    const sourceId = hmId(sourceUid, {
+      path: payload.target.path ?? undefined,
+      version: payload.target.version ?? null,
+      blockRef: payload.target.blockRef ?? null,
+    })
     if (payload.citationType === 'c' && payload.commentId) {
       return {
         key: 'document',

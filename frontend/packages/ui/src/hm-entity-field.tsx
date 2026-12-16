@@ -1,7 +1,7 @@
 import {resolveHypermediaUrl} from '@seed-hypermedia/client'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getMetadataName} from '@shm/shared/content'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount, useResource} from '@shm/shared/models/entity'
 import {useInlineMentions} from '@shm/shared/models/inline-mentions'
 import {useSchemaDocumentSearch} from '@shm/shared/models/schema-documents'
 import {useSearch} from '@shm/shared/models/search'
@@ -159,8 +159,8 @@ export function HMEntityLink({
   onOpen?: (url: string) => void
 }) {
   const id = url ? unpackHmId(url) : null
-  const {title, icon, library, isLoading} = useHmRefTitle(url)
   const isProfile = mode === 'profile' || (!!id && !id.path?.length)
+  const {title, icon, library, isLoading} = useHmRefTitle(url, isProfile)
   const Icon = library || mode === 'schema' ? FileCode2 : isProfile ? User : FileText
   const label = title ?? (id && isLoading ? 'Loading…' : id?.id ?? url)
 
@@ -191,11 +191,15 @@ export function HMEntityLink({
 /**
  * The readable name of an `hm://` reference: the document's title, or for a library type (a
  * `type` or `target` in a schema) its bundled page name, even when the site does not carry that
- * page (yet). Only a document has a title to fetch; anything else shows as it is.
+ * page (yet). Only a document has a title to fetch; anything else shows as it is. An account
+ * (`profile`) shows its profile name and icon, not its home document's (the space title).
  */
-function useHmRefTitle(url: string): {
+function useHmRefTitle(
+  url: string,
+  profile = false,
+): {
   title?: string
-  /** The document's `icon` (an ipfs:// image), for an account's avatar. */
+  /** The account's (else the document's) `icon` (an ipfs:// image), for an account's avatar. */
   icon?: string
   library: string | null
   isLoading: boolean
@@ -204,14 +208,17 @@ function useHmRefTitle(url: string): {
   const library = slug && HM_SCHEMAS[slug] ? slug : null
   const id = url && !library ? unpackHmId(url) : null
   const resource = useResource(id)
+  const account = useAccount(profile && id ? id.uid : null)
+  const accountLoading = profile && !!id && account.isLoading
+  const accountMetadata = account.data?.metadata
   const document = resource.data && 'document' in resource.data ? resource.data.document : undefined
-  const title = document
-    ? getMetadataName(document.metadata)
-    : library
-      ? HM_SCHEMA_PAGES[library]?.name ?? library
-      : undefined
-  const icon = typeof document?.metadata?.icon === 'string' ? document.metadata.icon : undefined
-  return {title, icon, library, isLoading: !!id && resource.isLoading}
+  const title = accountLoading
+    ? undefined
+    : accountMetadata?.name ||
+      (document ? getMetadataName(document.metadata) : library ? HM_SCHEMA_PAGES[library]?.name ?? library : undefined)
+  const documentIcon = typeof document?.metadata?.icon === 'string' ? document.metadata.icon : undefined
+  const icon = accountMetadata?.icon || documentIcon
+  return {title, icon, library, isLoading: !!id && (resource.isLoading || accountLoading)}
 }
 
 /**

@@ -9,11 +9,7 @@ import type {ReactNode} from 'react'
 import {getDraftReturnParentId} from '@shm/shared/utils/reserved-draft-ids'
 import {useResource} from '@shm/shared/models/entity'
 import {selectDraftId, useDocumentSelector} from '@shm/shared/models/use-document-machine'
-import {
-  type EditingToolbarCallbacks,
-  DraftActionsToolbar as SharedDraftActionsToolbar,
-  EditingDocToolsRight as SharedEditingDocToolsRight,
-} from '@shm/ui/editing-toolbar'
+import {type EditingToolbarCallbacks, EditingDocToolsRight as SharedEditingDocToolsRight} from '@shm/ui/editing-toolbar'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
 import {MenuItemType} from '@shm/ui/options-dropdown'
 import {toast} from '@shm/ui/toast'
@@ -147,33 +143,6 @@ export function EditingDocToolsRight({
         getUnpublishedChildCount={getUnpublishedChildCount}
         beforePublish={beforePublish}
         hidePublishWhenClean={hidePublishWhenClean}
-        {...callbacks}
-      />
-      {deleteDraftDialog.content}
-    </>
-  )
-}
-
-/**
- * Slim toolbar shown when a draft exists but not actively editing.
- * Desktop wrapper: injects desktop-specific callbacks into the shared component.
- * Must be rendered inside DocumentMachineProvider.
- */
-export function DraftActionsToolbar({
-  docId,
-  existingMenuItems,
-}: {
-  docId: UnpackedHypermediaId
-  existingMenuItems: MenuItemType[]
-}) {
-  const {callbacks, deleteDraftDialog} = useDesktopToolbarCallbacks(docId)
-  const unpublishedChildCount = useUnpublishedChildCount()
-  return (
-    <>
-      <SharedDraftActionsToolbar
-        docId={docId}
-        existingMenuItems={existingMenuItems}
-        unpublishedChildCount={unpublishedChildCount}
         {...callbacks}
       />
       {deleteDraftDialog.content}

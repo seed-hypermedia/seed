@@ -5,7 +5,7 @@
 
 import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialMessage, PlainMessage } from "@bufbuild/protobuf";
 import { Message, proto3, protoInt64, Timestamp } from "@bufbuild/protobuf";
-import { BlockNode } from "./documents_pb";
+import { BlockNode, ResourceVisibility } from "./documents_pb";
 
 /**
  * Request to create a comment.
@@ -502,12 +502,12 @@ export class Comment extends Message<Comment> {
   updateTime?: Timestamp;
 
   /**
-   * Visibility of the comment, inherited from the target document at creation time.
-   * Empty string means public visibility.
+   * Visibility of the comment: the area it's in, usually the one of the document it's on.
+   * Field 15 held it as the blob's raw string, which was empty for the default area.
    *
-   * @generated from field: string visibility = 15;
+   * @generated from field: com.seed.documents.v3alpha.ResourceVisibility visibility = 16;
    */
-  visibility = "";
+  visibility = ResourceVisibility.DEFAULT;
 
   constructor(data?: PartialMessage<Comment>) {
     super();
@@ -531,7 +531,7 @@ export class Comment extends Message<Comment> {
     { no: 10, name: "capability", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 11, name: "version", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 14, name: "update_time", kind: "message", T: Timestamp },
-    { no: 15, name: "visibility", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 16, name: "visibility", kind: "enum", T: proto3.getEnumType(ResourceVisibility) },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Comment {

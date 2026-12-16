@@ -12,7 +12,7 @@ import {
 import {getErrorMessage, HMError, HMNotFoundError, HMRedirectError, HMResourceTombstoneError} from './models/entity'
 import {followRedirects, MAX_REDIRECT_HOPS} from './redirects'
 
-export {followRedirects, type RedirectWalk} from './redirects'
+export {followRedirects} from './redirects'
 import {packHmId} from './utils'
 
 /**

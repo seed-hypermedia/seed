@@ -70,7 +70,6 @@ import {Tooltip} from '@shm/ui/tooltip'
 import {cn} from '@shm/ui/utils'
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {
-  Check,
   ChevronDown,
   Code2,
   Cog,
@@ -355,41 +354,6 @@ export function DeleteDraftLogs() {
   )
 }
 
-export function DeleteAllRecents() {
-  const [isConfirming, setIsConfirming] = useState(false)
-  const clearAllRecents = useMutation({
-    mutationFn: () => client.recents.clearAllRecents.mutate(),
-  })
-
-  if (isConfirming) {
-    return (
-      <Button
-        variant="destructive"
-        onClick={() => {
-          clearAllRecents.mutateAsync().then(() => {
-            toast.success('All recent items cleared')
-            setIsConfirming(false)
-          })
-        }}
-      >
-        <Trash className="mr-2 size-4" />
-        Confirm Delete All Recents?
-      </Button>
-    )
-  }
-  return (
-    <Button
-      variant="destructive"
-      onClick={() => {
-        setIsConfirming(true)
-      }}
-    >
-      <Trash className="mr-2 size-4" />
-      Delete All Recent Items
-    </Button>
-  )
-}
-
 function GeneralSettings() {
   const [theme, setTheme, isInitialLoading] = useSystemThemeWriter()
   return (
@@ -593,7 +557,7 @@ function NetworkSettings() {
                 <Button variant="ghost">Cancel</Button>
               </AlertDialogCancel>
               <AlertDialogAction asChild>
-                <Button disabled={!canConfirm} onClick={confirmNetworkChange}>
+                <Button variant="ghost" disabled={!canConfirm} onClick={confirmNetworkChange}>
                   Change & Restart
                 </Button>
               </AlertDialogAction>
@@ -1166,7 +1130,7 @@ function AccountKeys() {
               <Button type="button" variant="ghost" onClick={() => setIsExportDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={exportKey.isPending}>
+              <Button variant="default" type="submit" disabled={exportKey.isPending}>
                 {exportKey.isPending ? 'Exporting…' : 'Export Key'}
               </Button>
             </div>
@@ -1184,6 +1148,7 @@ function AccountKeys() {
         Create a new profile to get started with Seed. You'll need to create a profile to use all the features.
       </p>
       <Button
+        variant="ghost"
         className="mt-4"
         size="lg"
         onClick={() => {
@@ -1214,51 +1179,6 @@ function KeyItem({item, isActive, onSelect}: {item: string; isActive: boolean; o
         </SizableText>
       </div>
     </Button>
-  )
-}
-
-export function ExperimentSection({
-  experiment,
-  onValue,
-  value,
-}: {
-  id: string
-  experiment: ExperimentType
-  onValue: (v: boolean) => void
-  value: boolean
-}) {
-  return (
-    <div className={cn('dark:bg-background bg-muted flex items-center gap-6 rounded border p-3 px-6')}>
-      <SizableText size="2xl">{experiment.emoji}</SizableText>
-      <div className="flex flex-1 flex-col gap-3">
-        <div className="flex flex-1 gap-3">
-          <SizableText size="xl">{experiment.label}</SizableText>
-        </div>
-        <SizableText>{experiment.description}</SizableText>
-        <div className="flex items-center justify-between">
-          {value ? <EnabledTag /> : <div />}
-          <Button
-            variant={value ? 'destructive' : 'default'}
-            onClick={() => {
-              onValue(!value)
-            }}
-          >
-            {value ? 'Disable Feature' : `Enable Feature`}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function EnabledTag() {
-  return (
-    <div className="flex items-center gap-3 rounded-sm px-3 py-1">
-      <Check className="text-brand size-4" />
-      <SizableText size="sm" className="text-brand" weight="bold">
-        Enabled
-      </SizableText>
-    </div>
   )
 }
 
@@ -1423,7 +1343,7 @@ function DeviceItem({id}: {id: string}) {
         title={id.substring(id.length - 10)}
         right={
           isCurrent && (
-            <Button size="xs" className="font-bold" disabled>
+            <Button variant="ghost" size="xs" className="font-bold" disabled>
               current device
             </Button>
           )

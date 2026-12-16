@@ -20,6 +20,8 @@ export type AgentsRichEditorGetContent = (
 export type AgentsRichEditorSubmitHandle = {
   submit: () => void
   reset: () => void
+  /** Replaces the editor content. */
+  setContent: (blocks: HMBlockNode[]) => void
   focus: (options?: {moveCursorToEnd?: boolean}) => void
   /** Emits any pending (debounced) content change synchronously. */
   flush: () => void

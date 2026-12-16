@@ -42,6 +42,15 @@ describe('bookmarkItemsFromStored', () => {
     expect(bookmarkItemsFromStored([{url: 'hm://space/document'}])[0]).not.toHaveProperty('agentView')
   })
 
+  it('keeps the exact attribute target of an attributes bookmark', () => {
+    expect(bookmarkItemsFromStored([{url: 'hm://space/document/:attributes/delivery%20date'}])[0]).toMatchObject({
+      key: 'document',
+      id: {uid: 'space', path: ['document']},
+      viewTerm: ':attributes',
+      attribute: 'delivery date',
+    })
+  })
+
   it('keeps existing URL-only bookmarks compatible', () => {
     expect(bookmarkItemsFromStored([{url: 'hm://space/document'}])[0]).toMatchObject({
       key: 'document',

@@ -21,7 +21,7 @@ vi.mock('@/site-config.server', () => ({
   getConfig: vi.fn(),
 }))
 
-import {documentPageMeta} from '../routes/$'
+import {documentPageMeta} from '../routes/_document.$'
 
 describe('documentPageMeta', () => {
   it('uses Private Document title for private documents', () => {

@@ -1,10 +1,5 @@
 import type * as AgentsProtocol from '@seed-hypermedia/apps-protocol'
-import {
-  AGENTS_PROTOCOL_HEADER,
-  AGENTS_PROTOCOL_VERSION,
-  declaredProtocolVersion,
-  isMountableAgentServerUrl,
-} from '@seed-hypermedia/apps-protocol'
+import {AGENTS_PROTOCOL_VERSION, isMountableAgentServerUrl} from '@seed-hypermedia/apps-protocol'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
 import {getAgentsPlatform, type AgentsSignerDelegation} from './platform'
@@ -23,8 +18,6 @@ export type AgentInfo = AgentsProtocol.AgentInfo
 export type AgentCollaboratorRole = AgentsProtocol.AgentCollaboratorRole
 /** One owner, collaborator, or pending invitation on an agent. */
 export type AgentCollaboratorInfo = AgentsProtocol.AgentCollaboratorInfo
-/** A pending agent invitation shown to its recipient. */
-export type AgentInviteInfo = AgentsProtocol.AgentInviteInfo
 /** Public metadata returned for a session. */
 export type SessionInfo = AgentsProtocol.SessionInfo
 /** Opaque continuation for paging `ListSessions`; pass a response's `nextCursor` back verbatim. */
@@ -33,16 +26,11 @@ export type SessionListCursor = AgentsProtocol.SessionListCursor
 export type SessionModelOverride = AgentsProtocol.SessionModelOverride
 
 export type SessionContinuationLink = AgentsProtocol.SessionContinuationLink
-
-export type SessionContinuationReason = AgentsProtocol.SessionContinuationReason
-/** Compact trigger attribution attached to sessions created by triggers. */
-export type AgentSessionTriggerSummary = AgentsProtocol.AgentSessionTriggerSummary
 /** Full trigger context passed into a trigger-created session. */
 export type AgentSessionTriggerContext = AgentsProtocol.AgentSessionTriggerContext
 /** Public metadata returned for an agent trigger. */
 export type AgentTriggerInfo = AgentsProtocol.AgentTriggerInfo
 export type TriggerContinuation = AgentsProtocol.TriggerContinuation
-export type TriggerFailurePolicy = AgentsProtocol.TriggerFailurePolicy
 export type TriggerFiringInfo = AgentsProtocol.TriggerFiringInfo
 /** Input used to create an agent trigger. */
 export type AgentTriggerInput = AgentsProtocol.AgentTriggerInput
@@ -70,12 +58,6 @@ export type ModelProviderInfo = AgentsProtocol.RedactedModelProvider
 export type ModelProviderConfig = AgentsProtocol.ModelProviderConfig
 /** Public model metadata returned by the agents service. */
 export type ProviderModelInfo = AgentsProtocol.ProviderModelInfo
-/** How a provider authenticates: stored API key or OAuth subscription sign-in. */
-export type ModelProviderAuthMode = NonNullable<AgentsProtocol.ModelProviderConfig['authMode']>
-/** Snapshot of a pending or finished provider OAuth sign-in. */
-export type ProviderOAuthStatus = AgentsProtocol.ProviderOAuthStatusResponse
-/** One tool document from an agent's ~/tools: a builtin binding, an authored lambda, or an MCP projection. */
-export type AgentToolInfo = AgentsProtocol.AgentToolInfo
 /** Redacted MCP server record: config minus secrets, plus its last discovered tools and status. */
 export type McpServerInfo = AgentsProtocol.RedactedMcpServer
 /** Configuration submitted for a remote MCP server. */
@@ -84,10 +66,6 @@ export type McpServerConfig = AgentsProtocol.McpServerConfig
 export type McpServerTransport = AgentsProtocol.McpServerTransport
 /** One tool an MCP server advertises. */
 export type McpToolInfo = AgentsProtocol.McpToolInfo
-/** What the last discovery of an MCP server found. */
-export type McpServerStatus = AgentsProtocol.McpServerStatus
-/** Every editable field submitted when creating or updating an authored tool. */
-export type AgentToolInput = AgentsProtocol.AgentToolInput
 /** One file or directory inside an agent's memory filesystem. */
 export type AgentMemoryEntry = AgentsProtocol.AgentMemoryEntry
 /** Contents of one agent memory file. */
@@ -449,15 +427,6 @@ export class AgentProtocolError extends AgentServerError {
     super(message, status, 'protocol_too_old')
     this.name = 'AgentProtocolError'
   }
-}
-
-/**
- * The protocol version a server advertised on a response, read from its header. Servers from
- * before protocol 2 send no header, which counts as protocol 1. For display and diagnostics: the
- * client does not refuse older servers (see `apps/protocol/src/version.ts`).
- */
-export function serverProtocolOf(headers: Headers): number {
-  return declaredProtocolVersion(Number(headers.get(AGENTS_PROTOCOL_HEADER)))
 }
 
 export async function sendAgentAction(input: {

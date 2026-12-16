@@ -6,8 +6,8 @@ import {
   composerContentHasText,
   type CommentComposerContent,
   type CommentComposerEmitted,
-  type CommentComposerInput,
   type CommentComposerPublishRequest,
+  type CommentComposerShownComment,
 } from '../comment-composer-machine'
 
 const textContent = (text: string): CommentComposerContent => ({
@@ -44,17 +44,23 @@ type MockedInput = {
   loadDraft: Mock<() => Promise<CommentComposerContent | null>>
   saveDraft: Mock<(content: CommentComposerContent) => Promise<void>>
   removeDraft: Mock<() => Promise<void>>
-  publish: Mock<(request: CommentComposerPublishRequest) => Promise<HMComment>>
+  show: Mock<(request: CommentComposerPublishRequest) => Promise<CommentComposerShownComment>>
+  send: Mock<() => Promise<HMComment>>
+  rollback: Mock<() => void>
 }
 
-function makeInput(overrides: Partial<CommentComposerInput> = {}): MockedInput {
-  return {
+/** `send` and `rollback` are what the default `show` hands to the machine. */
+function makeInput(overrides: Partial<MockedInput> = {}): MockedInput {
+  const input: MockedInput = {
     loadDraft: vi.fn((): Promise<CommentComposerContent | null> => Promise.resolve(null)),
     saveDraft: vi.fn((): Promise<void> => Promise.resolve()),
     removeDraft: vi.fn((): Promise<void> => Promise.resolve()),
-    publish: vi.fn((): Promise<HMComment> => Promise.resolve(comment)),
+    show: vi.fn(() => Promise.resolve({send: input.send, rollback: input.rollback})),
+    send: vi.fn((): Promise<HMComment> => Promise.resolve(comment)),
+    rollback: vi.fn(),
     ...overrides,
-  } as MockedInput
+  }
+  return input
 }
 
 function start(input: MockedInput = makeInput()) {
@@ -163,7 +169,7 @@ describe('commentComposerMachine', () => {
     expect(actor.getSnapshot().can({type: 'submit.requested', accountUid: 'alice'})).toBe(false)
     actor.send({type: 'submit.requested', accountUid: 'alice'})
     await flush()
-    expect(input.publish).not.toHaveBeenCalled()
+    expect(input.show).not.toHaveBeenCalled()
     expect(actor.getSnapshot().matches({active: {session: 'editing'}})).toBe(true)
 
     actor.send({type: 'content.changed', content: textContent('hello')})
@@ -173,7 +179,7 @@ describe('commentComposerMachine', () => {
 
   it('publishes once while busy and ignores further submits', async () => {
     const publishCall = deferred<HMComment>()
-    const input = makeInput({publish: vi.fn(() => publishCall.promise)})
+    const input = makeInput({send: vi.fn(() => publishCall.promise)})
     const {actor} = start(input)
     await reachEditing(actor)
 
@@ -182,12 +188,12 @@ describe('commentComposerMachine', () => {
     actor.send({type: 'submit.requested', accountUid: 'alice'})
     await flush()
     expect(actor.getSnapshot().hasTag('busy')).toBe(true)
-    expect(input.publish).toHaveBeenCalledTimes(1)
-    expect(input.publish).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'alice'})
+    expect(input.show).toHaveBeenCalledTimes(1)
+    expect(input.show).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'alice'})
 
     actor.send({type: 'submit.requested', accountUid: 'alice'})
     await flush()
-    expect(input.publish).toHaveBeenCalledTimes(1)
+    expect(input.show).toHaveBeenCalledTimes(1)
   })
 
   it('emits editor.cleared before published, clears content, and discards the draft on success', async () => {
@@ -233,8 +239,8 @@ describe('commentComposerMachine', () => {
     expect(input.removeDraft.mock.invocationCallOrder[0]).toBeGreaterThan(input.saveDraft.mock.invocationCallOrder[0]!)
   })
 
-  it('emits publish.failed, keeps the content, and keeps the draft on failure', async () => {
-    const input = makeInput({publish: vi.fn(() => Promise.reject(new Error('offline')))})
+  it('emits publish.failed, keeps the content, and keeps the draft when the comment cannot be shown', async () => {
+    const input = makeInput({show: vi.fn(() => Promise.reject(new Error('offline')))})
     const {actor, emitted} = start(input)
     await reachEditing(actor)
 
@@ -246,6 +252,57 @@ describe('commentComposerMachine', () => {
     const failed = emitted.find((e) => e.type === 'publish.failed')
     expect(failed).toEqual({type: 'publish.failed', error: expect.any(Error)})
     expect((failed as {error: Error}).error.message).toBe('offline')
+    expect(actor.getSnapshot().matches({active: {session: 'editing'}})).toBe(true)
+    expect(actor.getSnapshot().context.content).toEqual(textContent('hello'))
+    expect(input.removeDraft).not.toHaveBeenCalled()
+  })
+
+  it('clears the editor once the comment is shown, while it is still being sent', async () => {
+    const sending = deferred<HMComment>()
+    const input = makeInput({send: vi.fn(() => sending.promise)})
+    const {actor, emitted} = start(input)
+    await reachEditing(actor)
+
+    actor.send({type: 'content.changed', content: textContent('hello')})
+    actor.send({type: 'submit.requested', accountUid: 'alice'})
+    await flush()
+
+    expect(emitted.filter((e) => e.type === 'editor.cleared')).toHaveLength(1)
+    expect(emitted.some((e) => e.type === 'published')).toBe(false)
+    expect(actor.getSnapshot().hasTag('busy')).toBe(true)
+    expect(actor.getSnapshot().context.content).toEqual({blocks: []})
+
+    // The comment is not published yet, so it stays the saved draft.
+    await vi.advanceTimersByTimeAsync(500)
+    expect(input.saveDraft).toHaveBeenLastCalledWith(textContent('hello'))
+    expect(input.removeDraft).not.toHaveBeenCalled()
+
+    sending.resolve(comment)
+    await flush()
+    expect(emitted.filter((e) => e.type === 'editor.cleared')).toHaveLength(1)
+    expect(emitted.at(-1)).toEqual({type: 'published', comment})
+    await flush()
+    expect(input.removeDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes the shown comment back and restores it to the editor when sending fails', async () => {
+    const sending = deferred<HMComment>()
+    const input = makeInput({send: vi.fn(() => sending.promise)})
+    const {actor, emitted} = start(input)
+    await reachEditing(actor)
+
+    actor.send({type: 'content.changed', content: textContent('hello')})
+    actor.send({type: 'submit.requested', accountUid: 'alice'})
+    await flush()
+    // The emptied editor reports its content; it must not replace the comment being sent.
+    actor.send({type: 'content.changed', content: {blocks: []}})
+
+    sending.reject(new Error('offline'))
+    await flush()
+
+    expect(input.rollback).toHaveBeenCalledTimes(1)
+    expect(emitted).toContainEqual({type: 'editor.restored', content: textContent('hello')})
+    expect(emitted.some((e) => e.type === 'publish.failed')).toBe(true)
     expect(actor.getSnapshot().matches({active: {session: 'editing'}})).toBe(true)
     expect(actor.getSnapshot().context.content).toEqual(textContent('hello'))
     expect(input.removeDraft).not.toHaveBeenCalled()
@@ -263,12 +320,12 @@ describe('commentComposerMachine', () => {
 
     expect(actor.getSnapshot().hasTag('awaitingAccount')).toBe(true)
     expect(emitted).toContainEqual({type: 'account.required', content: textContent('hello')})
-    expect(input.publish).not.toHaveBeenCalled()
+    expect(input.show).not.toHaveBeenCalled()
 
     actor.send({type: 'account.ready', accountUid: 'bob'})
     await flush()
-    expect(input.publish).toHaveBeenCalledTimes(1)
-    expect(input.publish).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'bob'})
+    expect(input.show).toHaveBeenCalledTimes(1)
+    expect(input.show).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'bob'})
   })
 
   it('returns to editing without publishing when account creation is cancelled', async () => {
@@ -284,7 +341,7 @@ describe('commentComposerMachine', () => {
     await flush()
 
     expect(actor.getSnapshot().matches({active: {session: 'editing'}})).toBe(true)
-    expect(input.publish).not.toHaveBeenCalled()
+    expect(input.show).not.toHaveBeenCalled()
   })
 
   it('asks for an account again on a repeated submit, since hosts cannot always report a cancelled sign-in', async () => {
@@ -302,7 +359,7 @@ describe('commentComposerMachine', () => {
 
     actor.send({type: 'submit.requested', accountUid: 'carol'})
     await flush()
-    expect(input.publish).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'carol'})
+    expect(input.show).toHaveBeenCalledWith({content: textContent('hello'), accountUid: 'carol'})
   })
 
   it('clears the editor, emits published, and removes the draft on external publication', async () => {
@@ -354,7 +411,7 @@ describe('commentComposerMachine', () => {
   it('stays active until the post-publish draft removal resolves when closed during publishing', async () => {
     const removal = deferred<void>()
     const publishCall = deferred<HMComment>()
-    const input = makeInput({removeDraft: vi.fn(() => removal.promise), publish: vi.fn(() => publishCall.promise)})
+    const input = makeInput({removeDraft: vi.fn(() => removal.promise), send: vi.fn(() => publishCall.promise)})
     const {actor} = start(input)
     await reachEditing(actor)
 
@@ -376,7 +433,7 @@ describe('commentComposerMachine', () => {
 
   it('resumes editing instead of closing when reopened during publishing', async () => {
     const publishCall = deferred<HMComment>()
-    const input = makeInput({publish: vi.fn(() => publishCall.promise)})
+    const input = makeInput({send: vi.fn(() => publishCall.promise)})
     const {actor} = start(input)
     await reachEditing(actor)
 

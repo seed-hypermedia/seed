@@ -40,7 +40,7 @@ Pasted HTML arrives from ProseMirror's parser as a flat list. So `transformPaste
 
 One CSS class sets how text looks: `.hm-prose`. It is defined in `@shm/ui` ([`src/hm-prose.css`](https://github.com/seed-hypermedia/seed/blob/main/frontend/packages/ui/src/hm-prose.css)), on top of `@tailwindcss/typography`. It sets the fonts, the heading sizes and the space between blocks in relative units. It selects blocks by the `data-node-type` and `data-content-type` attributes. <!-- id:YnNujfvv -->
 
-The same class is on the draft editor, the read-only viewer, embeds, comment bodies (`.hm-prose.is-comment`) and the HTML that the [web app](./web.md) renders on the server. So a document looks the same in all of them. The size classes `.hm-prose-sm`, `-base`, `-lg` and `-xl` scale a whole area.
+The same class is on the draft editor, the read-only viewer, embeds, comment bodies (`.hm-prose.is-comment`) and the HTML that the [web app](./web.md) renders on the server. So a document looks the same in all of them. The size classes `.hm-prose-sm`, `-base`, `-lg` and `-xl` scale a whole [area](../protocol/privacy.md).
 
 # Server rendering
 

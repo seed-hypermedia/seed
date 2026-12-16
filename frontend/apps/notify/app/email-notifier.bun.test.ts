@@ -5,6 +5,7 @@ import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import type {Event} from '@shm/shared'
 import {
   documentFromResource,
+  createOutageTracker,
   getEventId,
   getMentionsOfDocument,
   isNotificationEventTooOld,
@@ -205,6 +206,29 @@ describe('isTransientGrpcUnavailableError', () => {
     expect(isTransientGrpcUnavailableError({code: 'unavailable'})).toBe(true)
     expect(isTransientGrpcUnavailableError(new Error('[unavailable]'))).toBe(true)
     expect(isTransientGrpcUnavailableError(new Error('[internal] failed'))).toBe(false)
+  })
+
+  it('matches a refused connection, as the gRPC client reports it while the daemon restarts', async () => {
+    // Port 1 is never listened on, so this is the error a real fetch gives when the daemon is down.
+    const refused = await fetch('http://127.0.0.1:1').catch((error: unknown) => error)
+    expect(isTransientGrpcUnavailableError(refused)).toBe(true)
+    expect(isTransientGrpcUnavailableError(ConnectError.from(refused))).toBe(true)
+    expect(isTransientGrpcUnavailableError(Object.assign(new Error('socket'), {code: 'FailedToOpenSocket'}))).toBe(true)
+    expect(isTransientGrpcUnavailableError(ConnectError.from(new Error('bad response')))).toBe(false)
+  })
+})
+
+describe('createOutageTracker', () => {
+  it('reports an outage once, only after it has lasted, and again after a recovery', () => {
+    const outage = createOutageTracker(5_000)
+    expect(outage.failed(0)).toBe(false)
+    expect(outage.failed(4_999)).toBe(false)
+    expect(outage.failed(5_000)).toBe(true)
+    expect(outage.failed(60_000)).toBe(false)
+
+    outage.recovered()
+    expect(outage.failed(61_000)).toBe(false)
+    expect(outage.failed(66_000)).toBe(true)
   })
 })
 

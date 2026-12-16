@@ -34,7 +34,11 @@ import {logDebug} from './logger'
 import {ParsedRequest, parseRequest} from './request'
 import {gateDocumentRequest, requireSignInEnabled} from './require-sign-in.server'
 import {extractCommentId, parseResourceExportPath} from './resource-export-path'
-import {EXPOSED_HYPERMEDIA_HEADERS, handleResourceExportRequest} from './resource-export.server'
+import {
+  ALLOWED_CORS_REQUEST_HEADERS,
+  EXPOSED_HYPERMEDIA_HEADERS,
+  handleResourceExportRequest,
+} from './resource-export.server'
 import {getOrCreateServerSignerAccountUid} from './server-signing'
 import {applyConfigSubscriptions, getConfig} from './site-config.server'
 import {getWebSession} from './web-session.server'
@@ -128,7 +132,7 @@ async function handleOptionsRequest(request: Request) {
   const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': ALLOWED_CORS_REQUEST_HEADERS,
     'Access-Control-Expose-Headers': EXPOSED_HYPERMEDIA_HEADERS,
   }
 

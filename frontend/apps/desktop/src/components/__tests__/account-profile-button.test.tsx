@@ -23,8 +23,7 @@ vi.mock('@/models/daemon', () => ({
 vi.mock('@/models/experiments', () => ({useExperiments: () => ({data: {}})}))
 vi.mock('@/utils/navigation-container', () => ({queryDevtoolsOpen: undefined, RouteDialog: () => null}))
 vi.mock('@shm/ui/universal-dialog', () => ({useAppDialog: () => ({})}))
-vi.mock('../create-account', () => ({useCreateAccountDialog: () => ({})}))
-vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({})}))
+vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({}), useCreateIdentityDialog: () => ({})}))
 vi.mock('@/selected-account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/selected-account')>()),
   useSelectedAccountId: () => 'account-1',
@@ -43,7 +42,6 @@ vi.mock('@/app-context', () => ({useIPC: () => ({invoke: vi.fn()})}))
 vi.mock('@/telemetry', () => ({reportTelemetry: vi.fn(), TelemetryStage: {}, telemetryKeyForRoute: vi.fn()}))
 vi.mock('@shm/ui/highlight-context', () => ({useHighlighter: () => () => ({})}))
 vi.mock('@shm/ui/account-avatar', () => ({AccountAvatar: () => null}))
-vi.mock('../onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 
 vi.mock('@/models/drafts', () => ({}))
 vi.mock('@/models/notification-inbox', () => ({}))
@@ -277,11 +275,11 @@ describe('titlebar account switching', () => {
     expect(state.get().selectedIdentity).toBe('account-1')
   })
 
-  it('opens the new account home when switching from another site', () => {
+  it('keeps the current document when switching account', () => {
     const state = renderAccountMenu()
     selectAccount('account-2')
     expect(state.get().selectedIdentity).toBe('account-2')
-    expect(state.get().routes[state.get().routeIndex]).toEqual({key: 'document', id: hmId('account-2')})
+    expect(state.get().routes).toEqual([{key: 'document', id: hmId('site-1')}])
   })
 
   function finishExitAnimations() {

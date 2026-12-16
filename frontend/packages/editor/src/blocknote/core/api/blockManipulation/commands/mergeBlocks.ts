@@ -3,21 +3,6 @@ import {Fragment, Node, Slice} from 'prosemirror-model'
 import {EditorState, NodeSelection, TextSelection, Transaction} from 'prosemirror-state'
 import {ReplaceAroundStep} from 'prosemirror-transform'
 import {BlockInfo, getBlockInfoFromResolvedPos} from '../../../extensions/Blocks/helpers/getBlockInfoFromPos'
-
-export const getParentBlockInfo = (doc: Node, beforePos: number) => {
-  const $pos = doc.resolve(beforePos)
-
-  if ($pos.depth <= 1) {
-    return undefined
-  }
-
-  // Get the start position of the parent
-  const parentBeforePos = $pos.posAtIndex($pos.index($pos.depth - 1), $pos.depth - 1)
-
-  const parentBlockInfo = getBlockInfoFromResolvedPos(doc.resolve(parentBeforePos))
-  return parentBlockInfo
-}
-
 /**
  * Returns the block info from the sibling block before (above) the given block,
  * or undefined if the given block is the first sibling.

@@ -124,7 +124,7 @@ beforeEach(() => {
   state.permission = {canEdit: false, signingAccountId: 'space', capabilitiesLoading: false}
   state.identity = {id: 'browser-key', delegatedAccountUid: 'space', capabilityCid: 'owner-delegation'}
   state.resource = {
-    data: {type: 'document', document: {metadata: {siteUrl: 'https://old.seed.host'}, visibility: 'PUBLIC'}},
+    data: {type: 'document', document: {metadata: {siteUrl: 'https://old.seed.host'}, visibility: 'DEFAULT'}},
   }
   state.host = {
     loggedIn: true,

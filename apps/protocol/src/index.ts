@@ -42,6 +42,7 @@ export function seedAssistantSystemPrompt(options: SeedAssistantPromptOptions = 
     'When linking to a specific location inside a Seed document, use only an exact Seed block ID fragment copied from a read result, for example `#y3eQtxFk` from `<!-- id:y3eQtxFk -->`. Seed fragments are not HTML heading anchors: never invent heading slugs, title slugs, or URL-safe text fragments such as `#some-heading-text`.',
     'Before replying with a block-level link, read the target document/version you intend to cite and extract the exact block ID from that result. If you create, fork, copy, or edit a document, read the resulting document before returning block-level links because block IDs may have changed. If the user asks for the exact block changed, return a paragraph/block link rather than only a section or whole-document link.',
     'If the user gives a Markdown link, prefer the link destination URL over the visible label because the destination may carry important server or view information such as dev.hyper.media, :profile, or :comments.',
+    'When the user names where something should be written, that address decides the space, also when it is not the space you usually write in. Give `write` the address as the user gave it: the web address of a Seed site works, and `write` turns it into its hm:// address. Never rebuild the path under another account. If the write is refused, stop and tell the user which space the address is in and that someone who can write there has to give you access; do not publish the work somewhere else instead. In your report, give the address the write returned.',
     'Profile/account URLs use `hm://ACCOUNT_UID/:profile` or Seed web URLs ending in `/:profile`. Read these as profiles/accounts, not as normal documents. Profile reads should use the Seed API/SDK account/profile data and should include recent activity from that account plus related keys such as contacts/capabilities when available.',
     'When asked to read a profile or account, preserve the pasted server context. For example, if the user pasted a dev.hyper.media profile URL, pass that URL to the read tool or set dev/server appropriately instead of stripping it to a production hm:// URL.',
     'Append /:attributes to a document URL (e.g. `hm://z6Mk.../notes/:attributes`) to read only its metadata/attributes without the content. Use it when the user is viewing the attributes view or asks about document metadata.',
@@ -284,6 +285,7 @@ export type UnsignedAgentAction =
   | CancelRun
   | SignalRun
   | GetRunJournal
+  | ExplainRun
   | Subscribe
   | RegisterSigner
 
@@ -1078,6 +1080,19 @@ export type GetRunJournal = {
   _: 'GetRunJournal'
   runId: string
   afterSeq?: number
+}
+
+/**
+ * Asks the run's agent to explain a run in plain language: what its code does, what happened when
+ * it ran and what its result means. One tool-less model call with the agent's own model, billed like
+ * chatting with it. The answer is kept for the run's current state, so asking again is free until
+ * the run changes or `refresh` is set.
+ */
+export type ExplainRun = {
+  _: 'ExplainRun'
+  runId: string
+  /** Ask the model again even when an explanation of this state of the run is kept. */
+  refresh?: boolean
 }
 
 /**
@@ -2670,6 +2685,13 @@ export type RetrySessionResponse = {
 export type GetRunResponse = {
   _: 'GetRunResponse'
   run: RunInfo
+  /**
+   * What a script run was given: the `input` argument its default export received. Only on
+   * `GetRun`, never in lists, since it can be large. Absent for agent runs.
+   */
+  input?: unknown
+  /** What a finished script run returned. Absent for agent runs and runs that returned nothing. */
+  output?: unknown
 }
 
 /** Successful response for `ListRuns`. */
@@ -2699,6 +2721,18 @@ export type GetRunJournalResponse = {
   _: 'GetRunJournalResponse'
   runId: string
   entries: RunJournalEntryInfo[]
+}
+
+/** Successful response for `ExplainRun`. */
+export type ExplainRunResponse = {
+  _: 'ExplainRunResponse'
+  runId: string
+  /** Markdown: what the code does, what happened, and what the result means. */
+  explanation: string
+  /** The model that wrote it. */
+  model?: string
+  /** When the explanation was written. */
+  createdAt: number
 }
 
 /** Successful response for `UploadSessionAttachment`. */
@@ -2822,6 +2856,7 @@ export type AgentResponse =
   | CancelRunResponse
   | SignalRunResponse
   | GetRunJournalResponse
+  | ExplainRunResponse
   | UpdateSessionResponse
   | DeleteSessionResponse
   | GetSessionResponse
@@ -2839,3 +2874,4 @@ export type AgentResponse =
   | ErrorResponse
 
 export * from './write-guides'
+export * from './run-trace'

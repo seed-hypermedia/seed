@@ -23,6 +23,17 @@ vi.mock('@shm/shared/utils/navigation', () => ({
   useNavRoute: () => ({key: 'document'}),
 }))
 
+const platform = vi.hoisted(() => ({desktop: false}))
+vi.mock('@shm/shared/constants', async () => {
+  const actual = await vi.importActual<typeof import('@shm/shared/constants')>('@shm/shared/constants')
+  return {
+    ...actual,
+    get IS_DESKTOP() {
+      return platform.desktop
+    },
+  }
+})
+
 import {HM_APP_TYPE, HM_TOOL_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
 import {AGENT_DOCUMENT_TYPE} from '../site-agents'
 import {DocumentTopBar} from '../document-top-bar'
@@ -42,6 +53,7 @@ let observers: Array<{
 }>
 
 beforeEach(() => {
+  platform.desktop = false
   openRoute.mockClear()
   availableWidth = 800
   trailWidth = 350
@@ -267,6 +279,7 @@ describe('DocumentTopBar', () => {
   })
 
   it('preserves draft, loading, missing and error labels in the mobile menu', () => {
+    platform.desktop = true
     availableWidth = 120
     render(
       <DocumentTopBar

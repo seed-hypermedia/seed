@@ -11,6 +11,7 @@ import {
   selectEffectivePublishPath,
   selectMetadata,
   selectPublishPath,
+  selectRebaseConflict,
   selectRenameError,
   selectRenameState,
   selectSaveIndicatorStatus,
@@ -149,6 +150,10 @@ export function PublishPopoverBody({
   publishButtonRef,
   getDocumentUrl,
   onGoToVersions,
+  conflict,
+  isOwnConflict,
+  onPublishAnyway,
+  onReloadLatest,
 }: {
   docId: UnpackedHypermediaId
   changeCount: number
@@ -159,6 +164,14 @@ export function PublishPopoverBody({
   unpublishedChildCount?: number
   /** The primary publish action, so the popover can focus it on open. */
   publishButtonRef?: React.Ref<HTMLButtonElement>
+  /** Rebase conflict state, or null when there is no conflict. */
+  conflict?: {conflictedBlockIds: string[]; author: string | null; authorId: string | null; resolving: boolean} | null
+  /** Whether the conflict was authored by the current signing account (another window). */
+  isOwnConflict?: boolean
+  /** Publish anyway: dismiss the conflict and publish the draft from its current base deps. */
+  onPublishAnyway?: () => void
+  /** Reload latest: take the latest published version of the conflicted blocks. */
+  onReloadLatest?: () => void
 } & EditingToolbarCallbacks) {
   const publishedDoc = useDocumentSelector(selectDocument)
   const metadata = useDocumentSelector(selectMetadata)
@@ -402,25 +415,72 @@ export function PublishPopoverBody({
 
       <Separator className="bg-black/10 dark:bg-white/10" />
 
-      <div className="flex flex-col gap-2 pt-1">
-        <Button
-          ref={publishButtonRef}
-          size="default"
-          variant={publishDisabled ? 'ghost' : 'brand'}
-          className={cn(
-            'h-11 text-base font-semibold',
-            publishDisabled &&
-              'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 disabled:opacity-100 dark:bg-neutral-800 dark:text-neutral-400',
-          )}
-          disabled={publishDisabled}
-          onClick={() => onPublish()}
-        >
-          Publish: Make it live now
-        </Button>
-        <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
-          Cancel
-        </Button>
-      </div>
+      {conflict ? (
+        <div className="flex flex-col gap-2 pt-1">
+          {(() => {
+            const n = conflict.conflictedBlockIds.length
+            const who = conflict.author ?? 'Another author'
+            return (
+              <p role="status" className="text-muted-foreground -mx-2 px-4 text-sm">
+                {isOwnConflict
+                  ? `This draft is open in another window, where ${n} ${
+                      n === 1 ? 'block was' : 'blocks were'
+                    } also changed and published. Choose which version to keep.`
+                  : `${who} also changed ${n} ${
+                      n === 1 ? 'block' : 'blocks'
+                    } you edited. Choose which version to keep.`}
+              </p>
+            )
+          })()}
+          <Button
+            ref={publishButtonRef}
+            size="default"
+            variant="brand"
+            className={cn(
+              'h-11 text-base font-semibold',
+              publishDisabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100',
+            )}
+            disabled={publishDisabled || conflict.resolving}
+            onClick={() => onPublishAnyway?.()}
+          >
+            Publish anyway
+          </Button>
+          <Button
+            size="default"
+            variant="outline"
+            className="h-10 text-base"
+            disabled={conflict.resolving}
+            onClick={() => onReloadLatest?.()}
+          >
+            {conflict.resolving ? 'Reloading latest…' : 'Reload latest'}
+          </Button>
+          <p className="text-muted-foreground -mx-2 px-4 text-xs">
+            Reload latest keeps your other edits and uses the latest published version of the conflicting blocks.
+          </p>
+          <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 pt-1">
+          <Button
+            ref={publishButtonRef}
+            size="default"
+            variant={publishDisabled ? 'ghost' : 'brand'}
+            className={cn(
+              'h-11 text-base font-semibold',
+              publishDisabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100',
+            )}
+            disabled={publishDisabled}
+            onClick={() => onPublish()}
+          >
+            Publish: Make it live now
+          </Button>
+          <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -476,11 +536,7 @@ const PublishTrigger = forwardRef<
       size="sm"
       variant={enabled ? 'green' : 'ghost'}
       disabled={disabled}
-      className={cn(
-        'gap-1.5',
-        !enabled &&
-          'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 disabled:opacity-100 dark:bg-neutral-800 dark:text-neutral-400',
-      )}
+      className={cn('gap-1.5', !enabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100')}
       onClick={onClick}
     >
       <span>Publish</span>
@@ -517,6 +573,9 @@ export function PublishButtonWithPopover({
   const draftId = useDocumentSelector(selectDraftId)
   const publishedDoc = useDocumentSelector(selectDocument)
   const draftHidden = useDocumentSelector(selectDraftHidden)
+  const conflict = useDocumentSelector(selectRebaseConflict)
+  const signingAccountId = useDocumentSelector((s) => s.context.signingAccountId)
+  const isOwnConflict = !!conflict?.authorId && conflict.authorId === signingAccountId
   const isUnpublishedDraft = !!draftId && !publishedDoc?.version
   const changeCount = useUnpublishedChangeCount()
   const showPublish = !hidePublishWhenClean || isUnpublishedDraft || changeCount > 0
@@ -554,11 +613,32 @@ export function PublishButtonWithPopover({
 
   const publishNow = () => {
     if (!canPublish) return
+    // While a rebase conflict is unresolved, Publish opens the popover so the
+    // user can pick "Publish anyway" or "Reload latest" instead of silently
+    // doing nothing. This also covers the Cmd/Ctrl+Enter shortcut.
+    if (conflict) {
+      popoverState.onOpenChange(true)
+      return
+    }
     popoverState.onOpenChange(false)
     // Signed-out drafts hand off to account creation instead of publishing directly.
     if (onPublishIntercept?.()) return
     send({type: 'edit.start'})
     send({type: 'publish.start'})
+  }
+
+  const publishAnyway = () => {
+    if (!canPublish) return
+    send({type: 'rebase.dismiss'})
+    popoverState.onOpenChange(false)
+    if (onPublishIntercept?.()) return
+    send({type: 'edit.start'})
+    send({type: 'publish.start'})
+  }
+
+  const reloadLatest = () => {
+    // Keep the popover open; it re-renders without the conflict once merged.
+    send({type: 'rebase.resolveWithLatest'})
   }
 
   const handlePublishTriggerClick = (e: React.MouseEvent) => {
@@ -643,6 +723,10 @@ export function PublishButtonWithPopover({
               publishButtonRef={publishButtonRef}
               getDocumentUrl={getDocumentUrl}
               onGoToVersions={onGoToVersions}
+              conflict={conflict}
+              isOwnConflict={isOwnConflict}
+              onPublishAnyway={publishAnyway}
+              onReloadLatest={reloadLatest}
             />
           </PopoverContent>
         </Popover>
@@ -683,32 +767,6 @@ export function EditingDocToolsRight({
         existingMenuItems={existingMenuItems}
         unpublishedChildCount={unpublishedChildCount}
         hidePublishWhenClean={hidePublishWhenClean}
-        {...callbacks}
-      />
-    </div>
-  )
-}
-
-/**
- * Slim toolbar shown when a draft exists but not actively editing.
- * Must be rendered inside DocumentMachineProvider.
- */
-export function DraftActionsToolbar({
-  docId,
-  existingMenuItems,
-  unpublishedChildCount,
-  ...callbacks
-}: {
-  docId: UnpackedHypermediaId
-  existingMenuItems: MenuItemType[]
-  unpublishedChildCount?: number
-} & EditingToolbarCallbacks) {
-  return (
-    <div className="flex items-center gap-1">
-      <PublishButtonWithPopover
-        docId={docId}
-        existingMenuItems={existingMenuItems}
-        unpublishedChildCount={unpublishedChildCount}
         {...callbacks}
       />
     </div>

@@ -5,7 +5,6 @@ package com.seed.documents.v3alpha;
 import "documents/v3alpha/documents.proto";
 import "documents/v3alpha/comments.proto";
 import "google/protobuf/timestamp.proto";
-import "p2p/v1alpha/syncing.proto";
 
 option go_package = "seed/backend/genproto/documents/v3alpha;documents";
 
@@ -20,7 +19,7 @@ service Resources {
   rpc ListCitations(ListCitationsRequest) returns (ListCitationsResponse);
 
   // Makes sure a resource (and their related blobs) are pushed to a given peer.
-  rpc PushResourcesToPeer(PushResourcesToPeerRequest) returns (stream com.seed.p2p.v1alpha.AnnounceBlobsProgress);
+  rpc PushResourcesToPeer(PushResourcesToPeerRequest) returns (stream PushResourcesProgress);
 }
 
 // Request to get a single resource by its IRI.
@@ -57,6 +56,25 @@ message PushResourcesToPeerRequest {
 
   // Optional. Whether to push children documents recursively as well.
   bool recursive = 3;
+}
+
+// Progress of a push to a peer, summed over the areas pushed.
+message PushResourcesProgress {
+  // Blobs the reconciliation found to push.
+  int32 blobs_announced = 1;
+
+  // Blobs the peer already held.
+  int32 blobs_known = 2;
+
+  // Blobs the peer lacks: announced - known.
+  int32 blobs_wanted = 3;
+
+  // Wanted blobs the peer has taken so far, failures included. When it
+  // equals blobs_wanted, the push is done.
+  int32 blobs_processed = 4;
+
+  // Wanted blobs the peer couldn't take.
+  int32 blobs_failed = 5;
 }
 
 // Request to list citations of a resource.

@@ -47,7 +47,7 @@ function makeEntry(
       name: overrides.name ?? path[path.length - 1] ?? 'Untitled',
       displayPublishTime: overrides.displayPublishTime,
     },
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 

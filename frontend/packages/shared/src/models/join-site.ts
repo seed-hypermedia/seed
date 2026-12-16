@@ -61,59 +61,6 @@ export function useJoinSite({siteUid}: {siteUid: string}) {
   }
 }
 
-/** Hook for leaving a site (removing subscribe.site from a contact). */
-export function useLeaveSite({siteUid}: {siteUid: string}) {
-  const selectedAccountId = useSelectedAccountId()
-  const selectedAccountContacts = useSelectedAccountContacts()
-  const saveContact = useSaveContact()
-  const deleteContact = useDeleteContact()
-
-  // Find contact with site subscription
-  const siteContact = selectedAccountContacts.data?.find((c) => c.subject === siteUid && c.subscribe?.site)
-
-  const isOwnAccount = selectedAccountId === siteUid
-  const isSiteMember = isOwnAccount || !!siteContact
-
-  const leaveSite = async () => {
-    if (!selectedAccountId) {
-      throw new Error('No account selected')
-    }
-    if (!siteContact) {
-      return // Not a member, nothing to do
-    }
-
-    // Check if contact has profile subscription
-    const hasProfileSubscription =
-      siteContact.subscribe?.profile || (!siteContact.subscribe?.site && !siteContact.subscribe?.profile) // Legacy: implicit profile
-
-    if (hasProfileSubscription) {
-      // Update contact to remove site subscription, keep profile
-      await saveContact.mutateAsync({
-        accountUid: selectedAccountId,
-        name: siteContact.name,
-        subjectUid: siteUid,
-        subscribe: {profile: true},
-        editId: siteContact.id,
-      })
-    } else {
-      // No profile subscription, delete the contact
-      await deleteContact.mutateAsync({
-        id: siteContact.id,
-        account: siteContact.account,
-        subject: siteContact.subject,
-        signer: siteContact.signer,
-      })
-    }
-  }
-
-  return {
-    isSiteMember,
-    isPending: saveContact.isPending || deleteContact.isPending,
-    isOwnAccount,
-    leaveSite,
-  }
-}
-
 /**
  * Check if a contact has profile subscription (explicit or implicit).
  * For backwards compatibility, contacts without any subscribe field are treated as having profile=true.

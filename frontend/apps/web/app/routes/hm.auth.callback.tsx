@@ -86,13 +86,9 @@ export default function AuthCallbackRoute() {
         // Reverse Capability: session key delegates to vault account.
         const reverseCap = await blobs.createCapability(sessionSigner, accountPrincipal, 'AGENT', ts)
 
-        // Reverse Profile: session key aliases to vault account.
-        const reverseProf = await blobs.createProfileAlias(sessionSigner, accountPrincipal, ts)
-
         const publishBlobs = [
           {cid: result.capability.cid.toString(), data: result.capability.data},
           {cid: reverseCap.cid.toString(), data: reverseCap.data},
-          {cid: reverseProf.cid.toString(), data: reverseProf.data},
         ]
 
         if (result.profile) {
@@ -242,7 +238,7 @@ export default function AuthCallbackRoute() {
             </SizableText>
           </div>
           <div className="flex w-full flex-col gap-2">
-            <Button onClick={() => navigate('/', {replace: true})} className="w-full">
+            <Button variant="ghost" onClick={() => navigate('/', {replace: true})} className="w-full">
               Return Home
             </Button>
             <Button variant="outline" onClick={() => window.location.reload()} className="w-full">

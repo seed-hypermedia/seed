@@ -163,8 +163,3 @@ export const HMHeadingBlockContent = createTipTapBlock<'heading'>({
     return [headingDepthNormalizer]
   },
 })
-
-export const Heading = {
-  propSchema: {},
-  node: HMHeadingBlockContent,
-}

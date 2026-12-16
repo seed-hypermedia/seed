@@ -26,6 +26,7 @@ func TestIndexIgnoresNonScalarDocumentAttributes(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -38,7 +39,7 @@ func TestIndexIgnoresNonScalarDocumentAttributes(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -65,6 +66,7 @@ func TestIndexChangeIndexesMetadataReferences(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -83,7 +85,7 @@ func TestIndexChangeIndexesMetadataReferences(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -125,6 +127,7 @@ func TestIndexChangeIndexesEachBlockOncePerChange(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	first, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -150,7 +153,7 @@ func TestIndexChangeIndexesEachBlockOncePerChange(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{first, second, ref}))
 
@@ -189,6 +192,7 @@ func TestIterChangesDoesNotLoadResolvedAttributes(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -292,6 +296,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/delegated-session", RoleWriter, "", clock.MustNow())
@@ -307,7 +312,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	subdocChange, err := NewChange(bobSession, cid.Undef, nil, 0, ChangeBody{
@@ -317,7 +322,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityPublic)
+	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -358,6 +363,7 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToSession, err := NewCapability(alice, aliceSession.Principal(), alice.Principal(), "", RoleAgent, "", clock.MustNow())
@@ -370,7 +376,7 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -400,6 +406,7 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/shared", RoleWriter, "", clock.MustNow())
@@ -412,7 +419,7 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -478,6 +485,7 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/shared", RoleWriter, "", clock.MustNow())
@@ -577,6 +585,7 @@ func TestChangeNotAfterDependencyIsBadData(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{genesis, next, edit}))
 
 			badData, err := sqlitex.QueryOnePool[int](t.Context(), db, `SELECT COUNT(*) FROM stashed_blobs WHERE reason = 'BadData'`)

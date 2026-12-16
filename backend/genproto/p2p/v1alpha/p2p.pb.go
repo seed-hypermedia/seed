@@ -195,140 +195,6 @@ func (x *ListPeersRequest) GetListHash() string {
 	return ""
 }
 
-// Request to list spaces.
-type ListSpacesRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// How many items to return in the response.
-	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	// Token to continue listing spaces from.
-	// Sometimes, the server may decide that previously generated tokens are invalid,
-	// and return the results from the beginning, as if no token was provided.
-	// Callers should deduplicate the responses themselves if necessary, and always treat
-	// the returned page tokens as the only source of truth.
-	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ListSpacesRequest) Reset() {
-	*x = ListSpacesRequest{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListSpacesRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListSpacesRequest) ProtoMessage() {}
-
-func (x *ListSpacesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListSpacesRequest.ProtoReflect.Descriptor instead.
-func (*ListSpacesRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *ListSpacesRequest) GetPageSize() int32 {
-	if x != nil {
-		return x.PageSize
-	}
-	return 0
-}
-
-func (x *ListSpacesRequest) GetPageToken() string {
-	if x != nil {
-		return x.PageToken
-	}
-	return ""
-}
-
-// Response to list spaces.
-// The order of items in the response is determined by the server,
-// and it's expected to remain stable (i.e. mostly append-only).
-// Callers should save the returned page
-type ListSpacesResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// List of space IDs.
-	Spaces []string `protobuf:"bytes,1,rep,name=spaces,proto3" json:"spaces,omitempty"`
-	// Token for the next page.
-	// Unlike most of our other APIs this field would always be there,
-	// even if there are no more results to return.
-	// This is done to let users cache the token and use it for periodically
-	// polling for more results.
-	// To actually check whether there's more data to fetch
-	// callers should check the `has_more_results` field.
-	// Basically, the `next_page_token` field here is like a cursor,
-	// that users can store and continue fetching more results.
-	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
-	// Whether there are more results to fetch.
-	HasMoreResults bool `protobuf:"varint,3,opt,name=has_more_results,json=hasMoreResults,proto3" json:"has_more_results,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *ListSpacesResponse) Reset() {
-	*x = ListSpacesResponse{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ListSpacesResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ListSpacesResponse) ProtoMessage() {}
-
-func (x *ListSpacesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[3]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ListSpacesResponse.ProtoReflect.Descriptor instead.
-func (*ListSpacesResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *ListSpacesResponse) GetSpaces() []string {
-	if x != nil {
-		return x.Spaces
-	}
-	return nil
-}
-
-func (x *ListSpacesResponse) GetNextPageToken() string {
-	if x != nil {
-		return x.NextPageToken
-	}
-	return ""
-}
-
-func (x *ListSpacesResponse) GetHasMoreResults() bool {
-	if x != nil {
-		return x.HasMoreResults
-	}
-	return false
-}
-
 // Request Invoice request.
 type RequestInvoiceRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -348,7 +214,7 @@ type RequestInvoiceRequest struct {
 
 func (x *RequestInvoiceRequest) Reset() {
 	*x = RequestInvoiceRequest{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[4]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -360,7 +226,7 @@ func (x *RequestInvoiceRequest) String() string {
 func (*RequestInvoiceRequest) ProtoMessage() {}
 
 func (x *RequestInvoiceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[4]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -373,7 +239,7 @@ func (x *RequestInvoiceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestInvoiceRequest.ProtoReflect.Descriptor instead.
 func (*RequestInvoiceRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{4}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RequestInvoiceRequest) GetAmountSats() int64 {
@@ -422,7 +288,7 @@ type RequestInvoiceResponse struct {
 
 func (x *RequestInvoiceResponse) Reset() {
 	*x = RequestInvoiceResponse{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[5]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -434,7 +300,7 @@ func (x *RequestInvoiceResponse) String() string {
 func (*RequestInvoiceResponse) ProtoMessage() {}
 
 func (x *RequestInvoiceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[5]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -447,7 +313,7 @@ func (x *RequestInvoiceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestInvoiceResponse.ProtoReflect.Descriptor instead.
 func (*RequestInvoiceResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{5}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RequestInvoiceResponse) GetPayReq() string {
@@ -470,7 +336,7 @@ type ListPeersResponse struct {
 
 func (x *ListPeersResponse) Reset() {
 	*x = ListPeersResponse{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[6]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +348,7 @@ func (x *ListPeersResponse) String() string {
 func (*ListPeersResponse) ProtoMessage() {}
 
 func (x *ListPeersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[6]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +361,7 @@ func (x *ListPeersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPeersResponse.ProtoReflect.Descriptor instead.
 func (*ListPeersResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{6}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListPeersResponse) GetPeers() []*PeerInfo {
@@ -530,7 +396,7 @@ type AuthenticateRequest struct {
 
 func (x *AuthenticateRequest) Reset() {
 	*x = AuthenticateRequest{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[7]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -542,7 +408,7 @@ func (x *AuthenticateRequest) String() string {
 func (*AuthenticateRequest) ProtoMessage() {}
 
 func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[7]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -555,7 +421,7 @@ func (x *AuthenticateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateRequest.ProtoReflect.Descriptor instead.
 func (*AuthenticateRequest) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{7}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *AuthenticateRequest) GetAccount() []byte {
@@ -588,7 +454,7 @@ type AuthenticateResponse struct {
 
 func (x *AuthenticateResponse) Reset() {
 	*x = AuthenticateResponse{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[8]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -600,7 +466,7 @@ func (x *AuthenticateResponse) String() string {
 func (*AuthenticateResponse) ProtoMessage() {}
 
 func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[8]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -613,7 +479,7 @@ func (x *AuthenticateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateResponse.ProtoReflect.Descriptor instead.
 func (*AuthenticateResponse) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{8}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{6}
 }
 
 type Blob struct {
@@ -630,7 +496,7 @@ type Blob struct {
 
 func (x *Blob) Reset() {
 	*x = Blob{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[9]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -642,7 +508,7 @@ func (x *Blob) String() string {
 func (*Blob) ProtoMessage() {}
 
 func (x *Blob) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[9]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -655,7 +521,7 @@ func (x *Blob) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Blob.ProtoReflect.Descriptor instead.
 func (*Blob) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{9}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Blob) GetCid() []byte {
@@ -689,7 +555,7 @@ type PeerInfo struct {
 
 func (x *PeerInfo) Reset() {
 	*x = PeerInfo{}
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[10]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +567,7 @@ func (x *PeerInfo) String() string {
 func (*PeerInfo) ProtoMessage() {}
 
 func (x *PeerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[10]
+	mi := &file_p2p_v1alpha_p2p_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -714,7 +580,7 @@ func (x *PeerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerInfo.ProtoReflect.Descriptor instead.
 func (*PeerInfo) Descriptor() ([]byte, []int) {
-	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{10}
+	return file_p2p_v1alpha_p2p_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PeerInfo) GetId() string {
@@ -756,15 +622,7 @@ const file_p2p_v1alpha_p2p_proto_rawDesc = "" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x1b\n" +
-	"\tlist_hash\x18\x03 \x01(\tR\blistHash\"O\n" +
-	"\x11ListSpacesRequest\x12\x1b\n" +
-	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
-	"\n" +
-	"page_token\x18\x02 \x01(\tR\tpageToken\"~\n" +
-	"\x12ListSpacesResponse\x12\x16\n" +
-	"\x06spaces\x18\x01 \x03(\tR\x06spaces\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12(\n" +
-	"\x10has_more_results\x18\x03 \x01(\bR\x0ehasMoreResults\"\xae\x01\n" +
+	"\tlist_hash\x18\x03 \x01(\tR\blistHash\"\xae\x01\n" +
 	"\x15RequestInvoiceRequest\x12\x1f\n" +
 	"\vamount_sats\x18\x01 \x01(\x03R\n" +
 	"amountSats\x12\x18\n" +
@@ -796,12 +654,10 @@ const file_p2p_v1alpha_p2p_proto_rawDesc = "" +
 	"\tCONNECTED\x10\x01\x12\x0f\n" +
 	"\vCAN_CONNECT\x10\x02\x12\x12\n" +
 	"\x0eCANNOT_CONNECT\x10\x03\x12\v\n" +
-	"\aLIMITED\x10\x042\xeb\x03\n" +
+	"\aLIMITED\x10\x042\x8a\x03\n" +
 	"\x03P2P\x12Q\n" +
 	"\tListBlobs\x12&.com.seed.p2p.v1alpha.ListBlobsRequest\x1a\x1a.com.seed.p2p.v1alpha.Blob0\x01\x12\\\n" +
-	"\tListPeers\x12&.com.seed.p2p.v1alpha.ListPeersRequest\x1a'.com.seed.p2p.v1alpha.ListPeersResponse\x12_\n" +
-	"\n" +
-	"ListSpaces\x12'.com.seed.p2p.v1alpha.ListSpacesRequest\x1a(.com.seed.p2p.v1alpha.ListSpacesResponse\x12k\n" +
+	"\tListPeers\x12&.com.seed.p2p.v1alpha.ListPeersRequest\x1a'.com.seed.p2p.v1alpha.ListPeersResponse\x12k\n" +
 	"\x0eRequestInvoice\x12+.com.seed.p2p.v1alpha.RequestInvoiceRequest\x1a,.com.seed.p2p.v1alpha.RequestInvoiceResponse\x12e\n" +
 	"\fAuthenticate\x12).com.seed.p2p.v1alpha.AuthenticateRequest\x1a*.com.seed.p2p.v1alpha.AuthenticateResponseB'Z%seed/backend/genproto/p2p/v1alpha;p2pb\x06proto3"
 
@@ -818,38 +674,34 @@ func file_p2p_v1alpha_p2p_proto_rawDescGZIP() []byte {
 }
 
 var file_p2p_v1alpha_p2p_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_p2p_v1alpha_p2p_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_p2p_v1alpha_p2p_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_p2p_v1alpha_p2p_proto_goTypes = []any{
 	(ConnectionStatus)(0),          // 0: com.seed.p2p.v1alpha.ConnectionStatus
 	(*ListBlobsRequest)(nil),       // 1: com.seed.p2p.v1alpha.ListBlobsRequest
 	(*ListPeersRequest)(nil),       // 2: com.seed.p2p.v1alpha.ListPeersRequest
-	(*ListSpacesRequest)(nil),      // 3: com.seed.p2p.v1alpha.ListSpacesRequest
-	(*ListSpacesResponse)(nil),     // 4: com.seed.p2p.v1alpha.ListSpacesResponse
-	(*RequestInvoiceRequest)(nil),  // 5: com.seed.p2p.v1alpha.RequestInvoiceRequest
-	(*RequestInvoiceResponse)(nil), // 6: com.seed.p2p.v1alpha.RequestInvoiceResponse
-	(*ListPeersResponse)(nil),      // 7: com.seed.p2p.v1alpha.ListPeersResponse
-	(*AuthenticateRequest)(nil),    // 8: com.seed.p2p.v1alpha.AuthenticateRequest
-	(*AuthenticateResponse)(nil),   // 9: com.seed.p2p.v1alpha.AuthenticateResponse
-	(*Blob)(nil),                   // 10: com.seed.p2p.v1alpha.Blob
-	(*PeerInfo)(nil),               // 11: com.seed.p2p.v1alpha.PeerInfo
-	(*timestamppb.Timestamp)(nil),  // 12: google.protobuf.Timestamp
+	(*RequestInvoiceRequest)(nil),  // 3: com.seed.p2p.v1alpha.RequestInvoiceRequest
+	(*RequestInvoiceResponse)(nil), // 4: com.seed.p2p.v1alpha.RequestInvoiceResponse
+	(*ListPeersResponse)(nil),      // 5: com.seed.p2p.v1alpha.ListPeersResponse
+	(*AuthenticateRequest)(nil),    // 6: com.seed.p2p.v1alpha.AuthenticateRequest
+	(*AuthenticateResponse)(nil),   // 7: com.seed.p2p.v1alpha.AuthenticateResponse
+	(*Blob)(nil),                   // 8: com.seed.p2p.v1alpha.Blob
+	(*PeerInfo)(nil),               // 9: com.seed.p2p.v1alpha.PeerInfo
+	(*timestamppb.Timestamp)(nil),  // 10: google.protobuf.Timestamp
 }
 var file_p2p_v1alpha_p2p_proto_depIdxs = []int32{
-	11, // 0: com.seed.p2p.v1alpha.ListPeersResponse.peers:type_name -> com.seed.p2p.v1alpha.PeerInfo
+	9,  // 0: com.seed.p2p.v1alpha.ListPeersResponse.peers:type_name -> com.seed.p2p.v1alpha.PeerInfo
 	0,  // 1: com.seed.p2p.v1alpha.PeerInfo.connection_status:type_name -> com.seed.p2p.v1alpha.ConnectionStatus
-	12, // 2: com.seed.p2p.v1alpha.PeerInfo.updated_at:type_name -> google.protobuf.Timestamp
+	10, // 2: com.seed.p2p.v1alpha.PeerInfo.updated_at:type_name -> google.protobuf.Timestamp
 	1,  // 3: com.seed.p2p.v1alpha.P2P.ListBlobs:input_type -> com.seed.p2p.v1alpha.ListBlobsRequest
 	2,  // 4: com.seed.p2p.v1alpha.P2P.ListPeers:input_type -> com.seed.p2p.v1alpha.ListPeersRequest
-	3,  // 5: com.seed.p2p.v1alpha.P2P.ListSpaces:input_type -> com.seed.p2p.v1alpha.ListSpacesRequest
-	5,  // 6: com.seed.p2p.v1alpha.P2P.RequestInvoice:input_type -> com.seed.p2p.v1alpha.RequestInvoiceRequest
-	8,  // 7: com.seed.p2p.v1alpha.P2P.Authenticate:input_type -> com.seed.p2p.v1alpha.AuthenticateRequest
-	10, // 8: com.seed.p2p.v1alpha.P2P.ListBlobs:output_type -> com.seed.p2p.v1alpha.Blob
-	7,  // 9: com.seed.p2p.v1alpha.P2P.ListPeers:output_type -> com.seed.p2p.v1alpha.ListPeersResponse
-	4,  // 10: com.seed.p2p.v1alpha.P2P.ListSpaces:output_type -> com.seed.p2p.v1alpha.ListSpacesResponse
-	6,  // 11: com.seed.p2p.v1alpha.P2P.RequestInvoice:output_type -> com.seed.p2p.v1alpha.RequestInvoiceResponse
-	9,  // 12: com.seed.p2p.v1alpha.P2P.Authenticate:output_type -> com.seed.p2p.v1alpha.AuthenticateResponse
-	8,  // [8:13] is the sub-list for method output_type
-	3,  // [3:8] is the sub-list for method input_type
+	3,  // 5: com.seed.p2p.v1alpha.P2P.RequestInvoice:input_type -> com.seed.p2p.v1alpha.RequestInvoiceRequest
+	6,  // 6: com.seed.p2p.v1alpha.P2P.Authenticate:input_type -> com.seed.p2p.v1alpha.AuthenticateRequest
+	8,  // 7: com.seed.p2p.v1alpha.P2P.ListBlobs:output_type -> com.seed.p2p.v1alpha.Blob
+	5,  // 8: com.seed.p2p.v1alpha.P2P.ListPeers:output_type -> com.seed.p2p.v1alpha.ListPeersResponse
+	4,  // 9: com.seed.p2p.v1alpha.P2P.RequestInvoice:output_type -> com.seed.p2p.v1alpha.RequestInvoiceResponse
+	7,  // 10: com.seed.p2p.v1alpha.P2P.Authenticate:output_type -> com.seed.p2p.v1alpha.AuthenticateResponse
+	7,  // [7:11] is the sub-list for method output_type
+	3,  // [3:7] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
 	3,  // [3:3] is the sub-list for extension extendee
 	0,  // [0:3] is the sub-list for field type_name
@@ -866,7 +718,7 @@ func file_p2p_v1alpha_p2p_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_p2p_v1alpha_p2p_proto_rawDesc), len(file_p2p_v1alpha_p2p_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

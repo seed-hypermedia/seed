@@ -4,9 +4,14 @@ import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
+/** How many documents each render asked backlink counts for. */
+const requestedBacklinkCounts = vi.hoisted(() => [] as number[])
 vi.mock('@shm/shared/models/interaction-summary', () => ({
   useInteractionSummary: () => ({isLoading: false, data: {citations: 0}}),
-  useInteractionSummaries: () => [{data: {citations: 2}}, {data: {citations: 8}}],
+  useInteractionSummaries: (ids: unknown[]) => {
+    requestedBacklinkCounts.push(ids.length)
+    return ids.map((_, index) => ({data: {citations: [2, 8][index] ?? 0}}))
+  },
 }))
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -60,6 +65,7 @@ class MockIntersectionObserver {
 beforeEach(() => {
   observers = []
   navigate.mockClear()
+  requestedBacklinkCounts.length = 0
   ;(globalThis as typeof globalThis & {IntersectionObserver?: typeof IntersectionObserver}).IntersectionObserver =
     MockIntersectionObserver as unknown as typeof IntersectionObserver
   container = document.createElement('div')
@@ -93,6 +99,17 @@ function makeItems(count: number) {
 }
 
 describe('QueryBlockContent controls', () => {
+  it.each(['Table', 'List', 'Card'] as const)('sets sans typography at the %s query boundary', (style) => {
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(1)} style={style} accountsMetadata={{}} />)
+    })
+
+    const collection = container.querySelector('[class*="@container/collection"]')
+    expect(collection).not.toBeNull()
+    // The query may sit inside an editor with serif prose; child styles must not inherit it.
+    expect(collection?.classList.contains('font-sans')).toBe(true)
+  })
+
   it('shows the toolbar by default, so callers that never set it keep it', () => {
     act(() => {
       root.render(<QueryBlockContent items={makeItems(2)} style="List" accountsMetadata={{}} />)
@@ -206,6 +223,55 @@ describe('QueryBlockContent table view', () => {
       'Most cited',
       'Least cited',
     ])
+  })
+
+  it('asks for backlink counts only while the Backlinks column, a sort or a filter uses them', () => {
+    const hidden = {
+      columns: [
+        {id: 'title', visible: true},
+        {id: 'citations', visible: false},
+      ],
+    }
+
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(2)} style="Table" accountsMetadata={{}} tableConfig={hidden} />)
+    })
+    // Each count is a request per document, so a collection that shows none must not ask for any.
+    expect(Math.max(...requestedBacklinkCounts)).toBe(0)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={makeItems(2)}
+          style="Table"
+          accountsMetadata={{}}
+          tableConfig={hidden}
+          tableSorting={[{id: 'citations', desc: true}]}
+        />,
+      )
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={makeItems(2)}
+          style="Table"
+          accountsMetadata={{}}
+          tableConfig={hidden}
+          viewerFilters={[{columnId: 'citations', operator: 'greaterThan', value: '1'}]}
+        />,
+      )
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(2)} style="Table" accountsMetadata={{}} />)
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
   })
 
   it('stretches columns across the available table width while preserving horizontal overflow', () => {

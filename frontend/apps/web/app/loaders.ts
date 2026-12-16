@@ -234,19 +234,6 @@ async function getLatestDocument(resourceId: UnpackedHypermediaId) {
   return latestDocument
 }
 
-export async function loadDocument(
-  resourceId: UnpackedHypermediaId,
-  parsedRequest: ParsedRequest,
-): Promise<WebResourcePayload> {
-  const document = await getDocument(resourceId, {discover: true})
-
-  const latestDocument = await getLatestDocument(resourceId)
-  return await loadResourcePayload(resourceId, parsedRequest, {
-    document,
-    latestDocument,
-  })
-}
-
 // =============================================================================
 // PREFETCH ARCHITECTURE
 // =============================================================================
@@ -1119,85 +1106,6 @@ export async function loadSiteHeaderData(parsedRequest: ParsedRequest): Promise<
       homeMetadata: metadataResult.metadata,
       origin,
       siteHost: origin,
-    }
-  }
-}
-
-export type ProfilePagePayload = SiteHeaderPayload & {
-  profileId: UnpackedHypermediaId
-  // For SSR meta tags
-  profileName: string | null
-}
-
-/**
- * Load profile page data with prefetched account data.
- */
-export async function loadProfilePageData(
-  parsedRequest: ParsedRequest,
-  profileUid: string,
-): Promise<ProfilePagePayload> {
-  const {hostname, origin} = parsedRequest
-  const config = await getConfig(hostname)
-
-  const profileId = hmId(profileUid)
-  const prefetchCtx = createPrefetchContext()
-  const client = serverUniversalClient
-
-  // Prefetch profile account data
-  await prefetchCtx.queryClient.prefetchQuery(queryAccount(client, profileUid))
-
-  // Read profile data from cache for SSR meta tags
-  const profileData = prefetchCtx.queryClient.getQueryData(queryAccount(client, profileUid).queryKey) as {
-    metadata?: {name?: string}
-  } | null
-  const profileName = profileData?.metadata?.name || null
-
-  if (!config?.registeredAccountUid) {
-    return {
-      originHomeId: undefined,
-      homeMetadata: null,
-      origin,
-      siteHost: origin,
-      profileId,
-      profileName,
-      dehydratedState: dehydratePrefetchContext(prefetchCtx),
-    }
-  }
-
-  const homeId = hmId(config.registeredAccountUid, {latest: true})
-
-  try {
-    // Prefetch home document and directory for navigation
-    await prefetchCtx.queryClient.prefetchQuery(queryResource(client, homeId))
-    await prefetchCtx.queryClient.prefetchQuery(queryDirectory(client, homeId, 'Children'))
-
-    // Read from cache
-    const homeResource = prefetchCtx.queryClient.getQueryData(queryResource(client, homeId).queryKey) as {
-      type: 'document'
-      document: HMDocument
-    } | null
-    const homeDocument = homeResource?.type === 'document' ? homeResource.document : null
-
-    return {
-      originHomeId: homeId,
-      homeMetadata: homeDocument?.metadata || null,
-      origin,
-      siteHost: origin,
-      profileId,
-      profileName,
-      dehydratedState: dehydratePrefetchContext(prefetchCtx),
-    }
-  } catch (e) {
-    console.error('Error loading profile page data', e)
-    const metadataResult = await getMetadata(homeId)
-    return {
-      originHomeId: homeId,
-      homeMetadata: metadataResult.metadata,
-      origin,
-      siteHost: origin,
-      profileId,
-      profileName,
-      dehydratedState: dehydratePrefetchContext(prefetchCtx),
     }
   }
 }

@@ -91,6 +91,8 @@ export async function executeBrowserCommand(
     assertOrigin?: (url: string) => void
     navigate: (url: string) => void | Promise<void>
     archive: (archive: BrowserArchive) => Promise<{id: string}>
+    /** The account whose draft an archive becomes. Its images go into that space's default area. */
+    accountUid?: string
   },
 ): Promise<Record<string, unknown>> {
   const command = commandSchema.parse(raw)
@@ -278,7 +280,8 @@ export async function executeBrowserCommand(
     return {summary: 'Requested navigation; take a fresh snapshot after the page loads', url: command.url}
   }
   if (command.action === 'archive') {
-    const archive = await prepareBrowserArchive(result, (blocks) => localizeBrowserArchiveImages(guest, blocks))
+    const area = options.accountUid ? {space: options.accountUid, area: 'default' as const} : undefined
+    const archive = await prepareBrowserArchive(result, (blocks) => localizeBrowserArchiveImages(guest, blocks, area))
     options.assertActive()
     const draft = await options.archive(archive)
     return {

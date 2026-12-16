@@ -69,13 +69,13 @@ describe('loading a document route on client-side navigation', () => {
   // Remix still calls `meta` when the route's error page is showing, with no data. Throwing there
   // takes down the whole document, error page included.
   it('still produces page metadata when the load failed and there is no data', () => {
-    const source = readFileSync(join(import.meta.dirname, 'routes', '$.tsx'), 'utf8')
+    const source = readFileSync(join(import.meta.dirname, 'routes', '_document.$.tsx'), 'utf8')
 
     expect(source).toMatch(/if \(!args\.data\) return loadFailedMeta\(\)/)
   })
 
   it('is wired into both document routes, with an error page of their own', () => {
-    for (const file of ['$.tsx', '_index.tsx']) {
+    for (const file of ['_document.$.tsx', '_document._index.tsx']) {
       const source = readFileSync(join(import.meta.dirname, 'routes', file), 'utf8')
       expect(source).toMatch(/export (function|const) clientLoader\b/)
       expect(source).toMatch(/export const ErrorBoundary = DocumentLoadErrorBoundary/)

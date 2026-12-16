@@ -1,3 +1,4 @@
+import {storeBlobsInArea} from '@shm/shared/api-publish-blobs'
 import {grpcClient} from '@/client.server'
 import {OWNER_KEY_NAME, bearerMatches, changeBase, siteUrlOps} from '@/enterprise-bootstrap.server'
 import {parseRequest} from '@/request'
@@ -94,7 +95,7 @@ export const action: ActionFunction = async ({request}) => {
       {space: accountUid, path: '', genesis: base.genesis, version: change.cid.toString(), generation},
       signer,
     )
-    await grpcClient.daemon.storeBlobs({
+    await storeBlobsInArea(grpcClient, {
       blobs: [{cid: change.cid.toString(), data: change.bytes}, ...ref.blobs.map((b) => ({cid: b.cid, data: b.data}))],
     })
 
