@@ -72,7 +72,7 @@ type AppToolCallInfo = {
 - `GetAppToolCall` returns one recorded call by id. The server makes no access check: any signed account that knows the call id gets the call.
 - `ListAppToolCalls` lists a tool's recorded calls, newest first, 50 at a time unless `limit` says otherwise (at most 200). The server makes no access check: any signed account that knows the tool's id gets the calls.
 
-Each call record holds the full `input` and `output`. So never pass secrets or private data through a tool. [Tool](../tool.md) has the rules.
+Each call record holds the `input` and the `output`. A file is recorded as its name, type and size, and a value over 64 KiB is shortened. The answer to `CallAppTool` carries the whole `output`, but its `input` is the recorded one. Never pass a secret as tool input, and never return private data except inside a file. [Tool](../tool.md#calls-are-not-private) has the rules.
 
 # Reading without a signature
 
