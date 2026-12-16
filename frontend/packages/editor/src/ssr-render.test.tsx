@@ -64,6 +64,35 @@ describe('renderDocumentToHTML', () => {
     expect(html).toContain('ProseMirror-trailingBreak')
   })
 
+  it('renders a published empty list paragraph as an invisible Slot without changing signed data', () => {
+    const legacy = {
+      block: {id: 'heading', type: 'Heading', text: 'H', annotations: [], attributes: {childrenType: 'Group'}},
+      children: [
+        {
+          block: {
+            id: 'legacy-list',
+            type: 'Paragraph',
+            text: '',
+            annotations: [],
+            attributes: {childrenType: 'Unordered'},
+          },
+          children: ['a', 'b'].map((text) => ({
+            block: {id: text, type: 'Paragraph', text, annotations: [], attributes: {}},
+            children: [],
+          })),
+        },
+        {block: {id: 'tail', type: 'Paragraph', text: 'After para.', annotations: [], attributes: {}}, children: []},
+      ],
+    }
+    const html = render([legacy] as any)
+    expect(html).toContain('data-content-type="slot"')
+    expect(html.match(/data-content-type="paragraph"/g)).toHaveLength(3)
+    expect(html).toContain('After para.')
+    expect(html).toContain('>a<')
+    expect(html).toContain('>b<')
+    expect(legacy.children[0]!.block.type).toBe('Paragraph')
+  })
+
   it('renders an image block through its React node view, caption included', () => {
     const html = render([
       {
@@ -191,7 +220,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'Table Note'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     const queryClient = new QueryClient()
     const input = getQueryBlockInput(hmBlockToEditorBlock(hmBlock as any).props as any)
@@ -261,7 +290,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'Team Talks'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     queryClient.setQueryData(queryQueryBlock({request: async () => null} as any, input as any).queryKey, {
       queryTargetName: 'Home',
@@ -325,7 +354,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'A Note'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     const queryClient = new QueryClient()
     const input = getQueryBlockInput(hmBlockToEditorBlock(hmBlock as any).props as any)

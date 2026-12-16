@@ -27,6 +27,7 @@ import {
   resolveToolRowSummary,
   shortUrlLabel,
   toolCallAddress,
+  toolVersionLink,
   type ToolLinkTarget,
   type ToolRowSummary,
 } from './tool-summary'
@@ -132,7 +133,7 @@ export const ChatMessageBubble = React.memo(function ChatMessageBubble({
           />
         ) : isUser ? (
           <div className="flex items-start gap-1">
-            <div className="ml-6 min-w-0 flex-1 rounded-lg border border-sky-200 bg-sky-100 px-3 py-2 text-[13px] break-words text-slate-950 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-50 [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
+            <div className="bg-muted text-foreground ml-6 min-w-0 flex-1 rounded-lg border px-3 py-2 text-[13px] break-words [&_.ProseMirror]:!text-[13px] [&_.hm-prose]:!text-[13px]">
               {resolvedBlocks?.length ? (
                 <div className="text-foreground rounded-md bg-transparent px-1 py-0.5 [&_.ProseMirror]:!bg-transparent [&_.bn-container]:!bg-transparent [&_.bn-editor]:!bg-transparent [&_.hm-prose]:!font-sans [&_.hm-prose]:!text-base">
                   <Suspense fallback={<Markdown>{message.content || ''}</Markdown>}>
@@ -506,7 +507,8 @@ function DeliberationDivider({durationMs, first}: {durationMs: number; first: bo
  */
 function StatusUpdateRow({item}: {item: ChatToolPart}) {
   const title = getToolString(item.args, 'title')
-  const description = getToolString(item.args, 'description')
+  // A reader the transcript is private to gets the server's redaction stub as the call's input.
+  const description = getToolString(item.args, 'description') ?? getToolString(item.args, 'summary')
   const isPending = item.result === undefined && item.rawOutput === undefined
   const [detailsOpen, setDetailsOpen] = useState(false)
   // The model turn that wrote this update, on the provider's clock. A status update is the one row
@@ -1154,20 +1156,24 @@ function getToolLinks(item: ChatToolPart) {
   const output = item.rawOutput
   const links = metadata?.render.links || []
   const seen = new Set<string>()
+  const version = toolVersionLink(item)
 
-  return links.flatMap((link) => {
-    const source = link.source === 'input' ? input : output
-    const urls = getPathValues(source, link.path)
-    const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
+  return [
+    ...(version ? [version] : []),
+    ...links.flatMap((link) => {
+      const source = link.source === 'input' ? input : output
+      const urls = getPathValues(source, link.path)
+      const labels = link.labelPath ? getPathValues(source, link.labelPath) : []
 
-    return urls.flatMap((url, index) => {
-      if (typeof url !== 'string' || !url) return []
-      if (seen.has(url)) return []
-      seen.add(url)
-      const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
-      return [{url, label}]
-    })
-  })
+      return urls.flatMap((url, index) => {
+        if (typeof url !== 'string' || !url) return []
+        if (seen.has(url)) return []
+        seen.add(url)
+        const label = link.label || formatInlineValue(labels[index]) || shortUrlLabel(url)
+        return [{url, label}]
+      })
+    }),
+  ]
 }
 
 function getToolSummary(item: ChatToolPart): string | undefined {
@@ -2172,7 +2178,7 @@ function DelegateWorkDetails({
   // The panel does not thread a signing account through its bubbles, and the delegate view is the
   // only consumer that needs one — so it asks for itself rather than degrading silently.
   const selectedAccountId = useSelectedAccountId()
-  const {sessionId: transcriptSessionId} = React.useContext(ToolRowContext)
+  const {sessionId: transcriptSessionId, agentId} = React.useContext(ToolRowContext)
   const signingAccount = accountUid || selectedAccountId
   const reportedRunId = getToolString(item.rawOutput, 'runId') ?? item.child?.runId
   const brief = getToolString(item.args, 'brief')
@@ -2223,22 +2229,26 @@ function DelegateWorkDetails({
 
       {(sessionId || runId) && serverUrl ? (
         <div className="flex items-center gap-3">
-          {sessionId ? <OpenTranscriptLink sessionId={sessionId} serverUrl={serverUrl} /> : null}
-          {runId ? <OpenRunLink runId={runId} serverUrl={serverUrl} /> : null}
+          {/* A child with a transcript is read there; the run page is only for one without. */}
+          {sessionId ? (
+            <OpenTranscriptLink sessionId={sessionId} serverUrl={serverUrl} />
+          ) : runId ? (
+            <OpenRunLink runId={runId} serverUrl={serverUrl} agentId={agentId} />
+          ) : null}
         </div>
       ) : null}
     </div>
   )
 }
 
-/** The child run's own page: the durable record, reachable even when the child has no transcript. */
-function OpenRunLink({runId, serverUrl}: {runId: string; serverUrl: string}) {
+/** The child run's own page: the durable record of a child that has no transcript. */
+function OpenRunLink({runId, serverUrl, agentId}: {runId: string; serverUrl: string; agentId?: string}) {
   const clickNavigate = useClickNavigate()
   return (
     <button
       type="button"
       className="text-primary self-start text-[11px] hover:underline"
-      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl}, event)}
+      onClick={(event) => clickNavigate({key: 'agent-run', runId, serverUrl, agentId}, event)}
     >
       Open run →
     </button>
@@ -2453,6 +2463,11 @@ export function ToolCallLine({
     isDelegateToolName(item.name) && isPending && !reportedSessionId && !item.child,
   )
   const childSessionId = reportedSessionId ?? spawnedChild?.sessionId
+  // A delegation with no transcript (a script) is read on its run page, which has an address.
+  const childRunId = isDelegateToolName(item.name)
+    ? getToolString(item.rawOutput, 'runId') ?? item.child?.runId ?? spawnedChild?.id
+    : undefined
+  const clickNavigate = useClickNavigate()
   const details = getToolDetails(item)
   const summary = getToolSummary(item)
   const links = getToolLinks(item)
@@ -2545,6 +2560,12 @@ export function ToolCallLine({
                     // clickNavigate honours cmd/shift-click into a new window, like every other
                     // session row in the app.
                     onOpen={(event) => openSession({sessionId: childSessionId, serverUrl, event})}
+                  />
+                ) : childRunId && serverUrl ? (
+                  <ToolRouteLink
+                    label={summary}
+                    title={`Open ${summary}`}
+                    onOpen={(event) => clickNavigate({key: 'agent-run', runId: childRunId, serverUrl, agentId}, event)}
                   />
                 ) : (
                   <span className="text-foreground/75 min-w-0 truncate">{summary}</span>

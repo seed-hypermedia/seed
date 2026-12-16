@@ -1,3 +1,4 @@
+import {executePublication} from '@seed-hypermedia/client/publication'
 import * as publicationAssets from '@/publication-assets'
 import {envVar} from '@/config'
 import type {Database} from 'bun:sqlite'
@@ -16,7 +17,6 @@ import {
   type DelegationLimits,
   type Thoroughness,
   modelReasoningSupport,
-  modelContextWindow,
   modelSupportsImageInput,
   normalizeSeedToolName,
   seedAssistantSystemPrompt,
@@ -33,12 +33,19 @@ import {
 import {validateJsonSchemaShape, validateJsonSchemaValue} from '@/json-schema'
 import * as protocol from '@seed-hypermedia/apps-protocol'
 import * as activityTriggers from '@/activity-triggers'
-import {resolveDocsLinks, resolveDocsUrl} from '@/docs-space'
+import {
+  docsSpaceUrl,
+  resolveDocsLinks,
+  resolveDocsMarkdown,
+  resolveDocsRootMentions,
+  resolveDocsUrl,
+} from '@/docs-space'
 import * as agentMemory from '@/agent-memory'
 import {checkDocumentPageData, collectDocumentPageFiles, validateDocumentPage} from '@/document-pages'
 import {BrowserTools} from '@/browser-tools'
-import {BrowserPrivacy, containsPrivateData, privateStub} from '@/browser-privacy'
+import {BrowserPrivacy, containsPrivateData, hasOwnerAccess, privateStub, withOwnerAccess} from '@/browser-privacy'
 import * as sessionAttachments from '@/session-attachments'
+import * as toolFiles from '@/tool-files'
 import {
   buildLambdaProgram,
   CodeExecError,
@@ -75,6 +82,7 @@ import {
 import {runWorkflowInWorker} from '@/workflow-worker-host'
 import {executeWebRead, executeWebSearch, type WebToolsConfig} from '@/web-tools'
 import * as blobs from '@shm/shared/blobs'
+import * as profiles from '@seed-hypermedia/client/profile'
 import {extractViewTermFromUrl, hmId} from '@shm/shared/utils/entity-id-url'
 import {
   blocksToMarkdown,
@@ -116,8 +124,18 @@ import {
   resolveEditableDocument,
   resolveIdWithClient,
   updateComment,
+  clientBuiltDocumentUpdateBlobs,
+  documentUpdateBlobs,
+  sameDocumentVersion,
   documentToResolvedMarkdown,
   contentToResolvedMarkdown,
+  applyBlockEdits,
+  BlockEditError,
+  describeContentChange,
+  markdownUpdateTree,
+  MarkdownResolvedRangeError,
+  parentPlacementBlobs,
+  planParentPlacement,
 } from '@seed-hypermedia/client'
 import {collectMermaidBlocks} from '@seed-hypermedia/client/mermaid-validation'
 import {appEmbedBlobs, findListingApp, missingCardBlobs, resolveAppParent, withHostLock} from '@/app-children'
@@ -128,6 +146,7 @@ import {
   HM_PAGE_TYPE,
   HM_TOOL_TYPE,
   HM_TRIGGER_TYPE,
+  createDocumentUpdateBlobs,
   parentDocumentId,
   replaceContentOps,
   triggerDocumentOps,
@@ -135,10 +154,18 @@ import {
   triggerSourceToMetadata,
 } from '@seed-hypermedia/client/apps'
 import {withTimeout} from '@/poll-loop'
+import {describeMissingDocument, discoverMissingDocument} from '@/document-discovery'
+import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
-import type {CollectedBlob, DocumentOperation} from '@seed-hypermedia/client'
+import type {
+  CollectedBlob,
+  ContentChange,
+  DocumentOperation,
+  DomainResolverFn,
+  ParentPlacementPlan,
+} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
-import {HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
+import {blobVisibility, HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
   HMSigner,
   HMBlockNode,
@@ -157,13 +184,21 @@ import type {
 } from '@seed-hypermedia/client/hm-types'
 import {compileExploreQuery, parseExploreQuery, type ExplorePredicate} from '@seed-hypermedia/client/explore-query'
 import {findSeedIndexerCollision, ipldToDagJson} from '@seed-hypermedia/client/dag-json'
-import {validate as validateSchema, resolveSchema, STRUCT_URL} from '@seed-hypermedia/client/schema-engine'
+import {
+  HM_SCHEMAS,
+  schemaCid,
+  validate as validateSchema,
+  validateDefaults,
+  resolveSchema,
+  STRUCT_URL,
+} from '@seed-hypermedia/client/schema-engine'
 import {
   blobSchemaRef,
   checkDocumentSchema,
   checkSchemaDefinition,
   isPlainMap,
   loadSchemaRef,
+  newDocumentDefaults,
   withoutSchemaLink,
 } from '@seed-hypermedia/client/schema-resolve'
 import {
@@ -180,7 +215,9 @@ import * as piOpenAICodexResponses from '@earendil-works/pi-ai/api/openai-codex-
 import * as piOpenAICompletions from '@earendil-works/pi-ai/api/openai-completions.lazy'
 import * as piOpenAIResponses from '@earendil-works/pi-ai/api/openai-responses.lazy'
 import * as piOpenAICodexCatalog from '@earendil-works/pi-ai/providers/openai-codex.models'
+import * as piEstimate from '@earendil-works/pi-ai/utils/estimate'
 import * as durable from '@earendil-works/pi-durable'
+import * as contextAccounting from '@/context-accounting'
 import * as durableSession from '@/durable-session'
 import {loopLagSnapshot, providerErrorReason, recordPerf, recordPerfCount, startPerfSpan} from '@/perf'
 import {sessionPerfRollup, type SessionPerfRollup} from '@/session-perf'
@@ -242,6 +279,10 @@ const CONTINUATION_PROJECTION_COMPILER = 'projection/1'
 const CONTEXT_PRESSURE_WARN_FRACTION = 0.7
 /** Context fullness at which the runtime tells the model to continue before answering. */
 const CONTEXT_PRESSURE_URGENT_FRACTION = 0.85
+/** How far back through a session's events the last context measurement is looked for. */
+const CONTEXT_READING_MAX_EVENTS = 2_000
+/** Events read at a time while looking for that measurement. */
+const CONTEXT_READING_PAGE = 64
 
 /** Dedicated title-generation model calls a session gets per process before the runtime stops trying. */
 const MAX_TITLE_GENERATION_ATTEMPTS = 3
@@ -400,6 +441,30 @@ export class APIError extends Error {
     if (code) this.code = code
   }
 }
+
+/**
+ * The actions that start agent work: a new agent, a new session or message, a new trigger. A server
+ * with the `agents` feature off refuses them. Reading and deleting what exists stays possible.
+ */
+const AGENT_WORK_ACTIONS: ReadonlySet<string> = new Set([
+  'CreateAgent',
+  'MountAgent',
+  'CreateSession',
+  'MessageSession',
+  'RetrySession',
+  'InvokeSessionTool',
+  'CreateAgentTrigger',
+  'CombineAgentTriggers',
+])
+const AGENTS_OFF = 'This app environment does not run agents.'
+/** How many sessions the server remembers tool documentation for (see `#toolDocumentationUnread`). */
+const MAX_TOOL_DOCUMENTATION_SESSIONS = 2000
+
+/**
+ * Where a server's sandbox warm-up stands: `off` when none was asked for, `warming` while the
+ * first sandbox is being started, then `ready` or `failed` with how long it took.
+ */
+export type SandboxWarmUp = {state: 'off' | 'warming' | 'ready' | 'failed'; durationMs?: number}
 
 /** An action name the server does not dispatch. Kept out of the per-action perf metrics. */
 class UnsupportedActionError extends APIError {
@@ -897,6 +962,19 @@ function classifyRunError(error: unknown): runs.RunErrorInfo {
   }
 }
 
+/**
+ * What a script run was given and what it returned. A workflow's stored input wraps the script's
+ * own `input` argument with spawn bookkeeping (`planStepId`, `parentToolCallId`); only the argument
+ * is the script's.
+ */
+function workflowRunIO(run: runs.RunRecord): {input?: unknown; output?: unknown} {
+  const wrapped = isPlainRecord(run.input) && 'input' in run.input ? run.input.input : run.input
+  return {
+    ...(wrapped === undefined || wrapped === null ? {} : {input: wrapped}),
+    ...(run.output === undefined || run.output === null ? {} : {output: run.output}),
+  }
+}
+
 /** Public run metadata derived from a run record. */
 function runInfoFromRecord(run: runs.RunRecord): api.RunInfo {
   const inputRecord = isPlainRecord(run.input) ? run.input : undefined
@@ -1007,6 +1085,12 @@ export class Service {
   readonly #liveUserVerbs = new Map<string, number>()
   /** Whether subscription (OAuth) provider sign-in is offered (server opt-in). */
   readonly #subscriptionAuthEnabled: boolean
+  readonly #features: readonly api.AppEnvironmentFeature[]
+  /** See the `requireAgentDocument` option. */
+  readonly #requireAgentDocument: boolean
+  #sandboxWarmUp: SandboxWarmUp = {state: 'off'}
+  /** Per session, the tool documentation (tool address and version) its agent has been given. */
+  readonly #toolDocumentationGiven = new Map<string, Set<string>>()
   /** Latest released Codex CLI version, looked up for the subscription model catalog. */
   readonly #codexClientVersion = new CodexClientVersionResolver()
   /** Durable run records + dispatch queue; every agent execution goes through it. */
@@ -1105,6 +1189,15 @@ export class Service {
       providerOAuth?: ProviderOAuthManager
       /** Offer subscription (OAuth) provider sign-in. Explicit server opt-in; default off. */
       subscriptionAuth?: boolean
+      /** What this server runs (tools on their own, apps, agents); all of them when omitted. */
+      features?: readonly api.AppEnvironmentFeature[]
+      /**
+       * Agents are documents. With this on (every deployment: see main.ts), an agent can only be
+       * created at a document, and an agent from before that rule, which has none, is dormant: it
+       * keeps its chats, memory and triggers, and its owner can give it a document (`MountAgent`,
+       * which the apps do on their own), but nobody can start a chat with it or message one.
+       */
+      requireAgentDocument?: boolean
       /** Generate titles for untitled sessions with a dedicated model call (default off: tests mock providers). */
       titleGeneration?: boolean
       /** Run-queue concurrency caps; see {@link runs.RunQueue} for the defaults. */
@@ -1130,7 +1223,6 @@ export class Service {
       db,
       'SELECT id, account_id, state_dir FROM agents',
     ).all()) {
-      agentMemory.migratePrivateMemory(agent.state_dir)
       // Agents no longer hold private code tools; each authored one moves into the agent's memory.
       const moved = toolDocs.moveLambdaToolsToMemory(
         db,
@@ -1159,6 +1251,8 @@ export class Service {
     this.#web = options.web ?? {}
     this.#codeExec = options.codeExecutor ?? createCodeExecutor(options.exec ?? defaultCodeExecConfig())
     this.#subscriptionAuthEnabled = options.subscriptionAuth ?? false
+    this.#features = options.features ?? protocol.APP_ENVIRONMENT_FEATURES
+    this.#requireAgentDocument = options.requireAgentDocument === true
     this.#titleGenerationEnabled = options.titleGeneration ?? false
     this.#storage = options.storage
     this.#runQueue = new runs.RunQueue(db, {
@@ -1166,9 +1260,8 @@ export class Service {
       maxConcurrentWorkflows: options.runQueue?.maxConcurrentWorkflows,
       admit: () => this.#admitRuns(),
       executors: {
-        agent: (run) =>
-          agentMemory.withOwnerAccess(Boolean(this.#interactiveOwner(run)), () => this.#executeAgentRun(run)),
-        workflow: (run) => agentMemory.withOwnerAccess(false, () => this.#executeWorkflowRun(run)),
+        agent: (run) => withOwnerAccess(Boolean(this.#interactiveOwner(run)), () => this.#executeAgentRun(run)),
+        workflow: (run) => withOwnerAccess(false, () => this.#executeWorkflowRun(run)),
       },
       onRunChanged: (run) => this.#onRunChanged(run),
       onRunFinalized: (run) => this.#onRunFinalized(run),
@@ -1373,6 +1466,11 @@ export class Service {
   }
 
   /** Whether subscription provider sign-in is offered, for client capability display. */
+  /** What this server runs: tools on their own, apps, agents. */
+  get features(): readonly api.AppEnvironmentFeature[] {
+    return this.#features
+  }
+
   get subscriptionAuthEnabled(): boolean {
     return this.#subscriptionAuthEnabled
   }
@@ -1393,6 +1491,61 @@ export class Service {
    */
   async probeCodeExec(): Promise<CodeExecProbeResult> {
     return await this.#codeExec.probe(path.join(this.#dataDir, 'exec-probe'))
+  }
+
+  /**
+   * Whether the session has not yet been given the tool documentation `key` names, by reading the
+   * tool's document or with the result of a call, and records that it now has. Kept in memory:
+   * after a restart a call returns the documentation once more, which costs some reading and loses
+   * nothing.
+   */
+  #toolDocumentationUnread(sessionId: string, key: string): boolean {
+    let given = this.#toolDocumentationGiven.get(sessionId)
+    if (!given) {
+      // The oldest session's record goes first: an agent that comes back to it reads again.
+      if (this.#toolDocumentationGiven.size >= MAX_TOOL_DOCUMENTATION_SESSIONS)
+        this.#toolDocumentationGiven.delete(this.#toolDocumentationGiven.keys().next().value!)
+      given = new Set()
+      this.#toolDocumentationGiven.set(sessionId, given)
+    }
+    if (given.has(key)) return false
+    given.add(key)
+    return true
+  }
+
+  /** Where the one-time sandbox warm-up stands; `off` when this server was not asked for one. */
+  get sandboxWarmUp(): SandboxWarmUp {
+    return this.#sandboxWarmUp
+  }
+
+  /**
+   * Runs one empty TypeScript program in a sandbox, once, so the first tool someone runs does not
+   * pay for the sandbox's first start. That first start is slow where the runtime has not run
+   * since the machine booted: measured on a desktop at 17 s to boot the first microVM and 30 s for
+   * the first program in it, against 0.1 s and 0.02 s for the next. Health reports the state, so a
+   * client can say that the sandbox is still being prepared.
+   *
+   * A failure is recorded and nothing more: the next real run reports its own error.
+   */
+  async warmUpCodeExec(): Promise<void> {
+    if (this.#sandboxWarmUp.state !== 'off') return
+    if (!this.#codeExec.runtimes.includes('ts')) return
+    const startedAt = Date.now()
+    this.#sandboxWarmUp = {state: 'warming'}
+    // Its own empty workspace: no agent's memory and no app's files are mounted for it.
+    const stateDir = path.join(this.#dataDir, 'exec-warm-up')
+    let ok = false
+    try {
+      fs.mkdirSync(agentMemory.memoryRootPath(stateDir), {recursive: true})
+      const run = await this.#codeExec.execute({
+        principal: {accountId: 'warm-up', agentId: 'warm-up', sessionId: 'warm-up'},
+        stateDir,
+        runtime: 'ts',
+        code: 'console.log("warm")',
+      })
+      ok = run.success
+    } catch {}
+    this.#sandboxWarmUp = {state: ok ? 'ready' : 'failed', durationMs: Date.now() - startedAt}
   }
 
   /** Verifies an envelope's signature and delegation, mapping every failure to 401. */
@@ -1432,6 +1585,9 @@ export class Service {
     this.#assertClientProtocol(clientProtocol)
     const verified = await this.#verifyEnvelope(envelope)
     const action = envelope.action
+    // A server with agents turned off starts no agent work. What is already there can still be
+    // read and deleted, so nothing is stranded when someone turns agents off.
+    if (!this.#features.includes('agents') && AGENT_WORK_ACTIONS.has(action._)) throw new APIError(403, AGENTS_OFF)
     if ('agentId' in action && action.agentId) {
       envelope = {...envelope, action: {...action, agentId: agentMount.resolveAgentId(this.#db, action.agentId)}}
     } else if (action._ === 'BeginFileUpload' && action.target.kind === 'memory') {
@@ -1445,9 +1601,7 @@ export class Service {
     }
     const ownerAccountId = this.#actionAccountId(verified.accountId, envelope.action)
     const response = await withMemoryErrorsAsync(() =>
-      agentMemory.withOwnerAccess(ownerAccountId === verified.accountId, () =>
-        this.#dispatch(envelope, verified, ownerAccountId),
-      ),
+      withOwnerAccess(ownerAccountId === verified.accountId, () => this.#dispatch(envelope, verified, ownerAccountId)),
     )
     return this.#browserPrivacy.forViewer(
       downgradeResponse(response, clientProtocol, {
@@ -1471,6 +1625,7 @@ export class Service {
       encrypt: (plain) => encryptSecret(this.#db, plain),
       decrypt: (ciphertext) => decryptSecret(this.#db, ciphertext),
       serverId: this.#serverId,
+      features: this.#features,
       ...(this.#publicUrl ? {publicUrl: this.#publicUrl} : {}),
     }
   }
@@ -1634,29 +1789,6 @@ export class Service {
         this.#emit({type: 'agent-change', accountId, agent: response.agent})
         return response
       }
-      case 'UnmountAgent': {
-        const action = envelope.action
-        let nextId: string
-        try {
-          nextId = agentMount.unmountAgent(this.#db, verified.accountId, action, () => {
-            for (const upload of this.#uploads.values()) {
-              if (upload.target.kind === 'memory' && upload.target.agentId === action.agentId) {
-                throw new Error('Finish uploading files before orphaning this agent')
-              }
-            }
-          })
-        } catch (error) {
-          throw new APIError(409, errorMessage(error))
-        }
-        const response = this.#getAgent(accountId, nextId, verified.accountId)
-        this.#collaboratorAudience.delete(action.agentId)
-        this.#collaboratorAudience.delete(nextId)
-        invalidateSpaceIndex(accountId)
-        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: action.agentId})
-        this.#emit({type: 'account-change', accountId, reason: 'agent-updated', agentId: nextId})
-        this.#emit({type: 'agent-change', accountId, agent: response.agent})
-        return response
-      }
       case 'ListModelProviders':
         return this.#listModelProviders(accountId)
       case 'ListProviderModels':
@@ -1738,6 +1870,13 @@ export class Service {
           _: 'AppToolCallResponse',
           call: await this.#appRun(() =>
             appRunning.callAppTool(this.#appRunDeps(), verified.accountId, envelope.action as api.CallAppTool),
+          ),
+        }
+      case 'TestAppTool':
+        return {
+          _: 'AppToolTestResponse',
+          test: await this.#appRun(() =>
+            appRunning.testAppTool(this.#appRunDeps(), verified.accountId, envelope.action as api.TestAppTool),
           ),
         }
       case 'GetAppToolCall':
@@ -1839,6 +1978,7 @@ export class Service {
       case 'UploadAgentMemoryFileToIpfs':
         return this.#uploadAgentMemoryFileToIpfs(accountId, envelope.action.agentId, envelope.action.path)
       case 'CreateSession':
+        this.#assertAgentHasDocument(envelope.action.agentId)
         return this.#createSession(
           accountId,
           envelope.action.agentId,
@@ -1886,6 +2026,7 @@ export class Service {
           envelope.action.continueAgent,
         )
       case 'MessageSession':
+        this.#assertAgentHasDocument(this.#sessionAgentId(accountId, envelope.action.sessionId))
         this.#rememberTimezone(accountId, envelope.action.timezone)
         return this.#messageSession(
           accountId,
@@ -1931,11 +2072,37 @@ export class Service {
         return this.#signalRun(accountId, envelope.action.runId, envelope.action.signal, envelope.action.payload)
       case 'GetRunJournal':
         return this.#getRunJournal(accountId, envelope.action.runId, envelope.action.afterSeq)
+      case 'ExplainRun':
+        return this.#explainRun(accountId, envelope.action.runId, envelope.action.refresh === true)
       case 'Subscribe':
         throw new APIError(400, 'Subscribe is only supported over WebSocket')
       default:
         throw new UnsupportedActionError((envelope.action as {_?: string})._)
     }
+  }
+
+  /** The agent a session belongs to, or undefined for a session that is not this account's. */
+  #sessionAgentId(accountId: string, sessionId: string): string | undefined {
+    return (
+      stmt<{agent_id: string | null}, [string, string]>(
+        this.#db,
+        'SELECT agent_id FROM sessions WHERE id = ? AND account_id = ?',
+      ).get(sessionId, accountId)?.agent_id ?? undefined
+    )
+  }
+
+  /**
+   * Refuses to start work with an agent that has no document (see `requireAgentDocument`). Such an
+   * agent is from before agents were documents; the apps give it a document in its owner's space
+   * the next time the owner opens one. Anything that is not an agent row here is let through.
+   */
+  #assertAgentHasDocument(agentId: string | undefined): void {
+    if (!this.#requireAgentDocument || !agentId || agentId.startsWith('hm://')) return
+    if (!stmt(this.#db, 'SELECT id FROM agents WHERE id = ?').get(agentId)) return
+    throw new APIError(
+      409,
+      'This agent has no page in a space yet. Its owner gets one for it by opening Seed; it keeps its chats and memory.',
+    )
   }
 
   /**
@@ -1990,9 +2157,7 @@ export class Service {
       if (upload.target.kind === 'memory') {
         const target = upload.target
         const owner = fromAgent(target.agentId, 'writer')
-        withMemoryErrors(() =>
-          agentMemory.withOwnerAccess(owner === actorAccountId, () => agentMemory.resolveMemoryPath('', target.path)),
-        )
+        withMemoryErrors(() => agentMemory.resolveMemoryPath('', target.path))
         return owner
       }
       return fromSession(upload.target.sessionId, 'chat')
@@ -2023,7 +2188,6 @@ export class Service {
         return fromAgent(action.agentId, 'chat')
       case 'DeleteAgent':
       case 'MountAgent':
-      case 'UnmountAgent':
         return this.#requireAgentAccess(actorAccountId, action.agentId, 'owner').ownerAccountId
       case 'GetAgentTrigger':
         return fromTrigger(action.triggerId)
@@ -2072,6 +2236,9 @@ export class Service {
       case 'CancelRun':
       case 'SignalRun':
         return fromRun(action.runId, 'writer')
+      // The explanation spends the agent's model, like a chat message does.
+      case 'ExplainRun':
+        return fromRun(action.runId, 'chat')
       default:
         return actorAccountId
     }
@@ -2411,6 +2578,12 @@ export class Service {
       clientRequestId,
       {definition: rawDefinition, ...(mount ? {mount} : {})},
       async () => {
+        if (!mount && this.#requireAgentDocument) {
+          throw new APIError(
+            400,
+            'An agent is created as a document in a space. Create it from the New menu of a space in an up-to-date Seed app.',
+          )
+        }
         // The mount document's name attribute is the agent's name; the request's name only
         // matters for an agent that has no document.
         let definitionToCreate = rawDefinition
@@ -2818,7 +2991,7 @@ export class Service {
     let iconUrl = typeof metadata.icon === 'string' ? metadata.icon : undefined
     if (icon) {
       try {
-        iconUrl = await publishIconToIpfs(this.#hmServerUrl, icon)
+        iconUrl = await publishIconToIpfs(this.#hmServerUrl, accountIdFromKey, icon)
       } catch (error) {
         throw new APIError(502, `Failed to publish agent account icon to ${this.#hmServerUrl}: ${errorMessage(error)}`)
       }
@@ -3978,7 +4151,7 @@ export class Service {
     if (host.type !== 'document') throw new Error('the agent’s document is not readable')
     const space = agentDocId.uid
     const hostPath = '/' + agentDocId.path.join('/')
-    const hostCapability = await resolveCapability(client, space, publicKey, hostPath)
+    const hostCapability = await resolveCapabilitySynced(client, space, publicKey, hostPath)
     if (space !== publicKey && !hostCapability)
       throw new Error('the agent cannot write its document: give it write access from its People tab')
     const slug =
@@ -4574,7 +4747,8 @@ export class Service {
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(stateDir, filePath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes)
+    // The owner uploads it to use in their documents, so it goes where those go by default.
+    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes, {space: accountId, area: 'default'})
     return {
       _: 'UploadAgentMemoryFileToIpfsResponse',
       agentId,
@@ -5233,23 +5407,63 @@ export class Service {
 
   /** The plan as currently stored, or undefined for a session that has never published one. */
   /**
-   * The prompt size of the session's most recent model turn — input plus cache reads and writes,
-   * which together are the whole context the provider was sent — from the usage stamped on the
-   * last assistant message. Undefined until a turn has completed.
+   * The newest measured prompt in the session's log. A model response is recorded as an assistant
+   * message or, when it has no text, as tool calls; both carry its usage. Rows are read newest
+   * first and only as far as the first measurement.
    */
-  #lastPromptTokens(sessionId: string): number | undefined {
-    const rows = stmt<{event_cbor: Uint8Array}, [string]>(
-      this.#db,
-      `SELECT event_cbor FROM session_events WHERE session_id = ? ORDER BY seq DESC LIMIT 60`,
-    ).all(sessionId)
-    for (const row of rows) {
-      const payload = cbor.decode<{type?: string; role?: string; meta?: api.SessionEventMeta}>(row.event_cbor)
-      if (payload.type !== 'message' || payload.role !== 'assistant') continue
-      const usage = payload.meta?.usage
-      if (!usage) continue
-      return usage.input + usage.cacheRead + usage.cacheWrite
+  #lastContextReading(sessionId: string): protocol.EventContextReading | undefined {
+    let beforeSeq = Number.MAX_SAFE_INTEGER
+    for (let scanned = 0; scanned < CONTEXT_READING_MAX_EVENTS; scanned += CONTEXT_READING_PAGE) {
+      const rows = stmt<{seq: number; event_cbor: Uint8Array}, [string, number, number]>(
+        this.#db,
+        `SELECT seq, event_cbor FROM session_events WHERE session_id = ? AND seq < ? ORDER BY seq DESC LIMIT ?`,
+      ).all(sessionId, beforeSeq, CONTEXT_READING_PAGE)
+      for (const row of rows) {
+        const reading = protocol.eventContextReading(cbor.decode(row.event_cbor))
+        if (reading) return reading
+        beforeSeq = row.seq
+      }
+      if (rows.length < CONTEXT_READING_PAGE) return undefined
     }
     return undefined
+  }
+
+  /**
+   * Carries a conversation the provider rejected as too large into a successor. The model could
+   * not write a handoff, so the runtime writes a plain one; the projection supplies the recent
+   * exchanges and the user's exact message. Undefined when this session cannot continue.
+   */
+  #continueAfterContextOverflow(
+    accountId: string,
+    sessionId: string,
+    runId: string | undefined,
+    continueSession: AgentServicePiToolContext['continueSession'],
+    live: RunningSession,
+  ): SessionContinuationOutcome | undefined {
+    if (!continueSession || !runId) return undefined
+    const session = this.#getSessionInfo(accountId, sessionId)
+    const title = session?.title?.trim() || 'Continued conversation'
+    try {
+      continueSession(`context-overflow:${runId}`, {
+        reason: 'context_pressure',
+        title,
+        description: session?.description?.trim() || 'Continued after the previous session filled its context window.',
+        handoff: {
+          purpose: `Continue the conversation from "${title}", which outgrew the model's context window.`,
+          currentRequest: 'Answer the user message that follows this handoff.',
+          cautions: [
+            'The runtime wrote this handoff because the previous session could no longer be sent to the model. Work done there may not be summarized here: read that session before relying on or repeating it.',
+          ],
+        },
+      })
+    } catch (error) {
+      console.warn('[agents/runtime] could not continue after context overflow', {
+        sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return undefined
+    }
+    return live.continuation
   }
 
   #storedSessionPlan(accountId: string, sessionId: string): runs.RunPlanState | undefined {
@@ -5969,6 +6183,8 @@ export class Service {
       onToolProgress: () => {},
       codeExec: this.#codeExec,
       callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
+      describeAppTool: (action) => this.#appRun(() => appRunning.describeTool(this.#appRunDeps(), action)),
+      toolDocumentationUnread: (key) => this.#toolDocumentationUnread(session.id, key),
       runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
       stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
       appHistory: this.#appHistory(),
@@ -6117,7 +6333,9 @@ export class Service {
       budget?: runs.RunBudget
     } = {},
   ): Promise<api.MessageSessionResponse> {
-    const messages = normalizeMessageContent(rawContent)
+    // A trigger message is built by this server from a feed event, which can carry a whole document.
+    // The size limit guards what clients submit; applying it here dropped the firing instead.
+    const messages = normalizeMessageContent(rawContent, {limitText: opts.origin !== 'trigger'})
     const session = stmt<SessionRow, [string, string]>(
       this.#db,
       `SELECT id, account_id, agent_id, title, status, parent_session_id, run_id, plan_cbor, model_override_cbor, description, message_at, message_from, thoroughness,
@@ -6571,7 +6789,7 @@ export class Service {
     // stored (a placeholder, a truncated prompt), and the agent has not named this session yet.
     // Once the model or the user names it, the source says so and naming never runs again.
     if (!row || row.title_source !== 'system') return
-    // A title digest of a browser or private-memory session would copy signed-in page content to
+    // A title digest of a browser session would copy signed-in page content to
     // another model call. Those sessions keep their provisional title.
     if (this.#browserPrivacy.sessionIsPrivate(sessionId)) return
     this.#namingSessions.add(sessionId)
@@ -6820,6 +7038,12 @@ export class Service {
         `UPDATE trigger_firings SET status = ?, error = NULL WHERE account_id = ? AND id = ? AND run_id = ?`,
       ).run(['succeeded', run.accountId, run.triggerFiringId, run.id])
     }
+    if (run.triggerFiringId && run.status === 'succeeded' && run.id === `firing-${run.triggerFiringId}`) {
+      const pending: Promise<void> = this.#encourageCommentReply(run).finally(() =>
+        this.#pendingTriggerSessions.delete(pending),
+      )
+      this.#pendingTriggerSessions.add(pending)
+    }
   }
 
   /**
@@ -6994,7 +7218,93 @@ export class Service {
   #getRun(accountId: string, runId: string): api.GetRunResponse {
     const run = runs.getRun(this.#db, accountId, normalizeBoundedString(runId, 'Run ID', MAX_NAME_BYTES))
     if (!run) throw new APIError(404, 'Run not found')
-    return {_: 'GetRunResponse', run: this.#withChildRunCounts([run])[0]!}
+    const io = run.kind === 'workflow' ? workflowRunIO(run) : {}
+    return {
+      _: 'GetRunResponse',
+      run: this.#withChildRunCounts([run])[0]!,
+      ...(io.input === undefined ? {} : {input: io.input}),
+      ...(io.output === undefined ? {} : {output: io.output}),
+    }
+  }
+
+  /** Explanations already written, by run id and the run's `updatedAt`; small and in memory. */
+  #runExplanations = new Map<string, api.ExplainRunResponse>()
+
+  async #explainRun(accountId: string, runId: string, refresh: boolean): Promise<api.ExplainRunResponse> {
+    const run = runs.getRun(this.#db, accountId, normalizeBoundedString(runId, 'Run ID', MAX_NAME_BYTES))
+    if (!run) throw new APIError(404, 'Run not found')
+    if (!run.agentId) throw new APIError(400, 'This run has no agent to explain it')
+    const cacheKey = `${run.id}:${run.updatedAt}`
+    const kept = refresh ? undefined : this.#runExplanations.get(cacheKey)
+    if (kept) return kept
+    const definition = this.#agentDefinition(accountId, run.agentId)
+    const tree = runs.listRunTree(this.#db, accountId, run.rootRunId)
+    const children = tree.filter((candidate) => candidate.parentRunId === run.id)
+    const journal = stmt<{seq: number; entry_cbor: Uint8Array; created_at: number}, [string]>(
+      this.#db,
+      // The newest entries are the ones that explain how the run ended; a capped journal keeps them.
+      `SELECT seq, entry_cbor, created_at FROM run_journal WHERE run_id = ? ORDER BY seq DESC LIMIT 4000`,
+    )
+      .all(run.id)
+      .reverse()
+      .map((row) => ({
+        runId: run.id,
+        seq: row.seq,
+        entry: cbor.decode<Record<string, unknown>>(row.entry_cbor),
+        createdAt: row.created_at,
+      }))
+    const io = run.kind === 'workflow' ? workflowRunIO(run) : {}
+    const digest = protocol.runExplanationDigest({
+      title: run.title,
+      status: run.status,
+      ...(run.sourceText ? {sourceText: run.sourceText} : {}),
+      ...(io.input === undefined ? {} : {input: io.input}),
+      ...(io.output === undefined ? {} : {output: io.output}),
+      ...(run.error ? {error: run.error} : {}),
+      ...(run.startedAt ? {startedAt: run.startedAt} : {}),
+      ...(run.finishedAt ? {finishedAt: run.finishedAt} : {}),
+      children: children.map((child) => ({
+        id: child.id,
+        title: child.title,
+        status: child.status,
+        kind: child.kind,
+        ...(child.error ? {error: {message: child.error.message}} : {}),
+      })),
+      trace: protocol.buildRunTrace(journal),
+    })
+    const hooks: ProviderRequestHooks = {}
+    const {provider, models, model} = await this.piProviderRuntimeForTitle(accountId, definition, hooks)
+    const reasoningSupport = modelReasoningSupport(provider.type, definition.model)
+    hooks.onPayload = (payload) => {
+      const next = applyReasoningEffort(payload, definition, reasoningSupport)
+      return provider.modelDefaults ? mergePiPayloadDefaults(next, provider.modelDefaults) : next
+    }
+    const answer = await models.completeSimple(
+      model,
+      {
+        systemPrompt: protocol.RUN_EXPLAIN_SYSTEM_PROMPT,
+        messages: [{role: 'user', content: digest, timestamp: Date.now()}],
+      },
+      {maxRetries: durableSession.PROVIDER_REQUEST_MAX_RETRIES},
+    )
+    const explanation =
+      answer.stopReason === 'error' || answer.stopReason === 'aborted' ? '' : piAssistantText(answer).trim()
+    if (!explanation) {
+      throw new APIError(502, answer.errorMessage || 'The model returned no explanation; try again')
+    }
+    const response: api.ExplainRunResponse = {
+      _: 'ExplainRunResponse',
+      runId: run.id,
+      explanation,
+      ...(definition.model ? {model: definition.model} : {}),
+      createdAt: Date.now(),
+    }
+    this.#runExplanations.set(cacheKey, response)
+    // Oldest first out: a Map iterates in insertion order.
+    if (this.#runExplanations.size > 200) {
+      this.#runExplanations.delete(this.#runExplanations.keys().next().value!)
+    }
+    return response
   }
 
   /** Decorates run infos with how many children each spawned, in one grouped query. */
@@ -8312,17 +8622,28 @@ export class Service {
     ).catch(() => null)
     if (resource?.type !== 'document') return cached ?? null
     const document = resource.document
-    if (cached && cached.version === document.version) return cached
     const content = document.content ?? []
     const isCard = (node: HMBlockNode) =>
       node.block.type === 'Embed' && (node.block.attributes as {view?: string} | undefined)?.view === 'Card'
     const cards = content.filter(isCard).map((node) => String((node.block as {link?: string}).link ?? ''))
+    // The same document says the same thing, except for what its cards point at: a tool it links
+    // to can get a new name or description on its own. So the cards are read again after a while.
+    if (
+      cached &&
+      cached.version === document.version &&
+      (!cards.length || Date.now() - cached.readAt < AGENT_DOCUMENT_CARDS_TTL_MS)
+    )
+      return cached
     const entries = await Promise.all(
       cards.map(async (link) => {
         const child = unpackHmId(link)
         if (!child) return null
+        // A card that pins no version follows a document that has moved, as a call of it does, so
+        // a moved tool stays among the agent's tools. A pinned card names one exact version.
         const found = await withTimeout(
-          client.request('Resource', child),
+          child.version
+            ? client.request('Resource', child)
+            : followRedirects(client, child).then((followed) => followed.resource),
           AGENT_DOCUMENT_PROMPT_TIMEOUT_MS,
           'agent document card',
         ).catch(() => null)
@@ -8346,11 +8667,7 @@ export class Service {
       (typeof entries)[number]
     >[]
     const listing = [
-      tools.length
-        ? `\n\nYour tools (card embeds in your document; call one with call and its hm:// URL, read it for its input contract):\n${tools
-            .map(line)
-            .join('\n')}`
-        : '',
+      tools.length ? `\n\n${AGENT_TOOLS_PROMPT}\n${tools.map(line).join('\n')}` : '',
       triggers.length
         ? `\n\nYour triggers (documents that start a session with you, or call one of your tools, when something happens; read one to see when it fires, write it with options.trigger to change it):\n${triggers
             .map(line)
@@ -8369,6 +8686,7 @@ export class Service {
       version: document.version,
       blocks: content.filter((node) => !isCard(node)),
       listing,
+      readAt: Date.now(),
     }
     this.#agentDocumentPromptCache.set(agentId, next)
     return next
@@ -8392,7 +8710,10 @@ export class Service {
     ).catch(() => null)
     if (!result) return cached?.scope ?? null
     const scope = agentWriteScopeOf(result.capabilities, publicKeys, '/' + id.path.join('/'))
-    this.#agentWriteScopeCache.set(agentId, {scope, expiresAt: Date.now() + 60_000})
+    // No grant here may only mean this server's node has not received it (the owner publishes
+    // through their own): ask the network for the space, and look again soon rather than in a minute.
+    if (scope === 'none') pokeSpaceSync(client, id.uid)
+    this.#agentWriteScopeCache.set(agentId, {scope, expiresAt: Date.now() + (scope === 'none' ? 10_000 : 60_000)})
     return scope
   }
 
@@ -8462,9 +8783,13 @@ export class Service {
     // The time is not part of the prompt: it reaches the model with each turn's input (see
     // `turnStateMessages`), so this text stays byte-stable from one turn to the next and the
     // provider's prompt cache survives.
-    const sharedPrompt = seedAssistantSystemPrompt()
+    // The model is told the knowledge base by the account this server reads, here and where the Agent Guide names
+    // its root, so the links it writes open in that space. Resolved on every turn, after the cache: a dev site's
+    // key can change.
+    systemPrompt = resolveDocsRootMentions(systemPrompt)
+    const sharedPrompt = seedAssistantSystemPrompt({knowledgeBaseUrl: docsSpaceUrl()})
     const memoryPrompt =
-      '\n\nYou have a persistent memory filesystem shared across all of your sessions, addressed as ~/memory/ through your read and write verbs. Readers can browse shared memory. Paths under ~/memory/private/ are owner-only: only root interactive runs started by the owner and direct owner tool actions may access them. Private files are not mounted into code execution; use read and write to edit them. At the start of a task, check memory for relevant notes. Store durable learnings, preferences, and ongoing state as small, well-organized text files (for example ~/memory/notes/topic.md); update files by reading them and writing back the full revised content. `write` with {fromUrl} downloads web files (including binary media) into memory; `read ipfs://<cid>` fetches by CID; `write ipfs://` with {fromPath} publishes a memory file to IPFS and returns an ipfs:// URL for use in Hypermedia content (the gateway serves such a blob only once a published document or comment references it, so an ipfs:// URL alone does not display in chat). To show your user an image or other file from memory in this conversation, reference its memory path in markdown: `![caption](~/memory/path/to/image.png)`; the chat renders it inline for the owner. A markdown link `[label](~/memory/<path>)` — or a mermaid `click NodeId "~/memory/<path>"` target — opens that file in your user\'s Memory view when clicked. The Memory view shows files as they are: text as text, images as images, an HTML file as its source code. Nothing in memory ever runs. A page, a game or a widget the user can actually use exists only once it is published as a custom HTML page (`write` an hm:// document with options.page); a memory link to an HTML file hands them source code, not a page. Files your user attaches to a chat message are session-private and are NOT in memory: their metadata appears on the message, and you can read one with `read attachment:<id>` or save it with `write ~/memory/<path>` and {fromAttachment}.'
+      '\n\nYou have a persistent memory filesystem shared across all of your sessions, addressed as ~/memory/ through your read and write verbs. Anyone this agent is shared with can read your memory, so never store passwords, API keys or other secrets there. At the start of a task, check memory for relevant notes. Store durable learnings, preferences, and ongoing state as small, well-organized text files (for example ~/memory/notes/topic.md); update files by reading them and writing back the full revised content. `write` with {fromUrl} downloads web files (including binary media) into memory; `read ipfs://<cid>` fetches by CID; `write ipfs://` with {fromPath} publishes a memory file to IPFS and returns an ipfs:// URL for use in Hypermedia content (the gateway serves such a blob only once a published document or comment references it, so an ipfs:// URL alone does not display in chat). To show your user an image or other file from memory in this conversation, reference its memory path in markdown: `![caption](~/memory/path/to/image.png)`; the chat renders it inline for the owner. A markdown link `[label](~/memory/<path>)` — or a mermaid `click NodeId "~/memory/<path>"` target — opens that file in your user\'s Memory view when clicked. The Memory view shows files as they are: text as text, images as images, an HTML file as its source code. Nothing in memory ever runs. A page, a game or a widget the user can actually use exists only once it is published as a custom HTML page (`write` an hm:// document with options.page); a memory link to an HTML file hands them source code, not a page. Files your user attaches to a chat message are session-private and are NOT in memory: their metadata appears on the message, and you can read one with `read attachment:<id>` or save it with `write ~/memory/<path>` and {fromAttachment}.'
     const userActionsPrompt =
       '\n\nYour user holds the same verbs you do, on this same conversation log. Entries tagged <user_action>/<user_action_result> are actions the user ran themselves — read their results as shared ground truth you can build on without re-running them.'
     const continuationPrompt = `\n\n${SESSION_CONTINUATION_PROMPT}`
@@ -8590,6 +8915,7 @@ export class Service {
       models = piAi.createModels()
       auth = {apiKey: {name: `${providerName} API key`, resolve: async () => ({auth: {apiKey}})}}
     }
+    if (!subscription) await contextAccounting.discoverContextWindow(provider.type, baseUrl, definition.model)
     const model = piModelForDefinition(provider.type, providerName, baseUrl, definition, {subscription})
     models.setProvider(
       piAi.createProvider({
@@ -8700,6 +9026,8 @@ export class Service {
       modelAcceptsImages: model.input.includes('image'),
       codeExec: this.#codeExec,
       callAppTool: (caller, action) => this.#appRun(() => appRunning.callAppTool(this.#appRunDeps(), caller, action)),
+      describeAppTool: (action) => this.#appRun(() => appRunning.describeTool(this.#appRunDeps(), action)),
+      toolDocumentationUnread: (key) => this.#toolDocumentationUnread(session.id, key),
       runApp: (signer, action) => this.#appRun(() => appRunning.runApp(this.#appRunDeps(), signer, action)),
       stopApp: (signer, action) => this.#appRun(() => appRunning.stopApp(this.#appRunDeps(), signer, action)),
       appHistory: this.#appHistory(),
@@ -8880,10 +9208,10 @@ export class Service {
      * and never stored: everything before it — the system prompt included — stays byte-stable from
      * one turn to the next, and the turn's own requests share one prefix.
      */
-    const turnStateMessages = (): piAi.UserMessage[] => {
-      // A reader's turn in a browser or private-memory session must not see the owner's plan or
+    const turnStateMessages = (promptTokens: number | undefined): piAi.UserMessage[] => {
+      // A reader's turn in a browser session must not see the owner's plan or
       // status text; the private stub stands in for them.
-      const privateHistory = !agentMemory.hasOwnerAccess() && this.#browserPrivacy.scanSessionIsPrivate(sessionId)
+      const privateHistory = !hasOwnerAccess() && this.#browserPrivacy.scanSessionIsPrivate(sessionId)
       const blocks = [
         buildSpaceIndex({
           db: this.#db,
@@ -8894,7 +9222,9 @@ export class Service {
         }),
         run ? delegationBudgetBlock(this.#delegationStatus(run)) : undefined,
         privateHistory ? undefined : planStateBlock(this.#storedSessionPlan(accountId, sessionId)),
-        canContinueSession ? contextUsageBlock(this.#lastPromptTokens(sessionId), model.contextWindow) : undefined,
+        canContinueSession && promptTokens !== undefined
+          ? contextUsageBlock(promptTokens, model.contextWindow)
+          : undefined,
         privateHistory ? undefined : sessionStatusBlock(this.#getSessionInfo(accountId, sessionId)),
         `<current_time>${new Date().toISOString()}</current_time>`,
         userTimeBlock(this.#accountTimezones.get(accountId)),
@@ -8928,6 +9258,7 @@ export class Service {
           cacheWrite: usage.cacheWrite,
           total: usage.input + usage.output + usage.cacheRead + usage.cacheWrite,
         },
+        ...(turnImageTokens() > 0 ? {ephemeralImageTokens: turnImageTokens()} : {}),
         ...(timing ? {turn: timing} : {}),
       }
     }
@@ -8937,6 +9268,27 @@ export class Service {
     // An image rides its tool result for the turn that asked for it and no further: the durable
     // result keeps the text, and the hook below adds the image back to this turn's requests.
     const turnImages = new Map<string, piAi.ToolResultMessage['content']>()
+    const contextModel = {providerType: provider.type, modelId: definition.model}
+    /** Tokens of the images this turn is currently sending along with its tool results. */
+    const turnImageTokens = (): number => {
+      let tokens = 0
+      for (const content of turnImages.values()) {
+        for (const part of content) {
+          if (part.type === 'image') {
+            tokens += contextAccounting.estimateImageTokens(provider.type, definition.model, part.data)
+          }
+        }
+      }
+      return tokens
+    }
+    // Pressure notices raised during this turn. Each stays at the position it was added so the
+    // prompt prefix, and with it the provider's cache, is unchanged from one request to the next.
+    const contextNotices: Array<{index: number; message: piAi.UserMessage}> = []
+    let contextBandTold = 0
+    const contextOverhead =
+      piEstimate.estimateTextTokens(systemPrompt) + piEstimate.estimateTextTokens(safeJSONStringify(offeredTools))
+    const carriedContext = this.#lastContextReading(sessionId)
+    let contextOverflowed = false
 
     // Streamed text reaches subscribers as the harness commits it: partial answers are committed
     // (and so published) at most every ~100 ms, which already batches a reasoning model's hundreds
@@ -8998,6 +9350,7 @@ export class Service {
         if (message.stopReason === 'error') {
           if (!live) return
           finalError = message.errorMessage || 'Agent run failed'
+          contextOverflowed = piAi.isContextOverflow(message, model.contextWindow)
           recordPerfCount(
             `provider.error.${model.provider}.${definition.model ?? 'default'}.${providerErrorReason(finalError)}`,
           )
@@ -9018,7 +9371,10 @@ export class Service {
         // resumed after a restart asks again), the complete answer follows and the fragment is
         // not a message of its own.
         const stoppedPartial = message.stopReason === 'aborted'
-        const text = stoppedPartial && !(live && runningSession?.stopped) ? '' : piAssistantText(message)
+        // A link the model wrote to `hm://hyper.media` goes to the knowledge base this server reads: a client would
+        // resolve the domain to the production docs. The harness keeps the model's own wording.
+        const text =
+          stoppedPartial && !(live && runningSession?.stopped) ? '' : resolveDocsMarkdown(piAssistantText(message))
         if (text.trim()) {
           this.#emit({type: 'session-partial', accountId, agentId: session.agentId, sessionId, partialId, done: true})
           const appended = this.#appendSessionEvent(
@@ -9451,19 +9807,73 @@ export class Service {
                   else signal.addEventListener('abort', () => reject(signal.reason), {once: true})
                 })
               }
-              turnState ??= {index: request.messages.length, messages: turnStateMessages()}
-              const messages = request.messages.map((message) => {
-                if (message.role !== 'toolResult') return message
-                const images = turnImages.get(message.toolCallId)
-                return images ? {...message, content: images} : message
-              })
-              return {
-                messages: [
-                  ...messages.slice(0, turnState.index),
-                  ...turnState.messages,
-                  ...messages.slice(turnState.index),
-                ],
+              const withImages = () =>
+                request.messages.map((message) => {
+                  if (message.role !== 'toolResult') return message
+                  const images = turnImages.get(message.toolCallId)
+                  return images ? {...message, content: images} : message
+                })
+              const estimate = (messages: readonly piAi.Message[]) =>
+                contextAccounting.estimateNextPromptTokens(messages, contextModel, {
+                  overheadTokens: contextOverhead,
+                  ...(carriedContext ? {carriedPromptTokens: protocol.contextTokensOfReading(carriedContext)} : {}),
+                  // Images measured in an earlier run are not part of this one's prompts.
+                  ...(turnCount === 0 && carriedContext
+                    ? {measuredDiscountTokens: carriedContext.ephemeralImageTokens}
+                    : {}),
+                })
+              let messages = withImages()
+              let promptTokens = estimate(messages)
+              // Images are the one part of a prompt that can be left out without losing the record:
+              // the tool result keeps its text. Oldest go first, and only when the prompt cannot fit.
+              const shedImages: string[] = []
+              for (const callId of [...turnImages.keys()]) {
+                if (promptTokens < model.contextWindow) break
+                turnImages.delete(callId)
+                shedImages.push(callId)
+                messages = withImages()
+                promptTokens = estimate(messages)
               }
+              if (!turnState) {
+                turnState = {
+                  index: request.messages.length,
+                  messages: turnStateMessages(carriedContext || turnCount > 0 ? promptTokens : undefined),
+                }
+                contextBandTold = contextPressureBand(promptTokens / model.contextWindow)
+              } else if (canContinueSession) {
+                const band = contextPressureBand(promptTokens / model.contextWindow)
+                if (band > contextBandTold) {
+                  contextBandTold = band
+                  contextNotices.push({
+                    index: request.messages.length,
+                    message: {
+                      role: 'user',
+                      content: contextUsageBlock(promptTokens, model.contextWindow)!,
+                      timestamp: Date.now(),
+                    },
+                  })
+                }
+              }
+              if (shedImages.length) {
+                contextNotices.push({
+                  index: request.messages.length,
+                  message: {
+                    role: 'user',
+                    content: `<context_notice>${shedImages.length} image(s) shown earlier in this turn were removed because the prompt no longer fit this model's context window. Their tool results remain as text.</context_notice>`,
+                    timestamp: Date.now(),
+                  },
+                })
+              }
+              const insertions = [
+                {index: turnState.index, messages: turnState.messages},
+                ...contextNotices.map((notice) => ({index: notice.index, messages: [notice.message]})),
+              ]
+              const sent: piAi.Message[] = []
+              for (let index = 0; index <= messages.length; index += 1) {
+                for (const insertion of insertions) if (insertion.index === index) sent.push(...insertion.messages)
+                if (index < messages.length) sent.push(messages[index]!)
+              }
+              return {messages: sent}
             },
           }),
         ],
@@ -9695,6 +10105,19 @@ export class Service {
             ? `Model not found: ${model.provider}/${definition.model}`
             : `Agent run ended without an answer (${settled.reason})`
     }
+    if (finalError && contextOverflowed) {
+      // The provider refused the prompt as too large, so this session cannot answer. When it can
+      // continue, the conversation moves to a successor that answers the same message.
+      const continued = this.#continueAfterContextOverflow(
+        accountId,
+        sessionId,
+        run?.id,
+        continuationToolContext.continueSession,
+        live,
+      )
+      if (continued) throw new SessionContinuedError(continued)
+      finalError = `This conversation no longer fits the context window of ${definition.model}. Start a new session or switch to a model with a larger window. (${finalError})`
+    }
     if (finalError) {
       const recovery = await this.#recoverSubscriptionAuth(accountId, provider, finalError)
       if (recovery === 'refreshed') {
@@ -9806,8 +10229,8 @@ export class Service {
     // Results that arrived for calls the conversation already answered with a placeholder.
     const late: {toolCallId: string; output?: unknown; error?: string; createdAt: number}[] = []
     let appendable = sync.importedSeq > 0
-    // A session that used the browser or private memory is rebuilt from the log on every turn:
-    // the durable conversation would otherwise carry owner-only content into a reader's turn
+    // A session that used the browser is rebuilt from the log on every turn:
+    // the durable conversation would otherwise carry the owner's page content into a reader's turn
     // (or a reader's redacted copy into the owner's). #piMessages redacts by the run's access.
     if (this.#browserPrivacy.scanSessionIsPrivate(sessionId)) appendable = false
     let interrupted = false
@@ -10019,14 +10442,14 @@ export class Service {
    * `left` names events to leave out: messages another run will put to the model itself.
    */
   #piMessages(sessionId: string, left: ReadonlySet<string> = new Set()): unknown[] {
-    const privateSession = !agentMemory.hasOwnerAccess() && this.#browserPrivacy.scanSessionIsPrivate(sessionId)
+    const privateSession = !hasOwnerAccess() && this.#browserPrivacy.scanSessionIsPrivate(sessionId)
     const events = stmt<SessionEventRow, [string, number]>(
       this.#db,
       `SELECT id, session_id, seq, event_cbor, created_at FROM session_events WHERE session_id = ? AND seq > ? ORDER BY seq ASC`,
     )
       .all(sessionId, 0)
       .map(sessionEventRowToInfo)
-      .map((event) => (agentMemory.hasOwnerAccess() ? event : this.#browserPrivacy.event(event, privateSession)))
+      .map((event) => (hasOwnerAccess() ? event : this.#browserPrivacy.event(event, privateSession)))
 
     // Pass 1 — index every durable tool_result by call id. Providers require tool results to sit
     // DIRECTLY after the assistant message that made the calls, but the durable event order
@@ -10846,10 +11269,11 @@ export class Service {
       this.#db,
       `SELECT config_cbor FROM model_providers WHERE account_id = ? AND name = ?`,
     ).get(accountId, effective.modelProvider)
-    if (!providerRow) return modelContextWindow('', effective.model)
+    if (!providerRow) return protocol.modelContextWindow('', effective.model)
     const provider = cbor.decode<api.ModelProviderConfig>(providerRow.config_cbor)
     const subscription = provider.authMode === 'subscription'
-    return piModelForDefinition(provider.type, provider.type, '', effective, {subscription}).contextWindow
+    const baseUrl = subscription ? '' : resolveProviderBaseUrl(provider.type, provider.baseUrl)
+    return piModelForDefinition(provider.type, provider.type, baseUrl, effective, {subscription}).contextWindow
   }
 
   #getSessionTriggerContext(accountId: string, sessionId: string): api.AgentSessionTriggerContext | null {
@@ -11720,7 +12144,10 @@ export class Service {
           return start()
         })
       : start()
-    const lane = dispatch.then(() => this.#waitForRunEnd(runId, TRIGGER_LANE_MAX_WAIT_MS))
+    // The reply follow-up (see #encourageCommentReply) is part of the same firing's work.
+    const lane = dispatch
+      .then(() => this.#waitForRunEnd(runId, TRIGGER_LANE_MAX_WAIT_MS))
+      .then(() => this.#waitForRunEnd(`${runId}${COMMENT_REPLY_CHECK_SUFFIX}`, TRIGGER_LANE_MAX_WAIT_MS))
     this.#triggerLanes.set(trigger.id, lane)
     void lane.finally(() => {
       if (this.#triggerLanes.get(trigger.id) === lane) {
@@ -11730,6 +12157,63 @@ export class Service {
     })
     this.#pendingTriggerSessions.add(dispatch)
     void dispatch.finally(() => this.#pendingTriggerSessions.delete(dispatch))
+  }
+
+  /**
+   * One follow-up for a comment trigger whose run ended on an answer that was never posted.
+   *
+   * The person who commented is not in the agent's session, so an answer left there is silence to them —
+   * and the run still counts as succeeded. This asks once, in the same thread, whether that was
+   * meant: it names the exact reply call and leaves staying silent as a valid outcome, because
+   * some agents are set up to read mentions without answering. It never posts anything itself.
+   * Skipped when a comment was posted, when the run ended with no message at all (nothing to
+   * post), and when the thread was given a tool list without write. The follow-up's run id
+   * derives from the firing and is not itself a firing run, so it happens at most once.
+   */
+  async #encourageCommentReply(run: runs.RunRecord): Promise<void> {
+    if (!run.triggerFiringId || !run.sessionId) return
+    try {
+      const firing = stmt<{trigger_id: string; activity_cbor: Uint8Array}, [string, string]>(
+        this.#db,
+        `SELECT trigger_id, activity_cbor FROM trigger_firings WHERE account_id = ? AND id = ?`,
+      ).get(run.accountId, run.triggerFiringId)
+      if (!firing) return
+      const reply = triggerCommentReplyCall(cbor.decode<activityTriggers.ActivityFeedEvent>(firing.activity_cbor))
+      if (!reply) return
+      const trigger = this.#getAgentTriggerInfo(run.accountId, firing.trigger_id)
+      const tools = trigger?.continuation?.kind === 'newThread' ? trigger.continuation.tools : undefined
+      if (tools && !tools.includes('write')) return
+      const state = commentReplyStateFromEvents(this.#db, run.sessionId)
+      if (state.postedComment || !state.lastAssistantText) return
+      await this.#messageSessionOnce(
+        run.accountId,
+        run.sessionId,
+        [
+          {
+            type: 'text',
+            text: [
+              '<reply_check>',
+              'Automated check, not a message from a person. Your run ended without posting a comment, so the person who commented has seen nothing: they are not in this session, and your last message is only here.',
+              `If that message was meant for them, post it now as a threaded reply: ${reply}`,
+              'If you already replied another way, or not replying is what your instructions call for here, post nothing and answer with one line saying so.',
+              '</reply_check>',
+            ].join('\n'),
+          },
+        ],
+        {origin: 'trigger', background: true, runId: `${run.id}${COMMENT_REPLY_CHECK_SUFFIX}`},
+      )
+      console.log('[Agents Trigger] Comment run ended without a reply; follow-up enqueued', {
+        accountId: run.accountId,
+        triggerId: firing.trigger_id,
+        sessionId: run.sessionId,
+      })
+    } catch (error) {
+      console.warn('[Agents Trigger] Comment reply follow-up failed', {
+        accountId: run.accountId,
+        sessionId: run.sessionId,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
 
   /** Resolves when the run has ended (or parked, or is not there), or after `maxWaitMs`. */
@@ -11890,14 +12374,20 @@ type SessionTriggerRow = {
   prompt: string
 }
 
+/**
+ * Publishes a Profile for the signing identity with a new name and, when given, a new avatar.
+ * The new Profile replaces the current one, so it carries over every other field of it.
+ */
 async function publishSigningIdentityProfile(
   hmServerUrl: string,
   keyPair: blobs.NobleKeyPair,
   name: string,
   avatar?: string,
 ): Promise<void> {
-  const profile = await blobs.createProfile(keyPair, {name, avatar}, Date.now())
-  await createSeedClient(hmServerUrl).publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+  const client = createSeedClient(hmServerUrl)
+  const previous = await profiles.loadProfile(client, blobs.principalToString(keyPair.principal))
+  const profile = await blobs.updateProfile(keyPair, previous, {name, ...(avatar ? {avatar} : {})}, Date.now())
+  await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 }
 
 /** Reads a published blob's raw bytes from the IPFS gateway; null when the gateway does not have it. */
@@ -11996,7 +12486,8 @@ async function readIpfsObject(
 ): Promise<Record<string, unknown>> {
   const client = createSeedClient(context.hmServerUrl, {fetch: fetchWithReadDeadline})
   const got = await client.request('GetCID', {cid}).catch((error) => {
-    throw new APIError(404, `No object at ipfs://${cid}: ${error instanceof Error ? error.message : String(error)}`)
+    const message = error instanceof Error ? error.message : String(error)
+    throw new APIError(404, `No object at ipfs://${cid}: ${message}${notPublicSchemaHint(message)}`)
   })
   const value = (got as {value?: unknown} | undefined)?.value
   if (value === undefined) throw new APIError(404, `No object at ipfs://${cid}`)
@@ -12046,16 +12537,24 @@ async function readIpfsObject(
   }
 }
 
-async function publishBytesToIpfs(hmServerUrl: string, data: Uint8Array): Promise<{cid: string; url: string}> {
+async function publishBytesToIpfs(
+  hmServerUrl: string,
+  data: Uint8Array,
+  area: IpfsPublishArea,
+): Promise<{cid: string; url: string}> {
   const chunked = await fileToIpfsBlobs(data)
   const client = createSeedClient(hmServerUrl)
-  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch})
+  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch, ...area})
   return {cid: chunked.cid, url: `ipfs://${chunked.cid}`}
 }
 
-/** Publishes avatar bytes as UnixFS and returns their `ipfs://` URI. */
-async function publishIconToIpfs(hmServerUrl: string, icon: api.SigningIdentityIcon): Promise<string> {
-  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data))
+/** Publishes avatar bytes as UnixFS into the account's public area, beside its Profile, and returns their `ipfs://` URI. */
+async function publishIconToIpfs(
+  hmServerUrl: string,
+  accountId: string,
+  icon: api.SigningIdentityIcon,
+): Promise<string> {
+  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data), {space: accountId, area: 'public'})
   return url
 }
 
@@ -12146,8 +12645,7 @@ function formatMemoryLine(summary: agentMemory.AgentMemorySummary): string {
 
 /** Refreshes one memory line off the prompt path; at most one refresh per state dir in flight. */
 function scheduleMemorySummaryRefresh(stateDir: string): void {
-  const summaryKey = `${stateDir}#${agentMemory.hasOwnerAccess() ? 'owner' : 'reader'}`
-  const cached = memorySummaryCache.get(summaryKey)
+  const cached = memorySummaryCache.get(stateDir)
   if (cached?.refreshing) return
   if (cached) cached.refreshing = true
   void (async () => {
@@ -12161,8 +12659,8 @@ function scheduleMemorySummaryRefresh(stateDir: string): void {
       walkMs < MEMORY_SUMMARY_FREE_WALK_MS
         ? 0
         : Math.min(walkMs * MEMORY_SUMMARY_HOLD_FACTOR, MEMORY_SUMMARY_MAX_HOLD_MS)
-    const changed = memorySummaryCache.get(summaryKey)?.line !== line
-    memorySummaryCache.set(summaryKey, {line, walkedAt: Date.now(), holdMs})
+    const changed = memorySummaryCache.get(stateDir)?.line !== line
+    memorySummaryCache.set(stateDir, {line, walkedAt: Date.now(), holdMs})
     // The line is baked into cached space indexes; drop them so the next prompt picks it up. The
     // rest of an index rebuild is a few small SQL reads.
     if (changed) spaceIndexCache.clear()
@@ -12178,8 +12676,7 @@ export function invalidateSpaceIndex(accountId: string, agentId?: string): void 
 }
 
 export function buildSpaceIndex(input: SpaceIndexInput): string {
-  const visibility = agentMemory.hasOwnerAccess() ? 'owner' : 'reader'
-  const cacheKey = `${input.accountId}/${input.agentId}#${[...input.callableTools].sort().join(',')}#${visibility}`
+  const cacheKey = `${input.accountId}/${input.agentId}#${[...input.callableTools].sort().join(',')}`
   const cached = spaceIndexCache.get(cacheKey)
   if (cached !== undefined) return cached
 
@@ -12209,8 +12706,7 @@ export function buildSpaceIndex(input: SpaceIndexInput): string {
   }
 
   let memoryLine: string
-  const summaryKey = `${input.stateDir}#${visibility}`
-  const cachedSummary = memorySummaryCache.get(summaryKey)
+  const cachedSummary = memorySummaryCache.get(input.stateDir)
   if (cachedSummary && Date.now() - cachedSummary.walkedAt < cachedSummary.holdMs) {
     memoryLine = cachedSummary.line
   } else if (cachedSummary && cachedSummary.holdMs > 0) {
@@ -12229,7 +12725,7 @@ export function buildSpaceIndex(input: SpaceIndexInput): string {
       walkMs < MEMORY_SUMMARY_FREE_WALK_MS
         ? 0
         : Math.min(walkMs * MEMORY_SUMMARY_HOLD_FACTOR, MEMORY_SUMMARY_MAX_HOLD_MS)
-    memorySummaryCache.set(summaryKey, {line: memoryLine, walkedAt: Date.now(), holdMs})
+    memorySummaryCache.set(input.stateDir, {line: memoryLine, walkedAt: Date.now(), holdMs})
   }
 
   const triggers = stmt<{name: string; enabled: number}, [string, string]>(
@@ -12644,6 +13140,13 @@ type TriggerAutomationFailure = {
   code?: string
 }
 
+/**
+ * Builds the message a trigger firing sends to its session: prompt, reply hint, context and instructions.
+ *
+ * The context carries the feed event whole. A doc-update event holds the entire updated document, so
+ * this message can be far larger than anything a person sends; trigger messages are exempt from
+ * MAX_MESSAGE_TEXT_BYTES for that reason (see normalizeMessageContent).
+ */
 export async function triggerPromptMessage(
   trigger: api.AgentTriggerInfo,
   firingId: string,
@@ -12652,11 +13155,24 @@ export async function triggerPromptMessage(
   failure?: TriggerAutomationFailure,
 ): Promise<api.MessageSession['content']> {
   const thread = await triggerThreadContext(event, client)
+  const reply = triggerCommentReplyCall(event)
   return [
     {
       type: 'text',
       text: [
         await promptBlocksToResolvedMarkdown(normalizePromptBlocks(trigger.prompt, 'Trigger prompt'), client),
+        // Ahead of the context on purpose: a model that reads "respond" and then a page of JSON
+        // answers in this thread, where the person who commented never sees it.
+        ...(reply
+          ? [
+              '',
+              '<how_to_reply>',
+              'A comment started this session. The person who wrote it is not in this session and will never see your messages here. Your answer reaches them only if you post it as a reply comment, with this call:',
+              reply,
+              'Post that comment before you finish. If the prompt above or your own instructions say not to answer this comment, post nothing.',
+              '</how_to_reply>',
+            ]
+          : []),
         '',
         '<trigger_context>',
         safeJSONStringify(
@@ -12691,6 +13207,60 @@ export async function triggerPromptMessage(
       ].join('\n'),
     },
   ]
+}
+
+/** The comment a trigger activity is about, when it is one a reply can be threaded under. */
+function triggerActivityComment(
+  event: activityTriggers.ActivityFeedEvent,
+): {id: string; targetAccount: string; targetPath: string} | null {
+  const comment = event.comment
+  if (!isRecord(comment) || typeof comment.id !== 'string' || typeof comment.targetAccount !== 'string') return null
+  return {
+    id: comment.id,
+    targetAccount: comment.targetAccount,
+    targetPath: typeof comment.targetPath === 'string' ? comment.targetPath : '',
+  }
+}
+
+/** The exact write call that replies under the comment behind a trigger activity, or null. */
+function triggerCommentReplyCall(event: activityTriggers.ActivityFeedEvent): string | null {
+  const comment = triggerActivityComment(event)
+  if (!comment) return null
+  return `write {address: ${JSON.stringify(
+    commentTargetAddress(comment),
+  )}, content: <your reply>, options: {action: "comment", replyTo: ${JSON.stringify(comment.id)}}}`
+}
+
+/**
+ * What a finished comment-trigger thread shows about replying: whether a comment write went
+ * through, and the text of the agent's last message. A thread that ends on a message with no comment
+ * posted is the case worth a follow-up (see #encourageCommentReply).
+ */
+export function commentReplyStateFromEvents(
+  db: Database,
+  sessionId: string,
+): {postedComment: boolean; lastAssistantText: string} {
+  const rows = stmt<{event_cbor: Uint8Array}, [string]>(
+    db,
+    `SELECT event_cbor FROM session_events WHERE session_id = ? ORDER BY seq ASC`,
+  ).all(sessionId)
+  let postedComment = false
+  let lastAssistantText = ''
+  for (const row of rows) {
+    let event: {type?: string; name?: string; output?: unknown; role?: string; content?: unknown}
+    try {
+      event = cbor.decode(row.event_cbor)
+    } catch {
+      continue
+    }
+    // The result, not the call: a comment write that failed left the person with nothing.
+    if (event.type === 'tool_result' && event.name === 'write' && isRecord(event.output)) {
+      if (event.output.command === 'comment.create' && typeof event.output.commentId === 'string') postedComment = true
+    } else if (event.type === 'message' && event.role === 'assistant') {
+      lastAssistantText = typeof event.content === 'string' ? event.content.trim() : ''
+    }
+  }
+  return {postedComment, lastAssistantText}
 }
 
 function safeJSONStringify(value: unknown, space?: number): string {
@@ -12811,7 +13381,7 @@ function promptBlocksToMarkdown(blocks: HMBlockNode[]): string {
 function stripPromptMarkdownArtifacts(markdown: string): string {
   return markdown
     .replace(/^---\n---\n\n?/, '')
-    .replace(/[ \t]*<!-- id:[^>]+ -->/g, '')
+    .replace(/[ \t]*<!-- id:.*? -->/g, '')
     .trim()
 }
 
@@ -13940,7 +14510,8 @@ function withProviderRequestHooks(streams: piAi.ProviderStreams, hooks: Provider
       ...options,
       onPayload: async (payload: unknown, model: piAi.Model<piAi.Api>) => {
         const next = (await options?.onPayload?.(payload, model)) ?? payload
-        return hooks.onPayload ? hooks.onPayload(next) : next
+        const hookedPayload = hooks.onPayload ? hooks.onPayload(next) : next
+        return model.api === 'openai-codex-responses' ? codexInstructionsAsInput(hookedPayload) : hookedPayload
       },
     }) as T
   const observed = (inner: piAi.AssistantMessageEventStream): piAi.AssistantMessageEventStream => {
@@ -14021,7 +14592,7 @@ function piModelForDefinition(
     // Image input gates whether view_attachment returns actual image content to the model.
     input: modelSupportsImageInput(type, definition.model) ? ['text', 'image'] : ['text'],
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0},
-    contextWindow: modelContextWindow(type, definition.model),
+    contextWindow: contextAccounting.resolveContextWindow(type, definition.model, baseUrl),
     maxTokens: 16384,
   }
 }
@@ -14046,7 +14617,7 @@ export type AgentServicePiToolContext = WriteToolContext & {
   web: WebToolsConfig
   /** Called after a write mutates the agent's triggers, so clients watching the Triggers tab refresh. */
   onTriggersChange?: () => void
-  /** Agent state directory holding the private memory filesystem. */
+  /** Agent state directory holding the memory filesystem. */
   stateDir: string
   /** Session this run belongs to, scoping attachment addresses. */
   sessionId: string
@@ -14061,8 +14632,19 @@ export type AgentServicePiToolContext = WriteToolContext & {
   /** Calls a tool of an app running on this server (`call` with a tool's hm:// URL). */
   callAppTool?: (
     caller: string,
-    action: {appId: string; toolId: string; input: unknown},
+    action: {appId?: string; toolId: string; input: unknown; preferHost?: string},
   ) => Promise<api.AppToolCallInfo>
+  /** A tool as `call` needs to know it before running it: the version that would run and its documentation. */
+  describeAppTool?: (action: {
+    toolId: string
+    preferHost?: string
+  }) => Promise<{version: string | null; name: string; content: HMBlockNode[]}>
+  /**
+   * Whether this session does not yet have the documentation `key` names (a tool at one version):
+   * the agent has not read the tool's document, and no call has returned it. Asking counts as
+   * giving it: the next answer for the same key is false.
+   */
+  toolDocumentationUnread?: (key: string) => boolean
   /** Runs an app on this server as one of the agent's signers (`write` with `options.action: "run"`). */
   runApp?: (signer: string, action: {appId: string; privateConfig?: Record<string, unknown>}) => Promise<api.AppRunInfo>
   /** Stops an app on this server (`write` with `options.action: "stop"`). */
@@ -14129,6 +14711,8 @@ type ParsedWriteDocumentContent = {
   ops: DocumentOperation[]
   metadata: HMMetadata
   blocks: HMBlockNode[]
+  /** How the body was written. Markdown says less than blocks do, so an update compares it differently. */
+  format?: 'markdown' | 'json'
 }
 
 /**
@@ -15029,6 +15613,9 @@ function withPageResult(
   folder: WritePageFolder | undefined,
   tool?: WriteToolFolder,
 ): Record<string, unknown> {
+  // A write that changed nothing published nothing: its message already says so, and "is
+  // published" beside it would read as a new revision.
+  const unchanged = result.unchanged === true
   if (tool && !result.error)
     return {
       ...result,
@@ -15036,8 +15623,12 @@ function withPageResult(
       code: tool.code,
       toolFiles: tool.files,
       toolBytes: tool.bytes,
-      instructions:
-        'The tool is published and listed in its app. Nothing runs tools yet: the code was parsed and its default export checked, not executed. Write to the same address with options.tool again to publish a new revision.',
+      ...(unchanged
+        ? {}
+        : {
+            instructions:
+              'The tool is published. Its code was parsed and its default export checked, not executed: call the tool by its hm:// URL to run it. Directly under an app or an agent it is listed there and runs with that host, which supplies the config the tool declares. Anywhere else it stands on its own: only someone who can write its space can call it, and its secrets are set by writing its address with options.action "run" and privateConfig. The body of this document is the tool’s documentation: say there how to use it, what to prepare before a call and what to do with the result, because every agent is handed it before its first call. Write to the same address with options.tool again to publish a new revision.',
+          }),
     }
   if (!folder) return result
   const id = typeof result.id === 'string' ? result.id : undefined
@@ -15050,7 +15641,7 @@ function withPageResult(
     pageBytes: folder.bytes,
     pageValidation: {...folder.validation, bundle: folder.html},
     ...(folder.dataAccess ? {pageDataAccess: folder.dataAccess} : {}),
-    ...(id
+    ...(id && !(unchanged && !result.dryRun)
       ? {
           instructions:
             (result.dryRun
@@ -15060,6 +15651,43 @@ function withPageResult(
             '); pages open in the full document view. Chat page embeds are temporarily disabled. Scripts were syntax-checked, but the page was not opened or interaction-tested by this tool. Durable page data must use schema-bound Seed resources configured before the UI (read ~/tools/write/pages). This tool has not verified data persistence: test create/read/update and reopen with local state empty. seed.storage is only for optional local UI preferences or temporary drafts; it does not sync. Use seed.open(hmUrl) or ordinary hm:// anchors for content links. Check seed.runtime() in the target host before relying on newer SDK methods. Write to the same address with options.page again to publish a new revision.',
         }
       : {}),
+  }
+}
+
+/** Asks an HM server which account a site's domain is registered to, to resolve the site's web addresses. */
+function domainAccountResolver(serverUrl: string): DomainResolverFn {
+  return async (hostname) => {
+    const domain = await createSeedClient(serverUrl, {fetch: fetchWithReadDeadline}).request('GetDomain', {
+      domain: hostname,
+    })
+    return domain.registeredAccountUid
+  }
+}
+
+/** Whether a write address names a document by its site: a web address, or `hm://<domain>/<path>`. */
+function isSiteAddress(address: string): boolean {
+  if (address.startsWith('https://') || address.startsWith('http://')) return true
+  return address.startsWith('hm://') && !!unpackHmId(address)?.uid.includes('.')
+}
+
+/**
+ * The hm:// address a site address stands for, resolved the way `read` resolves it. The document
+ * does not have to exist: the site's domain names the account, and the path is the address's own.
+ *
+ * An address that is not on a Seed site is refused. The caller must not put the work in another
+ * space because this one could not be worked out.
+ */
+async function hmAddressOfSiteAddress(serverUrl: string, address: string): Promise<string> {
+  try {
+    const {id} = await resolveIdWithClient(address, {serverUrl, domainResolver: domainAccountResolver(serverUrl)})
+    return packHmId(id)
+  } catch (error) {
+    throw new APIError(
+      400,
+      `write cannot tell which space ${address} is in (${errorMessage(
+        error,
+      )}). Nothing was written. Give the hm:// address of the destination, and do not write to another space instead.`,
+    )
   }
 }
 
@@ -15205,7 +15833,7 @@ function readThreadAddress(
     context.agentId,
   )
   if (!session) throw new APIError(404, `No thread ${sessionId}`)
-  if (!agentMemory.hasOwnerAccess() && context.browserPrivacy.sessionIsPrivate(sessionId)) return privateStub()
+  if (!hasOwnerAccess() && context.browserPrivacy.sessionIsPrivate(sessionId)) return privateStub()
   const fromSeq = Number.isInteger(options.fromSeq) ? Number(options.fromSeq) : undefined
   const toSeq = Number.isInteger(options.toSeq) ? Number(options.toSeq) : undefined
   const limit = Math.max(1, Math.min(1_000, Number.isInteger(options.limit) ? Number(options.limit) : 200))
@@ -15253,7 +15881,7 @@ function readThreadAddress(
 function readRunAddress(context: AgentServicePiToolContext, runId: string): Record<string, unknown> {
   const run = runs.getRun(context.db, context.accountId, runId)
   if (!run) throw new APIError(404, `No run ${runId}`)
-  if (!agentMemory.hasOwnerAccess() && context.browserPrivacy.runIsPrivate(runId)) return privateStub()
+  if (!hasOwnerAccess() && context.browserPrivacy.runIsPrivate(runId)) return privateStub()
   return {
     summary: `Run ${run.id} (${run.kind}) is ${run.status}.`,
     ...runInfoFromRecord(run),
@@ -15401,6 +16029,8 @@ const TRIGGER_MIGRATION_RETRY_MS = 10 * 60_000
 const TRIGGER_DOCUMENT_GRACE_MS = 10 * 60_000
 /** How long a firing waits for the trigger's previous firing to finish before starting anyway. */
 const TRIGGER_LANE_MAX_WAIT_MS = 10 * 60_000
+/** Run-id suffix of the one follow-up a comment firing gets when it ended without a reply. */
+const COMMENT_REPLY_CHECK_SUFFIX = '-reply-check'
 /** Firings of one trigger that may wait for the previous one; more start at once. */
 const TRIGGER_LANE_MAX_WAITING = 3
 
@@ -15592,7 +16222,7 @@ function triggersListing(context: AgentServicePiToolContext): Record<string, unk
     }. Read ~/triggers/<name> for one. A trigger with a document (most are) is changed through that document: write its address with options.action "update" and options.trigger; read ~/tools/write/triggers. Write ~/triggers/<name> only for what a document cannot express (a workflow script, a wake).`,
     triggers: rows.map(triggerListingEntry),
     contract: [
-      'write ~/triggers/<name> with JSON content {source, prompt, enabled?, continuation?}.',
+      "write ~/triggers/<name> with JSON content {source, prompt, enabled?, continuation?, name?}. <name> may be the trigger's name or id; name in the content renames an existing trigger, and an edit without it keeps the current name.",
       'Choose the source by what should start it:',
       '  someone @mentions an account → {type: "user-mention", mentionedAccounts: [uid], resourcePrefix?}',
       '  someone replies directly to a comment by an account → {type: "comment-reply", repliedToAccounts: [uid], resourcePrefix?} (never fires on the account replying to itself)',
@@ -15909,8 +16539,18 @@ async function writeTriggerAddress(
   if (!isRecord(parsed)) {
     throw new APIError(400, 'write ~/triggers/<name> expects JSON content: {source, prompt, enabled?, continuation?}')
   }
-  // The address is the name; a name inside the content must not silently retarget the write.
-  const trigger = normalizeAgentTriggerInput({...parsed, name} as api.AgentTriggerInput)
+  // The address picks the trigger, so a name in the content never retargets the write: it renames the trigger the
+  // address found. Without one, an edit keeps the current name (the address may be the trigger's id), and a new
+  // trigger takes its address as its name.
+  const trigger = normalizeAgentTriggerInput({
+    ...parsed,
+    name: row && parsed.name !== undefined ? parsed.name : row?.name ?? name,
+  } as api.AgentTriggerInput)
+  if (row && trigger.name !== row.name) {
+    const clashes = triggerRowsByAddressName(context.db, context.accountId, context.agentId, trigger.name)
+    if (clashes.some((other) => other.id !== row.id))
+      throw new APIError(409, `Another trigger is already named "${trigger.name}". Choose a different name.`)
+  }
   assertTriggerContinuationCallable(context.db, context.accountId, context.agentId, trigger.continuation)
   assertAgentTriggerWriteIntent(trigger, row, options)
   // A mounted agent's new trigger is a document, in the app it works for or under the agent, so its
@@ -16121,8 +16761,7 @@ const THREAD_SEARCH_EVENTS_PER_SESSION = 25
  * without scanning the whole log history.
  */
 function threadsListing(context: AgentServicePiToolContext, options: Record<string, unknown>): Record<string, unknown> {
-  const visible = (sessionId: string) =>
-    agentMemory.hasOwnerAccess() || !context.browserPrivacy.sessionIsPrivate(sessionId)
+  const visible = (sessionId: string) => hasOwnerAccess() || !context.browserPrivacy.sessionIsPrivate(sessionId)
   const limit = boundedInteger(options.limit, 25, 1, 100)
   const agentId = context.agentId
   const query = typeof options.query === 'string' ? options.query.trim().toLowerCase() : ''
@@ -16517,7 +17156,10 @@ export async function executeReadVerb(
       oneCall?.[2],
     )
   if (address.startsWith('hm://'))
-    return withAppRunStatus(context, await readHypermedia({id: address, format, server: context.hmServerUrl}))
+    return readForToolUse(
+      context,
+      withAppRunStatus(context, await readHypermedia({id: address, format, server: context.hmServerUrl})),
+    )
   // A bare comment id (`<authorUid>/<tsid>`, the shape of replyTo/replyParent/threadRoot fields)
   // is a hypermedia read too: agents paste these straight out of trigger context.
   if (BARE_COMMENT_ID_PATTERN.test(address))
@@ -16577,12 +17219,14 @@ function assertKnownWriteOptions(
 const RETIRED_WRITE_OPTION_HINTS: Record<string, string> = {
   title: 'A document has no separate title — its name lives in metadata.name; pass {name} (or metadata: {name}).',
   dryRun: 'dryRun is a top-level field on the write call itself, next to address and content.',
+  skipLinkCheck:
+    'The link check is no longer switched off as a whole. To link documents you are about to create, publish without those links, create them, then update to add the links, all before you delegate or wait on other work. A link that must stay dead is named one by one in options.allowMissingLinks: ["hm://…"]; every other link is still checked. The whole rule: hm://hyper.media/agent/link-check.',
 }
 
-const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'skipLinkCheck'] as const
+const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'allowMissingLinks'] as const
 const HM_WRITE_ACTION_OPTION_KEYS: Record<string, readonly string[]> = {
-  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger'],
-  update: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger'],
+  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'parent'],
+  update: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'edits'],
   comment: ['target', 'replyTo', 'allowPlainMentions'],
   move: ['toPath'],
   redirect: ['toUrl'],
@@ -16620,6 +17264,37 @@ function readOrCreateServerId(dataDir: string): string {
   return id
 }
 
+/**
+ * Completes the read of a tool's document for an agent that means to use the tool. The body it
+ * just read is the tool's documentation, so the session is noted as having it: a call of the tool,
+ * at that version, then brings its result and nothing more. The document names its input and
+ * output schemas by address only, so they are resolved here: one read is enough to call the tool.
+ * Any other read comes back untouched.
+ */
+export async function readForToolUse(
+  context: Pick<AgentServicePiToolContext, 'hmServerUrl' | 'toolDocumentationUnread'>,
+  result: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const metadata = result.metadata as Record<string, unknown> | undefined
+  const body = result.markdown !== undefined || result.resource !== undefined
+  const id = metadata?.type === HM_TOOL_TYPE && body && typeof result.id === 'string' ? unpackHmId(result.id) : null
+  if (!id?.path?.length) return result
+  const address = `hm://${id.uid}/${id.path.join('/')}`
+  if (typeof result.version === 'string') context.toolDocumentationUnread?.(`${address}@${result.version}`)
+  const client = createSeedClient(context.hmServerUrl)
+  const schema = async (ref: unknown) =>
+    typeof ref === 'string' && ref ? (await loadSchemaRef(client, ref).catch(() => null))?.schema : undefined
+  const [input, output] = await Promise.all([schema(metadata?.inputSchema), schema(metadata?.outputSchema)])
+  return {
+    ...result,
+    tool: {
+      call: `call with {"tool": "${address}", "input": {…}}. The body of this document is the tool’s documentation: do what it says before the call and with the result.`,
+      ...(input ? {input} : {}),
+      ...(output ? {output} : {}),
+    },
+  }
+}
+
 /** An app read here says whether it runs on this server, so "is it running?" needs no other lookup. */
 function withAppRunStatus(context: AgentServicePiToolContext, result: Record<string, unknown>) {
   const metadata = result.metadata as Record<string, unknown> | undefined
@@ -16643,14 +17318,21 @@ type AgentDocumentPrompt = {
   version: string
   /** The document's blocks other than card embeds: the agent's instructions. */
   blocks: HMBlockNode[]
-  /** Markdown listing the tools and pages the document's card embeds name, or ''. */
+  /**
+   * Markdown listing the tools and pages the document's card embeds name, or ''. A tool is listed
+   * by its name and description only: the agent reads the rest when it means to use the tool.
+   */
   listing: string
+  /** When the cards were read. A linked tool's name and description can change while the agent's document does not. */
+  readAt: number
   /** The app server the document names (`agentServerUrl`): where the agent runs, and where it can run apps. */
   serverUrl?: string
 }
 
 /** How long a turn waits for the agent's document before using the last good read. */
 const AGENT_DOCUMENT_PROMPT_TIMEOUT_MS = 5_000
+/** How long the cards of an agent's document are trusted before they are read again. */
+const AGENT_DOCUMENT_CARDS_TTL_MS = 5 * 60 * 1000
 
 /** Why ~/tools/<name> cannot be written, and what to do instead. */
 const TOOLS_ARE_RESOURCES =
@@ -16658,8 +17340,49 @@ const TOOLS_ARE_RESOURCES =
 const HM_WRITE_OPTIONS_HINT = 'Extra command fields belong in options.input, never as loose option keys.'
 
 /** Options of a `write ipfs://` that publishes an object given as content (see writeIpfsObject). */
-const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force', 'signer'] as const
-const IPFS_WRITE_OPTION_KEYS = ['fromPath', 'fromAttachment', ...IPFS_OBJECT_OPTION_KEYS] as const
+const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force'] as const
+const IPFS_WRITE_OPTION_KEYS = [
+  'fromPath',
+  'fromAttachment',
+  'space',
+  'area',
+  'signer',
+  ...IPFS_OBJECT_OPTION_KEYS,
+] as const
+
+/** The area of a space an `ipfs://` publish goes into. */
+type IpfsPublishArea = {space: string; area: 'public' | 'default' | 'private'}
+
+const IPFS_AREA_KINDS = ['public', 'default', 'private'] as const
+
+/**
+ * Where a `write ipfs://` stores its blobs, which decides who reads them: `options.space` (by
+ * default the signer's account, or the owner's when the agent has no identity) and `options.area` (by default `default`, where documents go by
+ * default, so a document of that space that links the blob makes it readable with the document).
+ */
+async function ipfsPublishArea(
+  context: AgentServicePiToolContext,
+  options: Record<string, unknown>,
+): Promise<IpfsPublishArea> {
+  if (options.space !== undefined && (typeof options.space !== 'string' || !options.space)) {
+    throw new APIError(400, 'write ipfs:// options.space must be an account ID')
+  }
+  const area = options.area ?? 'default'
+  if (typeof area !== 'string' || !(IPFS_AREA_KINDS as readonly string[]).includes(area)) {
+    throw new APIError(400, `write ipfs:// options.area must be one of ${IPFS_AREA_KINDS.join(', ')}`)
+  }
+  if (typeof options.space === 'string') return {space: options.space, area: area as IpfsPublishArea['area']}
+  const selector = isRecord(options.signer) ? (options.signer as {profileName?: string; publicKey?: string}) : undefined
+  // A file needs no signer: an agent without identities publishes into its owner's account.
+  if (!selector) {
+    const allowed =
+      context.definition.signingKeys || (context.definition.signingKey ? [context.definition.signingKey] : [])
+    const identities = await listWriteSigningIdentities(context.db, context.accountId, allowed)
+    if (identities.length === 0) return {space: context.accountId, area: area as IpfsPublishArea['area']}
+  }
+  const signer = await resolveWriteSigner(context, selector)
+  return {space: signer.publicKey, area: area as IpfsPublishArea['area']}
+}
 
 /**
  * Publishes a JSON object as a content-addressed DAG-CBOR blob — the typed-blob half of the
@@ -16703,8 +17426,16 @@ async function writeIpfsObject(
       })
     : null
   const force = options.force === true
-  const violationsOf = (candidate: unknown): string[] =>
-    loaded ? validateSchema(loaded.schema, withoutSchemaLink(candidate), '$', {}, loaded.registry) : []
+  const violationsOf = (candidate: unknown): string[] => {
+    if (!loaded) return []
+    const bare = withoutSchemaLink(candidate)
+    const violations = validateSchema(loaded.schema, bare, '$', {}, loaded.registry)
+    // A schema's property defaults must match their own properties. The meta-schema cannot say
+    // that, so an object published as a schema gets the check on top.
+    if (!violations.length && loaded.schema === HM_SCHEMAS['schema'] && isPlainMap(bare))
+      violations.push(...validateDefaults(bare, '$', {}, loaded.registry))
+    return violations
+  }
   const refuse = (violations: string[]): never => {
     throw new APIError(
       400,
@@ -16772,7 +17503,7 @@ async function writeIpfsObject(
         dryRun: true,
       }
     }
-    await client.publish({blobs: [{cid: signed.cid, data: signed.data}]})
+    await client.publish({blobs: [{cid: signed.cid, data: signed.data}], ...(await ipfsPublishArea(context, options))})
     return {
       summary: `Signed as ${signer.profileName} and published ${what}${
         violations.length ? ` with ${violations.length} schema warning${violations.length === 1 ? '' : 's'}` : ''
@@ -16803,7 +17534,7 @@ async function writeIpfsObject(
   }
   if (dryRun)
     return {summary: `Would publish ipfs://${cid}; nothing was published.`, ...base, value: published, dryRun: true}
-  await client.publish({blobs: [{cid, data}]})
+  await client.publish({blobs: [{cid, data}], ...(await ipfsPublishArea(context, options))})
   return {
     summary: `Published object ipfs://${cid}${
       schemaRef
@@ -16821,8 +17552,11 @@ export async function executeWriteVerb(
   raw: unknown,
 ): Promise<Record<string, unknown>> {
   const input = isRecord(raw) ? raw : {}
-  const address = typeof input.address === 'string' ? input.address.trim() : ''
-  if (!address) throw new APIError(400, 'write requires an address')
+  const given = typeof input.address === 'string' ? input.address.trim() : ''
+  if (!given) throw new APIError(400, 'write requires an address')
+  // A web address names a document on a Seed site. The verb works on the hm:// address it stands
+  // for, so the access check and the publication land in the space the address is in.
+  const address = isSiteAddress(given) ? await hmAddressOfSiteAddress(context.hmServerUrl, given) : given
   const options = isRecord(input.options) ? input.options : {}
   const content = typeof input.content === 'string' ? input.content : undefined
   // Strict, top-level, and rehearsal-only: a mistyped dryRun must never silently publish. It is a
@@ -16951,7 +17685,7 @@ export async function executeWriteVerb(
       const {info, data} = withAttachmentErrors(() =>
         sessionAttachments.readSessionAttachment(context.stateDir, context.sessionId, fromAttachment),
       )
-      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data)
+      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data, await ipfsPublishArea(context, options))
       return {
         summary: `Published attachment ${info.name} to IPFS as ${url}.`,
         id: info.id,
@@ -16971,7 +17705,7 @@ export async function executeWriteVerb(
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(context.stateDir, fromPath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes)
+    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes, await ipfsPublishArea(context, options))
     return {
       summary: `Uploaded ~/memory/${file.path} to IPFS as ${url}.`,
       path: file.path,
@@ -16993,13 +17727,14 @@ export async function executeWriteVerb(
     // Publishing a memory markdown file (frontmatter + resolved images) keeps its dedicated pipeline.
     const fromPath = typeof options.fromPath === 'string' && options.fromPath ? options.fromPath : undefined
     if (fromPath) {
-      assertKnownWriteOptions('hm:// (fromPath)', options, ['fromPath', 'signer'])
+      assertKnownWriteOptions('hm:// (fromPath)', options, ['fromPath', 'signer', 'allowMissingLinks'])
       return publishMemoryDocument(context as AgentServicePiToolContext, {
         path: memoryPathFromAddress(fromPath) ?? fromPath,
         // '/' means "derive the path from the file's frontmatter name", matching the old tool.
         ...(hm.path !== '/' ? {documentPath: hm.path} : {}),
         account: hm.account,
         signer: options.signer,
+        allowMissingLinks: options.allowMissingLinks,
         dryRun,
       })
     }
@@ -17049,7 +17784,8 @@ export async function executeWriteVerb(
     }
     // A tool: options.tool names a memory folder (or one .ts file) whose index.ts default-exports
     // the tool's async function. It is published as a UnixFS folder beside the change and the
-    // document's `code` attribute points at it. A tool lives directly under an app.
+    // document's `code` attribute points at it. Under an app or an agent the tool joins that host;
+    // anywhere else it stands on its own.
     const toolFolder = await resolveWriteToolFolder(context, options.tool)
     if (toolFolder && pageFolder) throw new APIError(400, 'A document is either a page or a tool, not both.')
     // A trigger: options.trigger holds when it fires (source) and what it does (a host tool and its
@@ -17105,8 +17841,9 @@ export async function executeWriteVerb(
       dryRun,
       input: {
         ...passthrough,
-        ...(options.skipLinkCheck === true ? {skipLinkCheck: true} : {}),
+        ...(options.allowMissingLinks !== undefined ? {allowMissingLinks: options.allowMissingLinks} : {}),
         ...(options.allowPlainMentions === true ? {allowPlainMentions: true} : {}),
+        ...(options.force === true ? {force: true} : {}),
         ...commandInput,
       },
     })
@@ -17170,6 +17907,7 @@ export async function executeWriteVerb(
                 ...(typeof options.name === 'string' ? {name: options.name} : {}),
                 ...(metadata ? {metadata} : {}),
                 ...(content !== undefined ? {content, format: 'markdown'} : {}),
+                ...(options.parent !== undefined ? {parent: options.parent} : {}),
               }),
               pageFolder?.blobs ?? toolFolder?.blobs ?? triggerFields?.blobs,
             ),
@@ -17189,6 +17927,7 @@ export async function executeWriteVerb(
                 ...(typeof options.name === 'string' ? {name: options.name} : {}),
                 ...(metadata ? {metadata} : {}),
                 ...(content !== undefined ? {content, format: 'markdown'} : {}),
+                ...(options.edits !== undefined ? {edits: options.edits} : {}),
               }),
               pageFolder?.blobs ?? toolFolder?.blobs ?? triggerFields?.blobs,
             ),
@@ -17266,7 +18005,7 @@ export async function executeWriteVerb(
 
   throw new APIError(
     400,
-    `Unrecognized write address: ${address}. Supported: ~/memory/…, ipfs://, hm://<account>/<path>.`,
+    `Unrecognized write address: ${address}. Supported: ~/memory/…, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.`,
   )
 }
 
@@ -17348,13 +18087,17 @@ function formatDurationForHumans(ms: number): string {
  * with the contract, exactly like a builtin), then proxies the call to the server that owns the
  * tool over this run's lazily-opened connection. Server-reported errors and transport failures are
  * thrown, so they land on the log as `tool_result.error` the model can react to. Image content
- * rides to vision models as inline parts; the durable event keeps only the count.
+ * rides to vision models as inline parts, and every image, like every `{name, mimeType, data}`
+ * file in the structured result, is kept as this session's attachment (or under `saveTo`), the
+ * same as a tool resource's files: a screenshot can then be embedded or published after the turn
+ * in which the model saw it.
  */
 async function executeMcpTool(
   context: AgentServicePiToolContext,
   row: toolDocs.ToolDocumentRow,
   rawInput: unknown,
   toolCallId: string | undefined,
+  saveTo?: string,
 ): Promise<Record<string, unknown>> {
   const doc = row.doc
   const toolInput = isRecord(rawInput) ? rawInput : {}
@@ -17394,6 +18137,16 @@ async function executeMcpTool(
     throw new APIError(400, `Tool ${doc.name} reported an error: ${result.text || 'no details were given'}`)
   }
   const durationMs = Date.now() - startedAt
+  const imageFiles = result.images.map((image, index) => ({
+    name: `${remoteName}-${index + 1}.${image.mimeType.split('/')[1]?.split('+')[0] || 'bin'}`,
+    mimeType: image.mimeType,
+    data: image.data,
+  }))
+  const files = storeCallOutputFiles(context, saveTo, toolCallId ?? nodeCrypto.randomUUID(), {
+    images: imageFiles,
+    structured: result.structured,
+  })
+  const stored = files.result as {images: unknown[]; structured: unknown}
   // The row reads the call's own argument when one is short enough to name what happened
   // ("read_wiki_structure · facebook/react"); a promoted row, already labeled with the tool,
   // shows just the argument. Duration stays in the details and the event meta.
@@ -17402,8 +18155,9 @@ async function executeMcpTool(
     summary: argument ? `${remoteName} · ${argument}` : `Ran ${remoteName} on the ${server} MCP server`,
     ...(argument ? {argument} : {}),
     ...(result.text ? {text: result.text} : {}),
-    ...(result.structured !== undefined ? {result: result.structured} : {}),
+    ...(stored.structured !== undefined ? {result: stored.structured} : {}),
     ...(result.images.length ? {images: result.images.length} : {}),
+    ...(files.stored ? {files: stored.images, filesAt: files.where} : {}),
     durationMs,
   }
   if (result.images.length && context.modelAcceptsImages) {
@@ -17434,6 +18188,132 @@ export function firstShortStringArgument(input: Record<string, unknown>): string
 }
 
 /**
+ * Puts the files an agent names into the input of a `call` of a tool resource. A model cannot hold
+ * bytes, so wherever the tool takes a file the agent writes `{fromPath: "~/memory/…"}` or
+ * `{fromAttachment: "<id>"}`, with a `name` when the tool should see another one. Each becomes the
+ * `{name, mimeType, data}` object the tool reads.
+ */
+function expandCallInputFiles(context: AgentServicePiToolContext, value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => expandCallInputFiles(context, item))
+  if (!isRecord(value)) return value
+  const keys = Object.keys(value)
+  const source = keys.find((key) => key === 'fromPath' || key === 'fromAttachment')
+  if (!source || !keys.every((key) => key === source || key === 'name'))
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, expandCallInputFiles(context, item)]))
+  const from = value[source]
+  if (typeof from !== 'string' || !from.trim()) throw new APIError(400, `call input: ${source} must be a string`)
+  if (value.name !== undefined && (typeof value.name !== 'string' || !value.name.trim()))
+    throw new APIError(400, 'call input: the name of a file must be a string')
+  const named = typeof value.name === 'string' ? value.name.trim() : undefined
+  if (source === 'fromAttachment') {
+    const {info, data} = withAttachmentErrors(() =>
+      sessionAttachments.readSessionAttachment(
+        context.stateDir,
+        context.sessionId,
+        from.trim().replace(/^attachment:/, ''),
+      ),
+    )
+    const name = named ?? info.name
+    return {
+      name,
+      mimeType: info.mimeType ?? agentMemory.inferMimeType(name) ?? 'application/octet-stream',
+      data: Buffer.from(data).toString('base64'),
+    } satisfies api.AppToolFile
+  }
+  const file = withMemoryErrors(() =>
+    agentMemory.readMemoryFile(context.stateDir, memoryPathFromAddress(from.trim()) ?? from.trim()),
+  )
+  const name = named ?? file.path.split('/').at(-1)!
+  const bytes =
+    file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
+  return {
+    name,
+    mimeType: file.mimeType ?? agentMemory.inferMimeType(name) ?? 'application/octet-stream',
+    data: Buffer.from(bytes).toString('base64'),
+  } satisfies api.AppToolFile
+}
+
+/**
+ * Takes the files out of what a tool returned, so their bytes never enter the model's context. With
+ * `saveTo` they are written under that memory folder, each at its `name`. Without it they become
+ * attachments of this session, which nothing else can read. Either way each file is replaced, in the
+ * result the model sees, by its name, type, size and where it now is.
+ */
+function storeCallOutputFiles(
+  context: AgentServicePiToolContext,
+  saveTo: string | undefined,
+  callId: string,
+  output: unknown,
+): {result: unknown; stored: number; where?: string} {
+  // A call made outside a session has no attachments to add to, so its files go to memory.
+  const folder = saveTo
+    ? (memoryPathFromAddress(saveTo) ?? saveTo).replace(/\/+$/, '')
+    : context.sessionId
+      ? undefined
+      : `tool-output/${callId}`
+  let stored = 0
+  const result = toolFiles.replaceToolFiles(output, (file) => {
+    const content = new Uint8Array(Buffer.from(file.data, 'base64'))
+    const info = {name: file.name, mimeType: file.mimeType, size: content.byteLength}
+    stored += 1
+    if (folder !== undefined) {
+      const relative = toolFiles.safeFilePath(file.name)
+      if (!relative) throw new APIError(400, `The tool returned a file whose name is not a path: ${file.name}`)
+      const entry = withMemoryErrors(() =>
+        agentMemory.writeMemoryFile(context.stateDir, `${folder}/${relative}`, content),
+      )
+      return {...info, path: `~/memory/${entry.path}`}
+    }
+    const attachment = withAttachmentErrors(() =>
+      sessionAttachments.saveSessionAttachment(context.stateDir, context.sessionId, {
+        name: file.name,
+        mimeType: file.mimeType,
+        content,
+      }),
+    )
+    return {...info, attachment: `attachment:${attachment.id}`}
+  })
+  if (stored && folder !== undefined) context.onMemoryChange()
+  return {
+    result,
+    stored,
+    ...(stored ? {where: folder !== undefined ? `~/memory/${folder}` : 'this session’s attachments'} : {}),
+  }
+}
+
+/**
+ * What an agent is told above the list of its tools. A tool is found by its name and description,
+ * and learned by reading its document: that keeps the documentation of tools a session never uses
+ * out of the session, and puts the documentation of the one it does use in front of the agent
+ * before the call.
+ */
+const AGENT_TOOLS_PROMPT =
+  'Your tools (card embeds in your document). Each line gives a tool’s name, what it does, and its address. That line is all you know about a tool. When a tool may help with what you are doing, read its document before you call it (read with its hm:// URL): the body of the document is the tool’s documentation, which says what to prepare before a call and what you must do with the result, and the read also gives the tool’s input contract. Read it once in a session, then call the tool with call and its URL, and do everything its documentation says. Do not read a tool you are not going to use.'
+
+/**
+ * A tool's documentation as an agent reads it: the body of the tool's document as Markdown, or ''
+ * when the tool has none.
+ */
+export function toolDocumentationMarkdown(content: HMBlockNode[] | undefined): string {
+  if (!content?.length) return ''
+  const markdown = blocksToMarkdown({metadata: {}, content} as unknown as HMDocument, {ipfsGateway: true})
+  // The Markdown of a document carries what writing it back needs: front matter, and comments that
+  // give the id of each block and table column and the end of each section. The agent only reads
+  // this text. The markers would be noise in it, and could be taken for the ids a tool's
+  // documentation talks about. Code is left as written.
+  let fenced = false
+  const lines: string[] = []
+  for (const line of markdown.replace(/^---\n(?:[^\n]*\n)*?---\n/, '').split('\n')) {
+    const fence = /^\s*(?:```|~~~)/.test(line)
+    const text = fenced && !fence ? line : line.replace(/ ?<!-- (?:id|col|end):[A-Za-z0-9_-]+ -->/g, '')
+    if (fence) fenced = !fenced
+    // A line that held only a marker goes with it.
+    if (text.trim() || !line.trim()) lines.push(text)
+  }
+  return lines.join('\n').trim()
+}
+
+/**
  * Executes the call verb: contract-on-miss dispatch into the callable tool set. `description` is
  * the model's optional one-line intent for the user; it is read by the chat row from the durable
  * call event and never reaches the tool.
@@ -17444,12 +18324,13 @@ export async function executeCallVerb(
   toolCallId: string | undefined,
 ): Promise<Record<string, unknown>> {
   const input = isRecord(raw) ? raw : {}
-  // A tool of an app running on this server is called by its hm:// URL; its app is its parent.
+  // A tool running on this server is called by its hm:// URL. Its host is the app or agent that
+  // lists it, this agent when its document references the tool, or the tool itself when it stands
+  // on its own: the server works that out.
   if (typeof input.tool === 'string' && input.tool.trim().startsWith('hm://')) {
     const toolId = unpackHmId(input.tool.trim())
-    const appPath = toolId?.path?.slice(0, -1)
-    if (!toolId || !appPath?.length || !context.callAppTool)
-      throw new APIError(400, `${input.tool} is not a tool of an app (call it as hm://<space>/<app>/<tool>)`)
+    if (!toolId || !toolId.path?.length || !context.callAppTool)
+      throw new APIError(400, `${input.tool} is not a tool (call it by its address, hm://<space>/<path>)`)
     // A run names the account that triggered it: the agent's own signing account.
     const signer = await resolveWriteSigner(
       context,
@@ -17457,13 +18338,46 @@ export async function executeCallVerb(
     ).catch((error) => {
       throw new APIError(400, `Running an app's tool needs one of your signing identities: ${error.message}`)
     })
+    if (input.saveTo !== undefined && (typeof input.saveTo !== 'string' || !input.saveTo.trim()))
+      throw new APIError(400, 'call saveTo must be a memory folder (~/memory/…)')
+    const saveTo = typeof input.saveTo === 'string' ? input.saveTo.trim() : undefined
+    const toolAddress = `hm://${toolId.uid}/${toolId.path!.join('/')}`
+    // A tool's document says how it is to be used: what to prepare before a call and what to do
+    // with the result. An agent knows a tool by its name and description, and is told to read the
+    // tool's document before calling it (see `markToolDocumentationRead`). When it has not, the
+    // call still runs: no call is turned away to make an agent read. The documentation then comes
+    // with the result, once for a session and again when the version that runs has changed.
+    const described =
+      context.describeAppTool && context.toolDocumentationUnread
+        ? await context.describeAppTool({toolId: toolAddress, preferHost: context.agentId}).catch(() => null)
+        : null
     const call = await context.callAppTool(signer.publicKey, {
-      appId: `hm://${toolId.uid}/${appPath.join('/')}`,
-      toolId: `hm://${toolId.uid}/${toolId.path!.join('/')}`,
-      input: input.input ?? {},
+      toolId: toolAddress,
+      input: expandCallInputFiles(context, input.input ?? {}),
+      // A tool this agent's document references runs as the agent's, at the version it pins.
+      preferHost: context.agentId,
     })
     if (call.error) throw new APIError(400, call.error)
-    return {summary: `Ran ${input.tool.trim()} (${call.durationMs ?? 0}ms).`, result: call.output, callId: call.id}
+    const files = storeCallOutputFiles(context, saveTo, call.id, call.output)
+    const documentation = described ? toolDocumentationMarkdown(described.content) : ''
+    const unread = !!documentation && !!context.toolDocumentationUnread?.(`${toolAddress}@${described?.version ?? ''}`)
+    // A tool that has moved ran from its new address: say so, since that is where it now lives.
+    const movedTo = call.toolId !== toolAddress ? call.toolId : undefined
+    return {
+      summary: `Ran ${input.tool.trim()}${movedTo ? `, which has moved to ${movedTo}` : ''} (${
+        call.durationMs ?? 0
+      }ms).${files.stored ? ` Its ${files.stored} file(s) are in ${files.where}.` : ''}${
+        unread
+          ? ' You had not read this tool’s documentation, so it comes with the result: do everything it says to do with the result, and what it says to prepare before your next call.'
+          : ''
+      }`,
+      result: files.result,
+      callId: call.id,
+      // The version that ran, so whoever reads the session can open the tool as it was then.
+      ...(call.toolVersion ? {toolVersion: call.toolVersion} : {}),
+      ...(movedTo ? {toolId: movedTo} : {}),
+      ...(unread ? {documentation} : {}),
+    }
   }
   const toolName = typeof input.tool === 'string' ? normalizeSeedToolName(input.tool.trim()) : ''
   const registryTool = toolName ? getSeedTool(toolName) : undefined
@@ -17476,7 +18390,15 @@ export async function executeCallVerb(
       ? toolDocs.getToolDocument(context.db, context.accountId, context.agentId, toolName)
       : undefined
     if (document?.enabled && document.doc.kind === 'mcp') {
-      return executeMcpTool(context, document, input.input, toolCallId)
+      if (input.saveTo !== undefined && (typeof input.saveTo !== 'string' || !input.saveTo.trim()))
+        throw new APIError(400, 'call saveTo must be a memory folder (~/memory/…)')
+      return executeMcpTool(
+        context,
+        document,
+        input.input,
+        toolCallId,
+        typeof input.saveTo === 'string' ? input.saveTo.trim() : undefined,
+      )
     }
     return {
       ...toolsListing(context),
@@ -17503,17 +18425,12 @@ export async function executeCallVerb(
         throw new APIError(400, 'This model cannot view screenshots. Use snapshot or select a vision-capable model.')
       }
       const output = await context.browser(toolInput as api.BrowserCommand)
-      if (toolInput.action === 'archive' && typeof output.markdown === 'string') {
-        const entry = agentMemory.writeMemoryFile(
-          context.stateDir,
-          `private/browser/archive-${crypto.randomUUID()}.md`,
-          output.markdown,
-        )
-        context.onMemoryChange()
+      if (toolInput.action === 'archive') {
+        // Signed-in page content stays in the owner's local draft: memory is readable by anyone the
+        // agent is shared with, so the capture is neither saved there nor returned to the model.
         delete output.markdown
-        output.memoryPath = `~/memory/${entry.path}`
         output.publishInstructions =
-          'An editable desktop draft and an owner-only private/browser/ memory archive were created; nothing was published. Only the owner can read or publish this archive. Read memoryPath to review or revise the archive. To publish with your available write keys, read ~/tools/write/documents and use write with options.fromPath, preserving the source metadata.'
+          'An editable desktop draft was created; nothing was published. The owner can review and publish it from the app.'
       }
       if (
         isRecord(output.screenshot) &&
@@ -17731,7 +18648,32 @@ async function writeHypermedia(
   }
 
   const signer = await resolveWriteSigner(context, request.signer)
+  return reportMissingLinks(request, await dispatchHypermediaWrite(context, client, signer, request, extraBlobs))
+}
 
+/** Adds the links a write published without a target, because the author named them, to its result. */
+function reportMissingLinks(
+  request: {dryRun: boolean; missingLinks: string[]},
+  result: Record<string, unknown>,
+): Record<string, unknown> {
+  const links = [...new Set(request.missingLinks)]
+  if (links.length === 0) return result
+  return {
+    ...result,
+    missingLinks: links,
+    missingLinksNote: `These links ${
+      request.dryRun ? 'would be' : 'were'
+    } published although nothing exists at them, because allowMissingLinks names them. Readers get a dead link until the targets are created.`,
+  }
+}
+
+async function dispatchHypermediaWrite(
+  context: WriteToolContext,
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  request: ReturnType<typeof normalizeWriteToolRequest>,
+  extraBlobs: CollectedBlob[],
+): Promise<Record<string, unknown>> {
   switch (request.command) {
     case 'profile.update':
       return writeProfileUpdate(context, client, signer, request)
@@ -17777,6 +18719,8 @@ function normalizeWriteToolRequest(raw: unknown): {
   dev?: boolean
   dryRun: boolean
   input: Record<string, unknown>
+  /** Filled by the write: links published without a target because `allowMissingLinks` names them. */
+  missingLinks: string[]
 } {
   if (!isPlainRecord(raw)) throw new APIError(400, 'Write tool input must be an object')
   const command = normalizeBoundedString(raw.command, 'Write command', MAX_NAME_BYTES)
@@ -17799,6 +18743,7 @@ function normalizeWriteToolRequest(raw: unknown): {
     dev,
     dryRun,
     input: {...rootInput, ...explicitInput},
+    missingLinks: [],
   }
 }
 
@@ -17875,12 +18820,20 @@ async function writeProfileUpdate(
   signer: ResolvedAgentSigner,
   request: ReturnType<typeof normalizeWriteToolRequest>,
 ): Promise<Record<string, unknown>> {
-  const name = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES) || signer.profileName
+  const givenName = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES)
   const description = normalizeOptionalBoundedString(request.input.description, 'Profile description', MAX_PROMPT_BYTES)
   const avatar = normalizeOptionalBoundedString(request.input.icon ?? request.input.avatar, 'Profile avatar', 2048)
+  // The new Profile replaces the current one, so it carries over every field not given here.
+  const previous = await profiles.loadProfile(client, signer.publicKey)
+  const name = givenName || previous?.name || signer.profileName
   if (request.dryRun)
     return writeToolResult(request.command, signer, {profile: {name, publicKey: signer.publicKey}, dryRun: true})
-  const profile = await blobs.createProfile(signer.keyPair, {name, description, avatar}, Date.now())
+  const profile = await blobs.updateProfile(
+    signer.keyPair,
+    previous,
+    {name, ...(description ? {description} : {}), ...(avatar ? {avatar} : {})},
+    Date.now(),
+  )
   const published = await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
   const now = Date.now()
   const row = stmt<{metadata_cbor: Uint8Array | null}, [string, string]>(
@@ -18014,14 +18967,16 @@ async function writeCommentCreate(
   const resource = await client.request('Resource', resourceId)
   if (resource.type !== 'document') throw new APIError(400, `Comment target is ${resource.type}, not a document`)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
-  await assertHmContentLinks(client, blocks, {skipResolve: request.input.skipLinkCheck === true})
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+  )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   const replyCommentVersion = parentComment?.version || undefined
   const rootReplyCommentVersion = parentComment
     ? parentComment.threadRootVersion || parentComment.version || undefined
     : undefined
   const docVersion = parentComment?.targetVersion || resource.document.version
-  const visibility = (parentComment?.visibility || resource.document.visibility) === 'PRIVATE' ? 'Private' : ''
+  const visibility = blobVisibility(parentComment?.visibility || resource.document.visibility)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
       target: packHmId(id),
@@ -18073,7 +19028,9 @@ async function writeCommentUpdate(
   const body = normalizeWriteContent(request.input.body ?? request.input.content ?? request.input.text, 'Comment body')
   const existing = await client.request('Comment', commentId)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
-  await assertHmContentLinks(client, blocks, {skipResolve: request.input.skipLinkCheck === true})
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+  )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   if (request.dryRun) return writeToolResult(request.command, signer, {commentId, mentions, dryRun: true})
   const published = await client.publish(
@@ -18086,7 +19043,7 @@ async function writeCommentUpdate(
         content: blocks,
         replyParentVersion: existing.replyParentVersion || null,
         rootReplyCommentVersion: existing.threadRootVersion || null,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -18109,7 +19066,7 @@ async function writeCommentDelete(
         targetAccount: existing.targetAccount,
         targetPath: existing.targetPath || '',
         targetVersion: existing.targetVersion,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -18157,12 +19114,7 @@ async function preflightDocumentAssets(
       },
     )
   } catch (error) {
-    throw new APIError(
-      400,
-      `${errorMessage(
-        error,
-      )}. Nothing was published. Repair the exact URL and retry; skipLinkCheck does not bypass media validation.`,
-    )
+    throw new APIError(400, `${errorMessage(error)}. Nothing was published. Repair the exact URL and retry.`)
   }
 }
 
@@ -18229,6 +19181,18 @@ async function writeDocumentCreate(
   /** The writing agent's id: an hm:// document id when it is mounted. */
   agentId?: string,
 ): Promise<Record<string, unknown>> {
+  return withInlineSchemas(client, request, extraBlobs, (inlineClient, inlineRequest, blobs) =>
+    publishDocumentCreate(inlineClient, signer, inlineRequest, blobs, agentId),
+  )
+}
+
+async function publishDocumentCreate(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  request: ReturnType<typeof normalizeWriteToolRequest>,
+  extraBlobs: CollectedBlob[],
+  agentId?: string,
+): Promise<Record<string, unknown>> {
   const parsed = parseWriteDocumentContent(request.input)
   await assertPublishableMermaid(parsed.blocks)
   const metadata = mergeWriteMetadata(parsed.metadata, request.input)
@@ -18256,11 +19220,11 @@ async function writeDocumentCreate(
   )
     throw new APIError(
       400,
-      `Make apps, tools, pages and triggers under your document ${agentId} (for example ${agentId}/<name>), not in your signing identity's own space hm://${account}: nobody browses it.`,
+      `Make apps, tools, pages and triggers under your document ${agentId} (for example ${agentId}/<name>), not in your signing identity's own space hm://${account}: nobody browses it, unless your instructions name paths there to work on.`,
     )
   await ensureParentDocumentExists(client, account, path)
   // A tool or page written under an app joins the app: its card embed is added to the app in the
-  // same publish. A tool anywhere else is refused.
+  // same publish. A tool anywhere else stands on its own; a trigger anywhere else is refused.
   const childId = unpackHmId(`hm://${account}${path}`)
   const {app, refusal} = childId ? await resolveAppParent(client, childId, metadata.type) : {app: null}
   if (refusal) throw new APIError(400, refusal)
@@ -18272,7 +19236,35 @@ async function writeDocumentCreate(
     !metadata.tool
   )
     throw new APIError(400, APP_TRIGGER_NEEDS_TOOL)
-  await assertHmContentLinks(client, parsed.blocks, {skipResolve: request.input.skipLinkCheck === true})
+  // Every other new document is placed too: the document that should show it gets a Card of it in
+  // the same publish. That is the parent its author names, or else its path parent. An author who
+  // wants a document that no parent shows says so with `options.parent: false`.
+  const unplaced = request.input.parent === false
+  if (app && request.input.parent !== undefined)
+    throw new APIError(
+      400,
+      `A tool, page, trigger or app written under ${app.id.id} is listed there for you. Drop options.parent.`,
+    )
+  const placement =
+    app || !childId || unplaced ? null : await resolveDocumentPlacement(client, signer, childId, request.input.parent)
+  const placedIn = placement?.plan.status === 'place' ? placement.plan : null
+  const placementReport = unplaced
+    ? {placement: UNPLACED_ON_REQUEST}
+    : placement
+      ? documentPlacementReport(placement.plan, request.dryRun)
+      : {}
+  request.missingLinks.push(
+    ...(await assertHmContentLinks(client, parsed.blocks, {
+      allowMissing: request.input.allowMissingLinks,
+      self: `hm://${account}${path}`,
+    })),
+  )
+  // A new typed document starts from its schema's property defaults: every attribute the type
+  // gives a default and this write does not set. They are written as ordinary attributes and
+  // reported back, so the author knows what the document now says.
+  const defaultsApplied = childId ? await newDocumentDefaults(client, childId, metadata as Record<string, unknown>) : {}
+  Object.assign(metadata as Record<string, unknown>, defaultsApplied)
+  const defaultsReport = Object.keys(defaultsApplied).length ? {defaultsApplied} : {}
   const ops = metadataToWriteSetAttributes(metadata).concat(parsed.ops)
   // Checked before the dry-run return so a dry run surfaces authorization failures instead of
   // reporting a success that publish would silently lose.
@@ -18280,7 +19272,8 @@ async function writeDocumentCreate(
   const appCapability = app
     ? await requireWriteCapability(client, account, signer.publicKey, hmIdPathToEntityQueryPath(app.id.path))
     : undefined
-  const typed = await documentSchemaReport(client, `hm://${account}${path}`, metadata)
+  const {report: typed, problems} = await documentSchemaReport(client, `hm://${account}${path}`, metadata)
+  refuseNonconformingWrite(request.command, `hm://${account}${path}`, problems, request)
   const assets = await preflightDocumentAssets(client, parsed.blocks, metadata)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
@@ -18288,8 +19281,10 @@ async function writeDocumentCreate(
       metadata,
       blockCount: parsed.blocks.length,
       ...(app ? {app: app.id.id} : {}),
+      ...placementReport,
       ...(assets.length ? {assetVerification: {status: 'preflight', assets}} : {}),
       ...typed,
+      ...defaultsReport,
       dryRun: true,
     })
   // The SDK decides which genesis a new document gets, the way the daemon does: the
@@ -18300,58 +19295,296 @@ async function writeDocumentCreate(
   // The child and its card on the app publish together; the card is computed from the app as it is
   // inside the app's lock, so parallel writes under one app each keep their card.
   const publishWithCard = async () => {
-    const appBlobs =
-      app && childId
-        ? await missingCardBlobs({
-            client,
-            signer: signer.signer,
-            childId,
-            type: metadata.type,
-            capability: appCapability,
-          })
-        : null
-    return client.publish({blobs: [...created.blobs, ...extraBlobs, ...(appBlobs ?? [])]})
+    let blobs: Parameters<typeof client.publish>[0]['blobs'] = []
+    const outcome = await executePublication({
+      profile: 'strict',
+      prepare: async () => {
+        const appBlobs =
+          app && childId
+            ? await missingCardBlobs({
+                client,
+                signer: signer.signer,
+                childId,
+                type: metadata.type,
+                capability: appCapability,
+              })
+            : null
+        // The parent is read again inside its lock: another child may have been placed since the check.
+        const fresh =
+          placedIn && childId ? await planParentPlacement({client, childId, parentId: placedIn.parentId}) : null
+        const parentBlobs =
+          fresh?.status === 'place' && childId
+            ? await parentPlacementBlobs({
+                client,
+                signer: signer.signer,
+                parentId: fresh.parentId,
+                parentDocument: fresh.parentDocument,
+                childId,
+                childVersion: created.version,
+                capability: placement?.capability,
+              })
+            : null
+        blobs = [...created.blobs, ...extraBlobs, ...(appBlobs ?? []), ...(parentBlobs ?? [])]
+      },
+      publish: () => client.publish({blobs}),
+    })
+    if (outcome.status !== 'published') throw outcome.error
+    return outcome.receipt
   }
-  const published = app ? await withHostLock(app.id.id, publishWithCard) : await publishWithCard()
+  const lockId = app?.id.id ?? placedIn?.parentId.id
+  const published = lockId ? await withHostLock(lockId, publishWithCard) : await publishWithCard()
   return writeToolResult(request.command, signer, {
     id: `hm://${account}${path}`,
     version: created.version,
     cids: published.cids,
     ...(app ? {app: app.id.id, listedInApp: true} : {}),
+    ...placementReport,
     ...typed,
+    ...defaultsReport,
     ...(await readBackDocumentAssets(client, `hm://${account}${path}`, created.version, assets)),
   })
 }
 
+/** What a create result says when its author asked for no place (`options.parent: false`). */
+const UNPLACED_ON_REQUEST =
+  'Not placed, as options.parent: false asked: no document shows this one, so it is in no navigation and is reached only by its address, a link or search. Add a Card of it to a document when it should be found.'
+
+/** Where a new document is placed, and the capability that lets the signer add its Card there. */
+type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
+
+/**
+ * Decides where a new document is placed: the document that will show a Card of it. That is
+ * `parent` (the write's `options.parent`) when the author names one, and the path parent
+ * otherwise. A path parent that already shows its children (it links this one, lists its children
+ * with a Query, is a Collection, or is an app or agent) needs no Card.
+ *
+ * A document is not created unplaced by accident: when a Card is needed and the signer cannot
+ * write the parent, the create is refused before anything is published. The caller skips this
+ * altogether for `options.parent: false`, the author's explicit choice of no place.
+ */
+async function resolveDocumentPlacement(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  childId: UnpackedHypermediaId,
+  parent: unknown,
+): Promise<DocumentPlacement> {
+  let chosen: UnpackedHypermediaId | null = null
+  if (parent !== undefined) {
+    const target = normalizeBoundedString(parent, 'options.parent', 2048)
+    chosen = (await resolveIdWithClient(target, {serverUrl: client.baseUrl})).id
+    if (chosen.uid === childId.uid && (chosen.path ?? []).join('/') === (childId.path ?? []).join('/'))
+      throw new APIError(400, 'options.parent names the document being created. Name the document that should show it.')
+  }
+  const plan = await planParentPlacement({client, childId, parentId: chosen})
+  if (plan.status === 'missing' && chosen)
+    throw new APIError(
+      400,
+      `options.parent ${packHmId(
+        chosen,
+      )} is not a published document. Name an existing document that should show the new one, or drop options.parent to place it in its path parent.`,
+    )
+  if (plan.status !== 'place') return {plan}
+  const parentUrl = packHmId(plan.parentId)
+  const capability = await requireWriteCapability(
+    client,
+    plan.parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(plan.parentId.path),
+  ).catch((error) => {
+    if (error instanceof APIError && error.status === 403)
+      throw new APIError(
+        403,
+        `Nothing was published. A new document is placed in a parent, which gets a Card of it, and ${
+          chosen ? 'options.parent' : 'the path parent'
+        } ${parentUrl} cannot be written by this signer. ${
+          chosen ? 'Name' : 'Pass options.parent to name'
+        } a document this signer can write that should show the new document, or get write access to ${parentUrl}. Pass options.parent: false only when the document is meant to be shown by no parent. (${
+          error.message
+        })`,
+      )
+    throw error
+  })
+  return {plan, capability}
+}
+
+/** What a create result says about the new document's place (see `hm://hyper.media/agent/write`). */
+function documentPlacementReport(plan: ParentPlacementPlan, dryRun: boolean): Record<string, unknown> {
+  if (plan.status === 'none') return {}
+  const parent = packHmId(plan.parentId)
+  switch (plan.status) {
+    case 'place':
+      return {
+        placedIn: parent,
+        placement: `A Card of this document ${
+          dryRun ? 'would be' : 'was'
+        } added at the end of ${parent}. Move the Card with an update of that document (options.edits) when it belongs elsewhere in it.`,
+      }
+    case 'listed':
+      return {placedIn: parent, placement: `${parent} already links this document.`}
+    case 'query':
+      return {placedIn: parent, placement: `${parent} lists its children with a Query block.`}
+    case 'collection':
+      return {placedIn: parent, placement: `${parent} is a Collection, which lists its records through its Query.`}
+    case 'host':
+      return {
+        placement: `Not placed: ${parent} is an app or an agent, which lists only its tools, pages, triggers and apps. No document shows this one. Pass options.parent on create to place a document like this, or add a Card of it to a document that should show it.`,
+      }
+    case 'missing':
+      return {
+        placement: `Not placed: the space has no home document at ${parent} to show it. Create the home document, then add a Card of this document to it.`,
+      }
+  }
+}
+
+/** Metadata keys that hold a schema reference, and so may be given the schema itself. */
+const INLINE_SCHEMA_KEYS = ['schemaDefinition', 'attributesSchema', 'childAttributesSchema'] as const
+
+/**
+ * Lets a document write carry a schema itself, not only a reference to one: an object under
+ * `options.metadata.schemaDefinition` (or `attributesSchema`, `childAttributesSchema`) is
+ * encoded as a DAG-CBOR schema blob linked to the meta-schema, the metadata key is set to its
+ * `ipfs://<cid>`, and the blob is published in the same batch as the document.
+ *
+ * The two steps cannot be done one after the other. A blob nobody links to is not public, so the
+ * server cannot read a schema published on its own with `write ipfs://`, and a write that points
+ * at a schema the server cannot read is refused. In one batch the document's change links the
+ * schema, which makes it public. Validation reads the schema from memory through `client`, which
+ * answers GetCID for these blobs before the server has them.
+ */
+async function withInlineSchemas(
+  client: ReturnType<typeof createSeedClient>,
+  request: ReturnType<typeof normalizeWriteToolRequest>,
+  extraBlobs: CollectedBlob[],
+  write: (
+    client: ReturnType<typeof createSeedClient>,
+    request: ReturnType<typeof normalizeWriteToolRequest>,
+    extraBlobs: CollectedBlob[],
+  ) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  const metadata = request.input.metadata
+  if (!isPlainRecord(metadata)) return write(client, request, extraBlobs)
+  const pending = new Map<string, unknown>()
+  const blobs: CollectedBlob[] = []
+  const inlineSchemas: Record<string, string> = {}
+  const rewritten: Record<string, unknown> = {...metadata}
+  for (const key of INLINE_SCHEMA_KEYS) {
+    const value = metadata[key]
+    if (value === undefined || value === null || typeof value === 'string') continue
+    if (!isPlainMap(value)) {
+      throw new APIError(
+        400,
+        `options.metadata.${key} must be a schema reference (ipfs://<cid> or a type document's hm:// URL) or a Hypermedia schema object`,
+      )
+    }
+    const metaSchemaCid = schemaCid('schema')
+    const linked = 'schema' in value || !metaSchemaCid ? value : {...value, schema: {'/': metaSchemaCid}}
+    const {cid, data} = await encodeDagCbor(linked)
+    pending.set(cid, linked)
+    blobs.push({cid, data})
+    inlineSchemas[key] = `ipfs://${cid}`
+    rewritten[key] = `ipfs://${cid}`
+  }
+  if (!blobs.length) return write(client, request, extraBlobs)
+  const result = await write(
+    withPendingObjects(client, pending),
+    {...request, input: {...request.input, metadata: rewritten}},
+    // The schema blobs go first, so the change that links them is indexed after them.
+    [...blobs, ...extraBlobs],
+  )
+  return {...result, inlineSchemas}
+}
+
+/**
+ * The client, except that GetCID answers from `pending` for the objects this write is about to
+ * publish. Everything else, including publishing, goes to the server as before.
+ */
+function withPendingObjects<C extends Pick<ReturnType<typeof createSeedClient>, 'request'>>(
+  client: C,
+  pending: Map<string, unknown>,
+): C {
+  const wrapped = Object.create(client) as C
+  wrapped.request = ((key: string, input: unknown) => {
+    const cid = key === 'GetCID' && isPlainRecord(input) ? input.cid : undefined
+    if (typeof cid === 'string' && pending.has(cid)) return Promise.resolve({value: pending.get(cid)})
+    return (client.request as (key: string, input: unknown) => Promise<unknown>)(key, input)
+  }) as C['request']
+  return wrapped
+}
+
+/**
+ * What to do about a schema the server would not serve because nothing public links to it yet.
+ * Empty for any other failure.
+ */
+function notPublicSchemaHint(message: string): string {
+  if (!/is not public/.test(message)) return ''
+  return ' The blob is stored, but the server serves a blob only once a published document, comment or profile links to it. To define a type, pass the schema object itself as options.metadata.schemaDefinition: it is published with the document, which makes it public.'
+}
+
 /**
  * How a document fares against its effective attributes schema (its own `attributesSchema`, else the
- * parent's `childAttributesSchema`) and whether a `schemaDefinition` it carries is a valid Hypermedia schema — reported
- * beside the published id as `schema` and `warnings`, never as a refusal: conformance is advisory
- * (typed-documents.md), and a person may well build the type and its documents together.
+ * parent's `childAttributesSchema`) and whether a `schemaDefinition` it carries is a valid Hypermedia
+ * schema. The `report` goes beside the id as `schema` and `warnings`; `problems` are the lines a
+ * write refuses on (see `refuseNonconformingWrite`). A schema that cannot be loaded is only a
+ * warning: an unreachable type must not hold a document hostage.
  */
 async function documentSchemaReport(
   client: ReturnType<typeof createSeedClient>,
   id: string,
   metadata: HMMetadata,
-): Promise<Record<string, unknown>> {
+): Promise<{report: Record<string, unknown>; problems: string[]}> {
   const unpacked = unpackHmId(id)
-  if (!unpacked) return {}
-  const out: Record<string, unknown> = {}
+  if (!unpacked) return {report: {}, problems: []}
+  const report: Record<string, unknown> = {}
   const warnings: string[] = []
+  const problems: string[] = []
   const check = await checkDocumentSchema(client, unpacked, metadata as Record<string, unknown>).catch(() => null)
   if (check && check.via !== 'none') {
-    out.schema = check
+    report.schema = check
     if (check.error) warnings.push(`schema ${check.schema} could not be checked: ${check.error}`)
-    for (const violation of check.violations) warnings.push(`does not conform to ${check.schema}: ${violation}`)
+    for (const violation of check.violations) problems.push(`does not conform to ${check.schema}: ${violation}`)
   }
   const definition = (metadata as Record<string, unknown>).schemaDefinition
   if (typeof definition === 'string' && definition) {
     for (const violation of await checkSchemaDefinition(client, definition)) {
-      warnings.push(`schemaDefinition ${definition} is not a valid Hypermedia schema: ${violation}`)
+      problems.push(
+        `schemaDefinition ${definition} is not a valid Hypermedia schema: ${violation}${notPublicSchemaHint(
+          violation,
+        )}`,
+      )
     }
   }
-  if (warnings.length) out.warnings = warnings
-  return out
+  warnings.push(...problems)
+  if (warnings.length) report.warnings = warnings
+  return {report, problems}
+}
+
+/**
+ * A document that would not conform to its type is refused unless the write passes
+ * `options.force: true`: a warning beside a successful publish reads as success, and agents
+ * published off-type values that way (Clerk session 44422dd8 set a project's status to
+ * "In Progress" where the type allows "In Development"). A dry run reports instead of refusing.
+ * `existing` lists the problems the current version already has: an update is refused only for
+ * the ones it introduces, so a fix to an already-nonconforming document is never blocked by
+ * a field it did not touch.
+ */
+function refuseNonconformingWrite(
+  command: string,
+  id: string,
+  problems: string[],
+  request: {dryRun: boolean; input: Record<string, unknown>},
+  existing: string[] = [],
+): void {
+  if (request.dryRun || request.input.force === true) return
+  const introduced = problems.filter((problem) => !existing.includes(problem))
+  if (!introduced.length) return
+  throw new APIError(
+    400,
+    `${command} refused: ${id} would not conform to its type (${introduced.length} problem${
+      introduced.length === 1 ? '' : 's'
+    }): ${introduced.join(
+      '; ',
+    )}. Nothing was published. Fix the metadata to match the type (read the schema for its allowed values), or pass options.force: true to publish it anyway.`,
+  )
 }
 
 /**
@@ -18366,11 +19599,12 @@ async function requireWriteCapability(
   signerPublicKey: string,
   path: string,
 ): Promise<string | undefined> {
-  const capability = await resolveCapability(client, space, signerPublicKey, path)
+  // A grant made through another node may not have reached this server's yet: ask before refusing.
+  const capability = await resolveCapabilitySynced(client, space, signerPublicKey, path)
   if (space !== signerPublicKey && !capability) {
     throw new APIError(
       403,
-      `Signer ${signerPublicKey} has no write access to space ${space} — publishing would succeed but never become the document's latest version. Ask the space owner for a WRITER capability, or sign as the space owner.`,
+      `Signer ${signerPublicKey} has no write access to space ${space} — publishing would succeed but never become the document's latest version. This server asked the network for the space's grants and found none for this signer. If the owner has just given access, it may not have reached this server yet: try again in a minute. Otherwise ask the space owner for a WRITER capability, or sign as the space owner.`,
     )
   }
   return capability
@@ -18381,6 +19615,17 @@ async function writeDocumentUpdate(
   signer: ResolvedAgentSigner,
   request: ReturnType<typeof normalizeWriteToolRequest>,
   extraBlobs: CollectedBlob[] = [],
+): Promise<Record<string, unknown>> {
+  return withInlineSchemas(client, request, extraBlobs, (inlineClient, inlineRequest, blobs) =>
+    publishDocumentUpdate(inlineClient, signer, inlineRequest, blobs),
+  )
+}
+
+async function publishDocumentUpdate(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  request: ReturnType<typeof normalizeWriteToolRequest>,
+  extraBlobs: CollectedBlob[],
 ): Promise<Record<string, unknown>> {
   const editSource = request.input.edit ?? request.input.id
   if (editSource === undefined) {
@@ -18393,6 +19638,8 @@ async function writeDocumentUpdate(
   const {id} = await resolveIdWithClient(edit, {serverUrl: client.baseUrl})
   // Content changes follow redirects and publish at the final live document. The requested address
   // remains a redirect; publishing there would revive an old path as an independent document.
+  // (The document and its heads come from two reads; resolveEditableDocument reads both again,
+  // once, when a write landed between them.)
   const base = await resolveEditableDocument(client, id).catch((error) => {
     throw new APIError(400, error instanceof Error ? error.message : String(error))
   })
@@ -18406,27 +19653,28 @@ async function writeDocumentUpdate(
   // No content at all means a metadata-only update: the body is left untouched. This must stay
   // distinct from empty content — diffing an absent body against the old tree would emit a
   // delete sweep of every block.
-  const hasContent =
-    request.input.content !== undefined || request.input.body !== undefined || request.input.text !== undefined
-  const parsed = hasContent ? parseWriteDocumentContent(request.input) : undefined
-  if (parsed) await assertPublishableMermaid(parsed.blocks)
-  if (parsed) await assertHmContentLinks(client, parsed.blocks, {skipResolve: request.input.skipLinkCheck === true})
-  const metadata = mergeWriteMetadata(parsed?.metadata ?? {}, request.input)
-  let contentOps: DocumentOperation[] = []
-  if (parsed) {
-    const oldNodes = (resource.document.content || []).map((node) => toAPIBlockNode(node))
-    const oldMap = createBlocksMap(oldNodes)
-    // Tables: markdown only carries table/column/row ids, so cell block ids and
-    // unexpressible attributes (column width, header column) are rebound from
-    // the old document before diffing.
-    const newTree = rebindTableIdentities(
-      oldNodes,
-      parsed.blocks.map((node) => hmBlockNodeToBlockNode(node)),
+  const stored = resource.document.content || []
+  const contentUpdate = planContentUpdate(stored, request.input)
+  if (contentUpdate) {
+    // Only what this write stores is checked: a dead link in a block it leaves alone was published
+    // by an earlier write and is not this one's to refuse.
+    await assertPublishableMermaid(contentUpdate.written)
+    request.missingLinks.push(
+      ...(await assertHmContentLinks(client, contentUpdate.written, {
+        allowMissing: request.input.allowMissingLinks,
+        self: `hm://${id.uid}${id.path?.length ? `/${id.path.join('/')}` : ''}`,
+      })),
     )
-    contentOps = computeReplaceOps(oldMap, newTree)
   }
-  const ops = metadataToWriteSetAttributes(metadata).concat(contentOps)
-  if (ops.length === 0) throw new APIError(400, 'No document updates specified — provide content and/or metadata')
+  const contentOps = contentUpdate?.ops ?? []
+  const changes = contentUpdate?.changes
+  const metadata = mergeWriteMetadata(contentUpdate?.metadata ?? {}, request.input)
+  // Nothing asked for at all is a mistake in the call. Content or metadata that the document already
+  // holds is not: that write ends as "already up to date" below.
+  if (!contentUpdate && !Object.values(metadata).some((value) => value !== undefined))
+    throw new APIError(400, 'No document updates specified — provide content, edits and/or metadata')
+  const removal = contentUpdate?.refusal
+  if (removal && !request.dryRun && request.input.force !== true) throw new APIError(400, removal)
   const targetId = base.targetId
   // Checked before the dry-run return so a dry run surfaces authorization failures instead of
   // reporting a success that publish would silently lose.
@@ -18436,13 +19684,29 @@ async function writeDocumentUpdate(
     signer.publicKey,
     hmIdPathToEntityQueryPath(targetId.path),
   )
-  const typed = await documentSchemaReport(client, packHmId(targetId), {...resource.document.metadata, ...metadata})
-  const assets = await preflightDocumentAssets(client, parsed?.blocks ?? resource.document.content ?? [], {
+  const {report: typed, problems} = await documentSchemaReport(client, packHmId(targetId), {
     ...resource.document.metadata,
     ...metadata,
   })
+  if (problems.length && !request.dryRun && request.input.force !== true) {
+    const existing = await documentSchemaReport(client, packHmId(targetId), resource.document.metadata)
+    refuseNonconformingWrite(request.command, packHmId(targetId), problems, request, existing.problems)
+  }
+  // The body as it will read: a block kept as stored keeps its stored links.
+  const body = contentUpdate?.body ?? stored
+  const assets = await preflightDocumentAssets(client, body, {...resource.document.metadata, ...metadata})
+  const plan = planDocumentUpdate(base, metadata, contentOps)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
+      // Known without asking the site: the body diffs to nothing and every attribute already
+      // holds the value written. (A write that does differ here can still end unchanged, when
+      // the site finds the document already reads that way.)
+      ...(plan.differs
+        ? {}
+        : {
+            unchanged: true,
+            message: `${request.command}: dry run — the document already holds this content and metadata, so the write would publish no new version.`,
+          }),
       id: packHmId(id),
       resolvedDocumentId: packHmId(targetId),
       redirectHops: base.redirects.map((hop) => ({
@@ -18450,54 +19714,396 @@ async function writeDocumentUpdate(
         to: packHmId(hop.to),
         republish: hop.republish,
       })),
-      ...(parsed ? {blockCount: parsed.blocks.length} : {metadataOnly: true}),
+      ...(contentUpdate ? {blockCount: body.length} : {metadataOnly: true}),
+      ...(changes ? {changes: contentChangeReport(changes)} : {}),
+      ...(removal && request.input.force !== true ? {wouldRefuse: removal} : {}),
       ...(assets.length ? {assetVerification: {status: 'preflight', assets}} : {}),
       ...typed,
       dryRun: true,
     })
-  const state = base.state
-  const {unsignedBytes, ts} = createChangeOps({
-    ops,
-    genesisCid: CID.parse(state.genesis),
-    deps: state.heads.map((head) => CID.parse(head)),
-    depth: state.headDepth + 1,
+  const redirectHops = base.redirects.map((hop) => ({
+    from: packHmId(hop.from),
+    to: packHmId(hop.to),
+    republish: hop.republish,
+  }))
+  const update = await writeUpdateBlobs({
+    client,
+    signer: signer.signer,
+    base,
+    plan,
+    capability,
   })
-  const changeBlock = await createChange(unsignedBytes, signer.signer)
-  const refInput = await createVersionRef(
-    {
-      space: targetId.uid,
-      path: hmIdPathToEntityQueryPath(targetId.path),
-      genesis: state.genesis,
-      version: changeBlock.cid.toString(),
-      generation: Number(ts),
-      capability,
-    },
-    signer.signer,
-  )
-  const published = await client.publish({
-    blobs: [
-      {data: new Uint8Array(changeBlock.bytes), cid: changeBlock.cid.toString()},
-      ...refInput.blobs,
-      ...extraBlobs,
-    ],
-  })
+  // Blobs the document refers to (a page bundle, a code folder, uploaded files) are stored whether
+  // or not the document itself changes: they may be what an earlier attempt failed to store.
+  const blobs = [...update.blobs, ...extraBlobs]
+  const published = blobs.length ? await client.publish({blobs}) : {cids: []}
   // A tool, page or trigger its app or agent does not list (a card lost to a race, or never added)
   // is listed again when it is updated.
   const relisted = await relistInHost(client, signer, targetId, {...resource.document.metadata, ...metadata}.type)
+  const version = update.changed ? update.version : resource.document.version
   return writeToolResult(request.command, signer, {
+    ...(update.changed
+      ? {}
+      : {
+          // The site compared the write with the document and found nothing to change. Saying
+          // "completed" with a version would read as a new version having been published.
+          unchanged: true,
+          message: `${request.command}: the document is already up to date — it already holds this content and metadata, so no new version was published. \`version\` is its current version.`,
+        }),
     id: packHmId(id),
     resolvedDocumentId: packHmId(targetId),
     ...(relisted ? {listedInApp: true, app: relisted} : {}),
-    redirectHops: base.redirects.map((hop) => ({
-      from: packHmId(hop.from),
-      to: packHmId(hop.to),
-      republish: hop.republish,
-    })),
-    version: changeBlock.cid.toString(),
+    redirectHops,
+    version,
     cids: published.cids,
+    ...(changes ? {changes: contentChangeReport(changes)} : {}),
     ...typed,
-    ...(await readBackDocumentAssets(client, packHmId(targetId), changeBlock.cid.toString(), assets)),
+    // Nothing was published when nothing changed, so there is no new version to read back; the
+    // assets were checked before the publish either way.
+    ...(update.changed ? await readBackDocumentAssets(client, packHmId(targetId), version, assets) : {}),
   })
+}
+
+type MarkdownBlockNode = ReturnType<typeof hmBlockNodeToBlockNode>
+
+/** What an update does to a document's body, worked out from the stored blocks and the write's input. */
+export type ContentUpdatePlan = {
+  /** Metadata a markdown body carries in its frontmatter. */
+  metadata: HMMetadata
+  /** The body as it will read. A block kept as stored keeps its stored form. */
+  body: HMBlockNode[]
+  /** The operations that turn the stored body into `body`; none when it already reads that way. */
+  ops: DocumentOperation[]
+  /** The blocks `ops` store (new or rewritten): the ones whose links and diagrams are checked. */
+  written: HMBlockNode[]
+  changes: ContentChange
+  /** Set when the write must not publish unless it passes `options.force` (see largeRemoval). */
+  refusal?: string
+}
+
+/**
+ * Plans the body of a document update. The body changes in one of two ways:
+ *
+ * - `edits` change blocks by id, starting from the stored blocks, so a block no edit names is
+ *   never parsed or compared;
+ * - `content` (also `body`, `text`) is a whole new body. Written as markdown, a block that reads as
+ *   the stored one is the stored one (markdownUpdateTree); given as JSON blocks, it is compared as
+ *   given, after table cells get their ids back.
+ *
+ * Returns undefined when the input carries neither: a metadata-only update, which leaves the body
+ * alone. That must stay distinct from an empty body, which deletes every block. Throws a 400 for
+ * input that cannot be applied. No network.
+ */
+export function planContentUpdate(
+  stored: HMBlockNode[],
+  input: Record<string, unknown>,
+): ContentUpdatePlan | undefined {
+  const hasBody = input.content !== undefined || input.body !== undefined || input.text !== undefined
+  const hasEdits = input.edits !== undefined
+  if (hasBody && hasEdits)
+    throw new APIError(
+      400,
+      'Pass either content (a whole new body) or options.edits (changes to blocks by id), not both.',
+    )
+  if (!hasBody && !hasEdits) return undefined
+  const oldNodes = stored.map((node) => toAPIBlockNode(node))
+  let metadata: HMMetadata = {}
+  let tree: MarkdownBlockNode[]
+  if (hasEdits) {
+    const edited = applyBlockEditsOrBadRequest(
+      stored.map((node) => hmBlockNodeToBlockNode(node)),
+      input.edits,
+    )
+    tree = rebindTableIdentities(oldNodes, edited.tree)
+  } else {
+    const parsed = parseWriteDocumentContent(input)
+    const written = parsed.blocks.map((node) => hmBlockNodeToBlockNode(node))
+    metadata = parsed.metadata
+    tree = parsed.format === 'markdown' ? markdownUpdateTree(stored, written) : rebindTableIdentities(oldNodes, written)
+  }
+  const ops = computeReplaceOps(createBlocksMap(oldNodes), tree)
+  const changes = describeContentChange(oldNodes, tree, ops)
+  return {
+    metadata,
+    body: markdownBlockNodesToHMBlockNodes(tree),
+    ops,
+    written: writtenBlockNodes(ops),
+    changes,
+    // Edits delete only the blocks they name, so only a whole body is checked for what it leaves out.
+    ...(hasBody ? {refusal: largeRemoval(changes)} : {}),
+  }
+}
+
+/** Applies `options.edits` to the stored blocks; an edit that cannot apply is the caller's mistake. */
+function applyBlockEditsOrBadRequest(tree: MarkdownBlockNode[], edits: unknown) {
+  if (Array.isArray(edits) && edits.length > MAX_BLOCK_EDITS)
+    throw new APIError(400, `Too many edits: at most ${MAX_BLOCK_EDITS} in one update.`)
+  try {
+    return applyBlockEdits(tree, edits, (markdown) => {
+      const content = normalizeWriteContent(markdown, 'Edit content')
+      refusePartialRead(content)
+      return parseMarkdownOrBadRequest(content).tree
+    })
+  } catch (error) {
+    if (error instanceof BlockEditError)
+      throw new APIError(400, `${error.message} Nothing was published; no edit in the list was applied.`)
+    throw error
+  }
+}
+
+const MAX_BLOCK_EDITS = 500
+
+/** The blocks an update stores (new or rewritten), as block nodes for the content checks. */
+function writtenBlockNodes(ops: DocumentOperation[]): HMBlockNode[] {
+  const nodes: HMBlockNode[] = []
+  for (const op of ops) {
+    if (op.type !== 'ReplaceBlock') continue
+    const {type, id, text, link, annotations, ...attributes} = op.block as Record<string, unknown>
+    nodes.push({block: {type, id, text, link, annotations, attributes}, children: []} as unknown as HMBlockNode)
+  }
+  return nodes
+}
+
+/** What a content update did, as the write result reports it. */
+function contentChangeReport(change: ContentChange) {
+  const {added, rewritten, moved, deleted} = change
+  return {added, rewritten, moved, deleted}
+}
+
+const LARGE_REMOVAL_MIN_BLOCKS = 6
+
+/**
+ * A new body deletes every block it leaves out. A body that leaves out most of the document is far
+ * more often a mistake (a summary, one section, a page of a paged read, a draft written from
+ * memory) than a rewrite, so it is refused unless the write passes `options.force: true`. Edits
+ * are not checked: they delete only the blocks they name.
+ */
+function largeRemoval(change: ContentChange): string | undefined {
+  if (change.deleted < LARGE_REMOVAL_MIN_BLOCKS || change.deleted * 2 <= change.blocks) return undefined
+  return `This body would delete ${change.deleted} of the document's ${change.blocks} blocks and keep ${
+    change.blocks - change.deleted
+  }: a block that a replacement body leaves out is deleted. Nothing was published. To change part of the document, send options.edits (changes to blocks by id) instead of content. To keep blocks, write them back as the read returned them. If the document should lose these blocks, repeat the write with options.force: true.`
+}
+
+type AttributeWrite = {key: string[]; value: unknown}
+
+/** The leaf writes that set `value` at `key`: a map is one write per entry, anything else is one value. */
+function attributeLeaves(key: string[], value: unknown, out: AttributeWrite[] = []): AttributeWrite[] {
+  if (isPlainMap(value))
+    for (const [child, childValue] of Object.entries(value)) attributeLeaves([...key, child], childValue, out)
+  else if (value !== undefined) out.push({key, value})
+  return out
+}
+
+/**
+ * Whether the site's `PrepareDocumentChange` can carry this attribute write. It takes strings, whole
+ * numbers, booleans and null under key segments without dots that do not start with `$`. A list, a
+ * fraction, an IPLD link or an unusual key can only be written in a Change built here.
+ */
+function preparableAttribute({key, value}: AttributeWrite): boolean {
+  if (!key.length || !key.every((segment) => segment && !segment.includes('.') && !segment.startsWith('$')))
+    return false
+  return (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isSafeInteger(value))
+  )
+}
+
+/** Whether two attribute values are the same value. A null and an absent key are: a null removes the key. */
+function sameAttributeValue(a: unknown, b: unknown): boolean {
+  if (a === b || ((a === undefined || a === null) && (b === undefined || b === null))) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameAttributeValue(item, b[index]))
+    )
+  }
+  if (!isPlainRecord(a) || !isPlainRecord(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every((key) => key in b && sameAttributeValue(a[key], b[key]))
+}
+
+/**
+ * The attribute writes that make a document's metadata hold `next` for every key `next` names,
+ * given the metadata it holds now (`current`), for an update the site prepares.
+ *
+ * A Change built here says "this key is exactly this map" as a clear followed by every entry
+ * ({@link metadataToWriteSetAttributes}). The site cannot be sent that: it leaves out every entry
+ * whose value is unchanged and keeps the clear, which then removes the whole map (seen on a real
+ * daemon, 2026-11-16). So a map is written as its entries plus a null for each entry the document
+ * has and the new map does not; an entry replaced by a map, or a map by an entry, needs no null,
+ * because a write at a key removes what was stored above and below it.
+ *
+ * `prepared` goes to `PrepareDocumentChange`, which drops what is already true. `verbatim` holds the
+ * writes it cannot carry (see {@link preparableAttribute}) whose value differs from the current one;
+ * they are stored as written, in a Change built here.
+ */
+export function metadataUpdateAttributes(
+  current: Record<string, unknown> | undefined,
+  next: HMMetadata,
+): {prepared: AttributeWrite[]; verbatim: AttributeWrite[]} {
+  const prepared: AttributeWrite[] = []
+  const verbatim: AttributeWrite[] = []
+  const currentAt = (key: string[]) => {
+    let value: unknown = current
+    for (const segment of key) value = isPlainRecord(value) ? value[segment] : undefined
+    return value
+  }
+  const related = (a: string[], b: string[]) => a.slice(0, b.length).every((segment, index) => segment === b[index])
+  for (const [key, value] of Object.entries(next)) {
+    if (value === undefined) continue
+    const writes = attributeLeaves([key], value)
+    if (isPlainMap(value)) {
+      const before = attributeLeaves([key], current?.[key])
+      if (!writes.length) {
+        // An empty map: whatever is there goes.
+        if (before.length) writes.push({key: [key], value: null})
+      } else {
+        const kept = writes.map((write) => write.key)
+        for (const leaf of before) {
+          const replaced = kept.some((keptKey) =>
+            keptKey.length <= leaf.key.length ? related(leaf.key, keptKey) : related(keptKey, leaf.key),
+          )
+          if (!replaced) writes.push({key: leaf.key, value: null})
+        }
+      }
+    }
+    for (const write of writes) {
+      if (preparableAttribute(write)) prepared.push(write)
+      else if (!sameAttributeValue(currentAt(write.key), write.value)) verbatim.push(write)
+    }
+  }
+  return {prepared, verbatim}
+}
+
+type DocumentUpdateBlobs =
+  | {changed: true; blobs: CollectedBlob[]; version: string}
+  | {changed: false; blobs: CollectedBlob[]}
+
+/** An update of a document, split by who can write each part. */
+type DocumentUpdatePlan = {
+  /** What the site is asked to prepare: the content ops and the attribute writes its API can carry. */
+  preparedOps: DocumentOperation[]
+  /** Attribute writes the site's API cannot carry that differ from the document; stored as written. */
+  verbatimOps: DocumentOperation[]
+  /** The whole update as a Change built here stores it, for when the site's Change is not used. */
+  wholeOps: DocumentOperation[]
+  /**
+   * Whether anything in the update differs from the document as it was read: a block to write,
+   * move or delete, or an attribute that does not already hold the value. False means the write
+   * publishes nothing, known without asking the site.
+   */
+  differs: boolean
+}
+
+/** Plans an update of `base.document` to hold `metadata` and the content `contentOps` produce. */
+function planDocumentUpdate(
+  base: Awaited<ReturnType<typeof resolveEditableDocument>>,
+  metadata: HMMetadata,
+  contentOps: DocumentOperation[],
+): DocumentUpdatePlan {
+  const {document, state} = base
+  const attributes = metadataUpdateAttributes(document.metadata, metadata)
+  const current = (key: string[]) =>
+    key.reduce<unknown>((value, segment) => (isPlainRecord(value) ? value[segment] : undefined), document.metadata)
+  const changes = (write: AttributeWrite) => !sameAttributeValue(current(write.key), write.value)
+  // The site compares whole numbers strictly and writes an equal one again. When the document read
+  // here is the version the change is prepared on, an unchanged number is left out.
+  const prepared = sameDocumentVersion(document.version, state.version)
+    ? attributes.prepared.filter((write) => typeof write.value !== 'number' || changes(write))
+    : attributes.prepared
+  const attrs = (writes: AttributeWrite[]): DocumentOperation[] =>
+    writes.length ? [{type: 'SetAttributes', attrs: writes} as DocumentOperation] : []
+  return {
+    preparedOps: attrs(prepared).concat(contentOps),
+    verbatimOps: attrs(attributes.verbatim),
+    wholeOps: metadataToWriteSetAttributes(metadata).concat(contentOps),
+    differs: contentOps.length > 0 || attributes.verbatim.length > 0 || attributes.prepared.some(changes),
+  }
+}
+
+/** The clock that stamps Changes built here. Tests replace it to stand in for a machine whose clock is off. */
+let documentUpdateNow: (() => number) | undefined
+
+/** Replaces the clock used for Changes the write tool builds itself; `undefined` restores `Date.now`. */
+export function setDocumentUpdateClockForTests(now: (() => number) | undefined) {
+  documentUpdateNow = now
+}
+
+/**
+ * The signed blobs for an update of an existing document: its next version, or nothing when the
+ * document already reads this way.
+ *
+ * The update goes through the client package's `documentUpdateBlobs`. The site computes the Change
+ * (`PrepareDocumentChange`), so only what differs from the document is stored: a block already in
+ * place is not moved again, an unchanged block is not replaced, an attribute already set is not set
+ * again. Two things are built here, each stored as written and stamped later than what it builds on:
+ *
+ * - attribute values the site's API cannot carry (lists, fractions, links, unusual keys): a second
+ *   Change on top of the prepared one, holding only those writes that differ from the document;
+ * - the whole update, in one Change, whenever the site's Change is not used. `documentUpdateBlobs`
+ *   lists when: the site cannot be asked for these ops, refuses or does not answer, or answers
+ *   with a Change that is not plausible for the request. The service logs the reason.
+ */
+async function writeUpdateBlobs({
+  client,
+  signer,
+  base,
+  plan,
+  capability,
+}: {
+  client: ReturnType<typeof createSeedClient>
+  signer: HMSigner
+  base: Awaited<ReturnType<typeof resolveEditableDocument>>
+  plan: DocumentUpdatePlan
+  capability?: string
+}): Promise<DocumentUpdateBlobs> {
+  const {state, targetId, document} = base
+  const target = {
+    signer,
+    account: targetId.uid,
+    path: hmIdPathToEntityQueryPath(targetId.path),
+    capability,
+    // An edit stays in the document's generation (see editRefGeneration); a document that reports
+    // none gets the new Change's timestamp.
+    currentGeneration: document.generationInfo?.generation,
+    now: documentUpdateNow,
+  }
+  const update = await documentUpdateBlobs({
+    ...target,
+    client,
+    state,
+    ops: plan.preparedOps,
+    localOps: plan.wholeOps,
+    content: document.content ?? [],
+    documentVersion: document.version,
+  })
+  if (update.changed && update.builtBy === 'local') {
+    // The whole update, the writes the site cannot carry included, is in this one Change.
+    console.warn('[Agents Write] Building the document change here instead of on the site', {
+      document: packHmId(targetId),
+      why: update.localReason,
+    })
+    return update
+  }
+  if (!plan.verbatimOps.length) return update.changed ? update : {changed: false, blobs: []}
+  // The writes the site could not carry go on top of what it prepared, or on the heads when it
+  // found nothing to change. One Ref, to this Change, so the document moves to its new version in
+  // one step. The Change is stamped after the one under it, which carries the site's clock.
+  const preparedChange = update.changed ? update.blobs.find((blob) => blob.cid === update.version) : undefined
+  if (update.changed && !preparedChange) throw new Error('The prepared change is missing from its own blobs')
+  const onTop = await clientBuiltDocumentUpdateBlobs({
+    ...target,
+    state: update.changed
+      ? {genesis: state.genesis, heads: [update.version], headDepth: update.depth, headTs: update.ts}
+      : state,
+    ops: plan.verbatimOps,
+  })
+  return {...onTop, blobs: preparedChange ? [preparedChange, ...onTop.blobs] : onTop.blobs}
 }
 
 /** Adds a child's missing card to its host after an update; returns the host id when it did. */
@@ -18560,8 +20166,15 @@ async function writeDocumentDelete(
   const appCapability = app
     ? await requireWriteCapability(client, id.uid, signer.publicKey, hmIdPathToEntityQueryPath(app.id.path))
     : undefined
+  // Any other deleted document leaves its path parent's Cards, when this signer can write the parent.
+  const parentCard = app ? null : await deletedDocumentParentCard(client, signer, id)
   if (request.dryRun)
-    return writeToolResult(request.command, signer, {id: packHmId(id), ...(app ? {app: app.id.id} : {}), dryRun: true})
+    return writeToolResult(request.command, signer, {
+      id: packHmId(id),
+      ...(app ? {app: app.id.id} : {}),
+      ...(parentCard ? {removedFromParent: parentCard.parentId.id} : {}),
+      dryRun: true,
+    })
   const refInput = await createTombstoneRef(
     {
       space: id.uid,
@@ -18582,12 +20195,56 @@ async function writeDocumentDelete(
         capability: appCapability,
       })
     : null
-  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? [])]})
+  const parentUpdate = parentCard
+    ? await createDocumentUpdateBlobs({
+        client,
+        signer: signer.signer,
+        id: parentCard.parentId,
+        ops: parentCard.ops,
+        capability: parentCard.capability,
+      })
+    : null
+  const parentBlobs = parentUpdate?.changed ? parentUpdate.blobs : []
+  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? []), ...parentBlobs]})
   return writeToolResult(request.command, signer, {
     id: packHmId(id),
     cids: published.cids,
     ...(appBlobs ? {app: app!.id.id, removedFromApp: true} : {}),
+    ...(parentBlobs.length ? {removedFromParent: parentCard!.parentId.id} : {}),
   })
+}
+
+/**
+ * The change that takes a deleted document's Cards out of its path parent: the top-level Card
+ * embeds that point at it. Null when the parent has none, or this signer cannot write the parent
+ * (the delete still goes ahead, and the parent keeps a Card of a deleted document).
+ */
+async function deletedDocumentParentCard(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  id: UnpackedHypermediaId,
+): Promise<{parentId: UnpackedHypermediaId; ops: DocumentOperation[]; capability?: string} | null> {
+  const parentId = parentDocumentId(id)
+  if (!parentId) return null
+  const parent = await client.request('Resource', parentId).catch(() => null)
+  if (parent?.type !== 'document') return null
+  const target = packHmId({...id, version: null, latest: null, blockRef: null, blockRange: null})
+  const content = parent.document.content ?? []
+  const remaining = content.filter((node) => {
+    const block = node.block as {type?: string; link?: string; attributes?: {view?: unknown}}
+    if (block.type !== 'Embed' || !block.link || block.attributes?.view !== 'Card') return true
+    const link = unpackHmId(block.link)
+    return !link || packHmId({...link, version: null, latest: null, blockRef: null, blockRange: null}) !== target
+  })
+  if (remaining.length === content.length) return null
+  const capability = await resolveCapabilitySynced(
+    client,
+    parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(parentId.path),
+  ).catch(() => undefined)
+  if (parentId.uid !== signer.publicKey && !capability) return null
+  return {parentId, ops: replaceContentOps(content, remaining), capability}
 }
 
 async function writeDocumentRef(
@@ -19105,6 +20762,9 @@ async function publishMemoryDocument(
   const title = nameOverride || frontmatter.name || titleFromMemoryPath(file.path)
   const docPath = normalizeDocumentPath(input.documentPath, title)
   const target = `hm://${account}${docPath}`
+  // `#blockId` links written before publishing (a converter's citation links into its own
+  // bibliography) point into this very document, whose address is only known now.
+  const content = resolveFragmentLinks(nodes, target)
 
   const client = createSeedClient(context.hmServerUrl)
   const {id: targetId} = await resolveIdWithClient(target, {serverUrl: client.baseUrl})
@@ -19117,26 +20777,32 @@ async function publishMemoryDocument(
     server: undefined,
     dev: undefined,
     dryRun,
+    missingLinks: [] as string[],
     input: existing
       ? {
           edit: target,
-          content: nodes,
+          content,
           format: 'json',
           metadata: frontmatter,
+          allowMissingLinks: input.allowMissingLinks,
           ...(nameOverride ? {name: nameOverride} : {}),
         }
       : {
           account,
           path: docPath || '/',
-          content: nodes,
+          content,
           format: 'json',
           metadata: frontmatter,
+          allowMissingLinks: input.allowMissingLinks,
           name: title,
         },
   }
-  const result = existing
-    ? await writeDocumentUpdate(client, signer, publishRequest, fileBlobs)
-    : await writeDocumentCreate(client, signer, publishRequest, fileBlobs)
+  const result = reportMissingLinks(
+    publishRequest,
+    existing
+      ? await writeDocumentUpdate(client, signer, publishRequest, fileBlobs)
+      : await writeDocumentCreate(client, signer, publishRequest, fileBlobs),
+  )
 
   const imagesNote = imagesUploaded ? ` with ${imagesUploaded} image${imagesUploaded === 1 ? '' : 's'}` : ''
   const summary = dryRun
@@ -19144,11 +20810,50 @@ async function publishMemoryDocument(
     : `${existing ? 'Updated' : 'Published'} ${file.path} ${existing ? 'at' : 'as'} ${target}${imagesNote}.`
   return {
     ...result,
-    summary: result.published === true ? result.message : summary,
+    summary:
+      result.published === true
+        ? result.message
+        : result.unchanged === true
+          ? `${file.path} is already published at ${target}${imagesNote}: nothing changed, so no new version was published.`
+          : summary,
     memoryPath: file.path,
     url: `${context.hmServerUrl.replace(/\/+$/, '')}/hm/${account}${docPath}`,
     ...(imagesUploaded ? {imagesUploaded} : {}),
   }
+}
+
+/**
+ * Rewrites fragment-only links (`#blockId`) in blocks and their inline annotations to full
+ * `hm://…#blockId` links into `target`, the document being published.
+ */
+export function resolveFragmentLinks(nodes: HMBlockNode[], target: string): HMBlockNode[] {
+  const resolve = (link: unknown) =>
+    typeof link === 'string' && /^#[A-Za-z0-9_-]+$/.test(link) ? `${target}${link}` : undefined
+  return nodes.map((node) => {
+    const block = node.block as Record<string, unknown>
+    const blockLink = resolve(block.link)
+    const original: unknown[] | undefined = Array.isArray(block.annotations) ? block.annotations : undefined
+    const annotations = original?.map((annotation) => {
+      if (!isRecord(annotation)) return annotation
+      const link = resolve(annotation.link)
+      return link ? {...annotation, link} : annotation
+    })
+    const changed =
+      blockLink !== undefined || (annotations !== undefined && annotations.some((a, i) => a !== original![i]))
+    return {
+      ...node,
+      ...(changed
+        ? {
+            block: {
+              ...block,
+              ...(blockLink ? {link: blockLink} : {}),
+              ...(annotations ? {annotations} : {}),
+            } as HMBlockNode['block'],
+          }
+        : {}),
+      ...(node.children?.length ? {children: resolveFragmentLinks(node.children, target)} : {}),
+    }
+  })
 }
 
 /** Counts blocks whose link points at a local file, for reporting how many images get uploaded. */
@@ -19239,9 +20944,15 @@ function sessionStatusBlock(session: api.SessionInfo | null): string | undefined
   return lines.join('\n')
 }
 
-/** The per-turn context measurement, framed for the model. Nothing when no turn has run yet. */
-function contextUsageBlock(promptTokens: number | undefined, contextWindow: number): string | undefined {
-  if (promptTokens === undefined || contextWindow <= 0) return undefined
+/** Which pressure threshold a context fraction has crossed: 0 none, 1 warn, 2 urgent. */
+function contextPressureBand(fraction: number): number {
+  if (fraction >= CONTEXT_PRESSURE_URGENT_FRACTION) return 2
+  return fraction >= CONTEXT_PRESSURE_WARN_FRACTION ? 1 : 0
+}
+
+/** The context measurement, framed for the model. */
+function contextUsageBlock(promptTokens: number, contextWindow: number): string | undefined {
+  if (contextWindow <= 0) return undefined
   const fraction = Math.min(1, promptTokens / contextWindow)
   const percent = Math.round(fraction * 100)
   const guidance =
@@ -19252,7 +20963,7 @@ function contextUsageBlock(promptTokens: number | undefined, contextWindow: numb
         : 'No pressure yet. Continue only at a semantic boundary (subject change, phase change, refocus, user request).'
   return [
     `<context_usage tokens="${promptTokens}" window="${contextWindow}" percent="${percent}">`,
-    `Your last turn's prompt was about ${percent}% of this model's ${contextWindow.toLocaleString(
+    `This prompt is about ${percent}% of this model's ${contextWindow.toLocaleString(
       'en-US',
     )}-token context window. ${guidance}`,
     '</context_usage>',
@@ -19730,9 +21441,10 @@ function getDraftRow(context: WriteToolContext, draftId: string) {
 /** Invalid frontmatter YAML is the caller's mistake, so it is reported as a 400 rather than a crash. */
 export function parseMarkdownOrBadRequest(content: string): ReturnType<typeof parseMarkdown> {
   try {
-    return parseMarkdown(content)
+    return parseMarkdown(resolveDocsMarkdown(content))
   } catch (error) {
-    if (error instanceof MarkdownFrontmatterError) throw new APIError(400, error.message)
+    if (error instanceof MarkdownFrontmatterError || error instanceof MarkdownResolvedRangeError)
+      throw new APIError(400, error.message)
     throw error
   }
 }
@@ -19762,12 +21474,35 @@ function parseWriteDocumentContent(input: Record<string, unknown>): ParsedWriteD
   if (format !== 'markdown' && format !== 'json') throw new APIError(400, 'Document format must be markdown or json')
   if (format === 'markdown') {
     const content = normalizeWriteContent(rawContent, 'Document content')
+    refusePartialRead(content)
     const {tree, metadata} = parseMarkdownOrBadRequest(content)
     const blocks = markdownBlockNodesToHMBlockNodes(tree)
-    return {ops: flattenToOperations(tree), metadata, blocks}
+    return {ops: flattenToOperations(tree), metadata, blocks, format}
   }
   const blocks = parseWriteJsonBlocks(rawContent)
-  return {ops: hmBlockNodesToOperations(blocks), metadata: normalizeMetadataInput(input.metadata), blocks}
+  return {ops: hmBlockNodesToOperations(blocks), metadata: normalizeMetadataInput(input.metadata), blocks, format}
+}
+
+/**
+ * The line a paged read of a document's markdown ends with (see paginateReadResult). It marks the
+ * text as part of a document.
+ */
+function readPageMarker(offset: number, end: number, total: number): string {
+  return `<!-- page: characters ${offset}-${end} of ${total}; part of the document, not all of it -->`
+}
+
+const READ_PAGE_MARKER = /^[ \t]*<!-- page: characters \d+-\d+ of \d+;[^>]*-->[ \t]*$/m
+
+/**
+ * A page of a paged read written as a document's body would delete every block on the other
+ * pages, so a body that still holds a page marker is refused.
+ */
+function refusePartialRead(content: string): void {
+  if (!READ_PAGE_MARKER.test(content)) return
+  throw new APIError(
+    400,
+    'The content holds a `<!-- page: … -->` line from a paged read, so it is part of a document and not a whole body; writing it would delete the blocks on the other pages. Nothing was published. To change part of a long document, send options.edits, which names blocks by id and needs only the page that holds them. To replace the whole body, join every page and remove the page lines.',
+  )
 }
 
 function parseWriteJsonBlocks(rawContent: unknown): HMBlockNode[] {
@@ -19814,7 +21549,7 @@ function commentMarkdownToBlocks(
       ],
       mentionedAccounts: [],
     }
-  const prepared = prepareCommentMentions(markdownBlockNodesToHMBlockNodes(parseMarkdown(content).tree))
+  const prepared = prepareCommentMentions(markdownBlockNodesToHMBlockNodes(parseMarkdownOrBadRequest(content).tree))
   if (prepared.plainMentions.length && input.allowPlainMentions !== true) {
     throw new APIError(400, plainMentionsError(prepared.plainMentions))
   }
@@ -19967,8 +21702,14 @@ const MAX_LINK_RESOLUTION_CHECKS = 50
  * reader. So content-bearing writes refuse to publish them. Malformed hm: links always fail;
  * well-formed ones must resolve on the configured HM server — `{type: 'not-found'}` is a broken
  * link, while a server that cannot answer (thrown request) never blocks publishing, because an
- * infra flake must not be able to hold content hostage. `skipLinkCheck` skips only the resolution
- * half, for links whose targets are about to exist; nothing skips malformed-ness.
+ * infra flake must not be able to hold content hostage. Links into the document being written
+ * (`self`, its address without a fragment) are never resolved: on a first publication the document
+ * does not exist yet, and on an update it trivially does.
+ *
+ * Nothing switches the check off as a whole: a flag that did was passed for "targets I am about to
+ * create", and the links stayed dead when they were not created. `allowMissing` names, one by one,
+ * the links that may be published dead; the ones that do not resolve are returned so the write can
+ * say so. A missing link that is not named refuses the write; nothing excuses a malformed one.
  */
 export async function assertHmContentLinks(
   // Structural: only Resource lookups are needed, and the SeedClient generic makes a full
@@ -19977,10 +21718,28 @@ export async function assertHmContentLinks(
     request: (key: 'Resource', id: NonNullable<ReturnType<typeof unpackHmId>>) => Promise<unknown>
   },
   nodes: HMBlockNode[],
-  options: {skipResolve?: boolean} = {},
-): Promise<void> {
+  options: {allowMissing?: unknown; self?: string} = {},
+): Promise<string[]> {
+  if (
+    options.allowMissing !== undefined &&
+    !(Array.isArray(options.allowMissing) && options.allowMissing.every((link) => typeof link === 'string'))
+  )
+    throw new APIError(
+      400,
+      'options.allowMissingLinks must be a list of the hm:// links that may be published before their target exists',
+    )
+  // A link is named by its target: the same document with another fragment or version is the same promise.
+  const targetKey = (link: string) => {
+    const view = extractViewTermFromUrl(link)
+    const id = unpackHmId(
+      view.accountUid ? `hm://${view.accountUid}` : view.commentId ? `hm://${view.commentId}` : view.url,
+    )
+    return id ? [id.uid, ...(id.path ?? [])].join('/') : link
+  }
+  const allowed = new Set(((options.allowMissing as string[] | undefined) ?? []).map(targetKey))
+  const selfId = options.self ? unpackHmId(options.self) : null
   const links = [...new Set(collectHmContentLinks(nodes))]
-  if (links.length === 0) return
+  if (links.length === 0) return []
   const malformed: string[] = []
   const targets: Array<{link: string; id: NonNullable<ReturnType<typeof unpackHmId>>}> = []
   for (const link of links) {
@@ -19997,10 +21756,12 @@ export async function assertHmContentLinks(
     }
     try {
       blobs.principalFromString(id.uid)
-      targets.push({link, id})
     } catch {
       malformed.push(link)
+      continue
     }
+    if (selfId && id.uid === selfId.uid && (id.path ?? []).join('/') === (selfId.path ?? []).join('/')) continue
+    targets.push({link, id})
   }
   if (malformed.length > 0) {
     throw new APIError(
@@ -20008,8 +21769,8 @@ export async function assertHmContentLinks(
       `Content contains malformed hm:// links — fix or remove them before publishing: ${malformed.join(' · ')}`,
     )
   }
-  if (options.skipResolve) return
   const broken: string[] = []
+  const missing: string[] = []
   const queue = targets.slice(0, MAX_LINK_RESOLUTION_CHECKS)
   const CONCURRENCY = 4
   for (let i = 0; i < queue.length; i += CONCURRENCY) {
@@ -20017,7 +21778,8 @@ export async function assertHmContentLinks(
       queue.slice(i, i + CONCURRENCY).map(async ({link, id}) => {
         try {
           const resource = await client.request('Resource', {...id, blockRef: null})
-          if (isRecord(resource) && resource.type === 'not-found') broken.push(link)
+          if (isRecord(resource) && resource.type === 'not-found')
+            (allowed.has(targetKey(link)) ? missing : broken).push(link)
         } catch {
           // Unreachable/erroring HM server: unverifiable, not broken. The write proceeds.
         }
@@ -20028,9 +21790,10 @@ export async function assertHmContentLinks(
     throw new APIError(
       400,
       `Content links to hm:// resources that do not exist on the server: ${broken.join(' · ')}. ` +
-        'Fix the links (read them to verify), or pass options.skipLinkCheck: true only if the targets are about to be created.',
+        'Nothing was published. Fix the links (read them to verify). If a target is a document you are about to create (a parent linking its sub-documents), publish this content now without that link, create the target, then update this document to add the link, all before you delegate or wait on other work. Only a link that must stay dead is named in options.allowMissingLinks: ["hm://…"]. The whole rule: hm://hyper.media/agent/link-check.',
     )
   }
+  return missing
 }
 
 /**
@@ -20141,6 +21904,11 @@ export function paginateReadResult(rawResult: Record<string, unknown>, rawInput:
     const end = offset + chunk.length
     const more = end < total
     const range = `characters ${offset}–${end} of ${total}`
+    // A page of a document's markdown says so in the text itself, where a write can see it.
+    const marked =
+      result.type === 'hypermedia_document' && field === 'markdown'
+        ? `${chunk}${chunk.endsWith('\n') ? '' : '\n'}${readPageMarker(offset, end, total)}\n`
+        : chunk
     const paged = {
       ...result,
       summary: `${typeof result.summary === 'string' ? `${result.summary} ` : ''}${
@@ -20148,7 +21916,7 @@ export function paginateReadResult(rawResult: Record<string, unknown>, rawInput:
           ? `Showing ${range} of ${field}; read the same address with options {offset: ${end}} for the next page.`
           : `Showing ${range} of ${field} (the end).`
       }`,
-      [field]: chunk,
+      [field]: marked,
       page: {field, offset, end, total, ...(more ? {nextOffset: end} : {})},
     }
     // JSON escaping and the result's other fields count against the model ceiling too.
@@ -20374,6 +22142,31 @@ export function applyReasoningEffort(
   return next
 }
 
+/** The `instructions` the ChatGPT Codex backend receives once the real system prompt rides in `input`. */
+export const CODEX_PLACEHOLDER_INSTRUCTIONS = 'Follow the developer message at the start of the input.'
+
+/**
+ * Moves a Codex Responses request's system prompt from `instructions` into a leading developer
+ * message of `input`, leaving a short constant in `instructions` (the backend requires the field).
+ *
+ * The ChatGPT Codex backend never serves `instructions` from its prompt cache for the gpt-6.2
+ * models (gpt-6.2-sol, gpt-6.2-astra): every request pays the whole system prompt as uncached
+ * input, while the conversation after it still hits the cache. Measured 2026-12-10 with the same
+ * request on both models: a ~3k-token system prompt left 3,212 uncached tokens on the third
+ * request for gpt-6.2-sol against 151 for gpt-6-sol; with the prompt moved into `input`,
+ * gpt-6.2-sol paid 149. For Ion that was ~7k uncached tokens on every request (~196M a week).
+ * As a developer message the prompt is part of the cached prefix on every Codex model.
+ */
+export function codexInstructionsAsInput(payload: unknown): unknown {
+  if (!isRecord(payload) || typeof payload.instructions !== 'string' || !Array.isArray(payload.input)) return payload
+  if (payload.instructions === CODEX_PLACEHOLDER_INSTRUCTIONS) return payload
+  return {
+    ...payload,
+    instructions: CODEX_PLACEHOLDER_INSTRUCTIONS,
+    input: [{role: 'developer', content: payload.instructions}, ...payload.input],
+  }
+}
+
 /**
  * The reasoning level a run on `definition` really uses, for stamping on its events. A chosen
  * level wins. Otherwise the run sends no level, which means `off` — except for models that cannot
@@ -20551,12 +22344,7 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
   const defaultServerUrl = optionsToServerUrl({server, dev})
   const resolved = await resolveIdWithClient(requestedId, {
     serverUrl: defaultServerUrl,
-    domainResolver: async (hostname) => {
-      const domain = await createSeedClient(defaultServerUrl, {fetch: fetchWithReadDeadline}).request('GetDomain', {
-        domain: hostname,
-      })
-      return domain.registeredAccountUid
-    },
+    domainResolver: domainAccountResolver(defaultServerUrl),
   })
   // Every read-path request carries a deadline: a wedged HM server must fail this tool call, not
   // hang the session's run forever with a tool_call that never gets its tool_result.
@@ -20618,7 +22406,22 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
   // own) are followed so the agent gets content — but never silently: `id` is the address the
   // content was actually read from, and `redirect` spells out where the request went and what a
   // write to either address would do. A write to the requested address does NOT edit the target.
-  const followed = await followRedirects(client, id)
+  let followed = await followRedirects(client, id)
+  // The server's node holds only what it has been sent or has looked for, and a document published
+  // through another node (the author's desktop, another site) is neither. So a miss is not
+  // believed until the node has searched the network, and one that stands says what it means.
+  let missing: string | undefined
+  if (followed.resource.type === 'not-found' && !commentHint?.exact) {
+    const outcome = await discoverMissingDocument(client, followed.targetId)
+    if (outcome === 'found') followed = await followRedirects(client, id)
+    if (followed.resource.type === 'not-found') {
+      missing = describeMissingDocument(
+        packHmId(followed.targetId),
+        serverUrl,
+        outcome === 'found' ? 'pending' : outcome,
+      )
+    }
+  }
   const resource = followed.resource
   if (resource.type === 'comment') {
     return commentReadResult({requestedId, resource, client, serverUrl, format: outputFormat, dev: dev === true})
@@ -20667,12 +22470,14 @@ export async function readHypermedia(input: unknown): Promise<Record<string, unk
     if (outputFormat === 'json') {
       result.resource = resource
     } else {
-      const markdown = await documentToResolvedMarkdown(resource.document, {client})
+      // `ipfs://` links stay as they are stored, so the markdown can be written back as it was read.
+      const markdown = await documentToResolvedMarkdown(resource.document, {client, ipfsGateway: false})
       result.markdown = ensureToolResultSize(markdown)
     }
     return result
   }
 
+  if (missing) result.notice = missing
   if (resource.type === 'not-found' && commentHint?.exact) {
     result.notice = `No comment ${commentHint.commentId} is known to ${serverUrl}. Comment ids are <authorUid>/<tsid>; the target document's discussion is readable at <target document id>/:comments.`
   }
@@ -21042,9 +22847,9 @@ export function agentWriteScopePrompt(scope: AgentWriteScope, documentId: string
   const own = ownKey ? `hm://${ownKey}` : "your own key's space"
   const space = `hm://${unpackHmId(documentId)?.uid ?? ''}`
   if (scope === 'space')
-    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space. Do not publish into ${own}: nobody browses it.`
+    return `You can write anywhere in the space ${space}. Put what you make for yourself (tools, apps, pages, notes) under your document ${documentId}, and work your user asks for where it belongs in that space, unless they name another place. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on.`
   if (scope === 'document')
-    return `You can write your document ${documentId} and anything under it, and nothing else in ${space}. Put everything you make there (for example ${documentId}/<name>) and embed it in your document as a card, so your user finds it. Do not publish into ${own}: nobody browses it. To write elsewhere in ${space}, ask your user to give you write access to the whole space from your People tab.`
+    return `You can write your document ${documentId} and anything under it, and nothing else in ${space}. Put everything you make there (for example ${documentId}/<name>) and embed it in your document as a card, so your user finds it. Do not publish into ${own} (nobody browses it) unless your instructions name paths there to work on. To write elsewhere in ${space}, ask your user to give you write access to the whole space from your People tab.`
   return `You have no write access in ${space}. You can publish only into ${own}, which your user will not find unless you link it. Before making something your user should see, ask them to give you write access from your People tab (your document, or the whole space).`
 }
 
@@ -21203,7 +23008,10 @@ function normalizeContextLines(raw: unknown): string[] {
   })
 }
 
-function normalizeMessageContent(content: api.MessageSession['content']): Array<{
+function normalizeMessageContent(
+  content: api.MessageSession['content'],
+  {limitText}: {limitText: boolean},
+): Array<{
   text: string
   blocks?: api.AgentMessageBlock[]
   contextLines?: string[]
@@ -21253,6 +23061,7 @@ function normalizeMessageContent(content: api.MessageSession['content']): Array<
   if (messages.length === 0) throw new APIError(400, 'Message content is required')
   if (messages.some((message) => !message.text)) throw new APIError(400, 'Message content is required')
   if (
+    limitText &&
     new TextEncoder().encode(messages.map((message) => message.text).join('\n')).byteLength > MAX_MESSAGE_TEXT_BYTES
   ) {
     throw new APIError(400, 'Message content is too large')

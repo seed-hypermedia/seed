@@ -36,12 +36,14 @@ export interface PageTabProps extends Omit<ButtonProps, 'variant' | 'asChild'> {
   label?: string
   /** Tooltip text shown on hover (when not active) */
   tooltip?: string
-  /** Optional count badge (e.g., comments count) */
-  count?: number
+  /** Optional count badge (e.g., comments count); null while pending. */
+  count?: number | null
   /** Count shown when labels are collapsed and the full label already includes it. */
   collapsedCount?: number
   /** Whether to render the count when it is zero. */
   showZeroCount?: boolean
+  /** When true, reserve space for a 1-digit count badge with an invisible "0" so a pending count does not pop in and widen the chip. */
+  countPending?: boolean
   /** Optional icon component from lucide-react */
   icon?: LucideIcon
   /** Whether this tab is currently active */
@@ -74,6 +76,7 @@ export function PageTab({
   tooltip,
   count,
   showZeroCount = false,
+  countPending = false,
   collapsedCount,
   icon: Icon,
   active = false,
@@ -111,6 +114,17 @@ export function PageTab({
           )}
         >
           {count}
+        </span>
+      ) : countPending ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'text-transparent',
+            documentTool && 'flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs tabular-nums',
+            documentTool && (active ? 'bg-card' : 'bg-background'),
+          )}
+        >
+          0
         </span>
       ) : null}
       {moveToPanel && <ArrowUpRight className="text-muted-foreground size-4" aria-hidden="true" />}

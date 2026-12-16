@@ -1,5 +1,6 @@
 import {
   BUILTIN_METADATA_KEYS,
+  SCHEMA_BINDING_METADATA_KEYS,
   type HMAccountsMetadata,
   type HMDocumentInfo,
   type HMQueryBlockFilterOptions,
@@ -8,6 +9,7 @@ import {
   type UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
 import {formattedDate, normalizeDate, unpackHmId, type AnyTimestamp} from '@shm/shared'
+import {getProfileName} from '@shm/shared/content'
 import {getQueryBlockRefKey, matchesQueryFilterEquality} from '@shm/shared/models/query-block-filter'
 
 /** Primitive presentation types inferred for custom Query table attributes. */
@@ -43,7 +45,17 @@ export function getQueryTableAccountIds(value: unknown, context?: QueryTableValu
   })
 }
 
-const RESERVED_METADATA_KEYS = BUILTIN_METADATA_KEYS
+/** Display labels for account references already included in the query payload.
+ * Keep the original values for filtering/sorting, and retain unknown or document refs verbatim.
+ */
+export function queryTableValueToDisplayString(value: unknown, context?: QueryTableValueContext): string {
+  if (Array.isArray(value)) return value.map((part) => queryTableValueToDisplayString(part, context)).join(', ')
+  if (typeof value === 'string' && value.startsWith('hm://') && context?.accountsMetadata) {
+    const id = unpackHmId(value)
+    if (id && !id.path?.length) return context.accountsMetadata[id.uid]?.metadata?.name || value
+  }
+  return queryTableValueToString(value)
+}
 
 /** Infers one simple table type from the non-empty values of an attribute. */
 export function inferAttributeType(values: unknown[]): QueryTableAttributeType {
@@ -63,7 +75,11 @@ export function inferAttributeType(values: unknown[]): QueryTableAttributeType {
   return 'text'
 }
 
-/** Builds the stable core columns and discovered metadata columns for Query table rows. */
+/**
+ * Builds the stable core columns and discovered metadata columns for Query table rows.
+ * Metadata columns are every key saved on any result document, empty or not, plus the
+ * filter options' keys, except built-in and schema-binding keys.
+ */
 export function buildQueryTableColumns(
   items: HMDocumentInfo[] = [],
   filterOptions?: HMQueryBlockFilterOptions,
@@ -81,12 +97,14 @@ export function buildQueryTableColumns(
   ]
   const metadataKeys = Array.from(
     new Set([
-      ...items.flatMap((item) => Object.keys(item.metadata).filter((key) => !RESERVED_METADATA_KEYS.has(key))),
+      ...items.flatMap((item) => Object.keys(item.metadata)),
       ...Object.keys(filterOptions ?? {})
         .filter((id) => id.startsWith('metadata:'))
         .map((id) => id.slice('metadata:'.length)),
     ]),
-  ).sort()
+  )
+    .filter((key) => !BUILTIN_METADATA_KEYS.has(key) && !SCHEMA_BINDING_METADATA_KEYS.has(key))
+    .sort()
 
   return coreColumns.concat(
     metadataKeys.map((key) => ({
@@ -144,7 +162,7 @@ export function getQueryTableValue(item: HMDocumentInfo, columnId: string, conte
   if (columnId === 'authors') {
     const authors = Array.isArray(item.authors) ? item.authors : []
     return authors
-      .map((uid) => context?.accountsMetadata?.[uid]?.metadata?.name || uid)
+      .map((uid) => getProfileName(context?.accountsMetadata?.[uid]?.metadata))
       .filter(Boolean)
       .join(', ')
   }

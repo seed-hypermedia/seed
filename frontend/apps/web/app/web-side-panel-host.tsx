@@ -201,19 +201,16 @@ export function WebSidePanelHost({children}: {children: React.ReactNode}) {
 
   // The site header's Agents button. Offered only to a signed-in reader, for the same reason the
   // panel itself is, and only once the activity tracker has found something for them: an agent in
-  // this site that the reader's account can see (owner, accepted collaborator, or a public agent),
-  // or orphan agents of their own to adopt, which the button then flags with a dot. A mount
+  // this site that the reader's account can see (owner, accepted collaborator, or a public agent). A mount
   // document the agent is not shared with them through is no reason to show a way into an empty
   // panel. It reflects what is on screen, not the stored preference: while Activity holds the slot
   // the button reads closed and a tap opens Agents (closing Activity), and on a narrow viewport a
   // restored "open" that is not showing reads closed for the same reason.
   const agentsOnScreen = (active === 'assistant' && !isMobile) || showFullScreen
-  const [agents, setAgents] = useState<WebAssistantAgents>({usable: false, orphans: 0})
+  const [agents, setAgents] = useState<WebAssistantAgents>({usable: false})
   const headerToggle = useMemo<AssistantPanelToggle | null>(
     () =>
-      keyPair && (agents.usable || agents.orphans > 0)
-        ? {isOpen: agentsOnScreen, toggle: agentsOnScreen ? panel.close : panel.open, orphans: agents.orphans}
-        : null,
+      keyPair && agents.usable ? {isOpen: agentsOnScreen, toggle: agentsOnScreen ? panel.close : panel.open} : null,
     [keyPair, agents, agentsOnScreen, panel.close, panel.open],
   )
 

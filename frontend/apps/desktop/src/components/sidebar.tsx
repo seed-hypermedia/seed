@@ -1,5 +1,6 @@
 import {grpcClient} from '@/grpc-client'
 import {ipc} from '@/ipc'
+import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useUnreadNotificationsBySpace} from '@/models/notification-inbox'
@@ -13,6 +14,7 @@ import {SiteSidebar, SiteSidebarDocuments} from '@shm/ui/site-sidebar'
 import {useSiteSidebar} from '@shm/ui/site-sidebar-context'
 import {useEffect, useState} from 'react'
 import {useCreateDocumentMenuItem} from './create-doc-button'
+import {DesktopDocumentActionsProvider} from './document-actions-provider'
 import {GenericSidebarContainer} from './sidebar-base'
 import {ExploreButton} from './titlebar-common'
 
@@ -54,6 +56,15 @@ export function AppSidebar() {
     ipc.send('windowSidebarSpace', {spaceUid: reportedSpaceUid})
   }, [reportedSpaceUid])
   const navigate = useNavigate()
+  const replace = useNavigate('replace')
+  // The onboarding page is the fallback route; when a signed-in window's sidebar
+  // already shows an existing space, show that space's home instead.
+  const onboardingSpaceUid = route.key === 'onboarding' && selectedAccountId ? sidebarSpaceUid : null
+  const onboardingSpaceHome = useResource(onboardingSpaceUid ? hmId(onboardingSpaceUid) : undefined)
+  const onboardingSpaceExists = onboardingSpaceHome.data?.type === 'document'
+  useEffect(() => {
+    if (onboardingSpaceUid && onboardingSpaceExists) replace({key: 'document', id: hmId(onboardingSpaceUid)})
+  }, [onboardingSpaceUid, onboardingSpaceExists, replace])
   const sidebar = useSiteSidebar()
   return (
     <GenericSidebarContainer>
@@ -64,7 +75,11 @@ export function AppSidebar() {
         explore={<ExploreButton />}
       >
         <div className="h-full min-h-0" ref={sidebar?.setTarget}>
-          {!sidebar?.hasPageContent && <FallbackDocuments siteId={siteId} />}
+          {!sidebar?.hasPageContent && (
+            <DesktopDocumentActionsProvider>
+              <FallbackDocuments siteId={siteId} />
+            </DesktopDocumentActionsProvider>
+          )}
         </div>
       </SiteSidebar>
     </GenericSidebarContainer>
@@ -72,16 +87,10 @@ export function AppSidebar() {
 }
 
 function FallbackDocuments({siteId}: {siteId: ReturnType<typeof hmId>}) {
-  const navigate = useNavigate()
   const {menuItem, content} = useCreateDocumentMenuItem({locationId: siteId})
   return (
     <>
-      <SiteSidebarDocuments
-        siteId={siteId}
-        activeDocumentId={null}
-        createMenuItem={menuItem}
-        onNavigate={(id) => navigate({key: 'document', id})}
-      />
+      <SiteSidebarDocuments siteId={siteId} activeDocumentId={null} createMenuItem={menuItem} />
       {content}
     </>
   )

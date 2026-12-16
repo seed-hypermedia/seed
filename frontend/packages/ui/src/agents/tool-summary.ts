@@ -242,6 +242,23 @@ export function toolCallAddress(item: ChatToolPart): string | undefined {
   return getFirstToolString(item.args, ['address', 'id', 'url', 'path'])
 }
 
+/**
+ * A link to the version of a tool document that a `call` ran, or undefined when the row is not such
+ * a call or the server recorded no version. A tool linked at its latest version changes when its
+ * author publishes, so the row says which one this call actually ran, and opens the tool as it was.
+ */
+export function toolVersionLink(item: ChatToolPart): {url: string; label: string} | undefined {
+  if (item.name !== 'call') return undefined
+  const tool = getToolString(item.args, 'tool')
+  const version = getToolString(item.rawOutput, 'toolVersion')
+  if (!tool?.startsWith('hm://') || !version) return undefined
+  // A tool that has moved ran from its new address, which the result names. The version belongs to
+  // the document there, so that is the address to open it at.
+  const movedTo = getToolString(item.rawOutput, 'toolId')
+  const address = (movedTo?.startsWith('hm://') ? movedTo : tool).trim().split(/[?#]/)[0]
+  return {url: `${address}?v=${version}`, label: `version ${version.slice(-6)}`}
+}
+
 function pluralize(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`
 }
@@ -415,24 +432,6 @@ export function resolveToolRowSummary(item: ChatToolPart): ToolRowSummary | unde
   const parsed = parseToolAddress(address)
   if (parsed.kind === 'unknown') return undefined
   return item.name === 'read' ? readSummary(item, parsed) : writeSummary(item, parsed)
-}
-
-/**
- * The source chip for any tool row, including the write commands that keep their own purpose-built
- * summary (a published document is still an `hm doc`).
- */
-export function toolRowSourceChip(item: ChatToolPart): string | undefined {
-  const address = toolCallAddress(item)
-  if (address) {
-    const parsed = parseToolAddress(address)
-    if (parsed.kind === 'web' && getToolString(item.rawOutput, 'type') === 'hypermedia_document') {
-      return CHIP_BY_KIND.hm
-    }
-    return parsed.chip || undefined
-  }
-  // Pre-verb transcripts: hypermedia writes carried a dotted command instead of an address.
-  const command = getFirstToolString(item.args, ['command']) ?? getFirstToolString(item.rawOutput, ['command'])
-  return command ? CHIP_BY_KIND.hm : undefined
 }
 
 /** A string worth rendering as a link in expanded details, rather than as flat text. */

@@ -5,13 +5,14 @@ import {
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {abbreviateUid, useRouteLink} from '@shm/shared'
+import {abbreviateUid, getProfileName, getSpaceName, useRouteLink} from '@shm/shared'
+import {IS_DESKTOP} from '@shm/shared/constants'
 import {useAccount} from '@shm/shared/models/entity'
 import type {NavRoute} from '@shm/shared/routes'
 import {useTx} from '@shm/shared/translation'
 import {useNavRoute} from '@shm/shared/utils/navigation'
-import {Check, ChevronDown, Folder, ListTree, X} from 'lucide-react'
-import {ReactNode, useMemo} from 'react'
+import {Check, ChevronDown, ListTree, X} from 'lucide-react'
+import {ReactNode, useMemo, useState} from 'react'
 import {Button} from './button'
 import {
   DropdownMenu,
@@ -21,9 +22,11 @@ import {
   DropdownMenuTrigger,
 } from './components/dropdown-menu'
 import {Container} from './container'
+import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DocumentDate} from './document-date'
 import {useHighlighter} from './highlight-context'
 import {HMIcon} from './hm-icon'
+import {ImagePickerPopover} from './image-picker'
 import {AccountAvatar} from './account-avatar'
 import {HoverCard, HoverCardContent, HoverCardTrigger} from './hover-card'
 import {Home} from './icons'
@@ -34,6 +37,7 @@ import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
 const DOCUMENT_HEADER_COVER_OVERLAP = 120
+const HOME_HEADER_COVER_OVERLAP = 64
 const DOCUMENT_ICON_HEADER_OVERLAP = 40
 
 export type AuthorPayload = HMMetadataPayload
@@ -42,6 +46,8 @@ export type BreadcrumbEntry =
   | {
       id: UnpackedHypermediaId
       metadata: HMMetadata
+      isCollection?: boolean
+      visibility?: HMResourceVisibility
       isLoading?: boolean
       isNotFound?: boolean
       isTombstone?: boolean
@@ -62,8 +68,11 @@ export function DocumentHeader({
   siteUrl,
   documentTools,
   showTitle = true,
+  showByline = true,
+  isHomeDocument = !docId?.path?.length,
   children,
   onRemoveIcon,
+  onChangeIcon,
   mobileBylineAction,
   titleAccessory,
   flushByline = false,
@@ -77,8 +86,14 @@ export function DocumentHeader({
   visibility?: HMResourceVisibility
   version?: HMDocument['version'] | null
   showTitle?: boolean
+  /** Show the authors/date/siteUrl row. Metadata actions remain available when hidden (e.g. home documents). */
+  showByline?: boolean
+  /** Includes new home drafts whose temporary route has a non-root path. */
+  isHomeDocument?: boolean
   children?: React.ReactNode
   onRemoveIcon?: () => void
+  /** Replaces the document icon with an image chosen in the icon picker. */
+  onChangeIcon?: (file: File) => Promise<void>
   mobileBylineAction?: React.ReactNode
   /** Small affordance rendered to the right of the document name (e.g. the Schema button). */
   titleAccessory?: React.ReactNode
@@ -87,7 +102,8 @@ export function DocumentHeader({
 }) {
   const hasCover = useMemo(() => !!docMetadata?.cover, [docMetadata])
   const hasIcon = useMemo(() => !!docMetadata?.icon, [docMetadata])
-  const isHomeDoc = !docId?.path?.length
+  const [iconPickerOpen, setIconPickerOpen] = useState(false)
+  const coverOverlap = isHomeDocument ? HOME_HEADER_COVER_OVERLAP : DOCUMENT_HEADER_COVER_OVERLAP
   const highlighter = useHighlighter()
   const displayAuthors = useMemo(() => {
     const seen = new Set<string>()
@@ -102,20 +118,48 @@ export function DocumentHeader({
 
   return (
     <Container
-      className={cn('dark:bg-background relative w-full rounded-lg bg-white', hasCover ? 'pt-2' : 'pt-2 md:pt-15')}
+      className={cn(
+        'dark:bg-background relative w-full rounded-lg bg-white',
+        isHomeDocument
+          ? cn('px-4 pt-4 pb-4 md:px-8 md:pb-6', hasCover ? 'md:pt-6' : 'md:pt-15')
+          : hasCover
+            ? 'pt-2'
+            : 'pt-2 md:pt-15',
+        isHomeDocument && hasCover && 'rounded-b-none',
+      )}
       style={{
-        marginTop: hasCover ? -DOCUMENT_HEADER_COVER_OVERLAP : 0,
+        marginTop: hasCover ? -coverOverlap : 0,
+        // A title-only home must still reach the bottom of the cover.
+        minHeight: isHomeDocument && hasCover ? coverOverlap : undefined,
       }}
     >
       <div className="flex flex-col gap-2 md:gap-4">
-        {!isHomeDoc && docId && hasIcon ? (
+        {docId && hasIcon ? (
           <div
-            className="group/icon relative -mb-2 flex w-fit md:-mb-4"
+            className={cn('group/icon relative flex w-fit', isHomeDocument ? 'mb-2 md:mb-0' : '-mb-2 md:-mb-4')}
             style={{
               marginTop: hasCover ? -DOCUMENT_ICON_HEADER_OVERLAP : 0,
             }}
           >
-            <HMIcon size={100} id={docId} name={docMetadata?.name} icon={docMetadata?.icon} />
+            {onChangeIcon ? (
+              <ImagePickerPopover
+                kind="icon"
+                open={iconPickerOpen}
+                onOpenChange={setIconPickerOpen}
+                onFile={onChangeIcon}
+                onRemove={onRemoveIcon}
+              >
+                <button
+                  type="button"
+                  aria-label="Change document icon"
+                  className="focus-visible:ring-ring/50 rounded-full outline-none focus-visible:ring-[3px] active:scale-[0.98]"
+                >
+                  <HMIcon size={100} id={docId} name={docMetadata?.name} icon={docMetadata?.icon} />
+                </button>
+              </ImagePickerPopover>
+            ) : (
+              <HMIcon size={100} id={docId} name={docMetadata?.name} icon={docMetadata?.icon} />
+            )}
             {onRemoveIcon ? (
               <Button
                 type="button"
@@ -148,95 +192,104 @@ export function DocumentHeader({
             {showTitle && (
               <div className="flex items-center gap-3">
                 <SizableText
-                  className="min-w-0 text-2xl max-md:leading-tight md:text-4xl lg:text-5xl"
+                  className={cn(
+                    'min-w-0 max-md:leading-tight',
+                    isHomeDocument ? 'text-3xl md:text-5xl lg:text-6xl' : 'text-2xl md:text-4xl lg:text-5xl',
+                  )}
                   weight="bold"
                   {...highlighter(docId)}
                 >
-                  {isHomeDoc ? 'Home' : docMetadata?.name}
+                  {isHomeDocument ? docMetadata?.intro || getSpaceName(docMetadata) : docMetadata?.name}
                 </SizableText>
                 {titleAccessory}
               </div>
             )}
             {docMetadata?.summary ? (
-              <span className="text-muted-foreground font-sans text-xl">{docMetadata?.summary}</span>
+              <span className={cn('text-muted-foreground font-sans', isHomeDocument ? 'text-2xl' : 'text-xl')}>
+                {docMetadata?.summary}
+              </span>
             ) : null}
           </>
         )}
-        <div className={cn('flex flex-col gap-2', !flushByline && 'pb-2 md:pb-4')}>
-          {siteUrl ? <SiteURLButton siteUrl={siteUrl} /> : null}
-          <div className="flex flex-1 items-center justify-between gap-3">
-            <div className="hidden flex-1 flex-wrap items-center gap-3 md:flex">
-              {displayAuthorName ? (
-                <>
-                  <p className="text-sm font-bold">
+        {showByline ? (
+          <div className={cn('flex flex-col gap-2', !flushByline && 'pb-2 md:pb-4')}>
+            {siteUrl ? <SiteURLButton siteUrl={siteUrl} /> : null}
+            <div className="flex flex-1 items-center justify-between gap-3">
+              <div className="hidden flex-1 flex-wrap items-center gap-3 md:flex">
+                {displayAuthorName ? (
+                  <>
+                    <p className="text-sm font-bold">
+                      <DisplayAuthorByline name={displayAuthorName} authors={displayAuthors} siteUid={docId?.uid} />
+                    </p>
+                    <div className="bg-border h-6 w-px" />
+                  </>
+                ) : displayAuthors.length ? (
+                  <>
+                    <p className="text-sm font-bold">
+                      {displayAuthors.flatMap((a, index) => {
+                        return [
+                          <AuthorLink id={a.id} key={a.id.id} siteUid={docId?.uid} />,
+                          index !== displayAuthors.length - 1 ? (
+                            index === displayAuthors.length - 2 ? (
+                              <SizableText key={`${a.id.id}-and`} size="xs" weight="bold">
+                                {' & '}
+                              </SizableText>
+                            ) : (
+                              <SizableText size="xs" key={`${a.id.id}-comma`} weight="bold">
+                                {', '}
+                              </SizableText>
+                            )
+                          ) : null,
+                        ]
+                      })}
+                    </p>
+                    <div className="bg-border h-6 w-px" />
+                  </>
+                ) : null}
+                {updateTime ? <DocumentDate metadata={docMetadata || undefined} updateTime={updateTime} /> : null}
+              </div>
+              <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
+                {displayAuthorName ? (
+                  <p className="min-w-0 truncate text-xs font-medium">
                     <DisplayAuthorByline name={displayAuthorName} authors={displayAuthors} siteUid={docId?.uid} />
                   </p>
-                  <div className="bg-border h-6 w-px" />
-                </>
-              ) : displayAuthors.length ? (
-                <>
-                  <p className="text-sm font-bold">
-                    {displayAuthors.flatMap((a, index) => {
-                      return [
-                        <AuthorLink id={a.id} key={a.id.id} siteUid={docId?.uid} />,
-                        index !== displayAuthors.length - 1 ? (
-                          index === displayAuthors.length - 2 ? (
-                            <SizableText key={`${a.id.id}-and`} size="xs" weight="bold">
-                              {' & '}
-                            </SizableText>
-                          ) : (
-                            <SizableText size="xs" key={`${a.id.id}-comma`} weight="bold">
-                              {', '}
-                            </SizableText>
-                          )
-                        ) : null,
-                      ]
-                    })}
-                  </p>
-                  <div className="bg-border h-6 w-px" />
-                </>
-              ) : null}
-              {updateTime ? <DocumentDate metadata={docMetadata || undefined} updateTime={updateTime} /> : null}
+                ) : displayAuthors.length ? (
+                  <>
+                    <div className="flex shrink-0 items-center -space-x-2">
+                      {displayAuthors.slice(0, 3).map((author) => (
+                        <div
+                          key={author.id.id}
+                          className="dark:border-background dark:bg-background size-5 overflow-hidden rounded-full border-2 border-white bg-white"
+                        >
+                          <AccountAvatar
+                            id={author.id}
+                            name={author.metadata?.name}
+                            icon={author.metadata?.icon}
+                            size={20}
+                            siteUid={docId?.uid}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <p className="min-w-0 truncate text-xs font-medium">
+                      <AuthorLink id={displayAuthors[0]!.id} siteUid={docId?.uid} />
+                      {displayAuthors.length > 1 ? ` & ${displayAuthors.length - 1} others` : null}
+                    </p>
+                  </>
+                ) : null}
+                {(displayAuthorName || displayAuthors.length) && updateTime ? (
+                  <SizableText size="xs" className="shrink-0" aria-hidden="true">
+                    ·
+                  </SizableText>
+                ) : null}
+                {updateTime ? <DocumentDate metadata={docMetadata || undefined} updateTime={updateTime} /> : null}
+              </div>
+              {mobileBylineAction}
             </div>
-            <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
-              {displayAuthorName ? (
-                <p className="min-w-0 truncate text-xs font-medium">
-                  <DisplayAuthorByline name={displayAuthorName} authors={displayAuthors} siteUid={docId?.uid} />
-                </p>
-              ) : displayAuthors.length ? (
-                <>
-                  <div className="flex shrink-0 items-center -space-x-2">
-                    {displayAuthors.slice(0, 3).map((author) => (
-                      <div
-                        key={author.id.id}
-                        className="dark:border-background dark:bg-background size-5 overflow-hidden rounded-full border-2 border-white bg-white"
-                      >
-                        <AccountAvatar
-                          id={author.id}
-                          name={author.metadata?.name}
-                          icon={author.metadata?.icon}
-                          size={20}
-                          siteUid={docId?.uid}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <p className="min-w-0 truncate text-xs font-medium">
-                    <AuthorLink id={displayAuthors[0]!.id} siteUid={docId?.uid} />
-                    {displayAuthors.length > 1 ? ` & ${displayAuthors.length - 1} others` : null}
-                  </p>
-                </>
-              ) : null}
-              {(displayAuthorName || displayAuthors.length) && updateTime ? (
-                <SizableText size="xs" className="shrink-0" aria-hidden="true">
-                  ·
-                </SizableText>
-              ) : null}
-              {updateTime ? <DocumentDate metadata={docMetadata || undefined} updateTime={updateTime} /> : null}
-            </div>
-            {mobileBylineAction}
           </div>
-        </div>
+        ) : mobileBylineAction ? (
+          <div className="flex justify-end md:hidden">{mobileBylineAction}</div>
+        ) : null}
       </div>
       {documentTools}
     </Container>
@@ -282,15 +335,17 @@ function DisplayAuthorByline({name, authors, siteUid}: {name: string; authors: A
 function AuthorLink({id, siteUid}: {id: UnpackedHypermediaId; siteUid?: string}) {
   const currentRoute = useNavRoute()
   const account = useAccount(id.uid, {subscribe: true})
-  const resolvedName = account.data?.metadata?.name
   const linkProps = useRouteLink(getContextualProfileRoute(currentRoute, id, siteUid))
+  const isLoading = account.isLoading
+  const resolvedName = account.data?.metadata?.name
+  const displayName = isLoading ? abbreviateUid(id.uid) : getProfileName(account.data?.metadata)
   return (
     <a
       {...linkProps}
       className={`no-underline underline-offset-4 hover:underline ${resolvedName ? '' : 'text-muted-foreground'}`}
     >
-      {resolvedName || abbreviateUid(id.uid)}
-      {!resolvedName ? (
+      {displayName}
+      {isLoading ? (
         <span className="ml-1">
           <Spinner size="small" />
         </span>
@@ -315,6 +370,15 @@ export function Breadcrumbs({breadcrumbs, className}: {breadcrumbs: BreadcrumbEn
         {first && 'id' in first ? (
           <li className="flex shrink-0 items-center">
             <HomeBreadcrumb crumb={first} isCurrent={lastIndex === 0} />
+          </li>
+        ) : first && 'label' in first ? (
+          <li className="flex min-w-0 items-center">
+            <span
+              aria-current={lastIndex === 0 ? 'page' : undefined}
+              className="min-w-0 truncate text-xs whitespace-nowrap"
+            >
+              {first.label}
+            </span>
           </li>
         ) : null}
         {rest.map((crumb, i) => {
@@ -346,7 +410,7 @@ export function Breadcrumbs({breadcrumbs, className}: {breadcrumbs: BreadcrumbEn
 
 type DocumentBreadcrumbEntry = Extract<BreadcrumbEntry, {id: any}>
 
-/** Compact mobile access to the same hierarchy shown by the inline breadcrumbs. */
+/** Compact access to the same hierarchy shown by the inline breadcrumbs. */
 export function DocumentPathMenu({breadcrumbs}: {breadcrumbs: BreadcrumbEntry[]}) {
   if (breadcrumbs.length < 2) return null
 
@@ -358,8 +422,8 @@ export function DocumentPathMenu({breadcrumbs}: {breadcrumbs: BreadcrumbEntry[]}
           <ChevronDown className="size-3" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" collisionPadding={16} className="w-80 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel className="text-muted-foreground text-xs">Document path</DropdownMenuLabel>
+      <DropdownMenuContent align="start" collisionPadding={16} className="w-80 max-w-[calc(100vw-2rem)] p-1.5">
+        <DropdownMenuLabel className="text-muted-foreground px-2 py-2 text-xs">Document path</DropdownMenuLabel>
         {breadcrumbs.map((crumb, depth) => {
           const isCurrent = depth === breadcrumbs.length - 1
           return 'id' in crumb ? (
@@ -383,22 +447,29 @@ function PathMenuItem({
   depth,
   isCurrent,
   linkProps,
+  icon,
   children,
 }: {
   depth: number
   isCurrent: boolean
   linkProps?: React.AnchorHTMLAttributes<HTMLAnchorElement>
+  icon?: ReactNode
   children: ReactNode
 }) {
   const content = (
     <>
-      {depth === 0 ? <Home className="size-4" /> : !isCurrent ? <Folder className="size-4" /> : null}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
+      <span data-path-label="" className="min-w-0 flex-1 truncate">
+        {children}
+      </span>
       {isCurrent ? <Check className="size-4" aria-hidden /> : null}
     </>
   )
-  const className = cn('min-w-0', isCurrent && 'font-semibold data-[disabled]:opacity-100')
-  const style = {paddingLeft: 8 + Math.min(depth, 8) * 14}
+  const className = cn(
+    'min-h-10 min-w-0 gap-2.5 text-sm',
+    isCurrent && 'bg-accent/50 font-semibold data-[disabled]:opacity-100',
+  )
+  const style = {paddingLeft: 8 + Math.min(depth, 6) * 12}
   return (
     <DropdownMenuItem asChild disabled={isCurrent || !linkProps} className={className} style={style}>
       {isCurrent || !linkProps ? (
@@ -422,7 +493,7 @@ function HomeBreadcrumb({
   const linkProps = useRouteLink({key: 'document', id: crumb.id})
   if (menuDepth !== undefined) {
     return (
-      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps}>
+      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps} icon={<Home className="size-4" />}>
         Home
       </PathMenuItem>
     )
@@ -450,7 +521,8 @@ function BreadcrumbLink({
   isCurrent: boolean
   menuDepth?: number
 }) {
-  const route: NavRoute = crumb.draftId ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
+  const route: NavRoute =
+    crumb.draftId && IS_DESKTOP ? {key: 'draft', id: crumb.draftId} : {key: 'document', id: crumb.id}
   const linkProps = useRouteLink(route)
   const title = crumb.metadata?.name
   const fallbackName = crumb.fallbackName || crumb.id.path?.at(-1) || crumb.id.uid.slice(0, 8)
@@ -458,8 +530,13 @@ function BreadcrumbLink({
 
   const renderText = (className: string, label: ReactNode = displayName) =>
     menuDepth !== undefined ? (
-      <PathMenuItem depth={menuDepth} isCurrent={isCurrent} linkProps={linkProps}>
-        <span className={cn('block', className)}>{label}</span>
+      <PathMenuItem
+        depth={menuDepth}
+        isCurrent={isCurrent}
+        linkProps={linkProps}
+        icon={<DocumentKindIcon kind={getDocumentKind(crumb)} className="size-4" />}
+      >
+        <span className={cn('block', className, 'text-sm')}>{label}</span>
       </PathMenuItem>
     ) : isCurrent ? (
       <span aria-current="page" className={className}>

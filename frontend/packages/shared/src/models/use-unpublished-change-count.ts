@@ -3,12 +3,17 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import isEqual from 'lodash/isEqual'
 import {useMemo} from 'react'
-import {compareBlocksWithMap, createBlocksMap, extractDeletes} from '../utils/document-changes'
+import {
+  compareBlocksWithMap,
+  createBlocksMap,
+  extractDeletes,
+  removeDraftCardsFromEditorBlocks,
+} from '../utils/document-changes'
 import {getNavigationChanges} from '../utils/navigation-changes'
 import {useEditorHandlersRef} from './editor-handlers-context'
 import {
   selectBindingSchemaDrafts,
-  selectBlocks,
+  selectDraftBlocks,
   selectDocument,
   selectIsEditing,
   selectMetadata,
@@ -62,7 +67,9 @@ export function useUnpublishedChangeCount(): number {
   const metadata = useDocumentSelector(selectMetadata)
   const navigation = useDocumentSelector(selectNavigation)
   const publishedDoc = useDocumentSelector(selectDocument)
-  const blocks = useDocumentSelector(selectBlocks)
+  // Draft blocks even while hidden — the count behind the "N changes hidden"
+  // toggle must not collapse to 0 when the preview shows published content.
+  const blocks = useDocumentSelector(selectDraftBlocks)
   const saveStatus = useDocumentSelector(selectSaveStatus)
   const schemaDraft = useDocumentSelector(selectSchemaDraft)
   const bindingSchemaDrafts = useDocumentSelector(selectBindingSchemaDrafts)
@@ -87,7 +94,7 @@ export function useUnpublishedChangeCount(): number {
     )
     const baselineMap = createBlocksMap(editorBlocksToHMBlockNodes(diffBaseline), '')
     const countBlockChanges = (editorBlocks: EditorBlock[]) => {
-      const current = removeTrailingEmptyParagraphs(editorBlocks)
+      const current = removeDraftCardsFromEditorBlocks(removeTrailingEmptyParagraphs(editorBlocks))
       if (!diffBaseline.length) return current.length
       const {changes, touchedBlocks} = compareBlocksWithMap(baselineMap, current, '')
       return changes.length + extractDeletes(baselineMap, touchedBlocks).length

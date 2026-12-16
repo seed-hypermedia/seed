@@ -12,21 +12,7 @@ import {useQueries} from '@tanstack/react-query'
 import {useMyAccountIds} from './daemon'
 
 // Re-export shared capabilities hooks for backward compatibility
-export {roleCanWrite, useAddCapabilities, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
-
-export function getRoleCapabilityType(role: Role): HMRole | null {
-  if (role === Role.WRITER) return 'writer'
-  return null
-}
-
-// AGENT is a full delegation of the account (it can act as the account), so it ranks highest.
-const CapabilityInheritance: Readonly<HMRole[]> = ['agent', 'owner', 'writer', 'none']
-
-function isGreaterOrEqualRole(referenceRole: HMRole, role: HMRole) {
-  const referenceRoleIndex = CapabilityInheritance.indexOf(referenceRole)
-  const roleIndex = CapabilityInheritance.indexOf(role)
-  return roleIndex <= referenceRoleIndex
-}
+export {roleCanWrite, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 
 function roleToHMRole(role: Role): HMRole {
   if (role === Role.WRITER) return 'writer'
@@ -64,11 +50,6 @@ function useAccountsCapabilities(accountIds: string[]) {
   })
   return capabilities
 }
-
-const EMPTY_TIMESTAMP = {
-  seconds: 0,
-  nanos: 0,
-} as const
 
 export type HMWritableDocument = {
   entity: HMResourceFetchResult
@@ -117,38 +98,6 @@ export function useSelectedAccountWritableDocuments(): HMWritableDocument[] {
       .filter((accountId) => !!accountId) as string[],
   }))
   return allWritableDocuments
-}
-
-export function useMyAccountsCapabilities() {
-  const myAccounts = useMyAccountIds()
-  const capabilities = useAccountsCapabilities(myAccounts.data || [])
-  return myAccounts.data?.map((accountId) => {
-    const caps = capabilities?.find((cap) => cap.data?.accountId === accountId)
-    return {
-      accountId,
-      capabilities: caps?.data?.capabilities,
-    }
-  })
-}
-
-export function useMyCapability(id?: UnpackedHypermediaId, minimumRole: HMRole = 'writer'): HMCapability | null {
-  const myAccounts = useMyAccountIds()
-  const capabilities = useCapabilities(id)
-  if (!id) return null
-  if (myAccounts.data?.indexOf(id.uid) !== -1) {
-    return {
-      id: '_owner',
-      accountUid: id.uid,
-      role: 'owner',
-      grantId: hmId(id.uid),
-      createTime: EMPTY_TIMESTAMP,
-    } satisfies HMCapability
-  }
-  const myCapability = [...(capabilities.data || [])]
-    ?.sort((a, b) => a.grantId.id.localeCompare(b.grantId.id))
-    .filter((cap) => isGreaterOrEqualRole(minimumRole, cap.role))
-    .find((cap) => !!myAccounts.data?.find((myAccountUid) => myAccountUid === cap.accountUid))
-  return myCapability || null
 }
 
 export function useMyAccountsWithWriteAccess(id: UnpackedHypermediaId | undefined | null) {

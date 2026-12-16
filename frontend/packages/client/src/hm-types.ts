@@ -1,5 +1,6 @@
 import * as z from 'zod'
 import {pageParamsFromUrl, pageParamsQuery} from './page-input'
+import type {HMVisibility} from './schema-types.generated'
 
 // Signing abstraction: each platform provides its own implementation
 export type HMSigner = {
@@ -386,6 +387,8 @@ export const HMBlockEmbedSchema = z
       .object({
         ...parentBlockAttributes,
         view: HMEmbedViewSchema.optional(),
+        // References a child draft while it is unpublished; stripped at the publish boundary.
+        draftId: z.string().optional(),
       })
       .optional()
       .default({}),
@@ -574,6 +577,8 @@ export const HMDocumentMetadataSchema = z
   .object({
     name: z.string().optional(),
     summary: z.string().optional(),
+    /** Space intro on a home document. */
+    intro: z.string().optional(),
     icon: z.string().optional(),
     thumbnail: z.string().optional(), // DEPRECATED
     cover: z.string().optional(),
@@ -651,6 +656,9 @@ export type HMMetadata = z.infer<typeof HMDocumentMetadataSchema>
 /** Keys declared by HMDocumentMetadataSchema — the built-in document metadata fields. */
 export const BUILTIN_METADATA_KEYS: ReadonlySet<string> = new Set(Object.keys(HMDocumentMetadataSchema.shape))
 
+/** Metadata keys that bind a document or its children to an attributes schema: structure, not user attributes. */
+export const SCHEMA_BINDING_METADATA_KEYS: ReadonlySet<string> = new Set(['attributesSchema', 'childAttributesSchema'])
+
 /** User-facing explanations for document attributes understood by Seed. */
 export const DOCUMENT_ATTRIBUTE_DESCRIPTIONS: Readonly<Record<string, string>> = {
   name: 'Document or space title.',
@@ -708,23 +716,52 @@ export function countCustomMetadataFields(metadata?: HMMetadata | null): number 
   return count
 }
 
-export type HMResourceVisibility = 'PUBLIC' | 'PRIVATE'
+/**
+ * The area of its space a resource is in. `DEFAULT` is the default area, which everyone reads while the space is
+ * public and only its private members and site server read once it's private. `PRIVATE` is the private area. `PUBLIC` is the
+ * public area, which everyone reads even in a private space.
+ */
+export type HMResourceVisibility = 'DEFAULT' | 'PRIVATE' | 'PUBLIC'
 
 const visibilityMap: Record<string | number, HMResourceVisibility> = {
-  0: 'PUBLIC',
-  1: 'PUBLIC',
+  // Proto enum numbers and names. Number 1 and the UNSPECIFIED names are what older daemons used for the default area.
+  0: 'DEFAULT',
+  1: 'DEFAULT',
   2: 'PRIVATE',
-  RESOURCE_VISIBILITY_UNSPECIFIED: 'PUBLIC',
-  RESOURCE_VISIBILITY_PUBLIC: 'PUBLIC',
+  3: 'PUBLIC',
+  RESOURCE_VISIBILITY_UNSPECIFIED: 'DEFAULT',
+  RESOURCE_VISIBILITY_DEFAULT: 'DEFAULT',
   RESOURCE_VISIBILITY_PRIVATE: 'PRIVATE',
-  UNSPECIFIED: 'PUBLIC',
-  PUBLIC: 'PUBLIC',
+  RESOURCE_VISIBILITY_PUBLIC: 'PUBLIC',
+  UNSPECIFIED: 'DEFAULT',
+  DEFAULT: 'DEFAULT',
   PRIVATE: 'PRIVATE',
+  PUBLIC: 'PUBLIC',
+  // The CBOR values a Ref or a Comment blob carries.
+  '': 'DEFAULT',
+  Private: 'PRIVATE',
+  Public: 'PUBLIC',
 }
 
+/** Parses a visibility from the API, a blob or app state. Anything unknown is the default area. */
 export const HMResourceVisibilitySchema = z
   .union([z.string(), z.number()])
-  .transform((val): HMResourceVisibility => visibilityMap[val] ?? 'PUBLIC')
+  .transform((val): HMResourceVisibility => visibilityMap[val] ?? 'DEFAULT')
+
+/**
+ * Parses a stored draft's visibility. Drafts saved before the default area had a name stored it as `PUBLIC`, so
+ * drafts read `PUBLIC` as `DEFAULT`. The apps have no way to start a draft in the public area.
+ */
+export const HMDraftVisibilitySchema = z
+  .union([z.string(), z.number()])
+  .transform((val): HMResourceVisibility => (val === 'PUBLIC' ? 'DEFAULT' : visibilityMap[val] ?? 'DEFAULT'))
+
+/** The visibility value a Ref or a Comment blob carries for an area: empty for the default area. */
+export function blobVisibility(visibility: HMResourceVisibility | null | undefined): HMVisibility {
+  if (visibility === 'PRIVATE') return 'Private'
+  if (visibility === 'PUBLIC') return 'Public'
+  return ''
+}
 
 export const HMCommentSchema = z.object({
   id: z.string(),
@@ -810,6 +847,11 @@ export const HMDocumentInfoSchema = z.object({
   // full document. Undefined = not derived (yet); empty string = derived, the
   // document has no content image (cards skip their fallback fetch).
   firstImageInContent: z.string().optional(),
+  /**
+   * Indexer-derived hm:// IDs of the documents the published version links as latest-following Card embeds, in
+   * reading order. The sidebar is built from them. The indexer derives them for every document.
+   */
+  navigationCards: z.array(z.string()).optional(),
   visibility: HMResourceVisibilitySchema,
 })
 export type HMDocumentInfo = z.infer<typeof HMDocumentInfoSchema>
@@ -836,6 +878,10 @@ export const HMMetadataPayloadSchema = z
     id: unpackedHmIdSchema,
     metadata: HMDocumentMetadataSchema.or(z.null()),
     hasSite: z.boolean().optional(),
+    /** Whether the account's space is private: only its members read it. */
+    isPrivate: z.boolean().optional(),
+    /** CID of the account's newest Profile blob signed by its own key, when it has one. */
+    profileVersion: z.string().optional(),
   })
   .strict()
 export type HMMetadataPayload = z.infer<typeof HMMetadataPayloadSchema>
@@ -1128,6 +1174,11 @@ export const HMDocumentSchema = z.object({
   genesis: z.string(),
   generationInfo: HMGenerationInfoSchema.optional(),
   visibility: HMResourceVisibilitySchema,
+  /**
+   * hm:// IDs of the documents this version links as latest-following Card embeds, in reading order. Derived by the
+   * backend, the same way as `HMDocumentInfo.navigationCards`.
+   */
+  navigationCards: z.array(z.string()).optional(),
 })
 // .strict() // avoid errors when the backend sends extra fields (most recently "header" and "footer")
 export type HMDocument = z.infer<typeof HMDocumentSchema>
@@ -1425,6 +1476,8 @@ export const HMDraftContentSchema = z.object({
    * remote edits. Persisted so reload-after-rebase keeps the touch history.
    */
   removedChildDocumentIds: z.array(z.string()).optional(),
+  /** Child draft ids whose cards were removed; deleted on publish/discard unless re-referenced. */
+  removedChildDraftIds: z.array(z.string()).optional(),
   mineTouchedIds: z.array(z.string()).optional(),
   /**
    * Snapshot of the published HMBlockNode[] tree at the time the draft was
@@ -1456,7 +1509,7 @@ const HMDraftMetaBaseSchema = z.object({
   editUid: z.string().optional(),
   editPath: z.array(z.string()).optional(),
   metadata: HMDocumentMetadataSchema,
-  visibility: HMResourceVisibilitySchema.optional().default('PUBLIC'),
+  visibility: HMDraftVisibilitySchema.optional().default('DEFAULT'),
   // deps and navigation live in the index entry for .md drafts
   // (for .json drafts they come from the content file for backwards compat)
   deps: z.array(z.string().min(1)).default([]),
@@ -1568,6 +1621,27 @@ export const HMResourceMetadataRequestSchema = z.object({
   output: HMMetadataPayloadSchema,
 })
 export type HMResourceMetadataRequest = z.infer<typeof HMResourceMetadataRequestSchema>
+
+/**
+ * Indexed information about a published document, without its content; or a tombstone for a confirmed deletion. Null when it cannot be read.
+ */
+export const HMDocumentInfoRequestSchema = z.object({
+  key: z.literal('DocumentInfo'),
+  input: unpackedHmIdSchema,
+  output: z.union([HMDocumentInfoSchema, HMResourceTombstoneSchema]).nullable(),
+})
+export type HMDocumentInfoRequest = z.infer<typeof HMDocumentInfoRequestSchema>
+
+/** A document's indexed info, or a tombstone for a confirmed deletion; null when it cannot be read. */
+export type HMDocumentInfoResult = HMDocumentInfoRequest['output']
+
+/** Latest indexed information in input order. Missing and unreadable documents yield null. */
+export const HMBatchDocumentInfoRequestSchema = z.object({
+  key: z.literal('BatchDocumentInfo'),
+  input: z.object({ids: z.array(unpackedHmIdSchema)}),
+  output: z.array(z.union([HMDocumentInfoSchema, HMResourceTombstoneSchema]).nullable()),
+})
+export type HMBatchDocumentInfoRequest = z.infer<typeof HMBatchDocumentInfoRequestSchema>
 
 export const HMAccountRequestSchema = z.object({
   key: z.literal('Account'),
@@ -2097,6 +2171,7 @@ export const HMRawDocumentChangeSchema = z.object({
   author: z.string().optional(),
   deps: z.array(z.string()).optional(),
   createTime: z.string().optional(),
+  message: z.string().optional(),
 })
 export type HMRawDocumentChange = z.infer<typeof HMRawDocumentChangeSchema>
 
@@ -2283,7 +2358,13 @@ export const HMPublishBlobsOutputSchema = z.object({
 })
 export type HMPublishBlobsOutput = z.infer<typeof HMPublishBlobsOutputSchema>
 
+export const HMAreaKindSchema = z.enum(['public', 'default', 'private'])
+
 export const HMPublishBlobsInputSchema = z.object({
+  /** The space whose area the blobs go into. Derived from the claims among the blobs when omitted. */
+  space: z.string().optional(),
+  /** The area the blobs go into. Required, with space, when no blob is a claim that names one. */
+  area: HMAreaKindSchema.optional(),
   blobs: z.array(
     z.object({
       cid: z.string().optional(),
@@ -2375,6 +2456,8 @@ export const HMPrepareDocumentChangeInputSchema = z.object({
   changes: z.array(ProtoDocumentChangeSchema),
   capability: z.string().optional(),
   visibility: z.number().int().optional(),
+  /** Optional human-readable description of the change, like a commit message. */
+  message: z.string().optional(),
 })
 export type HMPrepareDocumentChangeInput = z.infer<typeof HMPrepareDocumentChangeInputSchema>
 
@@ -2480,10 +2563,11 @@ export const HMDiscoveryStatusRequestSchema = z.object({
 })
 export type HMDiscoveryStatusRequest = z.infer<typeof HMDiscoveryStatusRequestSchema>
 
-// GET request union — all read-only API endpoints
+// GET request union — read-only API endpoints with URL-sized input
 export const HMGetRequestSchema = z.discriminatedUnion('key', [
   HMResourceRequestSchema,
   HMResourceMetadataRequestSchema,
+  HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,
@@ -2513,11 +2597,12 @@ export const HMGetRequestSchema = z.discriminatedUnion('key', [
 ])
 export type HMGetRequest = z.infer<typeof HMGetRequestSchema>
 
-// POST (action) union — all write/mutation API endpoints
+// POST (action) union — mutations and reads that need a request body
 export const HMActionSchema = z.discriminatedUnion('key', [
   HMPublishBlobsRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
   HMQueryDocumentsRequestSchema,
+  HMBatchDocumentInfoRequestSchema,
   HMListDocumentAttributeNamesRequestSchema,
   HMListDocumentAttributeValuesRequestSchema,
 ])
@@ -2527,9 +2612,11 @@ export type HMAction = z.infer<typeof HMActionSchema>
 export const HMRequestSchema = z.discriminatedUnion('key', [
   HMResourceRequestSchema,
   HMQueryDocumentsRequestSchema,
+  HMBatchDocumentInfoRequestSchema,
   HMListDocumentAttributeNamesRequestSchema,
   HMListDocumentAttributeValuesRequestSchema,
   HMResourceMetadataRequestSchema,
+  HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,

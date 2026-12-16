@@ -1,6 +1,5 @@
 import {useAppContext} from '@/app-context'
-import {useCreateAccountDialog} from '@/components/create-account'
-import {useDesktopAuthDialog} from '@/components/desktop-auth-dialog'
+import {useCreateIdentityDialog, useDesktopAuthDialog} from '@/components/desktop-auth-dialog'
 import {useEditProfileDialog} from '@/components/edit-profile-dialog'
 import {
   useChangeVaultEmailStart,
@@ -32,6 +31,7 @@ import {getImportKeyFilePathError, normalizeImportKeyFilePath} from '@/utils/onb
 import {useNavigate} from '@/utils/useNavigate'
 import type {HMRole} from '@seed-hypermedia/client/hm-types'
 import {useUniversalAppContext} from '@shm/shared'
+import {getProfileName} from '@shm/shared/content'
 import {VaultBackendMode, VaultConnectionStatus} from '@shm/shared/client/.generated/daemon/v1alpha/daemon_pb'
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
 import {HOSTED_NOTIFY_SERVICE_URL} from '@shm/shared/notify-url'
@@ -83,7 +83,7 @@ export default function AccountSettingsPage() {
   const myAccountIds = useMyAccountIds()
   const accountIds = myAccountIds.data || []
   const accountQueries = useAccounts(accountIds)
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const editProfileDialog = useEditProfileDialog()
   const {pickKeyImportFile, pickKeyExportFile} = useAppContext()
   const importKey = useImportKey()
@@ -159,7 +159,7 @@ export default function AccountSettingsPage() {
       <AccountSettingsLayout
         accounts={accountOptions.map((option) => ({
           id: option.uid,
-          name: option.data?.metadata?.name || `?${option.uid.slice(-8)}`,
+          name: getProfileName(option.data?.metadata),
           icon: (
             <HMIcon
               id={hmId(option.uid)}
@@ -183,7 +183,7 @@ export default function AccountSettingsPage() {
         vaultEmail={isRemoteConnected ? vaultEmail.data?.trim() || undefined : undefined}
         onSelectVault={() => replace({key: 'account-settings', view: 'vault'})}
         onSelectAccount={selectAccount}
-        onAddAccount={() => createAccountDialog.open({})}
+        onAddAccount={() => createIdentityDialog.open()}
         onImportKey={() => setImportOpen(true)}
       >
         {isVaultSelected ? (
@@ -196,7 +196,7 @@ export default function AccountSettingsPage() {
           </div>
         )}
       </AccountSettingsLayout>
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
       {editProfileDialog.content}
       <ImportKeyDialog
         open={importOpen}
@@ -349,6 +349,7 @@ function VaultSettings() {
     // is responsible for merging this device's local identities into the remote
     // vault as part of completing the connection (see vault.finishConnection).
     authDialog.open({
+      connectOnly: true,
       onReady: () => {
         setSelectedMode('remote')
         toast.success('Connected to remote vault')
@@ -518,7 +519,11 @@ function VaultSettings() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void handleDisconnect()} disabled={disconnectVault.isPending}>
+            <AlertDialogAction
+              variant="ghost"
+              onClick={() => void handleDisconnect()}
+              disabled={disconnectVault.isPending}
+            >
               Switch to Local
             </AlertDialogAction>
           </AlertDialogFooter>

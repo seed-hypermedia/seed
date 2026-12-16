@@ -3,7 +3,6 @@ import {createGrpcWebTransport} from '@connectrpc/connect-node'
 import {DAEMON_HTTP_URL} from '@shm/shared/constants'
 import {enablePreparedDocumentCache} from '@shm/shared/document-utils'
 import {createGRPCClient} from '@shm/shared/grpc-client'
-import {createDomainResolver} from '@shm/shared/models/domain-resolver'
 import {getCurrentDaemonAuthToken} from './daemon-auth.server'
 
 console.log('DAEMON_HTTP_URL', DAEMON_HTTP_URL)
@@ -28,5 +27,3 @@ export const transport = createGrpcWebTransport({
 })
 
 export const grpcClient = createGRPCClient(transport)
-
-export const domainResolver = createDomainResolver(grpcClient)

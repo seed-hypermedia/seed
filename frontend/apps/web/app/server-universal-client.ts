@@ -6,17 +6,20 @@
  */
 
 import {UniversalClient} from '@shm/shared'
+import type {UniversalClientRequestOptions} from '@shm/shared/universal-client'
 import {APIRouter} from '@shm/shared/api'
 import {DAEMON_HTTP_URL} from '@shm/shared/constants'
 import {grpcClient} from './client.server'
 import {withUpstreamFallback} from './upstream-reads.server'
-import {prepareHMDocumentInfo} from '@shm/shared/models/entity'
 
 // queryDaemon for handlers that need direct HTTP access (e.g., GetCID)
 async function queryDaemon<T>(pathAndQuery: string): Promise<T> {
   const response = await fetch(`${DAEMON_HTTP_URL}${pathAndQuery}`)
   if (!response.ok) {
-    throw new Error(`Failed to fetch ${pathAndQuery}: ${response.statusText}`)
+    // The daemon says why in the body ("blob … is not public"); the status text alone reads as a
+    // missing blob.
+    const reason = (await response.text().catch(() => '')).trim().slice(0, 300)
+    throw new Error(`Failed to fetch ${pathAndQuery}: ${reason || response.statusText}`)
   }
   return (await response.json()) as T
 }
@@ -54,6 +57,7 @@ function stableStringify(value: unknown): string {
 export async function serverRequest<K extends keyof typeof APIRouter>(
   key: K,
   input: Parameters<(typeof APIRouter)[K]['getData']>[1],
+  options?: UniversalClientRequestOptions,
 ): Promise<Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>> {
   type Result = Awaited<ReturnType<(typeof APIRouter)[K]['getData']>>
   const apiDefinition = APIRouter[key]
@@ -61,7 +65,7 @@ export async function serverRequest<K extends keyof typeof APIRouter>(
   // Reads this node does not have may be answered by the upstream node (SEED_UPSTREAM_API_URL).
   const getData = () =>
     apiDefinition
-      .getData(grpcClient, input as never, queryDaemon)
+      .getData(grpcClient, input as never, queryDaemon, options)
       .then((output) => withUpstreamFallback(key, input, output, grpcClient))
 
   if (!CACHEABLE_KEYS.has(key)) {
@@ -101,11 +105,4 @@ export const serverUniversalClient: UniversalClient = {
   request: serverRequest as UniversalClient['request'],
   publish: serverPublish,
   queryDocuments: (request, options) => grpcClient.documents.queryDocuments(request, options),
-  listUnreferencedDocuments: async (request, options) => {
-    const response = await grpcClient.documents.listUnreferencedDocuments(
-      {account: request.siteAccount, pageSize: request.pageSize, pageToken: request.pageToken},
-      options,
-    )
-    return {...response, documents: response.documents.map(prepareHMDocumentInfo)}
-  },
 }

@@ -5,6 +5,7 @@ import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {UniversalAppProvider} from '@shm/shared/routing'
+import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {CreateSpaceProvider} from '../create-space-context'
 import {SiteSidebar} from '../site-sidebar'
@@ -14,6 +15,7 @@ const viewer = vi.hoisted(() => ({
   desktop: false,
   joined: ['joined', 'joined', 'older', 'missing'],
   hasSpace: true,
+  privateSpaces: [] as string[],
 }))
 vi.mock('@shm/shared/constants', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -28,8 +30,19 @@ vi.mock('@shm/shared/models/entity', () => ({
     data: id ? {type: id.uid === viewer.uid && !viewer.hasSpace ? 'not-found' : 'document'} : undefined,
     isFetching: false,
   }),
-  useAccount: (uid: string) => ({data: {metadata: {name: uid}}}),
+  useAccount: (uid: string) => ({
+    data: {metadata: {name: uid}, ...(viewer.privateSpaces.includes(uid) ? {isPrivate: true} : {})},
+  }),
   useAccounts: (uids: string[]) => uids.map((uid) => ({data: {metadata: {name: uid}}})),
+  useResources: (ids: any[]) =>
+    ids.map((id) => ({
+      data: {type: 'document', document: {metadata: {name: id.uid}}},
+      isLoading: false,
+    })),
+  useSpacesHomeMetadata: (uids: string[]) => ({
+    data: uids.map((uid) => ({name: uid})),
+    isLoading: false,
+  }),
 }))
 vi.mock('@shm/shared/models/contacts', () => ({
   useSelectedAccountContacts: () => ({
@@ -44,6 +57,7 @@ vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
 
 let queryClient: QueryClient
 let activityOrder: string[]
+let activityRequests: number
 let unread: Record<string, number>
 let createSpace: ReturnType<typeof vi.fn<() => void>>
 let container: HTMLDivElement
@@ -51,11 +65,13 @@ let root: Root
 beforeEach(() => {
   queryClient = new QueryClient({defaultOptions: {queries: {retry: false}}})
   activityOrder = []
+  activityRequests = 0
   unread = {}
   viewer.uid = 'own'
   viewer.desktop = false
   viewer.joined = ['joined', 'joined', 'older', 'missing']
   viewer.hasSpace = true
+  viewer.privateSpaces = []
   createSpace = vi.fn<() => void>()
   container = document.createElement('div')
   document.body.append(container)
@@ -78,7 +94,10 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
         openUrl={() => {}}
         universalClient={
           {
+            // The desktop reads the order through its main process, which keeps it fresh without a timer.
+            listAccountActivityOrder: viewer.desktop ? async () => (activityRequests++, activityOrder) : undefined,
             listAccounts: async ({pageToken}: {pageToken: string}) => ({
+              ...(pageToken ? {} : (activityRequests++, {})),
               accounts: (pageToken ? activityOrder.slice(1) : activityOrder.slice(0, 1)).map((id) => ({id})),
               nextPageToken: !pageToken && activityOrder.length > 1 ? 'next' : '',
             }),
@@ -98,7 +117,7 @@ function openSelector() {
   act(() => root.render(<Page />))
   act(() =>
     container
-      .querySelector('[aria-label="Select site"]')!
+      .querySelector('[aria-label="Select space"]')!
       .dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})),
   )
 }
@@ -108,7 +127,7 @@ describe('site selector', () => {
     viewer.hasSpace = false
     openSelector()
     const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-    expect(options.map((option) => option.textContent)).toEqual(['Create my space', 'joined', 'older', 'missing'])
+    expect(options.map((option) => option.textContent)).toEqual(['Create space', 'joined', 'older', 'missing'])
     act(() => options[0]!.click())
     expect(createSpace).toHaveBeenCalledTimes(1)
     expect(container.querySelector('main')?.textContent).toBe('current home')
@@ -118,7 +137,7 @@ describe('site selector', () => {
     viewer.hasSpace = false
     act(() => root.render(<Page initialSite="own" />))
     expect(container.querySelector('main')).toBeNull()
-    expect(container.querySelector('[aria-label="Select site"]')?.textContent).toContain('Select a space')
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toContain('Select a space')
     const button = Array.from(container.querySelectorAll('button')).find((el) => el.textContent === 'Create my space')
     act(() => button!.click())
     expect(createSpace).toHaveBeenCalledTimes(1)
@@ -127,7 +146,7 @@ describe('site selector', () => {
   it.each(['own', ''])('hides site switching on personal domains for viewer %s', (uid) => {
     viewer.uid = uid
     act(() => root.render(<Page isGateway={false} />))
-    expect(container.querySelector('[aria-label="Select site"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Select space"]')).toBeNull()
     expect(container.querySelector('main')?.textContent).toBe('current home')
     expect(container.textContent).toContain('Explore')
   })
@@ -135,7 +154,7 @@ describe('site selector', () => {
   it('keeps site switching available in desktop even without a web gateway', () => {
     viewer.desktop = true
     act(() => root.render(<Page isGateway={false} />))
-    expect(container.querySelector('[aria-label="Select site"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Select space"]')).not.toBeNull()
   })
 
   it('includes the selected account and joined sites once and navigates to the selected home', () => {
@@ -144,7 +163,15 @@ describe('site selector', () => {
     expect(options.map((option) => option.textContent)).toEqual(['own', 'joined', 'older', 'missing'])
     act(() => options.find((option) => option.textContent === 'joined')!.click())
     expect(container.querySelector('main')?.textContent).toBe('joined home')
-    expect(container.querySelector('[aria-label="Select site"]')?.textContent).toBe('joined')
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('joined')
+  })
+
+  it('labels private spaces as Private in the selector and its list', () => {
+    viewer.privateSpaces = ['current', 'older']
+    openSelector()
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('currentPrivate')
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    expect(options.map((option) => option.textContent)).toEqual(['own', 'joined', 'olderPrivate', 'missing'])
   })
 
   it('keeps the own space first, sorts joined spaces by latest activity, and keeps missing sites last', async () => {
@@ -162,10 +189,65 @@ describe('site selector', () => {
     const groups = Array.from(document.querySelectorAll('[role="group"]'))
     expect(groups.map((group) => group.firstElementChild?.textContent)).toEqual(['My Space', 'Joined Spaces'])
     expect(groups[0]?.querySelectorAll('[role="menuitem"]')).toHaveLength(1)
-    expect(container.querySelector('[aria-label="Select site"]')?.textContent).toBe('current')
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('current')
     act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
     expect(container.querySelector('main')?.textContent).toBe('older home')
-    expect(container.querySelector('[aria-label="Select site"]')?.textContent).toBe('older')
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('older')
+  })
+
+  describe('activity order freshness', () => {
+    const settle = () => act(() => vi.advanceTimersByTimeAsync(100))
+    const menuItems = () => Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('never asks on a timer on the desktop, and reorders as soon as the order is invalidated', async () => {
+      viewer.desktop = true
+      activityOrder = ['joined', 'older']
+      openSelector()
+      await settle()
+      expect(menuItems()).toEqual(['own', 'joined', 'older', 'missing'])
+      expect(activityRequests).toBe(1)
+
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+
+      // What the desktop main process broadcasts when a document change, comment or profile arrives. A window in
+      // the background is kept current too.
+      const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+      act(() => void window.dispatchEvent(new Event('blur')))
+      activityOrder = ['older', 'joined']
+      await act(() => queryClient.invalidateQueries({queryKey: [queryKeys.LIST_ACCOUNTS]}))
+      await settle()
+      hasFocus.mockRestore()
+      expect(menuItems()).toEqual(['own', 'older', 'joined', 'missing'])
+      expect(activityRequests).toBe(2)
+    })
+
+    it('reads the order once more when a window is shown again after a long time', async () => {
+      viewer.desktop = true
+      act(() => root.render(<Page />))
+      await settle()
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000))
+      expect(activityRequests).toBe(1)
+      act(() => root.unmount())
+      root = createRoot(container)
+      act(() => root.render(<Page />))
+      await settle()
+      expect(activityRequests).toBe(2)
+    })
+
+    it('still polls on the web, which has no signal for the order', async () => {
+      act(() => root.render(<Page />))
+      await settle()
+      expect(activityRequests).toBe(1)
+      await act(() => vi.advanceTimersByTimeAsync(15_000))
+      expect(activityRequests).toBe(2)
+    })
   })
 
   it('updates membership when switching accounts and leaving sites', () => {
@@ -181,7 +263,7 @@ describe('site selector', () => {
     expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual([
       'other-own',
     ])
-    expect(container.querySelector('[aria-label="Select site"]')?.textContent).toBe('current')
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('current')
   })
 
   it('shows the own site only once when it is also joined', () => {

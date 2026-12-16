@@ -1,0 +1,11 @@
+--- a/dist/config/flat-routes.js
++++ b/dist/config/flat-routes.js
+@@ -67,7 +67,7 @@
+   }
+ }
+ function flatRoutes(appDirectory, ignoredFilePatterns = [], prefix = "routes") {
+-  let ignoredFileRegex = Array.from(new Set(["**/.*", ...ignoredFilePatterns])).map(re => minimatch.makeRe(re)).filter(re => !!re);
++  let ignoredFileRegex = Array.from(new Set(["**/.*", ...ignoredFilePatterns])).map(pattern => ({ test: filepath => minimatch.minimatch(filepath, pattern) }));
+   let routesDir = path__default["default"].join(appDirectory, prefix);
+   let rootRoute = config.findConfig(appDirectory, "root", routeModuleExts);
+   if (!rootRoute) {

@@ -208,7 +208,7 @@ const comment: HMComment = {
     ...source.content,
     {block: {id: 'second', type: 'Paragraph', text: 'Another comment paragraph', attributes: {}, annotations: []}},
   ] as HMBlockNode[],
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
   createTime: {seconds: 0, nanos: 0},
   updateTime: {seconds: 0, nanos: 0},
 }

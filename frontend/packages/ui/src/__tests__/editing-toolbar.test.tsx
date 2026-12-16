@@ -6,16 +6,25 @@ import {act} from 'react-dom/test-utils'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 
-const {selectMock, sendMock, unpublishedChangeCountMock, useAccountMock} = vi.hoisted(() => ({
+const {selectMock, sendMock, unpublishedChangeCountMock, useAccountMock, navMock} = vi.hoisted(() => ({
+  navMock: {route: {key: 'document', panel: null} as any},
   selectMock: {
     document: null as any,
     draftId: null as string | null,
     draftHidden: false,
+    canToggleDraftHidden: true,
     metadata: {} as Record<string, any>,
     renameState: 'idle' as 'idle' | 'renaming' | 'committing' | 'error',
     renameError: null as string | null,
     publishPath: null as string[] | null,
     effectivePublishPath: [] as string[],
+    rebaseConflict: null as {
+      conflictedBlockIds: string[]
+      author: string | null
+      authorId: string | null
+      resolving: boolean
+    } | null,
+    signingAccountId: null as string | null,
   },
   sendMock: vi.fn(),
   unpublishedChangeCountMock: vi.fn(() => 0),
@@ -30,6 +39,8 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
         draftId: selectMock.draftId,
         draftHidden: selectMock.draftHidden,
         metadata: selectMock.metadata,
+        signingAccountId: selectMock.signingAccountId,
+        pendingRebase: selectMock.rebaseConflict ? {...selectMock.rebaseConflict, kind: 'conflict'} : null,
       },
     }
     return selector(snapshot)
@@ -38,12 +49,23 @@ vi.mock('@shm/shared/models/use-document-machine', () => ({
   selectDocument: (s: any) => s.context.document,
   selectDraftId: (s: any) => s.context.draftId,
   selectDraftHidden: (s: any) => s.context.draftHidden,
+  selectCanToggleDraftHidden: () => selectMock.canToggleDraftHidden,
   selectMetadata: (s: any) => s.context.metadata,
   selectSaveIndicatorStatus: () => 'hidden',
+  selectDiscardChildDraftIds: () => [],
   selectRenameState: () => selectMock.renameState,
   selectRenameError: () => selectMock.renameError,
   selectPublishPath: () => selectMock.publishPath,
   selectEffectivePublishPath: () => selectMock.effectivePublishPath,
+  selectRebaseConflict: (s: any) =>
+    s.context.pendingRebase?.kind === 'conflict'
+      ? {
+          conflictedBlockIds: s.context.pendingRebase.conflictedBlockIds,
+          author: s.context.pendingRebase.author,
+          authorId: s.context.pendingRebase.authorId,
+          resolving: !!s.context.pendingRebase.resolving,
+        }
+      : null,
 }))
 
 vi.mock('@shm/shared/models/use-unpublished-change-count', () => ({
@@ -52,6 +74,11 @@ vi.mock('@shm/shared/models/use-unpublished-change-count', () => ({
 
 vi.mock('@shm/shared/models/entity', () => ({
   useAccount: useAccountMock,
+}))
+
+vi.mock('@shm/shared/utils/navigation', () => ({
+  useNavRoute: () => navMock.route,
+  useNavigate: () => vi.fn(),
 }))
 
 vi.mock('../copy-to-clipboard', () => ({copyTextToClipboard: vi.fn(() => Promise.resolve())}))
@@ -67,12 +94,7 @@ vi.mock('../tooltip', async () => {
   }
 })
 
-import {
-  DraftHiddenActions,
-  PublishButtonWithPopover,
-  PublishPopoverBody,
-  isPublishShortcutTarget,
-} from '../editing-toolbar'
+import {PublishButtonWithPopover, PublishPopoverBody, isPublishShortcutTarget} from '../editing-toolbar'
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
 function renderNode(node: React.ReactNode) {
@@ -106,7 +128,11 @@ describe('editing-toolbar publish disabled states', () => {
   beforeEach(() => {
     selectMock.document = {version: 'bafy123', metadata: {}}
     selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     sendMock.mockReset()
     unpublishedChangeCountMock.mockReset()
     unpublishedChangeCountMock.mockReturnValue(0)
@@ -116,6 +142,7 @@ describe('editing-toolbar publish disabled states', () => {
 
   it.each([
     {published: true, changes: 0, children: 0, action: null},
+    {published: true, changes: 0, children: 1, action: 'Discard Changes'},
     {published: true, changes: 1, children: 0, action: 'Discard Changes'},
     {published: true, changes: 1, children: 1, action: 'Discard Changes'},
     {published: false, changes: 0, children: 0, action: 'Delete Draft'},
@@ -135,7 +162,7 @@ describe('editing-toolbar publish disabled states', () => {
       const labels = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
       expect(labels).toEqual(action ? [action] : [])
       const publish = findButtonByText(container, 'Publish')!
-      expect(publish.className.includes('bg-neutral-100')).toBe(changes === 0 || children > 0)
+      expect(publish.className.includes('bg-muted')).toBe(changes === 0)
       if (action) {
         act(() =>
           document.body.querySelector('[role="menuitem"]')!.dispatchEvent(new MouseEvent('click', {bubbles: true})),
@@ -186,8 +213,8 @@ describe('editing-toolbar publish disabled states', () => {
     try {
       const publishTrigger = findButtonByText(container, 'Publish')
       expect(publishTrigger).toBeTruthy()
-      expect(publishTrigger?.className).toContain('bg-neutral-100')
-      expect(publishTrigger?.className).toContain('text-neutral-500')
+      expect(publishTrigger?.className).toContain('bg-muted')
+      expect(publishTrigger?.className).toContain('text-muted-foreground')
     } finally {
       cleanup(root, container)
     }
@@ -219,8 +246,56 @@ describe('editing-toolbar publish disabled states', () => {
     try {
       const publishTrigger = findButtonByText(container, 'Publish')
       expect(publishTrigger).toBeTruthy()
-      expect(publishTrigger?.className).not.toContain('bg-neutral-100')
-      expect(publishTrigger?.className).not.toContain('text-neutral-500')
+      expect(publishTrigger?.className).not.toContain('bg-muted')
+      expect(publishTrigger?.className).not.toContain('text-muted-foreground')
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('keeps Publish enabled with unpublished children and shows the held-card note', () => {
+    unpublishedChangeCountMock.mockReturnValue(2)
+    const docId = hmId('acct-1', {path: ['my-doc']})
+    const {container, root} = renderNode(
+      <PublishButtonWithPopover
+        docId={docId}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
+        getUnpublishedChildCount={() => 1}
+      />,
+    )
+
+    try {
+      const publishTrigger = findButtonByText(container, 'Publish')!
+      expect(publishTrigger.className).not.toContain('bg-neutral-100')
+      act(() => {
+        publishTrigger.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain('An unpublished document stays in your draft until you publish it.')
+      const popoverPublishButton = findButtonByText(document.body, 'Publish: Make it live now')
+      expect(popoverPublishButton?.disabled).toBe(false)
+      act(() => {
+        popoverPublishButton?.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'publish.start'})
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('pluralizes the held-card note for several unpublished children', () => {
+    unpublishedChangeCountMock.mockReturnValue(2)
+    const docId = hmId('acct-1', {path: ['my-doc']})
+    const {container, root} = renderNode(
+      <PublishButtonWithPopover docId={docId} existingMenuItems={[]} unpublishedChildCount={3} />,
+    )
+
+    try {
+      const publishTrigger = findButtonByText(container, 'Publish')!
+      act(() => {
+        publishTrigger.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain('3 unpublished documents stay in your draft until you publish them.')
     } finally {
       cleanup(root, container)
     }
@@ -278,8 +353,8 @@ describe('editing-toolbar publish disabled states', () => {
       const publishButton = findButtonByText(container, 'Publish: Make it live now')
       expect(publishButton).toBeTruthy()
       expect(publishButton?.disabled).toBe(true)
-      expect(publishButton?.className).toContain('bg-neutral-100')
-      expect(publishButton?.className).toContain('text-neutral-500')
+      expect(publishButton?.className).toContain('bg-muted')
+      expect(publishButton?.className).toContain('text-muted-foreground')
     } finally {
       cleanup(root, container)
     }
@@ -321,7 +396,11 @@ describe('PublishPopoverBody rename path editing', () => {
   beforeEach(() => {
     selectMock.document = {version: 'bafy123', metadata: {}}
     selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     selectMock.renameState = 'idle'
     selectMock.renameError = null
     selectMock.publishPath = null
@@ -417,7 +496,11 @@ describe('publish keyboard shortcut', () => {
   beforeEach(() => {
     selectMock.document = {version: 'bafy123', metadata: {}}
     selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
     selectMock.renameState = 'idle'
     selectMock.renameError = null
     selectMock.publishPath = null
@@ -685,28 +768,39 @@ describe('isPublishShortcutTarget', () => {
   })
 })
 
-describe('PublishPopoverBody published preview toggle', () => {
+describe('PublishPopoverBody hide/show changes toggle', () => {
   beforeEach(() => {
     selectMock.document = {version: 'bafy123', metadata: {}}
     selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
     selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
+    navMock.route = {key: 'document', panel: null}
     sendMock.mockReset()
     useAccountMock.mockReset()
     useAccountMock.mockReturnValue({data: undefined})
   })
 
-  it('hides the draft and closes the popover from the changes row', () => {
-    const onClose = vi.fn()
-    const {container, root} = renderNode(
+  function renderPopoverBody(props: Partial<React.ComponentProps<typeof PublishPopoverBody>> = {}) {
+    return renderNode(
       <PublishPopoverBody
         docId={hmId('acct-1', {path: ['my-doc']})}
         changeCount={2}
         onPublish={vi.fn()}
-        onClose={onClose}
+        onClose={vi.fn()}
         publishDisabled={false}
+        {...props}
       />,
     )
-    const button = container.querySelector('button[aria-label="Preview published version"]') as HTMLButtonElement
+  }
+
+  it('hides the draft, closes the popover, and opens the versions panel', () => {
+    const onClose = vi.fn()
+    const onGoToVersions = vi.fn()
+    const {container, root} = renderPopoverBody({onClose, onGoToVersions})
+    const button = container.querySelector('button[aria-label="Hide my changes"]') as HTMLButtonElement
     expect(button).not.toBeNull()
 
     act(() => {
@@ -714,50 +808,289 @@ describe('PublishPopoverBody published preview toggle', () => {
     })
     expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: true})
     expect(onClose).toHaveBeenCalled()
+    expect(onGoToVersions).toHaveBeenCalledWith(hmId('acct-1', {path: ['my-doc']}))
     cleanup(root, container)
   })
 
-  it('offers no preview when the document was never published', () => {
-    selectMock.document = {version: '', metadata: {}}
+  it('does not reopen the versions panel when it is already open', () => {
+    navMock.route = {key: 'document', panel: {key: 'activity', filterEventType: ['Ref']}}
+    const onGoToVersions = vi.fn()
+    const onClose = vi.fn()
+    const {container, root} = renderPopoverBody({onClose, onGoToVersions})
+    const button = container.querySelector('button[aria-label="Hide my changes"]') as HTMLButtonElement
+
+    act(() => {
+      button.click()
+    })
+    expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: true})
+    expect(onClose).toHaveBeenCalled()
+    expect(onGoToVersions).not.toHaveBeenCalled()
+    cleanup(root, container)
+  })
+
+  it('opens the versions panel over a different open panel', () => {
+    navMock.route = {key: 'document', panel: {key: 'comments'}}
+    const onGoToVersions = vi.fn()
+    const {container, root} = renderPopoverBody({onGoToVersions})
+    const button = container.querySelector('button[aria-label="Hide my changes"]') as HTMLButtonElement
+
+    act(() => {
+      button.click()
+    })
+    expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: true})
+    expect(onGoToVersions).toHaveBeenCalled()
+    cleanup(root, container)
+  })
+
+  it('restores the draft from the changes row while hidden without opening versions', () => {
+    selectMock.draftHidden = true
+    const onClose = vi.fn()
+    const onGoToVersions = vi.fn()
+    const {container, root} = renderPopoverBody({onClose, onGoToVersions})
+    expect(container.textContent).toContain('2 changes hidden')
+    const button = container.querySelector('button[aria-label="Show my changes"]') as HTMLButtonElement
+    expect(button).not.toBeNull()
+
+    act(() => {
+      button.click()
+    })
+    expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: false})
+    expect(onClose).toHaveBeenCalled()
+    expect(onGoToVersions).not.toHaveBeenCalled()
+    cleanup(root, container)
+  })
+
+  it('closes the popover after toggling from the changes row', () => {
+    unpublishedChangeCountMock.mockReturnValue(2)
     const {container, root} = renderNode(
-      <PublishPopoverBody
+      <PublishButtonWithPopover
         docId={hmId('acct-1', {path: ['my-doc']})}
-        changeCount={2}
-        onPublish={vi.fn()}
-        onClose={vi.fn()}
-        publishDisabled={false}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
       />,
     )
-    expect(container.querySelector('button[aria-label="Preview published version"]')).toBeNull()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      const button = document.body.querySelector('button[aria-label="Hide my changes"]') as HTMLButtonElement
+      expect(button).not.toBeNull()
+
+      act(() => {
+        button.click()
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: true})
+      expect(document.body.querySelector('[data-slot="popover-content"]')).toBeNull()
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('offers no toggle when the draft cannot be hidden', () => {
+    selectMock.canToggleDraftHidden = false
+    const {container, root} = renderPopoverBody()
+    expect(container.querySelector('button[aria-label="Hide my changes"]')).toBeNull()
+    expect(container.querySelector('button[aria-label="Show my changes"]')).toBeNull()
     cleanup(root, container)
   })
 })
 
-describe('DraftHiddenActions', () => {
+describe('Publish button while the draft is hidden', () => {
   beforeEach(() => {
+    selectMock.document = {version: 'bafy123', metadata: {}}
     selectMock.draftId = 'draft-1'
-    selectMock.draftHidden = true
-    sendMock.mockReset()
-  })
-
-  it('restores the draft from the Show changes button', () => {
-    const {container, root} = renderNode(<DraftHiddenActions />)
-    const button = container.querySelector('button[data-testid="draft-hidden-actions"]')
-    expect(button).not.toBeNull()
-    expect(button!.textContent).toContain('Show changes')
-    expect(container.querySelector('[aria-label="About the published preview"]')).not.toBeNull()
-
-    act(() => {
-      ;(button as HTMLButtonElement).click()
-    })
-    expect(sendMock).toHaveBeenCalledWith({type: 'draftHidden.set', hidden: false})
-    cleanup(root, container)
-  })
-
-  it('renders nothing while the draft is shown', () => {
     selectMock.draftHidden = false
-    const {container, root} = renderNode(<DraftHiddenActions />)
-    expect(container.querySelector('[data-testid="draft-hidden-actions"]')).toBeNull()
-    cleanup(root, container)
+    selectMock.canToggleDraftHidden = true
+    selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = null
+    navMock.route = {key: 'document', panel: null}
+    sendMock.mockReset()
+    unpublishedChangeCountMock.mockReset()
+    unpublishedChangeCountMock.mockReturnValue(3)
+    useAccountMock.mockReset()
+    useAccountMock.mockReturnValue({data: undefined})
+  })
+
+  function renderPublishButton() {
+    return renderNode(
+      <PublishButtonWithPopover
+        docId={hmId('acct-1', {path: ['my-doc']})}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
+      />,
+    )
+  }
+
+  it('keeps Publish enabled while changes are visible and renders no split toggle', () => {
+    const {container, root} = renderPublishButton()
+    try {
+      expect(container.querySelector('[data-testid="draft-visibility-toggle"]')).toBeNull()
+      expect(findButtonByText(container, 'Publish')!.disabled).toBe(false)
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('disables the Publish trigger while the draft is hidden', () => {
+    selectMock.draftHidden = true
+    const {container, root} = renderPublishButton()
+    try {
+      expect(container.querySelector('[data-testid="draft-visibility-toggle"]')).toBeNull()
+      expect(findButtonByText(container, 'Publish')!.disabled).toBe(true)
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('disables the popover publish action while the draft is hidden', () => {
+    selectMock.draftHidden = true
+    const {container, root} = renderPublishButton()
+    try {
+      // The Publish trigger is disabled while hidden; Cmd+Enter still opens the popover.
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', metaKey: true, bubbles: true}))
+      })
+      const publishButton = findButtonByText(document.body, 'Publish: Make it live now')
+      expect(publishButton).toBeTruthy()
+      expect(publishButton!.disabled).toBe(true)
+    } finally {
+      cleanup(root, container)
+    }
+  })
+})
+
+describe('PublishPopoverBody rebase conflict', () => {
+  beforeEach(() => {
+    selectMock.document = {version: 'bafy123', metadata: {}}
+    selectMock.draftId = 'draft-1'
+    selectMock.draftHidden = false
+    selectMock.canToggleDraftHidden = true
+    selectMock.metadata = {}
+    selectMock.rebaseConflict = null
+    selectMock.signingAccountId = 'z6Mkme'
+    navMock.route = {key: 'document', panel: null}
+    sendMock.mockReset()
+    unpublishedChangeCountMock.mockReset()
+    unpublishedChangeCountMock.mockReturnValue(2)
+    useAccountMock.mockReset()
+    useAccountMock.mockReturnValue({data: undefined})
+  })
+
+  function renderPublishButton() {
+    return renderNode(
+      <PublishButtonWithPopover
+        docId={hmId('acct-1', {path: ['my-doc']})}
+        existingMenuItems={[]}
+        unpublishedChildCount={0}
+      />,
+    )
+  }
+
+  it('shows the conflict notice and Publish anyway / Reload latest instead of the normal publish button', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1', 'b2'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(findButtonByText(document.body, 'Publish: Make it live now')).toBeUndefined()
+      expect(document.body.textContent).toContain('Alice also changed 2 blocks you edited.')
+      expect(findButtonByText(document.body, 'Publish anyway')).toBeTruthy()
+      expect(findButtonByText(document.body, 'Reload latest')).toBeTruthy()
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('clicking Publish anyway sends rebase.dismiss then publish.start', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      act(() => {
+        findButtonByText(document.body, 'Publish anyway')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'rebase.dismiss'})
+      expect(sendMock).toHaveBeenCalledWith({type: 'publish.start'})
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('clicking Reload latest sends rebase.resolveWithLatest and keeps the popover open', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      act(() => {
+        findButtonByText(document.body, 'Reload latest')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(sendMock).toHaveBeenCalledWith({type: 'rebase.resolveWithLatest'})
+      expect(document.body.querySelector('[data-slot="popover-content"]')).toBeTruthy()
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('shows the own-window copy when authorId matches the signing account', () => {
+    selectMock.signingAccountId = 'z6Mkme'
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Me',
+      authorId: 'z6Mkme',
+      resolving: false,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      expect(document.body.textContent).toContain(
+        'This draft is open in another window, where 1 block was also changed and published.',
+      )
+    } finally {
+      cleanup(root, container)
+    }
+  })
+
+  it('disables both buttons and shows Reloading latest… while resolving', () => {
+    selectMock.rebaseConflict = {
+      conflictedBlockIds: ['b1'],
+      author: 'Alice',
+      authorId: 'z6Mkalice',
+      resolving: true,
+    }
+    const {container, root} = renderPublishButton()
+    try {
+      act(() => {
+        findButtonByText(container, 'Publish')!.dispatchEvent(new MouseEvent('click', {bubbles: true}))
+      })
+      const publishAnyway = findButtonByText(document.body, 'Publish anyway')!
+      const reloadLatest = findButtonByText(document.body, 'Reloading latest…')!
+      expect(publishAnyway.disabled).toBe(true)
+      expect(reloadLatest.disabled).toBe(true)
+    } finally {
+      cleanup(root, container)
+    }
   })
 })

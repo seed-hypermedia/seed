@@ -46,7 +46,7 @@ const useGatewayUrlHook: () => string | undefined = () => {
 }
 
 /**
- * Where a transcript's inline assets resolve from: the agent whose private memory holds them and
+ * Where a transcript's inline assets resolve from: the agent whose memory holds them and
  * the session whose attachments they came from. Provided per message bubble; absent outside a
  * transcript, where memory and attachment images render as labeled placeholders instead.
  */
@@ -63,7 +63,7 @@ export type MarkdownImageSource =
   | {kind: 'url'; url: string}
   /** An IPFS CID, served through the HM gateway. */
   | {kind: 'ipfs'; cid: string; url: string}
-  /** A file in the agent's private memory, fetched over the signed agents API. */
+  /** A file in the agent's memory, fetched over the signed agents API. */
   | {kind: 'memory'; path: string}
   /** A session-private attachment the user dropped into the chat. */
   | {kind: 'attachment'; id: string}
@@ -401,7 +401,16 @@ function MarkdownLink({href, children}: React.ComponentProps<'a'> & ExtraProps) 
       target={opensInApp ? undefined : '_blank'}
       rel={opensInApp ? undefined : 'noopener noreferrer'}
       onClick={(event) => {
-        if (!href || !opensInApp) return
+        if (!href) return
+        if (!opensInApp) {
+          // A plain web link still goes through the platform opener. Desktop drops a native
+          // `target="_blank"` click: Chromium uses up the click's user activation creating the popup,
+          // and `noreferrer` hides the opener, so the window-open guard can't verify the user asked.
+          if (!/^https?:\/\//i.test(href)) return
+          event.preventDefault()
+          openUrl(href, true)
+          return
+        }
         event.preventDefault()
         if (isMemoryLink) {
           // Lands on the agent's Memory tab at that file; a dead relative href otherwise.

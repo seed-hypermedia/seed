@@ -76,8 +76,10 @@ export function WebDraftActionsProvider({
                 content: writeParams.content,
                 // Avoid persisting an empty `name` — it would emit a
                 // setAttribute(name, '') on publish. Only seed a name when the
-                // caller ("Turn into doc") supplied one.
-                metadata: options?.name ? {name: options.name} : {},
+                // caller ("Turn into doc") supplied one. Merge any caller-
+                // supplied metadata (e.g. schema metadata from the New toolbar)
+                // over the name seed.
+                metadata: {...(options?.name ? {name: options.name} : {}), ...(options?.metadata ?? {})},
                 deps: writeParams.deps,
                 navigation: null,
                 locationUid: writeParams.locationUid,

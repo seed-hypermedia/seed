@@ -1,5 +1,5 @@
 import type * as AgentsProtocol from '@seed-hypermedia/apps-protocol'
-import {AGENTS_PROTOCOL_HEADER, AGENTS_PROTOCOL_VERSION, declaredProtocolVersion} from '@seed-hypermedia/apps-protocol'
+import {AGENTS_PROTOCOL_VERSION, isMountableAgentServerUrl} from '@seed-hypermedia/apps-protocol'
 import * as blobs from '@shm/shared/blobs'
 import * as cbor from '@shm/shared/cbor'
 import {getAgentsPlatform, type AgentsSignerDelegation} from './platform'
@@ -18,8 +18,6 @@ export type AgentInfo = AgentsProtocol.AgentInfo
 export type AgentCollaboratorRole = AgentsProtocol.AgentCollaboratorRole
 /** One owner, collaborator, or pending invitation on an agent. */
 export type AgentCollaboratorInfo = AgentsProtocol.AgentCollaboratorInfo
-/** A pending agent invitation shown to its recipient. */
-export type AgentInviteInfo = AgentsProtocol.AgentInviteInfo
 /** Public metadata returned for a session. */
 export type SessionInfo = AgentsProtocol.SessionInfo
 /** Opaque continuation for paging `ListSessions`; pass a response's `nextCursor` back verbatim. */
@@ -28,16 +26,11 @@ export type SessionListCursor = AgentsProtocol.SessionListCursor
 export type SessionModelOverride = AgentsProtocol.SessionModelOverride
 
 export type SessionContinuationLink = AgentsProtocol.SessionContinuationLink
-
-export type SessionContinuationReason = AgentsProtocol.SessionContinuationReason
-/** Compact trigger attribution attached to sessions created by triggers. */
-export type AgentSessionTriggerSummary = AgentsProtocol.AgentSessionTriggerSummary
 /** Full trigger context passed into a trigger-created session. */
 export type AgentSessionTriggerContext = AgentsProtocol.AgentSessionTriggerContext
 /** Public metadata returned for an agent trigger. */
 export type AgentTriggerInfo = AgentsProtocol.AgentTriggerInfo
 export type TriggerContinuation = AgentsProtocol.TriggerContinuation
-export type TriggerFailurePolicy = AgentsProtocol.TriggerFailurePolicy
 export type TriggerFiringInfo = AgentsProtocol.TriggerFiringInfo
 /** Input used to create an agent trigger. */
 export type AgentTriggerInput = AgentsProtocol.AgentTriggerInput
@@ -65,12 +58,6 @@ export type ModelProviderInfo = AgentsProtocol.RedactedModelProvider
 export type ModelProviderConfig = AgentsProtocol.ModelProviderConfig
 /** Public model metadata returned by the agents service. */
 export type ProviderModelInfo = AgentsProtocol.ProviderModelInfo
-/** How a provider authenticates: stored API key or OAuth subscription sign-in. */
-export type ModelProviderAuthMode = NonNullable<AgentsProtocol.ModelProviderConfig['authMode']>
-/** Snapshot of a pending or finished provider OAuth sign-in. */
-export type ProviderOAuthStatus = AgentsProtocol.ProviderOAuthStatusResponse
-/** One tool document from an agent's ~/tools: a builtin binding, an authored lambda, or an MCP projection. */
-export type AgentToolInfo = AgentsProtocol.AgentToolInfo
 /** Redacted MCP server record: config minus secrets, plus its last discovered tools and status. */
 export type McpServerInfo = AgentsProtocol.RedactedMcpServer
 /** Configuration submitted for a remote MCP server. */
@@ -79,11 +66,7 @@ export type McpServerConfig = AgentsProtocol.McpServerConfig
 export type McpServerTransport = AgentsProtocol.McpServerTransport
 /** One tool an MCP server advertises. */
 export type McpToolInfo = AgentsProtocol.McpToolInfo
-/** What the last discovery of an MCP server found. */
-export type McpServerStatus = AgentsProtocol.McpServerStatus
-/** Every editable field submitted when creating or updating an authored tool. */
-export type AgentToolInput = AgentsProtocol.AgentToolInput
-/** One file or directory inside an agent's private memory filesystem. */
+/** One file or directory inside an agent's memory filesystem. */
 export type AgentMemoryEntry = AgentsProtocol.AgentMemoryEntry
 /** Contents of one agent memory file. */
 export type AgentMemoryFile = AgentsProtocol.AgentMemoryFile
@@ -142,6 +125,20 @@ export type AgentServerHealth = {
   codeExecReason?: string
   /** Machine-readable cause when codeExec is false (e.g. 'whp-disabled'), for targeted help UI. */
   codeExecReasonCode?: string
+  /**
+   * The one-time start of the server's first sandbox, on a server that does it at startup (the
+   * desktop app's own): while `warming`, a first tool run is slow. Absent on other servers.
+   */
+  sandboxWarmUp?: {state: 'off' | 'warming' | 'ready' | 'failed'; durationMs?: number}
+  /** The URL the server says clients reach it at (`SEED_APPS_PUBLIC_URL`), when it was told one. */
+  publicUrl?: string | null
+  /** Stable id of this server's database: the same at every URL the server answers at. */
+  serverId?: string
+  /**
+   * What the server runs: tools on their own, apps, agents. Absent on servers from before the
+   * list existed, which run all three.
+   */
+  features?: AgentsProtocol.AppEnvironmentFeature[]
   /** Wire protocol the server speaks; absent on servers from before protocol 2 (see apps/protocol/PROTOCOL.md). */
   protocol?: number
   /** Oldest client protocol the server still answers. Absent on servers from before protocol 2. */
@@ -226,6 +223,47 @@ export async function getAgentServerHealth(serverUrl: string): Promise<AgentServ
   const res = await fetch(agentServerEndpoint(serverUrl, 'health'))
   if (!res.ok) throw new Error(`App environment health failed: HTTP ${res.status}`)
   return res.json()
+}
+
+/**
+ * The one URL to keep for an app environment that answers at several.
+ *
+ * A hosted server is reached on its gateway path, on its own host name, and sometimes on an older
+ * host name still; remembering more than one of them makes the app ask the same server for the
+ * same agents and chats once per URL. The server names the URL clients should use as `publicUrl`
+ * in its health. That URL is taken only when the server answering there reports the same
+ * `serverId`, so a server cannot point a client at somebody else's. Anything short of that (no
+ * `publicUrl`, a server that is down, a different server at that address, https giving way to
+ * http) leaves the URL as it was.
+ */
+export async function resolveCanonicalAgentServerUrl(serverUrl: string, timeoutMs = 5_000): Promise<string> {
+  const given = normalizeAgentServerUrl(serverUrl)
+  try {
+    const health = await fetchAgentServerIdentity(given, timeoutMs)
+    if (!health?.serverId || typeof health.publicUrl !== 'string' || !health.publicUrl) return given
+    if (!isMountableAgentServerUrl(health.publicUrl)) return given
+    const named = normalizeAgentServerUrl(health.publicUrl)
+    if (named === given) return given
+    if (new URL(given).protocol === 'https:' && new URL(named).protocol !== 'https:') return given
+    const there = await fetchAgentServerIdentity(named, timeoutMs)
+    return there?.serverId === health.serverId ? named : given
+  } catch {
+    return given
+  }
+}
+
+async function fetchAgentServerIdentity(
+  serverUrl: string,
+  timeoutMs: number,
+): Promise<Pick<AgentServerHealth, 'publicUrl' | 'serverId'> | null> {
+  const res = await fetch(agentServerEndpoint(serverUrl, 'health'), {signal: AbortSignal.timeout(timeoutMs)})
+  // A site without an app environment answers every path with its web page, so 200 is not enough.
+  if (!res.ok || !/json/i.test(res.headers.get('content-type') ?? '')) return null
+  const health = (await res.json()) as {publicUrl?: unknown; serverId?: unknown}
+  return {
+    publicUrl: typeof health?.publicUrl === 'string' ? health.publicUrl : null,
+    serverId: typeof health?.serverId === 'string' && health.serverId ? health.serverId : undefined,
+  }
 }
 
 /** True when `serverUrl` answers as an app environment: its health endpoint returns the JSON status. */
@@ -389,15 +427,6 @@ export class AgentProtocolError extends AgentServerError {
     super(message, status, 'protocol_too_old')
     this.name = 'AgentProtocolError'
   }
-}
-
-/**
- * The protocol version a server advertised on a response, read from its header. Servers from
- * before protocol 2 send no header, which counts as protocol 1. For display and diagnostics: the
- * client does not refuse older servers (see `apps/protocol/src/version.ts`).
- */
-export function serverProtocolOf(headers: Headers): number {
-  return declaredProtocolVersion(Number(headers.get(AGENTS_PROTOCOL_HEADER)))
 }
 
 export async function sendAgentAction(input: {

@@ -8,7 +8,7 @@ import {
   HMListedDraftReadSchema,
   HMMetadata,
   HMNavigationItemSchema,
-  HMResourceVisibilitySchema,
+  HMDraftVisibilitySchema,
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {markdownBlockNodesToHMBlockNodes, parseMarkdown} from '@seed-hypermedia/client/markdown-to-blocks'
@@ -134,7 +134,7 @@ export async function initDrafts() {
       editPath,
       metadata: metadata || {},
       lastUpdateTime: lastUpdateTime || Date.now(),
-      visibility: visibility || 'PUBLIC',
+      visibility: HMDraftVisibilitySchema.parse(visibility || 'DEFAULT'),
       deps,
       navigation: undefined,
     } as HMListedDraft
@@ -249,7 +249,7 @@ async function rebuildFileMap() {
           id,
           metadata: fixDraftMetadata(metadata),
           lastUpdateTime: stat.mtimeMs,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           deps: [],
         } as HMListedDraft
 
@@ -322,7 +322,7 @@ async function discoverNewDrafts() {
         id,
         metadata: fixDraftMetadata(metadata),
         lastUpdateTime: stat.mtimeMs,
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         deps: [],
       } as HMListedDraft
 
@@ -475,6 +475,40 @@ async function readDraftContent(draftId: string, indexEntry: HMListedDraft): Pro
   }
 }
 
+/**
+ * Places the files every local draft links into that draft's area. Uploads
+ * used to go into no area; the daemon now serves a file only from the area of
+ * a document that links it, so files of drafts made before have to be placed
+ * where their documents will be published. See placeDraftFilesOnce.
+ */
+export async function placeDraftFiles() {
+  let failed = 0
+  for (const draft of draftIndex ?? []) {
+    const space = draft.editUid || draft.locationUid
+    if (!space) continue
+    try {
+      const content = await readDraftContent(draft.id, draft)
+      const text = JSON.stringify([draft.metadata, content?.content])
+      const cids: string[] = []
+      const pattern = /ipfs:\/\/([a-zA-Z0-9]+)/g
+      for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
+        if (!cids.includes(m[1]!)) cids.push(m[1]!)
+      }
+      if (!cids.length) continue
+      await grpcClient.daemon.storeBlobs({
+        space,
+        area: draft.visibility === 'PRIVATE' ? 'private' : 'default',
+        blobs: cids.map((cid) => ({cid, data: new Uint8Array()})),
+      })
+    } catch (e) {
+      failed++
+      console.error(`Failed to place files of draft ${draft.id}:`, e)
+    }
+  }
+  // A file this node no longer holds can't be placed; trying again won't help.
+  if (failed) console.warn(`Could not place the files of ${failed} drafts`)
+}
+
 // A single queue also protects the shared index from overlapping mutations.
 let draftMutation: Promise<unknown> = Promise.resolve()
 function serializeDraftMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -494,9 +528,10 @@ const DraftWriteSchema = z.object({
   signingAccount: z.string().optional(),
   deps: z.array(z.string().min(1)).default([]),
   navigation: z.array(HMNavigationItemSchema).optional(),
-  visibility: HMResourceVisibilitySchema,
+  visibility: HMDraftVisibilitySchema,
   cursorPosition: z.number().optional(),
   removedChildDocumentIds: z.array(z.string()).optional(),
+  removedChildDraftIds: z.array(z.string()).optional(),
   mineTouchedIds: z.array(z.string()).optional(),
   baseBlocks: z.array(z.any()).optional(),
   publishPath: z.array(z.string()).optional(),
@@ -520,20 +555,32 @@ export function createBrowserArchiveDraft(
         signingAccount: accountUid,
         metadata: archive.metadata,
         content: hmBlocksToEditorContent(archive.blocks),
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       }),
     ),
   )
 }
 
-/** The index entry for a draft, used to resolve bare draft routes to their publish target. */
+/** Resolve window resource aliases only after the draft index has been loaded. */
 export function getListedDraft(draftId: string): HMListedDraft | undefined {
-  return draftIndex?.find((draft) => draft.id === draftId)
+  if (!draftIndex) throw new Error('Draft index is not ready')
+  return draftIndex.find((draft) => draft.id === draftId)
 }
 
 async function getDraft(draftId: string): Promise<HMDraft | null> {
   const entry = draftIndex?.find((draft) => draft.id === draftId)
   if (!entry) return null
+  // The list is held in memory, and a draft's file can be removed behind it: the CLI deletes a
+  // draft while the app runs. A page that finds such a draft in the list waits for content that
+  // will never come, and the document never opens. So a draft with no file leaves the list too,
+  // and whoever asked is told there is no draft. A file that is there but cannot be read is kept.
+  if (!(await resolveDraftFile(draftId))) {
+    draftIndex = draftIndex?.filter((draft) => draft.id !== draftId)
+    await saveDraftIndex()
+    appInvalidateQueries([queryKeys.DRAFTS_LIST])
+    appInvalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT])
+    return null
+  }
   const content = await readDraftContent(draftId, entry)
   return content ? {...entry, ...content, id: draftId} : null
 }
@@ -616,6 +663,7 @@ async function writeDraft(input: z.infer<typeof DraftWriteSchema>, maintenance =
     navigation: input.navigation,
     cursorPosition: input.cursorPosition,
     removedChildDocumentIds: input.removedChildDocumentIds,
+    removedChildDraftIds: input.removedChildDraftIds,
     mineTouchedIds: input.mineTouchedIds,
     baseBlocks: input.baseBlocks,
     publishPath: input.publishPath,

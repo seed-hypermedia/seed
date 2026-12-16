@@ -51,7 +51,7 @@ import {useClickNavigate, useNavigate} from './navigation'
 import {markdownBlockNodesToHMBlockNodes, parseMarkdown} from '@seed-hypermedia/client'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {formattedDateMedium} from '@shm/shared/utils/date'
-import {abbreviateUid} from '@shm/shared/utils/abbreviate'
+import {getProfileName} from '@shm/shared/content'
 import {useAccount, useCollaborators, useResource} from '@shm/shared/models/entity'
 import {useAddCapabilities, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
@@ -65,7 +65,7 @@ import {
 } from './write-access'
 import {useAppsPublisher} from '../apps/publish'
 import {CreateTriggerDialog} from '../apps/create-dialogs'
-import {AgentTriggerDocumentsTab} from '../apps/app-view'
+import {AgentToolConfig, AgentToolDocumentsTab, AgentToolsRow, AgentTriggerDocumentsTab} from '../apps/app-view'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {agentSigningKeys, primaryAgentSigningKey} from './primary-identity'
@@ -97,7 +97,6 @@ import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {
   ArrowRight,
-  ArrowRightLeft,
   CircleUserRound,
   Copy,
   ExternalLink,
@@ -158,7 +157,6 @@ import {
 import {AgentHeader, AgentSubpageHeader, type AgentPageTab} from './header'
 import {ServerHostSection} from '../server-host-card'
 import {writeStickyAgentSession} from './sticky-session'
-import {MoveAgentDialog} from './move-agent-dialog'
 import {modelReasoningSupport, type ReasoningLevel, type Thoroughness} from '@seed-hypermedia/apps-protocol'
 import {ProviderModelSelect} from './provider-model-select'
 import {coerceReasoningLevel, ReasoningSlider} from './reasoning-select'
@@ -169,7 +167,6 @@ import {AgentsNoAccountPage} from './no-account'
 import {agentAccessCanChat, agentAccessCanWrite} from './access'
 import {NewSessionComposer} from './new-session-composer'
 import {randomUUID} from './random-id'
-import {AgentMountBanner} from './mount'
 
 /** Agent controls, optionally embedded below a mounted document's tabs. */
 export function AgentDetailPage({
@@ -222,7 +219,6 @@ export function AgentDetailPage({
   const updateAgent = useUpdateAgent(serverUrl, selectedAccountId)
   const updateSigningIdentity = useUpdateSigningIdentity(serverUrl, selectedAccountId)
   const deleteAgentDialog = useAppDialog(DeleteAgentDialog, {isAlert: true})
-  const moveAgentDialog = useAppDialog(MoveAgentDialog)
   const signingIdentities = useSigningIdentities(serverUrl, selectedAccountId, agentId)
   const createSigningIdentity = useCreateSigningIdentity(serverUrl, selectedAccountId)
   const createTriggerDialog = useAppDialog(CreateAgentTriggerDialog)
@@ -581,27 +577,10 @@ export function AgentDetailPage({
       }
       canCreateTrigger={!!selectedAccountId && canWrite}
       // A mounted agent (embedded in its document) has no menu of its own: deleting the document
-      // deletes the agent, and moving happens through the document.
+      // deletes the agent.
       menuItems={
         isOwner && !embedded
           ? [
-              {
-                key: 'move-server',
-                label: 'Move to another server…',
-                icon: <ArrowRightLeft className="size-4" />,
-                disabled: !selectedAccountId,
-                onClick: () =>
-                  moveAgentDialog.open({
-                    sourceServerUrl: serverUrl,
-                    selectedAccountId,
-                    agentId,
-                    agentName: name,
-                    modelProvider: agent.data?.agent.definition.modelProvider ?? '',
-                    sessionsCount: sessionCount,
-                    onMoved: ({serverUrl: movedServerUrl, agentId: movedAgentId}) =>
-                      navigate({key: 'agent', agentId: movedAgentId, serverUrl: movedServerUrl}),
-                  }),
-              },
               {
                 key: 'delete-agent',
                 label: 'Delete agent…',
@@ -631,12 +610,10 @@ export function AgentDetailPage({
 
   return (
     <AgentPane embedded={embedded} className="flex flex-col overflow-hidden">
-      {agent.data && !embedded && <AgentMountBanner agent={agent.data.agent} serverUrl={serverUrl} />}
       {agent.data ? (
         <>
           {createTriggerDialog.content}
           {deleteAgentDialog.content}
-          {moveAgentDialog.content}
           {addProviderDialog.content}
           {providersDialog.content}
           {manageAccountsDialog.content}
@@ -720,18 +697,23 @@ export function AgentDetailPage({
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-4xl px-4 py-4">
               {settingsPage === 'permissions' ? (
-                <AgentPermissionsPage
-                  serverUrl={serverUrl}
-                  accountUid={selectedAccountId ?? null}
-                  agentId={agentId}
-                  definition={agent.data.agent.definition}
-                  identities={signingIdentities.data || []}
-                  webCapabilities={webCapabilities}
-                  onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
-                  saving={updateAgent.isLoading}
-                  readOnly={!canWrite}
-                  onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
-                />
+                <>
+                  {/* A mounted agent's tool documents: the ones under it and the ones it references.
+                      The built-in tools and their permissions follow. */}
+                  {agentHost ? <AgentToolDocumentsTab host={agentHost} canEdit={canWrite} /> : null}
+                  <AgentPermissionsPage
+                    serverUrl={serverUrl}
+                    accountUid={selectedAccountId ?? null}
+                    agentId={agentId}
+                    definition={agent.data.agent.definition}
+                    identities={signingIdentities.data || []}
+                    webCapabilities={webCapabilities}
+                    onSave={(definition) => updateAgent.mutateAsync({agentId, definition})}
+                    saving={updateAgent.isLoading}
+                    readOnly={!canWrite}
+                    onOpenIdentities={() => navigate({key: 'agent', agentId, serverUrl, tab: 'identities'})}
+                  />
+                </>
               ) : settingsPage === 'identities' ? (
                 <AgentIdentitiesPage
                   serverUrl={serverUrl}
@@ -935,22 +917,19 @@ export function AgentDetailPage({
                     serverUrl={serverUrl}
                     localServerUrl={localServerUrl.data}
                     health={serverHealth}
-                    onMove={
-                      isOwner && !embedded && selectedAccountId
-                        ? () =>
-                            moveAgentDialog.open({
-                              sourceServerUrl: serverUrl,
-                              selectedAccountId,
-                              agentId,
-                              agentName: name,
-                              modelProvider: agent.data?.agent.definition.modelProvider ?? '',
-                              sessionsCount: sessionCount,
-                              onMoved: ({serverUrl: movedServerUrl, agentId: movedAgentId}) =>
-                                navigate({key: 'agent', agentId: movedAgentId, serverUrl: movedServerUrl}),
-                            })
-                        : undefined
-                    }
                   />
+                  {/* The agent's tools, and the way to give it one that lives elsewhere. The full list
+                      is on the permissions page, above the built-in tools. */}
+                  {agentHost ? (
+                    <AgentToolsRow
+                      host={agentHost}
+                      canEdit={canWrite}
+                      onOpen={() => navigate({key: 'agent', agentId, serverUrl, tab: 'permissions'})}
+                    />
+                  ) : null}
+                  {/* What the agent's tools need from it: their secrets, kept by the server above, and
+                      their settings. */}
+                  {agentHost ? <AgentToolConfig host={agentHost} canEdit={canWrite} /> : null}
                   <div className="border-border flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
                     <div className="min-w-0">
                       <SizableText size="sm" weight="bold" className="block">
@@ -1141,7 +1120,9 @@ function sameModelRefs(a: AgentModelRef[], b: AgentModelRef[]): boolean {
 function agentPromptToBlocks(prompt: AgentDefinition['systemPrompt']): HMBlockNode[] {
   if (Array.isArray(prompt)) return prompt as HMBlockNode[]
   // Display path: a prompt that happens to start with a broken `---` block still has to render.
-  return markdownBlockNodesToHMBlockNodes(parseMarkdown(prompt || '', {strictFrontmatter: false}).tree)
+  return markdownBlockNodesToHMBlockNodes(
+    parseMarkdown(prompt || '', {strictFrontmatter: false, strictResolvedRanges: false}).tree,
+  )
 }
 
 /**
@@ -1291,6 +1272,7 @@ function AgentCollaboratorsTab({
               </select>
               {selected.length ? (
                 <Button
+                  variant="ghost"
                   size="sm"
                   className="h-auto rounded-tl-none rounded-bl-none"
                   onClick={() => void handleInvite()}
@@ -1465,7 +1447,7 @@ function AgentDocumentWriterRow({
       <AccountAvatar id={hmId(accountId)} name={metadata?.name} icon={metadata?.icon} size={32} />
       <div className="flex flex-1 flex-col overflow-hidden">
         <SizableText size="sm" className={`truncate ${metadata?.name ? '' : 'text-muted-foreground'}`}>
-          {metadata?.name || abbreviateUid(accountId)}
+          {getProfileName(metadata)}
         </SizableText>
         <SizableText size="xs" color="muted">
           {inherited ? 'Writer in this space: can edit its instructions' : 'Can edit its instructions'}
@@ -1520,6 +1502,7 @@ function AgentWriteAccessSection({
             </SizableText>
             {pending ? (
               <Button
+                variant="ghost"
                 size="sm"
                 disabled={grant.isLoading}
                 onClick={() =>
@@ -1581,7 +1564,7 @@ function AgentCollaboratorRow({
       <AccountAvatar id={hmId(member.accountId)} name={metadata?.name} icon={metadata?.icon} size={32} />
       <div className="flex flex-1 items-center gap-2 overflow-hidden">
         <SizableText size="sm" className={`truncate ${metadata?.name ? '' : 'text-muted-foreground'}`}>
-          {metadata?.name || abbreviateUid(member.accountId)}
+          {getProfileName(metadata)}
         </SizableText>
         {member.status === 'pending' ? (
           <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wide uppercase">
@@ -2293,7 +2276,7 @@ function NewAgentAccountPanel({
             Cancel
           </Button>
         ) : null}
-        <Button onClick={onCreate} disabled={disabled || !name.trim()}>
+        <Button variant="ghost" onClick={onCreate} disabled={disabled || !name.trim()}>
           Create account
         </Button>
       </div>
@@ -2913,6 +2896,7 @@ function CombineAgentTriggersDialog({
           Cancel
         </Button>
         <Button
+          variant="ghost"
           disabled={!other || combine.isLoading}
           onClick={async () => {
             if (!other) return
@@ -3058,6 +3042,7 @@ function CreateAgentTriggerDialog({
           Cancel
         </Button>
         <Button
+          variant="ghost"
           onClick={() => void handleCreateTrigger()}
           disabled={createTrigger.isLoading || sourceDraftOpen || !isTriggerSourceReady(source) || !name.trim()}
         >
@@ -3384,25 +3369,16 @@ function AgentServerHostSection({
   serverUrl,
   localServerUrl,
   health,
-  onMove,
 }: {
   serverUrl: string
   localServerUrl?: string | null
   health: {isLoading: boolean; isError: boolean; data?: unknown}
-  onMove?: () => void
 }) {
   return (
     <ServerHostSection
       serverUrl={serverUrl}
       localServerUrl={localServerUrl}
       detail={health.isLoading ? 'Checking…' : health.isError ? 'Not reachable' : 'Connected'}
-      action={
-        onMove ? (
-          <Button size="sm" variant="outline" onClick={onMove}>
-            <ArrowRightLeft className="size-4" /> Move…
-          </Button>
-        ) : null
-      }
     />
   )
 }

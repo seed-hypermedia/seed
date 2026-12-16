@@ -6,8 +6,8 @@ import {updateGroupCommand} from '../../../api/blockManipulation/commands/update
 import {mergeCSSClasses} from '../../../shared/utils'
 import {BlockNoteDOMAttributes} from '../api/blockTypes'
 import styles from './Block.module.css'
+import {nestBlocksUnderHeadings, stripBlockWhitespaces} from './externalHtmlPaste'
 import {normalizeFragment} from './normalizeFragment'
-import {stripBlockWhitespaces, nestBlocksUnderHeadings} from './externalHtmlPaste'
 
 export const BlockChildren = Node.create<{
   domAttributes?: BlockNoteDOMAttributes
@@ -15,6 +15,7 @@ export const BlockChildren = Node.create<{
   name: 'blockChildren',
   group: 'childContainer',
   content: 'blockNodeChild+',
+  allowGapCursor: true,
 
   addAttributes() {
     return {
@@ -69,9 +70,6 @@ export const BlockChildren = Node.create<{
       new InputRule({
         find: new RegExp(`^[-+*]\\s$`),
         handler: ({state, chain, range}) => {
-          if (state.doc.resolve(range.from).parent.type.name === 'heading') {
-            return
-          }
           if (isInGridContainer(state, range.from)) return
           chain()
             .command(updateGroupCommand(state.selection.from, 'Unordered', false))
@@ -83,9 +81,6 @@ export const BlockChildren = Node.create<{
         // find: new RegExp(/^\d+\.\s/),
         find: new RegExp(/^[1]+\.\s/),
         handler: ({state, chain, range}) => {
-          if (state.doc.resolve(range.from).parent.type.name === 'heading') {
-            return
-          }
           if (isInGridContainer(state, range.from)) return
           chain()
             .command(
@@ -264,8 +259,9 @@ export const BlockChildren = Node.create<{
               return slice
             }
 
-            // Internal list copy: peel off outer blockChildren(Group) and
-            // blockNode wrappers until we reach the actual list contents.
+            // Internal list copy: peel off the copied block's ancestor wrappers
+            // (blockChildren of any list type and the blockNode inside it) until we
+            // reach the actual list contents.
             if (
               slice.content.childCount === 1 &&
               slice.content.firstChild?.type.name === 'blockChildren' &&
@@ -273,12 +269,7 @@ export const BlockChildren = Node.create<{
             ) {
               let content = slice.content
               let openStart = slice.openStart
-              while (
-                content.childCount === 1 &&
-                content.firstChild?.type.name === 'blockChildren' &&
-                content.firstChild.attrs?.listType === 'Group' &&
-                openStart >= 2
-              ) {
+              while (content.childCount === 1 && content.firstChild?.type.name === 'blockChildren' && openStart >= 2) {
                 const group = content.firstChild
                 if (group.childCount === 1 && group.firstChild?.type.name === 'blockNode') {
                   content = group.firstChild.content

@@ -63,7 +63,7 @@ func (srv *Server) ListDocumentChanges(ctx context.Context, in *documents.ListDo
 		return nil, err
 	}
 
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		if err := srv.denyPrivateDocument(ctx, acc, in.Path); err != nil {
 			return nil, err
 		}
@@ -109,6 +109,7 @@ func (srv *Server) ListDocumentChanges(ctx context.Context, in *documents.ListDo
 			Author:     change.Signer.String(),
 			Deps:       colx.SliceMap(change.Deps, cid.Cid.String),
 			CreateTime: timestamppb.New(change.Ts),
+			Message:    change.Message,
 		})
 	}
 
@@ -146,5 +147,6 @@ func (srv *Server) GetDocumentChange(ctx context.Context, in *documents.GetDocum
 		Author:     change.Signer.String(),
 		Deps:       colx.SliceMap(change.Deps, cid.Cid.String),
 		CreateTime: timestamppb.New(change.Ts),
+		Message:    change.Message,
 	}, nil
 }

@@ -30,7 +30,8 @@ import type {InlineEditCommentProps} from '@shm/shared/comments-service-provider
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
 import {getMentionThreadContext, useDocumentComments} from '@shm/shared/models/comments'
 import {useAccount, useResource} from '@shm/shared/models/entity'
-import {invalidateQueries, useQueryClient} from '@shm/shared/models/query-client'
+import {invalidateAfterCommentPublish} from '@shm/shared/comment-invalidation'
+import {useQueryClient} from '@shm/shared/models/query-client'
 import {applyOptimisticComment, buildOptimisticComment, navigateToComment} from '@shm/shared/optimistic-comment'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute, useNavigation} from '@shm/shared/utils/navigation'
@@ -169,6 +170,7 @@ export default function WebCommenting({
     onCommentSubmitted,
     onSuccess,
     myAccount: undefined as ReturnType<typeof useAccount> | undefined,
+    delegatedAccountUid: undefined as string | undefined,
     createAccount: undefined as (() => void) | undefined,
     docVersion,
     replyCommentId,
@@ -186,7 +188,7 @@ export default function WebCommenting({
       removeDraft: async () => {
         removeWebCommentDraft(draftKey)
       },
-      publish: async ({content, accountUid}) => {
+      show: async ({content, accountUid}) => {
         if (!getSigner) throw new Error('getSigner not available')
         if (!docVersion) throw new Error('Missing document version')
         const signer = getSigner(accountUid)
@@ -195,6 +197,8 @@ export default function WebCommenting({
         const payloadBase = {
           docId,
           docVersion,
+          // A delegated key signs on behalf of its account, which owns the comment.
+          account: latestRef.current.delegatedAccountUid,
           replyCommentVersion,
           rootReplyCommentVersion,
           quoting,
@@ -223,37 +227,29 @@ export default function WebCommenting({
           : null
         const optimisticComment = await buildOptimisticComment({
           commentPayload,
-          authorUid: accountUid,
+          // The signer may be a session key; the comment belongs to the account it acts for.
+          authorUid: latestRef.current.delegatedAccountUid ?? accountUid,
           docId,
           docVersion,
           contentBlocks: capturedBlocks,
           replyParentId: replyCommentId || undefined,
           threadRootVersion: rootReplyCommentVersion || undefined,
           quoting,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
-        let response
-        try {
-          response = await publishBlobs(commentPayload)
-          if (!response.cids[0]) throw new Error('Failed to publish comment blob')
-        } catch (err) {
-          rollback()
-          throw err
+        return {
+          rollback,
+          send: async () => {
+            const response = await publishBlobs(commentPayload)
+            if (!response.cids[0]) throw new Error('Failed to publish comment blob')
+            const publishedComment = {...optimisticComment, version: response.cids[0]}
+            applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
+            invalidateAfterCommentPublish(queryClient, {targetId: docId, comment: publishedComment})
+            latestRef.current.onSuccess?.({response, commentPayload, id: recordId})
+            return publishedComment
+          },
         }
-        const publishedComment = {...optimisticComment, version: response.cids[0]!}
-        applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
-        invalidateQueries([queryKeys.DOCUMENT_ACTIVITY], {refetchType: 'all'})
-        invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_DISCUSSION], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_COMMENTS], {refetchType: 'all'})
-        if (publishedComment.replyParent) invalidateQueries([queryKeys.COMMENT_REPLY_COUNT], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOC_CITATIONS], {refetchType: 'all'})
-        invalidateQueries([queryKeys.BLOCK_DISCUSSIONS], {refetchType: 'all'})
-        invalidateQueries([queryKeys.ACTIVITY_FEED], {refetchType: 'all'})
-        latestRef.current.onSuccess?.({response, commentPayload, id: recordId})
-        return publishedComment
       },
     }),
     [
@@ -279,6 +275,9 @@ export default function WebCommenting({
     const subscriptions = [
       actor.on('editor.cleared', () => {
         submitHandleRef.current?.reset()
+      }),
+      actor.on('editor.restored', (event) => {
+        submitHandleRef.current?.setContent(injectMediaRefs(event.content))
       }),
       actor.on('published', (event) => {
         const {navNavigate, route, navigation, onCommentSubmitted, draftId} = latestRef.current
@@ -381,7 +380,8 @@ export default function WebCommenting({
     },
   })
 
-  const myAccount = useAccount(userKeyPair?.id || undefined)
+  // A delegated session key writes as its account, so that's whose profile the composer shows.
+  const myAccount = useAccount(userKeyPair?.delegatedAccountUid || userKeyPair?.id || undefined)
 
   const {content: emailNotificationsPromptContent, open: openEmailNotificationsPrompt} =
     useAppDialog(EmailNotificationsPrompt)
@@ -434,6 +434,7 @@ export default function WebCommenting({
     onCommentSubmitted,
     onSuccess,
     myAccount,
+    delegatedAccountUid: userKeyPair?.delegatedAccountUid,
     createAccount,
     docVersion,
     replyCommentId,
@@ -817,11 +818,16 @@ export function WebInlineEditBox({comment, onSave, onCancel, isSaving}: InlineEd
     ) => {
       const {blockNodes, blobs} = await getContent(prepareAttachments)
       if (blobs.length) {
-        await client.publish({blobs: blobs.map((blob) => ({cid: blob.cid, data: blob.data}))})
+        // Attachments go into the comment's own area.
+        await client.publish({
+          space: comment.targetAccount,
+          area: comment.visibility === 'PRIVATE' ? 'private' : 'default',
+          blobs: blobs.map((blob) => ({cid: blob.cid, data: blob.data})),
+        })
       }
       onSave(blockNodes)
     },
-    [client, onSave],
+    [client, onSave, comment.targetAccount, comment.visibility],
   )
 
   return (

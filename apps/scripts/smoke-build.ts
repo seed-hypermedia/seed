@@ -15,12 +15,25 @@ import process from 'node:process'
 import * as blobs from '@shm/shared/blobs'
 import * as apisvc from '../src/api-service'
 import * as cbor from '../src/cbor'
+import {answerSmokeAgentDocument, smokeAgentDocumentId} from './smoke-mount'
 
 const repoDir = path.resolve(import.meta.dirname, '..')
 const appDir = await mkdtemp(path.join(tmpdir(), 'seed-agents-app-'))
 const dataDir = await mkdtemp(path.join(tmpdir(), 'seed-agents-data-'))
 const port = 41_000 + Math.floor(Math.random() * 1_000)
 const account = blobs.generateNobleKeyPair()
+const accountId = blobs.principalToString(account.principal)
+
+/** Stand-in Hypermedia node: it has the agent's document and an empty activity feed. */
+const hm = Bun.serve({
+  port: 0,
+  fetch(req) {
+    const answer = answerSmokeAgentDocument(req, accountId, 'Smoke')
+    if (answer) return answer
+    if (new URL(req.url).pathname === '/api/ListEvents') return Response.json({json: {events: [], nextPageToken: ''}})
+    return new Response('not found', {status: 404})
+  },
+})
 
 /** Stand-in provider: answers every chat completion with one streamed sentence. */
 const provider = Bun.serve({
@@ -56,6 +69,7 @@ try {
       SEED_APPS_DATA_DIR: dataDir,
       SEED_APPS_HTTP_HOSTNAME: '127.0.0.1',
       SEED_APPS_HTTP_PORT: String(port),
+      SEED_APPS_HM_SERVER_URL: `http://127.0.0.1:${hm.port}`,
     },
   })
 
@@ -70,6 +84,7 @@ try {
     const agent = await action({
       _: 'CreateAgent',
       definition: {name: 'Smoke', systemPrompt: 'ok', modelProvider: 'local', model: 'smoke-model'},
+      mount: {documentId: smokeAgentDocumentId(accountId)},
     })
     const session = await action({_: 'CreateSession', agentId: String(agent.agentId)})
     const sessionId = String(session.sessionId)
@@ -97,6 +112,7 @@ try {
   }
 } finally {
   await provider.stop(true)
+  await hm.stop(true)
   await Promise.all([rm(appDir, {recursive: true, force: true}), rm(dataDir, {recursive: true, force: true})])
 }
 

@@ -23,9 +23,6 @@ export const AbsorbResponseSchema = z.discriminatedUnion('status', [
     status: z.literal('pending'),
   }),
 ])
-/** Hosting API AbsorbResponse contract, shared with the desktop hosting flow. */
-export type AbsorbResponse = z.infer<typeof AbsorbResponseSchema>
-
 /** Hosting API CodeStartResponseSchema contract, shared with the desktop hosting flow. */
 export const CodeStartResponseSchema = z.object({
   status: z.literal('code-sent'),
@@ -51,25 +48,11 @@ export const CreateSiteResponseSchema = z.object({
   registrationSecret: z.string(),
   setupUrl: z.string(),
 })
-/** Hosting API CreateSiteResponse contract, shared with the desktop hosting flow. */
-export type CreateSiteResponse = z.infer<typeof CreateSiteResponseSchema>
-
-/** Hosting API CreateSiteDomainRequestSchema contract, shared with the desktop hosting flow. */
-export const CreateSiteDomainRequestSchema = z.object({
-  hostname: z.string(),
-  currentSiteUrl: z.string(),
-})
-/** Hosting API CreateSiteDomainRequest contract, shared with the desktop hosting flow. */
-export type CreateSiteDomainRequest = z.infer<typeof CreateSiteDomainRequestSchema>
-
 /** Hosting API CreateSiteDomainResponseSchema contract, shared with the desktop hosting flow. */
 export const CreateSiteDomainResponseSchema = z.object({
   hostname: z.string(),
   domainId: z.string(),
 })
-/** Hosting API CreateSiteDomainResponse contract, shared with the desktop hosting flow. */
-export type CreateSiteDomainResponse = z.infer<typeof CreateSiteDomainResponseSchema>
-
 /** Hosting API HostInfoResponseSchema contract, shared with the desktop hosting flow. */
 export const HostInfoResponseSchema = z.object({
   serviceErrorMessage: z.string().optional(),
@@ -492,7 +475,7 @@ export function useHostSession({
         await hostAPI(`sites/${encodeURIComponent(move.id)}`, 'GET', undefined, state),
       )
       if (site.activeConfig?.registeredAccountUid !== move.siteUid)
-        throw new Error('This hosted site is no longer registered to the space.')
+        throw new Error('This hosting is no longer registered to this space.')
       if (site.name === move.newName) return site.url
       if (site.name !== move.oldName)
         throw new Error('The hosting address changed again. Review it in Seed Hosting before updating publication.')
@@ -582,12 +565,12 @@ export function useHostSession({
         await hostAPI(`sites/${encodeURIComponent(hostingSiteId)}`, 'GET', undefined, state),
       )
       if (site.activeConfig?.registeredAccountUid !== id.uid)
-        throw new Error('This hosted site is no longer registered to the space.')
+        throw new Error('This hosting is no longer registered to this space.')
       const domains = z
         .array(HostedDomainSchema)
         .parse(await hostAPI(`sites/${encodeURIComponent(hostingSiteId)}/domains`, 'GET', undefined, state))
       const domain = domains.find((domain) => domain.hostname === hostname)
-      if (!domain) throw new Error('This domain no longer belongs to the hosted site.')
+      if (!domain) throw new Error('This domain no longer belongs to the hosted space.')
       assertSession(state.authGeneration)
       const current = readState()
       const existing = current.pendingDomains.find((pending) => pending.id === domain.id)

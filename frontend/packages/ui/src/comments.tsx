@@ -35,14 +35,24 @@ import {
   useDocumentComments,
   useDocumentDiscussions,
 } from '@shm/shared/models/comments'
-import {useIsCurrentUser, useResource} from '@shm/shared/models/entity'
+import {useAccount, useIsCurrentUser, useResource} from '@shm/shared/models/entity'
 import {useMentionNames} from '@shm/shared/models/inline-mentions'
 import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {Bookmark, Link, MessageSquare, Pencil, Trash2, X} from 'lucide-react'
-import {memo, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {
+  type ComponentProps,
+  memo,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {SelectionContent} from './accessories'
 import {AccountAvatar} from './account-avatar'
 import {getBlockNodeById} from './blocks-content-utils'
@@ -159,6 +169,21 @@ export function CommentDiscussions({
 
   const selectedCommentLoaded =
     thread?.root.id === highlightedCommentId || thread?.replies.some((comment) => comment.id === highlightedCommentId)
+  // The document's comment list is cached with no expiry. A comment published after the list was
+  // fetched (a reply the reader was just notified about) is missing from it, so the thread showed
+  // only its older comments. Fetch the list again, once per requested comment: one that is still
+  // missing afterwards is deleted or not available here.
+  const refetchedForCommentRef = useRef<string | null>(null)
+  const commentsLoaded = !!commentsService.data
+  const commentsFetching = !!commentsService.isFetching
+  const refetchComments = commentsService.refetch
+  useEffect(() => {
+    if (!highlightedCommentId || !commentsLoaded || commentsFetching || selectedCommentLoaded) return
+    if (refetchedForCommentRef.current === highlightedCommentId) return
+    refetchedForCommentRef.current = highlightedCommentId
+    refetchComments?.()
+  }, [highlightedCommentId, commentsLoaded, commentsFetching, selectedCommentLoaded, refetchComments])
+
   useLayoutEffect(() => {
     const focusedElement = focusedCommentRef.current
     if (!focusedElement) return
@@ -334,6 +359,7 @@ export const Discussions = memo(function Discussions({
     acknowledgedRoots.current,
   )
   const groups = sortCommentGroupsByCreation(rootGroups)
+  const submittedIds = new Set(submittedRoots.map((root) => root.id))
   const {listRef, hasNewComments, scrollToBottom, heights} = useCommentsScroll(
     scrollKey ?? targetId.id,
     groups.map((group) => group.id),
@@ -378,6 +404,7 @@ export const Discussions = memo(function Discussions({
           {groups.map((group) => {
             const comment = group.comments[0]
             if (!comment) return null
+            const RootComment = submittedIds.has(comment.id) ? SubmittedRootComment : Comment
 
             return (
               <LazyCommentGroup
@@ -395,7 +422,7 @@ export const Discussions = memo(function Discussions({
                     targetDomain={targetDomain}
                   />
                 ) : (
-                  <Comment
+                  <RootComment
                     comment={comment}
                     authorId={comment.author}
                     authorMetadata={discussionsService.data?.authors?.[comment.author]?.metadata}
@@ -418,7 +445,7 @@ export const Discussions = memo(function Discussions({
       {panelContent}
       {hasNewComments && (
         <div className="sticky bottom-2 flex justify-center">
-          <Button size="sm" onClick={scrollToBottom}>
+          <Button variant="ghost" size="sm" onClick={scrollToBottom}>
             New comments
           </Button>
         </div>
@@ -624,6 +651,21 @@ export const CommentGroup = memo(function CommentGroup({
     </div>
   )
 })
+
+// The composer warms this same account query. If it has not resolved yet, wait
+// for either it or the listing instead of briefly rendering the ID as a name.
+function SubmittedRootComment(props: ComponentProps<typeof Comment>) {
+  const account = useAccount(props.authorId)
+  const authorMetadata = account.data?.metadata?.name ? account.data.metadata : props.authorMetadata
+  if (!authorMetadata?.name && account.isFetching) {
+    return (
+      <div className="flex justify-center p-3" role="status">
+        <Spinner />
+      </div>
+    )
+  }
+  return <Comment {...props} authorMetadata={authorMetadata} />
+}
 
 export const Comment = memo(function Comment({
   comment,
@@ -892,7 +934,7 @@ export const Comment = memo(function Comment({
           <CommentContent comment={comment} selection={selection} />
         )}
 
-        {!isEntirelyHighlighted && !isEditing && enableReplies && (
+        {!isEditing && enableReplies && (
           <div className="flex items-center gap-2 py-1">
             {commentsContext.onReplyClick ? (
               <Button
@@ -1148,7 +1190,7 @@ function CommentVersionList({commentId, onSelect}: {commentId: string; onSelect:
                     current
                   </span>
                 </div>
-                <SizableText size="xs" color="muted">
+                <SizableText size="xs" color="muted" suppressHydrationWarning>
                   {version.updateTime ? formattedDateShort(version.updateTime) : ''}
                 </SizableText>
               </button>
@@ -1161,7 +1203,7 @@ function CommentVersionList({commentId, onSelect}: {commentId: string; onSelect:
               onClick={() => onSelect(version)}
             >
               <SizableText size="xs">Version {versionNumber}</SizableText>
-              <SizableText size="xs" color="muted">
+              <SizableText size="xs" color="muted" suppressHydrationWarning>
                 {version.updateTime ? formattedDateShort(version.updateTime) : ''}
               </SizableText>
             </button>
@@ -1179,7 +1221,7 @@ function DeletedCommentPreview({comment}: {comment: HMComment}) {
       <div className="flex items-center px-3 py-1.5">
         <SizableText size="xs" className="font-sans text-red-800 dark:text-red-200">
           This comment was deleted
-          {comment.updateTime ? ` · ${formattedDateShort(comment.updateTime)}` : ''}
+          {comment.updateTime ? <span suppressHydrationWarning> · {formattedDateShort(comment.updateTime)}</span> : ''}
         </SizableText>
       </div>
       <div className="px-1 pb-2">
@@ -1208,7 +1250,8 @@ function VersionPreview({
     <div className="rounded-md border border-yellow-300 bg-yellow-50 dark:border-yellow-700 dark:bg-yellow-950">
       <div className="flex items-center justify-between px-3 py-1.5">
         <SizableText size="xs" className="font-sans text-yellow-800 dark:text-yellow-200">
-          Viewing previous version {version.updateTime ? `\u00b7 ${formattedDateShort(version.updateTime)}` : ''}
+          Viewing previous version{' '}
+          {version.updateTime ? <span suppressHydrationWarning>· {formattedDateShort(version.updateTime)}</span> : ''}
         </SizableText>
         <Button
           variant="ghost"
@@ -1267,7 +1310,7 @@ function NoComments({}: {}) {
   const tx = useTxString()
   return (
     <div className="flex flex-col items-center gap-4 py-4">
-      <MessageSquare className="size-25 text-gray-200" size={48} />
+      <MessageSquare className="text-muted-foreground/40 size-25" size={48} />
       <SizableText size="md" className="font-sans">
         {tx('No comments here, yet!')}
       </SizableText>

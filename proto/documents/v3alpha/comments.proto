@@ -124,6 +124,8 @@ message ListCommentsResponse {
 
 // Comment is a unit of discussion.
 message Comment {
+  reserved 15;
+
   // ID of the current comment.
   string id = 1;
 
@@ -167,9 +169,9 @@ message Comment {
   // Timestamp when the comment was last updated.
   google.protobuf.Timestamp update_time = 14;
 
-  // Visibility of the comment, inherited from the target document at creation time.
-  // Empty string means public visibility.
-  string visibility = 15;
+  // Visibility of the comment: the area it's in, usually the one of the document it's on.
+  // Field 15 held it as the blob's raw string, which was empty for the default area.
+  ResourceVisibility visibility = 16;
 }
 
 // Request to update a comment.

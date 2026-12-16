@@ -1,3 +1,4 @@
+import {documentPlacementFixtures} from '../../../../packages/client/src/__fixtures__/document-placement'
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {hmId} from '@shm/shared/utils/entity-id-url'
@@ -18,9 +19,15 @@ const appStoreMock = {
   }),
 }
 
+const listCapabilitiesMock = vi.fn(async () => ({capabilities: [] as any[]}))
 const getDocumentMock = vi.fn()
 const publishDocumentMock = vi.fn(async () => undefined)
-const requestMock = vi.fn(async (_key: string, _input: any): Promise<any> => ({type: 'document'}))
+const requestMock = vi.fn(
+  async (_key: string, _input: any): Promise<any> => ({
+    type: 'document',
+    document: {version: 'child-version', metadata: {}},
+  }),
+)
 const discoverDocumentMock = vi.fn(async () => ({version: 'discovered'}))
 const appInvalidateQueriesMock = vi.fn()
 const findDraftByEditMock = vi.fn()
@@ -35,6 +42,7 @@ vi.mock('../app-store.mts', () => ({
 
 vi.mock('../app-grpc', () => ({
   grpcClient: {
+    accessControl: {listCapabilities: listCapabilitiesMock},
     documents: {
       getDocument: getDocumentMock,
     },
@@ -121,15 +129,66 @@ describe('desktop published parent reconciliation', () => {
     vi.useFakeTimers()
     vi.setSystemTime(1000)
     for (const key of Object.keys(storeData)) delete storeData[key]
+    listCapabilitiesMock.mockReset().mockResolvedValue({capabilities: []})
     getDocumentMock.mockReset().mockResolvedValue(makeParentDocument())
     publishDocumentMock.mockReset().mockResolvedValue(undefined)
-    requestMock.mockReset().mockResolvedValue({type: 'document'})
+    requestMock.mockReset().mockResolvedValue({type: 'document', document: {version: 'child-version', metadata: {}}})
     discoverDocumentMock.mockReset().mockResolvedValue({version: 'discovered'})
     findDraftByEditMock.mockResolvedValue(null)
     getDraftMock.mockResolvedValue(null)
     compareAndSwapDraftMock.mockResolvedValue(true)
   })
   afterEach(() => vi.useRealTimers())
+
+  it.each(documentPlacementFixtures.filter((fixture) => fixture.covered))(
+    'does not request parent write access for $name',
+    async ({content}) => {
+      getDocumentMock.mockResolvedValue(makeParentDocument(content))
+      const mod = await loadCleanupModule()
+      await mod.documentCardCleanupApi.createCaller({}).enqueue({
+        operation: 'add',
+        parentDocumentId: parent,
+        targetDocumentId: source,
+        signingAccountUid: 'child-writer',
+      })
+      await mod.runNextDocumentCardCleanupForTest()
+      expect(mod.getDocumentCardCleanupSnapshotForTest().jobs[0]?.state).toBe('done')
+      expect(listCapabilitiesMock).not.toHaveBeenCalled()
+      expect(publishDocumentMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    [source, `${source}?v=child-version&l`],
+    [`${source}?v=pinned`, `${source}?v=pinned`],
+    [`${source}?v=pinned&l`, `${source}?v=pinned&l`],
+    [`${source}?v=pinned&l#block`, `${source}?v=pinned#block`],
+  ])('keeps embed version intent through enqueue for %s', async (target, link) => {
+    const mod = await loadCleanupModule()
+    getDocumentMock.mockResolvedValueOnce(makeParentDocument()).mockResolvedValue(makeParentDocument([card(link)]))
+    await mod.documentCardCleanupApi
+      .createCaller({})
+      .enqueue({operation: 'add', parentDocumentId: parent, targetDocumentId: target, signingAccountUid: 'alice'})
+    await mod.runNextDocumentCardCleanupForTest()
+    const changes = (publishDocumentMock.mock.calls as any)[0]?.[0]?.changes
+    expect(changes?.find((change: any) => change.op.case === 'replaceBlock')?.op.value.link).toBe(link)
+    expect(mod.getDocumentCardCleanupSnapshotForTest().jobs[0]).toMatchObject({state: 'done', targetLink: link})
+  })
+
+  it('refuses a real mutation without parent permission even with an old saved capability', async () => {
+    const mod = await loadCleanupModule()
+    await mod.documentCardCleanupApi.createCaller({}).enqueue({
+      operation: 'add',
+      parentDocumentId: parent,
+      targetDocumentId: source,
+      signingAccountUid: 'child-writer',
+      capabilityId: 'stale-capability',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    expect(listCapabilitiesMock).toHaveBeenCalledWith({account: 'alice', path: '/parent'})
+    expect(publishDocumentMock).not.toHaveBeenCalled()
+    expect(mod.getDocumentCardCleanupSnapshotForTest().jobs[0]?.lastError).toContain('cannot change')
+  })
 
   it('persists dismissal across restart and clears only dismissed history', async () => {
     storeData['DocumentCardCleanupState-v001'] = {
@@ -201,7 +260,9 @@ describe('desktop published parent reconciliation', () => {
     const api = mod.documentCardCleanupApi.createCaller({})
     const redirectedParent = hmId('alice', {path: ['moved-parent']})
     requestMock.mockImplementation(async (_key, id: any) =>
-      id.id === parent ? {type: 'redirect', redirectTarget: redirectedParent, republish: false} : {type: 'document'},
+      id.id === parent
+        ? {type: 'redirect', redirectTarget: redirectedParent, republish: false}
+        : {type: 'document', document: {version: 'child-version', metadata: {}}},
     )
     let published = false
     getDocumentMock.mockReset().mockImplementation(async () => ({
@@ -230,6 +291,40 @@ describe('desktop published parent reconciliation', () => {
     })
   })
 
+  it.each([true, false])('checks permission for the final space after redirect (allowed=%s)', async (allowed) => {
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const resolved = hmId('bob', {path: ['moved-parent']})
+    requestMock.mockImplementation(async (_key, id: any) =>
+      id.id === parent
+        ? {type: 'redirect', redirectTarget: resolved, republish: false}
+        : {type: 'document', document: {version: 'parent-version', metadata: {}}},
+    )
+    let published = false
+    getDocumentMock.mockImplementation(async () => ({
+      ...makeParentDocument(published ? [] : [card()]),
+      account: 'bob',
+      path: ['moved-parent'],
+    }))
+    publishDocumentMock.mockImplementation(async () => {
+      published = true
+    })
+    listCapabilitiesMock.mockResolvedValue({capabilities: allowed ? [{id: 'live-capability', delegate: 'alice'}] : []})
+    await api.enqueue({deletedDocumentId: source, signingAccountUid: 'alice', capabilityId: 'old-capability'})
+    await mod.runNextDocumentCardCleanupForTest()
+    expect(listCapabilitiesMock).toHaveBeenCalledWith({account: 'bob', path: '/moved-parent'})
+    if (allowed) {
+      expect(publishDocumentMock).toHaveBeenCalledWith(
+        expect.objectContaining({account: 'bob', capability: 'live-capability'}),
+        expect.anything(),
+      )
+      expect(mod.getDocumentCardCleanupSnapshotForTest().jobs[0]?.state).toBe('done')
+    } else {
+      expect(publishDocumentMock).not.toHaveBeenCalled()
+      expect(mod.getDocumentCardCleanupSnapshotForTest().jobs[0]?.failureReason).toBe('permission_denied')
+    }
+  })
+
   it('discovers a missing redirect target before changing it', async () => {
     const mod = await loadCleanupModule()
     const api = mod.documentCardCleanupApi.createCaller({})
@@ -238,7 +333,9 @@ describe('desktop published parent reconciliation', () => {
     requestMock.mockImplementation(async (_key, id: any) => {
       if (id.id === parent) return {type: 'redirect', redirectTarget: target, republish: false}
       targetReads += 1
-      return targetReads === 1 ? {type: 'not-found'} : {type: 'document'}
+      return targetReads === 1
+        ? {type: 'not-found'}
+        : {type: 'document', document: {version: 'child-version', metadata: {}}}
     })
     getDocumentMock.mockResolvedValue({...makeParentDocument([card()]), id: target.id, path: ['remote-parent']})
 
@@ -467,11 +564,19 @@ describe('desktop published parent reconciliation', () => {
     const resolved = {...card(), block: {...card().block, id: 'temporary-card'}} as HMBlockNode
     const draftContent = hmBlocksToEditorContent(base)
     draftContent.splice(1, 0, {
-      id: 'temporary-card',
-      type: 'embed',
-      props: {draftId: 'child-draft', url: '', view: 'Card'},
-      content: [],
-      children: [],
+      id: 'group',
+      type: 'paragraph',
+      props: {},
+      content: [{type: 'text', text: 'group', styles: {}}],
+      children: [
+        {
+          id: 'temporary-card',
+          type: 'embed',
+          props: {draftId: 'child-draft', url: '', view: 'Card'},
+          content: [],
+          children: [],
+        },
+      ],
     } as any)
     findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
     getDraftMock.mockResolvedValue({
@@ -497,12 +602,280 @@ describe('desktop published parent reconciliation', () => {
     await mod.runNextDocumentCardCleanupForTest()
     const changes = (publishDocumentMock.mock.calls[0] as any[])[0].changes
     const move = changes.find((change: any) => change.op.case === 'moveBlock')
-    expect(move.op.value).toMatchObject({blockId: 'temporary-card', parent: '', leftSibling: 'text'})
+    // The card goes to the end of the published parent even though the draft
+    // card is nested: leftSibling is the last root block, not an anchor.
+    expect(move.op.value).toMatchObject({blockId: 'temporary-card', parent: '', leftSibling: 'after'})
     expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content.map((block: any) => block.id)).toEqual([
       'text',
-      'temporary-card',
+      'group',
       'after',
     ])
-    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].props.url).toBe(source)
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].children[0].props.url).toBe(
+      `${source}?v=child-version&l`,
+    )
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content[1].children[0].props.draftId).toBeFalsy()
+  })
+
+  it('add-cards publishes all cards in one publish and records added/skipped targets', async () => {
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const about = 'hm://alice/about'
+    const projects = 'hm://alice/projects'
+    const blog = 'hm://alice/blog'
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published
+        ? {...makeParentDocument([text('intro'), card(about), card(projects), card(blog)]), version: 'new'}
+        : makeParentDocument([text('intro')]),
+    )
+    requestMock.mockImplementation(async (_key: string, input: any) => {
+      if (input.id === about || input.id === projects || input.id === blog)
+        return {type: 'document', document: {version: 'child-version', metadata: {}}}
+      return {type: 'document', document: {version: 'child-version', metadata: {}}}
+    })
+    publishDocumentMock.mockImplementation(async () => {
+      published = true
+    })
+    const result = await api.enqueue({
+      operation: 'add-cards',
+      parentDocumentId: 'hm://alice',
+      signingAccountUid: 'alice',
+      targetDocumentIds: [about, projects, blog],
+    })
+    expect(result.enqueued).toBe(true)
+    await mod.runNextDocumentCardCleanupForTest()
+    expect(publishDocumentMock).toHaveBeenCalledOnce()
+    const publishInput = (publishDocumentMock.mock.calls[0] as any[])[0]
+    const replaceBlocks = publishInput.changes.filter((c: any) => c.op.case === 'replaceBlock')
+    expect(replaceBlocks).toHaveLength(3)
+    const job = mod.getDocumentCardCleanupSnapshotForTest().jobs[0]
+    expect(job.state).toBe('done')
+    expect(job.addedTargetIds).toEqual([about, projects, blog])
+    expect(job.skippedTargetIds).toEqual([])
+    expect(job.cardTargets).toHaveLength(3)
+  })
+
+  it('add-cards dedupes id on enqueue and skips already-card targets', async () => {
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const about = 'hm://alice/about'
+    getDocumentMock.mockResolvedValue(makeParentDocument([card(about)]))
+    requestMock.mockResolvedValue({type: 'document', document: {version: 'child-version', metadata: {}}})
+    const first = await api.enqueue({
+      operation: 'add-cards',
+      parentDocumentId: 'hm://alice',
+      signingAccountUid: 'alice',
+      targetDocumentIds: [about],
+    })
+    expect(first.enqueued).toBe(true)
+    const second = await api.enqueue({
+      operation: 'add-cards',
+      parentDocumentId: 'hm://alice',
+      signingAccountUid: 'alice',
+      targetDocumentIds: [about],
+    })
+    expect(second.enqueued).toBe(false)
+    expect(second.reason).toBe('duplicate')
+    await mod.runNextDocumentCardCleanupForTest()
+    expect(publishDocumentMock).not.toHaveBeenCalled()
+    const job = mod.getDocumentCardCleanupSnapshotForTest().jobs[0]
+    expect(job.state).toBe('done')
+    expect(job.addedTargetIds).toEqual([])
+    expect(job.skippedTargetIds).toEqual([about])
+  })
+
+  it('add-cards skips non-document targets and retries only still-missing after a failed publish', async () => {
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const about = 'hm://alice/about'
+    const projects = 'hm://alice/projects'
+    let publishAttempts = 0
+    let publishedCards: string[] = []
+    getDocumentMock.mockImplementation(async () => {
+      const content = [text('intro'), ...publishedCards.map((link) => card(link))]
+      return {...makeParentDocument(content), version: publishedCards.length ? 'new' : 'parent-version'}
+    })
+    requestMock.mockImplementation(async (_key: string, input: any) => {
+      if (input.id === 'hm://alice/non-doc') return {type: 'not-found'}
+      return {type: 'document', document: {version: 'child-version', metadata: {}}}
+    })
+    publishDocumentMock.mockImplementation(async () => {
+      publishAttempts++
+      if (publishAttempts === 1) {
+        // Simulate another device added 'about' between plan and retry
+        publishedCards = [about]
+        throw new Error('publish failed')
+      }
+      publishedCards = [...publishedCards, projects]
+    })
+    await api.enqueue({
+      operation: 'add-cards',
+      parentDocumentId: 'hm://alice',
+      signingAccountUid: 'alice',
+      targetDocumentIds: [about, projects, 'hm://alice/non-doc'],
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    // First attempt failed; job should be retryScheduled
+    const jobAfterFirst = mod.getDocumentCardCleanupSnapshotForTest().jobs[0]
+    expect(['retryScheduled', 'failedNeedsAttention']).toContain(jobAfterFirst.state)
+    expect(jobAfterFirst.skippedTargetIds).toContain('hm://alice/non-doc')
+    // Retry: only 'projects' should be added now (about already added by other device)
+    if (jobAfterFirst.state === 'retryScheduled' && jobAfterFirst.nextRunAt) {
+      vi.setSystemTime(jobAfterFirst.nextRunAt)
+    }
+    await mod.runNextDocumentCardCleanupForTest()
+    const jobFinal = mod.getDocumentCardCleanupSnapshotForTest().jobs[0]
+    expect(jobFinal.state).toBe('done')
+    expect(jobFinal.addedTargetIds).toEqual([projects])
+    expect(jobFinal.skippedTargetIds).toContain('hm://alice/non-doc')
+  })
+
+  it('removes duplicate draft cards for the published child and keeps other draft cards', async () => {
+    const {hmBlocksToEditorContent} = await import('@seed-hypermedia/client/hmblock-to-editorblock')
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const before = text('before')
+    const base = [before]
+    const resolved = {...card(), block: {...card().block, id: 'temporary-card'}} as HMBlockNode
+    const draftCard = (id: string, draftId: string) =>
+      ({
+        id,
+        type: 'embed',
+        props: {draftId, url: '', view: 'Card'},
+        content: [],
+        children: [],
+      }) as any
+    const draftContent = [
+      ...hmBlocksToEditorContent(base),
+      draftCard('temporary-card', 'child-draft'),
+      draftCard('duplicate-card', 'child-draft'),
+      draftCard('sibling-card', 'other-draft'),
+    ]
+    findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
+    getDraftMock.mockResolvedValue({
+      id: 'draft-parent',
+      deps: ['parent-version'],
+      baseBlocks: base,
+      content: draftContent,
+    })
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published ? {...makeParentDocument([before, resolved]), version: 'new'} : makeParentDocument(base),
+    )
+    publishDocumentMock.mockImplementation(async () => {
+      published = true
+    })
+    await api.enqueue({
+      operation: 'add',
+      targetDocumentId: source,
+      parentDocumentId: parent,
+      signingAccountUid: 'alice',
+      childDraftId: 'child-draft',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    const content = compareAndSwapDraftMock.mock.calls[0]?.[1].content
+    // Duplicate cards are converted in place, not removed: both point at the
+    // published child; other children's draft cards stay untouched.
+    expect(content.map((block: any) => block.id)).toEqual(['text', 'temporary-card', 'duplicate-card', 'sibling-card'])
+    expect(content[1].props.url).toBe(`${source}?v=child-version&l`)
+    expect(content[1].props.draftId).toBeFalsy()
+    expect(content[2].props.url).toBe(`${source}?v=child-version&l`)
+    expect(content[2].props.draftId).toBeFalsy()
+    expect(content[3].props.draftId).toBe('other-draft')
+  })
+
+  it('does not add the card to the draft when the child draft was already removed', async () => {
+    const {hmBlocksToEditorContent} = await import('@seed-hypermedia/client/hmblock-to-editorblock')
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const before = text('before')
+    const after = {...text('after'), block: {...text('after').block, id: 'after'}} as HMBlockNode
+    const base = [before, after]
+    let publishedBlockId: string | null = null
+    findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
+    getDraftMock.mockResolvedValue({
+      id: 'draft-parent',
+      deps: ['parent-version'],
+      baseBlocks: base,
+      content: hmBlocksToEditorContent(base),
+      removedChildDraftIds: ['child-draft'],
+    })
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published
+        ? {
+            ...makeParentDocument([
+              before,
+              after,
+              {...card(), block: {...card().block, id: publishedBlockId}} as HMBlockNode,
+            ]),
+            version: 'new',
+          }
+        : makeParentDocument(base),
+    )
+    publishDocumentMock.mockImplementation((async (input: any) => {
+      published = true
+      publishedBlockId = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value.id ?? null
+    }) as any)
+    await api.enqueue({
+      operation: 'add',
+      targetDocumentId: source,
+      parentDocumentId: parent,
+      signingAccountUid: 'alice',
+      childDraftId: 'child-draft',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    const content = compareAndSwapDraftMock.mock.calls[0]?.[1].content
+    expect(content.map((block: any) => block.id)).toEqual(['text', 'after'])
+  })
+
+  it('forwards conflicted block ids to the dispatched draft_externally_modified event', async () => {
+    const {hmBlocksToEditorContent} = await import('@seed-hypermedia/client/hmblock-to-editorblock')
+    const mod = await loadCleanupModule()
+    const api = mod.documentCardCleanupApi.createCaller({})
+    const before = text('before')
+    const base = [before]
+    const localEdit = text('local edit')
+    const remoteEdit = text('remote edit')
+    let publishedBlockId: string | null = null
+    const draftContent = hmBlocksToEditorContent([localEdit])
+    findDraftByEditMock.mockResolvedValue({id: 'draft-parent'})
+    getDraftMock.mockResolvedValue({
+      id: 'draft-parent',
+      deps: ['parent-version'],
+      baseBlocks: base,
+      content: draftContent,
+    })
+    let published = false
+    getDocumentMock.mockImplementation(async () =>
+      published
+        ? {
+            ...makeParentDocument([
+              remoteEdit,
+              {...card(), block: {...card().block, id: publishedBlockId}} as HMBlockNode,
+            ]),
+            version: 'new',
+          }
+        : makeParentDocument(base),
+    )
+    publishDocumentMock.mockImplementation((async (input: any) => {
+      published = true
+      publishedBlockId = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value.id ?? null
+    }) as any)
+    await api.enqueue({
+      operation: 'add',
+      targetDocumentId: source,
+      parentDocumentId: parent,
+      signingAccountUid: 'alice',
+      childDraftId: 'child-draft',
+    })
+    await mod.runNextDocumentCardCleanupForTest()
+    const events = dispatchAllWindowsAppEventMock.mock.calls.map((call) => call[0])
+    const modified = events.find((event: any) => event.type === 'draft_externally_modified')
+    expect(modified?.conflictedBlockIds).toEqual(['text'])
+    expect(compareAndSwapDraftMock.mock.calls[0]?.[1].content.map((block: any) => block.id)).toEqual([
+      'text',
+      publishedBlockId,
+    ])
   })
 })

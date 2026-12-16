@@ -14,7 +14,10 @@ export const BASELINE_SCHEMA_MIGRATION_VERSION = 0
 /** Prepend-only database migrations. */
 export const migrations: string[] = [
   // ======= IMPORTANT: Add new migrations below this line. =======
-  // Triggers are documents (hypermedia/apps/triggers.md): a trigger document under an agent or an
+  // Deleting a trigger firing makes SQLite check runs.trigger_firing_id (foreign keys are on), and
+  // without an index each check scanned every run, inside the write transaction.
+  `CREATE INDEX IF NOT EXISTS runs_by_trigger_firing ON runs (trigger_firing_id) WHERE trigger_firing_id IS NOT NULL;`,
+  // Triggers are documents (hypermedia/trigger.md): a trigger document under an agent or an
   // app is projected into these rows while its host lives on this server. A trigger now belongs to
   // an agent OR an app, so agent_id becomes nullable beside the new app_id; document_id names the
   // trigger document a row was projected from (null for a trigger still stored only here), and
@@ -86,7 +89,7 @@ export const migrations: string[] = [
   CREATE INDEX trigger_firings_by_session ON trigger_firings (account_id, session_id, created_at);
   CREATE INDEX trigger_firings_by_agent ON trigger_firings (agent_id);
   PRAGMA defer_foreign_keys = OFF;`,
-  // Running apps (hypermedia/apps/apps-and-tools.md). An app runs on this server once a writer of its
+  // Running apps (hypermedia/app.md). An app runs on this server once a writer of its
   // space starts it: the row holds who started it and its private config, encrypted like other
   // secrets. Every tool call is recorded; anyone who can read the tool can read its calls.
   `CREATE TABLE app_runs (
@@ -139,7 +142,7 @@ export const migrations: string[] = [
   `CREATE INDEX runs_live ON runs (status, not_before, account_id)
     WHERE status = 'queued' OR status = 'claimed' OR status = 'running' OR status = 'waiting';
   CREATE INDEX sessions_top_by_account_agent ON sessions (account_id, agent_id, parent_session_id);`,
-  // Mounting, orphaning or deleting an agent rewrites or removes its row in `agents`, and every
+  // Mounting or deleting an agent rewrites or removes its row in `agents`, and every
   // table whose agent_id references it is rewritten too. SQLite checks the foreign key on each
   // child table for the old and the new key, and the mount rewrites each child with
   // `WHERE agent_id = ?`; a child table with no index led by agent_id is scanned whole for every
@@ -660,7 +663,14 @@ export function applyConnectionTuning(db: Database, tuning: ConnectionTuning): v
   db.run(`PRAGMA journal_size_limit = ${Math.max(0, Math.floor(tuning.walLimitBytes))}`)
   db.run('PRAGMA synchronous = NORMAL')
   db.run('PRAGMA temp_store = MEMORY')
+  // Wait out a write lock instead of failing at once with SQLITE_BUSY. The server is the database's
+  // only writer, but an operator's script, a backup or a sqlite3 shell can hold the lock for a
+  // moment, and without a timeout every server write in that moment throws.
+  db.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
 }
+
+/** How long a statement waits for another connection's write lock before SQLITE_BUSY. */
+export const BUSY_TIMEOUT_MS = 5_000
 
 /** The settings in effect (SQLite caps mmap at its compiled maximum) and the file's shape, for the startup log. */
 export function connectionSettings(db: Database): Record<string, number> {

@@ -1,6 +1,7 @@
 'use strict'
 // https://github.com/advisories/GHSA-g3hv-75wg-m249
 // https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
+// https://github.com/advisories/GHSA-qxr8-q827-836c
 const assert = require('node:assert/strict')
 const {test} = require('node:test')
 const fs = require('node:fs')
@@ -58,7 +59,14 @@ for (const directory of packages) {
         const normal = new Minimatch('src/{a,b}/*.js', {optimizationLevel: 2})
         assert.ok(normal.match('src/a/test.js'))
         assert.equal(normal.match('src/c/test.js'), false)
-        assert.ok(normal.makeRe() instanceof RegExp)
+        if (major < 11) {
+          assert.ok(normal.makeRe() instanceof RegExp)
+        } else {
+          // Minimatch 11 removed makeRe; exercise matching rather than a removed API.
+          assert.equal(normal.makeRe, undefined)
+          assert.ok(normal.match('src/b/other.js'))
+          assert.equal(normal.match('src/b/other.ts'), false)
+        }
         if (major < 7) {
           // These versions have no affected preprocessing implementation.
           assert.equal(normal.firstPhasePreProcess, undefined)
@@ -66,11 +74,18 @@ for (const directory of packages) {
         } else {
           // Small enough to fail safely before the patch (1024 vs the limit 64).
           const pattern = Array(10).fill('**/../a/b').join('/')
-          const bounded = new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64})
-          assert.equal(bounded.set.length, 64)
+          if (major >= 11) {
+            // v11 rejects excessive expansion instead of returning a truncated set.
+            assert.throws(() => new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64}), RangeError)
+          } else {
+            const bounded = new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64})
+            assert.equal(bounded.set.length, 64)
+          }
           const large = new Minimatch('{x,*}/{0..999}', {optimizationLevel: 2})
-          assert.equal(large.set.length, 2000)
+          // v11 keeps range expansion lazy; matching the upper bound still works.
+          assert.equal(large.set.length, major >= 11 ? 1 : 2000)
           assert.ok(large.match('y/999'))
+          assert.equal(large.match('y/1000'), false)
         }
       } else if (major >= 9) {
         const controller = new AbortController()
@@ -128,5 +143,19 @@ for (const directory of packages) {
         }
       }
     })
+    if (metadata.name === 'glob' && major >= 13) {
+      test(`${directory}/${file}: ignore patterns respect expansion bounds`, async () => {
+        const glob = await import(pathToFileURL(resolve(directory, file)))
+        assert.deepEqual(glob.globSync('package.json', {ignore: ['package.json']}), [])
+        for (const [groups, options] of [
+          [14, {}],
+          [10, {braceExpandMax: 64}],
+        ]) {
+          const ignore = Array.from({length: groups}, (_, i) => `**/../x${i}/y${i}`).join('/')
+          assert.throws(() => glob.globSync('package.json', {...options, ignore}), RangeError)
+          await assert.rejects(async () => glob.glob('package.json', {...options, ignore}), RangeError)
+        }
+      })
+    }
   }
 }

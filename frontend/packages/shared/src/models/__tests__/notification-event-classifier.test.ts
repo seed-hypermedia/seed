@@ -29,7 +29,7 @@ function makeCommentWithMention(link: string) {
     ],
     createTime: '2024-01-01T00:00:00Z',
     updateTime: '2024-01-01T00:00:00Z',
-    visibility: 'PUBLIC' as const,
+    visibility: 'DEFAULT' as const,
   }
 }
 

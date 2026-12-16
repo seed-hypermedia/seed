@@ -38,6 +38,7 @@ import {Download, Trash} from './icons'
 import {MergedBadge} from './merged-badge'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -258,8 +259,8 @@ export function DocumentCardThumbnail({
   }
   // Neither cover nor icon — use the document type placeholder.
   return (
-    <div className="m-3 flex aspect-square size-12 shrink-0 items-center justify-center rounded-md bg-emerald-100 @md:size-14 dark:bg-emerald-900/30">
-      <DocumentKindIcon kind={kind} className="size-6 text-emerald-700 dark:text-emerald-400" strokeWidth={1.5} />
+    <div className="bg-muted m-3 flex aspect-square size-12 shrink-0 items-center justify-center rounded-md @md:size-14">
+      <DocumentKindIcon kind={kind} className="text-muted-foreground size-6" strokeWidth={1.5} />
     </div>
   )
 }
@@ -290,6 +291,9 @@ export function DocumentCardShell({
   actionDetails?: ReactNode
   actions?: ReactNode
 }) {
+  // A card with nothing under its title puts the title and its actions on one row, centred with the thumbnail,
+  // instead of pinning the title to the top and the actions to the bottom.
+  const titleOnly = !summary && !details && !actionDetails
   return (
     <div
       className={cn(
@@ -302,16 +306,24 @@ export function DocumentCardShell({
       )}
     >
       {thumbnail}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-between">
-        <div className="p-3">
+      <div className={cn('flex min-h-0 min-w-0 flex-1', titleOnly ? 'items-center' : 'flex-col justify-between')}>
+        <div className={cn('p-3', titleOnly && 'min-w-0 flex-1')}>
           {title}
-          {badges}
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {badges}
+          </div>
           {summary}
-          {details}
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {details}
+          </div>
         </div>
         <div data-testid="document-card-action-row" className="flex items-center justify-between py-2 pr-2 pl-3">
-          <div className="flex items-center gap-3">{actionDetails}</div>
-          {actions}
+          <div className="pointer-events-none relative z-10 flex items-center gap-3 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {actionDetails}
+          </div>
+          <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+            {actions}
+          </div>
         </div>
       </div>
     </div>
@@ -436,6 +448,15 @@ export function DocumentCard({
     banner ? 'block text-2xl' : 'line-clamp-2 text-lg',
   )
   const title = resolvedMetadata?.name
+  // Raised above the card's stretched link so the lock's tooltip can be pointed at.
+  const privacyLock = draftId ? null : (
+    <DocumentPrivacyLock
+      uid={docId.uid}
+      visibility={resolvedVisibility}
+      inheritedOnly
+      className="relative z-10 ml-1.5 inline-flex align-middle"
+    />
+  )
   const content = (
     <DocumentCardShell
       interactive={navigateProp}
@@ -459,12 +480,16 @@ export function DocumentCard({
               e.stopPropagation()
               routeOnClick?.(e)
             }}
-            className={cn(titleClassName, 'max-w-full cursor-pointer no-underline hover:underline')}
+            className={cn(titleClassName, 'relative z-10 max-w-full cursor-pointer no-underline hover:underline')}
           >
             {title}
+            {privacyLock}
           </a>
         ) : (
-          <p className={titleClassName}>{title}</p>
+          <p className={titleClassName}>
+            {title}
+            {privacyLock}
+          </p>
         )
       }
       summary={
@@ -516,10 +541,20 @@ export function DocumentCard({
   )
 
   if (navigateProp && linkProps) {
+    // Render the root as a div (not an <a>) so nested anchors (FacePile profile
+    // links, titleLinkOnly title, attribute links) stay valid HTML. A
+    // "stretched link" absolutely positioned over the card carries the
+    // navigation; interactive descendants sit above it with relative z-10.
     return (
-      <a {...sharedProps} {...linkAttributes} onClick={routeOnClick} {...(props as any)}>
+      <div {...sharedProps} {...props} className={cn(sharedProps.className, 'relative')}>
         {content}
-      </a>
+        <a
+          {...linkAttributes}
+          onClick={routeOnClick}
+          aria-label={title || 'Open document'}
+          className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-2 focus-visible:outline-offset-2"
+        />
+      </div>
     )
   }
 

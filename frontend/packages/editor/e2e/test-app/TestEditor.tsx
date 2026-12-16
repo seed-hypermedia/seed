@@ -117,7 +117,7 @@ function mockDocumentResource(id: any) {
       createTime: {seconds: 0, nanos: 0},
       updateTime: {seconds: 0, nanos: 0},
       genesis: 'v-mock',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     },
   }
 }
@@ -138,7 +138,7 @@ function mockQueryDocInfo(name: string) {
     activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: {seconds: 0, nanos: 0}, isUnread: false},
     generationInfo: {genesis: 'genesis', generation: 1},
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
 }
 
@@ -219,7 +219,9 @@ type FixtureName =
   | 'withTwoEmbeds'
   | 'draftAndPublished'
   | 'allBlocks'
+  | 'queryAtEnd'
   | 'longText'
+  | 'headingSizes'
 
 const text = (text: string) =>
   ({
@@ -302,7 +304,7 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     {
       id: 'blk-video',
       type: 'video',
-      props: {url: '', name: ''},
+      props: {url: '', displaySrc: '/lightbox-test.mp4', name: 'lightbox-test.mp4'},
       content: [],
       children: [],
     } as any,
@@ -359,7 +361,51 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     p('p-bottom', [text('Last paragraph')]),
   ],
 
+  // A published document ending in a query has no trailing paragraph in its
+  // saved content. Entering edit mode must preserve its block identities.
+  queryAtEnd: [
+    {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
+    {
+      id: 'query-at-end',
+      type: 'query',
+      props: {
+        style: 'Card',
+        columnCount: '3',
+        queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: '', mode: 'Children'}]),
+        querySort: JSON.stringify([{term: 'updated', reverse: true}]),
+        banner: 'false',
+      },
+      content: [],
+      children: [],
+    } as any,
+  ],
+
   longText: Array.from({length: 30}, (_, i) => p(`p-long-${i + 1}`, [text(`Paragraph ${i + 1}`)])),
+
+  // Top-level and nested headings that share an explicit text size, so their rendered sizes can be compared.
+  headingSizes: (['small', 'medium', 'big'] as const).map((size) => ({
+    id: `h-top-${size}`,
+    type: 'heading',
+    props: {level: '2'},
+    content: [{type: 'text', text: `Top ${size}`, styles: {textSize: size}}],
+    children: [
+      {
+        id: `h-nested-${size}`,
+        type: 'heading',
+        props: {level: '3'},
+        content: [{type: 'text', text: `Nested ${size}`, styles: {textSize: size}}],
+        children: [
+          {
+            id: `h-deep-${size}`,
+            type: 'heading',
+            props: {level: '4'},
+            content: [{type: 'text', text: `Deep ${size}`, styles: {textSize: size}}],
+            children: [],
+          },
+        ],
+      },
+    ],
+  })) as any,
 }
 
 function getFixtureFromUrl(): FixtureName {
@@ -556,6 +602,13 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
           draftCursorPosition={draftCursorPosition}
           isUnpublishedDraft={publishedParam === 'none'}
           isBlockInPublishedVersion={isBlockInPublishedVersion}
+          linkExtensionOptions={
+            {
+              universalClient: mockUniversalClient as any,
+              gwUrl,
+              checkWebUrl: async () => null,
+            } as any
+          }
           onBlockSelect={(blockId: string, opts: any) => {
             blockToolCalls.copyLink.push({blockId, opts})
           }}

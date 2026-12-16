@@ -17,7 +17,14 @@ import {
   type NavRoute,
 } from '../routes'
 import {routeToHref, UniversalAppContext, useRouteLink} from '../routing'
-import {extractViewTermFromUrl, hmId, routeToUrl, unpackHmId, viewTermToRouteKey} from '../utils/entity-id-url'
+import {
+  extractViewTermFromUrl,
+  hmId,
+  routeToHmUrl,
+  routeToUrl,
+  unpackHmId,
+  viewTermToRouteKey,
+} from '../utils/entity-id-url'
 import {appRouteOfId} from '../utils/navigation'
 import {hypermediaUrlToRoute} from '../utils/url-to-route'
 
@@ -621,6 +628,38 @@ describe('routeToHref', () => {
     expect(href).toBe('/doc/:attributes')
   })
 
+  test('metadata route serializes and parses an exact highlighted attribute key', () => {
+    const route = {
+      key: 'metadata' as const,
+      id: hmId('uid1', {path: ['doc']}),
+      attribute: 'delivery date/ipfs://x',
+    }
+    const href = routeToHref(route, {originHomeId: originHome})
+    expect(href).toBe('/doc/:attributes/delivery%20date%2Fipfs%3A%2F%2Fx')
+    const hmUrl = routeToHmUrl(route)
+    expect(hmUrl).toBe('hm://uid1/doc/:attributes/delivery%20date%2Fipfs%3A%2F%2Fx')
+    expect(hypermediaUrlToRoute(hmUrl!)).toMatchObject({
+      key: 'metadata',
+      attribute: 'delivery date/ipfs://x',
+    })
+  })
+
+  test('metadata route round-trips literal percent signs in attribute keys', () => {
+    const route = {key: 'metadata' as const, id: hmId('uid1', {path: ['doc']}), attribute: '100% complete'}
+    const href = routeToHref(route, {originHomeId: originHome})
+    expect(href).toBe('/doc/:attributes/100%25%20complete')
+    expect(hypermediaUrlToRoute(routeToHmUrl(route)!)).toMatchObject({key: 'metadata', attribute: '100% complete'})
+  })
+
+  test('createDocumentNavRoute puts the attribute key on the metadata route', () => {
+    expect(createDocumentNavRoute(testDocId, 'metadata', null, null, null, null, null, 'status')).toEqual({
+      key: 'metadata',
+      id: testDocId,
+      panel: null,
+      attribute: 'status',
+    })
+  })
+
   test('document (Content) route with latest and no version links to the base path (no ?v=)', () => {
     // The Content tab passes a version-stripped, latest id so switching tabs
     // never pins the reader to the resolved snapshot version.
@@ -1074,6 +1113,66 @@ describe('explore routes', () => {
       context: {type: 'site', id: {uid: testDocId.uid, path: testDocId.path}},
       q: 'roadmap',
     })
+  })
+})
+
+describe('all documents routes', () => {
+  test('round-trips route to url and back with all params', () => {
+    const route: NavRoute = {
+      key: 'all-documents',
+      id: testDocId,
+      view: 'tree',
+      type: 'collections',
+      sort: 'updated',
+      order: 'asc',
+      q: 'setup',
+    }
+    const url = routeToUrl(route, {hostname: null, originHomeId: testDocId})
+    expect(url).toBe('/:all-documents?view=tree&type=collections&sort=updated&order=asc&q=setup')
+    const parsed = hypermediaUrlToRoute(`hm://testuid123${url}`)
+    expect(parsed).toMatchObject({
+      key: 'all-documents',
+      id: {uid: testDocId.uid},
+      view: 'tree',
+      type: 'collections',
+      sort: 'updated',
+      order: 'asc',
+      q: 'setup',
+    })
+  })
+
+  test('omits defaults from the url', () => {
+    const route: NavRoute = {key: 'all-documents', id: testDocId}
+    expect(routeToUrl(route, {hostname: null, originHomeId: testDocId})).toBe('/:all-documents')
+    expect(routeToHref(route, {originHomeId: testDocId})).toBe('/:all-documents')
+  })
+
+  test('omits order when it matches the column default', () => {
+    const route: NavRoute = {key: 'all-documents', id: testDocId, sort: 'title', order: 'asc'}
+    expect(routeToUrl(route, {hostname: null, originHomeId: testDocId})).toBe('/:all-documents?sort=title')
+  })
+
+  test('drops invalid params when parsing', () => {
+    const parsed = hypermediaUrlToRoute('hm://testuid123/:all-documents?view=grid&type=agents&sort=size&order=up&q=x')
+    expect(parsed).toMatchObject({key: 'all-documents', q: 'x'})
+    expect(parsed && parsed.key === 'all-documents' && parsed.view).toBeUndefined()
+    expect(parsed && parsed.key === 'all-documents' && parsed.type).toBeUndefined()
+    expect(parsed && parsed.key === 'all-documents' && parsed.sort).toBeUndefined()
+    expect(parsed && parsed.key === 'all-documents' && parsed.order).toBeUndefined()
+  })
+
+  test('routeToHref (third producer) appends all-documents query params', () => {
+    const route: NavRoute = {
+      key: 'all-documents',
+      id: testDocId,
+      view: 'tree',
+      type: 'collections',
+      sort: 'updated',
+      order: 'asc',
+      q: 'setup',
+    }
+    const href = routeToHref(route, {originHomeId: testDocId})
+    expect(href).toBe('/:all-documents?view=tree&type=collections&sort=updated&order=asc&q=setup')
   })
 })
 

@@ -52,10 +52,6 @@ vi.mock('./block-selection-wrapper', () => ({
   useIsBlockSelected: () => false,
 }))
 
-vi.mock('./embed-editor', () => ({
-  EmbedEditorView: () => null,
-}))
-
 vi.mock('./media-container', () => ({
   MediaContainer: ({children, onPress}: any) => (
     <div

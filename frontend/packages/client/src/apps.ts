@@ -9,28 +9,25 @@
  */
 
 import {computeReplaceOps, createBlocksMap, hmBlockNodeToBlockNode, toAPIBlockNode} from './block-diff'
-import {createChange, createChangeOps, type DocumentOperation} from './change'
+import type {DocumentOperation} from './change'
 import type {SeedClient} from './client'
 import {resolveEditableDocument} from './document-state'
 import type {CollectedBlob} from './file-to-ipfs'
 import {hmIdPathToEntityQueryPath, packHmId, unpackHmId, type HMBlockNode, type UnpackedHypermediaId} from './hm-types'
 import type {BlockNode} from './markdown-to-blocks'
-import {createVersionRef} from './ref'
+import {documentUpdateBlobs} from './prepare-change'
 import type {AnySigner} from './signer'
-import {CID} from 'multiformats/cid'
 
-export const HM_APP_TYPE = 'hm://hyper.media/app'
-export const HM_TOOL_TYPE = 'hm://hyper.media/tool'
-export const HM_PAGE_TYPE = 'hm://hyper.media/page'
-export const HM_AGENT_TYPE = 'hm://hyper.media/agent'
-export const HM_TRIGGER_TYPE = 'hm://hyper.media/trigger'
+import {HM_TOOL_TYPE, isToolHostType} from './app-types'
+export * from './app-types'
 
 /**
- * Documents that host tools and pages: apps and agents (the two are converging into one concept).
- * Both list their children as card embeds and run their tools the same way.
+ * Documents a server can run: an app, an agent, and a tool that stands on its own. A tool that an
+ * app or an agent lists runs under that host; any other tool is its own host, with its own config
+ * (see {@link hostListsChild}). Such a tool names no server: it runs on the one its writer uses.
  */
-export function isToolHostType(type: unknown): boolean {
-  return type === HM_APP_TYPE || type === HM_AGENT_TYPE
+export function isRunnableType(type: unknown): boolean {
+  return isToolHostType(type) || type === HM_TOOL_TYPE
 }
 
 /** The file a tool's code folder must contain: `export default async function (input) {…}`. */
@@ -42,23 +39,13 @@ export const TOOL_CODE_TEMPLATE = `export default async function (input) {
 }
 `
 
-/** The kinds of children an app (or agent) endorses. */
-export type AppChildKind = 'tool' | 'page' | 'trigger'
-
-/** Which app child a document type is, or null for any other type. */
-export function appChildKind(type: unknown): AppChildKind | null {
-  if (type === HM_TOOL_TYPE) return 'tool'
-  if (type === HM_PAGE_TYPE) return 'page'
-  if (type === HM_TRIGGER_TYPE) return 'trigger'
-  return null
-}
-
 /** One child an app lists: the embed block that lists it and the child's versionless id. */
 export type AppEmbeddedChild = {blockId: string; id: UnpackedHypermediaId}
 
 /**
- * The children an app lists, in content order: its top-level embeds. Only embeds whose target sits
- * directly under the app count, so an app cannot claim someone else's documents as its tools.
+ * The children an app lists, in content order: its top-level embeds of documents directly under
+ * it. These are the app's own tools, pages and triggers. A tool that lives elsewhere is used by
+ * reference instead ({@link hostToolReferences}).
  */
 export function appEmbeddedChildren(
   appId: UnpackedHypermediaId,
@@ -77,6 +64,115 @@ export function appEmbeddedChildren(
     children.push({blockId: block.id, id: versionless(id)})
   }
   return children
+}
+
+/**
+ * Whether `host` is an app or an agent that lists `childId` as one of its children. A tool for which
+ * this is false of its parent document stands on its own.
+ */
+export function hostListsChild(
+  hostId: UnpackedHypermediaId,
+  host: {metadata?: {type?: unknown}; content?: HMBlockNode[]} | null | undefined,
+  childId: UnpackedHypermediaId,
+): boolean {
+  if (!host || !isToolHostType(host.metadata?.type)) return false
+  const key = packHmId(versionless(childId))
+  return appEmbeddedChildren(hostId, host.content).some((child) => packHmId(child.id) === key)
+}
+
+/**
+ * A tool a host uses without holding it: a card embed, in the host's document, of a tool document
+ * that lives somewhere else, in this space or another. The host does not claim the tool. It points
+ * at it, as any document points at another, and the tool stays its author's.
+ *
+ * `version` is the exact version the embed pins, or null when the host follows the tool's latest
+ * version. Pinned, the host runs that code whatever the tool's author publishes later.
+ */
+export type HostToolReference = {blockId: string; id: UnpackedHypermediaId; version: string | null}
+
+/**
+ * The card embeds of a host that point at documents outside it, in content order. These are the
+ * candidates for referenced tools: a caller keeps the ones whose target is a tool document. Embeds
+ * of the host's own children are its own tools, pages and triggers ({@link appEmbeddedChildren}),
+ * and an embed in any other view is content, not a listing.
+ */
+export function hostToolReferences(
+  hostId: UnpackedHypermediaId,
+  content: HMBlockNode[] | undefined,
+): HostToolReference[] {
+  const references: HostToolReference[] = []
+  const seen = new Set<string>()
+  const hostKey = packHmId(versionless(hostId))
+  for (const node of content ?? []) {
+    const block = node.block as {id?: string; type?: string; link?: string; attributes?: {view?: unknown}}
+    if (block.type !== 'Embed' || !block.link || !block.id || block.attributes?.view !== 'Card') continue
+    const id = unpackHmId(block.link)
+    if (!id || !id.path?.length || id.blockRef || isAppChildId(hostId, id)) continue
+    const key = packHmId(versionless(id))
+    if (key === hostKey || seen.has(key)) continue
+    seen.add(key)
+    // `?v=<version>&l` asks for the latest version; only a bare `?v=<version>` pins one.
+    references.push({blockId: block.id, id: versionless(id), version: id.version && !id.latest ? id.version : null})
+  }
+  return references
+}
+
+/** The reference by which `host` uses the tool at `toolId`, or null when it has none. */
+export function hostToolReference(
+  hostId: UnpackedHypermediaId,
+  host: {metadata?: {type?: unknown}; content?: HMBlockNode[]} | null | undefined,
+  toolId: UnpackedHypermediaId,
+): HostToolReference | null {
+  if (!host || !isToolHostType(host.metadata?.type)) return null
+  const key = packHmId(versionless(toolId))
+  return hostToolReferences(hostId, host.content).find((reference) => packHmId(reference.id) === key) ?? null
+}
+
+/** The link of a card that references a tool: pinned to `version`, or following the latest without one. */
+export function toolReferenceLink(toolId: UnpackedHypermediaId, version: string | null): string {
+  return packHmId({...versionless(toolId), version, latest: !version})
+}
+
+/**
+ * Ops that make a host reference the tool at `toolId`: a card embed after the rest of its content,
+ * pinned to `version` or following the latest. An existing reference to that tool is moved to
+ * `version` instead, in its place.
+ */
+export function setToolReferenceOps(
+  hostId: UnpackedHypermediaId,
+  content: HMBlockNode[] | undefined,
+  toolId: UnpackedHypermediaId,
+  version: string | null,
+): DocumentOperation[] {
+  const key = packHmId(versionless(toolId))
+  const existing = hostToolReferences(hostId, content).find((reference) => packHmId(reference.id) === key)
+  const link = toolReferenceLink(toolId, version)
+  const card = (blockId: string): HMBlockNode =>
+    ({
+      block: {type: 'Embed', id: blockId, text: '', annotations: [], link, attributes: {view: 'Card'}},
+      children: [],
+    }) as unknown as HMBlockNode
+  const after = existing
+    ? (content ?? []).map((node) =>
+        (node.block as {id?: string}).id === existing.blockId ? card(existing.blockId) : node,
+      )
+    : [...(content ?? []), card(newBlockId())]
+  return replaceContentOps(content, after)
+}
+
+/** Ops that drop a host's reference to the tool at `toolId`, or none when it has none. */
+export function removeToolReferenceOps(
+  hostId: UnpackedHypermediaId,
+  content: HMBlockNode[] | undefined,
+  toolId: UnpackedHypermediaId,
+): DocumentOperation[] {
+  const key = packHmId(versionless(toolId))
+  const existing = hostToolReferences(hostId, content).find((reference) => packHmId(reference.id) === key)
+  if (!existing) return []
+  return replaceContentOps(
+    content,
+    (content ?? []).filter((node) => (node.block as {id?: string}).id !== existing.blockId),
+  )
 }
 
 /** Whether `childId` is exactly one path segment under `appId`, in the same space. */
@@ -168,6 +264,16 @@ export function removeAppChildOps(
  * makes it the latest version. Returns the blobs to publish (`extraBlobs`, such as a tool's code
  * folder, come last). `capability` is the writer capability when the signer writes into another
  * account's space.
+ *
+ * The Change is computed by the daemon (`PrepareDocumentChange`, through
+ * {@link documentUpdateBlobs}), which leaves out every op that would change nothing. When
+ * nothing is left, `changed` is false and `blobs` holds only `extraBlobs`: no Change and no Ref.
+ * Publish `blobs` only when it is not empty. When the daemon cannot be asked for the update, or
+ * does not give a usable answer, the Change is built here with the ops as listed (`builtBy` is
+ * `'local'` and `localReason` says why); the result has the same shape.
+ *
+ * A redirected address is followed: the update lands on the document the address presents
+ * (`targetId`).
  */
 export async function createDocumentUpdateBlobs({
   client,
@@ -183,35 +289,33 @@ export async function createDocumentUpdateBlobs({
   ops: DocumentOperation[]
   capability?: string
   extraBlobs?: CollectedBlob[]
-}): Promise<{blobs: CollectedBlob[]; targetId: UnpackedHypermediaId}> {
+}): Promise<{
+  blobs: CollectedBlob[]
+  targetId: UnpackedHypermediaId
+  changed: boolean
+  /** Who computed the Change, when there is one. */
+  builtBy?: 'server' | 'local'
+  localReason?: string
+}> {
   if (!ops.length) throw new Error('No document changes to publish')
   const base = await resolveEditableDocument(client, id)
-  const state = base.state
-  const {unsignedBytes, ts} = createChangeOps({
-    ops,
-    genesisCid: CID.parse(state.genesis),
-    deps: state.heads.map((head) => CID.parse(head)),
-    depth: state.headDepth + 1,
-  })
-  const change = await createChange(unsignedBytes, signer)
-  const ref = await createVersionRef(
-    {
-      space: base.targetId.uid,
-      path: hmIdPathToEntityQueryPath(base.targetId.path),
-      genesis: state.genesis,
-      version: change.cid.toString(),
-      generation: Number(ts),
-      capability,
-    },
+  const update = await documentUpdateBlobs({
+    client,
     signer,
-  )
+    account: base.targetId.uid,
+    path: hmIdPathToEntityQueryPath(base.targetId.path),
+    state: base.state,
+    ops,
+    content: base.document.content ?? [],
+    documentVersion: base.document.version,
+    capability,
+    currentGeneration: base.document.generationInfo?.generation,
+  })
   return {
-    blobs: [
-      {cid: change.cid.toString(), data: new Uint8Array(change.bytes)},
-      ...ref.blobs.map((blob) => ({cid: blob.cid!, data: blob.data})),
-      ...extraBlobs,
-    ],
+    blobs: [...update.blobs, ...extraBlobs],
     targetId: base.targetId,
+    changed: update.changed,
+    ...(update.changed ? {builtBy: update.builtBy, localReason: update.localReason} : {}),
   }
 }
 

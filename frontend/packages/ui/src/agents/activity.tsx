@@ -229,18 +229,6 @@ function writeReadState(next: AgentActivityReadState): void {
 }
 
 /**
- * Marks a session read up to `seenAt` right now — for the moment a user picks an agent whose
- * unread session the panel is about to show, so the indicators clear without waiting on the
- * transcript to load. The transcript view then keeps the mark current as events arrive.
- */
-export function markAgentSessionRead(serverUrl: string, sessionId: string, seenAt: number): void {
-  const current = getQueryClient().getQueryData<AgentActivityReadState>(READ_STATE_QUERY_KEY) ?? {sessions: {}}
-  const key = agentActivityReadKey(serverUrl, sessionId)
-  if ((current.sessions[key] ?? 0) >= seenAt) return
-  writeReadState({...current, sessions: {...current.sessions, [key]: seenAt}})
-}
-
-/**
  * Records that this device has seen a session's transcript up to `latestEventAt` — the newest
  * event time the view has rendered, in the server's clock, which is what the rollup's
  * `messageAt` is measured in. Only while the document is visible: a transcript left open in a

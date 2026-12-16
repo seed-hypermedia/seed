@@ -2,6 +2,7 @@ import {hmId, unpackHmId} from '../utils/entity-id-url'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {nanoid} from 'nanoid'
 import {assign, createActor, fromPromise, setup, toPromise} from 'xstate'
+import {DocumentCleanupPrimaryUnconfirmedError} from '../utils/document-cleanup-primary'
 
 /** Legacy snapshot key, read only when migrating an installation without a durable job store. */
 export const CLEANUP_MACHINE_STORAGE_KEY = 'DocumentCardCleanupMachineSnapshot-v001'
@@ -14,7 +15,7 @@ export const RETRY_DELAYS_MS = [1_000, 5_000, 15_000]
 export type CleanupCoordinatorState = 'idle' | 'running' | 'retryWaiting'
 
 /** Supported parent-reference mutations. */
-export type DocumentCardCleanupOperation = 'remove' | 'add' | 'rewrite' | 'delete-child'
+export type DocumentCardCleanupOperation = 'remove' | 'add' | 'rewrite' | 'delete-child' | 'add-cards'
 
 /** Terminal reason why a document content mutation was declined before publication. */
 export type DocumentContentMutationFailureReason =
@@ -72,11 +73,17 @@ export type DocumentCardCleanupJob = {
   signingAccountUid: string
   capabilityId?: string
   /** Temporary child draft identity, used to preserve its card placement. */
+  /** Versioned latest-following Card URL, retained across retries and draft reconciliation. */
+  targetLink?: string
   cardBlockId?: string
-  cardParentId?: string
-  cardLeftSibling?: string
   targetBlockId?: string
   childDraftId?: string
+  /** Targets for an add-cards batch operation, with blockIds fixed at enqueue for idempotent retries. */
+  cardTargets?: Array<{id: UnpackedHypermediaId; blockId: string}>
+  /** Recorded result of an add-cards publish: target ids that received a new Card. */
+  addedTargetIds?: string[]
+  /** Recorded result of an add-cards publish: target ids skipped because already a Card or non-document. */
+  skippedTargetIds?: string[]
   /** Verified publication checkpoint; retries reconcile drafts without republishing. */
   publishedVersion?: string
   /** Address requested by the operation before redirect resolution. */
@@ -121,8 +128,11 @@ type CleanupDocument = {
 }
 
 type CleanupJobPlan = {
+  targetLink?: string
   changes: unknown[]
   removedBlockIds: string[]
+  addedTargetIds?: string[]
+  skippedTargetIds?: string[]
 }
 
 type CleanupJobEffects = {
@@ -131,9 +141,7 @@ type CleanupJobEffects = {
   loadParentDocument: (job: DocumentCardCleanupJob) => Promise<CleanupDocument | null>
   cleanupParentDraft: (job: DocumentCardCleanupJob, draft: CleanupDraft) => Promise<string[]>
   verifyPrimaryOutcome?: (job: DocumentCardCleanupJob) => Promise<void>
-  findTemporaryCard?: (
-    job: DocumentCardCleanupJob,
-  ) => Promise<string | {blockId: string; parentId?: string; leftSibling?: string} | undefined>
+  findTemporaryCard?: (job: DocumentCardCleanupJob) => Promise<string | undefined>
   reconcileParentDraft?: (job: DocumentCardCleanupJob, parentDocument: CleanupDocument) => Promise<void>
   executeConfirmedDeletion?: (job: DocumentCardCleanupJob) => Promise<void>
   planPublishedParent: (
@@ -170,23 +178,6 @@ type CoordinatorContext = {
   lastNow: number
 }
 
-function defaultEffects(): CleanupCoordinatorEffects {
-  const fail = async () => {
-    throw new Error('Document card cleanup machine effects were not provided')
-  }
-  return {
-    now: () => Date.now(),
-    getParentDocumentId: () => null,
-    scheduleCleanup: () => {},
-    loadParentDraft: fail,
-    loadParentDocument: fail,
-    cleanupParentDraft: fail as CleanupJobEffects['cleanupParentDraft'],
-    planPublishedParent: () => ({changes: [], removedBlockIds: []}),
-    publishParentUpdate: fail as CleanupJobEffects['publishParentUpdate'],
-    invalidateParent: () => {},
-  }
-}
-
 /** Creates an empty queue for an installation with no saved jobs. */
 export function emptyDocumentCardCleanupStore(): DocumentCardCleanupStore {
   return {schemaVersion: 2, coordinatorState: 'idle', jobs: []}
@@ -207,6 +198,7 @@ export function getCleanupJobParent(
   job: Pick<DocumentCardCleanupJob, 'source' | 'target' | 'container' | 'operation'>,
 ): UnpackedHypermediaId {
   if (job.container) return job.container
+  if (job.operation === 'add-cards') throw new Error('add-cards job requires an explicit container (Home id)')
   const child = job.operation === 'add' ? job.target ?? job.source : job.source ?? job.target
   if (!child) throw new Error('Maintenance job has no document identity')
   return hmId(child.uid, {path: (child.path ?? []).slice(0, -1)})
@@ -218,7 +210,7 @@ function migrateCleanupJob(raw: LegacyCleanupJob): DocumentCardCleanupJob {
   const target = job.target ?? unpackHmId(targetDocumentId) ?? undefined
   const identity = {operation: job.operation, source, target, container: job.container}
   const parent = parentDocumentId ? unpackHmId(parentDocumentId) : undefined
-  const derived = source || target ? getCleanupJobParent({...identity, container: undefined}) : null
+  const derived = source || target ? getCleanupJobParent(identity) : null
   const container = job.container ?? (parent && parent.id !== derived?.id ? parent : undefined)
   return {
     ...job,
@@ -227,7 +219,9 @@ function migrateCleanupJob(raw: LegacyCleanupJob): DocumentCardCleanupJob {
     ...(container ? {container} : {}),
     state: ['awaitingPrimary', 'loadingParent', 'updating', 'publishing', 'verifying', 'failed'].includes(job.state)
       ? 'idle'
-      : job.state,
+      : job.state === 'skippedTerminal' && job.failureReason === 'permission_denied'
+        ? 'failedNeedsAttention'
+        : job.state,
     maxRetries: job.maxRetries ?? 3,
     ...(job.operation === 'add' ? {cardBlockId: job.cardBlockId || nanoid(10)} : {}),
   }
@@ -267,10 +261,16 @@ export function cleanupJobId(input: {
   targetDocumentId?: string
   parentDocumentId: string
   signingAccountUid: string
+  /** Sorted target document ids for an add-cards batch. */
+  cardTargetIds?: string[]
 }): string {
   if (input.intentId) return input.intentId
   if (input.targetBlockId) return `${cleanupJobId({...input, targetBlockId: undefined})}|block:${input.targetBlockId}`
   const operation = input.operation || 'remove'
+  if (operation === 'add-cards') {
+    const sortedTargetIds = [...(input.cardTargetIds || [])].sort()
+    return ['add-cards', sortedTargetIds.join(','), input.parentDocumentId, input.signingAccountUid].join('|')
+  }
   if (operation === 'remove' && input.deletedDocumentId && !input.sourceDocumentId && !input.targetDocumentId) {
     return `${input.deletedDocumentId}|${input.parentDocumentId}|${input.signingAccountUid}`
   }
@@ -391,7 +391,8 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
     },
     actors: {
       verifyPrimary: fromPromise(async ({input}: {input: JobContext}) => {
-        if (!effects.verifyPrimaryOutcome) throw new Error('Confirmation required: primary action outcome is unknown')
+        if (!effects.verifyPrimaryOutcome)
+          throw new DocumentCleanupPrimaryUnconfirmedError('Confirmation required: primary action outcome is unknown')
         await effects.verifyPrimaryOutcome(input.job)
       }),
       findTemporaryCard: fromPromise(async ({input}: {input: JobContext}) => effects.findTemporaryCard?.(input.job)),
@@ -426,27 +427,43 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
     },
     guards: {
       terminalMutationFailure: ({event}) => isTerminalMutationError(event.error),
+      primaryNeedsReview: ({event}) => event.error instanceof DocumentCleanupPrimaryUnconfirmedError,
     },
     actions: {
       state: assign(({context}, params: {state: DocumentCardCleanupJobState}) => ({
         job: updateJob(context.job, {state: params.state}, effects.now()),
       })),
       progress: ({context}) => effects.onJobProgress?.(context.job),
-      loaded: assign(({context, event}) => ({
-        parentDocument: event.output.document,
-        publishedPlan: event.output.plan,
-        job: event.output.document
-          ? updateJob(
-              context.job,
-              {
-                requestedDocumentId: event.output.document.requestedDocumentId,
-                resolvedDocumentId: event.output.document.resolvedDocumentId,
-                redirectHops: event.output.document.redirectHops,
-              },
-              effects.now(),
-            )
-          : context.job,
-      })),
+      loaded: assign(({context, event}) => {
+        const plan = event.output.plan as any
+        const planHasChanges = plan && Array.isArray(plan.changes) && plan.changes.length > 0
+        const planHasResults = plan && 'addedTargetIds' in plan
+        const jobHasRecordedResults =
+          context.job.addedTargetIds !== undefined || context.job.skippedTargetIds !== undefined
+        const shouldRecordResults = planHasResults && (planHasChanges || !jobHasRecordedResults)
+        return {
+          parentDocument: event.output.document,
+          publishedPlan: event.output.plan,
+          job: event.output.document
+            ? updateJob(
+                context.job,
+                {
+                  requestedDocumentId: event.output.document.requestedDocumentId,
+                  resolvedDocumentId: event.output.document.resolvedDocumentId,
+                  redirectHops: event.output.document.redirectHops,
+                  ...(plan?.targetLink ? {targetLink: plan.targetLink} : {}),
+                  ...(shouldRecordResults
+                    ? {
+                        addedTargetIds: plan.addedTargetIds,
+                        skippedTargetIds: plan.skippedTargetIds,
+                      }
+                    : {}),
+                },
+                effects.now(),
+              )
+            : context.job,
+        }
+      }),
       checkpoint: assign(({context, event}) => ({
         parentDocument: event.output,
         job: updateJob(context.job, {publishedVersion: event.output.version}, effects.now()),
@@ -458,7 +475,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
         job: updateJob(
           context.job,
           {
-            state: 'skippedTerminal',
+            state:
+              isTerminalMutationError(event.error) && event.error.reason === 'permission_denied'
+                ? 'failedNeedsAttention'
+                : 'skippedTerminal',
             lastError: toErrorMessage(event.error),
             failureReason: isTerminalMutationError(event.error) ? event.error.reason : undefined,
             nextRunAt: undefined,
@@ -510,15 +530,7 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
               assign(({context, event}) => ({
                 job: {
                   ...context.job,
-                  ...(typeof event.output === 'string'
-                    ? {cardBlockId: event.output}
-                    : event.output
-                      ? {
-                          cardBlockId: event.output.blockId,
-                          cardParentId: event.output.parentId,
-                          cardLeftSibling: event.output.leftSibling,
-                        }
-                      : {}),
+                  ...(typeof event.output === 'string' ? {cardBlockId: event.output} : {}),
                 },
               })),
               'progress',
@@ -535,7 +547,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
             target: 'routing',
             actions: [assign(({context}) => ({job: {...context.job, primaryConfirmed: true}})), 'progress'],
           },
-          onError: {target: 'attention', actions: 'failure'},
+          onError: [
+            {guard: 'primaryNeedsReview', target: 'attention', actions: 'failure'},
+            {target: 'failed', actions: 'failure'},
+          ],
         },
       },
       attention: {type: 'final', entry: [{type: 'state', params: {state: 'failedNeedsAttention'}}, 'progress']},
@@ -574,7 +589,10 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
           src: 'publishParentUpdate',
           input: ({context}) => context,
           onDone: [{guard: ({event}) => event.output === 'missing-parent', target: 'skipped'}, {target: 'verifying'}],
-          onError: {target: 'failed', actions: 'failure'},
+          onError: [
+            {guard: 'terminalMutationFailure', target: 'declined', actions: 'terminalFailure'},
+            {target: 'failed', actions: 'failure'},
+          ],
         },
       },
       verifying: {
@@ -640,6 +658,7 @@ function supersedePendingReferenceJobs(
       return {
         ...job,
         target: next.target,
+        targetLink: undefined,
         publishedVersion: undefined,
         primaryConfirmed: true,
         state: 'idle' as const,
@@ -652,6 +671,7 @@ function supersedePendingReferenceJobs(
         ...job,
         operation: 'remove' as const,
         target: undefined,
+        targetLink: undefined,
         publishedVersion: undefined,
         primaryConfirmed: true,
         state: 'idle' as const,
@@ -711,6 +731,9 @@ export function createDocumentCardCleanupCoordinatorMachine(effects: CleanupCoor
           ? {id: event.parentDocumentId}
           : effects.getParentDocumentId(event.deletedDocumentId)
         if (!parent) return {}
+        const cardTargetIds = (
+          event.cardTargets as Array<{id: UnpackedHypermediaId; blockId: string}> | undefined
+        )?.map((target) => target.id.id)
         const jobId = cleanupJobId({
           targetBlockId: event.targetBlockId,
           intentId: event.intentId,
@@ -720,6 +743,7 @@ export function createDocumentCardCleanupCoordinatorMachine(effects: CleanupCoor
           targetDocumentId: event.targetDocumentId,
           parentDocumentId: parent.id,
           signingAccountUid: event.signingAccountUid,
+          cardTargetIds,
         })
         if (
           context.jobs.some(
@@ -753,6 +777,12 @@ export function createDocumentCardCleanupCoordinatorMachine(effects: CleanupCoor
           maxRetries: 3,
           createdAt: now,
           updatedAt: now,
+          ...(operation === 'add-cards'
+            ? {
+                container: unpackHmId(parent.id) || undefined,
+                cardTargets: event.cardTargets as Array<{id: UnpackedHypermediaId; blockId: string}>,
+              }
+            : {}),
         }
         return {
           jobs: [
@@ -974,11 +1004,6 @@ export function createDocumentCardCleanupCoordinatorMachine(effects: CleanupCoor
     },
   })
 }
-
-/** Unconfigured job machine for visualization; running apps supply platform effects. */
-export const documentCardCleanupJobMachine = createDocumentCardCleanupJobMachine(defaultEffects())
-/** Unconfigured coordinator for visualization; running apps supply platform effects. */
-export const documentCardCleanupCoordinatorMachine = createDocumentCardCleanupCoordinatorMachine(defaultEffects())
 
 /** Selects serializable queue state without persisting in-flight promise actors. */
 export function getPublicDocumentCardCleanupSnapshot(snapshot: {

@@ -1,4 +1,4 @@
-import {Blocks, Bot, ChevronDown, FilePlus2, FolderPlus, Grid3X3, Import, Plus} from 'lucide-react'
+import {Blocks, Bot, ChevronDown, FilePlus2, FolderPlus, Grid3X3, Import, Plus, Wrench} from 'lucide-react'
 import type {ReactNode} from 'react'
 import {Button} from './button'
 import {
@@ -18,6 +18,7 @@ export function DocumentCreateButton({
   onCreate,
   onCreateAgent,
   onCreateApp,
+  onCreateTool,
   onImport,
   options,
 }: {
@@ -30,6 +31,8 @@ export function DocumentCreateButton({
   onCreateAgent?: () => void
   /** Opens app creation at the same destination. */
   onCreateApp?: () => void
+  /** Opens the creation of a tool that stands on its own at the same destination. */
+  onCreateTool?: () => void
   onImport: () => void
   /**
    * Replaces the document kinds for a location that makes something else (an app makes tools):
@@ -41,13 +44,14 @@ export function DocumentCreateButton({
   const primary = options ? options[0]?.onSelect : () => onCreate('document')
 
   return (
-    <div className="bg-background flex items-center overflow-hidden rounded-md border border-green-900 shadow-xs dark:border-green-700">
+    <div className="bg-background flex items-center overflow-hidden rounded-md border shadow-xs">
       <Button
+        variant="ghost"
         type="button"
         size="sm"
         disabled={disabled || !primary}
         aria-label="New"
-        className="rounded-none"
+        className="h-8 gap-1.5 rounded-none pr-3 pl-2.5 has-[>svg]:pr-3 has-[>svg]:pl-2.5"
         onClick={primary}
       >
         <Plus className="size-4" />
@@ -56,13 +60,14 @@ export function DocumentCreateButton({
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
+            variant="ghost"
             type="button"
             size="icon"
             disabled={disabled}
             aria-label="Choose what to create"
-            className="h-8 w-7 min-w-7 rounded-none border-l border-green-900 px-0 dark:border-green-700"
+            className="h-8 w-7 min-w-7 rounded-none border-l px-0 has-[>svg]:px-0"
           >
-            <ChevronDown className="size-4" />
+            <ChevronDown className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
@@ -99,6 +104,12 @@ export function DocumentCreateButton({
                 <DropdownMenuItem onSelect={onCreateApp}>
                   <Blocks className="size-4" />
                   App
+                </DropdownMenuItem>
+              ) : null}
+              {onCreateTool ? (
+                <DropdownMenuItem onSelect={onCreateTool}>
+                  <Wrench className="size-4" />
+                  Tool
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />

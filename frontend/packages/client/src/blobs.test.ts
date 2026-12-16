@@ -114,16 +114,14 @@ describe('profile blob', () => {
   })
 
   test('profile with all fields', async () => {
-    const account = blobs.generateNobleKeyPair()
-    const agent = blobs.generateNobleKeyPair()
+    const kp = blobs.generateNobleKeyPair()
     const ts = Date.now() as blobs.Timestamp
     const eb = await blobs.createProfile(
-      agent,
+      kp,
       {
         name: 'Alice',
         avatar: 'ipfs://QmTest',
         description: 'A test profile.',
-        account: account.principal,
       },
       ts,
     )
@@ -131,15 +129,6 @@ describe('profile blob', () => {
     expect(eb.decoded.name).toBe('Alice')
     expect(eb.decoded.avatar).toBe('ipfs://QmTest')
     expect(eb.decoded.description).toBe('A test profile.')
-    expect(eb.decoded.account).toEqual(account.principal)
-    expect(blobs.verify(eb.decoded)).toBe(true)
-  })
-
-  test('account equal to signer is omitted', async () => {
-    const kp = blobs.generateNobleKeyPair()
-    const ts = Date.now() as blobs.Timestamp
-    const eb = await blobs.createProfile(kp, {name: 'Self', account: kp.principal}, ts)
-
     expect(eb.decoded.account).toBeUndefined()
     expect(blobs.verify(eb.decoded)).toBe(true)
   })

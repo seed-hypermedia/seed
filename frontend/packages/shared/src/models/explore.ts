@@ -4,7 +4,6 @@ import {useMemo} from 'react'
 import {
   BuiltinSortAttribute,
   ContentTypeFilter,
-  DocumentAttributeKind,
   DocumentFilter,
   DocumentFilter_And,
   DocumentFilter_Or,
@@ -15,7 +14,6 @@ import {
   EntityKindFilter,
   ListAccountsRequest,
   ListDocumentAttributeNamesRequest,
-  ListDocumentAttributeValuesRequest,
   QueryDocumentsRequest,
 } from '../client/grpc-types'
 import {
@@ -30,6 +28,7 @@ import {
   type HMExploreResultType,
   type ParsedExploreQuery,
 } from '../explore'
+import {UNKNOWN_SPACE_NAME} from '../content'
 import {useUniversalClient} from '../routing'
 import {packHmId} from '../utils/entity-id-url'
 import {useSelectedAccountContacts} from './contacts'
@@ -81,7 +80,7 @@ export function useExploreAccounts(enabled = true) {
         const homeMetadata = account.homeDocumentInfo?.metadata?.toJson() as {name?: string} | undefined
         return {
           value: account.id,
-          label: homeMetadata?.name || account.profile?.name || account.id,
+          label: homeMetadata?.name || UNKNOWN_SPACE_NAME,
         }
       })
     },
@@ -106,34 +105,6 @@ export function useExploreAttributeNames(account = '', enabled = true) {
         pageToken = response.nextPageToken
       } while (pageToken)
       return names
-    },
-  })
-}
-
-/** Loads known values for one attribute and scalar kind. */
-export function useExploreAttributeValues(path: string, kind: 'string' | 'int' | 'bool', prefix = '', enabled = true) {
-  const client = useUniversalClient()
-  const attributeKind =
-    kind === 'string'
-      ? DocumentAttributeKind.STRING
-      : kind === 'int'
-        ? DocumentAttributeKind.INT
-        : DocumentAttributeKind.BOOL
-  return useQuery({
-    queryKey: [queryKeys.ENTITY, 'explore-attribute-values', path, kind, prefix],
-    enabled: enabled && Boolean(path) && Boolean(client.listDocumentAttributeValues) && kind !== 'bool',
-    queryFn: async () => {
-      if (!client.listDocumentAttributeValues || kind === 'bool') return []
-      const response = await client.listDocumentAttributeValues(
-        new ListDocumentAttributeValuesRequest({path: path.split('.'), kind: attributeKind, prefix, pageSize: 30}),
-      )
-      return response.values.flatMap((item) => {
-        const value = item.value?.value
-        if (!value) return []
-        if (value.case === 'stringValue' || value.case === 'intValue' || value.case === 'boolValue')
-          return [String(value.value)]
-        return []
-      })
     },
   })
 }

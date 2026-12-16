@@ -56,16 +56,23 @@
   text-decoration-thickness: 2px;
 } */
 
-.ProseMirror .link-placeholder {
-  width: 16px;
-  height: 16px;
+.ProseMirror .link-pending {
+  /* A pasted link whose Hypermedia resolution is still running: the link colour, dimmed and
+   * breathing, until it settles into a plain or Hypermedia link. */
   opacity: 0.5;
-  border: 3px solid currentColor;
-  border-bottom-color: transparent;
-  border-radius: 50%;
-  display: inline-block;
-  box-sizing: border-box;
-  animation: rotation 1s linear infinite;
+  animation: link-pending-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes link-pending-pulse {
+  to {
+    opacity: 0.75;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ProseMirror .link-pending {
+    animation: none;
+  }
 }
 
 .video-iframe {
@@ -153,6 +160,26 @@
 :is([data-theme='dark'], .dark) .hm-file-drop-indicator-dot {
   background: rgba(125, 211, 252, 1);
   box-shadow: 0 0 8px rgba(125, 211, 252, 0.28);
+}
+
+/* Gap cursor line */
+.ProseMirror-focused [data-node-type='blockNode'][data-gap-cursor]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  pointer-events: none;
+}
+
+.ProseMirror-focused [data-node-type='blockNode'][data-gap-cursor='before']::after {
+  top: calc(-1 * var(--gap-cursor-offset, 0.375rem) - 1px);
+}
+
+.ProseMirror-focused [data-node-type='blockNode'][data-gap-cursor='after']::after {
+  bottom: calc(-0.375rem - 1px);
 }
 
 .hm-prose [data-list-type='Blockquote'] {

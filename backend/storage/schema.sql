@@ -8,6 +8,69 @@ CREATE TABLE kv (
     value TEXT
 ) WITHOUT ROWID;
 
+-- Keyline's authority graph (backend/blob/keylinesqlite), derived from
+-- Capability blobs. Every blob_id references the blob that defines the row, so
+-- a blob Keyline cites cannot be deleted until a reindex drops the row.
+-- Implied delegations, which follow from how nodes are named rather than from
+-- a blob, have a NULL blob_id.
+
+-- Interned authority graph identities with earliest-mention provenance.
+-- ts is the signed Unix millisecond timestamp; blob_key is the canonical CID
+-- used to break timestamp ties independently of local blob IDs.
+-- Reference-only identities have all three provenance columns NULL.
+CREATE TABLE keyline_nodes (
+    id INTEGER PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL CHECK (name != ''),
+    blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0),
+    ts INTEGER,
+    blob_key TEXT CHECK (blob_key != ''),
+    CHECK ((blob_id IS NULL AND ts IS NULL AND blob_key IS NULL) OR (blob_id IS NOT NULL AND ts IS NOT NULL AND blob_key IS NOT NULL))
+) STRICT;
+
+CREATE INDEX keyline_nodes_by_blob ON keyline_nodes (blob_id) WHERE blob_id IS NOT NULL;
+
+-- Delegations and revocations are rowid tables: their IDs are long text, and
+-- each secondary index entry would otherwise repeat it.
+--
+-- Powers are stored as keyline.Power numbers, which order them:
+-- 1 Sync, 2 Read, 3 Write, 4 Admin.
+CREATE TABLE keyline_delegations (
+    id TEXT UNIQUE NOT NULL CHECK (id != ''),
+    issuer INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    audience INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    subject INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    power INTEGER NOT NULL CHECK (power BETWEEN 1 AND 4),
+    blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0)
+) STRICT;
+
+CREATE TABLE keyline_revocations (
+    id TEXT UNIQUE NOT NULL CHECK (id != ''),
+    issuer INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    target TEXT NOT NULL CHECK (target != ''),
+    blob_id INTEGER NOT NULL REFERENCES blobs (id) ON UPDATE CASCADE CHECK (blob_id > 0)
+) STRICT;
+
+CREATE INDEX keyline_outgoing ON keyline_delegations (subject, issuer, audience);
+CREATE INDEX keyline_delegations_by_issuer ON keyline_delegations (issuer);
+CREATE INDEX keyline_delegations_by_audience ON keyline_delegations (audience, subject);
+CREATE INDEX keyline_delegations_by_blob ON keyline_delegations (blob_id) WHERE blob_id IS NOT NULL;
+CREATE INDEX keyline_targeting ON keyline_revocations (target);
+CREATE INDEX keyline_revocations_by_issuer ON keyline_revocations (issuer);
+CREATE INDEX keyline_revocations_by_blob ON keyline_revocations (blob_id);
+
+-- Evaluated Keyline edges: the strongest power live delegations about subject
+-- convey to audience, as a keyline.Power number (1 Sync, 2 Read, 3 Write,
+-- 4 Admin). keylinesqlite maintains them as facts arrive and answers
+-- authority checks by reachability over them.
+CREATE TABLE keyline_edges (
+    subject INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    audience INTEGER NOT NULL REFERENCES keyline_nodes (id),
+    power INTEGER NOT NULL CHECK (power BETWEEN 1 AND 4),
+    PRIMARY KEY (subject, audience)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX keyline_edges_by_audience ON keyline_edges (audience, subject);
+
 -- Stores the public keys that we know about.
 -- The public key is stored in a principal encoding,
 -- which is `<pub-key-type-multicodec><pub-key-bytes>`.
@@ -42,30 +105,85 @@ CREATE TABLE blobs (
 CREATE INDEX blobs_metadata ON blobs (id, multihash, codec, size, insert_time);
 CREATE INDEX blobs_metadata_by_hash ON blobs (multihash, codec, size, insert_time);
 
--- Tracks the visibility of blobs per space.
--- For public blobs space is 0.
--- Same blob can be public and bound to a space, or even multiple spaces at the same time.
--- Space should be a foreign key to public_keys table,
--- but because it's optional and is part of the primary key on the WITHOUT ROWID table
--- it's impossible to make it work, because SQLite implicitly converts primary key components to NOT NULL columns,
--- so we can't express optionals, without doing some other hacks.
-CREATE TABLE blob_visibility (
-    id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
-    space INTEGER NOT NULL,
-    PRIMARY KEY (id, space)
+-- Areas of spaces. Every space has three: public, default and members.
+-- A blob sits in an area only through a send, recorded in blob_placements.
+-- Each area is also the Keyline node named in node, area:<space>/<kind>,
+-- and Keyline answers who reads it.
+CREATE TABLE areas (
+    id INTEGER PRIMARY KEY,
+    node TEXT UNIQUE NOT NULL CHECK (node != ''),
+    space INTEGER REFERENCES public_keys (id) NOT NULL,
+    kind TEXT NOT NULL CHECK (kind != ''),
+    UNIQUE (space, kind)
+);
+
+-- Which blobs this node holds in which area. Primary data, like the blobs:
+-- only a send adds a row, and a reindex never removes one.
+CREATE TABLE blob_placements (
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    area INTEGER REFERENCES areas (id) NOT NULL,
+    -- Whether this node gives the blob out from the area. Derived from the
+    -- placements, claims and links, and rebuilt by a reindex.
+    live INTEGER NOT NULL DEFAULT 0,
+    -- How the blob arrived: local, received, fetched or legacy. For debugging only.
+    origin TEXT NOT NULL,
+    -- The peer that sent the blob, if it came from one.
+    peer TEXT,
+    -- Unix milliseconds when the placement was made.
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (blob, area)
 ) WITHOUT ROWID;
 
--- Index for efficient lookup of blobs by space.
-CREATE INDEX blob_visibility_by_space ON blob_visibility (space, id);
+CREATE INDEX blob_placements_by_area ON blob_placements (area, live, blob);
 
--- Public blobs view for backwards compatibility.
--- When a blob has space = 0, it's public.
-CREATE VIEW public_blobs AS
-SELECT id FROM blob_visibility WHERE space = 0;
+-- Placements of blobs live in an area everyone reads: what a node gives to
+-- anyone who asks. Use it with EXISTS, since a blob can sit in several areas.
+CREATE VIEW open_placements (blob, area) AS
+SELECT p.blob, p.area
+FROM blob_placements p
+JOIN areas a ON a.id = p.area
+JOIN keyline_nodes kn ON kn.name = a.node
+JOIN keyline_edges e ON e.subject = kn.id
+WHERE p.live
+AND e.audience = (SELECT id FROM keyline_nodes WHERE name = 'anyone')
+AND e.power >= 2;
 
--- Stores the blob links patterns by which the visibility of blobs should propagate.
--- When we insert a blob, we first check if any parent according to these patters is public,
--- and if so, we propagate the visibility downstream recursively according to these rules.
+-- The sync indexes of each area: what peers reconcile. Within an area, every
+-- synced write has a key, index ‖ ts ‖ cid, where the index's key is its name
+-- and version, 00, a parameter such as a document's path, and 00. One row per
+-- index of an area, such as one document's doc.1, with the sum of its items'
+-- hashes, so a whole index summarizes from one row.
+CREATE TABLE sync_indexes (
+    id INTEGER PRIMARY KEY,
+    area INTEGER REFERENCES areas (id) NOT NULL,
+    -- name ‖ 00 ‖ param ‖ 00. Names and parameters never contain 00, so no
+    -- index key is a prefix of another.
+    key BLOB NOT NULL,
+    -- The 256-bit little-endian sum of the items' hashes, mod 2^256.
+    sum BLOB NOT NULL,
+    -- How many items the index holds.
+    count INTEGER NOT NULL,
+    UNIQUE (area, key)
+);
+
+-- The items of the sync indexes: one per write filed in an index. An item's
+-- key is its index's key followed by tail.
+CREATE TABLE sync_items (
+    idx INTEGER REFERENCES sync_indexes (id) ON DELETE CASCADE NOT NULL,
+    -- The write's timestamp in milliseconds as 8 bytes big-endian (0 for
+    -- unsigned blobs), then its CID in binary.
+    tail BLOB NOT NULL,
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    -- SHA-256 of the item's key.
+    hash BLOB NOT NULL,
+    PRIMARY KEY (idx, tail)
+) WITHOUT ROWID;
+
+CREATE INDEX sync_items_by_blob ON sync_items (blob);
+
+-- Stores the blob link patterns along which a claim makes the blobs it reaches live.
+-- A blob is live in an area when a live blob there links to it by one of
+-- these patterns, and the blob is placed in that same area.
 CREATE TABLE blob_visibility_rules (
     source_type TEXT NOT NULL,
     link_type TEXT NOT NULL,
@@ -73,7 +191,7 @@ CREATE TABLE blob_visibility_rules (
     PRIMARY KEY (source_type, link_type, target_type)
 ) WITHOUT ROWID;
 
--- The actual visibility rules for blob visibility propagation.
+-- The rules for making blobs live along links.
 INSERT INTO blob_visibility_rules VALUES
 -- Changes inherit visibility from the changes they depend on.
 ('Change', 'change/dep', 'Change'),
@@ -84,7 +202,10 @@ INSERT INTO blob_visibility_rules VALUES
 ('*', '*', 'DagPB'),
 -- Any blob that has a link of any type to a Raw blob propagates its visibility downstream.
 -- Raw blobs can be linked in Changes, Profiles, and DagPB blobs.
-('*', '*', 'Raw');
+('*', '*', 'Raw'),
+-- Any blob that has a link of any type to an Object propagates its visibility downstream.
+-- An Object is unsigned DAG-CBOR data, such as a schema a document names in its attributes.
+('*', '*', 'Object');
 
 -- Stores some relevant attributes for structural blobs,
 -- which are those blobs that we can understand more deeply than just an opaque blob.
@@ -120,8 +241,18 @@ CREATE INDEX structural_blobs_by_type ON structural_blobs (type, ts, resource, a
 -- structural_blobs instead of scanning all of resource_links) from 250ms to 0.06ms.
 CREATE INDEX structural_blobs_by_ts ON structural_blobs (ts, id);
 
--- Index for tsid.
-CREATE INDEX structural_blobs_by_tsid ON structural_blobs (extra_attrs->>'tsid', author) WHERE extra_attrs->>'tsid' IS NOT NULL;
+-- Index for tsid. Records are looked up by (tsid, account-or-author), and the
+-- latest version is ordered by (ts, hash). Compare the account-or-author expression
+-- against a value without affinity, such as `(SELECT +id FROM public_keys ...)`:
+-- an INTEGER-affinity operand makes SQLite skip the expression's index column.
+CREATE INDEX structural_blobs_by_tsid ON structural_blobs (extra_attrs->>'tsid', COALESCE(extra_attrs->>'account', author), ts DESC, extra_attrs->>'hash' DESC) WHERE extra_attrs->>'tsid' IS NOT NULL;
+-- Account index. Blobs an agent key signed on behalf of an account belong to
+-- that account, so author-filtered reads (the activity feed, discovery) key on
+-- the account-or-author expression. The same affinity caveat as
+-- structural_blobs_by_tsid applies to the operand.
+CREATE INDEX structural_blobs_by_account ON structural_blobs (COALESCE(extra_attrs->>'account', author), ts);
+-- Comments by account, without walking every other blob the account signed.
+CREATE INDEX comments_by_account ON structural_blobs (COALESCE(extra_attrs->>'account', author)) WHERE type = 'Comment';
 
 -- Index for querying capabilities by delegate.
 CREATE INDEX capabilities_by_delegate ON structural_blobs (extra_attrs->>'del', resource, author) WHERE type = 'Capability';
@@ -154,6 +285,17 @@ CREATE TABLE stashed_blobs (
     PRIMARY KEY (id, reason, extra_attrs)
 ) WITHOUT ROWID;
 
+-- What each stashed blob waits for, so whatever arrives wakes the blobs that
+-- wait for it without reading the whole stash: the CID of a blob it misses,
+-- a placement (CID@area), or the principal of a signer it lacks authority for.
+CREATE TABLE stash_waits (
+    key TEXT NOT NULL,
+    blob INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    PRIMARY KEY (key, blob)
+) WITHOUT ROWID;
+
+CREATE INDEX stash_waits_by_blob ON stash_waits (blob);
+
 -- Stores hypermedia resources.
 -- All resources are identified by an IRI[iri],
 -- might have an owner identified by a public key.
@@ -183,7 +325,14 @@ CREATE TABLE spaces (
     last_comment INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE,
     last_comment_time INTEGER NOT NULL DEFAULT (0),
     comment_count INTEGER NOT NULL DEFAULT (0),
-    last_change_time INTEGER NOT NULL DEFAULT (0)
+    last_change_time INTEGER NOT NULL DEFAULT (0),
+    -- Whether any Profile of the space says it's private. Once set, it stays.
+    private INTEGER NOT NULL DEFAULT (0),
+    -- The siteUrl of the newest Profile that names one, and that Profile's
+    -- timestamp and CID, which order Profiles with the same timestamp.
+    site_url TEXT,
+    site_url_ts INTEGER NOT NULL DEFAULT (0),
+    site_url_profile TEXT NOT NULL DEFAULT ('')
 ) WITHOUT ROWID;
 
 -- Index to fullfill the rule of having an index on all foreign keys.
@@ -201,41 +350,12 @@ CREATE TABLE document_generations (
     last_tombstone_ref_time INTEGER NOT NULL DEFAULT (0),
     last_alive_ref_time INTEGER NOT NULL DEFAULT (0),
     is_deleted GENERATED ALWAYS AS (last_tombstone_ref_time > last_alive_ref_time) VIRTUAL,
-    last_comment INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    last_comment_time INTEGER NOT NULL DEFAULT (0),
-    last_activity_time GENERATED ALWAYS AS (MAX(last_comment_time, last_alive_ref_time)) VIRTUAL,
-    comment_count INTEGER NOT NULL DEFAULT (0),
     -- Sorted JSON array of unique author ID values.
     authors JSON NOT NULL DEFAULT ('[]'),
     -- Roaring bitmap of change blob IDs.
     changes BLOB,
-    visibility TEXT NOT NULL DEFAULT '',
-    visibility_timestamp INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (resource, generation, genesis)
 ) WITHOUT ROWID;
-
--- Index to fullfill the rule of having an index on all foreign keys.
-CREATE INDEX document_generations_by_last_comment ON document_generations (last_comment) WHERE last_comment IS NOT NULL;
-
--- Reference facts derived from the current published content of a document.
--- Status is 1 for success and 2 for a failed derivation. Keeping failures
--- explicit prevents readers from treating unknown content as reference-free.
-CREATE TABLE document_reference_summaries (
-    resource INTEGER PRIMARY KEY REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    generation INTEGER NOT NULL,
-    genesis TEXT NOT NULL,
-    heads JSON NOT NULL,
-    status INTEGER NOT NULL CHECK (status IN (1, 2)),
-    has_self_query INTEGER NOT NULL DEFAULT 0
-) WITHOUT ROWID;
-
-CREATE TABLE document_reference_targets (
-    parent INTEGER NOT NULL REFERENCES document_reference_summaries (resource) ON UPDATE CASCADE ON DELETE CASCADE,
-    target_iri TEXT NOT NULL,
-    PRIMARY KEY (parent, target_iri)
-) WITHOUT ROWID;
-
-CREATE INDEX document_reference_targets_by_target ON document_reference_targets (target_iri, parent);
 
 -- Document attribute names, interned by their exact global identity.
 -- `search_key` is the Unicode case-folded form used only for autocomplete.
@@ -275,19 +395,20 @@ CREATE TABLE document_attributes (
 
 CREATE INDEX document_attributes_by_key ON document_attributes (key, kind, value);
 
--- The live version of each comment thread-scoped ID.
+-- The live version of each account-scoped comment ID.
 --
 -- A comment can be edited or deleted, and each version is a separate blob sharing
--- one TSID. The live version is the highest (ts, id) among them, and it counts only
+-- one authority + TSID. The live version is the highest (ts, hash) among them, and it counts only
 -- if it isn't a tombstone -- deleted comments have no row here at all.
 --
 -- Deriving this at query time is what it replaces: the listing queries used to run a
 -- ROW_NUMBER() window over every comment blob in the requested scope on every
 -- request, which was 37ms of a 60ms ListDirectory call on a 6.2 GB production
--- database. Which blob wins a TSID is a fact about the data, not about the request,
+-- database. Which blob wins an authority + TSID is a fact about the data, not about the request,
 -- so it's settled once, when the blob is indexed (see updateCommentLive).
-CREATE TABLE comment_live (
-    tsid TEXT PRIMARY KEY,
+CREATE TABLE comments_live (
+    authority INTEGER REFERENCES public_keys (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
+    tsid TEXT NOT NULL,
     -- The winning blob. Also the value listings report as `last_comment`.
     blob_id INTEGER REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
     -- Genesis CID of the document this comment targets, resolved from the comment's
@@ -298,12 +419,16 @@ CREATE TABLE comment_live (
     -- The resource the comment targeted: its *location* when it was written. Used
     -- only to attribute the comment to a space, never to a document.
     resource INTEGER REFERENCES resources (id) ON UPDATE CASCADE ON DELETE CASCADE NOT NULL,
-    ts INTEGER NOT NULL
+    ts INTEGER NOT NULL,
+    -- The winning blob's hash prefix (extra_attrs->>'hash' on its structural blob),
+    -- which breaks timestamp ties when picking the latest comment.
+    hash TEXT NOT NULL,
+    PRIMARY KEY (authority, tsid)
 ) WITHOUT ROWID;
 
-CREATE INDEX comment_live_by_genesis ON comment_live (genesis, ts);
-CREATE INDEX comment_live_by_resource ON comment_live (resource, ts);
-CREATE INDEX comment_live_by_blob ON comment_live (blob_id);
+CREATE INDEX comments_live_by_genesis ON comments_live (genesis, ts, hash, blob_id);
+CREATE INDEX comments_live_by_resource ON comments_live (resource, ts, hash, blob_id);
+CREATE INDEX comments_live_by_blob ON comments_live (blob_id);
 
 -- Comment activity per document, keyed by genesis: what the listings read.
 --
@@ -315,10 +440,10 @@ CREATE INDEX comment_live_by_blob ON comment_live (blob_id);
 -- 6 of 1766 redirect edges pointed at a different genesis, and one of them was
 -- crediting 293 comments from /tech-talks onto /tech.
 --
--- It also replaces document_generations.comment_count, which counted only against
--- generations satisfying containsAllChanges and skipped comments whose target
--- changes weren't indexed yet: too low for 1141 of the 1489 resources that had
--- comments, 5062 counted against 11964 real ones.
+-- It replaced per-generation comment counts, which counted only against
+-- generations containing the comment's target version and skipped comments
+-- whose target changes weren't indexed yet: too low for 1141 of the 1489
+-- resources that had comments, 5062 counted against 11964 real ones.
 CREATE TABLE document_comment_stats (
     genesis TEXT PRIMARY KEY,
     comment_count INTEGER NOT NULL,
@@ -340,6 +465,15 @@ CREATE TABLE blob_links (
     PRIMARY KEY (source, type, target)
 ) WITHOUT ROWID;
 
+-- Links with the types of their ends, for the visibility rules.
+-- A target has a type only once we have its data: the type it was indexed as, or
+-- Raw for a stored blob with the raw codec (85), which is never indexed. A target
+-- we don't have or haven't indexed matches no rule, so no visibility is assigned
+-- to it until it arrives, and then its own visibility check picks up the links.
+-- A stored DAG-CBOR blob is typed by its indexer: one of our signed types, or
+-- Object when it is unsigned data. One that no indexer took (a signed blob of a
+-- type we don't know, or one still waiting for its dependencies) stays untyped,
+-- so it never inherits visibility.
 CREATE VIEW blob_links_with_types (
     source,
     source_type,
@@ -352,10 +486,11 @@ SELECT
     COALESCE(sb1.type, 'Raw') AS source_type,
     bl.type AS link_type,
     bl.target,
-    COALESCE(sb2.type, 'Raw') AS target_type
+    COALESCE(sb2.type, CASE WHEN b2.codec = 85 AND b2.size >= 0 THEN 'Raw' END) AS target_type
 FROM blob_links bl
 LEFT JOIN structural_blobs sb1 ON sb1.id = bl.source
-LEFT JOIN structural_blobs sb2 ON sb2.id = bl.target;
+LEFT JOIN structural_blobs sb2 ON sb2.id = bl.target
+LEFT JOIN blobs b2 ON b2.id = bl.target;
 
 CREATE UNIQUE INDEX blob_backlinks ON blob_links (target, type, source);
 
@@ -456,33 +591,32 @@ CREATE TABLE domains (
     last_error TEXT
 ) WITHOUT ROWID;
 
--- Stores text content to to a full text search
+-- Full-text search. Each distinct non-empty text has one row, however many
+-- blocks, versions and documents carry it, so a text is tokenized and embedded
+-- once. Where a text occurs is recorded in fts_index.
 -- https://sqlite.org/fts5.html.
-
 CREATE VIRTUAL TABLE fts USING fts5(
     -- The text content to be indexed.
-    raw_content,
-    -- The type of the content being indexed. It could be
-    -- a title, a document body, or a comment.
-    type UNINDEXED,
-    -- The id of the blob of the blob containting the change.
-    -- With the raw_contnet in it.
-    blob_id UNINDEXED,
-    -- The ID of the block that contains the content.
-    -- Only relevant on type=document,comment.
-    block_id UNINDEXED,
-    -- The version of the document that contains
-    -- the change. Only relevant on type=document,comment
-    version UNINDEXED
+    raw_content
 );
 
--- Since we cannot create indexes on virtual tables,
--- we create a separate table to store the FTS index.
--- This is needed to speed up the search of what FTSentries
--- we have to update when a blob is updated.
+-- The hash of each fts row's text, to find an already indexed text on insert.
+CREATE TABLE fts_texts (
+    -- The rowid of the fts row.
+    id INTEGER PRIMARY KEY,
+    -- SHA-256 of the text.
+    hash BLOB UNIQUE NOT NULL
+);
+
+-- One row per occurrence of a text: a block, title, comment, profile or
+-- contact at a version. A block that only moves gets an occurrence pointing at
+-- its existing text instead of a copy of the text.
 CREATE TABLE fts_index (
-    -- The rowid of the FTS entry.
-    rowid INTEGER PRIMARY KEY,
+    -- The occurrence ID.
+    id INTEGER PRIMARY KEY,
+    -- The fts rowid of the text, or NULL for empty content, which marks a
+    -- deleted block.
+    text INTEGER,
     -- The blob ID of the blob that contains the content.
     blob_id INTEGER NOT NULL,
     -- The version of the document that contains the content.
@@ -495,7 +629,10 @@ CREATE TABLE fts_index (
     ts INTEGER,
     -- The genesis blob ID of the content being indexed.
     genesis_blob INTEGER
-) WITHOUT ROWID;
+);
+CREATE INDEX fts_index_by_text ON fts_index (text, type) WHERE text IS NOT NULL;
+-- The newest text of a block within a document, read when the block moves.
+CREATE INDEX fts_index_by_genesis_block ON fts_index (genesis_blob, block_id) WHERE text IS NOT NULL;
 CREATE INDEX fts_index_by_blob ON fts_index (blob_id);
 CREATE INDEX fts_index_by_version ON fts_index (version);
 CREATE INDEX fts_index_by_block ON fts_index (block_id);
@@ -520,38 +657,3 @@ CREATE TABLE embeddings_index (
     fts_id INTEGER PRIMARY KEY
 );
 
--- Maintained RBSR fingerprint index.
--- Each rbsr_scope is one reconciliation scope, identified by its resource IRI
--- and a single kind enum. The kind flattens what used to be separate recursion
--- flags and a blob-type allowlist into one dimension: anything we need to filter
--- is its own kind rather than a per-scope filter column. The wire protocol
--- version is intentionally NOT part of the identity — canonicalization only
--- changes advertised codecs, never which blobs belong to a scope, so it is
--- applied at serve time; a protocol bump just rebuilds the index.
--- rbsr_item holds the resolved blob set for the scope, maintained incrementally
--- by the syncing oracle so reconciliation no longer rebuilds the set per round.
-CREATE TABLE rbsr_scope (
-    id INTEGER PRIMARY KEY,
-    -- The discovery key's resource IRI.
-    iri TEXT NOT NULL,
-    -- Reconciliation scope kind: 0=exact (IRI only), 1=depth_one (direct
-    -- children), 2=recursive (full subtree), 3=dir_structure (depth_one
-    -- restricted to Ref+Change, the root-first directory pass).
-    kind INTEGER NOT NULL,
-    -- 1 once materialized from collectBlobs; 0 means it must be re-materialized
-    -- before serving (first use, post-reindex, or repair).
-    materialized INTEGER NOT NULL DEFAULT 0,
-    -- Unix seconds of last access, used to evict idle scopes from the working set.
-    last_access INTEGER NOT NULL DEFAULT 0,
-    UNIQUE (iri, kind)
-);
-
--- The resolved blob set for each maintained scope.
-CREATE TABLE rbsr_item (
-    scope INTEGER NOT NULL REFERENCES rbsr_scope (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    blob INTEGER NOT NULL REFERENCES blobs (id) ON UPDATE CASCADE ON DELETE CASCADE,
-    PRIMARY KEY (scope, blob)
-) WITHOUT ROWID;
-
--- The scope column is covered by the primary key's leading column; index blob.
-CREATE INDEX rbsr_item_by_blob ON rbsr_item (blob);

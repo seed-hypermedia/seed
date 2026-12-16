@@ -3,12 +3,15 @@ import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import {type DocumentMachineEvent} from '@shm/shared/models/document-machine'
 import {useAccount} from '@shm/shared/models/entity'
 import {
+  selectCanToggleDraftHidden,
+  selectDiscardChildDraftIds,
   selectDocument,
   selectDraftHidden,
   selectDraftId,
   selectEffectivePublishPath,
   selectMetadata,
   selectPublishPath,
+  selectRebaseConflict,
   selectRenameError,
   selectRenameState,
   selectSaveIndicatorStatus,
@@ -16,15 +19,18 @@ import {
   useDocumentSend,
 } from '@shm/shared/models/use-document-machine'
 import {useUnpublishedChangeCount} from '@shm/shared/models/use-unpublished-change-count'
+import {getRoutePanel, type DocumentPanelRoute} from '@shm/shared/routes'
 import {type AnyTimestamp, formattedDateMedium, formattedDateShort, normalizeDate} from '@shm/shared/utils/date'
+import {useNavRoute} from '@shm/shared/utils/navigation'
 import {pathNameify} from '@shm/shared/utils/path'
-import {Check, ChevronRight, Clock, Copy, EyeOff, FileDiff, Info, Pencil, Trash, X} from 'lucide-react'
+import {Check, ChevronRight, Clock, Copy, Eye, EyeOff, FileDiff, Pencil, Trash, X} from 'lucide-react'
 import React, {forwardRef, useCallback, useEffect, useRef, useState} from 'react'
 import {Button} from './button'
 import {PathInput} from './path-input'
 import {Popover, PopoverAnchor, PopoverContent} from './components/popover'
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from './components/dialog'
 import {copyTextToClipboard} from './copy-to-clipboard'
+import {isDocumentVersionsPanelRoute} from './document-versions-panel'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {Separator} from './separator'
 import {Spinner} from './spinner'
@@ -86,7 +92,7 @@ export type EditingToolbarCallbacks = {
   /** Resolve the public URL where this doc is/will be available. */
   getDocumentUrl?: (docId: UnpackedHypermediaId) => string | null
   /** Confirm + perform discard. Desktop opens delete-draft dialog; web shows a simple confirm. */
-  onDiscardConfirm?: (draftId: string, send: (e: DocumentMachineEvent) => void) => void
+  onDiscardConfirm?: (draftId: string, send: (e: DocumentMachineEvent) => void, childDraftIds?: string[]) => void
   /** Navigate to document versions panel. Row hidden when undefined. */
   onGoToVersions?: (docId: UnpackedHypermediaId) => void
   /**
@@ -144,6 +150,10 @@ export function PublishPopoverBody({
   publishButtonRef,
   getDocumentUrl,
   onGoToVersions,
+  conflict,
+  isOwnConflict,
+  onPublishAnyway,
+  onReloadLatest,
 }: {
   docId: UnpackedHypermediaId
   changeCount: number
@@ -154,6 +164,14 @@ export function PublishPopoverBody({
   unpublishedChildCount?: number
   /** The primary publish action, so the popover can focus it on open. */
   publishButtonRef?: React.Ref<HTMLButtonElement>
+  /** Rebase conflict state, or null when there is no conflict. */
+  conflict?: {conflictedBlockIds: string[]; author: string | null; authorId: string | null; resolving: boolean} | null
+  /** Whether the conflict was authored by the current signing account (another window). */
+  isOwnConflict?: boolean
+  /** Publish anyway: dismiss the conflict and publish the draft from its current base deps. */
+  onPublishAnyway?: () => void
+  /** Reload latest: take the latest published version of the conflicted blocks. */
+  onReloadLatest?: () => void
 } & EditingToolbarCallbacks) {
   const publishedDoc = useDocumentSelector(selectDocument)
   const metadata = useDocumentSelector(selectMetadata)
@@ -161,7 +179,12 @@ export function PublishPopoverBody({
   const renameError = useDocumentSelector(selectRenameError)
   const persistedPublishPath = useDocumentSelector(selectPublishPath)
   const effectivePath = useDocumentSelector(selectEffectivePublishPath)
+  const canToggleDraftHidden = useDocumentSelector(selectCanToggleDraftHidden)
+  const draftHidden = useDocumentSelector(selectDraftHidden)
   const send = useDocumentSend()
+  const route = useNavRoute()
+  const panelRoute = getRoutePanel(route) as DocumentPanelRoute | null
+  const versionsPanelOpen = isDocumentVersionsPanelRoute(panelRoute)
 
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeDoc = homeDraftOverride ?? (docId.path?.length ?? 0) === 0
@@ -357,60 +380,107 @@ export function PublishPopoverBody({
       <div className="-mx-3 flex items-center gap-3 rounded px-3 py-2.5 text-sm">
         <FileDiff className="text-muted-foreground size-5" />
         <span className="flex-1">
-          {changeCount === 0 ? 'No changes to publish' : `${changeCount} ${changeCount === 1 ? 'change' : 'changes'}`}
+          {changeCount === 0
+            ? 'No changes to publish'
+            : `${changeCount} ${changeCount === 1 ? 'change' : 'changes'}${draftHidden ? ' hidden' : ''}`}
         </span>
-        {!!publishedDoc?.version ? (
-          <Tooltip content="Preview published version">
+        {canToggleDraftHidden ? (
+          <Tooltip content={draftHidden ? 'Show my changes' : 'Hide my changes'}>
             <Button
               size="icon"
               variant="ghost"
-              aria-label="Preview published version"
+              aria-label={draftHidden ? 'Show my changes' : 'Hide my changes'}
               className="text-muted-foreground -my-2 size-7 shrink-0"
               onClick={() => {
-                send({type: 'draftHidden.set', hidden: true})
+                send({type: 'draftHidden.set', hidden: !draftHidden})
                 onClose()
+                if (!draftHidden && !versionsPanelOpen) {
+                  onGoToVersions?.(docId)
+                }
               }}
             >
-              <EyeOff className="size-4" />
+              {draftHidden ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
             </Button>
           </Tooltip>
         ) : null}
       </div>
 
       {unpublishedChildCount > 0 ? (
-        <div className="border-warning bg-warning/10 text-warning-foreground -mx-2 rounded-md border px-4 py-3 text-sm">
-          <p className="font-medium">
-            {unpublishedChildCount === 1
-              ? 'This document embeds an unpublished draft.'
-              : `This document embeds ${unpublishedChildCount} unpublished drafts.`}
-          </p>
-          <p className="text-muted-foreground mt-1">
-            Publish {unpublishedChildCount === 1 ? 'it' : 'them'} first before publishing this document.
-          </p>
-        </div>
+        <p className="text-muted-foreground -mx-2 px-4 text-sm">
+          {unpublishedChildCount === 1
+            ? 'An unpublished document stays in your draft until you publish it.'
+            : `${unpublishedChildCount} unpublished documents stay in your draft until you publish them.`}
+        </p>
       ) : null}
 
       <Separator className="bg-black/10 dark:bg-white/10" />
 
-      <div className="flex flex-col gap-2 pt-1">
-        <Button
-          ref={publishButtonRef}
-          size="default"
-          variant={publishDisabled ? 'ghost' : 'brand'}
-          className={cn(
-            'h-11 text-base font-semibold',
-            publishDisabled &&
-              'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 disabled:opacity-100 dark:bg-neutral-800 dark:text-neutral-400',
-          )}
-          disabled={publishDisabled}
-          onClick={() => onPublish()}
-        >
-          Publish: Make it live now
-        </Button>
-        <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
-          Cancel
-        </Button>
-      </div>
+      {conflict ? (
+        <div className="flex flex-col gap-2 pt-1">
+          {(() => {
+            const n = conflict.conflictedBlockIds.length
+            const who = conflict.author ?? 'Another author'
+            return (
+              <p role="status" className="text-muted-foreground -mx-2 px-4 text-sm">
+                {isOwnConflict
+                  ? `This draft is open in another window, where ${n} ${
+                      n === 1 ? 'block was' : 'blocks were'
+                    } also changed and published. Choose which version to keep.`
+                  : `${who} also changed ${n} ${
+                      n === 1 ? 'block' : 'blocks'
+                    } you edited. Choose which version to keep.`}
+              </p>
+            )
+          })()}
+          <Button
+            ref={publishButtonRef}
+            size="default"
+            variant="brand"
+            className={cn(
+              'h-11 text-base font-semibold',
+              publishDisabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100',
+            )}
+            disabled={publishDisabled || conflict.resolving}
+            onClick={() => onPublishAnyway?.()}
+          >
+            Publish anyway
+          </Button>
+          <Button
+            size="default"
+            variant="outline"
+            className="h-10 text-base"
+            disabled={conflict.resolving}
+            onClick={() => onReloadLatest?.()}
+          >
+            {conflict.resolving ? 'Reloading latest…' : 'Reload latest'}
+          </Button>
+          <p className="text-muted-foreground -mx-2 px-4 text-xs">
+            Reload latest keeps your other edits and uses the latest published version of the conflicting blocks.
+          </p>
+          <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 pt-1">
+          <Button
+            ref={publishButtonRef}
+            size="default"
+            variant={publishDisabled ? 'ghost' : 'brand'}
+            className={cn(
+              'h-11 text-base font-semibold',
+              publishDisabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100',
+            )}
+            disabled={publishDisabled}
+            onClick={() => onPublish()}
+          >
+            Publish: Make it live now
+          </Button>
+          <Button size="default" variant="ghost" className="h-10 text-base" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
@@ -450,36 +520,29 @@ function isContentEditable(element: Element): boolean {
   return !!host && host.getAttribute('contenteditable') !== 'false'
 }
 
-function canPublishDocument({
-  changeCount,
-  unpublishedChildCount,
-}: {
-  changeCount: number
-  unpublishedChildCount: number
-}) {
-  return changeCount > 0 && unpublishedChildCount === 0
+function canPublishDocument({changeCount}: {changeCount: number}) {
+  return changeCount > 0
 }
 
 /** Trigger button for the Publish popover. */
-const PublishTrigger = forwardRef<HTMLButtonElement, {canPublish: boolean; onClick: (e: React.MouseEvent) => void}>(
-  ({canPublish, onClick}, ref) => {
-    return (
-      <Button
-        ref={ref}
-        size="sm"
-        variant={canPublish ? 'green' : 'ghost'}
-        className={cn(
-          'gap-1.5',
-          !canPublish &&
-            'bg-neutral-100 text-neutral-500 hover:bg-neutral-100 dark:bg-neutral-800 dark:text-neutral-400',
-        )}
-        onClick={onClick}
-      >
-        <span>Publish</span>
-      </Button>
-    )
-  },
-)
+const PublishTrigger = forwardRef<
+  HTMLButtonElement,
+  {canPublish: boolean; disabled?: boolean; onClick: (e: React.MouseEvent) => void}
+>(({canPublish, disabled, onClick}, ref) => {
+  const enabled = canPublish && !disabled
+  return (
+    <Button
+      ref={ref}
+      size="sm"
+      variant={enabled ? 'green' : 'ghost'}
+      disabled={disabled}
+      className={cn('gap-1.5', !enabled && 'bg-muted text-muted-foreground hover:bg-muted disabled:opacity-100')}
+      onClick={onClick}
+    >
+      <span>Publish</span>
+    </Button>
+  )
+})
 PublishTrigger.displayName = 'PublishTrigger'
 
 /**
@@ -509,21 +572,25 @@ export function PublishButtonWithPopover({
 } & EditingToolbarCallbacks) {
   const draftId = useDocumentSelector(selectDraftId)
   const publishedDoc = useDocumentSelector(selectDocument)
+  const draftHidden = useDocumentSelector(selectDraftHidden)
+  const conflict = useDocumentSelector(selectRebaseConflict)
+  const signingAccountId = useDocumentSelector((s) => s.context.signingAccountId)
+  const isOwnConflict = !!conflict?.authorId && conflict.authorId === signingAccountId
   const isUnpublishedDraft = !!draftId && !publishedDoc?.version
   const changeCount = useUnpublishedChangeCount()
   const showPublish = !hidePublishWhenClean || isUnpublishedDraft || changeCount > 0
   const effectiveUnpublishedChildCount = Math.max(unpublishedChildCount, getUnpublishedChildCount?.() ?? 0)
-  const canPublish = canPublishDocument({
-    changeCount,
-    unpublishedChildCount: effectiveUnpublishedChildCount,
-  })
+  // Publish stays in place while the draft is hidden — it anchors the popover —
+  // but is disabled until the draft shows again.
+  const canPublish = canPublishDocument({changeCount}) && !draftHidden
   const send = useDocumentSend()
+  const discardChildDraftIds = useDocumentSelector(selectDiscardChildDraftIds)
 
   const popoverState = usePopoverState()
 
   const editingTrailingItems: MenuItemType[] = []
 
-  if (draftId && (isUnpublishedDraft || changeCount > 0)) {
+  if (draftId && (isUnpublishedDraft || changeCount > 0 || effectiveUnpublishedChildCount > 0)) {
     editingTrailingItems.push({
       key: 'discard-changes',
       label: isUnpublishedDraft ? 'Delete Draft' : 'Discard Changes',
@@ -531,7 +598,7 @@ export function PublishButtonWithPopover({
       variant: 'destructive' as const,
       onClick: () => {
         if (onDiscardConfirm) {
-          onDiscardConfirm(draftId, send)
+          onDiscardConfirm(draftId, send, discardChildDraftIds)
         } else {
           send({type: 'edit.discard'})
         }
@@ -546,6 +613,13 @@ export function PublishButtonWithPopover({
 
   const publishNow = () => {
     if (!canPublish) return
+    // While a rebase conflict is unresolved, Publish opens the popover so the
+    // user can pick "Publish anyway" or "Reload latest" instead of silently
+    // doing nothing. This also covers the Cmd/Ctrl+Enter shortcut.
+    if (conflict) {
+      popoverState.onOpenChange(true)
+      return
+    }
     popoverState.onOpenChange(false)
     // Signed-out drafts hand off to account creation instead of publishing directly.
     if (onPublishIntercept?.()) return
@@ -553,13 +627,22 @@ export function PublishButtonWithPopover({
     send({type: 'publish.start'})
   }
 
+  const publishAnyway = () => {
+    if (!canPublish) return
+    send({type: 'rebase.dismiss'})
+    popoverState.onOpenChange(false)
+    if (onPublishIntercept?.()) return
+    send({type: 'edit.start'})
+    send({type: 'publish.start'})
+  }
+
+  const reloadLatest = () => {
+    // Keep the popover open; it re-renders without the conflict once merged.
+    send({type: 'rebase.resolveWithLatest'})
+  }
+
   const handlePublishTriggerClick = (e: React.MouseEvent) => {
     e.preventDefault()
-    const livePeekAtClick = getUnpublishedChildCount?.() ?? 0
-    if (livePeekAtClick > 0 || !canPublish) {
-      popoverState.onOpenChange(true)
-      return
-    }
     popoverState.onOpenChange(!popoverState.open)
   }
 
@@ -622,7 +705,7 @@ export function PublishButtonWithPopover({
       {showPublish ? (
         <Popover open={popoverState.open} onOpenChange={popoverState.onOpenChange}>
           <PopoverAnchor asChild>
-            <PublishTrigger canPublish={canPublish} onClick={handlePublishTriggerClick} />
+            <PublishTrigger canPublish={canPublish} disabled={draftHidden} onClick={handlePublishTriggerClick} />
           </PopoverAnchor>
           <PopoverContent
             tabIndex={-1}
@@ -640,49 +723,16 @@ export function PublishButtonWithPopover({
               publishButtonRef={publishButtonRef}
               getDocumentUrl={getDocumentUrl}
               onGoToVersions={onGoToVersions}
+              conflict={conflict}
+              isOwnConflict={isOwnConflict}
+              onPublishAnyway={publishAnyway}
+              onReloadLatest={reloadLatest}
             />
           </PopoverContent>
         </Popover>
       ) : null}
       <OptionsDropdown menuItems={allItems} align="end" side="bottom" />
     </div>
-  )
-}
-
-/**
- * Top-bar chrome shown while a draft is hidden to preview the published version: a
- * "Show changes" restore button next to an info affordance explaining the preview.
- * Exported for testing.
- */
-export function DraftHiddenActions() {
-  const draftHidden = useDocumentSelector(selectDraftHidden)
-  const draftId = useDocumentSelector(selectDraftId)
-  const send = useDocumentSend()
-  if (!draftHidden || !draftId) return null
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      onClick={() => send({type: 'draftHidden.set', hidden: false})}
-      data-testid="draft-hidden-actions"
-    >
-      Show changes
-      <Tooltip
-        asChild
-        side="bottom"
-        content="You're viewing the latest published version. Click “Show changes” to go back to your unpublished changes."
-      >
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label="About the published preview"
-          className="text-muted-foreground -mr-1 inline-flex items-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Info className="size-3.5" />
-        </span>
-      </Tooltip>
-    </Button>
   )
 }
 
@@ -717,32 +767,6 @@ export function EditingDocToolsRight({
         existingMenuItems={existingMenuItems}
         unpublishedChildCount={unpublishedChildCount}
         hidePublishWhenClean={hidePublishWhenClean}
-        {...callbacks}
-      />
-    </div>
-  )
-}
-
-/**
- * Slim toolbar shown when a draft exists but not actively editing.
- * Must be rendered inside DocumentMachineProvider.
- */
-export function DraftActionsToolbar({
-  docId,
-  existingMenuItems,
-  unpublishedChildCount,
-  ...callbacks
-}: {
-  docId: UnpackedHypermediaId
-  existingMenuItems: MenuItemType[]
-  unpublishedChildCount?: number
-} & EditingToolbarCallbacks) {
-  return (
-    <div className="flex items-center gap-1">
-      <PublishButtonWithPopover
-        docId={docId}
-        existingMenuItems={existingMenuItems}
-        unpublishedChildCount={unpublishedChildCount}
         {...callbacks}
       />
     </div>

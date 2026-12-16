@@ -84,7 +84,7 @@ const rootComment: HMComment = {
   content: [{block: {id: 'root-text', type: 'Paragraph', text: 'Root message', attributes: {}}}],
   createTime: '2026-01-01T00:00:00Z',
   updateTime: '2026-01-01T00:00:00Z',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 }
 const reply: HMComment = {
   ...rootComment,

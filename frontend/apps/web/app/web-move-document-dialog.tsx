@@ -41,9 +41,6 @@ import {
 } from './document-edit/web-draft-db'
 
 export type WebMoveDocumentDialogInput = DocumentDestinationDialogInput
-
-export type WebDocumentDestinationMode = 'move' | 'republish'
-
 export type WebMoveDocumentDialogOptions = {
   signingAccountId?: string
   capabilityId?: string
@@ -60,9 +57,6 @@ type PlannedMove = {
 export function useWebDocumentDestinationDialog(options: WebMoveDocumentDialogOptions) {
   return useAppDialog<WebMoveDocumentDialogInput>((props) => <WebDocumentDestinationDialog {...props} {...options} />)
 }
-
-/** Opens the web move dialog for published documents. */
-export const useWebMoveDocumentDialog = useWebDocumentDestinationDialog
 
 /** Adapts the shared destination dialog to web move publishing. */
 export function WebDocumentDestinationDialog({
@@ -604,9 +598,6 @@ function getMoveCleanupInputsForMoves(
 
 function invalidateMoveQueries(moves: PlannedMove[]) {
   invalidateQueries([queryKeys.DOC_LIST_DIRECTORY], {refetchType: 'all'})
-  new Set(moves.flatMap(({from, to}) => [from.uid, to.uid])).forEach((uid) => {
-    invalidateQueries([queryKeys.DOC_LIST_UNREFERENCED, uid], {refetchType: 'all'})
-  })
   moves.forEach(({from, to}) => {
     const affectedIds = [from, to]
     affectedIds.forEach((id) => {

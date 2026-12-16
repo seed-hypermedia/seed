@@ -8,8 +8,9 @@ import {Bot} from 'lucide-react'
 import type React from 'react'
 
 /**
- * The right edge of a session row: any unread or working state in words, then how long ago the chat
- * last moved, with the exact time on hover. No colored dots here: they were removed on purpose (#1310).
+ * The right edge of a session row: "Working" or "Running a tool" while the agent is busy, then how
+ * long ago the chat last moved, with the exact time on hover. An unread chat gets no words here
+ * ("New reply" told the reader nothing), and no colored dots: they were removed on purpose (#1310).
  * Errors replace the time, since the time says nothing useful about a broken chat.
  */
 function SessionRowMeta({
@@ -30,8 +31,7 @@ function SessionRowMeta({
         <span className="text-destructive">Error</span>
       ) : (
         <>
-          {/* Unread or working state stays visible as words ("New reply", "Working"), never a dot. */}
-          {activity ? <span className="text-foreground">{activity.short}</span> : null}
+          {activity && !activity.unread ? <span className="text-foreground">{activity.short}</span> : null}
           <span title={activity ? `${activity.label} · ${formattedDateMedium(date)}` : formattedDateMedium(date)}>
             {formattedTimeAgo(date)}
           </span>
@@ -44,7 +44,8 @@ function SessionRowMeta({
 /**
  * One top-level session in a list: title with how long ago it moved on the right, the agent's own
  * description, and the disclosure of any sub-sessions. `agentName` labels the row in lists that
- * span several agents. `compact` is the narrow column of the assistant sidebar.
+ * span several agents. `compact` is the narrow column of the assistant sidebar, where that label
+ * is a tag in the title's own line of text that opens the agent's page.
  */
 export function SessionListItem({
   session,
@@ -53,6 +54,7 @@ export function SessionListItem({
   onOpen,
   onOpenSession,
   onOpenTrigger,
+  onOpenAgent,
   agentName,
   activity,
   compact = false,
@@ -66,6 +68,8 @@ export function SessionListItem({
   /** Opens a sub-session listed under this one. */
   onOpenSession?: (session: SessionInfo, event: React.MouseEvent<HTMLButtonElement>) => void
   onOpenTrigger?: () => void
+  /** Opens the agent's own page, from the agent tag of a compact row. */
+  onOpenAgent?: (event: React.MouseEvent<HTMLButtonElement>) => void
   /** Something unread in the chat, or the agent working in it. */
   activity?: AgentRowActivity | null
   compact?: boolean
@@ -97,23 +101,46 @@ export function SessionListItem({
     ) : null
 
   if (compact) {
-    const subtitle = [agentName, session.description].filter(Boolean).join(' · ')
     return (
-      <div className="hover:bg-muted flex flex-col items-start rounded-md px-2 py-1.5 transition-colors">
-        <button type="button" className="flex w-full flex-col gap-0.5 text-left" onClick={onOpen}>
-          <span className="flex w-full items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
-            <SessionRowMeta
-              activity={activity}
-              status={session.status}
-              updatedAt={session.updatedAt}
-              className="text-xs"
-            />
-          </span>
-          {subtitle ? <span className="text-muted-foreground w-full truncate text-xs">{subtitle}</span> : null}
-        </button>
-        {trigger}
-        {children}
+      // The title button's stretched ::after makes the whole row open the session, while the agent
+      // tag sits above it as its own button: a button cannot hold another button.
+      <div className="hover:bg-muted relative flex flex-col items-start rounded-md px-2 py-1.5 transition-colors">
+        <div className="flex w-full items-start gap-2">
+          <div className="min-w-0 flex-1 text-sm leading-5 font-medium break-words">
+            <button type="button" className="inline text-left after:absolute after:inset-0" onClick={onOpen}>
+              {title}
+            </button>
+            {agentName ? (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  data-agent-tag
+                  className="border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground relative z-10 inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 align-middle font-mono text-[11px] leading-4 font-normal transition-colors"
+                  title={`Open ${agentName}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenAgent?.(event)
+                  }}
+                >
+                  <Bot className="size-3 flex-none" aria-hidden />
+                  <span className="truncate">{agentName}</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+          <SessionRowMeta
+            activity={activity}
+            status={session.status}
+            updatedAt={session.updatedAt}
+            className="text-xs leading-5"
+          />
+        </div>
+        {session.description ? (
+          <span className="text-muted-foreground w-full truncate text-xs">{session.description}</span>
+        ) : null}
+        {trigger ? <div className="relative z-10">{trigger}</div> : null}
+        {children ? <div className="relative z-10 w-full">{children}</div> : null}
       </div>
     )
   }

@@ -111,8 +111,14 @@ type OpenSpan = {type: string; start: number; family?: string; link?: string; at
  * autolinks (hm:// → Embed, else Link) and backslash escapes. Markers are
  * matched with a stack, so well-nested output from the emitter parses
  * exactly; mis-nested hand-written input degrades gracefully.
+ *
+ * A bare `http://` or `https://` URL in running text becomes a Link over
+ * itself, so a pasted URL is always clickable. It stays plain text inside a
+ * code span, or with its colon escaped (`https\://…`). `bareUrls: false`
+ * turns this off, for text that is already the label of a link.
  */
-export function parseInlineFormatting(raw: string): InlineParseResult {
+export function parseInlineFormatting(raw: string, options: {bareUrls?: boolean} = {}): InlineParseResult {
+  const bareUrls = options.bareUrls !== false
   const annotations: Annotation[] = []
   const stack: OpenSpan[] = []
   let text = ''
@@ -275,9 +281,21 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
     if (ch === '!' && raw[i + 1] === '[') {
       const link = readLink(raw, i + 1)
       if (link) {
-        const parsed = parseInlineFormatting(link.label)
+        const parsed = parseInlineFormatting(link.label, {bareUrls: false})
         appendParsed(parsed)
         i = link.end
+        continue
+      }
+    }
+
+    // Bare URL: https://… written straight into the text.
+    if (bareUrls && (ch === 'h' || ch === 'H') && !/[A-Za-z0-9]/.test(raw[i - 1] ?? '')) {
+      const bare = readBareUrl(raw, i)
+      if (bare) {
+        const start = text.length
+        text += bare.url
+        annotations.push({type: 'Link', starts: [start], ends: [text.length], link: bare.url})
+        i = bare.end
         continue
       }
     }
@@ -304,7 +322,7 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
           i = link.end
           continue
         }
-        const parsed = parseInlineFormatting(link.label)
+        const parsed = parseInlineFormatting(link.label, {bareUrls: false})
         const start = text.length
         appendParsed(parsed)
         if (text.length > start) {
@@ -340,6 +358,41 @@ export function parseInlineFormatting(raw: string): InlineParseResult {
 function findLastIndex<T>(arr: T[], pred: (item: T) => boolean): number {
   for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i]!)) return i
   return -1
+}
+
+const BARE_URL = /^https?:\/\/(?:\\[!-/:-@[-`{-~]|[^\s<>`\\])+/i
+const BARE_URL_CLOSERS: Record<string, string> = {')': '(', ']': '['}
+
+/**
+ * Read a bare `http(s)://` URL starting at `from`. It runs to the next whitespace, `<`, `>` or
+ * backtick; backslash escapes inside it are decoded. Punctuation at its end belongs to the
+ * sentence, not the URL, and so does a closing bracket the URL never opened: `(see https://a.b/c).`
+ * links `https://a.b/c`. Returns the URL and the index in `s` just past it.
+ */
+function readBareUrl(s: string, from: number): {url: string; end: number} | null {
+  if (s.slice(from, from + 4).toLowerCase() !== 'http') return null
+  const match = BARE_URL.exec(s.slice(from))
+  if (!match) return null
+  // One entry per URL character, with the index in `s` just past it.
+  const chars: {ch: string; end: number}[] = []
+  for (let i = from; i < from + match[0].length; i++) {
+    if (s[i] === '\\') i++
+    chars.push({ch: s[i]!, end: i + 1})
+  }
+  for (;;) {
+    const last = chars[chars.length - 1]
+    if (!last) return null
+    const opener = BARE_URL_CLOSERS[last.ch]
+    if (opener) {
+      let depth = 0
+      for (const c of chars) depth += c.ch === opener ? 1 : c.ch === last.ch ? -1 : 0
+      if (depth >= 0) break
+    } else if (!/[?!.,:;*_~'"]/.test(last.ch)) break
+    chars.pop()
+  }
+  const url = chars.map((c) => c.ch).join('')
+  if (!/^https?:\/\/[^/?#]*[A-Za-z0-9]/i.test(url)) return null
+  return {url, end: chars[chars.length - 1]!.end}
 }
 
 /** Find the next run of exactly `n` backticks at or after `from`. */
@@ -597,7 +650,7 @@ function createMathNode(text: string, comment?: BlockComment): BlockNode {
 }
 
 function createImageNode(alt: string, url: string, comment?: BlockComment): BlockNode {
-  const {text, annotations} = parseInlineFormatting(alt)
+  const {text, annotations} = parseInlineFormatting(alt, {bareUrls: false})
   const block = baseBlock('Image', comment, text, annotations)
   block.link = url
   return makeBlockNode(block)
@@ -614,7 +667,7 @@ function createTypedNode(visible: string, comment: BlockComment): BlockNode {
   if (linkOnly) {
     block.link = linkOnly[1]!
   } else if (labeled && labeled.end === v.length) {
-    const {text, annotations} = parseInlineFormatting(labeled.label)
+    const {text, annotations} = parseInlineFormatting(labeled.label, {bareUrls: false})
     block.text = text
     block.annotations = annotations
     block.link = labeled.url
@@ -663,6 +716,27 @@ type ParsedTableRow = {cells: ParsedTableCell[]; id?: string}
  * `<!-- col:… -->` comments are stripped from every cell and captured
  * per-cell (only header cells' col ids are used by the builder).
  */
+/** The first match of `re` in `text` that is not escaped with a backslash: `\<!-- id:x -->` is text. */
+function matchUnescaped(text: string, re: RegExp): RegExpExecArray | null {
+  const all = new RegExp(re.source, 'g')
+  for (let match = all.exec(text); match; match = all.exec(text)) {
+    let slashes = 0
+    while (text[match.index - 1 - slashes] === '\\') slashes++
+    if (slashes % 2 === 0) return match
+  }
+  return null
+}
+
+/** Trims a cell, keeping a final space the writer escaped (`text\ `). */
+function trimCell(raw: string): string {
+  const start = raw.replace(/^\s+/, '')
+  const end = start.replace(/\s+$/, '')
+  if (end.length === start.length) return end
+  let slashes = 0
+  while (end[end.length - 1 - slashes] === '\\') slashes++
+  return slashes % 2 === 1 ? end + start[end.length] : end
+}
+
 function splitTableRow(line: string): ParsedTableRow {
   const {text, id: afterPipeId} = stripBlockId(line.trim())
   let s = text.trim()
@@ -674,27 +748,28 @@ function splitTableRow(line: string): ParsedTableRow {
       cur += '|'
       i++
     } else if (s[i] === '|') {
-      rawCells.push(cur.trim())
+      rawCells.push(cur)
       cur = ''
     } else {
       cur += s[i]
     }
   }
-  const last = cur.trim()
   // A trailing pipe leaves an empty final segment — not a cell.
-  if (last !== '' || rawCells.length === 0) rawCells.push(last)
+  if (cur.trim() !== '' || rawCells.length === 0) rawCells.push(cur)
 
   let rowId = afterPipeId
   const cells = rawCells.map((raw): ParsedTableCell => {
     let cellText = raw
-    const idMatch = cellText.match(CELL_ID_RE)
+    const cut = (match: RegExpExecArray) =>
+      cellText.slice(0, match.index) + cellText.slice(match.index + match[0].length)
+    const idMatch = matchUnescaped(cellText, CELL_ID_RE)
     if (idMatch) {
       rowId = idMatch[1]
-      cellText = cellText.replace(idMatch[0], '')
+      cellText = cut(idMatch)
     }
     let colId: string | undefined
     let colAttrs: Record<string, unknown> | undefined
-    const colMatch = cellText.match(COL_ID_RE)
+    const colMatch = matchUnescaped(cellText, COL_ID_RE)
     if (colMatch) {
       colId = colMatch[1]
       if (colMatch[2]) {
@@ -704,9 +779,9 @@ function splitTableRow(line: string): ParsedTableRow {
           // ignore malformed column attrs
         }
       }
-      cellText = cellText.replace(colMatch[0], '')
+      cellText = cut(colMatch)
     }
-    return {text: cellText.trim(), colId, colAttrs}
+    return {text: trimCell(cellText), colId, colAttrs}
   })
   return {cells, id: rowId}
 }
@@ -866,6 +941,11 @@ export type ParseMarkdownOptions = {
    * paths that must render whatever they are given.
    */
   strictFrontmatter?: boolean
+  /**
+   * `true` (default) throws {@link MarkdownResolvedRangeError} on a `<!-- resolved -->` range that
+   * is never closed. `false` drops everything after it, for display paths.
+   */
+  strictResolvedRanges?: boolean
 }
 
 export function parseFrontmatter(
@@ -975,11 +1055,12 @@ const RESOLVED_EMBED_OPEN =
 const RESOLVED_EMBED_CLOSE = /^\s*<!--\s*\/embed:\s*([^\s]+)\s*-->\s*$/
 
 /**
- * Turns each resolved embed back into the embed it came from. Resolved markdown (what an agent's
- * `read` returns) prints an embed as its target's content between `<!-- embed: URL; title: …;
- * view: … -->` and `<!-- /embed: URL -->`. Written back, that range must become the Embed block
- * again, not paragraphs copied out of the embedded document, so a read-then-write round trip keeps
- * the document's embeds. Nested embeds inside the range belong to the embedded document and go
+ * Turns each embed written the earlier way back into the embed it came from. Resolved markdown used
+ * to print an embed as its target's content between `<!-- embed: URL; title: …; view: … -->` and
+ * `<!-- /embed: URL -->`; it now writes the embed block itself and shows the content in a
+ * `<!-- resolved -->` range ({@link stripResolvedRanges}). Markdown read before that change is
+ * still written back, so the old range still becomes the Embed block, not paragraphs copied out of
+ * the embedded document. Nested embeds inside the range belong to the embedded document and go
  * with it. Lines inside code fences are left alone.
  */
 export function collapseResolvedEmbeds(markdown: string): string {
@@ -1037,6 +1118,58 @@ export function collapseResolvedEmbeds(markdown: string): string {
   return out.join('\n')
 }
 
+const RESOLVED_OPEN = /^\s*<!--\s*resolved(?::[^>]*?)?\s*-->\s*$/
+const RESOLVED_CLOSE = /^\s*<!--\s*\/resolved\s*-->\s*$/
+
+/** Thrown when a `<!-- resolved -->` range is never closed: what follows it cannot be told from what it shows. */
+export class MarkdownResolvedRangeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MarkdownResolvedRangeError'
+  }
+}
+
+/**
+ * Drops what resolved markdown shows for the reader. `documentToResolvedMarkdown` follows an embed
+ * with its target's content, and a query with its results, between `<!-- resolved: … -->` and
+ * `<!-- /resolved -->`. None of that is part of the document: the embed or query block on the line
+ * above is. Ranges nest (an embedded document has embeds of its own), and a marker inside a code
+ * or math block is text.
+ */
+export function stripResolvedRanges(markdown: string, options: {strict?: boolean} = {}): string {
+  if (!/<!--\s*resolved/.test(markdown)) return markdown
+  const out: string[] = []
+  let depth = 0
+  let fence: number | '$$' | null = null
+  for (const line of markdown.split('\n')) {
+    const trimmed = line.trim()
+    if (fence === null) {
+      if (RESOLVED_OPEN.test(line)) {
+        depth++
+        continue
+      }
+      if (depth > 0 && RESOLVED_CLOSE.test(line)) {
+        depth--
+        continue
+      }
+      // A block may open after a list or quote marker (`- ```ts`).
+      const start = trimmed.replace(/^(?:(?:[-*+]|\d+[.)]|>) )+/, '')
+      const opening = /^(`{3,})/.exec(start)
+      if (opening) fence = opening[1]!.length
+      else if (start.startsWith('$$')) fence = '$$'
+    } else if (fence === '$$' ? trimmed === '$$' : /^`{3,}$/.test(trimmed) && trimmed.length >= fence) {
+      fence = null
+    }
+    if (depth === 0) out.push(line)
+  }
+  if (depth > 0 && options.strict !== false) {
+    throw new MarkdownResolvedRangeError(
+      'A `<!-- resolved -->` range is never closed with `<!-- /resolved -->`. Those ranges show what an embed or a query points at and are not part of the document: remove the range, or restore its closing line.',
+    )
+  }
+  return out.join('\n')
+}
+
 export function parseMarkdown(
   markdown: string,
   options: ParseMarkdownOptions = {},
@@ -1045,7 +1178,7 @@ export function parseMarkdown(
   metadata: HMMetadata
 } {
   const {content, metadata} = parseFrontmatter(markdown, options)
-  const lines = collapseResolvedEmbeds(content).split('\n')
+  const lines = collapseResolvedEmbeds(stripResolvedRanges(content, {strict: options.strictResolvedRanges})).split('\n')
   const infos = lines.map(analyzeLine)
   const root: Frame = {list: [], childIndent: 0}
   const stack: Frame[] = [root]
@@ -1113,7 +1246,8 @@ export function parseMarkdown(
     let frame = top()
 
     // A heading holding a merged list gets more, non-list content: wrap the
-    // list back into an invisible container so the heading stays a Group.
+    // list in an invisible Slot so the heading stays a Group without an
+    // empty paragraph (which would render as an extra blank line).
     if (
       !info.markerKind &&
       !frame.shorthand &&
@@ -1123,7 +1257,7 @@ export function parseMarkdown(
     ) {
       const container = makeBlockNode(
         {
-          type: 'Paragraph',
+          type: 'Slot',
           id: generateBlockId(),
           text: '',
           annotations: [],
@@ -1151,7 +1285,15 @@ export function parseMarkdown(
       if (canNest) {
         target = prev
       } else {
-        target = makeBlockNode({type: 'Paragraph', id: generateBlockId(), text: '', annotations: []})
+        // Among plain siblings (the root, a heading, any Group) the container
+        // is an invisible Slot. Inside a list it is a real, empty list item.
+        const insideList = isListType(frame.node?.block.childrenType)
+        target = makeBlockNode({
+          type: insideList ? 'Paragraph' : 'Slot',
+          id: generateBlockId(),
+          text: '',
+          annotations: [],
+        })
         frame.list.push(target)
         frame.markerRun = undefined
       }
@@ -1190,6 +1332,15 @@ export function parseMarkdown(
   // Blocks that got children without a marker are Group parents.
   const finalize = (nodes: BlockNode[]) => {
     for (const n of nodes) {
+      // A children type spelled in `attrs:` (Grid has no marker of its own) is the block's children
+      // type, kept where every other children type lives rather than among the extra attributes.
+      const explicit = n.block.attributes?.childrenType
+      if (typeof explicit === 'string') {
+        const {childrenType: _childrenType, ...rest} = n.block.attributes!
+        n.block.childrenType = explicit
+        if (Object.keys(rest).length) n.block.attributes = rest
+        else delete n.block.attributes
+      }
       if (n.children.length && !n.block.childrenType && n.block.type !== 'Table' && n.block.type !== 'TableRow') {
         n.block.childrenType = 'Group'
       }

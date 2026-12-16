@@ -52,6 +52,8 @@ import {MentionResults} from './mention-results'
 import {parseQueryBlockSearchMention, queryBlockSearchMachine} from './query-block-search-machine'
 import {DocumentCard} from './newspaper'
 import {QueryBlockTable} from './query-block-table'
+import {NewDocumentCard} from './new-document-card'
+import {NewDocumentListItem} from './new-document-list-item'
 import {
   buildQueryTableColumns,
   filterQueryTableItems,
@@ -63,6 +65,7 @@ import {
   moveQueryTableColumn,
   queryTableItemMatchesSearch,
   queryTableValueToString,
+  queryTableValueToDisplayString,
   type QueryTableColumn,
   type QueryTableFilter,
   type QueryTableValueContext,
@@ -74,6 +77,7 @@ import {cn} from './utils'
 const INITIAL_LIST_CHUNK_SIZE = 25
 const LIST_CHUNK_SIZE = 25
 const LIST_CHUNK_ROOT_MARGIN = '800px 0px'
+const CITATIONS_COLUMN_ID = 'citations'
 
 type QueryTableState = {
   sorting: SortingState
@@ -137,7 +141,7 @@ export interface QueryBlockContentProps {
   prependItems?: ReactNode[]
   /** Drafts rendered as table rows with a separate actions column. */
   tableDrafts?: QueryBlockDraftSlotData
-  /** Creates a document in the query target when the results are empty. */
+  /** Creates a document in the query target. Shown first in every view, or as the empty state. */
   onCreateDocument?: () => void
   bannerContent?: ReactNode
   /** Render card titles as links (hover underline, navigate on first click) instead of whole-card navigation. */
@@ -200,25 +204,6 @@ export function QueryBlockContent({
     [items, availableFilterOptions],
   )
 
-  const citationSummaries = useInteractionSummaries(items.map((item) => item.id))
-  const citationCounts = useMemo(() => {
-    const map: Record<string, number> = {}
-    items.forEach((item, index) => {
-      const summary = citationSummaries[index]
-      map[item.id.id] = summary?.data?.citations ?? 0
-    })
-    return map
-  }, [items, citationSummaries])
-
-  const context: QueryTableValueContext = useMemo(
-    () => ({
-      accountsMetadata,
-      interactionSummaries,
-      citationCounts,
-    }),
-    [accountsMetadata, citationCounts, interactionSummaries],
-  )
-
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState<QueryTableFilter[]>([])
   const effectiveSearch = viewerSearch ?? search
@@ -230,6 +215,38 @@ export function QueryBlockContent({
     createQueryTableState(descriptors, tableConfig, tableSorting),
   )
   const {sorting, columnOrder, columnVisibility, columnSizing} = tableState
+
+  // A backlink count costs one request per document, and each one enumerates every citation of its
+  // target. Asking for all of them on every render put hundreds of requests in flight for a large
+  // collection, enough for the proxy to reject the page's other requests. So they load only while
+  // something reads them: the Backlinks column, a sort on it, or a filter on it.
+  const usesCitationCounts =
+    columnVisibility[CITATIONS_COLUMN_ID] !== false ||
+    sorting.some((sort) => sort.id === CITATIONS_COLUMN_ID) ||
+    effectiveFilters.some((filter) => filter.columnId === CITATIONS_COLUMN_ID)
+  const citationIds = useMemo(
+    () => (usesCitationCounts ? items.map((item) => item.id) : []),
+    [usesCitationCounts, items],
+  )
+  const citationSummaries = useInteractionSummaries(citationIds)
+  const citationCounts = useMemo(() => {
+    const map: Record<string, number> = {}
+    if (!usesCitationCounts) return map
+    items.forEach((item, index) => {
+      const summary = citationSummaries[index]
+      map[item.id.id] = summary?.data?.citations ?? 0
+    })
+    return map
+  }, [usesCitationCounts, items, citationSummaries])
+
+  const context: QueryTableValueContext = useMemo(
+    () => ({
+      accountsMetadata,
+      interactionSummaries,
+      citationCounts,
+    }),
+    [accountsMetadata, citationCounts, interactionSummaries],
+  )
 
   const tableConfigKey = useMemo(() => JSON.stringify(tableConfig), [tableConfig])
   useEffect(() => {
@@ -332,7 +349,7 @@ export function QueryBlockContent({
   const hasItems = sortedItems.length > 0 || hasPrependItems || !!tableDrafts?.drafts.length || !!bannerContent
 
   return (
-    <div className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border">
+    <div className="border-border bg-background @container/collection flex min-w-0 flex-col rounded-md border font-sans">
       {showControls ? (
         <QueryBlockToolbar
           actions={toolbarActions}
@@ -383,6 +400,7 @@ export function QueryBlockContent({
             <QueryBlockTable
               items={sortedItems}
               tableDrafts={tableDrafts}
+              onCreateDocument={onCreateDocument}
               descriptors={descriptors}
               context={context}
               sorting={sorting}
@@ -407,6 +425,7 @@ export function QueryBlockContent({
           banner={banner}
           bannerContent={bannerContent}
           prependItems={prependItems}
+          onCreateDocument={onCreateDocument}
           navigateCards={navigateCards}
           titleLinkOnly={titleLinkOnly}
           itemContributors={itemContributors}
@@ -416,6 +435,7 @@ export function QueryBlockContent({
         <QueryBlockList
           items={sortedItems}
           prependItems={prependItems}
+          onCreateDocument={onCreateDocument}
           context={context}
           visibleDescriptors={visibleDescriptors}
         />
@@ -567,6 +587,17 @@ function QueryBlockToolbar({
           event.preventDefault()
         }
       }}
+      onBlur={(event) => {
+        // Keep search expanded while focus stays within the toolbar or its
+        // (portaled) popovers. React focusout bubbles through portals, so a
+        // blur with no relatedTarget or one outside both the toolbar and any
+        // popper content wrapper means focus left the toolbar entirely.
+        if (!searchExpanded) return
+        const next = event.relatedTarget as HTMLElement | null
+        if (next?.closest('[data-query-block-toolbar]')) return
+        if (next?.closest('[data-radix-popper-content-wrapper]')) return
+        searchActor.send({type: 'input.blurred'})
+      }}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <div
@@ -607,6 +638,10 @@ function QueryBlockToolbar({
                       // Clicking a mention result blurs the input; let the click win.
                       const next = event.relatedTarget as HTMLElement | null
                       if (next?.closest('[data-hm-search-results]')) return
+                      // Keep search expanded while focus moves within the toolbar
+                      // or its (portaled) popovers (Sort/Filter/Attributes).
+                      if (next?.closest('[data-query-block-toolbar]')) return
+                      if (next?.closest('[data-radix-popper-content-wrapper]')) return
                       searchActor.send({type: 'input.blurred'})
                     }}
                     role="combobox"
@@ -707,15 +742,17 @@ function QueryBlockToolbar({
           }
         >
           <span
-            className="border-border bg-background text-muted-foreground inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap tabular-nums"
+            className="border-border bg-background text-muted-foreground relative inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs whitespace-nowrap tabular-nums"
             aria-label={`${documentCount} documents`}
           >
-            {isUpdating ? <Spinner size="small" /> : null}
-            <span className="sr-only" aria-live="polite">
-              {isUpdating ? 'Updating results…' : ''}
+            {isUpdating ? <Spinner size="small" className="absolute inset-0 m-auto" /> : null}
+            <span className={cn('flex items-center gap-1', isUpdating && 'invisible')}>
+              <span className="sr-only" aria-live="polite">
+                {isUpdating ? 'Updating results…' : ''}
+              </span>
+              {documentCount}
+              <span className="hidden @sm/collection:inline">{documentCount === 1 ? 'document' : 'documents'}</span>
             </span>
-            {documentCount}
-            <span className="hidden @sm/collection:inline">{documentCount === 1 ? 'document' : 'documents'}</span>
           </span>
         </Tooltip>
       </div>
@@ -779,14 +816,16 @@ function FilterPopover({
                 const label = column?.label ?? rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1)
                 const condition =
                   filter.operator === 'equals' ? 'IS' : filter.operator === 'notEquals' ? 'IS NOT' : filter.operator
-                const text = `${label} ${condition} ${filter.value}`
+                const value = filterOptions[filter.columnId]?.labels?.[filter.value] ?? filter.value
+                const text = `${label} ${condition} ${value}`
                 return (
                   <ActiveFilterChip
                     key={`${filter.columnId}:${index}`}
                     removeLabel={`Remove filter: ${text}`}
+                    title={text}
                     onRemove={() => setFilters(filters.filter((_, filterIndex) => filterIndex !== index))}
                   >
-                    {text}
+                    {`${label} ${condition} ${truncateFilterValue(value)}`}
                   </ActiveFilterChip>
                 )
               })}
@@ -916,6 +955,12 @@ function FilterPopover({
       </PopoverContent>
     </Popover>
   )
+}
+
+const MAX_FILTER_PILL_VALUE_LENGTH = 18
+
+function truncateFilterValue(value: string) {
+  return value.length > MAX_FILTER_PILL_VALUE_LENGTH ? `${value.slice(0, MAX_FILTER_PILL_VALUE_LENGTH - 1)}…` : value
 }
 
 function FilterValuePicker({
@@ -1190,17 +1235,20 @@ function useProgressiveChunk<T>(items: T[]) {
 function QueryBlockList({
   items,
   prependItems,
+  onCreateDocument,
   context,
   visibleDescriptors,
 }: {
   items: HMDocumentInfo[]
   prependItems?: ReactNode[]
+  onCreateDocument?: () => void
   context: QueryTableValueContext
   visibleDescriptors: QueryTableColumn[]
 }) {
   const {visibleCount, sentinelRef} = useProgressiveChunk(items)
   return (
     <div className="flex flex-col">
+      {onCreateDocument ? <NewDocumentListItem onCreateDraft={onCreateDocument} /> : null}
       {prependItems}
       {items.slice(0, visibleCount).map((item) => (
         <QueryBlockListItem key={item.id.id} item={item} context={context} visibleDescriptors={visibleDescriptors} />
@@ -1250,6 +1298,7 @@ function QueryBlockCards({
   banner,
   bannerContent,
   prependItems,
+  onCreateDocument,
   navigateCards,
   titleLinkOnly,
   itemContributors,
@@ -1261,6 +1310,7 @@ function QueryBlockCards({
   banner?: boolean
   bannerContent?: ReactNode
   prependItems?: ReactNode[]
+  onCreateDocument?: () => void
   navigateCards?: boolean
   titleLinkOnly?: boolean
   itemContributors?: Record<string, string[]>
@@ -1283,6 +1333,7 @@ function QueryBlockCards({
 
   return (
     <div className="flex flex-col gap-3 p-4">
+      {onCreateDocument ? <NewDocumentCard onCreateDraft={onCreateDocument} /> : null}
       {hasPrependItems ? prependItems : null}
       {bannerContent}
       {firstItem && (
@@ -1448,7 +1499,7 @@ function SelectedAttributes({
             ? value
               ? formattedDate(value as any)
               : ''
-            : queryTableValueToString(value)
+            : queryTableValueToDisplayString(value, context)
         if (!displayValue) return null
         return (
           <Tooltip key={descriptor.id} content={`${descriptor.label}: ${displayValue}`} asChild>
@@ -1459,7 +1510,12 @@ function SelectedAttributes({
               )}
               tabIndex={0}
             >
-              <span className="truncate">{displayValue}</span>
+              <span
+                className="truncate"
+                suppressHydrationWarning={descriptor.id === 'updated' || descriptor.id === 'created'}
+              >
+                {displayValue}
+              </span>
             </span>
           </Tooltip>
         )

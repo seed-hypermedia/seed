@@ -1,5 +1,6 @@
 import {Database} from 'bun:sqlite'
 import {describe, expect, mock, test} from 'bun:test'
+import * as nodeCrypto from 'node:crypto'
 import * as apisvc from '@/api-service'
 import * as auth from '@/auth'
 import * as cbor from '@/cbor'
@@ -23,6 +24,7 @@ import {
 import {createAPIRoutes} from '@/main'
 import {clientProtocolOf, clientProtocolProblem, type GetAgentResponseV1} from '@/protocol-compat'
 import {startTestMcpServer} from '@/mcp-test-server'
+import {fakePreparedChange} from '@/prepare-change-test-server'
 
 /**
  * An event payload with its provenance stamp dropped.
@@ -64,7 +66,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: validDocument
                 ? {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: 'Document helper'}
                 : {},
@@ -119,6 +121,76 @@ describe('api service', () => {
     }
   })
 
+  test('a server with agents turned off starts no agent work, and still answers reads', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const owner = blobs.generateNobleKeyPair()
+    const svc = new apisvc.Service(db, dataDir, {features: ['tools'], runQueue: {maxConcurrentModelRuns: 0}})
+    const send = async (action: import('@/api').UnsignedAgentAction) =>
+      svc.message(await apisvc.createSignedEnvelope(owner, {action}))
+    try {
+      expect(svc.features).toEqual(['tools'])
+      await expect(
+        send({
+          _: 'CreateAgent',
+          clientRequestId: 'no-agents-here',
+          definition: {name: 'Helper', systemPrompt: 'Test', modelProvider: 'openai', model: 'gpt-test', tools: []},
+        }),
+      ).rejects.toThrow('does not run agents')
+      await expect(send({_: 'CreateSession', agentId: 'any', title: 'x'} as never)).rejects.toThrow(
+        'does not run agents',
+      )
+      expect(db.query('SELECT count(*) AS count FROM agents').get()).toEqual({count: 0})
+      // The app's lists still load: there is simply nothing in them.
+      expect(await send({_: 'ListAgents'})).toMatchObject({_: 'ListAgentsResponse', agents: []})
+    } finally {
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('a server asked to warm its sandbox runs one empty program once, and says where that stands', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const runs: {runtime?: string; stateDir: string}[] = []
+    let finish: ((success: boolean) => void) | undefined
+    const codeExecutor = {
+      enabled: true,
+      runtimes: ['ts'],
+      drain: async () => {},
+      probe: async () => ({ok: true, bootMs: 0, durationMs: 0}),
+      availability: async () => ({available: true, runtimes: ['ts']}),
+      execute: (request: {runtime?: string; stateDir: string}) => {
+        runs.push({runtime: request.runtime, stateDir: request.stateDir})
+        return new Promise((resolve) => {
+          finish = (success) => resolve({success, exitCode: success ? 0 : 1, stdout: '', stderr: ''})
+        })
+      },
+    }
+    const svc = new apisvc.Service(db, dataDir, {
+      codeExecutor: codeExecutor as never,
+      runQueue: {maxConcurrentModelRuns: 0},
+    })
+    try {
+      // Nothing happens unless the server is asked: a hosted server pays no extra sandbox.
+      expect(svc.sandboxWarmUp).toEqual({state: 'off'})
+      const warming = svc.warmUpCodeExec()
+      expect(svc.sandboxWarmUp).toEqual({state: 'warming'})
+      // Asking again while it runs starts no second one.
+      await svc.warmUpCodeExec()
+      expect(runs).toHaveLength(1)
+      // It is a TypeScript run, as a tool's is, in a workspace of its own.
+      expect(runs[0]!.runtime).toBe('ts')
+      expect(path.relative(dataDir, runs[0]!.stateDir)).toBe('exec-warm-up')
+      finish!(true)
+      await warming
+      expect(svc.sandboxWarmUp).toMatchObject({state: 'ready', durationMs: expect.any(Number)})
+    } finally {
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('a mounted agent is instructed by its published document, read each turn, with its tool cards listed', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const owner = blobs.generateNobleKeyPair()
@@ -126,9 +198,15 @@ describe('api service', () => {
     const documentId = `hm://${ownerId}/agents/helper`
     const toolId = `hm://${ownerId}/agents/helper/forecast`
     const card = {block: {id: 'card', type: 'Embed', link: toolId, attributes: {view: 'Card'}}, children: []}
+    // A tool the agent links at an address the tool has since moved away from.
+    const movedFrom = `hm://${ownerId}/convert`
+    const movedTo = `hm://${ownerId}/tools/convert`
+    const movedCard = {block: {id: 'moved', type: 'Embed', link: movedFrom, attributes: {view: 'Card'}}, children: []}
     // The agent document, as published: first only its tool card (not migrated yet), then with text.
     let content: unknown[] = [card]
     let version = 'v1'
+    // The body of the tool's document, which is the tool's documentation: none at first.
+    let toolBody: unknown[] = []
     const doc = (id: string, metadata: Record<string, unknown>, body: unknown[], v: string) =>
       Response.json(
         serialize({
@@ -143,7 +221,7 @@ describe('api service', () => {
             createTime: '',
             updateTime: '',
             genesis: 'test-genesis',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             metadata,
           },
         }),
@@ -156,8 +234,14 @@ describe('api service', () => {
           return doc(
             toolId,
             {type: 'hm://hyper.media/tool', name: 'forecast', summary: 'Weather for a city.'},
-            [],
+            toolBody,
             't1',
+          )
+        if (href.includes('/tools/convert'))
+          return doc(movedTo, {type: 'hm://hyper.media/tool', name: 'convert', summary: 'Converts a file.'}, [], 'c1')
+        if (href.includes(`${ownerId}/convert`))
+          return Response.json(
+            serialize({type: 'redirect', id: unpackHmId(movedFrom), redirectTarget: unpackHmId(movedTo)}),
           )
         return doc(
           documentId,
@@ -196,6 +280,37 @@ describe('api service', () => {
       expect(migrated).toContain('forecast')
       // It knows the server it runs on, so it can name it on an app it owns before running it.
       expect(migrated).toContain('You run on the app server https://agent.example')
+      // A custom agent gets connector setup guidance even before consulting the write guide.
+      expect(migrated).toContain('server-side tool')
+      expect(migrated).toContain('ctx.privateConfig')
+      expect(migrated).toContain('Settings → Run App')
+      expect(migrated).toContain('Settings → Private config')
+      // A tool is listed by its name and description, and the agent is told to read it before it
+      // calls it. The documentation itself stays out of the prompt, however long it is: a session
+      // that never uses the tool does not pay for it.
+      toolBody = [
+        {
+          block: {
+            id: 'q',
+            type: 'Paragraph',
+            text: 'Check the units before you answer.',
+            annotations: [],
+            attributes: {},
+          },
+          children: [],
+        },
+      ]
+      version = 'v3'
+      const listed = await prompt(sessionId)
+      expect(listed).toContain(`- forecast — Weather for a city. (${toolId})`)
+      expect(listed).toContain('That line is all you know about a tool.')
+      expect(listed).toContain('read its document before you call it')
+      expect(listed).not.toContain('Check the units before you answer.')
+      // A tool that has moved is still one of the agent's tools, under the address its card names:
+      // a call of that address follows the move too.
+      content = [...content, movedCard]
+      version = 'v4'
+      expect(await prompt(sessionId)).toContain(`- convert — Converts a file. (${movedFrom})`)
     } finally {
       hm.stop(true)
       sqlite.closeDatabase(db)
@@ -220,7 +335,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {type: 'hm://hyper.media/agent', name: 'Helper', agentServerUrl: 'https://agent.example'},
             },
           }),
@@ -343,7 +458,7 @@ describe('api service', () => {
     }
   })
 
-  test('private memory is owner-only through API, tool reads, uploads, and directory totals', async () => {
+  test('memory follows the agent access policy, with no special private folder', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const svc = new apisvc.Service(db, dataDir, {runQueue: {maxConcurrentModelRuns: 0}})
     try {
@@ -363,41 +478,20 @@ describe('api service', () => {
       })
       await send(writer, {_: 'AcceptAgentInvite', agentId})
       await send(owner, {_: 'SetAgentPublicRead', agentId, publicRead: true})
-      await send(owner, {
-        _: 'WriteAgentMemoryFile',
-        agentId,
-        path: 'private/browser/archive.md',
-        content: 'private secret',
-      })
-      await send(owner, {_: 'WriteAgentMemoryFile', agentId, path: 'public.txt', content: 'hello'})
-      for (const signer of [writer, stranger]) {
-        for (const action of [
-          {_: 'ReadAgentMemoryFile', agentId, path: '/./private/browser/archive.md'},
-          {_: 'ListAgentMemoryDir', agentId, path: 'private'},
-          {_: 'UploadAgentMemoryFileToIpfs', agentId, path: 'private/browser/archive.md'},
-          {_: 'WriteAgentMemoryFile', agentId, path: 'private/new.md', content: 'bad'},
-          {_: 'DeleteAgentMemoryFile', agentId, path: 'private'},
-          {_: 'DownloadAgentMemoryFile', agentId, path: 'private/new.md', url: 'https://example.invalid/file'},
-          {_: 'BeginFileUpload', target: {kind: 'memory', agentId, path: 'private/upload.bin'}, size: 3},
-        ] as const)
-          await expect(send(signer, action)).rejects.toMatchObject({status: 403})
-        const listed = await send(signer, {_: 'ListAgentMemory', agentId})
-        expect(listed).toMatchObject({entries: [{path: 'public.txt'}], totalBytes: 5})
-        const directory = await send(signer, {_: 'ListAgentMemoryDir', agentId})
-        expect(directory).toMatchObject({entries: [{path: 'public.txt'}], totals: {files: 1, bytes: 5}})
-        const tools = await send(signer, {_: 'ListAgentTools', agentId})
-        expect(JSON.stringify(tools)).not.toContain('private secret')
+      await send(owner, {_: 'WriteAgentMemoryFile', agentId, path: 'private/notes.md', content: 'hello'})
+      for (const signer of [owner, writer, stranger]) {
+        expect(await send(signer, {_: 'ReadAgentMemoryFile', agentId, path: 'private/notes.md'})).toMatchObject({
+          file: {content: 'hello'},
+        })
+        expect(await send(signer, {_: 'ListAgentMemory', agentId})).toMatchObject({
+          entries: [{path: 'private'}, {path: 'private/notes.md'}],
+          totalBytes: 5,
+        })
       }
-      expect(await send(owner, {_: 'ReadAgentMemoryFile', agentId, path: 'private/browser/archive.md'})).toMatchObject({
-        file: {content: 'private secret'},
-      })
-      const toolRead = await send(writer, {
-        _: 'InvokeSessionTool',
-        sessionId,
-        verb: 'read',
-        input: {address: '~/memory/private/browser/archive.md'},
-      })
-      expect(JSON.stringify(toolRead)).not.toContain('private secret')
+      await send(writer, {_: 'WriteAgentMemoryFile', agentId, path: 'private/writer.md', content: 'ok'})
+      await expect(
+        send(stranger, {_: 'WriteAgentMemoryFile', agentId, path: 'private/reader.md', content: 'bad'}),
+      ).rejects.toMatchObject({status: 403})
     } finally {
       svc.stopRunQueue()
       sqlite.closeDatabase(db)
@@ -760,7 +854,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Space'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -779,7 +873,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Employees', summary: 'Team roster'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -851,7 +945,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Agent Guide'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -894,6 +988,79 @@ describe('api service', () => {
     }
   })
 
+  /** A node that does not hold `address` until DiscoveryStatus has been asked, then answers as `search` says. */
+  const undiscoveredNodeFetch = (address: string, search: 'found' | 'failed', requests: string[]) => {
+    let asked = false
+    return mock(async (url: string | URL) => {
+      const href = decodeURIComponent(String(url))
+      if (href.includes('/api/DiscoveryStatus')) {
+        asked = true
+        requests.push('DiscoveryStatus')
+        return Response.json(serialize({state: search}))
+      }
+      if (href.includes('/api/Resource')) {
+        const requested = href.match(/hm:\/\/[^&]+/)?.[0]
+        requests.push(requested || href)
+        if (requested !== address || !asked || search !== 'found')
+          return Response.json(serialize({type: 'not-found', id: unpackHmId(requested || address)}))
+        return Response.json(
+          serialize({
+            type: 'document',
+            id: unpackHmId(address),
+            document: {
+              content: [{block: {id: 'b1', type: 'Paragraph', text: 'Shows what each version changed'}, children: []}],
+              version: 'v1',
+              account: 'z6MkElsewhere',
+              authors: ['z6MkElsewhere'],
+              path: '/document-history',
+              createTime: '',
+              updateTime: '',
+              metadata: {name: 'Document History'},
+              genesis: 'genesis',
+              visibility: 'DEFAULT',
+            },
+          }),
+        )
+      }
+      throw new Error(`Unexpected fetch: ${href}`)
+    }) as unknown as typeof fetch
+  }
+
+  test('read tool asks the network for a document its server does not hold, then reads it', async () => {
+    // An agent on staging was asked about the app page its user had open. The app had been
+    // published through another site, so staging's node had never been sent it: read answered
+    // not-found in 20 ms and the agent explained the feature from unrelated docs instead.
+    const address = 'hm://z6MkElsewhere/document-history'
+    const originalFetch = globalThis.fetch
+    const requests: string[] = []
+    globalThis.fetch = undiscoveredNodeFetch(address, 'found', requests)
+    try {
+      const result = await apisvc.readHypermedia({id: address})
+      expect(requests.slice(0, 3)).toEqual([address, 'DiscoveryStatus', address])
+      expect(result.title).toBe('Document History')
+      expect(result.markdown).toContain('Shows what each version changed')
+      expect(result.notice).toBeUndefined()
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test('read tool says a document the network search did not find may exist elsewhere', async () => {
+    const address = 'hm://z6MkElsewhere/nowhere'
+    const originalFetch = globalThis.fetch
+    const requests: string[] = []
+    globalThis.fetch = undiscoveredNodeFetch(address, 'failed', requests)
+    try {
+      const result = await apisvc.readHypermedia({id: address})
+      expect(requests).toEqual([address, 'DiscoveryStatus'])
+      expect((result.resource as {type: string}).type).toBe('not-found')
+      expect(result.notice).toContain(`does not hold ${address}, and its search of the network did not find it`)
+      expect(result.notice).toContain('It may still exist on a node this server cannot reach')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   // Comment fixtures: real-shaped ids (48-char account uid, 14-char TSID) so the read verb's
   // comment-id recognizer applies to them exactly as it does to production addresses.
   const fakeUid = (seed: string) => 'z6Mk' + seed.repeat(44).slice(0, 44)
@@ -926,7 +1093,7 @@ describe('api service', () => {
     content,
     createTime,
     updateTime: createTime,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   })
   const threadComments = [
     commentFixture(ROOT_ID, '2026-09-07T23:15:28.169Z', [paragraph('r1', 'hey @ion make a library-themed picture')]),
@@ -1168,7 +1335,7 @@ describe('api service', () => {
                 },
                 generationInfo: {genesis: 'gen', generation: 1n},
                 metadata: {name: 'Alpha', summary: 'First child'},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             ],
           }),
@@ -3136,6 +3303,81 @@ describe('api service', () => {
     }
   })
 
+  test('Codex subscription requests carry the system prompt as a cacheable developer message', async () => {
+    // gpt-6.2 models never serve `instructions` from the prompt cache, so the prompt rides in `input`.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {subscriptionAuth: true})
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetSecret',
+            name: 'openai-subscription-oauth',
+            value: new TextEncoder().encode(
+              JSON.stringify({access: fakeCodexToken('access'), refresh: 'refresh-1', expires: Date.now() + 3600_000}),
+            ),
+            metadata: {provider: 'openai', kind: 'provider-oauth'},
+          },
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'ChatGPT',
+            provider: {type: 'openai', authMode: 'subscription', secretRefs: {oauth: 'openai-subscription-oauth'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {
+              name: 'Agent',
+              systemPrompt: 'Distinctive agent prompt',
+              modelProvider: 'ChatGPT',
+              model: 'gpt-6.2-sol',
+            },
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdSession = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'CreateSession', agentId: createdAgent.agentId}}),
+      )
+      if (createdSession._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+
+      const bodies: Record<string, unknown>[] = []
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
+        const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
+        const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? Bun.zstdDecompressSync(raw) : raw)))
+        return codexStreamResponse([{text: 'Hello'}])
+      }) as unknown as typeof fetch
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'MessageSession', sessionId: createdSession.sessionId, content: [{type: 'text', text: 'Hi'}]},
+        }),
+      )
+
+      expect(bodies).toHaveLength(1)
+      const body = bodies[0]!
+      expect(body.instructions).toBe(apisvc.CODEX_PLACEHOLDER_INSTRUCTIONS)
+      const [first] = body.input as Array<{role?: string; content?: unknown}>
+      expect(first?.role).toBe('developer')
+      expect(String(first?.content)).toContain('Distinctive agent prompt')
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('rejects subscription auth for provider types without OAuth support and without an oauth secret ref', async () => {
     const {db, dataDir, cleanup} = createTestState()
     try {
@@ -3483,7 +3725,12 @@ describe('api service', () => {
     const originalFetch = globalThis.fetch
     try {
       const publishedBodies: Uint8Array[] = []
-      globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        // Profile updates read the current Profile first; this identity has none yet.
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
         return Response.json(serialize({cids: ['profile-cid']}))
       }) as never
@@ -4387,7 +4634,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Prompt'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -4791,6 +5038,146 @@ describe('api service', () => {
       ).toBe(false)
     } finally {
       globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('a comment trigger run that ends on an unposted answer gets one follow-up, never a forced post', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const prompts: string[] = []
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir)
+      await setDefaultProvider(svc, account)
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'SetSecret', name: 'openai-api-key', value: new TextEncoder().encode('test-key')},
+        }),
+      )
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'SetModelProvider',
+            name: 'openai',
+            provider: {type: 'openai', secretRefs: {apiKey: 'openai-api-key'}},
+          },
+        }),
+      )
+      const createdAgent = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgent',
+            definition: {name: 'Agent', systemPrompt: 'ok', modelProvider: 'openai', model: 'gpt'},
+          },
+        }),
+      )
+      if (createdAgent._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const createdTrigger = await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {
+            _: 'CreateAgentTrigger',
+            agentId: createdAgent.agentId,
+            trigger: {
+              name: 'Spec comments',
+              prompt: [
+                {
+                  block: {id: 'trigger-prompt', type: 'Paragraph', text: 'Answer the comment.', attributes: {}},
+                  children: [],
+                },
+              ],
+              source: {type: 'document-comment', resource: 'hm://z6Mkdoc/spec'},
+            },
+          },
+        }),
+      )
+      if (createdTrigger._ !== 'CreateAgentTriggerResponse') throw new Error('unexpected response')
+
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const body = await fetchBodyText(url, init)
+        if (!body || !JSON.parse(body).messages) return Response.json({})
+        const messages = JSON.parse(body).messages as Array<{role: string; content: unknown}>
+        // Everything the model was told so far, as plain text (content is a string or text parts).
+        prompts.push(
+          messages
+            .filter((message) => message.role === 'user')
+            .map((message) =>
+              typeof message.content === 'string'
+                ? message.content
+                : (message.content as Array<{text?: string}>).map((part) => part.text ?? '').join('\n'),
+            )
+            .join('\n'),
+        )
+        const text = prompts.length === 1 ? 'Yes, it uses changes and tasks.' : 'Staying silent on purpose.'
+        return openAIStreamResponse([
+          {id: `chat-${prompts.length}`, choices: [{delta: {content: text}}]},
+          {id: `chat-${prompts.length}`, choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+
+      const replyCall =
+        'write {address: "hm://z6Mkdoc/spec", content: <your reply>, options: {action: "comment", replyTo: "z6Mkauthor/z6Tsid1"}}'
+      const event = {
+        account: 'z6Mkauthor',
+        newBlob: {cid: 'bafycomment', blobType: 'Comment', author: 'z6Mkauthor', resource: 'hm://z6Mkdoc/spec'},
+        comment: {id: 'z6Mkauthor/z6Tsid1', targetAccount: 'z6Mkdoc', targetPath: '/spec'},
+      }
+      const processed = await svc.processActivityEvent(blobs.principalToString(account.principal), event)
+      expect(processed).toMatchObject({matched: 1, fired: 1, errors: 0})
+      await svc.drainTriggerSessions()
+      await svc.drainTriggerSessions()
+
+      // The first prompt names the reply call before the context, not only after it.
+      expect(prompts[0]).toContain(replyCall)
+      expect(prompts[0]).not.toContain('<reply_check>')
+      expect(prompts[0]!.indexOf('<how_to_reply>')).toBeLessThan(prompts[0]!.indexOf('<trigger_context>'))
+      expect(prompts[0]!.indexOf('<how_to_reply>')).toBeGreaterThan(prompts[0]!.indexOf('Answer the comment.'))
+
+      // The answer stayed in the thread, so the agent is asked once; its refusal is the end of it.
+      expect(prompts).toHaveLength(2)
+      expect(prompts[1]).toContain('<reply_check>')
+      expect(prompts[1]).toContain(replyCall)
+      expect(prompts[1]).toContain('post nothing')
+      const session = db.query<{session_id: string}, []>(`SELECT session_id FROM trigger_firings LIMIT 1`).get()
+      expect(apisvc.commentReplyStateFromEvents(db, session!.session_id)).toEqual({
+        postedComment: false,
+        lastAssistantText: 'Staying silent on purpose.',
+      })
+      expect(db.query<{n: number}, []>(`SELECT COUNT(*) AS n FROM sessions`).get()?.n).toBe(1)
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('a thread that posted its comment is not followed up', () => {
+    const {db, cleanup} = createTestState()
+    try {
+      const insert = (seq: number, event: unknown) =>
+        db
+          .query(`INSERT INTO session_events (id, session_id, seq, event_cbor, created_at) VALUES (?, ?, ?, ?, ?)`)
+          .run(`e${seq}`, 's1', seq, cbor.encode(event), seq)
+      db.exec('PRAGMA foreign_keys = OFF')
+      insert(1, {type: 'message', role: 'user', content: 'Respond to the mention.'})
+      insert(2, {type: 'tool_call', id: 'c1', name: 'write', input: {options: {action: 'comment'}}})
+      // A comment write that failed is not a reply.
+      insert(3, {type: 'tool_result', toolCallId: 'c1', name: 'write', output: {error: 'daemon down'}})
+      insert(4, {type: 'message', role: 'assistant', content: ' I could not post. '})
+      expect(apisvc.commentReplyStateFromEvents(db, 's1')).toEqual({
+        postedComment: false,
+        lastAssistantText: 'I could not post.',
+      })
+      insert(5, {
+        type: 'tool_result',
+        toolCallId: 'c2',
+        name: 'write',
+        output: {command: 'comment.create', commentId: 'z6Mkagent/z6Tsid2'},
+      })
+      expect(apisvc.commentReplyStateFromEvents(db, 's1').postedComment).toBe(true)
+      expect(apisvc.commentReplyStateFromEvents(db, 'other')).toEqual({postedComment: false, lastAssistantText: ''})
+    } finally {
       sqlite.closeDatabase(db)
       cleanup()
     }
@@ -5242,7 +5629,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Doc'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5594,7 +5981,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5743,7 +6130,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6038,10 +6425,31 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        // Profile updates read the current Profile first; the identity has none yet.
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
         }
+        // A new top-level document is placed in the home document, in the same publish.
+        if (href.includes('/api/ListChanges'))
+          return Response.json(
+            serialize({
+              changes: [
+                {
+                  id: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
+                  deps: [],
+                  author: signerPublicKey,
+                },
+              ],
+            }),
+          )
+        if (href.includes('/api/PrepareDocumentChange'))
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
         if (href.includes('/api/Comment')) {
           commentRequestUrls.push(href)
           return Response.json(
@@ -6060,7 +6468,7 @@ describe('api service', () => {
               content: [],
               createTime: '',
               updateTime: '',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             }),
           )
         }
@@ -6085,7 +6493,7 @@ describe('api service', () => {
                   generation: 1,
                   genesis: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
                 },
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6575,6 +6983,12 @@ describe('api service', () => {
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
         }
         if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities}))
+        // The site computes the document's Change; the write tool signs and publishes it.
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
+        }
         if (href.includes('/api/ListChanges')) {
           return Response.json(serialize({changes: [{id: existingVersion, deps: [], author: signerPublicKey}]}))
         }
@@ -6602,7 +7016,7 @@ describe('api service', () => {
                   ...(dataCollection ? {childAttributesSchema: 'hm://hyper.media/example/person'} : {}),
                 },
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6822,6 +7236,302 @@ describe('api service', () => {
     }
   })
 
+  test('a document write that breaks its type is refused unless options.force, and an update is refused only for what it breaks', async () => {
+    // Live incident (Clerk session 44422dd8): a project was created with status "In Progress" where
+    // its inherited type allows "In Development". The violation came back as a warning beside a
+    // successful publish, which the agent read as success. A nonconforming write must fail instead.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      let signerPublicKey = ''
+      let existing: {version: string; metadata: Record<string, unknown>} | null = null
+      const parentVersion = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+      const publishes: number[] = []
+      const doc = (path: string, version: string, metadata: Record<string, unknown>) => ({
+        type: 'document',
+        id: unpackHmId(`hm://${signerPublicKey}${path}`),
+        document: {
+          content: [],
+          version,
+          account: signerPublicKey,
+          authors: [signerPublicKey],
+          path,
+          createTime: '',
+          updateTime: '',
+          metadata,
+          genesis: version,
+          visibility: 'DEFAULT',
+        },
+      })
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+        if (href.includes('/api/PublishBlobs')) {
+          publishes.push((init?.body as ArrayBuffer).byteLength)
+          return Response.json(serialize({cids: [`published-${publishes.length}`]}))
+        }
+        if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
+        }
+        if (href.includes('/api/ListChanges')) {
+          // The collection's own heads are read when a new record's Card is placed in it.
+          const id = href.includes('/people/bob') ? existing?.version : parentVersion
+          return Response.json(serialize({changes: [{id, deps: [], author: signerPublicKey}]}))
+        }
+        if (href.includes('/api/Resource')) {
+          const requested = new URL(href).searchParams.get('id') ?? ''
+          if (requested.includes('/people/bob')) {
+            if (!existing) return Response.json(serialize({type: 'not-found', id: unpackHmId(requested)}))
+            return Response.json(serialize(doc('/people/bob', existing.version, existing.metadata)))
+          }
+          if (requested.includes('/people'))
+            return Response.json(serialize(doc('/people', parentVersion, {name: 'People'})))
+          return Response.json(serialize(doc('', 'r1', {name: 'Root'})))
+        }
+        throw new Error(`Unexpected fetch: ${href}`)
+      }) as unknown as typeof fetch
+
+      const identity = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'CreateSigningIdentity', label: 'Publisher', clientRequestId: 'publisher'},
+        }),
+      )
+      if (identity._ !== 'CreateSigningIdentityResponse' || !identity.identity.accountId)
+        throw new Error('unexpected response')
+      signerPublicKey = identity.identity.accountId
+      const sessionId = await seedAgentSession(svc, owner, 'Typed writer', {
+        tools: ['publish'],
+        signingKey: identity.identity.name,
+      })
+      const write = async (input: Record<string, unknown>) => {
+        const response = await svc.message(
+          await apisvc.createSignedEnvelope(owner, {
+            action: {_: 'InvokeSessionTool', sessionId, verb: 'write', input, continueAgent: false},
+          }),
+        )
+        if (response._ !== 'InvokeSessionToolResponse') throw new Error('Unexpected response')
+        return {...(response.output as Record<string, unknown> | undefined), error: response.error} as Record<
+          string,
+          unknown
+        >
+      }
+      const address = `hm://${signerPublicKey}/people/bob`
+      const offType = {name: 'Bob', age: 'old', attributesSchema: 'hm://hyper.media/example/person'}
+      const setupPublishes = publishes.length
+
+      const refused = await write({address, content: 'Bob.', options: {name: 'Bob', metadata: offType}})
+      expect(String(refused.error)).toContain('would not conform to its type')
+      expect(String(refused.error)).toContain('$.metadata.age')
+      expect(String(refused.error)).toContain('options.force: true')
+      expect(publishes).toHaveLength(setupPublishes)
+
+      // A dry run reports the same problems without refusing.
+      const preview = await write({address, content: 'Bob.', dryRun: true, options: {name: 'Bob', metadata: offType}})
+      expect(preview.error).toBeUndefined()
+      expect(preview.dryRun).toBe(true)
+      expect(String(preview.warnings)).toContain('$.metadata.age')
+      expect(publishes).toHaveLength(setupPublishes)
+
+      // force publishes it anyway and says what is wrong.
+      const forced = await write({address, content: 'Bob.', options: {name: 'Bob', metadata: offType, force: true}})
+      expect(forced.error).toBeUndefined()
+      expect(String(forced.warnings)).toContain('$.metadata.age')
+      expect(publishes.length).toBeGreaterThan(setupPublishes)
+      existing = {version: String(forced.version), metadata: {...offType}}
+
+      // An update that leaves the existing violation alone is not blocked by it...
+      const afterForce = publishes.length
+      const renamed = await write({address, options: {action: 'update', name: 'Robert'}})
+      expect(renamed.error).toBeUndefined()
+      expect(publishes.length).toBeGreaterThan(afterForce)
+
+      // ...but one that adds a violation is refused.
+      const beforeBreak = publishes.length
+      const broken = await write({address, options: {action: 'update', metadata: {active: 'yes'}}})
+      expect(String(broken.error)).toContain('$.metadata.active')
+      expect(String(broken.error)).not.toContain('$.metadata.age')
+      expect(publishes.length).toBe(beforeBreak)
+
+      // Fixing the metadata publishes cleanly.
+      const fixed = await write({address, options: {action: 'update', metadata: {age: 42}}})
+      expect(fixed.error).toBeUndefined()
+      expect(fixed.warnings).toBeUndefined()
+    } finally {
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
+  test('a type document can carry its schema object, published with it in one batch', async () => {
+    // Live incident (Ion session 5f17b1ac, 2026-11-27): Ion published a schema alone with
+    // write ipfs://, then pointed a type document at it. A blob nothing links to is not public, so
+    // the server could not read the schema, and the type document was refused for it. Neither step
+    // could go first. A schema object given inline is checked from memory and published with the
+    // change that links it.
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      let signerPublicKey = ''
+      const publishes: {blobs: {cid?: string; data: Uint8Array}[]}[] = []
+      const doc = (path: string, metadata: Record<string, unknown>) => ({
+        type: 'document',
+        id: unpackHmId(`hm://${signerPublicKey}${path}`),
+        document: {
+          content: [],
+          version: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+          account: signerPublicKey,
+          authors: [signerPublicKey],
+          path,
+          createTime: '',
+          updateTime: '',
+          metadata,
+          genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+          visibility: 'DEFAULT',
+        },
+      })
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+        if (href.includes('/api/PublishBlobs')) {
+          publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          return Response.json(serialize({cids: ['published']}))
+        }
+        if (href.includes('/api/GetCID')) {
+          // The server, like hyper.media: a schema blob nothing public links to is not served.
+          const cid = href.match(/baf[a-z0-9]+/)?.[0] ?? ''
+          return new Response(`Failed to fetch /ipfs/${cid}.dagjson: blob ${cid} is not public`, {status: 500})
+        }
+        // The parent's heads are read when the new document's Card is placed in it.
+        if (href.includes('/api/ListChanges'))
+          return Response.json(
+            serialize({
+              changes: [
+                {id: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy', deps: [], author: signerPublicKey},
+              ],
+            }),
+          )
+        if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
+        }
+        if (href.includes('/api/Resource')) {
+          const requested = new URL(href).searchParams.get('id') ?? ''
+          if (requested.includes('/types/contact'))
+            return Response.json(serialize({type: 'not-found', id: unpackHmId(requested)}))
+          if (requested.includes('/types')) return Response.json(serialize(doc('/types', {name: 'Types'})))
+          return Response.json(serialize(doc('', {name: 'Root'})))
+        }
+        throw new Error(`Unexpected fetch: ${href}`)
+      }) as unknown as typeof fetch
+
+      const identity = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'CreateSigningIdentity', label: 'Publisher', clientRequestId: 'publisher'},
+        }),
+      )
+      if (identity._ !== 'CreateSigningIdentityResponse' || !identity.identity.accountId)
+        throw new Error('unexpected response')
+      signerPublicKey = identity.identity.accountId
+      const sessionId = await seedAgentSession(svc, owner, 'Type writer', {
+        tools: ['publish'],
+        signingKey: identity.identity.name,
+      })
+      const write = async (input: Record<string, unknown>) => {
+        const response = await svc.message(
+          await apisvc.createSignedEnvelope(owner, {
+            action: {_: 'InvokeSessionTool', sessionId, verb: 'write', input, continueAgent: false},
+          }),
+        )
+        if (response._ !== 'InvokeSessionToolResponse') throw new Error('Unexpected response')
+        return {...(response.output as Record<string, unknown> | undefined), error: response.error} as Record<
+          string,
+          unknown
+        >
+      }
+      const address = `hm://${signerPublicKey}/types/contact`
+      const schema = {
+        type: 'hm://hyper.media/struct',
+        properties: {
+          contactKey: {value: {type: 'hm://hyper.media/string'}, required: true},
+          status: {value: {anyOf: ['pending', 'subscribed']}, required: true, default: 'pending'},
+        },
+      }
+
+      const setup = publishes.length
+
+      // The two-step way is refused, and the error says why and what to do instead.
+      const twoStep = await write({
+        address,
+        content: 'A contact.',
+        options: {
+          name: 'Contact',
+          metadata: {schemaDefinition: 'ipfs://bafyreicwhj2vug2qzr76bbi7vtqoygm7vchmenlcnfq5ykbjnmeh5pa3mq'},
+        },
+      })
+      expect(String(twoStep.error)).toContain('is not public')
+      expect(String(twoStep.error)).toContain('pass the schema object itself')
+      expect(publishes).toHaveLength(setup)
+
+      // An invalid schema object is refused before anything is published.
+      const invalid = await write({
+        address,
+        content: 'A contact.',
+        options: {name: 'Contact', metadata: {schemaDefinition: {type: 'hm://hyper.media/struct', properties: 'none'}}},
+      })
+      expect(String(invalid.error)).toContain('is not a valid Hypermedia schema')
+      expect(publishes).toHaveLength(setup)
+
+      // A dry run names the CID the schema would get, and publishes nothing.
+      const preview = await write({
+        address,
+        content: 'A contact.',
+        dryRun: true,
+        options: {name: 'Contact', metadata: {schemaDefinition: schema}},
+      })
+      expect(preview.error).toBeUndefined()
+      const inline = preview.inlineSchemas as Record<string, string>
+      expect(inline.schemaDefinition).toMatch(/^ipfs:\/\/bafyrei/)
+      expect((preview.metadata as Record<string, unknown>).schemaDefinition).toBe(inline.schemaDefinition)
+      expect(publishes).toHaveLength(setup)
+
+      // The real write publishes the schema blob in the same batch as the change that links it.
+      const created = await write({
+        address,
+        content: 'A contact.',
+        options: {name: 'Contact', metadata: {schemaDefinition: schema}},
+      })
+      expect(created.error).toBeUndefined()
+      expect(created.inlineSchemas).toEqual(inline)
+      expect(publishes).toHaveLength(setup + 1)
+      const cid = inline.schemaDefinition!.slice('ipfs://'.length)
+      const schemaBlob = publishes[setup]!.blobs.find((blob) => blob.cid === cid)
+      expect(schemaBlob).toBeDefined()
+      expect(publishes[setup]!.blobs.length).toBeGreaterThan(1)
+      const decoded = cbor.decode(schemaBlob!.data) as Record<string, unknown>
+      expect(decoded.properties).toBeDefined()
+      expect(decoded.schema).toBeDefined()
+      // ...and a change in that batch carries the link that makes the schema public.
+      const linking = publishes[setup]!.blobs.filter(
+        (blob) => blob.cid !== cid && new TextDecoder('latin1').decode(blob.data).includes(`ipfs://${cid}`),
+      )
+      expect(linking.length).toBeGreaterThan(0)
+    } finally {
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('write with options.tool publishes a tool under its app and keeps the app list in step', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
@@ -6834,6 +7544,9 @@ describe('api service', () => {
         {block: {id: 'note', type: 'Paragraph', text: 'Weather tools.', annotations: [], attributes: {}}, children: []},
       ]
       const publishes: {blobs: {cid?: string; data: Uint8Array}[]}[] = []
+      const prepares: {path?: string; baseVersion?: string; changes: {op: {case: string}}[]}[] = []
+      // When set, the site finds every requested change already true and prepares an empty Change.
+      let nothingToChange = false
       const document = (path: string, metadata: Record<string, unknown>, content: unknown[] = []) => ({
         type: 'document',
         id: unpackHmId(`hm://${signerPublicKey}${path}`),
@@ -6847,7 +7560,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -6855,6 +7568,17 @@ describe('api service', () => {
         if (href.includes('/api/PublishBlobs')) {
           publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
           return Response.json(serialize({cids: [`published-${publishes.length}`]}))
+        }
+        // The app's card list is updated through the daemon, which computes the Change.
+        if (href.includes('/api/PrepareDocumentChange')) {
+          prepares.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          const prepared = fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))
+          const unsignedChange = nothingToChange
+            ? Uint8Array.from(
+                cbor.encode({...cbor.decode<Record<string, unknown>>(prepared), body: {ops: [], opCount: 0}}),
+              )
+            : prepared
+          return Response.json(serialize({unsignedChange}))
         }
         if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
         if (href.includes('/api/ListChanges'))
@@ -6943,9 +7667,14 @@ describe('api service', () => {
         options: {...toolOptions, tool: '~/memory/apps/broken'},
       })
       expect(String(noDefault.error)).toContain('default-export')
-      // A tool anywhere but directly under an app is refused.
-      const outside = await write({address: `hm://${signerPublicKey}/notes/forecast`, options: toolOptions})
-      expect(String(outside.error)).toContain('directly under an app')
+      // A tool anywhere but directly under an app is accepted: it stands on its own, in no app's list.
+      const outside = await write({
+        address: `hm://${signerPublicKey}/notes/forecast`,
+        options: toolOptions,
+        dryRun: true,
+      })
+      expect(outside.error).toBeUndefined()
+      expect(outside.app).toBeUndefined()
       expect(publishes).toHaveLength(0)
 
       const dryRun = await write({
@@ -6968,6 +7697,14 @@ describe('api service', () => {
       expect(created.code).toMatch(/^ipfs:\/\/bafy/)
       // One publish carries the tool, its code folder and the app's new card embed.
       expect(publishes).toHaveLength(1)
+      // The app's embed went through PrepareDocumentChange, on the app's current version.
+      expect(prepares).toHaveLength(1)
+      expect(prepares[0]).toMatchObject({
+        path: '/weather',
+        baseVersion: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+      })
+      // The new card and its one move: blocks already in place are not sent (preparableDocumentChanges).
+      expect(prepares[0]!.changes.map((change) => change.op.case)).toEqual(['replaceBlock', 'moveBlock'])
       const changes = publishes[0]!.blobs
         .map((blob) => {
           try {
@@ -6993,7 +7730,7 @@ describe('api service', () => {
         view: 'Card',
       })
 
-      // Deleting the tool removes its embed in the same publish.
+      // The tool now exists and its app lists it.
       toolExists = true
       appContent.unshift({
         block: {
@@ -7004,16 +7741,39 @@ describe('api service', () => {
         },
         children: [],
       })
+      // The same tool written again changes nothing: no new version, and the result does not say
+      // "the tool is published" beside `unchanged`. Its code folder is still stored.
+      nothingToChange = true
+      const republished = await write({
+        address: `hm://${signerPublicKey}/weather/forecast`,
+        options: {...toolOptions, action: 'update'},
+      })
+      nothingToChange = false
+      expect(republished.error).toBeUndefined()
+      expect(republished).toMatchObject({unchanged: true, resourceType: 'hm://hyper.media/tool', code: created.code})
+      expect(String(republished.message)).toContain('already up to date')
+      expect(republished.instructions).toBeUndefined()
+      expect(publishes).toHaveLength(2)
+      const isChange = (data: Uint8Array) => {
+        try {
+          return cbor.decode<{type?: string}>(data)?.type === 'Change'
+        } catch {
+          return false // a file of the code folder
+        }
+      }
+      expect(publishes[1]!.blobs.some((blob) => isChange(blob.data))).toBe(false)
+
+      // Deleting the tool removes its embed in the same publish.
       const deleted = await write({
         address: `hm://${signerPublicKey}/weather/forecast`,
         options: {action: 'delete'},
       })
       expect(deleted.error).toBeUndefined()
       expect(deleted).toMatchObject({app: `hm://${signerPublicKey}/weather`, removedFromApp: true})
-      expect(publishes).toHaveLength(2)
+      expect(publishes).toHaveLength(3)
       expect(
         JSON.stringify(
-          publishes[1]!.blobs.map((blob) => {
+          publishes[2]!.blobs.map((blob) => {
             try {
               return cbor.decode(blob.data)
             } catch {
@@ -7024,6 +7784,189 @@ describe('api service', () => {
       ).toContain('"DeleteBlocks"')
     } finally {
       globalThis.fetch = originalFetch
+      cleanup()
+    }
+  })
+
+  test('a new document is placed in a parent in the same publish, or it is not created, unless its author asks for no place', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      const otherSpace = 'z6MkiAKDcRSzQ4zPZfnJcS5HYx5MwgN6MU9foHihJGrhqNBj'
+      const version = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+      let signerPublicKey = ''
+      let reportExists = false
+      const notesContent: unknown[] = [
+        {block: {id: 'intro', type: 'Paragraph', text: 'Notes.', annotations: [], attributes: {}}, children: []},
+      ]
+      const logContent = [{block: {id: 'q', type: 'Query', attributes: {query: {includes: [{}]}}}, children: []}]
+      const publishes: {blobs: {cid?: string; data: Uint8Array}[]}[] = []
+      const prepares: {account?: string; path?: string; changes: {op: {case: string; value: any}}[]}[] = []
+      const document = (uid: string, path: string, metadata: Record<string, unknown>, content: unknown[] = []) => ({
+        type: 'document',
+        id: unpackHmId(`hm://${uid}${path}`),
+        document: {
+          content,
+          version,
+          account: uid,
+          authors: [uid],
+          path,
+          createTime: '',
+          updateTime: '',
+          metadata,
+          genesis: version,
+          visibility: 'DEFAULT',
+        },
+      })
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/PublishBlobs')) {
+          publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          return Response.json(serialize({cids: [`published-${publishes.length}`]}))
+        }
+        if (href.includes('/api/PrepareDocumentChange')) {
+          prepares.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
+        }
+        if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+        if (href.includes('/api/ListChanges'))
+          return Response.json(serialize({changes: [{id: version, deps: [], author: signerPublicKey}]}))
+        if (href.includes('/api/Resource')) {
+          const target = decodeURIComponent(href)
+          if (target.includes(otherSpace))
+            return Response.json(serialize(document(otherSpace, '/projects', {name: 'Projects'})))
+          if (reportExists && /\/notes\/report\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/notes/report', {name: 'Report'})))
+          if (/\/(notes|log)\/[a-z]+\b/.test(target) || /\/plan\b/.test(target))
+            return Response.json(serialize({type: 'not-found', id: unpackHmId(`hm://${signerPublicKey}/x`)}))
+          if (/\/notes\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/notes', {name: 'Notes'}, notesContent)))
+          if (/\/log\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/log', {name: 'Log'}, logContent)))
+          return Response.json(serialize(document(signerPublicKey, '', {name: 'Home'})))
+        }
+        throw new Error(`Unexpected fetch: ${href}`)
+      }) as unknown as typeof fetch
+
+      const identity = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'CreateSigningIdentity', label: 'Publisher', clientRequestId: 'publisher'},
+        }),
+      )
+      if (identity._ !== 'CreateSigningIdentityResponse') throw new Error('unexpected response')
+      if (!identity.identity.accountId) throw new Error('missing signing account id')
+      signerPublicKey = identity.identity.accountId
+      const sessionId = await seedAgentSession(svc, owner, 'Writer', {
+        tools: ['publish'],
+        signingKey: identity.identity.name,
+      })
+      const write = async (input: Record<string, unknown>) => {
+        const response = await svc.message(
+          await apisvc.createSignedEnvelope(owner, {
+            action: {_: 'InvokeSessionTool', sessionId, verb: 'write', input, continueAgent: false},
+          }),
+        )
+        if (response._ !== 'InvokeSessionToolResponse') throw new Error('Unexpected response')
+        return {...(response.output as Record<string, unknown> | undefined), error: response.error} as Record<
+          string,
+          unknown
+        >
+      }
+      const cardLinks = (publish: {blobs: {data: Uint8Array}[]}) =>
+        publish.blobs.flatMap((blob) => {
+          try {
+            const change = cbor.decode<{type?: string; body?: {ops?: {type: string; block?: any}[]}}>(blob.data)
+            if (change?.type !== 'Change') return []
+            return (change.body?.ops ?? [])
+              .filter((op) => op.type === 'ReplaceBlock' && op.block?.type === 'Embed' && op.block?.view === 'Card')
+              .map((op) => op.block.link as string)
+          } catch {
+            return []
+          }
+        })
+      publishes.length = 0
+      const notes = `hm://${signerPublicKey}/notes`
+      const report = `${notes}/report`
+
+      // A dry run says where the document would go and publishes nothing.
+      const dryRun = await write({address: report, content: 'Findings.', options: {name: 'Report'}, dryRun: true})
+      expect(dryRun.error).toBeUndefined()
+      expect(dryRun.placedIn).toBe(notes)
+      expect(publishes).toHaveLength(0)
+
+      // One publish carries the document and its Card on the path parent.
+      const created = await write({address: report, content: 'Findings.', options: {name: 'Report'}})
+      expect(created.error).toBeUndefined()
+      expect(created.placedIn).toBe(notes)
+      expect(publishes).toHaveLength(1)
+      expect(prepares).toHaveLength(1)
+      expect(prepares[0]).toMatchObject({account: signerPublicKey, path: '/notes'})
+      expect(cardLinks(publishes[0]!)).toEqual([`${report}?v=${created.version}&l`])
+
+      // A top-level document is placed in the home document.
+      const plan = await write({address: `hm://${signerPublicKey}/plan`, content: 'Plan.', options: {name: 'Plan'}})
+      expect(plan.error).toBeUndefined()
+      expect(plan.placedIn).toBe(`hm://${signerPublicKey}`)
+      expect(prepares[1]).toMatchObject({path: ''})
+      expect(cardLinks(publishes[1]!)).toEqual([`hm://${signerPublicKey}/plan?v=${plan.version}&l`])
+
+      // A parent that lists its children with a Query needs no Card...
+      const entry = `hm://${signerPublicKey}/log/entry`
+      const listed = await write({address: entry, content: 'Entry.', options: {name: 'Entry'}})
+      expect(listed.error).toBeUndefined()
+      expect(String(listed.placement)).toContain('Query')
+      expect(prepares).toHaveLength(2)
+      expect(cardLinks(publishes[2]!)).toEqual([])
+      // ...and options.parent places the document in a document other than its path parent.
+      const chosen = await write({
+        address: `hm://${signerPublicKey}/log/other`,
+        content: 'Entry.',
+        options: {name: 'Other', parent: notes},
+      })
+      expect(chosen.error).toBeUndefined()
+      expect(chosen.placedIn).toBe(notes)
+      expect(prepares[2]).toMatchObject({path: '/notes'})
+      expect(cardLinks(publishes[3]!)).toEqual([`hm://${signerPublicKey}/log/other?v=${chosen.version}&l`])
+
+      // A parent this signer cannot write refuses the create: nothing is published.
+      const refused = await write({
+        address: `hm://${signerPublicKey}/notes/elsewhere`,
+        content: 'Text.',
+        options: {name: 'Elsewhere', parent: `hm://${otherSpace}/projects`},
+      })
+      expect(String(refused.error)).toContain('Nothing was published')
+      expect(String(refused.error)).toContain(`hm://${otherSpace}/projects`)
+      expect(publishes).toHaveLength(4)
+
+      // The author can ask for no place: the document is published alone and the result says so.
+      const unplaced = await write({
+        address: `hm://${signerPublicKey}/notes/scratch`,
+        content: 'Text.',
+        options: {name: 'Scratch', parent: false},
+      })
+      expect(unplaced.error).toBeUndefined()
+      expect(unplaced.placedIn).toBeUndefined()
+      expect(String(unplaced.placement)).toContain('Not placed, as options.parent: false asked')
+      expect(publishes).toHaveLength(5)
+      expect(prepares).toHaveLength(3)
+      expect(cardLinks(publishes[4]!)).toEqual([])
+
+      // Deleting the document takes its Card out of the path parent in the same publish.
+      reportExists = true
+      notesContent.push({block: {id: 'card1', type: 'Embed', link: report, attributes: {view: 'Card'}}, children: []})
+      const deleted = await write({address: report, options: {action: 'delete'}})
+      expect(deleted.error).toBeUndefined()
+      expect(deleted.removedFromParent).toBe(notes)
+      expect(publishes).toHaveLength(6)
+      expect(prepares[3]!.changes.map((change) => change.op.case)).toEqual(['deleteBlock'])
+    } finally {
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
       cleanup()
     }
   })
@@ -7042,6 +7985,12 @@ describe('api service', () => {
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
+        }
+        // The site computes the document's Change; the write tool signs and publishes it.
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
         }
         if (href.includes('/api/ListChanges')) {
           return Response.json(serialize({changes: [{id: existingVersion, deps: [], author: signerPublicKey}]}))
@@ -7064,7 +8013,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Weekly Report'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7153,7 +8102,9 @@ describe('api service', () => {
       fs.mkdirSync(path.join(memoryRoot, 'reports', 'images'), {recursive: true})
       fs.writeFileSync(
         path.join(memoryRoot, 'reports', 'weekly.md'),
-        '---\nname: Weekly Report\nsummary: Week in review\n---\n# Weekly Report\n\nHello world from memory.\n\n![chart](images/chart.png)\n',
+        // The citation link is a `#ref-1` fragment the way a converter writes it; it resolves to
+        // this very document, which does not exist yet on the first publish.
+        '---\nname: Weekly Report\nsummary: Week in review\n---\n# Weekly Report\n\nHello world from memory [[1](#ref-1)].\n\n![chart](images/chart.png)\n\n## References\n\n- [1] First entry <!-- id:ref-1 -->\n',
       )
       fs.writeFileSync(
         path.join(memoryRoot, 'reports', 'images', 'chart.png'),
@@ -7223,7 +8174,11 @@ describe('api service', () => {
       expect(first.body?.opCount ?? 0).toBeGreaterThan(0)
       expect(BigInt(first.ts)).toBeGreaterThan(0n)
       const createBodyText = new TextDecoder('utf-8', {fatal: false}).decode(createBody)
-      expect(createBodyText).toContain('Hello world from memory.')
+      expect(createBodyText).toContain('Hello world from memory [1].')
+      // The fragment link was resolved to the document's own address and let through the link
+      // check, and the entry keeps the id it points at.
+      expect(createBodyText).toContain(`hm://${signerPublicKey}/weekly-report#ref-1`)
+      expect(createBodyText).toContain('ref-1')
       expect(createBodyText).toContain('ipfs://')
       expect(createBodyText).not.toContain('file://')
 
@@ -7250,6 +8205,109 @@ describe('api service', () => {
     }
   })
 
+  test('an agent edit keeps the document in its generation instead of starting a new one', async () => {
+    // Bug: every agent edit signed its Ref with the new Change's timestamp as the generation, so
+    // each edit opened a new generation of the document. An edit continues the same document, so
+    // its Ref must carry the generation the document already has.
+    const DOCUMENT_GENERATION = 1000
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      const genesis = 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku'
+      let signerPublicKey = ''
+      // The generation of every Ref the server publishes, in order.
+      let publishedGenerations: number[] = []
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/PublishBlobs')) {
+          const {blobs: published} = cbor.decode<{blobs: {data: Uint8Array}[]}>(
+            new Uint8Array(init?.body as ArrayBuffer),
+          )
+          for (const blob of published) {
+            const decoded = cbor.decode<{type?: string; generation?: number}>(new Uint8Array(blob.data))
+            if (decoded.type === 'Ref') publishedGenerations.push(Number(decoded.generation))
+          }
+          return Response.json(serialize({cids: published.map((_, index) => `published-${index}`)}))
+        }
+        if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+        if (href.includes('/api/ListChanges')) {
+          return Response.json(serialize({changes: [{id: genesis, deps: [], author: signerPublicKey}]}))
+        }
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer), genesis)}),
+          )
+        }
+        if (href.includes('/api/Resource')) {
+          // An existing document, living in generation 1000.
+          return Response.json(
+            serialize({
+              type: 'document',
+              id: unpackHmId(`hm://${signerPublicKey}/notes`),
+              document: {
+                content: [{block: {id: 'b1', type: 'Paragraph', text: 'Original text.'}, children: []}],
+                version: genesis,
+                account: signerPublicKey,
+                authors: [signerPublicKey],
+                path: '/notes',
+                createTime: '',
+                updateTime: '',
+                metadata: {name: 'Notes'},
+                genesis,
+                generationInfo: {genesis, generation: DOCUMENT_GENERATION},
+                visibility: 'DEFAULT',
+              },
+            }),
+          )
+        }
+        throw new Error(`Unexpected fetch: ${href}`)
+      }) as unknown as typeof fetch
+
+      const identity = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'CreateSigningIdentity', label: 'Editor', clientRequestId: 'editor'},
+        }),
+      )
+      if (identity._ !== 'CreateSigningIdentityResponse') throw new Error('unexpected response')
+      if (!identity.identity.accountId) throw new Error('missing signing account id')
+      signerPublicKey = identity.identity.accountId
+      const sessionId = await seedAgentSession(svc, owner, 'Edit documents.', {
+        tools: ['publish'],
+        signingKey: identity.identity.name,
+        signingKeys: [identity.identity.name],
+      })
+      const editDocument = async (content: string) => {
+        const response = await svc.message(
+          await apisvc.createSignedEnvelope(owner, {
+            action: {
+              _: 'InvokeSessionTool',
+              sessionId,
+              verb: 'write',
+              input: {address: `hm://${signerPublicKey}/notes`, content, options: {action: 'update'}},
+              continueAgent: false,
+            },
+          }),
+        )
+        if (response._ !== 'InvokeSessionToolResponse') throw new Error('unexpected response')
+        expect(response.error).toBeUndefined()
+      }
+
+      // Setup published the signing account's own home document; only the edits count from here.
+      publishedGenerations = []
+      await editDocument('First edit.')
+      await editDocument('Second edit.')
+
+      // Two edits, two Refs, both still in the document's generation.
+      expect(publishedGenerations).toEqual([DOCUMENT_GENERATION, DOCUMENT_GENERATION])
+    } finally {
+      globalThis.fetch = originalFetch
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('write action "update" edits the document at the write address, including metadata-only', async () => {
     // Live incident (session 5298a18a): every {action: "update"} write failed with "Document edit
     // target is required" because the address-form envelope never forwarded the address as the
@@ -7268,6 +8326,12 @@ describe('api service', () => {
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
+        }
+        // The site computes the document's Change; the write tool signs and publishes it.
+        if (href.includes('/api/PrepareDocumentChange')) {
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
         }
         if (href.includes('/api/ListChanges')) {
           return Response.json(serialize({changes: [{id: existingVersion, deps: [], author: signerPublicKey}]}))
@@ -7290,7 +8354,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Test Doc'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7520,7 +8584,7 @@ describe('api service', () => {
               metadata: {name: 'Agent Guide'},
               genesis: targetGenesis,
               generationInfo: {genesis: targetGenesis, generation: 1000},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }
           if (requestedId.includes('/agent-guide') || requestedId.includes('/old-link')) {
@@ -7767,7 +8831,7 @@ describe('api service', () => {
                   metadata: {name: 'Agent Guide'},
                   genesis: targetGenesis,
                   generationInfo: {genesis: targetGenesis, generation: 1000},
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 },
               }),
             )
@@ -9828,9 +10892,17 @@ describe('api service', () => {
         '}',
       ].join('\n')
 
+      const explainDigests: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const body = JSON.parse(await fetchBodyText(url, init))
         const system = String((body.messages?.[0] as {content?: string} | undefined)?.content ?? '')
+        if (system.includes('run-explaining assistant')) {
+          explainDigests.push(JSON.stringify(body.messages.slice(1)))
+          return openAIStreamResponse([
+            {id: 'explain', choices: [{delta: {content: '## What the code does\n- Writes a note.'}}]},
+            {id: 'explain', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+          ])
+        }
         if (system.includes('worker Gamma')) {
           return openAIStreamResponse([
             {id: 'gamma', choices: [{delta: {content: 'Gamma says hi.'}}]},
@@ -9930,6 +11002,36 @@ describe('api service', () => {
       expect(kinds).toContain('call')
       expect(kinds).toContain('result')
       expect(kinds).toContain('log')
+
+      // The run page reads what the script was given and what it returned, without spawn bookkeeping.
+      const loaded = await svc.message(
+        await apisvc.createSignedEnvelope(account, {action: {_: 'GetRun', runId: workflowRun!.id}}),
+      )
+      if (loaded._ !== 'GetRunResponse') throw new Error('unexpected response')
+      expect(loaded.input).toEqual({note: 'hello from the workflow'})
+      expect(loaded.output).toEqual({note: 'hello from the workflow', worker: 'Gamma says hi.'})
+
+      // Explaining a run is one model call over a digest of the code, the trace and the result, and
+      // the answer is kept: asking again does not call the model until a refresh is asked for.
+      const explain = async (refresh?: boolean) =>
+        svc!.message(
+          await apisvc.createSignedEnvelope(account, {
+            action: {_: 'ExplainRun', runId: workflowRun!.id, ...(refresh ? {refresh} : {})},
+          }),
+        )
+      const explained = await explain()
+      if (explained._ !== 'ExplainRunResponse') throw new Error('unexpected response')
+      expect(explained.explanation).toBe('## What the code does\n- Writes a note.')
+      expect(explainDigests).toHaveLength(1)
+      expect(explainDigests[0]).toContain("ctx.call('write'")
+      expect(explainDigests[0]).toContain('1× write: write')
+      expect(explainDigests[0]).toContain('Write note')
+      expect(explainDigests[0]).toContain('Gamma says hi.')
+      expect((await explain()) as unknown).toEqual(explained)
+      expect(explainDigests).toHaveLength(1)
+      await explain(true)
+      expect(explainDigests).toHaveLength(2)
+
       // The worker session nests under the chat session.
       const children = await svc.message(
         await apisvc.createSignedEnvelope(account, {
@@ -12753,6 +13855,91 @@ describe('mcp servers', () => {
     }
   })
 
+  test('images and files a remote tool returns become session attachments the agent can read later', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')
+    const log = Buffer.from('build ok\n')
+    const originalFetch = globalThis.fetch
+    const mcpServer = await startTestMcpServer({
+      tools: (server) => {
+        ;(server.tool as any)('snap', 'Screenshot and log.', {} as any, async () => ({
+          content: [
+            {type: 'text', text: 'captured'},
+            {type: 'image', data: png.toString('base64'), mimeType: 'image/png'},
+          ],
+          structuredContent: {log: {name: 'build.log', mimeType: 'text/plain', data: log.toString('base64')}},
+        }))
+      },
+    })
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const svc = new apisvc.Service(db, dataDir, {})
+      const send = async (action: Parameters<typeof apisvc.createSignedEnvelope>[1]['action']) =>
+        svc.message(await apisvc.createSignedEnvelope(account, {action}))
+      await send({_: 'SetSecret', name: 'openai-key', value: enc('sk-test')})
+      await send({
+        _: 'SetModelProvider',
+        name: 'openai',
+        provider: {type: 'openai', secretRefs: {apiKey: 'openai-key'}},
+      })
+      await send({_: 'SetMcpServer', name: 'ws', config: {url: mcpServer.url, transport: 'http'}})
+      // The palette call queues a turn; the model just acknowledges it.
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        if (String(url instanceof Request ? url.url : url).startsWith(mcpServer.url)) return originalFetch(url, init)
+        return openAIStreamResponse([
+          {id: 'chat-1', choices: [{delta: {content: 'Noted.'}}]},
+          {id: 'chat-1', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+      const created = await send({
+        _: 'CreateAgent',
+        definition: {
+          name: 'Agent',
+          systemPrompt: 'p',
+          modelProvider: 'openai',
+          model: 'gpt-test',
+          tools: [],
+          mcpServers: ['ws'],
+        },
+      })
+      if (created._ !== 'CreateAgentResponse') throw new Error('unexpected response')
+      const session = await send({_: 'CreateSession', agentId: created.agentId})
+      if (session._ !== 'CreateSessionResponse') throw new Error('unexpected response')
+      const invoked = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'call',
+        input: {tool: 'ws__snap', input: {}},
+      })
+      if (invoked._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${invoked._}`)
+      expect(invoked.error).toBeUndefined()
+      const sha = (bytes: Buffer) => nodeCrypto.createHash('sha256').update(bytes).digest('hex')
+      expect(invoked.output).toMatchObject({
+        text: 'captured',
+        images: 1,
+        files: [
+          {name: 'snap-1.png', mimeType: 'image/png', size: png.byteLength, attachment: `attachment:${sha(png)}`},
+        ],
+        result: {log: {name: 'build.log', size: log.byteLength, attachment: `attachment:${sha(log)}`}},
+      })
+      // No bytes in the durable result: the files live on as attachments, readable after the turn.
+      expect(JSON.stringify(invoked.output)).not.toContain(png.toString('base64'))
+      await svc.awaitQueueIdle()
+      const read = await send({
+        _: 'InvokeSessionTool',
+        sessionId: session.sessionId,
+        verb: 'read',
+        input: {address: `attachment:${sha(log)}`},
+      })
+      if (read._ !== 'InvokeSessionToolResponse') throw new Error(`unexpected: ${read._}`)
+      expect(JSON.stringify(read.output)).toContain('build ok')
+    } finally {
+      globalThis.fetch = originalFetch
+      await mcpServer.close()
+      cleanup()
+    }
+  })
+
   test('a user can call a remote tool from the palette, and the agent promotes it after calling it', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
@@ -13008,6 +14195,10 @@ describe('protocol version negotiation', () => {
       expect(ok.status).toBe(200)
       expect(ok.headers.get(AGENTS_PROTOCOL_HEADER)).toBe(String(AGENTS_PROTOCOL_VERSION))
       expect(ok.headers.get('Access-Control-Expose-Headers')).toContain(AGENTS_PROTOCOL_HEADER)
+      // Released clients attach Sentry's trace headers to every request to a hyper.media origin; a
+      // header the preflight does not allow makes the browser drop the request unsent.
+      const allowed = (ok.headers.get('Access-Control-Allow-Headers') ?? '').toLowerCase()
+      for (const header of ['content-type', 'accept', 'sentry-trace', 'baggage']) expect(allowed).toContain(header)
 
       const version = (routes['/api/version'] as {GET: () => Response}).GET()
       expect(await version.json()).toMatchObject({

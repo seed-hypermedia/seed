@@ -1,8 +1,11 @@
 package sqlitex
 
 import (
+	"fmt"
 	"html/template"
+	"io"
 	"net/http"
+	"runtime"
 	"sort"
 	"strconv"
 	"time"
@@ -16,15 +19,31 @@ import (
 func DebugHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		page := buildSQLitePage()
-		if err := sqliteTpl.Execute(w, page); err != nil {
+
+		if err := WriteDebugPage(w); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})
 }
 
+// WriteDebugPage renders the /debug/sqlite page as it would look right now.
+// It lets a caller keep a copy of the page, which otherwise lives only in
+// memory and is lost when the process restarts.
+func WriteDebugPage(w io.Writer) error {
+	return sqliteTpl.Execute(w, buildSQLitePage())
+}
+
 type sqlitePage struct {
 	GeneratedAt string
+	// Uptime is how long the process has been running, and Runtime the
+	// platform it runs on. A saved page is read by somebody who was not
+	// there, so it has to say both.
+	Uptime  string
+	Runtime string
+	// PerfDebug is what performance debugging has seen and recorded.
+	PerfDebug perfDebugView
+	// Sections are the parts contributed through RegisterDebugSection.
+	Sections []sectionView
 	// Memory is SQLite's heap across every connection in the process, its
 	// peak, the soft limit, and each pooled connection's page cache as
 	// sampled the last time it came back to its pool.
@@ -65,6 +84,9 @@ type sqlitePage struct {
 
 // memoryView renders the Memory section. Sizes are in MiB.
 type memoryView struct {
+	// Tracked is false when SQLite does not keep its heap totals, which
+	// leaves UsedMB and HighwaterMB at zero.
+	Tracked     bool
 	UsedMB      float64
 	HighwaterMB float64
 	// SoftLimitMB is zero when no limit is set.
@@ -234,6 +256,10 @@ type recentRow struct {
 	// diagnostic). Empty for all non-busy outcomes.
 	ErrMsg string
 	Stmts  []recentStmt
+	// Measured says at least one statement carries the breakdown of a
+	// performance-debug window, which adds columns to the
+	// statements table.
+	Measured bool
 	// HeldBy is populated for begin_busy rows: each entry is the caller +
 	// how long it had been holding the writer slot at the moment this row's
 	// BEGIN IMMEDIATE timed out.
@@ -278,6 +304,51 @@ type recentStmt struct {
 	Args     string
 	DurMs    float64
 	DurClass string
+	// Measured says the counters below are filled; see stmtDetail.
+	Measured bool
+	detailView
+}
+
+// detailView is the page-render form of stmtDetail.
+type detailView struct {
+	CacheMisses   int64
+	VMSteps       int64
+	FullScanSteps int64
+	Sorts         int64
+	AutoIndexRows int64
+}
+
+func newDetailView(d stmtDetail) detailView {
+	return detailView(d)
+}
+
+// perfDebugView is the page-render form of perfDebugSnapshot.
+type perfDebugView struct {
+	// Enabled is false when detection is switched off.
+	Enabled     bool
+	ThresholdMs float64
+	Count       int
+	LastWhen    string
+	LastCaller  string
+	LastHoldMs  float64
+	// DetailActive says the detail window is open right now, and
+	// DetailUntil when it closes.
+	DetailActive bool
+	DetailUntil  string
+	BySQL        []stmtAggregateView
+	Slowest      []recentRow
+}
+
+type stmtAggregateView struct {
+	SQL   string
+	Count int64
+	DurMs float64
+	detailView
+}
+
+type sectionView struct {
+	Title string
+	Body  template.HTML
 }
 
 type heldByEntry struct {
@@ -304,14 +375,22 @@ func buildSQLitePage() sqlitePage {
 
 	page := sqlitePage{
 		GeneratedAt:            now.Format(time.RFC3339),
+		Uptime:                 now.Sub(snap.TrackerStart).Truncate(time.Second).String(),
+		Runtime:                fmt.Sprintf("%s/%s, %d CPUs, %s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), runtime.Version()),
+		PerfDebug:              buildPerfDebugView(now),
 		LeakedTxRepairs:        LeakedTxRepairs(),
 		LeakedTxRepairFailures: LeakedTxRepairFailures(),
 		Memory: memoryView{
+			Tracked:     sqlite.MemoryStatisticsEnabled(),
 			UsedMB:      float64(sqlite.MemoryUsed()) / (1 << 20),
 			HighwaterMB: float64(sqlite.MemoryHighwater(false)) / (1 << 20),
 			SoftLimitMB: float64(sqlite.SoftHeapLimit()) / (1 << 20),
 		},
 	}
+	for _, sec := range snapshotDebugSections() {
+		page.Sections = append(page.Sections, sectionView{Title: sec.Title, Body: sec.Render()})
+	}
+
 	for _, c := range allConnCacheStats() {
 		row := connMemoryRow{
 			Role:    c.Role,
@@ -584,6 +663,7 @@ func renderRecent(samples []txSample) []recentRow {
 				Class:     classForHoldMs(ageMs),
 			})
 		}
+		measured := false
 		stmts := make([]recentStmt, len(s.Stmts))
 		for i, cs := range s.Stmts {
 			d := float64(cs.Duration) / float64(time.Millisecond)
@@ -592,6 +672,11 @@ func renderRecent(samples []txSample) []recentRow {
 				Args:     cs.Args,
 				DurMs:    d,
 				DurClass: classForHoldMs(d),
+				Measured: cs.Measured,
+			}
+			if cs.Measured {
+				measured = true
+				stmts[i].detailView = newDetailView(cs.stmtDetail)
 			}
 		}
 		var drained []drainedEntry
@@ -638,12 +723,42 @@ func renderRecent(samples []txSample) []recentRow {
 			OutClass:          classForOutcome(s.Outcome),
 			ErrMsg:            s.ErrMsg,
 			Stmts:             stmts,
+			Measured:          measured,
 			HeldBy:            held,
 			DrainedDuringWait: drained,
 			BeginContenders:   contenders,
 		})
 	}
 	return out
+}
+
+func buildPerfDebugView(now time.Time) perfDebugView {
+	snap := perfDebug.snapshot()
+
+	v := perfDebugView{
+		Enabled:     snap.Threshold > 0,
+		ThresholdMs: float64(snap.Threshold) / float64(time.Millisecond),
+		Count:       snap.Count,
+		Slowest:     renderRecent(snap.Slowest),
+	}
+	if snap.Count > 0 {
+		v.LastWhen = snap.Last.When.Format(time.RFC3339)
+		v.LastCaller = snap.Last.Caller
+		v.LastHoldMs = float64(snap.Last.Hold) / float64(time.Millisecond)
+		v.DetailActive = PerfDebugActive() && now.Before(snap.Last.DetailUntil)
+		v.DetailUntil = snap.Last.DetailUntil.Format("15:04:05")
+	}
+
+	for _, row := range snap.BySQL {
+		v.BySQL = append(v.BySQL, stmtAggregateView{
+			SQL:        row.SQL,
+			Count:      row.Count,
+			DurMs:      float64(row.Duration) / float64(time.Millisecond),
+			detailView: newDetailView(row.stmtDetail),
+		})
+	}
+
+	return v
 }
 
 func classForHoldMs(ms float64) string {
@@ -779,11 +894,14 @@ table.recent table.inner col.dur{width:6em}
 table.recent table.inner col.sql{width:52%}
 table.recent table.inner col.args{width:48%}
 table.recent code{white-space:pre-wrap;word-break:break-all}
+table.recent table.inner.measured{table-layout:auto}
+table.agg code{white-space:pre-wrap;word-break:break-all}
+table.agg th,table.agg td{font-size:12px;vertical-align:top}
 th.grp{background:#ececec;text-align:center}
 </style>
 </head><body>
 <h1>SQLite writer health</h1>
-<div class="meta">snapshot: {{.GeneratedAt}} &middot; <a href="/debug/metrics">/debug/metrics</a> &middot; <a href="/debug/network">/debug/network</a> &middot; <a href="/debug/malloc">/debug/malloc</a>{{if .LeakedTxRepairs}} &middot; <span style="color:#c00">leaked-tx repairs: {{.LeakedTxRepairs}}</span>{{end}}{{if .LeakedTxRepairFailures}} &middot; <span style="color:#c00"><b>leaked-tx repairs FAILED: {{.LeakedTxRepairFailures}}</b> — a connection is in the pool with an open transaction; see SQLiteLeakedTxRepairFailed logs</span>{{end}}</div>
+<div class="meta">snapshot: {{.GeneratedAt}} &middot; up {{.Uptime}} &middot; {{.Runtime}} &middot; <a href="/debug/metrics">/debug/metrics</a> &middot; <a href="/debug/network">/debug/network</a> &middot; <a href="/debug/malloc">/debug/malloc</a>{{if .LeakedTxRepairs}} &middot; <span style="color:#c00">leaked-tx repairs: {{.LeakedTxRepairs}}</span>{{end}}{{if .LeakedTxRepairFailures}} &middot; <span style="color:#c00"><b>leaked-tx repairs FAILED: {{.LeakedTxRepairFailures}}</b> — a connection is in the pool with an open transaction; see SQLiteLeakedTxRepairFailed logs</span>{{end}}</div>
 
 <details class="help"><summary>What this page measures</summary>
 <p>Every call to <code>sqlitex.WithTx</code> opens a real SQLite write transaction via <code>BEGIN IMMEDIATE</code>. Only one such transaction can be in flight at a time across the whole daemon. This page records per-caller wall durations and <code>SQLITE_BUSY</code> counts so we can tell who is holding the writer slot and who is being starved.</p>
@@ -818,11 +936,48 @@ th.grp{background:#ececec;text-align:center}
 <p>Color thresholds: yellow ≥ 100 ms, red ≥ 1 s. The busy_timeout itself is 10 s.</p>
 </details>
 
+<h2>Performance debug</h2>
+{{if not .PerfDebug.Enabled}}
+<div class="subtitle">Performance debugging is off (<code>-debug.perf-debug-threshold=0</code>).</div>
+{{else}}
+<div class="subtitle">A database scope that lasts {{fmtMs .PerfDebug.ThresholdMs}} or longer starts performance debugging: for two minutes the daemon records SQLite's own counters for every statement, and it writes a capture file with goroutine dumps and a CPU profile. Nothing is recorded before that. Started {{.PerfDebug.Count}} time(s) since the daemon started{{if .PerfDebug.Count}}; last at {{.PerfDebug.LastWhen}} by <code>{{.PerfDebug.LastCaller}}</code> ({{fmtMs .PerfDebug.LastHoldMs}}){{end}}. {{if .PerfDebug.DetailActive}}<strong>Recording until {{.PerfDebug.DetailUntil}}.</strong>{{else}}Not recording right now.{{end}}</div>
+{{end}}
+{{if .PerfDebug.BySQL}}
+<details class="help"><summary>How to read the counters</summary>
+<dl>
+<dt>dur</dt><dd>Caller-visible time of the statement, from before it was prepared until it was reset. It includes the Go code that ran between rows, and any statements that code ran, so it does not say by itself that SQLite was slow. The goroutine dumps and the CPU profile in the capture file say where that time went.</dd>
+<dt>pages read</dt><dd>Pages read from the database file because the connection's cache did not hold them. Pages read by statements nested in this one are counted on those statements.</dd>
+<dt>vm steps</dt><dd>Virtual machine operations: how much work SQLite did for the statement. A slow statement with few of them was waiting, not working.</dd>
+<dt>scan steps, sorts, autoindex</dt><dd>Forward steps of full table scans, sort operations, and rows put into automatic indexes. High values mean the query has no useful index.</dd>
+</dl>
+</details>
+<h3>Statements recorded, by work done</h3>
+<table class="agg">
+<thead><tr><th class="num">count</th><th class="num">&Sigma; dur</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th></tr></thead>
+<tbody>
+{{range .PerfDebug.BySQL}}
+<tr><td class="num">{{.Count}}</td><td class="num">{{fmtMs .DurMs}}</td><td class="num">{{.CacheMisses}}</td><td class="num">{{.VMSteps}}</td><td class="num">{{.FullScanSteps}}</td><td class="num">{{.Sorts}}</td><td class="num">{{.AutoIndexRows}}</td><td><code>{{.SQL}}</code></td></tr>
+{{end}}
+</tbody>
+</table>
+{{end}}
+{{if .PerfDebug.Slowest}}
+<details><summary><strong>Slowest recorded operations</strong> — {{len .PerfDebug.Slowest}} (click to expand)</summary>
+<div class="subtitle">Operations of 100 ms or more that ran while recording was on. Expand a row for the counters of its statements.</div>
+{{template "recentTable" .PerfDebug.Slowest}}
+</details>
+{{end}}
+
+{{range .Sections}}
+<h2>{{.Title}}</h2>
+{{.Body}}
+{{end}}
+
 <h2>Memory</h2>
-<div class="subtitle">SQLite's heap across every connection in the process (<code>sqlite3_memory_used</code>), its peak since start, and the process-wide soft limit (<code>-storage.sqlite-soft-heap-limit</code>; above it page caches recycle their oldest pages instead of growing, nothing fails). Per connection: the page cache as sampled the last time the connection came back to its pool. Each connection owns a private cache of up to <code>cache_size</code>, and in WAL mode a reader drops the whole cache when it starts a read after a commit, so on a busy node these numbers swing. A low hit % on a reader means the private cache rarely serves a page twice and the kernel's page cache would have served the read just as well. Memory SQLite frees stays with glibc until the daemon's periodic <code>malloc_trim</code> returns it; <a href="/debug/malloc">/debug/malloc</a> shows that side.</div>
+<div class="subtitle">SQLite's heap across every connection in the process (<code>sqlite3_memory_used</code>), its peak since start, and the process-wide soft limit (<code>-storage.sqlite-soft-heap-limit</code>; above it page caches recycle their oldest pages instead of growing, nothing fails). The heap figures need <code>-storage.sqlite-memory-stats</code>, which is off by default because SQLite then takes one process-wide lock on every allocation. Per connection: the page cache as sampled the last time the connection came back to its pool. Each connection owns a private cache of up to <code>cache_size</code>, and in WAL mode a reader drops the whole cache when it starts a read after a commit, so on a busy node these numbers swing. A low hit % on a reader means the private cache rarely serves a page twice and the kernel's page cache would have served the read just as well. Memory SQLite frees stays with glibc until the daemon's periodic <code>malloc_trim</code> returns it; <a href="/debug/malloc">/debug/malloc</a> shows that side.</div>
 <table>
 <thead><tr><th class="num">heap used</th><th class="num">peak</th><th class="num">soft limit</th></tr></thead>
-<tbody><tr><td class="num">{{fmtMB .Memory.UsedMB}}</td><td class="num">{{fmtMB .Memory.HighwaterMB}}</td><td class="num">{{if .Memory.SoftLimitMB}}{{fmtMB .Memory.SoftLimitMB}}{{else}}off{{end}}</td></tr></tbody>
+<tbody><tr>{{if .Memory.Tracked}}<td class="num">{{fmtMB .Memory.UsedMB}}</td><td class="num">{{fmtMB .Memory.HighwaterMB}}</td>{{else}}<td class="num">not tracked</td><td class="num">not tracked</td>{{end}}<td class="num">{{if .Memory.SoftLimitMB}}{{fmtMB .Memory.SoftLimitMB}}{{else}}off{{end}}</td></tr></tbody>
 </table>
 {{if .Memory.Conns}}
 <table>
@@ -1118,6 +1273,16 @@ Sorted by <em>contender events</em> desc first, then <em>Σ held during wait</em
 {{if $r.Stmts}}
 <tr class="stmts"><td colspan="8">
 <details><summary>statements ({{len $r.Stmts}})</summary>
+{{if $r.Measured}}
+<table class="inner measured">
+<thead><tr><th class="num">#</th><th class="num">dur</th><th class="num">pages read</th><th class="num">vm steps</th><th class="num">scan steps</th><th class="num">sorts</th><th class="num">autoindex</th><th>sql</th><th>args</th></tr></thead>
+<tbody>
+{{range $j, $s := $r.Stmts}}
+<tr><td class="num">{{$j}}</td><td class="num {{$s.DurClass}}">{{fmtMs $s.DurMs}}</td>{{if $s.Measured}}<td class="num">{{$s.CacheMisses}}</td><td class="num">{{$s.VMSteps}}</td><td class="num">{{$s.FullScanSteps}}</td><td class="num">{{$s.Sorts}}</td><td class="num">{{$s.AutoIndexRows}}</td>{{else}}<td class="num" colspan="5">not recorded</td>{{end}}<td><code>{{$s.SQL}}</code></td><td><code>{{$s.Args}}</code></td></tr>
+{{end}}
+</tbody>
+</table>
+{{else}}
 <table class="inner">
 <colgroup><col class="idx"><col class="dur"><col class="sql"><col class="args"></colgroup>
 <thead><tr><th class="num">#</th><th class="num">dur</th><th>sql</th><th>args</th></tr></thead>
@@ -1127,6 +1292,7 @@ Sorted by <em>contender events</em> desc first, then <em>Σ held during wait</em
 {{end}}
 </tbody>
 </table>
+{{end}}
 </details>
 </td></tr>
 {{end}}

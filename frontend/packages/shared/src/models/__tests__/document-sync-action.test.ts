@@ -63,7 +63,7 @@ describe('useDocumentSync', () => {
     metadata: {name: 'Latest'},
     authors: ['alice'],
     genesis: 'genesis',
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocument
   const fixedDocument = {
     ...latestDocument,

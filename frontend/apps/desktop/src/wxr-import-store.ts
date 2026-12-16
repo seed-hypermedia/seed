@@ -3,7 +3,7 @@
  * Uses electron-store for persistence across app restarts.
  */
 import {appStore} from './app-store.mts'
-import {SeedImportData, SeedImportFileV1} from './wxr-crypto'
+import {SeedImportFileV1} from './wxr-crypto'
 import type {ImportResults} from './wxr-import'
 
 const IMPORT_STATE_KEY = 'wxr-import-state'
@@ -113,22 +113,4 @@ export function markImportError(error: string): void {
     state.error = error
     setImportState(state)
   }
-}
-
-/**
- * Check if there's an active import that can be resumed.
- */
-export function hasResumableImport(): boolean {
-  const state = getImportState()
-  if (!state) return false
-
-  // Only resumable if not complete or errored.
-  return state.phase !== 'complete' && state.phase !== 'error'
-}
-
-/**
- * Calculate remaining posts to import.
- */
-export function getRemainingPosts(data: SeedImportData): SeedImportData['posts'] {
-  return data.posts.filter((p) => !p.imported)
 }

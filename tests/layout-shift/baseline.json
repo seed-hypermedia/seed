@@ -1,0 +1,270 @@
+{
+  "activity--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "activity--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "all-documents--desktop": {
+    "cls": 0.0001,
+    "jumpPx": 0
+  },
+  "all-documents--mobile": {
+    "cls": 0.0001,
+    "jumpPx": 0
+  },
+  "article--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-activity--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-activity--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-collaborators--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-collaborators--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-comments--desktop": {
+    "cls": 0.0084,
+    "jumpPx": 0
+  },
+  "article-comments--mobile": {
+    "cls": 0.0151,
+    "jumpPx": 0
+  },
+  "article-directory--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "article-directory--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "connect--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "connect--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "create-site--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "create-site--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "directory--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "directory--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "download--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "download--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "drafts--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "drafts--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "email-notifications--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "email-notifications--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "feed--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "feed--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-article-chrome--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-article-chrome--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-article-outline--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-article-panels--desktop": {
+    "cls": 0.0025,
+    "jumpPx": 0
+  },
+  "flow-article-panels--mobile": {
+    "cls": 0.0151,
+    "jumpPx": 0
+  },
+  "flow-article-scroll--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-article-scroll--mobile": {
+    "cls": 0.008,
+    "jumpPx": 0
+  },
+  "flow-collection--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-collection--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-collection-cards--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-collection-cards--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-discussion-new--desktop": {
+    "cls": 0.0084,
+    "jumpPx": 0
+  },
+  "flow-discussion-new--mobile": {
+    "cls": 0.0151,
+    "jumpPx": 0
+  },
+  "flow-discussion-thread--desktop": {
+    "cls": 0.0122,
+    "jumpPx": 0
+  },
+  "flow-discussion-thread--mobile": {
+    "cls": 0.0485,
+    "jumpPx": 0
+  },
+  "flow-header-nav--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-header-nav--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-navigation--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "flow-navigation--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "home--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "home--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "not-found--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "not-found--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "note--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "note--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-cards--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-cards--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-list--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-list--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-table--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "notes-table--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "profile--desktop": {
+    "cls": 0.0003,
+    "jumpPx": 14
+  },
+  "profile--mobile": {
+    "cls": 0.0328,
+    "jumpPx": 14
+  },
+  "reference--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "reference--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "register--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "register--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "sign-in--desktop": {
+    "cls": 0,
+    "jumpPx": 0
+  },
+  "sign-in--mobile": {
+    "cls": 0,
+    "jumpPx": 0
+  }
+}

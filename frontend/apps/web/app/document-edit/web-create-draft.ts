@@ -42,7 +42,7 @@ export async function createWebDocumentDraft({
   locationId,
   client,
   signingAccountId,
-  visibility = 'PUBLIC',
+  visibility = 'DEFAULT',
   content,
   metadata,
   navigate,

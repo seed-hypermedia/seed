@@ -6,6 +6,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const mockState = vi.hoisted(() => ({
   externalOpen: vi.fn(),
+  ipcSend: vi.fn(),
   browserEnabled: false,
   pushNavigate: vi.fn(),
   spawnNavigate: vi.fn(),
@@ -15,11 +16,23 @@ const mockState = vi.hoisted(() => ({
 vi.mock('../app-context', () => ({
   useAppContext: () => ({
     externalOpen: mockState.externalOpen,
+    ipc: {send: mockState.ipcSend},
   }),
 }))
 
 vi.mock('../models/experiments', () => ({
   readWebBrowserEnabled: async () => mockState.browserEnabled,
+}))
+
+vi.mock('../grpc-client', () => ({
+  grpcClient: {
+    daemon: {
+      getDomain: vi.fn(async (req: {domain: string}) => {
+        if (req.domain === 'pizza.hyper.media') return {registeredAccountUid: 'z6Mksite', isGateway: false}
+        throw new Error('not found')
+      }),
+    },
+  },
 }))
 
 vi.mock('../utils/useNavigate', () => ({
@@ -56,14 +69,20 @@ describe('useOpenUrl', () => {
   beforeEach(() => {
     ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
     mockState.externalOpen.mockReset()
+    mockState.ipcSend.mockReset()
     mockState.pushNavigate.mockReset()
     mockState.spawnNavigate.mockReset()
     mockState.latestOpenUrl = null
     mockState.browserEnabled = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.unstubAllGlobals()
   })
 
   it('opens websites externally unless the user opts in', async () => {
@@ -71,6 +90,7 @@ describe('useOpenUrl', () => {
     await act(async () => mockState.latestOpenUrl?.('https://example.com'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com')
     expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -87,6 +107,7 @@ describe('useOpenUrl', () => {
     act(() => root.render(<OpenUrlHarness />))
     await act(async () => mockState.latestOpenUrl?.('https://example.com/external'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com/external')
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -171,6 +192,51 @@ describe('useOpenUrl', () => {
       ipfsPath: 'bafy123/path/to/node',
     })
 
+    cleanupRendered(root, container)
+  })
+
+  it.each([false, true])(
+    "opens this window's create-space flow for a site's create-space link (new window: %s)",
+    async (newWindow) => {
+      mockState.browserEnabled = true
+      const {container, root} = renderHarness()
+      await act(async () => mockState.latestOpenUrl?.('https://hyper.media/hm/create-site', newWindow))
+      expect(mockState.ipcSend).toHaveBeenCalledWith('focusedWindowAppEvent', {type: 'open_create_space'})
+      expect(mockState.pushNavigate).not.toHaveBeenCalled()
+      expect(mockState.spawnNavigate).not.toHaveBeenCalled()
+      expect(mockState.externalOpen).not.toHaveBeenCalled()
+      cleanupRendered(root, container)
+    },
+  )
+
+  it('opens Seed site links in-app instead of the system browser', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'))
+    await act(async () => {})
+    expect(mockState.pushNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
+
+  it('opens Seed site links in a new app window when requested', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+', true))
+    await act(async () => {})
+    expect(mockState.spawnNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 })

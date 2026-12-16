@@ -6,11 +6,9 @@ import {
 import {ContactSubscribe} from '@seed-hypermedia/client/contact'
 import type {HMContact, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {useMutation, useQueries, useQuery} from '@tanstack/react-query'
-import {getContactMetadata} from '../content'
 import {UniversalAppContext, useUniversalAppContext, useUniversalClient} from '../routing'
 import {createElement, type ReactNode} from 'react'
-import {hmId} from '../utils/entity-id-url'
-import {useAccount, useAccounts, useResources, useSelectedAccountId} from './entity'
+import {useAccount, useSelectedAccountId} from './entity'
 import {queryContactsOfAccount, queryContactsOfSubject} from './queries'
 import {invalidateQueries} from './query-client'
 import {queryKeys} from './query-keys'
@@ -130,26 +128,4 @@ export function useContact(id: UnpackedHypermediaId | undefined) {
         } satisfies HMContact)
       : undefined,
   }
-}
-
-export function useContacts(accountUids: string[]) {
-  const accounts = useAccounts(accountUids)
-  // we're currently relying on the account discovery here. we would ideally build it into useAccounts
-  useResources(
-    accountUids.map((uid) => hmId(uid)),
-    {subscribed: true},
-  )
-  const contacts = useSelectedAccountContacts()
-
-  return accounts.map((account) => {
-    return {
-      ...account,
-      data: account.data
-        ? {
-            id: account.data.id,
-            metadata: getContactMetadata(account.data.id.uid, account.data.metadata, contacts.data),
-          }
-        : undefined,
-    }
-  })
 }

@@ -22,6 +22,7 @@ import {serialize} from 'superjson'
 import * as blobs from '@shm/shared/blobs'
 import * as apisvc from '../src/api-service'
 import * as cbor from '../src/cbor'
+import {answerSmokeAgentDocument, smokeAgentDocumentId} from './smoke-mount'
 
 const MENTIONED_ACCOUNT = 'z6MknRGBsPMcrn5nAXWHmR4RjNuVTRK5a2rthFy188et7LKs'
 const COMMENT_AUTHOR = 'z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4'
@@ -34,17 +35,21 @@ const agentPort = 41_500 + Math.floor(Math.random() * 1_000)
 /** Mutable feed the daemon polls; starts empty so the monitor can baseline its watermark. */
 let feed: {events: unknown[]; nextPageToken: string} = {events: [], nextPageToken: ''}
 
+const account = blobs.generateNobleKeyPair()
+const accountId = blobs.principalToString(account.principal)
+
 const hmServer = Bun.serve({
   port: 0,
   fetch(req) {
     const url = new URL(req.url)
+    const answer = answerSmokeAgentDocument(req, accountId, 'Teal Scribe')
+    if (answer) return answer
     if (url.pathname === '/api/ListEvents') return Response.json(serialize(feed))
     return new Response('not found', {status: 404})
   },
 })
 const hmBase = `http://127.0.0.1:${hmServer.port}`
 
-const account = blobs.generateNobleKeyPair()
 const apiBase = `http://127.0.0.1:${agentPort}`
 
 const server = Bun.spawn(['bun', 'run', 'src/main.ts'], {
@@ -71,6 +76,7 @@ try {
   const created = await action({
     _: 'CreateAgent',
     definition: {name: 'Teal Scribe', systemPrompt: 'ok', modelProvider: 'openai', model: 'gpt'},
+    mount: {documentId: smokeAgentDocumentId(accountId)},
   })
   if (created._ !== 'CreateAgentResponse') throw new Error(`unexpected CreateAgent response: ${created._}`)
   const createdTrigger = await action({

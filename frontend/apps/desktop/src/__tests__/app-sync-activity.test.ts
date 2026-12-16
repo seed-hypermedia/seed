@@ -1,5 +1,5 @@
 import {QueryClient, QueryObserver} from '@tanstack/react-query'
-import {beforeEach, describe, expect, it, vi} from 'vitest'
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {queryKeys} from '@shm/shared/models/query-keys'
 
 // ---- Mocks for heavy Electron/gRPC deps ----
@@ -163,6 +163,81 @@ describe('activity event processing', () => {
         client.clear()
         appInvalidateQueriesMock.mockReset()
       }
+    })
+
+    describe('account list', () => {
+      const orderInvalidations = () =>
+        appInvalidateQueriesMock.mock.calls.filter(
+          (call) => JSON.stringify(call[0]) === JSON.stringify([queryKeys.LIST_ACCOUNTS]),
+        ).length
+      const comment = () =>
+        makeBlobEvent(
+          'Comment',
+          'hm://z6MkAuthor/comment',
+          'z6MkAuthor',
+          JSON.stringify({target: 'hm://z6MkOwner/doc'}),
+        )
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+      })
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it('is refreshed at once by a document change and by a comment', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/doc?v=abc')])
+        expect(orderInvalidations()).toBe(1)
+
+        vi.resetModules()
+        appInvalidateQueriesMock.mockClear()
+        const fresh = await loadModule()
+        fresh.processEvents([comment()])
+        expect(orderInvalidations()).toBe(1)
+      })
+
+      it('is refreshed by a deleted document, which moves its space too', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/doc', 'z6MkOwner', JSON.stringify({tombstone: true}))])
+        expect(orderInvalidations()).toBe(1)
+      })
+
+      it('is left alone by blobs that do not move a space', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Contact', 'hm://z6MkOwner'), makeBlobEvent('DagPB', '')])
+        expect(orderInvalidations()).toBe(0)
+      })
+
+      it('is refreshed by a capability, which lets the daemon index documents it was holding back', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Capability', 'hm://z6MkOwner/doc')])
+        expect(orderInvalidations()).toBe(1)
+      })
+
+      it('merges a burst into one refresh that still reports the last change', async () => {
+        const {processEvents} = await loadModule()
+        processEvents([makeBlobEvent('Ref', 'hm://z6MkOwner/a')])
+        expect(orderInvalidations()).toBe(1)
+
+        // A sync keeps delivering: nothing more goes out until the interval ends.
+        for (let i = 0; i < 4; i++) {
+          await vi.advanceTimersByTimeAsync(1_000)
+          processEvents([makeBlobEvent('Ref', `hm://z6MkOwner/b${i}`), comment()])
+        }
+        expect(orderInvalidations()).toBe(1)
+
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(orderInvalidations()).toBe(2)
+
+        // The burst is over: no refresh without a change.
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(orderInvalidations()).toBe(2)
+
+        // And the next change after the quiet stretch is immediate again.
+        processEvents([comment()])
+        expect(orderInvalidations()).toBe(3)
+      })
     })
 
     it('ripples profile invalidations across account, collaborators, search, and feed', async () => {
@@ -354,6 +429,55 @@ describe('activity event processing', () => {
       )
 
       unsubscribe()
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    })
+
+    it('discovers the target of a redirect and refreshes the redirecting address when it arrives', async () => {
+      vi.useFakeTimers()
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+      const {Code, ConnectError} = await import('@connectrpc/connect')
+      const grpcClient = await getGrpcClientMock()
+      grpcClient.activityFeed.listEvents.mockReturnValue(new Promise(() => {}))
+      grpcClient.entities.discoverEntity.mockResolvedValue({version: 'v1'})
+      // The old address is known locally as a redirect; its target lives in a space never synced here.
+      grpcClient.resources.getResource.mockImplementation(async ({iri}: {iri: string}) => {
+        if (iri === 'hm://z6MkOldSpace/notes/doc') {
+          throw new ConnectError(
+            "document 'hm://z6MkOldSpace/notes/doc' has a redirect to hm://z6MkNewSpace/moved/doc (republish = true)",
+            Code.FailedPrecondition,
+          )
+        }
+        throw new ConnectError('document not found', Code.NotFound)
+      })
+
+      const {subscribe, processEvents} = await loadModule()
+      const unsubscribe = subscribe({
+        id: {id: 'hm://z6MkOldSpace/notes/doc', uid: 'z6MkOldSpace', path: ['notes', 'doc']},
+      } as any)
+
+      await vi.advanceTimersByTimeAsync(200)
+
+      expect(grpcClient.entities.discoverEntity).toHaveBeenCalledWith(
+        expect.objectContaining({id: 'hm://z6MkOldSpace/notes/doc'}),
+      )
+      expect(grpcClient.entities.discoverEntity).toHaveBeenCalledWith(
+        expect.objectContaining({id: 'hm://z6MkNewSpace/moved/doc'}),
+      )
+
+      // The target's blobs arrive: the address the reader is on must refetch.
+      appInvalidateQueriesMock.mockClear()
+      processEvents([makeBlobEvent('Ref', 'hm://z6MkNewSpace/moved/doc?v=abc')])
+      await vi.advanceTimersByTimeAsync(200)
+      expect(appInvalidateQueriesMock).toHaveBeenCalledWith([queryKeys.ENTITY, 'hm://z6MkOldSpace/notes/doc'])
+
+      // Once the subscription ends, the target no longer refreshes anything.
+      unsubscribe()
+      appInvalidateQueriesMock.mockClear()
+      processEvents([makeBlobEvent('Ref', 'hm://z6MkNewSpace/moved/doc?v=def')])
+      await vi.advanceTimersByTimeAsync(200)
+      expect(appInvalidateQueriesMock).not.toHaveBeenCalledWith([queryKeys.ENTITY, 'hm://z6MkOldSpace/notes/doc'])
+
       randomSpy.mockRestore()
       vi.useRealTimers()
     })

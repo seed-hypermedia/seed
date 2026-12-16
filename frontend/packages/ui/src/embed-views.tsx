@@ -23,6 +23,7 @@ import {
   useUniversalClient,
 } from '@shm/shared'
 import {commentThreadSelection} from '@shm/shared/comments'
+import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {useAccount, useResolvedHmId, useResource, useResources} from '@shm/shared/models/entity'
 import type {DocumentPanelRoute} from '@shm/shared/routes'
 import {isHmDescendantOf} from '@shm/shared/utils/breadcrumbs'
@@ -30,7 +31,7 @@ import {hmId} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {AlertCircle, FileSymlink as FileSymlinkIcon, FileText as FileTextIcon, Globe} from 'lucide-react'
-import React, {ReactNode, useMemo, useState} from 'react'
+import React, {ReactNode, useContext, useMemo, useState} from 'react'
 import {Button} from './button'
 import {Discussions} from './comments'
 import {ContentEmbed} from './content-embed'
@@ -40,6 +41,7 @@ import {DocumentCard} from './newspaper'
 import {useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {Tooltip} from './tooltip'
 
 /** Props shared by embed block renderers. */
@@ -78,12 +80,27 @@ export function ErrorBlock({
           {children}
         </div>
         {open ? (
-          <pre className="border-border rounded-md border bg-gray-100 p-2 dark:bg-gray-800">
+          <pre className="border-border bg-muted rounded-md border p-2">
             <code className="font-mono text-xs wrap-break-word">{JSON.stringify(debugData, null, 4)}</code>
           </pre>
         ) : null}
       </div>
     </Tooltip>
+  )
+}
+
+/**
+ * Loading placeholder for an embed inside a comment, where embeds collapse to a one-line quote.
+ * Mirrors the loaded quote's box (FragmentEmbedControls' 32px row around a 20px bordered line) so
+ * the comment or composer does not grow when the quoted content arrives.
+ */
+function CollapsedQuoteLoadingPlaceholder() {
+  return (
+    <div className="bg-primary/5 relative min-h-8 rounded-sm py-1" role="status" aria-label="Loading quote">
+      <div className="border-l-primary flex h-5 items-center border-l-3 px-2">
+        <div className="bg-muted h-3 w-40 animate-pulse rounded motion-reduce:animate-none" />
+      </div>
+    </div>
   )
 }
 
@@ -278,8 +295,8 @@ function HmLinkEmbed({
       viewType="Link"
     >
       <div className="flex w-full items-center gap-2 overflow-hidden">
-        <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-100 dark:bg-emerald-900/30">
-          <Icon className="size-4 text-emerald-700 dark:text-emerald-400" strokeWidth={1.75} />
+        <div className="bg-muted flex size-7 shrink-0 items-center justify-center rounded-md">
+          <Icon className="text-muted-foreground size-4" strokeWidth={1.75} />
         </div>
         {titleIsLink ? (
           <a
@@ -296,6 +313,7 @@ function HmLinkEmbed({
         ) : (
           <span className={linkViewTextClass}>{title}</span>
         )}
+        <DocumentPrivacyLock uid={id.uid} visibility={document?.visibility} />
       </div>
     </EmbedWrapper>
   )
@@ -380,6 +398,7 @@ export function BlockEmbedContent({
   openOnClick?: boolean
 }) {
   const renderResourceStack = useRenderResourceStack()
+  const inComment = useContext(CommentContentContext)
   // Memoize on `block.link` so `id` (and `id.blockRange`) keep a stable reference
   // across re-renders so the shared content presentation has a stable source.
   const resolved = useResolvedHmId(block.link)
@@ -391,6 +410,9 @@ export function BlockEmbedContent({
     // whenever blockRange is present, even on legacy links that still carry `&l`.
     return rawId && rawId.blockRange && rawId.version ? {...rawId, latest: false} : rawId
   }, [resolved.id])
+  // Embeds inside a comment collapse to a one-line quote, so while one loads reserve that box
+  // instead of a spinner; otherwise the comment (or the composer) grows when the quote arrives.
+  const showCollapsedQuotePlaceholder = inComment
 
   const resource = useResource(id, {subscribed: true})
   // Check tombstone on latest version for version-pinned embeds.
@@ -444,7 +466,7 @@ export function BlockEmbedContent({
     },
   })
 
-  if (resolved.isLoading) return <Spinner />
+  if (resolved.isLoading) return showCollapsedQuotePlaceholder ? <CollapsedQuoteLoadingPlaceholder /> : <Spinner />
   if (resolved.error) return <ErrorBlock message={`Could not resolve embed: ${String(resolved.error)}`} />
   if (!id) return <ErrorBlock message="Invalid embed link" />
   if (isCyclicEmbed) return <CyclicEmbedBlock entityLabel={candidateKind || 'document'} />
@@ -510,7 +532,11 @@ export function BlockEmbedContent({
   // which is known to contain the block.
   const navId = blockMissingInLatest ? {...id, version: resolvedBlockVersion.data ?? id.version, latest: false} : id
   const embedContent = resource.isLoading ? (
-    <Spinner />
+    showCollapsedQuotePlaceholder ? (
+      <CollapsedQuoteLoadingPlaceholder />
+    ) : (
+      <Spinner />
+    )
   ) : document ? (
     <ContentEmbed
       key={block.link}
@@ -523,6 +549,7 @@ export function BlockEmbedContent({
       openOnClick={openOnClick}
       rootChildrenType={document.metadata?.childrenType}
       title={getDocumentTitle(document)}
+      privacyLock={<DocumentPrivacyLock uid={id.uid} visibility={document.visibility} />}
     />
   ) : (
     <ErrorBlock message="Could not load embed" />

@@ -64,7 +64,7 @@ func TestGetFileContentType(t *testing.T) {
 	router.HandleFunc("/ipfs/{cid}", server.GetFile)
 
 	upload := func(t *testing.T, data []byte) string {
-		res := makeRequest(t, "POST", "/ipfs/file-upload", data, router)
+		res := makeRequest(t, "POST", uploadURL, data, router)
 		require.Equal(t, http.StatusCreated, res.Code)
 		return res.Body.String()
 	}

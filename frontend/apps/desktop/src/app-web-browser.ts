@@ -335,6 +335,7 @@ export function setupWebBrowser(
           if (!archive) throw new Error('Draft creation is unavailable in this window')
           return archive(page, grant!.accountUid)
         },
+        accountUid: grant!.accountUid,
       }),
     )
     assertActive()

@@ -1,4 +1,5 @@
 import {isToolHostType} from '@seed-hypermedia/client/apps'
+import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {roleCanWrite, useSelectedAccountCapability} from '@/models/access-control'
 import {useMyAccountIds} from '@/models/daemon'
@@ -9,7 +10,13 @@ import {useExperiments} from '@/models/experiments'
 import {buildDocumentCollectionDraftSeed} from '@/utils/publish-utils'
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {deriveDocumentType} from '@shm/shared/models/document-machine'
-import {documentCreationMachine, inferDocumentSchema, resolveDocumentCreationDestination} from '@shm/shared'
+import {
+  documentCreationMachine,
+  inferDocumentSchema,
+  resolveDocumentCreationDestination,
+  resolveInlineCreationPlacement,
+} from '@shm/shared'
+import {useDraftActions} from '@shm/editor/draft-actions-context'
 import {useResource} from '@shm/shared/models/entity'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {useUniversalClient} from '@shm/shared/routing'
@@ -20,16 +27,8 @@ import {CreateAppDialog, CreateToolDialog, CreateTriggerDialog} from '@shm/ui/ap
 import type {AppRef} from '@shm/ui/apps/publish'
 import {appResourceKind} from '@shm/ui/apps/tabs'
 import {useAgentServerOptions} from '@shm/ui/agents/models'
-import {Button} from '@shm/ui/button'
 import {DocumentCreateButton} from '@shm/ui/document-create-button'
 import {toast} from '@shm/ui/toast'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@shm/ui/components/dropdown-menu'
 import {Add} from '@shm/ui/icons'
 import {MenuItemType} from '@shm/ui/options-dropdown'
 import {emptyStructSchema} from '@shm/ui/schema/schema-editor'
@@ -40,6 +39,10 @@ import {ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'reac
 import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {useImportDialog, useImporting} from './import-doc-button'
+import {client} from '@/trpc'
+import {appendDraftCardToEditorBlocks, insertDraftCardEmbed} from '@shm/shared/utils/document-card-cleanup'
+import {invalidateQueries} from '@shm/shared/models/query-client'
+import {queryKeys} from '@shm/shared/models/query-keys'
 
 /** Builds the document creation submenu item and its dialog content for the document options menu. */
 export function useCreateDocumentMenuItem({
@@ -162,6 +165,12 @@ export function useCreateDocumentMenuItem({
           onClick: () => createApp.open({location: locationId}),
         },
         {
+          key: 'new-standalone-tool',
+          label: 'Tool',
+          icon: <Wrench className="size-4" />,
+          onClick: () => createTool.open({location: locationId}),
+        },
+        {
           key: 'import',
           label: 'Import',
           icon: <Import className="size-4" />,
@@ -215,7 +224,7 @@ function useCreateAgentAtLocation(
   content: ReactNode
 } {
   const dialog = useAppDialog(CreateAgentDialog)
-  const serverUrls = useAgentServerOptions()
+  const serverUrls = useAgentServerOptions('agents')
   const selectedAccountId = useSelectedAccountId()
   const open = useMemo(() => {
     if (!serverUrls || !selectedAccountId || !atHome || locationId.path?.length) return undefined
@@ -224,42 +233,50 @@ function useCreateAgentAtLocation(
   return {open, content: dialog.content}
 }
 
-function CreateDocumentButtonContent({locationId}: {locationId: UnpackedHypermediaId}) {
-  const {menuItem, content} = useCreateDocumentMenuItem({locationId})
-
-  if (!menuItem) return null
-
-  return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="default" size="sm" className="justify-center">
-            <Add className="size-4" />
-            <span className="truncate">New</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          {menuItem.children?.map((item) => (
-            <div key={item.key}>
-              {item.key === 'import' ? <DropdownMenuSeparator /> : null}
-              <DropdownMenuItem onClick={(event) => item.onClick?.(event as any)}>
-                {item.icon}
-                {item.label}
-              </DropdownMenuItem>
-            </div>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {content}
-    </>
-  )
-}
-
-/** Renders the standalone document creation dropdown used outside the document top bar. */
-export function CreateDocumentButton({locationId}: {locationId?: UnpackedHypermediaId}) {
-  if (!locationId) return null
-
-  return <CreateDocumentButtonContent locationId={locationId} />
+/**
+ * Append a draft Card embed for `draftId` to the current doc's editor content.
+ * Inserts through the live editor when mounted so autosave persists it; falls
+ * back to writing the parent draft content directly (via
+ * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
+ * published-preview / metadata state on an editable published doc).
+ */
+export function appendDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+  const editor = getEditor()
+  if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
+    insertDraftCardEmbed(editor, draftId)
+    return
+  }
+  if (!parentDraftId) return
+  void (async () => {
+    try {
+      const draft = await client.drafts.get.query(parentDraftId)
+      if (!draft) return
+      const {content, addedBlockIds} = appendDraftCardToEditorBlocks(
+        (draft.content || []) as any[],
+        draftId,
+        nanoid(10),
+      )
+      if (!addedBlockIds.length) return
+      await client.drafts.write.mutate({
+        ...draft,
+        id: draft.id,
+        locationUid: draft.locationUid,
+        locationPath: draft.locationPath,
+        editUid: draft.editUid,
+        editPath: draft.editPath,
+        metadata: draft.metadata,
+        content,
+        deps: draft.deps,
+        navigation: draft.navigation,
+        visibility: draft.visibility,
+      })
+      invalidateQueries([queryKeys.DRAFT, draft.id])
+      invalidateQueries([queryKeys.DRAFTS_LIST])
+      invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT])
+    } catch (error) {
+      console.error('Failed to append inline draft card to parent draft', error)
+    }
+  })()
 }
 
 function DesktopActorButton({
@@ -270,6 +287,12 @@ function DesktopActorButton({
   canEditParent,
   schema,
   onImportFinished,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   currentIsCollection: boolean
@@ -278,6 +301,13 @@ function DesktopActorButton({
   canEditParent: boolean
   schema?: ReturnType<typeof inferDocumentSchema>
   onImportFinished: () => void
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const destination = resolveDocumentCreationDestination(locationId, {
     canEditCurrent: true,
@@ -287,8 +317,10 @@ function DesktopActorButton({
     canEditParent,
   })
   const createDraft = useCreateDraft()
+  const draftActions = useDraftActions()
   const createAgent = useCreateAgentAtLocation(destination, !locationId.path?.length)
   const createApp = useAppDialog(CreateAppDialog)
+  const createTool = useAppDialog(CreateToolDialog)
   const importStarted = useRef(false)
   const importing = useImporting(destination, schema, onImportFinished)
   const importDialog = useImportDialog(() => {
@@ -306,6 +338,28 @@ function DesktopActorButton({
         schema,
       }),
       create: async (request) => {
+        const placement = resolveInlineCreationPlacement({
+          request,
+          currentId: locationId,
+          currentIsCollection,
+          hasSelfQuery,
+          canCreateInline,
+        })
+        // Inline creation reuses the DraftActions provider so the on-disk draft
+        // shape stays identical to the slash-menu / "Turn into doc" path.
+        if (placement !== 'navigate' && draftActions?.onCreateInlineDraft) {
+          const seed = request.kind === 'collection' ? buildDocumentCollectionDraftSeed(nanoid(8)) : null
+          const {draftId} = await draftActions.onCreateInlineDraft(locationId, {
+            metadata: {...(seed?.metadata ?? {}), ...request.metadata},
+            initialContent: seed ? editorBlocksToHMBlockNodes(seed.content) : undefined,
+          })
+          if (placement === 'query-block') {
+            setLastCreatedDraftId(draftId)
+          } else if (placement === 'append-card') {
+            appendDraftCardEmbed(getEditor, draftId, parentDraftId)
+          }
+          return request.destination
+        }
         const location = {locationUid: request.destination.uid, locationPath: request.destination.path ?? undefined}
         if (request.kind === 'collection') {
           const seed = buildDocumentCollectionDraftSeed(nanoid(8))
@@ -348,11 +402,12 @@ function DesktopActorButton({
     <>
       <DocumentCreateButton
         hidden={isHidden}
-        disabled={!isReady}
+        disabled={!isReady || unpublished}
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
         onCreateAgent={createAgent.open}
         onCreateApp={() => createApp.open({location: destination})}
+        onCreateTool={() => createTool.open({location: destination})}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type !== 'import') return
@@ -388,12 +443,30 @@ function DesktopActorButton({
       {importing.content}
       {createAgent.content}
       {createApp.content}
+      {createTool.content}
     </>
   )
 }
 
 /** Actor-backed document creation split button for the desktop document toolbar. */
-export function DesktopDocumentCreateButton({locationId}: {locationId: UnpackedHypermediaId}) {
+export function DesktopDocumentCreateButton({
+  locationId,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
+}: {
+  locationId: UnpackedHypermediaId
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
+}) {
   const client = useUniversalClient()
   const route = useNavRoute()
   const appView = route.key === 'document' ? route.appView : undefined
@@ -425,9 +498,17 @@ export function DesktopDocumentCreateButton({locationId}: {locationId: UnpackedH
     ),
   )
   const drafts = useChildDrafts(schemaId)
+  // A collection that declares a real `childAttributesSchema` types its children itself: the new
+  // document starts from that schema's defaults and required fields. Guessing attributes from the
+  // siblings would pre-fill every key with an empty value, which hides the schema's defaults and
+  // is not a member of any literal union (so an enum shows a text box instead of its options).
+  const schemaDocument = currentIsCollection ? currentDocument : parentDocument
+  const declaresChildSchema =
+    typeof schemaDocument?.metadata?.childAttributesSchema === 'string' &&
+    schemaDocument.metadata.childAttributesSchema.length > 0
   const schema = useMemo(
     () =>
-      schemaId
+      schemaId && !declaresChildSchema
         ? inferDocumentSchema({
             collectionId: schemaId,
             publishedChildren: children.data?.results ?? [],
@@ -436,7 +517,7 @@ export function DesktopDocumentCreateButton({locationId}: {locationId: UnpackedH
             ),
           })
         : undefined,
-    [children.data?.results, drafts, schemaId],
+    [children.data?.results, drafts, schemaId, declaresChildSchema],
   )
   const [generation, setGeneration] = useState(0)
 
@@ -475,6 +556,12 @@ export function DesktopDocumentCreateButton({locationId}: {locationId: UnpackedH
       canEditParent={canEditParent}
       schema={schema}
       onImportFinished={() => setGeneration((value) => value + 1)}
+      canCreateInline={canCreateInline}
+      hasSelfQuery={hasSelfQuery}
+      getEditor={getEditor}
+      setLastCreatedDraftId={setLastCreatedDraftId}
+      parentDraftId={parentDraftId}
+      unpublished={unpublished}
     />
   )
 }

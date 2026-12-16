@@ -62,6 +62,53 @@ export function resolveDocumentCreationDestination(
   return currentId
 }
 
+/** Result of deciding how a New request should be presented on the current page. */
+export type InlineCreationPlacement = 'query-block' | 'append-card' | 'navigate'
+
+/**
+ * Decide how a contextual document creation request should be presented on the
+ * current page.
+ *
+ * - `navigate`: the request targets a sibling in an editable parent collection
+ *   (destination !== current doc), or inline creation is not allowed (e.g. the
+ *   current doc is unpublished or PRIVATE). The host falls back to today's
+ *   behavior of navigating to the new draft.
+ * - `query-block`: the request creates a child of the current doc, and the
+ *   current doc is a collection or its content already contains a
+ *   self-referential query block. The new child draft is created inline and
+ *   surfaced through the existing query-block draft slots; no embed is
+ *   appended.
+ * - `append-card`: the request creates a child of the current doc, the current
+ *   doc is not a collection and has no self-referential query block. The new
+ *   child draft is created inline and a draft Card embed block is appended at
+ *   the end of the current doc's editor content so the card shows on the page.
+ *
+ * `hasSelfQuery` should be true when the current doc's published content or
+ * its draft editor content contains a self-referential query block. The host
+ * computes this from `hasSelfQueryBlockInEditorContent` /
+ * `hasQueryBlockTargetingSelf` (or `documentHasSelfQuery`).
+ */
+export function resolveInlineCreationPlacement({
+  request,
+  currentId,
+  currentIsCollection,
+  hasSelfQuery,
+  canCreateInline,
+}: {
+  request: DocumentCreationRequest
+  currentId: UnpackedHypermediaId
+  currentIsCollection: boolean
+  hasSelfQuery: boolean
+  canCreateInline: boolean
+}): InlineCreationPlacement {
+  // Sibling in an editable parent collection, or inline creation not allowed
+  // (unpublished / PRIVATE current doc): keep today's navigate behavior.
+  if (request.destination.id !== currentId.id) return 'navigate'
+  if (!canCreateInline) return 'navigate'
+  if (currentIsCollection || hasSelfQuery) return 'query-block'
+  return 'append-card'
+}
+
 function defaultDestination(context: Context): UnpackedHypermediaId {
   return resolveDocumentCreationDestination(context.input.currentId, context.resolution!)
 }
@@ -122,6 +169,7 @@ export const documentCreationMachine = setup({
         schema: schemaApplies(context) ? context.resolution?.schema : undefined,
       }),
     }),
+    clearRequest: assign({request: () => null, createdId: () => null}),
   },
 }).createMachine({
   id: 'documentCreation',
@@ -184,7 +232,7 @@ export const documentCreationMachine = setup({
       on: {'retry.requested': {target: 'resolved.ready'}},
     },
     importRequested: {type: 'final'},
-    created: {type: 'final'},
+    created: {always: {target: 'resolved.ready', actions: 'clearRequest'}},
   },
   output: ({context}) => context.output!,
 })

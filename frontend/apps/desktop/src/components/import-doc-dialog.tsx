@@ -53,7 +53,7 @@ function ImportConfirmDialog({
           <Button
             variant="default"
             onClick={() => {
-              onSuccess(documents, docMap, 'PUBLIC')
+              onSuccess(documents, docMap, 'DEFAULT')
               onClose()
             }}
           >

@@ -37,6 +37,7 @@ vi.mock('@/models/bookmarks', () => ({
 vi.mock('@shm/shared/models/contacts', () => ({useSelectedAccountContacts: () => ({data: []})}))
 vi.mock('@shm/shared/models/entity', () => ({
   useResources: (ids: any[]) => ids.map((id) => ({data: {type: 'document', id, document: {metadata: {name: id.uid}}}})),
+  useAccounts: (uids: string[]) => uids.map((uid) => ({data: {metadata: {name: uid}}})),
 }))
 vi.mock('@shm/shared', () => ({useRouteLink: (route: unknown) => ({onClick: () => state.navigate(route)})}))
 
@@ -150,6 +151,20 @@ describe('comments icons', () => {
 
     expect(panel).toContain("':comments': MessagesSquare")
     expect(documentTools).not.toMatch(/\bMessageSquare\b/)
+  })
+})
+
+describe('attribute bookmarks', () => {
+  it('routes back to the Attributes tab with the exact attribute target', () => {
+    expect(
+      bookmarkRoute({
+        key: 'document',
+        id: {id: 'hm://space/doc', uid: 'space', path: ['doc']},
+        url: 'hm://space/doc/:attributes/delivery%20date',
+        viewTerm: ':attributes',
+        attribute: 'delivery date',
+      } as any),
+    ).toMatchObject({key: 'metadata', id: {uid: 'space', path: ['doc']}, attribute: 'delivery date'})
   })
 })
 

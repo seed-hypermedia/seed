@@ -13,7 +13,7 @@ type HyperlinkButtonProps = ToolbarButtonProps & {
 /**
  * The link menu button opens a tooltip on click
  */
-export const LinkToolbarButton = (props: HyperlinkButtonProps) => {
+const LinkToolbarButton = (props: HyperlinkButtonProps) => {
   const [creationMenu, setCreationMenu] = useState<any>()
   const [creationMenuOpen, setCreationMenuOpen] = useState(false)
 

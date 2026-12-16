@@ -120,6 +120,7 @@ jobs:
       - uses: ./.github/actions/ci-setup
         with:
           matrix-os: ${{ matrix.config.os }}
+          setup-flatpak: ${{ github.ref == 'refs/heads/feat/flatpak' }}
           # matrix-target: ${{ matrix.config.daemon_name }}
           # matrix-arch: ${{ matrix.config.arch }}
 

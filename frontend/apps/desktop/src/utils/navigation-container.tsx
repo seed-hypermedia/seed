@@ -1,10 +1,11 @@
+import type {WindowNavigationCommit} from '../window-navigation-machine'
 import {desktopUniversalClient} from '@/desktop-universal-client'
 import {domainResolver} from '@/grpc-client'
-import {reconcileBrowserNavigation, type BrowserLocation} from '@/browser-navigation'
+import {type BrowserLocation} from '@/browser-navigation'
 import {ipc} from '@/ipc'
+import {resolveSeedSiteLinkRoute} from '@/seed-site-links'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
 import {useGatewayUrl} from '@/models/gateway-settings'
-import {client} from '@/trpc'
 import {reportTelemetry, TelemetryStage, telemetryKeyForRoute} from '@/telemetry'
 import {readWebBrowserEnabled, useExperiments} from '@/models/experiments'
 import {usePushAfterAction} from '@/models/push-after-action'
@@ -12,7 +13,7 @@ import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {DAEMON_FILE_URL, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {NavRoute} from '@shm/shared/routes'
 import {AppEvent, UniversalAppProvider} from '@shm/shared/routing'
-import {hypermediaUrlToRoute} from '@shm/shared/utils/url-to-route'
+import {hypermediaUrlToRoute, isCreateSpaceUrl} from '@shm/shared/utils/url-to-route'
 import {getParentRoute} from '@shm/shared/utils/parent-route'
 import {routeToUrl} from '@shm/shared/utils/entity-id-url'
 import {isHttpUrl} from '@shm/shared/utils/navigation'
@@ -22,73 +23,42 @@ import {copyTextToClipboard} from '@shm/ui/copy-to-clipboard'
 import {toast} from '@shm/ui/toast'
 import {useStream} from '@shm/shared/use-stream'
 import {ReactQueryDevtoolsPanel} from '@tanstack/react-query-devtools'
-import {ReactNode, useRef} from 'react'
+import {ReactNode, useEffect, useRef} from 'react'
 import {useAppContext} from '../app-context'
 import {encodeRouteToPath} from './route-encoding'
-import {routeUsesWindowDedupe} from './route-window-identity'
 import {AppWindowEvent} from './window-events'
 
-const [updateNavState, navState] = writeableStateStream(window.initNavState)
+const [updateNavState, navState] = writeableStateStream<NavState>(window.initNavState)
+let pendingCommit: number | undefined
 
 /** Records a committed browser location in the same history as native Seed pages. */
 export function commitBrowserLocation(location: BrowserLocation, requested: boolean) {
-  updateNavState(reconcileBrowserNavigation(navState.get(), location, requested))
+  ipc.send('navigation_request', {type: 'browserLocation', location, requested})
 }
 
 /** Converts the active website to its resolved Seed route without losing forward history. */
 export function resolveBrowserRoute(url: string, route: NavRoute) {
-  const state = navState.get()
-  const current = state.routes[state.routeIndex]
-  if (current?.key !== 'web' || current.url !== url) return
-  const routes = [...state.routes]
-  routes[state.routeIndex] = route
-  updateNavState({...state, routes})
+  ipc.send('navigation_request', {type: 'resolveBrowser', url, route})
 }
 
 // Developer-only React Query devtools panel. Toggled from the DEVELOPERS section of the account dropdown.
 export const [setQueryDevtoolsOpen, queryDevtoolsOpen] = writeableStateStream<boolean>(false)
 
-function applyNavAction(action: NavAction) {
-  if (action.type === 'push' || action.type === 'replace' || action.type === 'backplace') {
-    reportRouteLinkClick(action.route)
-  }
-  const prevState = navState.get()
-  const newState = navStateReducer(prevState, action)
-  if (prevState !== newState) {
-    updateNavState(newState)
-  } else if (action.type === 'closeBack') {
-    // @ts-expect-error
-    client.closeAppWindow.mutate(window.windowId)
-  }
-}
-
-// Serializes the "is this route already open in another window?" checks so
-// queued pushes apply in dispatch order.
-let windowDedupeQueue: Promise<unknown> = Promise.resolve()
-
 const navigation = {
   dispatch(action: NavAction) {
-    if (action.type === 'push' && routeUsesWindowDedupe(action.route)) {
-      windowDedupeQueue = windowDedupeQueue
-        .then(async () => {
-          let handled = false
-          try {
-            handled = await client.focusWindowForRoute.mutate({
-              windowId: window.windowId || '',
-              route: action.route,
-            })
-          } catch {
-            // The main process could not answer; navigate in this window below.
-          }
-          if (!handled) applyNavAction(action)
-        })
-        .catch((error) => {
-          // Keep the queue usable for later dispatches even if one fails.
-          console.error('Failed to dispatch navigation', error)
-        })
-      return
+    if (action.type === 'push' || action.type === 'replace' || action.type === 'backplace') {
+      reportRouteLinkClick(action.route)
     }
-    applyNavAction(action)
+    if (
+      action.type === 'sidebarLocked' ||
+      action.type === 'sidebarWidth' ||
+      action.type === 'accessoryWidth' ||
+      action.type === 'selectedIdentity'
+    ) {
+      updateNavState(navStateReducer(navState.get(), action))
+    } else {
+      ipc.send('navigation_request', action)
+    }
   },
   state: navState,
   selectedIdentity: streamSelector<NavState, string | null>(navState, (state) => state.selectedIdentity || null),
@@ -98,6 +68,21 @@ navigation.state.subscribe(() => {
   const state = navigation.state.get()
   ipc.send('windowNavState', state)
 })
+
+// The handshake follows listener installation, so a loading window cannot lose a navigation command.
+ipc
+  .listen<{payload: WindowNavigationCommit}>('navigation_commit', ({payload}) => {
+    pendingCommit = payload.requestId
+    const current = navState.get()
+    updateNavState({
+      ...current,
+      routes: payload.state.routes,
+      routeIndex: payload.state.routeIndex,
+      lastAction: payload.state.lastAction,
+    })
+  })
+  .then(() => ipc.send('navigation_ready'))
+ipc.listen<{payload: string}>('navigation_error', ({payload}) => toast.error(payload))
 
 window.appWindowEvents?.subscribe((event: AppWindowEvent) => {
   if (event.type === 'open_web_url') {
@@ -135,8 +120,27 @@ function reportRouteLinkClick(route: NavRoute) {
   reportTelemetry(telemetryKeyForRoute(route), TelemetryStage.LinkClick)
 }
 
+function openRouteInNewWindow(route: NavRoute) {
+  reportRouteLinkClick(route)
+  const currentState = navigation.state.get()
+  ipc.invoke('plugin:window|open', {
+    path: encodeRouteToPath(route),
+    selectedIdentity: currentState.selectedIdentity,
+    accessoryWidth: currentState.accessoryWidth,
+  })
+}
+
 export function NavigationContainer({children}: {children: ReactNode}) {
-  const {externalOpen} = useAppContext()
+  const committedState = useStream(navState)
+  useEffect(() => {
+    // Passive cleanup stops the outgoing document actor before ownership is released.
+    if (pendingCommit !== undefined && navState.get() === committedState) {
+      const requestId = pendingCommit
+      pendingCommit = undefined
+      ipc.send('navigation_ack', requestId)
+    }
+  }, [committedState])
+  const {externalOpen, saveCidAsFile} = useAppContext()
 
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
 
@@ -170,39 +174,33 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       }}
       openUrl={(url: string, newWindow?: boolean) => {
         if (!url) return
+        if (isCreateSpaceUrl(url)) {
+          ipc.send('focusedWindowAppEvent', {type: 'open_create_space'} satisfies AppWindowEvent)
+          return
+        }
         const route = hypermediaUrlToRoute(url)
         if (route) {
           if (newWindow) {
-            reportRouteLinkClick(route)
-            const path = encodeRouteToPath(route)
-            const currentState = navigation.state.get()
-            ipc.invoke('plugin:window|open', {
-              path,
-              selectedIdentity: currentState.selectedIdentity,
-              accessoryWidth: currentState.accessoryWidth,
-            })
+            openRouteInNewWindow(route)
           } else {
             navigation.dispatch({type: 'push', route})
           }
           return
         }
         if (isHttpUrl(url)) {
-          // The main process decides, so the answer is never a stale cache from before a toggle.
-          void readWebBrowserEnabled().then((browserEnabled) => {
-            if (!browserEnabled) {
-              externalOpen(url)
+          void resolveSeedSiteLinkRoute(url).then(async (route) => {
+            if (route) {
+              if (newWindow) openRouteInNewWindow(route)
+              else navigation.dispatch({type: 'push', route})
               return
             }
-            const route: NavRoute = {key: 'web', url}
-            if (newWindow) {
-              const state = navigation.state.get()
-              ipc.invoke('plugin:window|open', {
-                path: encodeRouteToPath(route),
-                selectedIdentity: state.selectedIdentity,
-                accessoryWidth: state.accessoryWidth,
-              })
+            // The main process decides, so the answer is never a stale cache from before a toggle.
+            if (await readWebBrowserEnabled()) {
+              const webRoute = {key: 'web' as const, url}
+              if (newWindow) openRouteInNewWindow(webRoute)
+              else navigation.dispatch({type: 'push', route: webRoute})
             } else {
-              navigation.dispatch({type: 'push', route})
+              externalOpen(url)
             }
           })
           return
@@ -232,6 +230,7 @@ export function NavigationContainer({children}: {children: ReactNode}) {
       onPushPublished={(id: UnpackedHypermediaId) => {
         pushAfterActionRef.current?.({id, trigger: 'publish'})
       }}
+      saveCidAsFile={saveCidAsFile}
     >
       <SelectedAccountContactsProvider>
         <NavContextProvider value={navigation}>

@@ -1,0 +1,12 @@
+[
+  {
+    "code": ["apps/src/api-service.ts", "apps/protocol/src/write-guides.ts"],
+    "docs": ["hypermedia/agent/write.md", "hypermedia/agent/triggers.md", "hypermedia/agent/read.md"],
+    "why": "the read/write verb contracts agents use are documented here"
+  },
+  {
+    "code": ["backend/blob/index_access.go", "backend/hmnet/syncing/**"],
+    "docs": ["hypermedia/protocol/privacy.md", "hypermedia/protocol/network.md"],
+    "why": "who may fetch or learn about a blob is documented here"
+  }
+]

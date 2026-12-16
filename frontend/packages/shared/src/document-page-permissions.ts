@@ -60,7 +60,7 @@ export function pagePermissionLabel(
         ? 'Always allow all tools in this app'
         : 'Allow running any tool'
   if (scope === 'resource') return 'Allow reading this resource'
-  if (scope === 'site') return 'Allow reading this site'
+  if (scope === 'site') return 'Allow reading this space'
   if (scope === 'all')
     return request.kind === 'read'
       ? 'Allow all reading'
@@ -83,7 +83,7 @@ export function pagePermissionLabel(
                 : request.type === 'Profile'
                   ? 'profile changes'
                   : 'publishing'
-  return scope === 'type-site' ? `Allow ${type} on this site` : `Allow all ${type}`
+  return scope === 'type-site' ? `Allow ${type} on this space` : `Allow all ${type}`
 }
 
 /** Stable host-owned persistence key; code updates intentionally inherit the page's rules. */
@@ -142,6 +142,10 @@ export function createDocumentPageAccess(
     },
     snapshot() {
       return grants.map((grant) => ({...grant}))
+    },
+    /** Whether a remembered grant already covers this request, so it would not ask the viewer. */
+    granted(request: PagePermissionRequest) {
+      return matches(request)
     },
     async authorize(request: PagePermissionRequest, signal: AbortSignal) {
       const authorized = AbortSignal.any([signal, controller.signal])
@@ -203,6 +207,24 @@ export function createDocumentPageAccess(
     close() {
       controller.abort(new Error('Page closed.'))
       publications.clear()
+    },
+  }
+}
+
+/**
+ * A page's access controller, except that it never asks the viewer: a request no grant covers is
+ * refused. A watched read refreshes through it, so a change in the data cannot raise a prompt.
+ */
+export function documentPageAccessWithoutPrompts(
+  access: ReturnType<typeof createDocumentPageAccess>,
+): ReturnType<typeof createDocumentPageAccess> {
+  return {
+    ...access,
+    authorize: async (request, signal) => {
+      const authorized = access.signal(signal)
+      authorized.throwIfAborted()
+      if (!access.granted(request)) throw new Error('This page needs permission again to keep this data current.')
+      return authorized
     },
   }
 }
@@ -324,7 +346,7 @@ function querySpace(filter?: HMDocumentFilter): string | undefined {
 /** Site scopes are available only for APIs whose read boundary is explicit and enforceable. */
 export function pageReadRequest(key: HMRequest['key'], input: unknown): PagePermissionRequest {
   const object = input as Record<string, unknown> | null
-  if (key === 'Resource' || key === 'ResourceMetadata') {
+  if (key === 'Resource' || key === 'ResourceMetadata' || key === 'DocumentInfo') {
     const id = input as {uid: string; path?: string[]}
     return {
       kind: 'read',

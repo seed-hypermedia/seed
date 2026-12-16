@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/lint-go.yml'
       - 'backend/**/*.go'
+      - 'go.mod'
+      - 'go.sum'
     branches-ignore:
       - 'renovate/**'
 
@@ -30,6 +32,9 @@ jobs:
           # Full history so golangci-lint can diff against the base branch
           # itself (--new-from-rev below).
           fetch-depth: 0
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
 
       # backend/llm/backends/llamacpp/llamacpp.go has `//go:embed models/*.gguf`.
       # That directive requires *some* file matching the glob to exist at

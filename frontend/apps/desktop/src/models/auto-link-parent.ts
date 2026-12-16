@@ -6,9 +6,6 @@ import {hmId} from '@shm/shared/utils/entity-id-url'
 import type {DocumentCardActionOrigin} from '@shm/shared/utils/document-actions'
 import {appendDraftCardToEditorBlocks, removeDraftCardFromEditorBlocks} from '@shm/shared/utils/document-card-cleanup'
 import {nanoid} from 'nanoid'
-
-export {documentContainsLinkToChild, documentHasSelfQuery} from '@seed-hypermedia/client'
-
 /** Acknowledgement of durable parent maintenance, not completion of its side effects. */
 export type AutoLinkParentResult =
   | {kind: 'skipped'; reason: 'at-root' | 'should-not-link' | 'no-account'}
@@ -86,9 +83,6 @@ export async function updateParentCardsAfterDocumentRelocation({
   ])
   return {removed, added}
 }
-
-/** Durable relocation maintenance acknowledgement. */
-export type ParentCardsAfterRelocationResult = Awaited<ReturnType<typeof updateParentCardsAfterDocumentRelocation>>
 
 /** Result of moving unpublished draft-card embeds between parent drafts. */
 export type MoveDraftCardBetweenParentDraftsResult = {

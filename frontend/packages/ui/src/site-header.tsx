@@ -19,15 +19,15 @@ import {useResponsiveItems} from './use-responsive-items'
 
 import {IS_DESKTOP} from '@shm/shared/constants'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {Lock} from 'lucide-react'
+import {ArrowUpRight, Lock} from 'lucide-react'
 import {AssistantPanelHeaderButton, AssistantPanelMenuItem} from './assistant-panel-toggle'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
 import {DocNavigationItem, DocumentOutline, DocumentSmallListItem, useNodesOutline} from './navigation'
 import {MobileSearch} from './search'
 import {Separator} from './separator'
 import {SiteLogo} from './site-logo'
+import {SiteSidebarToggle} from './site-sidebar-context'
 import {Tooltip} from './tooltip'
-import useMedia from './use-media'
 import {cn} from './utils'
 
 // Stable width estimator functions
@@ -65,6 +65,8 @@ function getActiveSiteHeaderItemKey(items: DocNavigationItem[], docId: UnpackedH
     .sort((a, b) => (b.id?.path?.length ?? 0) - (a.id?.path?.length ?? 0))[0]?.key
 }
 
+export const EditNavPanePlacementContext = React.createContext<'header' | 'menu'>('header')
+
 export function SiteHeader({
   siteHomeId,
   docId,
@@ -81,6 +83,7 @@ export function SiteHeader({
   isLatest: _isLatest,
   editNavPane,
   editNavPanePortalRef,
+  editNavMenuPortalRef,
   wrapperClassName,
   notifyServiceHost: _notifyServiceHost,
   routeType,
@@ -102,6 +105,7 @@ export function SiteHeader({
   isLatest?: boolean
   editNavPane?: React.ReactNode
   editNavPanePortalRef?: (node: HTMLDivElement | null) => void
+  editNavMenuPortalRef?: (node: HTMLDivElement | null) => void
   wrapperClassName?: string
   notifyServiceHost?: string
   routeType?: NavRoute['key']
@@ -122,20 +126,26 @@ export function SiteHeader({
   const homeDraftOverride = useIsHomeDraftOverride()
   const isHomeView = homeDraftOverride ?? !!(docId && !docId.path?.length)
   const homeDoc = isHomeView
-    ? {document, id: docId} // On home page — document IS the home doc
+    ? // On home page — document IS the home doc. A home draft's page id names the
+      // draft (`/<uid>/-<draftId>`), so the logo takes the space's home id instead.
+      {document, id: homeDraftOverride ? siteHomeId : docId}
     : {document: siteHomeDocument ?? undefined, id: siteHomeId} // Non-home: use site home (may be undefined while loading)
+  // Mobile-only menu trigger, rendered after the right actions so it sits at the far right.
+  const mobileMenuButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      className={cn('md:hidden')}
+      aria-label="Open menu"
+      onClick={() => {
+        setIsMobileMenuOpen(true)
+      }}
+    >
+      <Menu size={20} />
+    </Button>
+  )
   const headerSearch = (
     <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className={cn('md:hidden')}
-        onClick={() => {
-          setIsMobileMenuOpen(true)
-        }}
-      >
-        <Menu size={20} />
-      </Button>
       {siteHomeId && !IS_DESKTOP ? (
         <div className="hidden items-center gap-4 md:flex">
           <div className="flex items-center gap-1">
@@ -198,6 +208,11 @@ export function SiteHeader({
           'flex-start gap-2': !isCenterLayout,
         })}
       >
+        {!IS_DESKTOP && (
+          <div className={cn('flex shrink-0 items-center', isCenterLayout && 'md:absolute md:left-0')}>
+            <SiteSidebarToggle />
+          </div>
+        )}
         <div className={cn('flex min-w-0 overflow-hidden', isCenterLayout ? 'flex-1 justify-center' : '')}>
           <SiteLogo id={headerHomeId} metadata={draftMetadata || homeDoc.document?.metadata} />
         </div>
@@ -205,6 +220,7 @@ export function SiteHeader({
           <div className="flex items-center gap-2 md:absolute md:right-0">
             {!IS_DESKTOP && headerSearch}
             {rightActions}
+            {!IS_DESKTOP && mobileMenuButton}
           </div>
         ) : null}
       </div>
@@ -227,6 +243,7 @@ export function SiteHeader({
       <div className="flex items-center gap-2">
         {!isCenterLayout && headerSearch}
         {!isCenterLayout && rightActions}
+        {!isCenterLayout && mobileMenuButton}
       </div>
       <MobileMenu
         open={isMobileMenuOpen}
@@ -260,6 +277,16 @@ export function SiteHeader({
                     />
                   </div>
                 )}
+                {editNavPane || editNavMenuPortalRef ? (
+                  // Collapse for readers who aren't the owner.
+                  <div ref={editNavMenuPortalRef} className="-mt-2 mb-4 flex flex-col px-1 empty:hidden">
+                    {editNavPane ? (
+                      <EditNavPanePlacementContext.Provider value="menu">
+                        {editNavPane}
+                      </EditNavPanePlacementContext.Provider>
+                    ) : null}
+                  </div>
+                ) : null}
                 {!IS_DESKTOP && (
                   <div className="mb-4 flex flex-col gap-2 px-1">
                     <AssistantPanelMenuItem onClick={() => setIsMobileMenuOpen(false)} />
@@ -333,7 +360,11 @@ function NavItems({items, onClick}: {items?: DocNavigationItem[] | null; onClick
 function MobileWebLinkItem({item, onClick}: {item: DocNavigationItem; onClick?: () => void}) {
   const {linkProps} = useValidatedWebRouteLink(item.webUrl || null, {onClick, newWindow: true})
 
-  return <SmallListItem bold title={getMetadataName(item.metadata)} {...linkProps} />
+  return <SmallListItem bold title={getMetadataName(item.metadata)} iconAfter={<ExternalLinkMark />} {...linkProps} />
+}
+
+function ExternalLinkMark() {
+  return <ArrowUpRight aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
 }
 
 function MobileMenuOutline({
@@ -366,6 +397,7 @@ function OverflowMenuItem({
     visibility?: HMResourceVisibility
   }
 }) {
+  const isExternal = !item.draftId && !item.id && !!item.webUrl
   const {linkProps} = useValidatedWebRouteLink(
     item.draftId
       ? {key: 'draft', id: item.draftId}
@@ -373,13 +405,14 @@ function OverflowMenuItem({
         ? {key: 'document', id: {...item.id, latest: true, version: null}}
         : item.webUrl || '',
     // External links open in a new tab so readers keep their place on the site.
-    {newWindow: !item.draftId && !item.id && !!item.webUrl},
+    {newWindow: isExternal},
   )
   return (
     <DropdownMenuItem {...linkProps}>
       <div className="flex w-full items-center justify-between gap-2">
         <span>{getMetadataName(item.metadata)}</span>
         {item.visibility === 'PRIVATE' ? <Lock size={12} className="text-muted-foreground" /> : null}
+        {isExternal ? <ExternalLinkMark /> : null}
       </div>
     </DropdownMenuItem>
   )
@@ -400,6 +433,7 @@ function HeaderLinkItem({
   webUrl?: string | undefined
   visibility?: HMResourceVisibility
 }) {
+  const isExternal = !draftId && !id && !!webUrl
   const {linkProps} = useValidatedWebRouteLink(
     draftId
       ? {
@@ -414,7 +448,7 @@ function HeaderLinkItem({
           }
         : webUrl || null,
     // External links open in a new tab so readers keep their place on the site.
-    {newWindow: !draftId && !id && !!webUrl},
+    {newWindow: isExternal},
   )
   return (
     <div className={cn('flex items-center gap-1 px-1')}>
@@ -430,6 +464,7 @@ function HeaderLinkItem({
         {getMetadataName(metadata)}
       </a>
       {visibility === 'PRIVATE' ? <Lock size={12} className="text-muted-foreground" /> : null}
+      {isExternal ? <ExternalLinkMark /> : null}
       {draftId ? <DraftBadge /> : null}
     </div>
   )
@@ -452,10 +487,12 @@ export function SiteHeaderMenu({
 }) {
   const editNavPaneRef = useRef<HTMLDivElement | null>(null)
 
-  // Calculate reserved width for the edit pane. The responsive hook reserves the
-  // overflow trigger only when it is needed.
+  // Reserve room for the edit pane so the responsive hook doesn't let visible
+  // items overlap it. In the center layout the pane sits in a right flex region
+  // balanced by an equal left spacer, so the pane width is reserved on both
+  // sides; otherwise it is reserved once (right of the links).
   const editNavPaneWidth = editNavPaneRef.current?.getBoundingClientRect().width || 0
-  const reservedWidth = editNavPaneWidth + 48
+  const reservedWidth = (isCenterLayout ? 2 : 1) * editNavPaneWidth + 48
 
   const activeKey = useMemo(() => getActiveSiteHeaderItemKey(items ?? [], docId), [docId, items])
 
@@ -467,12 +504,28 @@ export function SiteHeaderMenu({
     gapWidth: 20,
   })
 
+  const hasEditNav = !!(editNavPane || editNavPanePortalRef)
+  // The pane itself stays content-sized (shrink-0) so editNavPaneWidth measures
+  // the button, not the flex region wrapping it in the center layout.
+  const editPaneEl = hasEditNav ? (
+    <div
+      className="-ml-2.5 shrink-0"
+      ref={(node) => {
+        editNavPaneRef.current = node
+        editNavPanePortalRef?.(node)
+      }}
+    >
+      {editNavPane}
+    </div>
+  ) : null
+
   return (
     <div
       ref={containerRef}
       className={cn(
-        'relative hidden w-full flex-1 items-center gap-5 overflow-hidden p-0',
-        'md:flex md:py-1 md:pr-0 md:pl-2',
+        'group/nav relative hidden w-full flex-1 items-center gap-5 overflow-hidden p-0',
+        'md:flex md:py-1',
+        isCenterLayout ? 'md:px-1' : 'md:pr-0 md:pl-2',
         isCenterLayout ? 'justify-center' : 'justify-start',
       )}
     >
@@ -494,6 +547,7 @@ export function SiteHeaderMenu({
                 id={item.id}
                 metadata={item.metadata}
                 draftId={item.draftId}
+                webUrl={item.webUrl}
                 active={item.key === activeKey}
                 visibility={item.visibility}
               />
@@ -502,6 +556,10 @@ export function SiteHeaderMenu({
         })}
         {/* {feedLinkButton} */}
       </div>
+
+      {/* Left spacer balances the right edit-pane region so the links stay
+          centered under the logo regardless of the button's width. */}
+      {isCenterLayout && hasEditNav && <div aria-hidden className="min-w-0 flex-1 basis-0" />}
 
       {/* Visible items */}
       {visibleItems.map((item) => {
@@ -535,17 +593,8 @@ export function SiteHeaderMenu({
           </DropdownMenu>
         </Tooltip>
       )}
-      {(editNavPane || editNavPanePortalRef) && (
-        <div
-          className="shrink-0"
-          ref={(node) => {
-            editNavPaneRef.current = node
-            editNavPanePortalRef?.(node)
-          }}
-        >
-          {editNavPane}
-        </div>
-      )}
+      {hasEditNav &&
+        (isCenterLayout ? <div className="flex min-w-0 flex-1 basis-0 items-center">{editPaneEl}</div> : editPaneEl)}
     </div>
   )
 }
@@ -586,67 +635,3 @@ export function MobileMenu({
 }
 
 export type AutoHideSiteHeaderClassName = 'translate-y-0' | '-translate-y-full'
-
-export function useAutoHideSiteHeader(scrollContainerRef?: React.RefObject<HTMLElement>) {
-  const media = useMedia()
-  const prevScrollPos = useRef(0)
-  const [isHidden, setIsHidden] = useState(false)
-
-  useEffect(() => {
-    const handleScroll = () => {
-      let currentScrollPos: number
-
-      // Get scroll position from appropriate source
-      if (media.gtSm && scrollContainerRef?.current) {
-        // Desktop: use custom scroll container
-        currentScrollPos = scrollContainerRef.current.scrollTop
-      } else if (!media.gtSm) {
-        // Mobile: use window scroll
-        currentScrollPos = window.scrollY
-      } else {
-        // Desktop without container ref - skip
-        return
-      }
-
-      const threshold = 10 // Prevent flickering on small movements
-
-      // Only update if scroll difference is significant
-      if (Math.abs(currentScrollPos - prevScrollPos.current) < threshold) {
-        return
-      }
-
-      // Hide when scrolling down past 50px, show when scrolling up
-      if (currentScrollPos > prevScrollPos.current && currentScrollPos > 50) {
-        setIsHidden(true)
-      } else {
-        setIsHidden(false)
-      }
-
-      prevScrollPos.current = currentScrollPos
-    }
-
-    // Attach scroll listener to appropriate target
-    if (media.gtSm && scrollContainerRef?.current) {
-      // Desktop: listen to custom container
-      const container = scrollContainerRef.current
-      container.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        container.removeEventListener('scroll', handleScroll)
-      }
-    } else if (!media.gtSm) {
-      // Mobile: listen to window
-      window.addEventListener('scroll', handleScroll, {passive: true})
-      return () => {
-        window.removeEventListener('scroll', handleScroll)
-      }
-    }
-    // Desktop without scroll ref - no cleanup needed
-    return undefined
-  }, [media.gtSm, scrollContainerRef])
-
-  return {
-    hideSiteHeaderClassName: isHidden ? '-translate-y-full' : ('translate-y-0' as AutoHideSiteHeaderClassName),
-    hideMobileBarClassName: isHidden ? 'opacity-40' : '',
-    onScroll: () => {}, // Keep for backward compatibility
-  }
-}

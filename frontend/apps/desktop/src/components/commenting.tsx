@@ -8,11 +8,10 @@ import {handleDragMedia} from '@/utils/media-drag'
 import {useNavigate} from '@/utils/useNavigate'
 import {createComment} from '@seed-hypermedia/client'
 import {
+  blobVisibility,
   HMBlockNode,
   HMCommentDraftSchema,
-  HMCommentGroup,
   HMComment,
-  HMListDiscussionsOutput,
   HMMetadataPayload,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -23,7 +22,6 @@ import {BlockNode} from '@shm/shared/client/.generated/documents/v3alpha/documen
 import type {InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {hasBlockContent} from '@shm/shared/content'
 import {getMentionThreadContext, useDocumentComments} from '@shm/shared/models/comments'
-import {useContacts} from '@shm/shared/models/contacts'
 import {useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import type {CommentComposerInput} from '@shm/shared/models/comment-composer-machine'
@@ -39,21 +37,6 @@ import {Tooltip} from '@shm/ui/tooltip'
 import {Check, SendHorizonal, X} from 'lucide-react'
 import React, {memo, ReactNode, useCallback, useEffect, useMemo, useRef} from 'react'
 import {useContactSubscribeIntent, useDesktopAccountIntent} from './desktop-intents'
-
-export function useCommentGroupAuthors(commentGroups: HMCommentGroup[]): HMListDiscussionsOutput['authors'] {
-  const commentGroupAuthors = new Set<string>()
-  commentGroups.forEach((commentGroup) => {
-    commentGroup.comments.forEach((comment) => {
-      commentGroupAuthors.add(comment.author)
-    })
-  })
-  const commentGroupAuthorsList = Array.from(commentGroupAuthors)
-  const authorEntities = useContacts(commentGroupAuthorsList)
-  return Object.fromEntries(
-    commentGroupAuthorsList.map((uid, index) => [uid, authorEntities[index].data]).filter(([k, v]) => !!v),
-  )
-}
-
 export const CommentBox = memo(CommentBoxImpl)
 function CommentBoxImpl(props: {
   /** Use the compact panel-footer editor. */
@@ -171,7 +154,7 @@ function CommentBoxImpl(props: {
         invalidateQueries([queryKeys.COMMENT_DRAFTS_LIST])
         invalidateQueries(commentDraftQueryKey)
       },
-      publish: async ({content, accountUid}) => {
+      show: async ({content, accountUid}) => {
         if (!getSigner) throw new Error('getSigner not available')
         const targetDoc = targetEntity.data?.type === 'document' ? targetEntity.data.document : undefined
         const signer = getSigner(accountUid)
@@ -186,7 +169,7 @@ function CommentBoxImpl(props: {
           replyCommentVersion: finalReplyVersion,
           rootReplyCommentVersion: finalRootVersion,
           quoting,
-          visibility: (targetDoc?.visibility === 'PRIVATE' ? 'Private' : '') as '' | 'Private',
+          visibility: blobVisibility(targetDoc?.visibility),
         }
         const commentPayload = getContent
           ? await createComment(
@@ -218,36 +201,35 @@ function CommentBoxImpl(props: {
           replyParentId: commentId || undefined,
           threadRootVersion: finalRootVersion,
           quoting,
-          visibility: targetDoc?.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+          visibility: targetDoc?.visibility ?? 'DEFAULT',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
-        let response
-        try {
-          response = await publish(commentPayload)
-          if (!response.cids[0]) throw new Error('Failed to publish comment blob')
-        } catch (err) {
-          rollback()
-          throw err
+        return {
+          rollback,
+          send: async () => {
+            const response = await publish(commentPayload)
+            if (!response.cids[0]) throw new Error('Failed to publish comment blob')
+            const publishedComment = {...optimisticComment, version: response.cids[0]}
+            applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
+            invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
+            invalidateQueries([queryKeys.DOCUMENT_DISCUSSION, docId.uid, ...(docId.path || [])])
+            invalidateQueries([queryKeys.LIST_ACCOUNTS])
+            invalidateQueries([queryKeys.DOC_CITATIONS])
+            invalidateQueries([queryKeys.SEARCH])
+            invalidateQueries([queryKeys.DOCUMENT_ACTIVITY])
+            invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
+            invalidateQueries([queryKeys.DOCUMENT_COMMENTS])
+            if (publishedComment.replyParent) invalidateQueries([queryKeys.COMMENT_REPLY_COUNT], {refetchType: 'all'})
+            invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY])
+            invalidateQueries([queryKeys.BLOCK_DISCUSSIONS])
+            invalidateQueries([queryKeys.ACTIVITY_FEED])
+            pushAfterAction({id: docId, trigger: 'publish'})
+            client.recentSigners.writeRecentSigner.mutate(accountUid).then(() => {
+              invalidateQueries([queryKeys.RECENT_SIGNERS])
+            })
+            return publishedComment
+          },
         }
-        const publishedComment = {...optimisticComment, version: response.cids[0]!}
-        applyOptimisticComment(queryClient, docId, publishedComment, undefined, quoting)
-        invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_DISCUSSION, docId.uid, ...(docId.path || [])])
-        invalidateQueries([queryKeys.LIST_ACCOUNTS])
-        invalidateQueries([queryKeys.DOC_CITATIONS])
-        invalidateQueries([queryKeys.SEARCH])
-        invalidateQueries([queryKeys.DOCUMENT_ACTIVITY])
-        invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
-        invalidateQueries([queryKeys.DOCUMENT_COMMENTS])
-        if (publishedComment.replyParent) invalidateQueries([queryKeys.COMMENT_REPLY_COUNT], {refetchType: 'all'})
-        invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY])
-        invalidateQueries([queryKeys.BLOCK_DISCUSSIONS])
-        invalidateQueries([queryKeys.ACTIVITY_FEED])
-        pushAfterAction({id: docId, trigger: 'publish'})
-        client.recentSigners.writeRecentSigner.mutate(accountUid).then(() => {
-          invalidateQueries([queryKeys.RECENT_SIGNERS])
-        })
-        return publishedComment
       },
     }),
     [
@@ -285,6 +267,9 @@ function CommentBoxImpl(props: {
     const subscriptions = [
       actor.on('editor.cleared', () => {
         submitHandleRef.current?.reset()
+      }),
+      actor.on('editor.restored', (event) => {
+        submitHandleRef.current?.setContent(event.content.blocks)
       }),
       actor.on('published', (event) => {
         const {navigate, route, navigation, onCommentSubmitted} = latestRef.current

@@ -14,7 +14,11 @@ export function createSpaceMetadata(
   const metadata: Partial<HMMetadata> = {
     name: state.name,
     contentWidth: state.contentWidth,
+    showConversations: state.showConversations,
     showActivity: state.showActivity,
+    showOutline: state.showOutline,
+    showDocumentBrowser: state.showDocumentBrowser,
+    showCollectionControls: state.showCollectionControls,
     theme: {headerLayout: storedHeaderLayout},
   }
   if (images.coverCid) metadata.cover = `ipfs://${images.coverCid}`

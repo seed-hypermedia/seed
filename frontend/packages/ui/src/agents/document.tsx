@@ -8,6 +8,7 @@ import type {AgentDocumentViewProps} from '../agent-document-view'
 import {isMountableAgentServerUrl} from '@seed-hypermedia/apps-protocol'
 import {AgentDetailPage} from './detail'
 import {AgentSessionPage} from './session'
+import {AgentRunView} from './run'
 import {AgentsNoAccountPage} from './no-account'
 import {getAgentsPlatform} from './platform'
 import {useEffect} from 'react'
@@ -60,7 +61,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
     )
   if (!hasAgent) {
     // The server answers 404 both for an agent that is not shared with this account and for one it
-    // no longer hosts (orphaned, deleted). The document says an agent lives here, so name both.
+    // no longer hosts (deleted). The document says an agent lives here, so name both.
     const serverHost = (() => {
       try {
         return new URL(serverUrl).host
@@ -108,7 +109,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
               <SizableText color="muted" className="break-words">
                 The app environment at {serverHost} has no agent for this document that your signed-in account can see.
                 Ask the agent's owner to share it with you from its People tab, or sign in as the owner. If the agent
-                was orphaned or deleted, the server no longer knows this document.
+                was deleted, the server no longer knows this document.
               </SizableText>
               <SizableText size="xs" color="muted">
                 This page checks again every few seconds.
@@ -132,6 +133,8 @@ export default function MountedAgentDocument({document, route, children}: AgentD
           routeAgentId={route.id.id}
           routeServerUrl={serverUrl}
         />
+      ) : route.agentView === 'run' && route.agentRunId ? (
+        <AgentRunView runId={route.agentRunId} routeAgentId={route.id.id} routeServerUrl={serverUrl} />
       ) : (
         <AgentDetailPage
           embedded
@@ -141,7 +144,7 @@ export default function MountedAgentDocument({document, route, children}: AgentD
           tab={
             route.agentView === 'access'
               ? 'collaborators'
-              : route.agentView === 'session'
+              : route.agentView === 'session' || route.agentView === 'run'
                 ? 'sessions'
                 : route.agentView === 'tools'
                   ? 'permissions'

@@ -17,7 +17,9 @@ function makeInput(overrides: Partial<CommentComposerInput> = {}) {
     loadDraft: vi.fn((): Promise<CommentComposerContent | null> => Promise.resolve(null)),
     saveDraft: vi.fn((): Promise<void> => Promise.resolve()),
     removeDraft: vi.fn((): Promise<void> => Promise.resolve()),
-    publish: vi.fn((): Promise<HMComment> => Promise.resolve({id: 'a/c'} as HMComment)),
+    show: vi.fn(() =>
+      Promise.resolve({send: (): Promise<HMComment> => Promise.resolve({id: 'a/c'} as HMComment), rollback: () => {}}),
+    ),
     ...overrides,
   }
 }

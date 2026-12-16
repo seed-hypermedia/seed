@@ -1,10 +1,12 @@
 import {createComment, createContact, updateContact} from '@seed-hypermedia/client'
 import type {HMComment, HMSigner, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {queryKeys} from '@shm/shared'
+import {invalidateAfterCommentPublish} from '@shm/shared/comment-invalidation'
 import {invalidateQueries, getQueryClient} from '@shm/shared/models/query-client'
 import type {NavRoute} from '@shm/shared/routes'
 import {applyOptimisticComment, buildOptimisticComment, getCommentSubmissionRoute} from '@shm/shared/optimistic-comment'
 import {hmId, routeToUrl} from '@shm/shared/utils/entity-id-url'
+import {queueSpaceSettingsTip} from '@shm/ui/space-settings-tip'
 import {toast} from '@shm/ui/toast'
 import {getCurrentAccountUidWithDelegation, getCurrentSigner} from './auth'
 import {clearPendingIntent, getPendingIntent, getStoredLocalKeys} from './local-db'
@@ -27,7 +29,7 @@ let pendingIntentProcessingPromise: Promise<PendingIntentResult> | null = null
 export async function getSiteMembershipStatus(siteUid: string, accountUid?: string): Promise<SiteMembershipStatus> {
   accountUid ??= (await getCurrentAccountUidWithDelegation()) ?? undefined
   if (!accountUid) {
-    throw new Error('No account UID available to check site membership')
+    throw new Error('No account UID available to check space membership')
   }
   if (accountUid === siteUid) {
     return 'own-site'
@@ -48,7 +50,7 @@ async function joinSite(signer: HMSigner, siteUid: string): Promise<JoinSiteResu
 
   const accountUid = await getCurrentAccountUidWithDelegation()
   if (!accountUid) {
-    throw new Error('No account UID available to join site')
+    throw new Error('No account UID available to join space')
   }
   const contacts = await webUniversalClient.request('AccountContacts', accountUid)
   console.log('[joinSite] Existing Contacts', contacts)
@@ -230,6 +232,7 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
       )
       await discardSpaceHomeDraft(intent.draftId)
       await clearPendingIntent()
+      queueSpaceSettingsTip(accountUid)
       return {type: 'publish-draft', spaceUrl: `/hm/${accountUid}`}
     } catch (e) {
       console.error('Failed to process publish-draft intent:', e)
@@ -258,11 +261,18 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
         return {type: 'none'}
       }
 
+      const accountUid = await getCurrentAccountUidWithDelegation()
+      if (!accountUid) {
+        await clearPendingIntent()
+        return {type: 'none'}
+      }
+
       const {docId, content} = intent
       const commentPayload = await createComment(
         {
           docId,
           docVersion: intent.docVersion,
+          account: accountUid,
           content,
           replyCommentVersion: intent.replyCommentVersion,
           rootReplyCommentVersion: intent.rootReplyCommentVersion,
@@ -271,8 +281,6 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
         signer,
       )
 
-      const accountUid = await getCurrentAccountUidWithDelegation()
-      if (!accountUid) throw new Error('No account available to publish comment')
       const comment = await buildOptimisticComment({
         commentPayload,
         authorUid: accountUid,
@@ -289,14 +297,7 @@ async function runProcessPendingIntent(originHomeId?: UnpackedHypermediaId): Pro
       comment.version = version
       applyOptimisticComment(getQueryClient(), docId, comment)
 
-      invalidateQueries([queryKeys.QUERY_BLOCK], {refetchType: 'all'})
-      invalidateQueries([queryKeys.DOCUMENT_ACTIVITY])
-      invalidateQueries([queryKeys.DOCUMENT_DISCUSSION])
-      invalidateQueries([queryKeys.DOCUMENT_COMMENTS])
-      invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY])
-      invalidateQueries([queryKeys.DOC_CITATIONS])
-      invalidateQueries([queryKeys.BLOCK_DISCUSSIONS])
-      invalidateQueries([queryKeys.ACTIVITY_FEED])
+      invalidateAfterCommentPublish(getQueryClient(), {targetId: docId, comment})
 
       const originalRoute: NavRoute = intent.commentRoute || {
         key: 'comments',

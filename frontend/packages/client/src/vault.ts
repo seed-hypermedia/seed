@@ -146,14 +146,12 @@ export async function deserialize(compressed: Uint8Array): Promise<State> {
 
 // ─── Go-parity codec (backend/storage/vault/state.go encodeState/decodeState) ─
 //
-// The legacy `serialize`/`deserialize` above dedupe accounts by canonical
-// display NAME on both encode and decode (normalizeAccounts). The Go daemon
-// never does that: its merge keys accounts by principal and can legitimately
-// produce two accounts sharing a display name (created independently on two
-// devices). Running such a state through the deduping codec silently drops an
-// identity. Device-role code (mobile) must use `serializeState`/
-// `deserializeState` below, which match Go exactly: no dedupe ever, and the
-// only name rewrite is filling a whitespace-empty name with the principal.
+// `serialize`/`deserialize` above normalize: they drop repeated records of one
+// key (by principal, never by name) and replace an invalid name with the
+// principal. The Go daemon does neither on encode/decode. Device-role code
+// (mobile) must use `serializeState`/`deserializeState` below, which match Go
+// exactly: no dedupe ever, and the only name rewrite is filling a
+// whitespace-empty name with the principal.
 
 /**
  * Go-parity serialize: CBOR encode → gzip, matching backend/storage/vault
@@ -287,25 +285,34 @@ function accountWinsByTiebreak(current: InternalAccount, candidate: InternalAcco
   return accountIdFromSeed(candidate.seed).localeCompare(accountIdFromSeed(current.seed)) > 0
 }
 
+/**
+ * Drop repeated records of one key, keeping every distinct key.
+ *
+ * Accounts are deduped by principal (the key itself), never by name. Two different keys may share a
+ * name (created under one label on two devices); deduping by name silently deleted one of them the
+ * next time the vault was saved. Repeated records of one key keep the tiebreak winner and the
+ * delegations of both.
+ */
 function normalizeAccounts(accounts: InternalAccount[]): InternalAccount[] {
   const deduped = new Map<string, InternalAccount>()
-  const order: string[] = []
 
   for (const rawAccount of accounts) {
     const account = normalizeAccount(rawAccount)
-    const name = account.name!
-    const existing = deduped.get(name)
+    const principal = accountIdFromSeed(account.seed)
+    const existing = deduped.get(principal)
     if (!existing) {
-      order.push(name)
-      deduped.set(name, account)
+      deduped.set(principal, account)
       continue
     }
-    if (accountWinsByTiebreak(existing, account)) {
-      deduped.set(name, account)
-    }
+    const [winner, other] = accountWinsByTiebreak(existing, account) ? [account, existing] : [existing, account]
+    const delegationKey = (delegation: DelegatedSession) => String(delegation.capability?.cid)
+    const winnerDelegations = winner.delegations ?? []
+    const seen = new Set(winnerDelegations.map(delegationKey))
+    const extra = (other.delegations ?? []).filter((delegation) => !seen.has(delegationKey(delegation)))
+    deduped.set(principal, extra.length > 0 ? {...winner, delegations: [...winnerDelegations, ...extra]} : winner)
   }
 
-  return order.map((name) => deduped.get(name)!)
+  return [...deduped.values()]
 }
 
 function decodeState(decoded: Record<string, unknown>): State {

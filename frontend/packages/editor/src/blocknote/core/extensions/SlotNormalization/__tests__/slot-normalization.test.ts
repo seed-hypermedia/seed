@@ -6,7 +6,7 @@ import {
   applySlotFixes,
   collectSlotFixes,
   createSlotNormalizationPlugin,
-  firstNonRootSlotUnwrap,
+  firstMisplacedSlotUnwrap,
   firstSlotMergeSeam,
 } from '../SlotNormalizationExtension'
 
@@ -226,7 +226,7 @@ describe('adjacent slot merging', () => {
   })
 })
 
-describe('non-root slot unwrapping', () => {
+describe('slots below the root', () => {
   let schema: Schema
   beforeEach(() => {
     schema = createMinimalSchema()
@@ -242,13 +242,43 @@ describe('non-root slot unwrapping', () => {
     const state = EditorState.create({doc: d, schema, plugins: [createSlotNormalizationPlugin()]})
     return state.apply(state.tr.insertText('!', 6)).doc
   }
+  /** A user edit inside the first text block, wherever it sits. */
+  function editFirstText(d: any) {
+    const state = EditorState.create({doc: d, schema, plugins: [createSlotNormalizationPlugin()]})
+    let at = -1
+    d.descendants((node: any, pos: number) => {
+      if (at < 0 && node.isText) at = pos
+      return at < 0
+    })
+    return state.apply(state.tr.insertText('!', at)).doc
+  }
 
   it('leaves a root-level slot untouched', () => {
     const d = doc(schema, [slotWrap('s1', 'Unordered', [item('a', 'a')])])
-    expect(firstNonRootSlotUnwrap(d)).toBeNull()
+    expect(firstMisplacedSlotUnwrap(d)).toBeNull()
   })
 
-  it('nests a nested slot list under its previous sibling and drops the slot', () => {
+  it('keeps a slot under a heading whose other children are not list items', () => {
+    // Heading > [Slot > x, "tail"]: the shape the Markdown parser writes for
+    // "# H / - x / tail". Editing must not turn the Slot back into an empty paragraph.
+    const d = doc(schema, [
+      blockNode('parent', [
+        para('parent'),
+        group('Group', [slotWrap('nested', 'Unordered', [item('x', 'x')]), blockNode('tail', [para('tail')])]),
+      ]),
+    ])
+    expect(firstMisplacedSlotUnwrap(d)).toBeNull()
+    const out = unwrapAll(d)
+    expect(countSlots(out)).toBe(1)
+    const parentGroup = out.firstChild!.firstChild!.lastChild!
+    expect(parentGroup.childCount).toBe(2)
+    expect(parentGroup.child(0).attrs.id).toBe('nested')
+    expect(parentGroup.child(0).firstChild!.type.name).toBe('slot')
+    expect(parentGroup.child(0).lastChild!.attrs.listType).toBe('Unordered')
+    expect(parentGroup.child(1).attrs.id).toBe('tail')
+  })
+
+  it('keeps a nested slot after a text sibling instead of moving its list under that sibling', () => {
     const d = doc(schema, [
       blockNode('parent', [
         para('parent'),
@@ -256,15 +286,47 @@ describe('non-root slot unwrapping', () => {
       ]),
     ])
     const out = unwrapAll(d)
-    expect(countSlots(out)).toBe(0)
-    // The list should now be nested under "prev".
+    expect(countSlots(out)).toBe(1)
+    const parentGroup = out.firstChild!.firstChild!.lastChild!
+    expect(parentGroup.childCount).toBe(2)
+    expect(parentGroup.child(0).attrs.id).toBe('prev')
+    expect(parentGroup.child(0).childCount).toBe(1)
+    expect(parentGroup.child(1).attrs.id).toBe('nested')
+  })
+
+  it('keeps a slot nested several levels down', () => {
+    const d = doc(schema, [
+      blockNode('h1', [
+        para('h1'),
+        group('Group', [
+          blockNode('h2', [
+            para('h2'),
+            group('Group', [slotWrap('deep', 'Ordered', [item('x', 'x'), item('y', 'y')])]),
+          ]),
+        ]),
+      ]),
+    ])
+    const out = editFirstText(d)
+    expect(countSlots(out)).toBe(1)
+    const deep = out.firstChild!.firstChild!.lastChild!.firstChild!.lastChild!.firstChild!
+    expect(deep.attrs.id).toBe('deep')
+    expect(deep.firstChild!.type.name).toBe('slot')
+    expect(deep.lastChild!.childCount).toBe(2)
+  })
+
+  it('merges adjacent same-type slots below the root', () => {
+    const d = doc(schema, [
+      blockNode('parent', [
+        para('parent'),
+        group('Group', [slotWrap('s1', 'Unordered', [item('a', 'a')]), slotWrap('s2', 'Unordered', [item('b', 'b')])]),
+      ]),
+    ])
+    const out = unwrapAll(d)
+    expect(countSlots(out)).toBe(1)
     const parentGroup = out.firstChild!.firstChild!.lastChild!
     expect(parentGroup.childCount).toBe(1)
-    const prev = parentGroup.firstChild!
-    expect(prev.attrs.id).toBe('prev')
-    expect(prev.lastChild!.type.name).toBe('blockChildren')
-    expect(prev.lastChild!.attrs.listType).toBe('Unordered')
-    expect(prev.lastChild!.firstChild!.firstChild!.textContent).toBe('x')
+    expect(parentGroup.child(0).attrs.id).toBe('s1')
+    expect(parentGroup.child(0).lastChild!.childCount).toBe(2)
   })
 
   it('flattens a same type slot nested inside a root slot list', () => {
@@ -302,22 +364,23 @@ describe('non-root slot unwrapping', () => {
     expect(a.lastChild!.attrs.listType).toBe('Ordered')
   })
 
-  it('falls back to an empty paragraph when there is no mergeable previous block', () => {
-    // nested slot is the first child of a nested group with no previous siblings.
+  it('fronts a different type slot with an empty item when the list has no previous item', () => {
     const d = doc(schema, [
-      blockNode('parent', [para('parent'), group('Group', [slotWrap('nested', 'Unordered', [item('x', 'x')])])]),
+      blockNode('rootSlot', [
+        slot('Unordered'),
+        group('Unordered', [slotWrap('nested', 'Ordered', [item('x', 'x')]), item('a', 'a')]),
+      ]),
     ])
-    const out = unwrapAll(d)
-    expect(countSlots(out)).toBe(0)
+    const out = editFirstText(d)
+    expect(countSlots(out)).toBe(1)
     const wrapper = out.firstChild!.firstChild!.lastChild!.firstChild!
     expect(wrapper.firstChild!.type.name).toBe('paragraph')
-    expect(wrapper.lastChild!.type.name).toBe('blockChildren')
-    expect(wrapper.lastChild!.attrs.listType).toBe('Unordered')
+    expect(wrapper.firstChild!.textContent).toBe('')
+    expect(wrapper.lastChild!.attrs.listType).toBe('Ordered')
   })
 
-  it('does not nest a list under a table', () => {
-    // A table can't carry a nested blockChildren, so a slot whose previous
-    // sibling is a table must not merge into it.
+  it('keeps a nested slot after a table', () => {
+    // A table can't carry a nested blockChildren, so the list keeps its Slot.
     const d = doc(schema, [
       blockNode('parent', [
         para('parent'),
@@ -328,13 +391,11 @@ describe('non-root slot unwrapping', () => {
       ]),
     ])
     const out = unwrapAll(d)
-    expect(countSlots(out)).toBe(0)
+    expect(countSlots(out)).toBe(1)
     const nestedGroup = out.firstChild!.firstChild!.lastChild!
     expect(nestedGroup.child(0).firstChild!.type.name).toBe('table')
     expect(nestedGroup.child(0).childCount).toBe(1)
-    const wrapper = nestedGroup.child(1)
-    expect(wrapper.firstChild!.type.name).toBe('paragraph')
-    expect(wrapper.lastChild!.type.name).toBe('blockChildren')
-    expect(wrapper.lastChild!.attrs.listType).toBe('Unordered')
+    expect(nestedGroup.child(1).firstChild!.type.name).toBe('slot')
+    expect(nestedGroup.child(1).lastChild!.attrs.listType).toBe('Unordered')
   })
 })

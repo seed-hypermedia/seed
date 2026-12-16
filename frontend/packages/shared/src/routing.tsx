@@ -9,6 +9,7 @@ import type {LanguagePack} from './translation'
 import type {UniversalClient} from './universal-client'
 import {
   activityFilterToSlug,
+  encodeAttributeKey,
   getRoutePanelParam,
   getRouteReplyCommentId,
   hypermediaUrlToRoute,
@@ -21,6 +22,7 @@ import {
 } from './utils'
 import type {StateStream} from './utils/stream'
 import {resolveDomainHmUrl} from './utils/resolve-domain-hm-url'
+import {allDocumentsQueryString} from './utils/all-documents-view'
 
 export type OptimizedImageSize = 'S' | 'M' | 'L' | 'XL'
 
@@ -414,6 +416,9 @@ export function routeToHref(
     if (route.key === 'comments' && route.openComment) {
       viewTerm += `/${route.openComment}`
     }
+    if (route.key === 'metadata' && route.attribute) {
+      viewTerm += `/${encodeAttributeKey(route.attribute)}`
+    }
     let href = basePath ? `${basePath}/${viewTerm}` : `/${viewTerm}`
     // On comment permalinks, ?v pins the comment version (not the document version)
     if (route.key === 'comments' && route.openComment && route.openCommentVersion) {
@@ -437,6 +442,11 @@ export function routeToHref(
     }
     const pageInput = pageParamsQuery(route.id.pageParams)
     if (pageInput) href += `${href.includes('?') ? '&' : '?'}${pageInput}`
+    // Append all-documents view state as query params (omitting defaults).
+    if (route.key === 'all-documents') {
+      const query = allDocumentsQueryString(route)
+      if (query) href += `${href.includes('?') ? '&' : '?'}${query}`
+    }
     // Append block fragment if present
     if (route.id.blockRef) {
       href += `#${route.id.blockRef}${serializeBlockRange(route.id.blockRange)}`

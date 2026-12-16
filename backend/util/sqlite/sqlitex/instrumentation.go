@@ -508,6 +508,10 @@ type capturedStmt struct {
 	SQL      string
 	Args     string
 	Duration time.Duration
+	// Measured says the statement ran while a performance-debug window was
+	// open, so stmtDetail holds its counters. See perf_debug.go.
+	Measured bool
+	stmtDetail
 }
 
 // txCapture is the buffer attached to a *sqlite.Conn for the lifetime of a
@@ -526,6 +530,11 @@ type txCapture struct {
 	mu      sync.Mutex
 	stmts   []capturedStmt
 	promote func()
+	// missesAttributed is the number of page-cache misses already charged
+	// to statements of this scope. A statement that finishes charges itself
+	// the misses of its lifetime minus what the statements nested in it
+	// charged meanwhile.
+	missesAttributed int64
 }
 
 const (
@@ -611,39 +620,55 @@ func endCapture(conn *sqlite.Conn) []capturedStmt {
 	return out
 }
 
+// execCapture times one statement executed inside an instrumented scope.
+// The zero value, returned when the connection has no capture buffer, does
+// nothing.
+type execCapture struct {
+	c             *txCapture
+	conn          *sqlite.Conn
+	sql           string
+	idx           int // slot in c.stmts, or -1 when the buffer was full
+	promote       func()
+	changesBefore int
+	t0            time.Time
+
+	// Set by attach, and only while a performance-debug window is open.
+	stmt            *sqlite.Stmt
+	missesBefore    int64
+	attributedStart int64
+	detail          stmtDetail
+	collected       bool
+}
+
 // captureExecStart begins a timed capture for one statement executed inside
-// an active tx. It reserves the slot, records the SQL/args, and returns a
-// closure that stamps the elapsed time when the statement completes. The
-// fast path (no active capture on this conn) is a single sync.Map load that
-// short-circuits to a no-op closure.
+// an active tx. It reserves the slot and records the SQL/args; the caller
+// stamps the elapsed time with done when the statement completes. The fast
+// path (no active capture on this conn) is a single sync.Map load that
+// short-circuits to a capture that does nothing.
 //
 // The slot reservation up front is important: it preserves chronological
 // order of statements in the recent-tx panel even when long statements
 // finish out-of-order on different goroutines (in practice they don't, but
 // the invariant is cheap to maintain).
-func captureExecStart(conn *sqlite.Conn, sql string, args []interface{}) func() {
+func captureExecStart(conn *sqlite.Conn, sql string, args []interface{}) execCapture {
 	v, ok := captureBufs.Load(conn)
 	if !ok {
-		return noopCaptureDone
+		return execCapture{}
 	}
 	c := v.(*txCapture)
+	e := execCapture{c: c, conn: conn, sql: sql, idx: -1}
 	c.mu.Lock()
-	if len(c.stmts) >= captureStmtCap {
-		c.mu.Unlock()
-		return noopCaptureDone
+	if len(c.stmts) < captureStmtCap {
+		e.idx = len(c.stmts)
+		c.stmts = append(c.stmts, capturedStmt{
+			SQL:  truncate(collapseSQL(sql), captureSQLCap),
+			Args: formatArgs(args),
+		})
 	}
-	idx := len(c.stmts)
-	c.stmts = append(c.stmts, capturedStmt{
-		SQL:  truncate(collapseSQL(sql), captureSQLCap),
-		Args: formatArgs(args),
-	})
-	c.mu.Unlock()
-
 	// Snapshot the promote callback once at start so we can fire it without
 	// re-locking the buffer after Exec returns. Saved by value: the promoter
 	// is sync.Once-guarded, so additional calls past the first are free.
-	c.mu.Lock()
-	promote := c.promote
+	e.promote = c.promote
 	c.mu.Unlock()
 
 	// Snapshot conn.Changes() BEFORE the statement runs. This is critical:
@@ -657,34 +682,93 @@ func captureExecStart(conn *sqlite.Conn, sql string, args []interface{}) func() 
 	// each individual Exec: a SELECT leaves it unchanged, a successful DML
 	// moves it. Combined with the SQL-prefix check for DDL and zero-row DML
 	// attempts that don't move Changes() at all.
-	var changesBefore int
-	if promote != nil {
-		changesBefore = conn.Changes()
+	if e.promote != nil {
+		e.changesBefore = conn.Changes()
 	}
 
-	t0 := time.Now()
-	return func() {
-		d := time.Since(t0)
-		c.mu.Lock()
-		if idx < len(c.stmts) {
-			c.stmts[idx].Duration = d
-		}
-		c.mu.Unlock()
+	e.t0 = time.Now()
+	return e
+}
 
-		// Lazy writer-slot promotion. Two complementary signals:
-		//   - conn.Changes() before vs. after this Exec catches all DML
-		//     that actually changed at least one row.
-		//   - isWriteSQL(sql) catches DDL/maintenance verbs and DML that
-		//     ran but affected zero rows (INSERT ... ON CONFLICT DO NOTHING,
-		//     UPDATE ... WHERE no-match, etc.) — those still took the
-		//     writer lock briefly even though Changes() doesn't advance.
-		if promote != nil && (conn.Changes() != changesBefore || isWriteSQL(sql)) {
-			promote()
-		}
+// attach hands the prepared statement to the capture. While a
+// performance-debug window is open it zeroes the statement's counters so
+// that collect reads the work of this execution alone; otherwise it does
+// nothing.
+func (e *execCapture) attach(stmt *sqlite.Stmt) {
+	if e.c == nil || !detailOn.Load() {
+		return
+	}
+
+	stmt.ResetCounters()
+	e.stmt = stmt
+	e.missesBefore = e.conn.CacheMisses()
+	e.c.mu.Lock()
+	e.attributedStart = e.c.missesAttributed
+	e.c.mu.Unlock()
+}
+
+// collect reads the statement's counters. It must run while the statement
+// is still alive, so ExecTransient calls it before Finalize; for cached
+// statements done calls it.
+func (e *execCapture) collect() {
+	if e.stmt == nil || e.collected {
+		return
+	}
+
+	e.collected = true
+	ct := e.stmt.Counters()
+	misses := e.conn.CacheMisses() - e.missesBefore
+
+	e.c.mu.Lock()
+	misses -= e.c.missesAttributed - e.attributedStart
+	e.c.missesAttributed += misses
+	e.c.mu.Unlock()
+
+	e.detail = stmtDetail{
+		CacheMisses:   misses,
+		VMSteps:       ct.VMSteps,
+		FullScanSteps: ct.FullScanSteps,
+		Sorts:         ct.Sorts,
+		AutoIndexRows: ct.AutoIndexRows,
 	}
 }
 
-func noopCaptureDone() {}
+// done stamps the elapsed time of the statement and, for a scope that has
+// not written yet, checks whether this statement was its first write.
+func (e *execCapture) done() {
+	if e.c == nil {
+		return
+	}
+
+	d := time.Since(e.t0)
+	e.collect()
+	c := e.c
+	c.mu.Lock()
+	if e.idx >= 0 && e.idx < len(c.stmts) {
+		c.stmts[e.idx].Duration = d
+		if e.collected {
+			c.stmts[e.idx].Measured = true
+			c.stmts[e.idx].stmtDetail = e.detail
+		}
+	}
+
+	c.mu.Unlock()
+
+	if e.collected {
+		perfDebug.recordDetailStmt(truncate(collapseSQL(e.sql), captureSQLCap), d, e.detail)
+	}
+
+	// Lazy writer-slot promotion. Two complementary signals:
+	//   - conn.Changes() before vs. after this Exec catches all DML
+	//     that actually changed at least one row.
+	//   - isWriteSQL(sql) catches DDL/maintenance verbs and DML that
+	//     ran but affected zero rows (INSERT ... ON CONFLICT DO NOTHING,
+	//     UPDATE ... WHERE no-match, etc.) — those still took the
+	//     writer lock briefly even though Changes() doesn't advance.
+	if e.promote != nil && (e.conn.Changes() != e.changesBefore || isWriteSQL(e.sql)) {
+		e.promote()
+	}
+}
 
 // isWriteSQL reports whether sql begins with a SQLite verb that takes (or
 // attempts to take) the writer lock. Used as the secondary signal for lazy
@@ -1063,6 +1147,7 @@ func (t *txTracker) recordTx(caller string, beginWait, hold, poolWait time.Durat
 	}
 	t.mu.Unlock()
 	st.record(hold, beginWait, poolWait, outcome)
+	noteScope(caller, hold, now)
 
 	if hold >= slowThreshold || isBeginBusyClass(outcome) {
 		sample := txSample{
@@ -1098,6 +1183,7 @@ func (t *txTracker) recordTx(caller string, beginWait, hold, poolWait time.Durat
 			t.recentWrite = insertTopK(t.recentWrite, sample, recentWriteCap)
 		}
 		t.mu.Unlock()
+		perfDebug.recordDetailScope(sample)
 	}
 }
 
@@ -1212,6 +1298,9 @@ type trackerSnapshot struct {
 	// IMMEDIATE" section on the debug page so an operator can catch a
 	// contention storm in the act by refreshing.
 	BeginAttempts []beginAttempt
+	// TrackerStart is when the process started tracking, which is as good
+	// as when it started.
+	TrackerStart time.Time
 }
 
 // writeCallerSnapshot mirrors the original per-caller stats shape, minus
@@ -1308,6 +1397,7 @@ func (t *txTracker) snapshot() trackerSnapshot {
 		RecentRead:    recentRead,
 		Active:        active,
 		BeginAttempts: beginAttempts,
+		TrackerStart:  trackerStart,
 	}
 
 	for _, name := range callerNames {

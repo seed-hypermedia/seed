@@ -1,17 +1,31 @@
-import type {HMDocumentInfo, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {hmId} from '@shm/shared'
-import {isDraftPlaceholderPath, type HMListedDraftWithLocation} from '@shm/shared/draft-breadcrumb-context'
-import {useDirectoryWithDrafts} from '@shm/shared/models/entity'
+import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
+import {findDraftForPath, useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
+import {usePendingDocumentHighlight} from '@shm/shared/pending-document-highlight'
+import {useDirectory, useNavigationDocumentInfos} from '@shm/shared/models/entity'
+import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
 import {latestId} from '@shm/shared/utils/entity-id-url'
+import {filterDocumentsByTitle, listSpaceDocuments} from '@shm/shared/utils/all-documents-tree'
+import {getIndexedCardNavigationTargets} from '@shm/shared/utils/card-navigation'
+import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {
-  buildDocumentTree,
-  filterDocumentsByTitle,
-  flattenTree,
-  getAncestorPathKeys,
-} from '@shm/shared/utils/all-documents-tree'
-import {Blocks, Bot, ChevronDown, ChevronRight, FileText, Grid3X3, Home, Lock, Plus, Search, X} from 'lucide-react'
-import {useEffect, useMemo, useRef, useState} from 'react'
+  Blocks,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  FileText,
+  Grid3X3,
+  Home,
+  Layers,
+  Link2,
+  Lock,
+  Plus,
+  Search,
+  Wrench,
+  X,
+} from 'lucide-react'
+import {useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactElement} from 'react'
 import {Button} from './button'
 import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
@@ -19,6 +33,7 @@ import {Input} from './components/input'
 import {ScrollArea} from './components/scroll-area'
 import type {MenuItemType} from './options-dropdown'
 import {Spinner} from './spinner'
+import {Tooltip} from './tooltip'
 import {cn} from './utils'
 
 /** Props for the shared site document browser. */
@@ -28,7 +43,7 @@ export type IncludeDocumentContext = {parentId: UnpackedHypermediaId; signingAcc
 export interface SiteFileBrowserProps {
   siteId: UnpackedHypermediaId
   activeDocumentId: UnpackedHypermediaId | null
-  onNavigate: (id: UnpackedHypermediaId) => void
+  onAfterNavigate?: () => void
   onPrefetch?: (id: UnpackedHypermediaId) => void
   /** Shows the sidebar Documents heading with filter and creation actions. */
   showHeader?: boolean
@@ -44,14 +59,23 @@ function titleOf(doc: HMDocumentInfo) {
   const slug = doc.path?.at(-1)
   // An unpublished draft's slug is a placeholder id, not a readable name.
   if (isDraftPathSegment(slug)) return doc.metadata?.name || 'Untitled Document'
-  return doc.metadata?.name || slug || 'Untitled Document'
+  return getDocumentTitle(doc, 'Untitled Document')
 }
 
-/** Renders the searchable, expandable document hierarchy for a site. */
+function DocumentLink({
+  documentId,
+  onAfterNavigate,
+  ...props
+}: ComponentProps<'a'> & {documentId: UnpackedHypermediaId; onAfterNavigate?: () => void}) {
+  const {href, onClick} = useRouteLink({key: 'document', id: documentId}, {onClick: onAfterNavigate})
+  return <a {...props} href={href} onClick={onClick} />
+}
+
+/** Renders published Card navigation, with directory search and unpublished drafts. */
 export function SiteFileBrowser({
   siteId,
   activeDocumentId,
-  onNavigate,
+  onAfterNavigate,
   onPrefetch,
   showHeader = false,
   searchVisible = false,
@@ -59,63 +83,30 @@ export function SiteFileBrowser({
   createMenuItem,
   onCreate,
 }: SiteFileBrowserProps) {
-  const {directory, drafts, isLoading} = useDirectoryWithDrafts(siteId, {mode: 'AllDescendants'})
+  const pendingDocument = usePendingDocumentHighlight()
+  const highlightedDocumentId = pendingDocument?.uid === siteId.uid ? pendingDocument : activeDocumentId
   const [query, setQuery] = useState('')
-  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set())
+  // Only title search needs the whole space; navigation lists children per expanded row.
+  const searching = query.trim().length > 0
+  const directoryQuery = useDirectory(searching ? siteId : null, {mode: 'AllDescendants'})
+  const draftsQuery = useDraftsForAccountSafe(siteId.uid)
+  const directory = directoryQuery.data
+  const drafts = draftsQuery.data ?? []
+  const isLoading = directoryQuery.isInitialLoading || draftsQuery.isLoading
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (searchVisible) searchInputRef.current?.focus()
   }, [searchVisible])
 
-  useEffect(() => {
-    const activeAncestors = getAncestorPathKeys(activeDocumentId?.path)
-    if (!activeAncestors.length) return
-    setExpandedPaths((current) => new Set(Array.from(current).concat(activeAncestors)))
-  }, [activeDocumentId?.id])
-
-  const {documents, unpublishedDraftIds} = useMemo(() => {
-    const draftEdits = new Map(
-      drafts
-        .filter((draft): draft is HMListedDraft & {editId: UnpackedHypermediaId} =>
-          Boolean((draft as HMListedDraftWithLocation).editId),
-        )
-        .map((draft) => [draft.editId.id, draft]),
-    )
-    const published = (directory ?? []).map((document) => {
-      const draft = draftEdits.get(document.id.id)
-      return draft
-        ? {
-            ...document,
-            metadata: {...document.metadata, ...draft.metadata},
-            isCollection: draft.isCollection ?? document.isCollection,
-          }
-        : document
-    })
-    const unpublished = drafts.flatMap((draft) => {
-      const {editId, locationId} = draft as HMListedDraftWithLocation
-      if (!locationId || (editId && !isDraftPlaceholderPath(editId.path, draft.id))) return []
-      const path = [...(locationId.path ?? []), `-${draft.id}`]
-      return [
-        {
-          id: hmId(locationId.uid, {path}),
-          path,
-          metadata: draft.metadata,
-          isCollection: draft.isCollection ?? false,
-          visibility: draft.visibility ?? 'PUBLIC',
-        } as HMDocumentInfo,
-      ]
-    })
-    return {
-      documents: [...published, ...unpublished],
-      unpublishedDraftIds: new Set(unpublished.map((draft) => draft.id.id)),
-    }
-  }, [directory, drafts])
-  const tree = useMemo(() => buildDocumentTree(documents), [documents])
-  const rows = useMemo(() => flattenTree(tree, expandedPaths), [expandedPaths, tree])
+  const {documents, unpublishedDraftIds} = useMemo(() => listSpaceDocuments(directory, drafts), [directory, drafts])
   const matches = useMemo(() => filterDocumentsByTitle(documents, query), [documents, query])
-  const visibleDocuments = query.trim() ? matches : rows.map((row) => row.doc)
-  const rowById = useMemo(() => new Map(rows.map((row) => [row.doc.id.id, row])), [rows])
+  const navigation: CardNavigationProps = {
+    siteUid: siteId.uid,
+    activeDocumentId: highlightedDocumentId,
+    onAfterNavigate,
+    onPrefetch,
+  }
   const createItems = createMenuItem?.children?.filter((item) =>
     [
       'new-document',
@@ -123,25 +114,37 @@ export function SiteFileBrowser({
       'new-collection',
       'new-agent',
       'new-app',
+      'new-standalone-tool',
       'new-private-document',
     ].includes(item.key),
   )
-
-  function toggle(pathKey: string) {
-    setExpandedPaths((current) => {
-      const next = new Set(current)
-      if (next.has(pathKey)) next.delete(pathKey)
-      else next.add(pathKey)
-      return next
-    })
-  }
 
   function closeSearch() {
     setQuery('')
     onSearchVisibleChange?.(false)
   }
 
-  const isHomeActive = activeDocumentId?.uid === siteId.uid && !activeDocumentId.path?.length
+  const homeId = latestId(hmId(siteId.uid))
+  // Drafts start collapsed, and open when the active document is one of them.
+  const activeIsDraft = !!highlightedDocumentId && unpublishedDraftIds.has(highlightedDocumentId.id)
+  const [draftsExpanded, setDraftsExpanded] = useState(activeIsDraft)
+  useEffect(() => {
+    if (activeIsDraft) setDraftsExpanded(true)
+  }, [activeIsDraft])
+  const draftsListId = useId()
+  // A new space's Home is a draft until its first publish, and has no navigation of its own yet.
+  const homeIsDraft = !!findDraftForPath(drafts, siteId.uid, [])
+  const route = useNavRouteOrNull()
+  const isAllDocumentsRoute = route?.key === 'all-documents'
+  const isHomeActive = !isAllDocumentsRoute && highlightedDocumentId?.id === homeId.id
+  // The All documents count equals the page's All count: published non-home docs plus unpublished drafts.
+  const countDirectory = useDirectory(siteId, {mode: 'AllDescendants'})
+  const allDocumentsCount = useMemo(() => {
+    if (countDirectory.isLoading || countDirectory.isInitialLoading) return null
+    const {documents: allDocs} = listSpaceDocuments(countDirectory.data, drafts)
+    return allDocs.length
+  }, [countDirectory.data, countDirectory.isLoading, countDirectory.isInitialLoading, drafts])
+  const allDocumentsLink = useRouteLink({key: 'all-documents', id: hmId(siteId.uid)}, {onClick: onAfterNavigate})
   const createButton = createItems?.length ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -166,6 +169,8 @@ export function SiteFileBrowser({
               <Bot className="size-4" />
             ) : item.key === 'new-app' ? (
               <Blocks className="size-4" />
+            ) : item.key === 'new-standalone-tool' ? (
+              <Wrench className="size-4" />
             ) : (
               <Lock className="size-4" />
             )}
@@ -227,81 +232,367 @@ export function SiteFileBrowser({
       <ScrollArea className="scroll-area-full-height min-h-0 flex-1" viewportClassName="[&>div]:!block">
         <div className="px-2 pb-4">
           <div
+            className={cn(
+              'flex min-w-0 items-center rounded-md',
+              isAllDocumentsRoute && 'bg-accent text-accent-foreground',
+            )}
+          >
+            <a
+              {...allDocumentsLink}
+              aria-current={isAllDocumentsRoute ? 'page' : undefined}
+              className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2"
+            >
+              <Layers className="size-4 shrink-0" />
+              <span className="truncate">Library</span>
+              {allDocumentsCount !== null && (
+                <span className="text-muted-foreground ml-auto shrink-0 text-xs">{allDocumentsCount}</span>
+              )}
+            </a>
+          </div>
+          <div
             className={cn('flex min-w-0 items-center rounded-md', isHomeActive && 'bg-accent text-accent-foreground')}
           >
-            <button
-              type="button"
+            <DocumentLink
+              documentId={homeId}
+              onAfterNavigate={onAfterNavigate}
               aria-current={isHomeActive ? 'page' : undefined}
               className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2"
-              onClick={() => onNavigate(siteId)}
             >
               <Home className="size-4 shrink-0" />
               <span className="truncate">Home</span>
-            </button>{' '}
+            </DocumentLink>{' '}
             {!showHeader && createButton}{' '}
           </div>
-          {isLoading ? (
-            <div className="flex h-24 items-center justify-center" aria-label="Loading documents">
-              <Spinner />
-            </div>
-          ) : visibleDocuments.length === 0 ? (
-            <p className="text-muted-foreground p-6 text-center text-sm">
-              {query.trim() ? 'No documents found' : 'No documents to browse'}
-            </p>
-          ) : (
-            <div role={query.trim() ? 'list' : 'tree'} aria-label="Space documents">
-              {visibleDocuments.map((doc) => {
-                const row = rowById.get(doc.id.id)
-                const isFiltered = !!query.trim()
-                const isActive = doc.id.id === activeDocumentId?.id
-                const isExpanded = row ? expandedPaths.has(row.pathKey) : false
-                const navigationId = unpublishedDraftIds.has(doc.id.id) ? doc.id : latestId(doc.id)
-                const kind = getDocumentKind(doc)
-                return (
-                  <div
-                    key={doc.id.id}
-                    role={isFiltered ? 'listitem' : 'treeitem'}
-                    aria-expanded={!isFiltered && row?.hasChildren ? isExpanded : undefined}
-                    style={{paddingLeft: isFiltered ? 0 : (row?.depth ?? 0) * 16}}
-                    className={cn(
-                      'flex min-w-0 items-center rounded-md',
-                      isActive && 'bg-accent text-accent-foreground',
-                    )}
-                  >
-                    {!isFiltered && row?.hasChildren ? (
-                      <button
-                        type="button"
-                        className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-5 shrink-0 items-center justify-center rounded-md p-0 outline-none focus-visible:ring-2"
-                        aria-label={isExpanded ? `Collapse ${titleOf(doc)}` : `Expand ${titleOf(doc)}`}
-                        onClick={() => toggle(row.pathKey)}
-                      >
-                        {isExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                      </button>
-                    ) : (
-                      <span className="h-8 w-5 shrink-0" />
-                    )}
-                    <button
-                      type="button"
-                      aria-current={isActive ? 'page' : undefined}
-                      onPointerEnter={() => onPrefetch?.(navigationId)}
-                      onFocus={() => onPrefetch?.(navigationId)}
-                      onClick={() => onNavigate(navigationId)}
-                      className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-2"
-                    >
-                      {kind === 'document' && unpublishedDraftIds.has(doc.id.id) ? (
-                        <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />
-                      ) : (
-                        <DocumentKindIcon kind={kind} className="size-4 shrink-0" />
+          {searching ? (
+            isLoading ? (
+              <div className="flex h-24 items-center justify-center" aria-label="Loading documents">
+                <Spinner />
+              </div>
+            ) : matches.length === 0 ? (
+              <p className="text-muted-foreground p-6 text-center text-sm">No documents found</p>
+            ) : (
+              <div role="list" aria-label="Space documents">
+                {matches.map((doc) => {
+                  const isActive = doc.id.id === highlightedDocumentId?.id
+                  const navigationId = unpublishedDraftIds.has(doc.id.id) ? doc.id : latestId(doc.id)
+                  const kind = getDocumentKind(doc)
+                  return (
+                    <div
+                      key={doc.id.id}
+                      role="listitem"
+                      className={cn(
+                        'group flex min-w-0 items-center rounded-md',
+                        isActive && 'bg-accent text-accent-foreground',
                       )}
-                      <span className="truncate">{titleOf(doc)}</span>
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
+                    >
+                      <span className="h-8 w-5 shrink-0" />
+                      <DocumentLink
+                        documentId={navigationId}
+                        onAfterNavigate={onAfterNavigate}
+                        aria-current={isActive ? 'page' : undefined}
+                        onPointerEnter={() => onPrefetch?.(navigationId)}
+                        onFocus={() => onPrefetch?.(navigationId)}
+                        className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-2"
+                      >
+                        {kind === 'document' && unpublishedDraftIds.has(doc.id.id) ? (
+                          <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />
+                        ) : (
+                          <DocumentKindIcon kind={kind} className="size-4 shrink-0" />
+                        )}
+                        <span className="truncate">{titleOf(doc)}</span>
+                      </DocumentLink>
+                    </div>
+                  )
+                })}
+              </div>
+            )
+          ) : (
+            <>
+              <div role="tree" aria-label="Space documents">
+                <CardNavigationGroup
+                  key={homeId.id}
+                  ids={[homeId]}
+                  ancestors={[]}
+                  homeIsDraft={homeIsDraft}
+                  {...navigation}
+                />
+              </div>
+              {unpublishedDraftIds.size > 0 && (
+                <div className="mt-3 border-t pt-2">
+                  <button
+                    type="button"
+                    aria-expanded={draftsExpanded}
+                    aria-controls={draftsListId}
+                    className="text-muted-foreground hover:bg-accent/60 focus-visible:ring-ring flex h-7 w-full items-center gap-1 rounded-md pr-2 text-left text-xs outline-none focus-visible:ring-2"
+                    onClick={() => setDraftsExpanded(!draftsExpanded)}
+                  >
+                    <span className="flex w-5 shrink-0 items-center justify-center">
+                      {draftsExpanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+                    </span>
+                    Drafts
+                  </button>
+                  {draftsExpanded && (
+                    <div role="list" id={draftsListId} aria-label="Unpublished drafts">
+                      {documents
+                        .filter((doc) => unpublishedDraftIds.has(doc.id.id))
+                        .map((doc) => (
+                          <div key={doc.id.id} role="listitem">
+                            <DocumentLink
+                              documentId={doc.id}
+                              onAfterNavigate={onAfterNavigate}
+                              aria-current={doc.id.id === highlightedDocumentId?.id ? 'page' : undefined}
+                              className={cn(
+                                'hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-2 rounded-md pr-2 pl-5 text-left text-sm outline-none focus-visible:ring-2',
+                                doc.id.id === highlightedDocumentId?.id && 'bg-accent text-accent-foreground',
+                              )}
+                            >
+                              <FileText aria-label="Unpublished draft" className="size-4 shrink-0 text-yellow-500" />
+                              <span className="truncate">{titleOf(doc)}</span>
+                            </DocumentLink>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       </ScrollArea>
+    </div>
+  )
+}
+
+type CardNavigationProps = Pick<SiteFileBrowserProps, 'activeDocumentId' | 'onAfterNavigate' | 'onPrefetch'> & {
+  siteUid: string
+}
+
+/** How a row reached its document through redirects. */
+type RedirectWalk = {
+  /** Addresses visited so far, starting with the Card's own target. */
+  visited: string[]
+  /** The first republish address on the way, which keeps presenting the target's document. */
+  republishedAt: UnpackedHypermediaId | null
+}
+
+type GroupProps = CardNavigationProps & {
+  ancestors: string[]
+  parent?: UnpackedHypermediaId
+  isRootChild?: boolean
+  /** Home has a draft. Without published info, that means home was never published. */
+  homeIsDraft?: boolean
+}
+
+/** Whether `document` lives inside `parent`: in the same space, at a path below the parent's. */
+function livesUnder(parent: UnpackedHypermediaId, document: UnpackedHypermediaId): boolean {
+  if (parent.uid !== document.uid) return false
+  const parentPath = parent.path ?? []
+  const path = document.path ?? []
+  return path.length > parentPath.length && parentPath.every((segment, index) => path[index] === segment)
+}
+
+/**
+ * What to say about a row whose document does not live inside the document that shows its Card, or
+ * null when it does. Navigation follows Cards, so a row under a document may be that document's own
+ * child or a link to something that lives elsewhere, and the two look the same without this.
+ */
+function linkedFrom(parent: UnpackedHypermediaId | undefined, document: UnpackedHypermediaId): string | null {
+  if (!parent || livesUnder(parent, document)) return null
+  const path = document.path?.length ? `/${document.path.join('/')}` : null
+  if (document.uid !== parent.uid) {
+    return path
+      ? `This is a link. The document lives in another space, at ${path}.`
+      : 'This is a link to another space.'
+  }
+  return path ? `This is a link. The document lives at ${path}.` : 'This is a link to the home document.'
+}
+
+/** A slot keeps its original Card key and position, even if multiple Cards converge on one target. */
+type Slot = {key: string; id: UnpackedHypermediaId; walk: RedirectWalk} | {ready: ReactElement | null}
+
+function CardNavigationGroup({ids, ...props}: GroupProps & {ids: UnpackedHypermediaId[]}) {
+  const slots = ids.map((id) => ({key: id.id, id, walk: {visited: [id.id], republishedAt: null}}))
+  return <NavigationFrontier slots={slots} {...props} />
+}
+
+/** Walk redirects breadth-first. Keep earlier observers mounted for publish invalidations,
+ * but reveal no rows until even the last redirect (or unavailable slot) has settled. */
+function NavigationFrontier({slots, ...props}: GroupProps & {slots: Slot[]}) {
+  const ids = slots.flatMap((slot) => ('ready' in slot ? [] : [slot.id]))
+  const {rows, isLoading} = useNavigationDocumentInfos(ids)
+  if (isLoading)
+    return (
+      <div
+        role="status"
+        aria-label="Loading navigation"
+        className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs"
+      >
+        <Spinner /> Loading…
+      </div>
+    )
+  let index = 0
+  const next = slots.map((slot): Slot => {
+    if ('ready' in slot) return slot
+    const {id, info, retry} = rows[index++]!
+    if (!id)
+      return {
+        ready: (
+          <div key={slot.key} role="status" className="text-muted-foreground py-2 pl-5 text-xs">
+            Could not resolve {slot.id.id}.
+          </div>
+        ),
+      }
+    const {visited, republishedAt} = slot.walk
+    const walk = id.id === slot.id.id ? slot.walk : {...slot.walk, visited: [...visited, id.id]}
+    if (info?.type === 'tombstone' && props.ancestors.length > 0) return {ready: null}
+    const document = info?.type === 'document' ? info : null
+    const redirect = document?.redirectInfo
+    if (redirect) {
+      const target = unpackHmId(redirect.target)
+      const dest = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
+      if (dest && !walk.visited.includes(dest.id) && visited.length <= MAX_REDIRECT_HOPS) {
+        return {
+          key: slot.key,
+          id: dest,
+          walk: {visited: [...walk.visited, dest.id], republishedAt: republishedAt ?? (redirect.republish ? id : null)},
+        }
+      }
+    }
+    return {
+      ready: (
+        <CardNavigationEntry
+          key={slot.key}
+          {...props}
+          id={id}
+          info={redirect ? null : document}
+          walk={walk}
+          onRetry={retry}
+        />
+      ),
+    }
+  })
+  if (next.some((slot) => !('ready' in slot))) return <NavigationFrontier slots={next} {...props} />
+  return <>{next.map((slot) => 'ready' in slot && slot.ready)}</>
+}
+
+function CardNavigationEntry({
+  id,
+  ancestors,
+  walk,
+  parent,
+  info,
+  onRetry,
+  isRootChild,
+  homeIsDraft,
+  ...props
+}: CardNavigationProps & {
+  id: UnpackedHypermediaId
+  ancestors: string[]
+  walk: RedirectWalk
+  parent?: UnpackedHypermediaId
+  isRootChild?: boolean
+  info: HMDocumentInfo | null
+  onRetry: () => void
+  homeIsDraft?: boolean
+}) {
+  // A move opens its target; a republish keeps presenting its own address.
+  const navigationId = walk.republishedAt ? latestId(walk.republishedAt) : id
+  const branchIds = [...ancestors, ...walk.visited, navigationId.id]
+  const navigationCards = info?.navigationCards
+  const targets = useMemo(() => getIndexedCardNavigationTargets(navigationCards ?? []), [navigationCards])
+  const children = targets.filter((target) => !branchIds.includes(target.id))
+  const isRoot = ancestors.length === 0
+  const active = props.activeDocumentId
+  const containsActive = children.some((child) => child.id === active?.id)
+  const [expanded, setExpanded] = useState(containsActive)
+  useEffect(() => {
+    if (containsActive) setExpanded(true)
+  }, [containsActive])
+
+  // A moved address can resolve back to an ancestor even when its written link differs.
+  if (ancestors.includes(id.id) || ancestors.includes(navigationId.id)) return null
+
+  const title = info ? info.metadata?.name || navigationId.path?.at(-1) || 'Untitled Document' : 'Unavailable page'
+  const isActive = !!active && (active.id === navigationId.id || walk.visited.includes(active.id))
+  const unavailable = !info
+  const hasChildren = children.length > 0
+  // `id` is where the document lives, after any move: a moved document is a link when it left its parent.
+  const link = info ? linkedFrom(parent, id) : null
+  const contents = (
+    <>
+      {isRoot && unavailable && homeIsDraft ? (
+        <p className="text-muted-foreground px-5 py-2 text-xs">Categories you create on Home will appear here.</p>
+      ) : unavailable ? (
+        <div role="status" className="text-muted-foreground py-2 pl-5 text-xs">
+          Could not load {isRoot ? 'navigation' : 'page'}.
+          <button type="button" className="ml-1 underline" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+        children.length > 0 && (
+          <CardNavigationGroup ids={children} ancestors={branchIds} parent={id} {...props} isRootChild={isRoot} />
+        )
+      )}
+      {isRoot && !unavailable && children.length === 0 ? (
+        <p className="text-muted-foreground px-5 py-2 text-xs">No pages in navigation</p>
+      ) : null}
+    </>
+  )
+  if (isRoot) return contents
+  return (
+    <div role="treeitem" aria-expanded={hasChildren ? expanded : undefined} className={cn(isRootChild && 'ml-4')}>
+      <div className={cn('group flex min-w-0 items-center rounded-md', isActive && 'bg-accent text-accent-foreground')}>
+        {hasChildren ? (
+          <button
+            type="button"
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
+            className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-5 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-2"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </button>
+        ) : (
+          <span className="h-8 w-5 shrink-0" />
+        )}
+        <DocumentLink
+          documentId={navigationId}
+          onAfterNavigate={props.onAfterNavigate}
+          aria-current={isActive ? 'page' : undefined}
+          onPointerEnter={() => props.onPrefetch?.(navigationId)}
+          onFocus={() => props.onPrefetch?.(navigationId)}
+          className="hover:bg-accent/60 focus-visible:ring-ring flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-2"
+        >
+          <DocumentKindIcon
+            kind={getDocumentKind({
+              metadata: info?.metadata,
+              visibility: info?.visibility,
+              isCollection: info?.isCollection,
+            })}
+            className="size-4 shrink-0"
+          />
+          <span className="truncate">{title}</span>
+          {link ? (
+            // Balanced lines leave a two-line tooltip with an empty band on its right, so wrap plainly.
+            <Tooltip content={link} side="right" contentClassName="text-wrap" asChild>
+              <span
+                role="img"
+                aria-label={link}
+                data-testid="navigation-link-marker"
+                className="text-muted-foreground ml-auto flex shrink-0 items-center"
+              >
+                <Link2 aria-hidden className="size-3.5" />
+              </span>
+            </Tooltip>
+          ) : null}
+        </DocumentLink>
+      </div>
+      {expanded && hasChildren ? (
+        <div role="group" className="pl-4">
+          {contents}
+        </div>
+      ) : null}
+      {!hasChildren && unavailable ? <div className="pl-4">{contents}</div> : null}
     </div>
   )
 }

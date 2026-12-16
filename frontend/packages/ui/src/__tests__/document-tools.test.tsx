@@ -11,12 +11,14 @@ vi.mock('../page-tabs', () => ({
     label,
     count,
     showZeroCount,
+    countPending,
     route,
     active,
   }: {
     label?: string
-    count?: number
+    count?: number | null
     showZeroCount?: boolean
+    countPending?: boolean
     route: unknown
     active?: boolean
   }) => (
@@ -24,6 +26,7 @@ vi.mock('../page-tabs', () => ({
       data-label={label}
       data-count={count}
       data-show-zero-count={showZeroCount}
+      data-count-pending={countPending}
       data-route={JSON.stringify(route)}
       data-active={active}
     >
@@ -41,6 +44,20 @@ class ResizeObserverStub {
 }
 
 globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+
+// document-tools now calls useMedia(), whose layout effect reads matchMedia.
+if (!window.matchMedia) {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia
+}
 
 let container: HTMLDivElement
 let root: Root
@@ -166,6 +183,42 @@ describe('DocumentTools', () => {
     expect(attributesTabs).toHaveLength(1)
     expect(Array.from(attributesTabs).every((tab) => tab.getAttribute('data-count') === '0')).toBe(true)
     expect(Array.from(attributesTabs).every((tab) => tab.getAttribute('data-show-zero-count') === 'true')).toBe(true)
+  })
+
+  it('reserves an aria-hidden badge for a pending comments count (null) and renders no visible number', () => {
+    act(() => {
+      root.render(<DocumentTools id={hmId('alice', {path: ['doc']})} commentsCount={null} citationsCount={null} />)
+    })
+    const commentsTabs = Array.from(container.querySelectorAll('[data-label="Comments"]')).filter(
+      (tab) => !tab.closest('[aria-hidden="true"]'),
+    )
+    expect(commentsTabs).toHaveLength(1)
+    expect(commentsTabs[0]!.getAttribute('data-count-pending')).toBe('true')
+    // No visible number is rendered while pending.
+    expect(commentsTabs[0]!.getAttribute('data-count')).toBe('0')
+    const connectionsTabs = Array.from(container.querySelectorAll('[data-label="Connections"]')).filter(
+      (tab) => !tab.closest('[aria-hidden="true"]'),
+    )
+    expect(connectionsTabs).toHaveLength(1)
+    expect(connectionsTabs[0]!.getAttribute('data-count-pending')).toBe('true')
+  })
+
+  it('renders a visible "0" badge on Comments and Connections when the loaded count is zero', () => {
+    act(() => {
+      root.render(<DocumentTools id={hmId('alice', {path: ['doc']})} commentsCount={0} citationsCount={0} />)
+    })
+    const commentsTabs = Array.from(container.querySelectorAll('[data-label="Comments"]')).filter(
+      (tab) => !tab.closest('[aria-hidden="true"]'),
+    )
+    expect(commentsTabs[0]!.getAttribute('data-count')).toBe('0')
+    expect(commentsTabs[0]!.getAttribute('data-show-zero-count')).toBe('true')
+    expect(commentsTabs[0]!.getAttribute('data-count-pending')).toBe('false')
+    const connectionsTabs = Array.from(container.querySelectorAll('[data-label="Connections"]')).filter(
+      (tab) => !tab.closest('[aria-hidden="true"]'),
+    )
+    expect(connectionsTabs[0]!.getAttribute('data-count')).toBe('0')
+    expect(connectionsTabs[0]!.getAttribute('data-show-zero-count')).toBe('true')
+    expect(connectionsTabs[0]!.getAttribute('data-count-pending')).toBe('false')
   })
 })
 

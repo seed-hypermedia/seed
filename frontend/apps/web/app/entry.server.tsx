@@ -6,6 +6,7 @@ import {PassThrough} from 'node:stream'
 import type {AppLoadContext, EntryContext} from '@remix-run/node'
 import {createReadableStreamFromReadable, redirect} from '@remix-run/node'
 import {RemixServer} from '@remix-run/react'
+import {omitSSRContentHTML} from './ssr-content-handoff'
 import {HMDocument} from '@seed-hypermedia/client/hm-types'
 import {commentIdToHmId, getCommentTargetId, hmId} from '@shm/shared'
 import {
@@ -33,7 +34,11 @@ import {logDebug} from './logger'
 import {ParsedRequest, parseRequest} from './request'
 import {gateDocumentRequest, requireSignInEnabled} from './require-sign-in.server'
 import {extractCommentId, parseResourceExportPath} from './resource-export-path'
-import {EXPOSED_HYPERMEDIA_HEADERS, handleResourceExportRequest} from './resource-export.server'
+import {
+  ALLOWED_CORS_REQUEST_HEADERS,
+  EXPOSED_HYPERMEDIA_HEADERS,
+  handleResourceExportRequest,
+} from './resource-export.server'
 import {getOrCreateServerSignerAccountUid} from './server-signing'
 import {applyConfigSubscriptions, getConfig} from './site-config.server'
 import {getWebSession} from './web-session.server'
@@ -127,7 +132,7 @@ async function handleOptionsRequest(request: Request) {
   const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': ALLOWED_CORS_REQUEST_HEADERS,
     'Access-Control-Expose-Headers': EXPOSED_HYPERMEDIA_HEADERS,
   }
 
@@ -241,6 +246,16 @@ async function handleRequestWithAuth(
   }
   responseHeaders.set('Permissions-Policy', 'storage-access=*')
   responseHeaders.set('Cache-Control', 'private, no-cache')
+  // The server-rendered layout depends on the viewport class derived from
+  // these headers (see viewport-class.ts); vary on them so caches don't serve
+  // a mobile SSR to a desktop visitor or vice versa.
+  const existingVary = responseHeaders.get('Vary')
+  const varyParts = existingVary ? existingVary.split(',').map((p) => p.trim().toLowerCase()) : []
+  for (const header of ['Sec-CH-UA-Mobile', 'User-Agent']) {
+    if (!varyParts.includes(header.toLowerCase())) {
+      responseHeaders.append('Vary', header)
+    }
+  }
   const sendPerfLog = logDebugRequest(url.pathname)
 
   if (url.pathname.startsWith('/ipfs/')) {
@@ -292,6 +307,9 @@ export function handleFullRequest(
   loadContext: AppLoadContext,
   onComplete: (msg: string) => void,
 ) {
+  if (remixContext.serverHandoffString) {
+    remixContext.serverHandoffString = omitSSRContentHTML(remixContext.serverHandoffString)
+  }
   ensureByteServerHandoffStream(remixContext)
   let prohibitOutOfOrderStreaming = isBotRequest(request.headers.get('user-agent')) || remixContext.isSpaMode
 

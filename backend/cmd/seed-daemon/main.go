@@ -1,3 +1,4 @@
+// Command seed-daemon runs the Seed daemon. seedx supersedes it, and also has the tools that work on the data directory.
 package main
 
 import (
@@ -5,148 +6,80 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
-	"time"
 
-	_ "expvar"
-	_ "net/http/pprof"
-
-	_ "github.com/grafana/pyroscope-go/godeltaprof/http/pprof"
-	_ "golang.org/x/net/trace"
-
+	"seed/backend/cmd/internal/daemoncmd"
 	"seed/backend/config"
-	"seed/backend/core"
-	"seed/backend/core/keystore"
-	"seed/backend/daemon"
-	"seed/backend/logging"
-	"seed/backend/storage"
-	"seed/backend/storage/vault"
-	"seed/backend/util/grpcprom"
 	"seed/backend/util/pprofx"
 
 	"github.com/burdiyan/go/mainutil"
-	"github.com/getsentry/sentry-go"
 	"github.com/peterbourgon/ff/v4"
-	"github.com/prometheus/client_golang/prometheus"
-	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.uber.org/zap"
-	"google.golang.org/grpc"
+	"github.com/peterbourgon/ff/v4/ffhelp"
 )
 
-var (
-	grpcServerMetrics = grpcprom.NewServerMetrics("seed", "daemon")
-)
-
-func init() {
-	prometheus.MustRegister(grpcServerMetrics)
-}
+// envVarPrefix is the prefix of the environment variables that set flags, e.g. SEED_DATA_DIR for -data-dir.
+const envVarPrefix = "SEED"
 
 func main() {
 	pprofx.UseRecommendedSettings()
 
-	const envVarPrefix = "SEED"
+	// The first Ctrl+C or SIGTERM cancels ctx, and every command shuts down gracefully when it's done.
+	// TrapSignals stops listening after that, so a second one kills the process.
+	ctx := mainutil.TrapSignals()
 
-	mainutil.Run(func() error {
-		ctx := mainutil.TrapSignals()
+	// A command stopped by a signal returns the context error, which is a normal exit.
+	if err := run(ctx, os.Args[1:], os.Stderr, daemoncmd.Run); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintf(os.Stderr, "%+v\n", err)
+		os.Exit(1)
+	}
+}
 
-		fs := flag.NewFlagSet("seed-daemon", flag.ExitOnError)
+// run parses the command line and runs the selected command until it's done or ctx is canceled.
+// Help goes to helpOut.
+// runDaemon runs the daemon. It's a parameter so tests can check the parsed config.
+func run(ctx context.Context, args []string, helpOut io.Writer, runDaemon func(context.Context, config.Config) error) error {
+	if err := daemoncmd.CheckRemovedEnv(); err != nil {
+		return err
+	}
 
-		cfg := config.Default()
-		cfg.BindFlags(fs)
+	cfg := config.Default()
+	stdfs := flag.NewFlagSet("seed-daemon", flag.ContinueOnError)
+	cfg.BindFlags(stdfs)
 
-		// Each of our config flags can already be specified with a dedicated environment variable.
-		// The problem is that we won't have any errors in case of a typo in the environment variable name.
-		// Sometimes it matters, so we also define a single environment variable into which you can put all the flags at once,
-		// which is useful for situations where you can't directly provide them in the command line.
-		// Flags in this environment variables will be merged with the ones provided in the command line,
-		// with the explicitly provided ones taking precedence.
-		args := slices.Clone(os.Args[1:])
-		if envflags := os.Getenv("SEED_DAEMON_FLAGS"); envflags != "" {
-			args = slices.Concat(strings.Split(envflags, " "), args)
-		}
-
-		err := ff.Parse(fs, args, ff.WithEnvVarPrefix(envVarPrefix))
-		if err != nil {
-			if errors.Is(err, ff.ErrHelp) {
-				fs.Usage()
-				return nil
+	root := &ff.Command{
+		Name:      "seed-daemon",
+		Usage:     "seed-daemon [FLAGS]",
+		ShortHelp: "Run the Seed daemon.",
+		Flags:     ff.NewFlagSetFrom(stdfs.Name(), stdfs),
+		Exec: func(ctx context.Context, args []string) error {
+			// The daemon takes no positional arguments, so anything left is most likely a mistake.
+			// Except a URL: every deployment template (ops/docker-compose.yml, the hosted gateways) has long passed
+			// the site URL last, and the daemon always ignored it. Refusing it took every one of those sites down,
+			// so it is still ignored, with a warning.
+			for _, arg := range args {
+				if !strings.Contains(arg, "://") {
+					return fmt.Errorf("unexpected argument %q: the daemon takes none", arg)
+				}
 			}
 
-			return err
-		}
-
-		if err := cfg.Base.ExpandDataDir(); err != nil {
-			return err
-		}
-
-		log := logging.New("seed/daemon", cfg.LogLevel)
-		if err := sentry.Init(sentry.ClientOptions{}); err != nil {
-			log.Debug("SentryInitError", zap.Error(err))
-		} else {
-			defer sentry.Flush(2 * time.Second)
-		}
-
-		var ks core.KeyStore
-		if cfg.Base.VaultMemorySecrets {
-			secrets, err := vault.NewMemorySecretStore()
-			if err != nil {
-				return err
-			}
-			ks, err = vault.New(cfg.Base.DataDir, secrets)
-			if err != nil {
-				return fmt.Errorf("failed to create vault keystore with memory secrets: %w", err)
-			}
-			log.Info("UsingLocalVaultKeyStoreWithMemorySecrets")
-		} else if cfg.Base.KeystoreDir != "" {
-			var err error
-			ks, err = keystore.NewFile(cfg.Base.KeystoreDir)
-			if err != nil {
-				return fmt.Errorf("failed to create file keystore: %w", err)
-			}
-			log.Info("UsingFileKeyStore", zap.String("dir", cfg.Base.KeystoreDir))
-		} else {
-			keyStoreEnvironment := cfg.P2P.TestnetName
-			if keyStoreEnvironment == "" {
-				keyStoreEnvironment = "main"
+			for _, arg := range args {
+				_, _ = fmt.Fprintf(helpOut, "seed-daemon: ignoring positional argument %q: the daemon takes none\n", arg)
 			}
 
-			var err error
-			ks, err = vault.NewProduction(cfg.Base.DataDir, keyStoreEnvironment)
-			if err != nil {
-				return fmt.Errorf("failed to create production keystore: %w", err)
-			}
-			log.Info("UsingLocalVaultKeyStore", zap.String("path", filepath.Join(cfg.Base.DataDir, "vault.json")))
-		}
+			return runDaemon(ctx, cfg)
+		},
+	}
 
-		dir, err := storage.Open(cfg.Base.DataDir, nil, ks, cfg.LogLevel)
-		if err != nil {
-			return err
-		}
-		defer dir.Close()
-
-		app, err := daemon.Load(ctx, cfg, dir,
-			daemon.WithGRPCServerOption(grpc.ChainUnaryInterceptor(
-				otelgrpc.UnaryServerInterceptor(),
-				grpcServerMetrics.UnaryServerInterceptor(),
-			)),
-			daemon.WithGRPCServerOption(grpc.ChainStreamInterceptor(
-				otelgrpc.StreamServerInterceptor(),
-				grpcServerMetrics.StreamServerInterceptor(),
-			)),
-			daemon.WithGRPCServerOption(grpc.StatsHandler(grpcServerMetrics)),
-		)
-		if err != nil {
-			return err
-		}
-
-		err = app.Wait()
-		if errors.Is(err, context.Canceled) {
+	if err := root.Parse(args, ff.WithEnvVarPrefix(envVarPrefix)); err != nil {
+		if errors.Is(err, ff.ErrHelp) {
+			_, _ = ffhelp.Command(root.GetSelected()).WriteTo(helpOut)
 			return nil
 		}
 
 		return err
-	})
+	}
+
+	return root.Run(ctx)
 }

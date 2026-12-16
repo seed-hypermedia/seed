@@ -10,6 +10,7 @@ import (
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite/sqlitex"
 	"testing"
+	"time"
 
 	"github.com/ipfs/boxo/blockstore"
 	blocks "github.com/ipfs/go-block-format"
@@ -25,6 +26,7 @@ func TestIndexIgnoresNonScalarDocumentAttributes(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -37,7 +39,7 @@ func TestIndexIgnoresNonScalarDocumentAttributes(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/structured-attributes", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -64,6 +66,7 @@ func TestIndexChangeIndexesMetadataReferences(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -82,7 +85,7 @@ func TestIndexChangeIndexesMetadataReferences(t *testing.T) {
 		},
 	}, clock.MustNow())
 	require.NoError(t, err)
-	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, change.CID, alice.Principal(), "/owned", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{change, ref}))
 
@@ -124,6 +127,7 @@ func TestIndexChangeIndexesEachBlockOncePerChange(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	first, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -149,14 +153,14 @@ func TestIndexChangeIndexesEachBlockOncePerChange(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice, 0, first.CID, alice.Principal(), "/moves", []cid.Cid{second.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{first, second, ref}))
 
 	const q = `
 		SELECT json_group_object(fi.block_id, fts.raw_content)
 		FROM fts_index fi
-		JOIN fts ON fts.rowid = fi.rowid
+		JOIN fts ON fts.rowid = fi.text
 		JOIN blobs b ON b.id = fi.blob_id
 		WHERE b.multihash = ? AND fi.type = 'document'
 	`
@@ -188,6 +192,7 @@ func TestIterChangesDoesNotLoadResolvedAttributes(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	change, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{
@@ -291,6 +296,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/delegated-session", RoleWriter, "", clock.MustNow())
@@ -306,7 +312,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bobSession, 0, change.CID, alice.Principal(), "/delegated-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	subdocChange, err := NewChange(bobSession, cid.Undef, nil, 0, ChangeBody{
@@ -316,7 +322,7 @@ func TestWriterCheck_DelegatedSessionKeys(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityPublic)
+	subdocRef, err := NewRef(bobSession, 0, subdocChange.CID, alice.Principal(), "/delegated-session/subdoc", []cid.Cid{subdocChange.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -357,6 +363,7 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToSession, err := NewCapability(alice, aliceSession.Principal(), alice.Principal(), "", RoleAgent, "", clock.MustNow())
@@ -369,7 +376,7 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(aliceSession, 0, change.CID, alice.Principal(), "/owner-session", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -390,10 +397,8 @@ func TestWriterCheck_OwnersSessionKey(t *testing.T) {
 	require.Equal(t, []cid.Cid{change.CID}, got)
 }
 
-// TestWriterCheck_DirectWriter covers the fast path of the split writer check: a
-// non-owner with a direct WRITER capability from the owner writing into the
-// owner's space. This is the common case isValidWriter optimizes (it must match
-// on qIsValidWriterDirect alone, never reaching the agent-chain branch).
+// TestWriterCheck_DirectWriter covers a non-owner with a direct WRITER
+// capability writing into the owner's space.
 func TestWriterCheck_DirectWriter(t *testing.T) {
 	alice := coretest.NewTester("alice").Account
 	bob := coretest.NewTester("bob").Account
@@ -401,6 +406,7 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/shared", RoleWriter, "", clock.MustNow())
@@ -413,7 +419,7 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 	}, clock.MustNow())
 	require.NoError(t, err)
 
-	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(bob, 0, change.CID, alice.Principal(), "/shared", []cid.Cid{change.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{
@@ -435,18 +441,18 @@ func TestWriterCheck_DirectWriter(t *testing.T) {
 }
 
 // TestWriterValidityCache covers the in-memory cache primitive used by
-// isValidWriter: nil-safety and get/put/clear semantics.
+// isValidWriter: nil-safety and get/put semantics.
 func TestWriterValidityCache(t *testing.T) {
 	// A nil cache is a no-op: never panics, always misses.
-	var nilc *writerValidityCache
+	var nilc *indexBatch
+
 	_, ok := nilc.get("k")
 	require.False(t, ok)
 	nilc.put("k", true)
-	nilc.clear()
 	_, ok = nilc.get("k")
 	require.False(t, ok)
 
-	c := newWriterValidityCache()
+	c := newIndexBatch(nil)
 	_, ok = c.get("k")
 	require.False(t, ok, "empty cache misses")
 
@@ -460,16 +466,16 @@ func TestWriterValidityCache(t *testing.T) {
 	require.True(t, ok)
 	require.False(t, v, "negative results are cached too")
 
-	c.clear()
+	clear(c.writers)
 	_, ok = c.get("k")
-	require.False(t, ok, "clear drops all entries")
+	require.False(t, ok, "clearing drops all entries")
 	_, ok = c.get("k2")
 	require.False(t, ok)
 }
 
 // TestWriterCheck_CacheConsultedAndInvalidated verifies the isValidWriter cache
 // (a) never changes the computed result, (b) is actually consulted on a hit, and
-// (c) is dropped by clear() — the invalidation indexCapability performs whenever
+// (c) is dropped on flush — the invalidation flushAuthority performs whenever
 // a capability changes, which is what keeps the cache correct under a future
 // capability revocation.
 func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
@@ -479,6 +485,7 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
 	clock := cclock.New()
 	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/shared", RoleWriter, "", clock.MustNow())
@@ -498,7 +505,7 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 	other := must.Do2(NewIRI(alice.Principal(), "/other"))   // bob has no capability here
 
 	// (a) Correct results with a live cache.
-	cache := newWriterValidityCache()
+	cache := newIndexBatch(nil)
 	got, err := isValidWriter(conn, bobID, shared, cache)
 	require.NoError(t, err)
 	require.True(t, got, "bob holds a WRITER capability on /shared")
@@ -508,15 +515,15 @@ func TestWriterCheck_CacheConsultedAndInvalidated(t *testing.T) {
 
 	// (b) The cache is actually consulted: poison the /other entry and observe the
 	// stale value served without touching the DB.
-	otherKey := writerCacheKey(aliceID, bobID, string(must.Do2(json.Marshal(other.Breadcrumbs()))))
+	otherKey := writerCacheKey(aliceID, bobID, authorityScopesJSON(other))
 	cache.put(otherKey, true)
 	got, err = isValidWriter(conn, bobID, other, cache)
 	require.NoError(t, err)
 	require.True(t, got, "poisoned cache entry is served (proves the cache is read)")
 
-	// (c) clear() restores correctness — this is what indexCapability does on any
-	// capability change, including a future revocation.
-	cache.clear()
+	// (c) Dropping memoized results restores correctness — this is what
+	// flushAuthority does after any capability change.
+	clear(cache.writers)
 	got, err = isValidWriter(conn, bobID, other, cache)
 	require.NoError(t, err)
 	require.False(t, got, "after clear the result is recomputed from the DB")
@@ -544,5 +551,55 @@ func TestNewIRIRejectsForbiddenCharacters(t *testing.T) {
 	for _, path := range []string{"/x'--", "/x\"y", "/x\\y", "/x\ny", "/x\ry", "/x\ty", "/x\x00y"} {
 		_, err := NewIRI(acc, path)
 		require.Error(t, err, "path %q should be rejected", path)
+	}
+}
+
+// A change may carry the same timestamp as a change it depends on. Loaders
+// order changes by timestamp, so ties must still put dependencies first, or
+// the document model sees a change before its genesis.
+func TestChangeNotAfterDependencyIsBadData(t *testing.T) {
+	alice := coretest.NewTester("alice").Account
+	ts := time.UnixMilli(1740489952621)
+	genesis, err := NewChange(alice, cid.Undef, nil, 0, ChangeBody{}, ts)
+	require.NoError(t, err)
+	next, err := NewChange(alice, genesis.CID, []cid.Cid{genesis.CID}, 1, ChangeBody{}, ts.Add(time.Millisecond))
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name  string
+		ts    time.Time
+		depth int
+		bad   bool
+	}{
+		{"older", ts, 2, true},
+		{"same ts", ts.Add(time.Millisecond), 2, true},
+		{"same depth", ts.Add(2 * time.Millisecond), 1, true},
+		{"newer and deeper", ts.Add(2 * time.Millisecond), 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edit, err := NewChange(alice, genesis.CID, []cid.Cid{next.CID}, tc.depth, ChangeBody{Ops: []OpMap{
+				must.Do2(NewOpSetKey("name", "Alice")),
+			}}, tc.ts)
+			require.NoError(t, err)
+
+			db := storage.MakeTestDB(t)
+			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
+			require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{genesis, next, edit}))
+
+			badData, err := sqlitex.QueryOnePool[int](t.Context(), db, `SELECT COUNT(*) FROM stashed_blobs WHERE reason = 'BadData'`)
+			require.NoError(t, err)
+			indexed, err := sqlitex.QueryOnePool[int](t.Context(), db, `SELECT COUNT(*) FROM structural_blobs WHERE type = 'Change'`)
+			require.NoError(t, err)
+
+			if tc.bad {
+				require.Equal(t, 1, badData)
+				require.Equal(t, 2, indexed)
+			} else {
+				require.Zero(t, badData)
+				require.Equal(t, 3, indexed)
+			}
+		})
 	}
 }

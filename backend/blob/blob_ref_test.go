@@ -44,7 +44,7 @@ func TestRefCausality(t *testing.T) {
 	time.Sleep(time.Millisecond)
 
 	// Create a Ref pointing to c2.
-	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityPublic)
+	ref, err := NewRef(alice.Account, 0, c1.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{c2.CID}, clock.MustNow(), VisibilityDefault)
 	require.NoError(t, err)
 
 	blobs := colx.SlicePermutations([]struct {
@@ -66,6 +66,7 @@ func TestRefCausality(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 
 			toPut := make([]blocks.Block, 0, len(test))
 			for _, blob := range test {
@@ -112,7 +113,7 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 	require.NoError(t, err)
 
 	refTime := clock.MustNow()
-	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPublic)
+	publicRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityDefault)
 	require.NoError(t, err)
 	privateRef, err := NewRef(alice.Account, 0, change.CID, alice.Account.Principal(), "/test-doc", []cid.Cid{change.CID}, refTime, VisibilityPrivate)
 	require.NoError(t, err)
@@ -126,6 +127,7 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 			db := storage.MakeTestDB(t)
 			idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 			require.NoError(t, err)
+			idx.PlaceOnPutForTests()
 			require.NoError(t, idx.Put(t.Context(), change))
 			for _, ref := range refs {
 				require.NoError(t, idx.Put(t.Context(), ref))
@@ -135,9 +137,9 @@ func TestRefVisibilityConvergesAtEqualTimestamps(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, VisibilityPrivate, visibility)
 
-			storedVisibility, err := sqlitex.QueryOnePool[string](t.Context(), db, "SELECT visibility FROM document_generations WHERE resource = (SELECT id FROM resources WHERE iri = ?)", iri)
+			private, err := sqlitex.QueryOnePool[string](t.Context(), db, "SELECT "+SQLDocumentVisibility("(SELECT id FROM resources WHERE iri = ?)"), iri)
 			require.NoError(t, err)
-			require.Equal(t, string(VisibilityPrivate), storedVisibility)
+			require.Equal(t, string(VisibilityPrivate), private)
 		})
 	}
 }
@@ -160,15 +162,20 @@ func TestDocIndexedAttrsStructuralLWWIsOrderIndependent(t *testing.T) {
 	for _, order := range []string{"old-first", "new-first"} {
 		t.Run("child_tombstone_replaces_parent/"+order, func(t *testing.T) {
 			attrs := DocIndexedAttrs{}
+
+			ix := newAttrIndex(attrs)
 			if order == "old-first" {
-				attrs.setOrdered("theme", "Legacy", 1, 0, 1)
-				attrs.setOrdered("theme.Color", nil, 2, 0, 1)
+				ix.setOrdered("theme", "Legacy", 1, 0, 1)
+				ix.setOrdered("theme.Color", nil, 2, 0, 1)
 			} else {
-				attrs.setOrdered("theme.Color", nil, 2, 0, 1)
-				attrs.setOrdered("theme", "Legacy", 1, 0, 1)
+				ix.setOrdered("theme.Color", nil, 2, 0, 1)
+				ix.setOrdered("theme", "Legacy", 1, 0, 1)
 			}
 
+			// The replaced parent stays as a tombstone at its own order, so it can
+			// still supersede older children indexed later.
 			require.Equal(t, DocIndexedAttrs{
+				"theme":       {Key: "theme", Value: nil, Ts: 1, Actor: 1, Kind: documentAttributeNull},
 				"theme.Color": {Key: "theme.Color", Value: nil, Ts: 2, Actor: 1, Kind: documentAttributeNull},
 			}, attrs)
 			require.Empty(t, attrs.PublicMap())
@@ -176,12 +183,14 @@ func TestDocIndexedAttrsStructuralLWWIsOrderIndependent(t *testing.T) {
 
 		t.Run("parent_tombstone_replaces_child/"+order, func(t *testing.T) {
 			attrs := DocIndexedAttrs{}
+
+			ix := newAttrIndex(attrs)
 			if order == "old-first" {
-				attrs.setOrdered("theme.Color", "Blue", 1, 0, 1)
-				attrs.setOrdered("theme", nil, 2, 0, 1)
+				ix.setOrdered("theme.Color", "Blue", 1, 0, 1)
+				ix.setOrdered("theme", nil, 2, 0, 1)
 			} else {
-				attrs.setOrdered("theme", nil, 2, 0, 1)
-				attrs.setOrdered("theme.Color", "Blue", 1, 0, 1)
+				ix.setOrdered("theme", nil, 2, 0, 1)
+				ix.setOrdered("theme.Color", "Blue", 1, 0, 1)
 			}
 
 			require.Equal(t, DocIndexedAttrs{

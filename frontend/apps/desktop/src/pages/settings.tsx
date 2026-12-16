@@ -1,7 +1,14 @@
 import {useAppContext, useIPC} from '@/app-context'
 import {AccountWallet, WalletPage} from '@/components/payment-settings'
 import {reportError} from '@/errors'
-import {getDefaultAgentServerUrl, useLocalAgentServerState, useSetLocalAgentServerEnabled} from '@shm/ui/agents/models'
+import type {AppEnvironmentFeature} from '@seed-hypermedia/apps-protocol'
+import {
+  useLocalAgentServerFeatures,
+  useLocalAgentServerState,
+  useLocalServerFeatures,
+  useSetLocalAgentServerEnabled,
+  useSetLocalAgentServerFeatures,
+} from '@shm/ui/agents/models'
 import {useAutoUpdatePreference} from '@/models/app-settings'
 import {useDaemonInfo, useDeleteKey, useExportKey, useListKeys, useSavedMnemonics} from '@/models/daemon'
 import {useWriteExperiments} from '@/models/experiments'
@@ -63,7 +70,6 @@ import {Tooltip} from '@shm/ui/tooltip'
 import {cn} from '@shm/ui/utils'
 import {useMutation, useQuery} from '@tanstack/react-query'
 import {
-  Check,
   ChevronDown,
   Code2,
   Cog,
@@ -194,42 +200,92 @@ function AdvancedSettings() {
   )
 }
 
+/** How each thing the local app environment can run is named and explained in Settings. */
+const LOCAL_FEATURE_ROWS: {feature: AppEnvironmentFeature; label: string; description: string}[] = [
+  {
+    feature: 'tools',
+    label: 'Tools',
+    description:
+      'Run standalone tools here: tools that are not part of an app or an agent. Their code, input files and secrets stay on this computer.',
+  },
+  {
+    feature: 'apps',
+    label: 'Apps',
+    description: 'Run apps and their tools here. They work only on this computer, while Seed is open.',
+  },
+  {
+    feature: 'agents',
+    label: 'Agents',
+    description: 'Run agents here. Their sessions and memory are kept on this computer and grow with use.',
+  },
+]
+
 /**
- * Runs or stops the bundled local app environment. Off unless the user (or an upgrade that found
- * agents in it) turned it on; the dev server the app attaches to cannot be switched. Which server
+ * Runs or stops the bundled local app environment, and says what it runs: tools on their own, apps,
+ * agents. It is on unless the user turned it off, and runs tools only until they check more. The
+ * dev server the app attaches to cannot be switched: it runs what its own flags say. Which server
  * an agent or app runs on is chosen when it is created, not here.
  */
 function LocalAppEnvironmentSetting() {
   const state = useLocalAgentServerState()
+  const features = useLocalAgentServerFeatures()
   const setEnabled = useSetLocalAgentServerEnabled()
-  const running = state.data?.t === 'attached' || state.data?.t === 'spawned'
+  const setFeatures = useSetLocalAgentServerFeatures()
   const attached = state.data?.t === 'attached'
-  const defaultHost = getDefaultAgentServerUrl()?.replace(/^https?:\/\//, '')
+  // A server the app only attached to is not set from here: the boxes show what it reports.
+  const reported = useLocalServerFeatures().data
+  const stored = features.data ?? []
+  const checked = attached ? reported ?? [] : stored
+  // Starting is not instant: while the app is bringing the server up, the switch already shows on.
+  const starting = state.data?.t === 'disabled' && !state.data.reason
+  const running = attached || state.data?.t === 'spawned' || starting
+  const busy = state.isLoading || features.isLoading || setEnabled.isLoading || setFeatures.isLoading
+  const onError = (error: unknown) =>
+    toast.error(error instanceof Error ? error.message : 'Could not change the local app environment')
   return (
     <SettingsCard label="LOCAL APP ENVIRONMENT">
       <SettingsRow
         label="Run an app environment on this computer."
         description={
           attached
-            ? 'Attached to the app environment already running on this computer.'
+            ? 'Attached to the app environment already running on this computer. It runs what it was started with.'
             : state.data?.t === 'error'
               ? `Could not start: ${state.data.message}`
-              : `Off by default${defaultHost ? `; agents normally run on ${defaultHost}` : ''}.`
+              : 'It runs what is checked below, in a sandbox, and only while Seed is open.'
         }
         right={
           <Switch
             aria-label="Run a local app environment"
             checked={running}
-            disabled={attached || state.isLoading || setEnabled.isLoading}
-            onCheckedChange={(checked) =>
-              setEnabled.mutate(checked, {
-                onError: (error) =>
-                  toast.error(error instanceof Error ? error.message : 'Could not change the local app environment'),
-              })
-            }
+            disabled={attached || busy}
+            onCheckedChange={(next) => setEnabled.mutate(next, {onError})}
           />
         }
       />
+      {LOCAL_FEATURE_ROWS.map(({feature, label, description}) => {
+        const id = `local-app-environment-${feature}`
+        return (
+          <div key={feature} className="flex items-start gap-3 px-4 py-2 pl-8">
+            <Checkbox
+              id={id}
+              className="mt-0.5"
+              checked={checked.includes(feature)}
+              disabled={attached || busy || !running}
+              onCheckedChange={(next) =>
+                setFeatures.mutate(next ? [...stored, feature] : stored.filter((other) => other !== feature), {onError})
+              }
+            />
+            <div className="flex min-w-0 flex-col">
+              <Label htmlFor={id} className="text-sm">
+                {label}
+              </Label>
+              <SizableText size="xs" className="text-muted-foreground">
+                {description}
+              </SizableText>
+            </div>
+          </div>
+        )
+      })}
     </SettingsCard>
   )
 }
@@ -294,41 +350,6 @@ export function DeleteDraftLogs() {
     >
       <Trash className="mr-2 size-4" />
       Delete All Draft Logs
-    </Button>
-  )
-}
-
-export function DeleteAllRecents() {
-  const [isConfirming, setIsConfirming] = useState(false)
-  const clearAllRecents = useMutation({
-    mutationFn: () => client.recents.clearAllRecents.mutate(),
-  })
-
-  if (isConfirming) {
-    return (
-      <Button
-        variant="destructive"
-        onClick={() => {
-          clearAllRecents.mutateAsync().then(() => {
-            toast.success('All recent items cleared')
-            setIsConfirming(false)
-          })
-        }}
-      >
-        <Trash className="mr-2 size-4" />
-        Confirm Delete All Recents?
-      </Button>
-    )
-  }
-  return (
-    <Button
-      variant="destructive"
-      onClick={() => {
-        setIsConfirming(true)
-      }}
-    >
-      <Trash className="mr-2 size-4" />
-      Delete All Recent Items
     </Button>
   )
 }
@@ -536,7 +557,7 @@ function NetworkSettings() {
                 <Button variant="ghost">Cancel</Button>
               </AlertDialogCancel>
               <AlertDialogAction asChild>
-                <Button disabled={!canConfirm} onClick={confirmNetworkChange}>
+                <Button variant="ghost" disabled={!canConfirm} onClick={confirmNetworkChange}>
                   Change & Restart
                 </Button>
               </AlertDialogAction>
@@ -1109,7 +1130,7 @@ function AccountKeys() {
               <Button type="button" variant="ghost" onClick={() => setIsExportDialogOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={exportKey.isPending}>
+              <Button variant="default" type="submit" disabled={exportKey.isPending}>
                 {exportKey.isPending ? 'Exporting…' : 'Export Key'}
               </Button>
             </div>
@@ -1127,6 +1148,7 @@ function AccountKeys() {
         Create a new profile to get started with Seed. You'll need to create a profile to use all the features.
       </p>
       <Button
+        variant="ghost"
         className="mt-4"
         size="lg"
         onClick={() => {
@@ -1157,51 +1179,6 @@ function KeyItem({item, isActive, onSelect}: {item: string; isActive: boolean; o
         </SizableText>
       </div>
     </Button>
-  )
-}
-
-export function ExperimentSection({
-  experiment,
-  onValue,
-  value,
-}: {
-  id: string
-  experiment: ExperimentType
-  onValue: (v: boolean) => void
-  value: boolean
-}) {
-  return (
-    <div className={cn('dark:bg-background bg-muted flex items-center gap-6 rounded border p-3 px-6')}>
-      <SizableText size="2xl">{experiment.emoji}</SizableText>
-      <div className="flex flex-1 flex-col gap-3">
-        <div className="flex flex-1 gap-3">
-          <SizableText size="xl">{experiment.label}</SizableText>
-        </div>
-        <SizableText>{experiment.description}</SizableText>
-        <div className="flex items-center justify-between">
-          {value ? <EnabledTag /> : <div />}
-          <Button
-            variant={value ? 'destructive' : 'default'}
-            onClick={() => {
-              onValue(!value)
-            }}
-          >
-            {value ? 'Disable Feature' : `Enable Feature`}
-          </Button>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function EnabledTag() {
-  return (
-    <div className="flex items-center gap-3 rounded-sm px-3 py-1">
-      <Check className="text-brand size-4" />
-      <SizableText size="sm" className="text-brand" weight="bold">
-        Enabled
-      </SizableText>
-    </div>
   )
 }
 
@@ -1366,7 +1343,7 @@ function DeviceItem({id}: {id: string}) {
         title={id.substring(id.length - 10)}
         right={
           isCurrent && (
-            <Button size="xs" className="font-bold" disabled>
+            <Button variant="ghost" size="xs" className="font-bold" disabled>
               current device
             </Button>
           )

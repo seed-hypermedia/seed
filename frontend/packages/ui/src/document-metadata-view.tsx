@@ -1,10 +1,9 @@
 import type {HMMetadata} from '@seed-hypermedia/client/hm-types'
-import {fieldSchema, requiredFieldNames, structFields, type SchemaRegistry} from './schema/engine'
+import {requiredFieldNames, structFields, type SchemaRegistry} from './schema/engine'
 import {Braces, Check} from 'lucide-react'
-import {useEffect, useMemo, useState} from 'react'
-import {seedValue} from './schema/data-editor'
+import {useEffect, useMemo, useRef, useState} from 'react'
 import {SchemaRegistryProvider} from './schema/schema-context'
-import {SchemaErrorSummary} from './schema/value-editor-schema'
+import {SchemaErrorSummary, unsetFieldValue} from './schema/value-editor-schema'
 import {RESERVED_METADATA_KEYS, SCHEMA_DEFINITION_KEY} from './schema/schema-document'
 import {BINDING_SCHEMA_KEYS} from '@shm/shared/models/schema-draft'
 import {
@@ -112,6 +111,7 @@ export function DocumentMetadataView({
   openUrl,
   onCreateBlob,
   directEdit,
+  highlightAttribute,
   addRawFieldOpen,
   onAddRawFieldOpenChange,
 }: {
@@ -146,6 +146,8 @@ export function DocumentMetadataView({
    * Absent for unpublished documents.
    */
   directEdit?: MetadataDirectEdit
+  /** Exact top-level attribute key targeted by the URL; scrolled into view and visually highlighted. */
+  highlightAttribute?: string
   /**
    * The "Add Raw Field" dialog, opened from the document options menu on the Attributes page.
    * Fields normally come from the attributes schema; this adds one outside it. When the caller
@@ -228,10 +230,10 @@ export function DocumentMetadataView({
           key,
           required: requiredKeys.includes(key),
           present,
-          value: present ? current[key] : seedValue(fieldSchema(schemaRoot, key) ?? {}),
+          value: present ? current[key] : unsetFieldValue(schemaRoot, key, registry),
         }
       }),
-    [requiredKeys, optionalSchemaKeys, current, schemaRoot],
+    [requiredKeys, optionalSchemaKeys, current, schemaRoot, registry],
   )
   const schemaKeySet = useMemo(() => new Set(schemaRows.map((r) => r.key)), [schemaRows])
   const otherEntries = useMemo(() => entries.filter(([k]) => !schemaKeySet.has(k)), [entries, schemaKeySet])
@@ -305,6 +307,7 @@ export function DocumentMetadataView({
                         onValue={(newValue) => stage({[key]: newValue})}
                         onEditField={(_newKey, newValue) => stage({[key]: newValue})}
                         onRemove={() => stage({[key]: null})}
+                        highlighted={highlightAttribute === key}
                         rules={METADATA_VALUE_RULES}
                         path={[key]}
                       />
@@ -321,6 +324,7 @@ export function DocumentMetadataView({
                           stage(newKey === key ? {[key]: newValue} : {[key]: null, [newKey]: newValue})
                         }
                         onRemove={() => stage({[key]: null})}
+                        highlighted={highlightAttribute === key}
                         rules={METADATA_VALUE_RULES}
                         path={[key]}
                       />
@@ -349,7 +353,7 @@ export function DocumentMetadataView({
             ) : (
               <dl className="flex flex-col">
                 {schemaRows.map(({key, value, present}) => (
-                  <div key={key} className="border-border flex flex-col gap-1 border-b py-3 last:border-b-0">
+                  <AttributeDisplayRow key={key} attributeKey={key} highlighted={highlightAttribute === key}>
                     <dt className={FIELD_LABEL_CLASS}>{key}</dt>
                     <dd>
                       {present ? (
@@ -358,15 +362,15 @@ export function DocumentMetadataView({
                         <span className="text-muted-foreground text-sm italic">not set</span>
                       )}
                     </dd>
-                  </div>
+                  </AttributeDisplayRow>
                 ))}
                 {otherEntries.map(([key, value]) => (
-                  <div key={key} className="border-border flex flex-col gap-1 border-b py-3 last:border-b-0">
+                  <AttributeDisplayRow key={key} attributeKey={key} highlighted={highlightAttribute === key}>
                     <dt className={FIELD_LABEL_CLASS}>{key}</dt>
                     <dd>
                       <ValueDisplay value={value} rules={METADATA_VALUE_RULES} />
                     </dd>
-                  </div>
+                  </AttributeDisplayRow>
                 ))}
               </dl>
             )}
@@ -374,6 +378,34 @@ export function DocumentMetadataView({
         </SchemaRegistryProvider>
       </MetadataDirectEditContext.Provider>
     </ValueEditorProvider>
+  )
+}
+
+/** Read-only attribute row with URL-target scrolling and the same highlight treatment as editable rows. */
+function AttributeDisplayRow({
+  attributeKey,
+  highlighted,
+  children,
+}: {
+  attributeKey: string
+  highlighted?: boolean
+  children: React.ReactNode
+}) {
+  const row = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (highlighted) row.current?.scrollIntoView?.({block: 'center'})
+  }, [highlighted])
+  return (
+    <div
+      ref={row}
+      data-attribute-key={highlighted ? attributeKey : undefined}
+      className={cn(
+        'border-border flex flex-col gap-1 border-b py-3 transition-colors last:border-b-0',
+        highlighted && 'bg-highlight ring-ring/25 -mx-1 rounded-md px-1 ring-1',
+      )}
+    >
+      {children}
+    </div>
   )
 }
 
@@ -434,6 +466,7 @@ function MetadataJsonEditor({
           ) : (
             <>
               <Button
+                variant="ghost"
                 size="sm"
                 onClick={() => {
                   onMetadata!(diffMetadata(metadata, validation.value!))

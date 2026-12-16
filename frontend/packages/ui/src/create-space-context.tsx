@@ -1,11 +1,15 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
-import {useResource, useSelectedAccountId} from '@shm/shared/models/entity'
+import {useAccount, useResource, useSelectedAccountId} from '@shm/shared/models/entity'
 import {Plus} from 'lucide-react'
 import {createContext, useContext, type ReactNode} from 'react'
 import {Button} from './button'
-import {PageMessageBox, PageNotFound} from './page-message-states'
+import {PageMessageBox, PageNotFound, PagePrivateSpace} from './page-message-states'
+
+export const SPACE_EXISTS_TITLE = 'You already have a space'
+export const SPACE_EXISTS_BODY =
+  'Each account can only have one space. You can go to your existing space, or sign in with a different account to create a new one.'
 
 const CreateSpaceContext = createContext<(() => void) | null>(null)
 
@@ -41,7 +45,7 @@ export function CreateSpaceCallToAction({onCreate, className}: {onCreate: () => 
         <div className="flex flex-col gap-1">
           <span className="text-sm font-semibold">You don't have a space yet</span>
           <span className="text-muted-foreground text-sm">
-            A space is your own site, where you publish documents and invite people.
+            A space is your own home on the web, where you publish documents and invite people.
           </span>
         </div>
         <Button variant="default" onClick={onCreate}>
@@ -54,17 +58,30 @@ export function CreateSpaceCallToAction({onCreate, className}: {onCreate: () => 
 }
 
 /** Not-found page state that offers space creation when the missing document is the viewer's own home. */
-export function PageNotFoundOrCreateSpace({docId}: {docId: UnpackedHypermediaId}) {
+export function PageNotFoundOrCreateSpace({
+  docId,
+  searching = false,
+}: {
+  docId: UnpackedHypermediaId
+  searching?: boolean
+}) {
   const accountUid = useSelectedAccountId()
   const openCreateSpace = useOpenCreateSpace()
   const ownSpaceMissing = useOwnSpaceMissing()
+  // A private space's Profile is public, so anyone can tell it's private
+  // even when they can't read a thing in it.
+  const space = useAccount(docId.uid)
+  if (space.data?.isPrivate && !searching) {
+    return <PagePrivateSpace />
+  }
   if (!openCreateSpace || !ownSpaceMissing || docId.uid !== accountUid || docId.path?.length) {
-    return <PageNotFound />
+    return <PageNotFound searching={searching} />
   }
   return (
     <PageMessageBox
       title="You don't have a space yet"
-      message="A space is your own site, where you publish documents and invite people."
+      message="A space is your own home on the web, where you publish documents and invite people."
+      searching={searching}
     >
       <Button variant="default" onClick={openCreateSpace}>
         <Plus className="size-4" />

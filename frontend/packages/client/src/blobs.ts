@@ -252,11 +252,18 @@ export interface Profile extends Blob {
   readonly avatar?: string
   /** Short text description. */
   readonly description?: string
-  /** Account principal when signed by an agent key on behalf of the account. */
+  /**
+   * Account principal when signed by an agent key on behalf of the account.
+   * Readers refuse such profiles: only the account's own key can set its profile.
+   */
   readonly account?: Principal
+  /** Makes the space private: its default area is then read only by its members. Once set, it stays. */
+  readonly private?: boolean
+  /** The URL of the site that serves the space. The newest Profile that names one wins. */
+  readonly siteUrl?: string
 }
 
-/** Create a signed and encoded Profile blob. */
+/** Create a signed and encoded Profile blob for the signer's own account. */
 export async function createProfile(
   anySigner: AnySigner,
   opts: {
@@ -266,17 +273,15 @@ export async function createProfile(
     avatar?: string
     /** Short text description. */
     description?: string
-    /** Account principal. Omitted from encoding if it equals the signer. */
-    account?: Principal
+    /** Makes the space private. Once any Profile of the space says so, it stays private. */
+    private?: boolean
+    /** The URL of the site that serves the space. */
+    siteUrl?: string
   },
   ts: Timestamp,
 ): Promise<Encoded<Profile>> {
   const signer = await toPrincipalSigner(anySigner)
   opts = {...opts} // Copying opts to avoid mutating the original object.
-
-  if (opts.account && principalEqual(opts.account, signer.principal)) {
-    delete opts.account
-  }
 
   if (opts.avatar === undefined) {
     delete opts.avatar
@@ -286,12 +291,70 @@ export async function createProfile(
     delete opts.description
   }
 
+  if (!opts.private) {
+    delete opts.private
+  }
+
+  if (!opts.siteUrl) {
+    delete opts.siteUrl
+  }
+
   const blob: Profile = {
     type: 'Profile',
     signer: signer.principal,
     sig: new Uint8Array(ED25519_SIGNATURE_SIZE),
     ts,
     ...opts,
+  }
+
+  return encode(await sign(signer, blob))
+}
+
+/** Changes to apply to a Profile. An undefined field keeps its previous value; null removes it. */
+export type ProfileChanges = {
+  /** Display name. */
+  name?: string
+  /** Icon/avatar URI. */
+  avatar?: string | null
+  /** Short text description. */
+  description?: string | null
+  /** Makes the space private. Once any Profile of the space says so, it stays private. */
+  private?: true
+  /** The URL of the site that serves the space. */
+  siteUrl?: string | null
+}
+
+/**
+ * Create a signed and encoded Profile blob that replaces `previous`, the account's newest
+ * Profile, with `changes` applied. The newest Profile replaces all the ones before it, so
+ * every field of `previous` that `changes` leaves alone is carried over, including fields
+ * this client does not know. Pass undefined when the account has no Profile yet.
+ */
+export async function updateProfile(
+  anySigner: AnySigner,
+  previous: Profile | undefined,
+  changes: ProfileChanges,
+  ts: Timestamp,
+): Promise<Encoded<Profile>> {
+  const signer = await toPrincipalSigner(anySigner)
+  // The envelope is signed anew, and an alias stops redirecting once the profile has its own fields.
+  const {type: _type, signer: _signer, sig: _sig, ts: _ts, alias: _alias, ...fields} = previous ?? {}
+  const merged: Record<string, unknown> = {...fields}
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) continue
+    if (value === null) delete merged[key]
+    else merged[key] = value
+  }
+  if (typeof merged.name !== 'string' || !merged.name) {
+    throw new Error('A Profile needs a name')
+  }
+
+  const blob: Profile = {
+    ...merged,
+    type: 'Profile',
+    signer: signer.principal,
+    sig: new Uint8Array(ED25519_SIGNATURE_SIZE),
+    ts,
   }
 
   return encode(await sign(signer, blob))

@@ -1,4 +1,4 @@
-import {
+import type {
   HMAnnotation,
   HMBlock,
   HMBlockImage,
@@ -7,8 +7,26 @@ import {
   HMContactRecord,
   HMDocument,
   HMDocumentInfo,
+  HMMetadata,
 } from '@seed-hypermedia/client/hm-types'
 import {entityQueryPathToHmIdPath, normalizeDate, unpackHmId} from './utils'
+import {queryTargetsDocument} from '@seed-hypermedia/client/document-placement'
+
+/** Placeholder shown for a person (account) whose profile has no name (legacy accounts). */
+export const UNKNOWN_PROFILE_NAME = 'Empty Profile Name'
+
+/** Placeholder shown for a space whose home document has no name (legacy spaces). */
+export const UNKNOWN_SPACE_NAME = 'Empty Space Name'
+
+/** A person's display name: the profile name, or the placeholder when missing. */
+export function getProfileName(metadata?: HMMetadata | null): string {
+  return metadata?.name || UNKNOWN_PROFILE_NAME
+}
+
+/** A space's display name: the home document name, or the placeholder when missing. */
+export function getSpaceName(metadata?: HMMetadata | null): string {
+  return metadata?.name || UNKNOWN_SPACE_NAME
+}
 
 // Check if a block has meaningful content
 export function hasBlockContent(block: HMBlockNode): boolean {
@@ -56,40 +74,20 @@ export function hasBlockContent(block: HMBlockNode): boolean {
   }
 }
 
-// HMBlockNodes are recursive values. we want the output to have the same shape, but limit the total number of blocks
-// the first blocks will be included up until the totalBlock value is reached
-export function clipContentBlocks(content: HMBlockNode[] | undefined, totalBlocks: number): HMBlockNode[] | null {
-  if (!content) return null
-  const output: HMBlockNode[] = []
-  let blocksRemaining: number = totalBlocks
-  function walk(currentNode: HMBlockNode, outputNode: HMBlockNode[]): void {
-    if (blocksRemaining <= 0) {
-      return
-    }
-    let newNode: HMBlockNode = {
-      block: currentNode.block,
-      children: currentNode.children ? [] : undefined,
-    }
-    outputNode.push(newNode)
-    blocksRemaining--
-    if (currentNode.children && newNode.children) {
-      for (let child of currentNode.children) {
-        walk(child, newNode.children)
-      }
-    }
-  }
-  for (let root of content) {
-    walk(root, output)
-  }
-  return output
-}
-
-export function getDocumentTitle(document?: Pick<HMDocument, 'metadata' | 'path'> | null) {
+export function getDocumentTitle(
+  document?: {
+    metadata?: {name?: string | null} | null
+    path?: string | string[] | null
+  } | null,
+  fallback = '',
+) {
   if (!document) {
     return 'Error: document not found'
   }
 
-  return document.metadata?.name || entityQueryPathToHmIdPath(document.path)?.at(-1) || ''
+  const path = document.path
+  const pathArray = typeof path === 'string' ? entityQueryPathToHmIdPath(path) : path
+  return document.metadata?.name || pathArray?.at(-1) || fallback
 }
 
 export function getContactMetadata(
@@ -100,20 +98,13 @@ export function getContactMetadata(
   const contact = contacts?.find((c) => c.subject === accountUid)
   if (contact) {
     // Only use contact.name if it's not empty, otherwise fall back to metadata name
-    return {...(metadata || {}), name: contact.name || metadata?.name || 'Untitled Contact'}
+    return {...(metadata || {}), name: contact.name || metadata?.name || UNKNOWN_PROFILE_NAME}
   }
-  return {...(metadata || {}), name: metadata?.name || 'Untitled Contact'}
+  return {...(metadata || {}), name: metadata?.name || UNKNOWN_PROFILE_NAME}
 }
 
 export function getMetadataName(metadata?: HMDocument['metadata'] | null) {
   return metadata?.name || 'Untitled Document'
-}
-
-export function getAccountName(document: HMDocument | null | undefined) {
-  if (!document) return ''
-  if (document.metadata.name) return document.metadata.name
-  if (document.account) return `${document.account.slice(0, -6)}`
-  return '?'
 }
 
 function lastUpdateOfEntry(entry: HMDocumentInfo) {
@@ -268,19 +259,6 @@ export function extractAllContentRefs(children: HMBlockNode[]): RefDefinition[] 
   return refs
 }
 
-function isSelfQueryInclude(
-  include: HMBlockQuery['attributes']['query']['includes'][number] | undefined,
-  parentUid: string,
-  parentPath: string[] | null,
-): boolean {
-  if (!include) return false
-  if (include.space !== parentUid) return false
-  const includePath = entityQueryPathToHmIdPath(include.path)
-  const parentPathStr = (parentPath || []).join('/')
-  const includePathStr = (includePath || []).join('/')
-  return includePathStr === parentPathStr
-}
-
 export function hasQueryBlockTargetingSelf(
   children: HMBlockNode[],
   parentUid: string,
@@ -288,7 +266,7 @@ export function hasQueryBlockTargetingSelf(
 ): boolean {
   const queryBlocks = extractQueryBlocks(children)
   return queryBlocks.some((qb) =>
-    qb.attributes.query.includes.some((include) => isSelfQueryInclude(include, parentUid, parentPath)),
+    queryTargetsDocument(qb.attributes?.query?.includes, {uid: parentUid, path: parentPath}),
   )
 }
 
@@ -299,7 +277,7 @@ export function findSelfQueryBlock(
 ): HMBlockQuery | null {
   const queryBlocks = extractQueryBlocks(children)
   for (const qb of queryBlocks) {
-    if (qb.attributes.query.includes.some((include) => isSelfQueryInclude(include, parentUid, parentPath))) {
+    if (queryTargetsDocument(qb.attributes?.query?.includes, {uid: parentUid, path: parentPath})) {
       return qb
     }
   }
@@ -324,14 +302,13 @@ export function hasSelfQueryBlockInEditorContent(
   for (const block of blocks) {
     if (block?.type === 'query') {
       const raw = block.props?.queryIncludes ?? DEFAULT_QUERY_INCLUDES
-      let includes: Array<{space?: string; path?: string; mode?: string}> = []
+      let includes: unknown = false
       try {
-        const parsed = JSON.parse(raw)
-        if (Array.isArray(parsed)) includes = parsed
+        includes = JSON.parse(raw)
       } catch {
-        includes = []
+        // Malformed JSON is not an implicit query.
       }
-      if (includes.some((include) => isSelfQueryInclude(include as any, parentUid, parentPath))) {
+      if (queryTargetsDocument(includes, {uid: parentUid, path: parentPath})) {
         return true
       }
     }

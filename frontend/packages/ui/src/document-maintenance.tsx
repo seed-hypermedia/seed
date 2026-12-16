@@ -51,17 +51,22 @@ export function documentCleanupItems(jobs: DocumentCardCleanupJob[]): DocumentMa
             ? 'Delete confirmed child document'
             : operation === 'add'
               ? 'Add child card'
-              : operation === 'rewrite'
-                ? 'Update document references'
-                : 'Remove child card',
+              : operation === 'add-cards'
+                ? 'Add Cards to Home'
+                : operation === 'rewrite'
+                  ? 'Update document references'
+                  : 'Remove child card',
         needsAttention: job.state === 'failedNeedsAttention',
         dismissedAt: job.state === 'dismissed' ? job.dismissedAt ?? job.updatedAt : undefined,
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
         attempts: job.attempts,
-        status: `${phase[job.state as keyof typeof phase] || job.state} · ${job.attempts} failed attempt${
-          job.attempts === 1 ? '' : 's'
-        }`,
+        status:
+          job.state === 'failedNeedsAttention' && job.failureReason === 'permission_denied'
+            ? 'Write permission required'
+            : `${phase[job.state as keyof typeof phase] || job.state} · ${job.attempts} failed attempt${
+                job.attempts === 1 ? '' : 's'
+              }`,
         error: job.lastError,
         documents: ids
           .filter((id): id is string => !!id)

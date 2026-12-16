@@ -15,20 +15,6 @@ export interface CacheMetadata {
   postWPMeta?: any
 }
 
-export interface CrawlSummary {
-  crawlDate: string
-  totalPages: number
-  freshRequests: number
-  pages: {
-    path: string
-    title?: string
-    timestamp: number
-    statusCode: number
-    images: string[]
-    internalLinks: string[]
-  }[]
-}
-
 export interface StorageContext {
   cacheDir: string
   metadataFile: string

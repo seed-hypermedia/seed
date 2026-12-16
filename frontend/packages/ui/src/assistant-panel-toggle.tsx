@@ -9,19 +9,13 @@ import {cn} from './utils'
 export type AssistantPanelToggle = {
   isOpen: boolean
   toggle: () => void
-  /**
-   * How many agents the reader owns that live in no space yet. Agents became documents and the
-   * pages that listed them are gone, so the entry point is how someone with agents from before
-   * learns they have something to adopt: it stays visible and carries a red dot while any remain.
-   */
-  orphans?: number
 }
 
 /**
  * Provided by whoever hosts the assistant panel beside the page (on web, the assistant host above
  * the Remix outlet), and only while the reader has something to do there: signed in, on a space
  * with at least one mounted agent their account can see (owner, accepted collaborator, or public
- * agent), or owning orphan agents to adopt. Absent — the default — otherwise, and the header shows
+ * agent). Absent — the default — otherwise, and the header shows
  * no button: a reader the space's agents are not shared with gets no way into an empty panel.
  * Desktop provides it to the space header too.
  */
@@ -31,20 +25,8 @@ export function useAssistantPanelToggle(): AssistantPanelToggle | null {
   return useContext(AssistantPanelToggleContext)
 }
 
-/** Tooltip and label of every agents entry point. The red dot, not the label, flags orphans. */
+/** Tooltip and label of every agents entry point. */
 export const ASSISTANT_TOGGLE_LABEL = 'Agents'
-
-/** The red dot on an agents entry point while the reader owns orphan agents. */
-export function OrphanAgentsDot({orphans}: {orphans: number | undefined}) {
-  if (!orphans) return null
-  return (
-    <span
-      data-testid="agent-orphans-dot"
-      aria-hidden
-      className="bg-destructive pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full"
-    />
-  )
-}
 
 /**
  * Site-header toggle for the agents panel, shown beside the search button. Renders nothing unless
@@ -67,7 +49,6 @@ export function AssistantPanelHeaderButton() {
         onClick={toggle.toggle}
       >
         <Bot className="size-4" />
-        <OrphanAgentsDot orphans={toggle.orphans} />
       </Button>
     </Tooltip>
   )
@@ -88,7 +69,6 @@ export function AssistantPanelMenuItem({onClick}: {onClick?: () => void}) {
       icon={
         <span className="relative flex">
           <Bot className="size-4" />
-          <OrphanAgentsDot orphans={toggle.orphans} />
         </span>
       }
       onClick={() => {

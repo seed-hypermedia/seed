@@ -29,12 +29,6 @@ export function useGatewayUrlStream(): StateStream<string> {
   return gwStateStream
 }
 
-export function useGatewayHost_DEPRECATED() {
-  const gatewayUrl = useGatewayUrl()
-  const gatewayHost = gatewayUrl.data?.replace(/https?:\/\//, '')
-  return gatewayHost || 'hyper.media'
-}
-
 export function useSetGatewayUrl() {
   const setGatewayUrl = useMutation({
     mutationFn: (url: string) => client.gatewaySettings.setGatewayUrl.mutate(url),
@@ -61,19 +55,6 @@ export function useNotifyServiceHost() {
   const vaultNotifyServer = useVaultNotificationServer()
   if (!notifyServiceHost.isFetched || !vaultNotifyServer.isFetched) return undefined
   return normalizeNotifyServiceUrl(vaultNotifyServer.data || notifyServiceHost.data || NOTIFY_SERVICE_HOST) ?? undefined
-}
-
-export function useSetNotifyServiceHost() {
-  const setNotifyServiceHost = useMutation({
-    mutationFn: (host: string) => client.gatewaySettings.setNotifyServiceHost.mutate(host),
-    onSuccess: () => {
-      invalidateQueries([queryKeys.NOTIFY_SERVICE_HOST])
-      invalidateQueries([queryKeys.NOTIFICATION_CONFIG])
-      invalidateQueries([queryKeys.NOTIFICATION_READ_STATE])
-      invalidateQueries([queryKeys.NOTIFICATION_SYNC_STATUS])
-    },
-  })
-  return setNotifyServiceHost
 }
 
 export function usePushOnCopy() {

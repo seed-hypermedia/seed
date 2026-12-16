@@ -874,6 +874,27 @@ describe('extractViewTermFromUrl', () => {
     expect(result).toEqual({url: 'https://site.com/path', isInspect: false, viewTerm: ':metadata'})
   })
 
+  test('extracts an exact attribute key from the attributes suffix', () => {
+    const result = extractViewTermFromUrl('https://site.com/path/:attributes/delivery%20date?panel=comments')
+    expect(result).toEqual({
+      url: 'https://site.com/path?panel=comments',
+      isInspect: false,
+      viewTerm: ':attributes',
+      attributeKey: 'delivery date',
+    })
+  })
+
+  test('extracts percent-encoded and unencoded slash-containing attribute keys', () => {
+    for (const suffix of ['ipfs%3A%2F%2Fbafyschema', 'ipfs://bafyschema']) {
+      const result = extractViewTermFromUrl(`https://site.com/path/:attributes/${suffix}`)
+      expect(result).toMatchObject({
+        url: 'https://site.com/path',
+        viewTerm: ':attributes',
+        attributeKey: 'ipfs://bafyschema',
+      })
+    }
+  })
+
   test('extracts :comments/UID/TSID pattern', () => {
     const result = extractViewTermFromUrl('https://site.com/path/:comments/z6Mk123/z6FC456')
     expect(result).toEqual({
@@ -911,6 +932,14 @@ describe('extractViewTermFromUrl', () => {
       isInspect: false,
       viewTerm: ':activity',
       activityFilter: 'versions',
+    })
+  })
+
+  test('hypermediaUrlToRoute preserves the attribute key on the metadata route', () => {
+    expect(hypermediaUrlToRoute('hm://account/docs/:attributes/delivery%20date')).toMatchObject({
+      key: 'metadata',
+      attribute: 'delivery date',
+      id: {uid: 'account', path: ['docs']},
     })
   })
 
@@ -1000,6 +1029,12 @@ describe('bookmarkUrlFromRoute', () => {
     expect(
       bookmarkUrlFromRoute({key: 'site-profile', id: hmId('siteUid'), accountUid: 'personUid', tab: 'followers'}),
     ).toBe('hm://siteUid/:followers/personUid')
+  })
+
+  test('preserves the targeted attribute for metadata bookmarks', () => {
+    expect(bookmarkUrlFromRoute({key: 'metadata', id: hmId('docUid'), attribute: 'delivery date'})).toBe(
+      'hm://docUid/:attributes/delivery%20date',
+    )
   })
 })
 

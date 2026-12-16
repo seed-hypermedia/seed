@@ -22,11 +22,6 @@ type structuralBlob struct {
 	BlobLinks     []blobLink
 	ResourceLinks []resourceLink
 	ExtraAttrs    any
-	Visibility    Visibility
-	// VisibilitySpaces are the principals who own/control this blob for private visibility.
-	// Only set for private blobs. For public blobs, this is empty.
-	// A blob can have multiple visibility spaces (e.g., a comment owned by both signer and target doc space).
-	VisibilitySpaces []core.Principal
 }
 
 func newStructuralBlob(
@@ -38,16 +33,12 @@ func newStructuralBlob(
 	resourceGenesis cid.Cid,
 	resourceOwner core.Principal,
 	resourceTimestamp time.Time,
-	visibility Visibility,
-	visibilitySpaces []core.Principal,
 ) structuralBlob {
 	sb := structuralBlob{
-		CID:              id,
-		Type:             blobType,
-		Author:           author,
-		Ts:               ts,
-		Visibility:       visibility,
-		VisibilitySpaces: visibilitySpaces,
+		CID:    id,
+		Type:   blobType,
+		Author: author,
+		Ts:     ts,
 	}
 	sb.Resource.ID = resource
 	sb.Resource.Owner = resourceOwner
@@ -57,8 +48,8 @@ func newStructuralBlob(
 	return sb
 }
 
-func newSimpleStructuralBlob(id cid.Cid, blobType Type, visibility Visibility) structuralBlob {
-	return structuralBlob{CID: id, Type: blobType, Visibility: visibility}
+func newSimpleStructuralBlob(id cid.Cid, blobType Type) structuralBlob {
+	return structuralBlob{CID: id, Type: blobType}
 }
 
 func (sb *structuralBlob) AddBlobLink(linkType string, target cid.Cid) {

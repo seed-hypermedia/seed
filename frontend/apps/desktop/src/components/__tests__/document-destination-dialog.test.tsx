@@ -1,3 +1,4 @@
+import {deriveDocumentType} from '@shm/shared/models/document-machine'
 import React from 'react'
 import {createRoot, Root} from 'react-dom/client'
 ;(globalThis as typeof globalThis & {React?: typeof React}).React = React
@@ -6,6 +7,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 
 const {
+  createDraftMock,
   moveChildrenAndDeleteMutateAsyncMock,
   moveDraftMutateAsyncMock,
   moveMutateAsyncMock,
@@ -17,6 +19,7 @@ const {
   useResourcesMock,
   writableDocumentsMock,
 } = vi.hoisted(() => ({
+  createDraftMock: vi.fn(),
   moveChildrenAndDeleteMutateAsyncMock: vi.fn(),
   moveDraftMutateAsyncMock: vi.fn(),
   moveMutateAsyncMock: vi.fn(),
@@ -37,7 +40,7 @@ vi.mock('@/models/documents', () => ({
   useMoveDocument: () => ({mutateAsync: moveMutateAsyncMock, isLoading: false}),
   useMoveDraft: () => ({mutateAsync: moveDraftMutateAsyncMock, isLoading: false}),
   useRepublishDocument: () => ({mutateAsync: republishMutateAsyncMock, isLoading: false}),
-  useCreateDraft: () => async () => {},
+  useCreateDraft: () => createDraftMock,
 }))
 
 vi.mock('@/models/entities', () => ({
@@ -113,7 +116,7 @@ function resource(id: ReturnType<typeof hmId>, name: string) {
       id,
       document: {
         metadata: {name},
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         version: 'v1',
       },
     },
@@ -159,6 +162,7 @@ function findButtonExact(container: HTMLDivElement, label: string) {
 
 describe('DocumentDestinationDialog', () => {
   beforeEach(() => {
+    createDraftMock.mockReset()
     moveChildrenAndDeleteMutateAsyncMock.mockReset()
     moveDraftMutateAsyncMock.mockReset()
     moveMutateAsyncMock.mockReset()
@@ -167,7 +171,7 @@ describe('DocumentDestinationDialog', () => {
     writableDocumentsMock.splice(0, writableDocumentsMock.length, {
       entity: {
         id: hmId('alice'),
-        document: {metadata: {name: 'Alice Site'}, visibility: 'PUBLIC', version: 'v1'},
+        document: {metadata: {name: 'Alice Site'}, visibility: 'DEFAULT', version: 'v1'},
       },
       accountsWithWrite: ['alice'],
     })
@@ -197,7 +201,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs']}),
               path: ['docs'],
               metadata: {name: 'Docs'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],
@@ -211,7 +215,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs', 'api', 'child']}),
               path: ['docs', 'api', 'child'],
               metadata: {name: 'Child'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],
@@ -225,7 +229,7 @@ describe('DocumentDestinationDialog', () => {
               id: hmId('alice', {path: ['docs', 'guide']}),
               path: ['docs', 'guide'],
               metadata: {name: 'Guide'},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               version: 'v1',
             },
           ],
@@ -235,6 +239,47 @@ describe('DocumentDestinationDialog', () => {
       return {data: [], isLoading: false}
     })
   })
+
+  it.each(['new-typed-collection', 'new-typed-document'] as const)(
+    'creates %s from the schema dialog',
+    async (mode) => {
+      const previous = useResourceMock.getMockImplementation()!
+      useResourceMock.mockImplementation((id, options) =>
+        id?.path?.join('/') === 'docs/tasks'
+          ? {data: {type: 'not-found', id}, isLoading: false}
+          : previous(id, options),
+      )
+      const {container, root} = renderDialog({
+        id: hmId('alice', {path: ['docs', 'api']}),
+        mode,
+        typed: {schemaUrl: 'hm://alice/types/task'},
+      })
+      try {
+        const name = container.querySelector('input[placeholder="New API"]')!
+        act(() => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Tasks')
+          name.dispatchEvent(new Event('input', {bubbles: true}))
+        })
+        const submit = findButtonExact(container, 'Create Draft')
+        expect(submit?.disabled).toBe(false)
+        await act(async () => {
+          submit?.click()
+        })
+        expect(createDraftMock).toHaveBeenCalledOnce()
+        const draft = createDraftMock.mock.calls[0]![0]
+        expect(draft.initialMetadata).toEqual({
+          name: 'Tasks',
+          [mode === 'new-typed-collection' ? 'childAttributesSchema' : 'attributesSchema']: 'hm://alice/types/task',
+        })
+        expect(deriveDocumentType(draft.initialContent, hmId('alice', {path: ['docs', 'tasks']}))).toBe(
+          mode === 'new-typed-collection' ? 'collection' : 'document',
+        )
+        expect(navigateMock).not.toHaveBeenCalled()
+      } finally {
+        cleanup(root, container)
+      }
+    },
+  )
 
   it.each([
     ['own move redirect', 'redirect', false, 'docs/api', true],

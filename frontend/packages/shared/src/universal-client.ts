@@ -1,6 +1,5 @@
 import type {
   DiscoveryState,
-  HMDocumentInfo,
   HMDraft,
   HMListedDraft,
   HMPrepareDocumentChangeInput,
@@ -57,11 +56,6 @@ export type DiscoveryService = {
 export type UniversalClient = {
   /** Writable roots delegated to this identity, including path-scoped grants. */
   listWritableLocations?: (accountUid: string) => Promise<UnpackedHypermediaId[]>
-  /** Lists published documents not referenced by their immediate published parent. */
-  listUnreferencedDocuments?: (
-    request: {siteAccount: string; pageSize: number; pageToken: string},
-    options?: UniversalClientRequestOptions,
-  ) => Promise<{documents: HMDocumentInfo[]; nextPageToken?: string; indexIncomplete?: boolean}>
   /** Queries document metadata using the daemon's recursive attribute filter API. */
   queryDocuments?: (
     request: QueryDocumentsRequest,
@@ -72,6 +66,12 @@ export type UniversalClient = {
     request: ListAccountsRequest,
     options?: UniversalClientRequestOptions,
   ) => Promise<ListAccountsResponse>
+  /**
+   * Every space the node knows, most recently active first. Offered where the host keeps the
+   * `LIST_ACCOUNTS` queries fresh by itself (the desktop), so the caller need not poll; without
+   * it, page through `listAccounts`.
+   */
+  listAccountActivityOrder?: () => Promise<string[]>
   /** Lists document attribute names for autocomplete. */
   listDocumentAttributeNames?: (
     request: ListDocumentAttributeNamesRequest,
@@ -105,6 +105,15 @@ export type UniversalClient = {
     /** Discovery scope. `'profile'` only fetches profile blobs (name + icon). */
     scope?: 'all' | 'profile'
   }) => () => void
+
+  /**
+   * Keep the queries that show a resource (with `recursive`, its directory) fresh where the app
+   * has no feed of its own invalidating them: on the web, over the server's change stream.
+   * `onLive` is told when the signal starts and stops covering the resource (it starts out not
+   * live), so a caller polls only meanwhile. Returns how to stop. Call it from the browser, for
+   * data actually kept on screen: each tab holds one open connection while anything is watched.
+   */
+  watchChanges?: (opts: {id: UnpackedHypermediaId; recursive?: boolean}, onLive: (live: boolean) => void) => () => void
 
   // Discovery state tracking (desktop only - undefined on web)
   discovery?: DiscoveryService

@@ -61,7 +61,7 @@ function draft({
     editUid: editPath ? 'acct' : undefined,
     editPath,
     metadata: {name: ''},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     deps: [],
     lastUpdateTime: 1,
     locationId,

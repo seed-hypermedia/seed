@@ -1,6 +1,12 @@
 import {useLocalKeyPair} from '@/auth'
+import {useUpdateHomeDocument} from '@/models/site'
+import {hmId} from '@shm/shared'
+import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {isPendingSpaceUid} from '@shm/shared/utils/pending-space'
 import {DropdownMenuItem} from '@shm/ui/components/dropdown-menu'
+import {SpaceSettingsButton} from '@shm/ui/space-settings-button'
+import {useSpaceHome} from '@shm/ui/space-settings'
+import {HeaderAddLink} from '@shm/ui/space-settings-navigation'
 import {PanelsTopLeft} from 'lucide-react'
 
 /** Space Settings is offered only for the space owned by the active delegated identity. */
@@ -31,4 +37,28 @@ export function WebSpaceSettingsMenuItem({
       Space settings
     </DropdownMenuItem>
   )
+}
+
+/** The top bar gear that opens Space Settings, offered to the same owners as the menu entry. */
+export function WebSpaceSettingsButton({siteUid}: {siteUid: string}) {
+  const canOpen = useCanOpenSpaceSettings(siteUid)
+  const route = useNavRoute()
+  const navigate = useNavigate()
+  if (!canOpen) return null
+  return (
+    <SpaceSettingsButton
+      spaceUid={siteUid}
+      isActive={route.key === 'site-settings'}
+      onOpen={() => navigate({key: 'site-settings', id: hmId(siteUid)})}
+    />
+  )
+}
+
+/** The top bar's link controls (Add link, or the pencil for Top bar links), offered to the same owners as Space Settings. */
+export function WebHeaderAddLink({siteUid}: {siteUid: string}) {
+  const canManage = useCanOpenSpaceSettings(siteUid)
+  const home = useSpaceHome(siteUid)
+  const updateHome = useUpdateHomeDocument(siteUid)
+  if (!canManage || !home) return null
+  return <HeaderAddLink siteId={hmId(siteUid)} document={home} updateHome={updateHome} />
 }

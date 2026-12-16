@@ -4,9 +4,14 @@ import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
+/** How many documents each render asked backlink counts for. */
+const requestedBacklinkCounts = vi.hoisted(() => [] as number[])
 vi.mock('@shm/shared/models/interaction-summary', () => ({
   useInteractionSummary: () => ({isLoading: false, data: {citations: 0}}),
-  useInteractionSummaries: () => [{data: {citations: 2}}, {data: {citations: 8}}],
+  useInteractionSummaries: (ids: unknown[]) => {
+    requestedBacklinkCounts.push(ids.length)
+    return ids.map((_, index) => ({data: {citations: [2, 8][index] ?? 0}}))
+  },
 }))
 
 const navigate = vi.hoisted(() => vi.fn())
@@ -60,6 +65,7 @@ class MockIntersectionObserver {
 beforeEach(() => {
   observers = []
   navigate.mockClear()
+  requestedBacklinkCounts.length = 0
   ;(globalThis as typeof globalThis & {IntersectionObserver?: typeof IntersectionObserver}).IntersectionObserver =
     MockIntersectionObserver as unknown as typeof IntersectionObserver
   container = document.createElement('div')
@@ -93,6 +99,17 @@ function makeItems(count: number) {
 }
 
 describe('QueryBlockContent controls', () => {
+  it.each(['Table', 'List', 'Card'] as const)('sets sans typography at the %s query boundary', (style) => {
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(1)} style={style} accountsMetadata={{}} />)
+    })
+
+    const collection = container.querySelector('[class*="@container/collection"]')
+    expect(collection).not.toBeNull()
+    // The query may sit inside an editor with serif prose; child styles must not inherit it.
+    expect(collection?.classList.contains('font-sans')).toBe(true)
+  })
+
   it('shows the toolbar by default, so callers that never set it keep it', () => {
     act(() => {
       root.render(<QueryBlockContent items={makeItems(2)} style="List" accountsMetadata={{}} />)
@@ -206,6 +223,55 @@ describe('QueryBlockContent table view', () => {
       'Most cited',
       'Least cited',
     ])
+  })
+
+  it('asks for backlink counts only while the Backlinks column, a sort or a filter uses them', () => {
+    const hidden = {
+      columns: [
+        {id: 'title', visible: true},
+        {id: 'citations', visible: false},
+      ],
+    }
+
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(2)} style="Table" accountsMetadata={{}} tableConfig={hidden} />)
+    })
+    // Each count is a request per document, so a collection that shows none must not ask for any.
+    expect(Math.max(...requestedBacklinkCounts)).toBe(0)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={makeItems(2)}
+          style="Table"
+          accountsMetadata={{}}
+          tableConfig={hidden}
+          tableSorting={[{id: 'citations', desc: true}]}
+        />,
+      )
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={makeItems(2)}
+          style="Table"
+          accountsMetadata={{}}
+          tableConfig={hidden}
+          viewerFilters={[{columnId: 'citations', operator: 'greaterThan', value: '1'}]}
+        />,
+      )
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
+
+    requestedBacklinkCounts.length = 0
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(2)} style="Table" accountsMetadata={{}} />)
+    })
+    expect(requestedBacklinkCounts.at(-1)).toBe(2)
   })
 
   it('stretches columns across the available table width while preserving horizontal overflow', () => {
@@ -564,6 +630,36 @@ describe.each(['List', 'Card'] as const)('QueryBlockContent %s selected attribut
   })
 })
 
+describe.each(['List', 'Card'] as const)('QueryBlockContent %s account labels', (style) => {
+  it('shows resolved owner names rather than account URLs without changing other values', () => {
+    const items = makeItems(1)
+    const eric = 'hm://z6MkgisVMELvqnsCo3dYmtVpy8PiqPGMVwfAyBWFn84vebq4'
+    items[0].metadata.Owner = eric
+    items[0].metadata.Status = 'To Do'
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={items}
+          style={style}
+          accountsMetadata={{
+            [eric.slice(5)]: {id: hmId(eric.slice(5)), metadata: {name: 'Eric Vicenti'}},
+          }}
+          tableConfig={{
+            columns: [
+              {id: 'title', visible: true},
+              {id: 'metadata:Owner', visible: true},
+              {id: 'metadata:Status', visible: true},
+            ],
+          }}
+        />,
+      )
+    })
+    expect(container.textContent).toContain('Eric Vicenti')
+    expect(container.textContent).toContain('To Do')
+    expect(container.textContent).not.toContain(eric)
+  })
+})
+
 describe('QueryBlockContent Card attribute layout', () => {
   it('renders count attributes in the card action row', () => {
     const items = makeItems(1)
@@ -594,6 +690,34 @@ describe('QueryBlockContent Card attribute layout', () => {
   })
 })
 
+describe('QueryBlockContent Attributes popover saved attribute keys', () => {
+  it('lists saved keys including empty-on-all keys, omits schema-binding keys', () => {
+    const items = makeItems(2)
+    items[0].metadata.Priority = 'High'
+    items[0].metadata.childAttributesSchema = 'hm://hyper.media/example/article'
+    // Assignee is empty on every item
+    items[0].metadata.Assignee = ''
+    items[1].metadata.Assignee = ''
+
+    act(() => {
+      root.render(
+        <TooltipProvider>
+          <QueryBlockContent items={items} style="Table" accountsMetadata={{}} />
+        </TooltipProvider>,
+      )
+    })
+
+    const attributesButton = container.querySelector('button[aria-label="Attributes"]') as HTMLButtonElement
+    expect(attributesButton).toBeTruthy()
+    act(() => attributesButton.click())
+
+    const popoverText = document.body.textContent ?? ''
+    expect(popoverText).toContain('Priority')
+    expect(popoverText).toContain('Assignee')
+    expect(popoverText).not.toContain('Child Attributes Schema')
+  })
+})
+
 describe('QueryBlockContent list view with prepended draft items', () => {
   it('renders prepended draft items even when no published documents match the query', () => {
     act(() => {
@@ -610,6 +734,75 @@ describe('QueryBlockContent list view with prepended draft items', () => {
     expect(container.querySelector('[data-testid="draft-slot"]')).toBeTruthy()
     expect(container.textContent).not.toContain('No documents found.')
     expect(container.textContent).not.toContain('No documents match the current search and filters.')
+  })
+})
+
+describe('QueryBlockContent new document entry', () => {
+  function getNewDocumentButtons() {
+    return Array.from(container.querySelectorAll('button')).filter((button) => button.textContent === 'New document')
+  }
+
+  it.each(['Table', 'List', 'Card'] as const)(
+    'shows one "New document" entry before the results in the %s view',
+    (style) => {
+      const onCreateDocument = vi.fn()
+      act(() => {
+        root.render(
+          <QueryBlockContent
+            items={makeItems(2)}
+            style={style}
+            banner={style === 'Card'}
+            accountsMetadata={{}}
+            prependItems={[<div key="draft">Draft item</div>]}
+            onCreateDocument={onCreateDocument}
+          />,
+        )
+      })
+
+      const buttons = getNewDocumentButtons()
+      expect(buttons).toHaveLength(1)
+      const text = container.textContent ?? ''
+      expect(text.indexOf('New document')).toBeLessThan(text.indexOf('Item 0'))
+      if (style !== 'Table') expect(text.indexOf('New document')).toBeLessThan(text.indexOf('Draft item'))
+
+      act(() => {
+        buttons[0]!.click()
+      })
+      expect(onCreateDocument).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('places the table entry above draft rows', () => {
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={makeItems(1)}
+          style="Table"
+          accountsMetadata={{}}
+          onCreateDocument={vi.fn()}
+          tableDrafts={{
+            drafts: [{draft: {id: 'd1', metadata: {name: 'Draft one'}} as any}],
+            onOpenDraft: vi.fn(),
+            onDeleteDraft: vi.fn(),
+            onUpdateDraftName: vi.fn(),
+          }}
+        />,
+      )
+    })
+
+    const rows = Array.from(container.querySelectorAll('tbody tr'))
+    expect(rows[0]?.textContent).toBe('New document')
+    expect(rows[1]?.querySelector('input')?.value ?? rows[1]?.textContent).toContain('Draft one')
+    // Spans every column, including the draft actions column.
+    expect(rows[0]?.querySelector('td')?.colSpan).toBe(rows[1]?.querySelectorAll('td').length)
+  })
+
+  it('hides the entry for readers who cannot create documents', () => {
+    act(() => {
+      root.render(<QueryBlockContent items={makeItems(2)} style="Table" accountsMetadata={{}} />)
+    })
+
+    expect(getNewDocumentButtons()).toHaveLength(0)
   })
 })
 
@@ -683,12 +876,16 @@ describe('QueryBlockContent card view navigation', () => {
     })
   }
 
-  it('wraps the whole card in an anchor when navigateCards is true and titleLinkOnly is false', () => {
+  it('renders a stretched-link anchor over the card when navigateCards is true and titleLinkOnly is false', () => {
     renderCard({navigateCards: true, titleLinkOnly: false})
 
     const links = container.querySelectorAll('a')
+    // The card root is a div; the stretched-link anchor is its last child
+    // and carries the navigation, so the card text lives in the div, not the anchor.
     expect(links).toHaveLength(1)
-    expect(links[0]?.textContent).toContain('Item 0')
+    expect(links[0]?.textContent).toBe('')
+    expect(container.textContent).toContain('Item 0')
+    expect(links[0]?.className).toContain('absolute inset-0')
   })
 
   it('links only the card title when titleLinkOnly is true', () => {
@@ -875,6 +1072,62 @@ describe('QueryBlockContent filter value labels', () => {
     expect(onViewerFiltersChange).toHaveBeenCalledWith([
       {columnId: 'metadata:owner', operator: 'equals', value: 'hm://owneruid'},
     ])
+  })
+
+  it('shows the resolved name instead of the raw URL in the applied filter pill', () => {
+    const items = makeItems(1)
+    items[0].metadata.owner = 'hm://z6Mkvz9TgGtv9zsGsdrksfNk1ajbFancgHREJEz3Y2HsAVdk'
+
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={items}
+          style="Table"
+          accountsMetadata={{}}
+          viewerFilters={[{columnId: 'metadata:owner', operator: 'equals', value: items[0].metadata.owner as string}]}
+          onViewerFiltersChange={vi.fn()}
+          filterOptions={{
+            'metadata:owner': {
+              type: 'text',
+              values: [items[0].metadata.owner as string],
+              labels: {[items[0].metadata.owner as string]: 'horacio'},
+            },
+          }}
+        />,
+      )
+    })
+
+    act(() => (container.querySelector('button[aria-label="Filters: 1 applied"]') as HTMLButtonElement).click())
+
+    const pill = document.querySelector('button[aria-label="Remove filter: Owner IS horacio"]') as HTMLButtonElement
+    expect(pill).toBeTruthy()
+    expect(pill.textContent).toBe('Owner IS horacio')
+  })
+
+  it('truncates long applied filter values to 18 characters with an ellipsis', () => {
+    const items = makeItems(1)
+    const url = 'hm://z6Mkvz9TgGtv9zsGsdrksfNk1ajbFancgHREJEz3Y2HsAVdk'
+    items[0].metadata.owner = url
+
+    act(() => {
+      root.render(
+        <QueryBlockContent
+          items={items}
+          style="Table"
+          accountsMetadata={{}}
+          viewerFilters={[{columnId: 'metadata:owner', operator: 'equals', value: url}]}
+          onViewerFiltersChange={vi.fn()}
+          filterOptions={{'metadata:owner': {type: 'text', values: [url]}}}
+        />,
+      )
+    })
+
+    act(() => (container.querySelector('button[aria-label="Filters: 1 applied"]') as HTMLButtonElement).click())
+
+    const pill = document.querySelector(`button[aria-label="Remove filter: Owner IS ${url}"]`) as HTMLButtonElement
+    expect(pill).toBeTruthy()
+    expect(pill.textContent).toBe(`Owner IS ${url.slice(0, 17)}…`)
+    expect(pill.title).toBe(`Owner IS ${url}`)
   })
 })
 

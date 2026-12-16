@@ -1,52 +1,146 @@
 // @vitest-environment jsdom
-import type {HMDocumentInfo, HMListedDraft} from '@seed-hypermedia/client/hm-types'
+import type {HMDocumentInfo, HMResourceTombstone} from '@seed-hypermedia/client/hm-types'
 import {hmId} from '@shm/shared'
+import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
 import {latestId} from '@shm/shared/utils/entity-id-url'
-import type {ReactNode} from 'react'
+import {UniversalAppContext} from '@shm/shared/routing'
+import {PendingDocumentHighlightContext} from '@shm/shared/pending-document-highlight'
+import {useContext, type ReactNode} from 'react'
 import {act} from 'react-dom/test-utils'
 import {createRoot, type Root} from 'react-dom/client'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {SiteFileBrowser} from '../site-file-browser'
+import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
-const useDirectoryWithDraftsMock = vi.hoisted(() => vi.fn())
-const useUnreferencedDocumentsMock = vi.hoisted(() => vi.fn())
-vi.mock('@shm/shared/models/entity', () => ({useDirectoryWithDrafts: useDirectoryWithDraftsMock}))
-vi.mock('@shm/shared/models/capabilities', () => ({
-  roleCanWrite: () => true,
-  useSelectedAccountCapability: () => ({id: '_owner', accountUid: 'site', role: 'owner'}),
+const useDirectoryMock = vi.hoisted(() => vi.fn())
+const useDraftsMock = vi.hoisted(() => vi.fn())
+const useNavigationDocumentInfosMock = vi.hoisted(() => vi.fn())
+const useNavRouteOrNullMock = vi.hoisted(() => vi.fn(() => null))
+/** Domain-based IDs and the account IDs they resolve to. */
+const domains = vi.hoisted(() => new Map<string, ReturnType<typeof hmId>>())
+vi.mock('@shm/shared/models/entity', () => ({
+  useDirectory: useDirectoryMock,
+  useNavigationDocumentInfos: useNavigationDocumentInfosMock,
 }))
-vi.mock('@shm/shared/models/unreferenced-documents', () => ({
-  useUnreferencedDocuments: useUnreferencedDocumentsMock,
+vi.mock('@shm/shared/draft-breadcrumb-context', async () => ({
+  ...(await vi.importActual<typeof import('@shm/shared/draft-breadcrumb-context')>(
+    '@shm/shared/draft-breadcrumb-context',
+  )),
+  useDraftsForAccountSafe: useDraftsMock,
 }))
-vi.mock('../tooltip', () => ({
-  Tooltip: ({content, children}: {content: string; children: ReactNode}) => (
-    <span data-tooltip-content={content}>{children}</span>
-  ),
+vi.mock('@shm/shared/utils/navigation', async () => ({
+  ...(await vi.importActual<typeof import('@shm/shared/utils/navigation')>('@shm/shared/utils/navigation')),
+  useNavRouteOrNull: useNavRouteOrNullMock,
 }))
 
-if (typeof PointerEvent === 'undefined') {
-  vi.stubGlobal('PointerEvent', MouseEvent)
-}
-
+if (typeof PointerEvent === 'undefined') vi.stubGlobal('PointerEvent', MouseEvent)
 let container: HTMLDivElement
 let root: Root
+/** Indexed document info by ID. An ID without an entry fails to load, as an unknown document does. */
+let infos: Map<string, HMDocumentInfo | HMResourceTombstone>
+let directory: HMDocumentInfo[]
+const openRoute = vi.fn()
+function Routing({children}: {children: ReactNode}) {
+  const context = useContext(UniversalAppContext)
+  return (
+    <UniversalAppContext.Provider value={{...context, originHomeId: hmId('site'), openRoute}}>
+      {children}
+    </UniversalAppContext.Provider>
+  )
+}
+const refetchInfo = vi.fn()
 
-function makeDoc(path: string[], name: string, visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC') {
-  return {id: hmId('site', {path}), path, metadata: {name}, visibility} as unknown as HMDocumentInfo
+/** Indexes a document's info, with the navigation Cards the backend derives, and returns it. */
+function makeDoc(
+  path: string[],
+  name: string,
+  visibility: 'DEFAULT' | 'PRIVATE' = 'DEFAULT',
+  {space = 'site', navigationCards = []}: {space?: string; navigationCards?: string[]} = {},
+) {
+  const id = hmId(space, {path})
+  const info = {type: 'document', id, path, metadata: {name}, visibility, navigationCards} as unknown as HMDocumentInfo
+  infos.set(id.id, info)
+  return info
 }
 
-function makeCollection(path: string[], name: string, visibility: 'PUBLIC' | 'PRIVATE' = 'PUBLIC') {
-  const doc = makeDoc(path, name, visibility)
-  doc.isCollection = true
-  return doc
+/** Indexes a redirect from one address to another, as a moved or republished document leaves behind. */
+function redirect(from: string, to: string, republish = false) {
+  const id = hmId('site', {path: from.split('/').slice(3)})
+  infos.set(id.id, {
+    type: 'document',
+    id,
+    path: id.path,
+    metadata: {},
+    visibility: 'DEFAULT',
+    redirectInfo: {type: 'redirect', target: to, republish},
+  } as unknown as HMDocumentInfo)
+}
+
+/** Indexes a tombstone at a path, as a deleted document leaves behind. */
+function tombstone(from: string) {
+  const id = hmId('site', {path: from.split('/').slice(3)})
+  infos.set(id.id, {type: 'tombstone', id} as HMResourceTombstone)
+}
+
+/** Sets the published documents title search can find, and the local drafts. */
+function setDirectory({directory: docs, drafts}: {directory: HMDocumentInfo[]; drafts: unknown[]}) {
+  directory = docs
+  useDraftsMock.mockReturnValue({data: drafts, isLoading: false})
+}
+
+/** The space-wide listing used only by title search. */
+function listDirectory(id: ReturnType<typeof hmId> | null) {
+  return {data: id ? directory.filter((doc) => doc.id.uid === id.uid) : undefined, isInitialLoading: false}
+}
+
+/** Sets the navigation Cards the backend derived for a document. */
+function setCards(parent: string, links: string[]) {
+  const info = infos.get(parent)
+  if (!info || info.type !== 'document') throw new Error(`Missing fixture ${parent}`)
+  infos.set(parent, {...info, navigationCards: links})
+}
+
+function render(
+  activeDocumentId: ReturnType<typeof hmId> | null = null,
+  pendingId: ReturnType<typeof hmId> | null = null,
+) {
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <Routing>
+          <PendingDocumentHighlightContext.Provider value={pendingId}>
+            <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+          </PendingDocumentHighlightContext.Provider>
+        </Routing>
+      </TooltipProvider>,
+    ),
+  )
+}
+
+function click(label: string) {
+  const button = Array.from(container.querySelectorAll<HTMLElement>('button, a')).find((b) => b.textContent === label)
+  if (!button) throw new Error(`Missing button ${label}`)
+  act(() => button.click())
 }
 
 beforeEach(() => {
+  domains.clear()
+  infos = new Map()
+  makeDoc([], 'Home')
+  makeDoc(['guides'], 'Guides')
+  setDirectory({directory: [], drafts: []})
+  useDirectoryMock.mockImplementation(listDirectory)
+  useNavigationDocumentInfosMock.mockImplementation((ids: ReturnType<typeof hmId>[]) => ({
+    isLoading: false,
+    rows: ids.map((target) => {
+      const id = target.uid.includes('.') ? domains.get(target.id) : target
+      return {id: id ? latestId(id) : null, info: id ? infos.get(id.id) ?? null : null, retry: refetchInfo}
+    }),
+  }))
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  useUnreferencedDocumentsMock.mockReturnValue({documents: [], isLoading: false, indexIncomplete: false})
 })
 
 afterEach(() => {
@@ -56,180 +150,358 @@ afterEach(() => {
 })
 
 describe('SiteFileBrowser', () => {
+  it('builds navigation from indexed Cards', () => {
+    makeDoc([], 'Home', 'DEFAULT', {navigationCards: ['hm://site/zebra', 'hm://site/alpha']})
+    makeDoc(['zebra'], 'Zebra', 'DEFAULT', {navigationCards: ['hm://site/zebra/child']})
+    makeDoc(['alpha'], 'Alpha')
+    makeDoc(['zebra', 'child'], 'Child')
+    render(hmId('site', {path: ['zebra', 'child']}))
+    const links = Array.from(container.querySelectorAll('[role="treeitem"] > div > a'))
+    expect(links.map((link) => link.textContent)).toEqual(['Zebra', 'Child', 'Alpha'])
+  })
+
+  it('highlights the pending nested document without changing the committed route or remounting the branch', () => {
+    makeDoc(['product'], 'Product', 'DEFAULT', {navigationCards: ['hm://site/product/stories']})
+    makeDoc(['product', 'stories'], 'Stories')
+    setCards('hm://site', ['hm://site/product'])
+    const home = hmId('site')
+    const stories = hmId('site', {path: ['product', 'stories']})
+    render(home)
+    act(() => container.querySelector<HTMLElement>('[aria-label="Expand Product"]')!.click())
+    const branch = container.querySelector('[role="treeitem"] [role="group"]')
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Home')
+    render(home, stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
+    expect(openRoute).not.toHaveBeenCalled()
+    render(stories)
+    expect(container.querySelector('[role="treeitem"] [role="group"]')).toBe(branch)
+    expect(container.querySelector('a[aria-current="page"]')?.textContent).toBe('Stories')
+  })
+
+  it('resolves a domain-based Card target before loading it', () => {
+    setCards('hm://site', ['hm://example.com/guides', 'hm://unknown.example/page'])
+    domains.set('hm://example.com/guides', hmId('site', {path: ['guides']}))
+    render()
+    expect(container.textContent).toContain('Guides')
+    expect(container.textContent).toContain('Could not resolve hm://unknown.example/page.')
+  })
+
+  it('uses Card order instead of path order and does not include unembedded pages', () => {
+    const alpha = makeDoc(['alpha'], 'Alpha')
+    const zebra = makeDoc(['elsewhere', 'zebra'], 'Zebra')
+    const hidden = makeDoc(['hidden'], 'Hidden')
+    setDirectory({directory: [alpha, hidden, zebra], drafts: []})
+    setCards('hm://site', [zebra.id.id, alpha.id.id])
+    render()
+    const links = Array.from(container.querySelectorAll('[role="treeitem"] > div > a'))
+    expect(links.map((link) => link.textContent)).toEqual(['Zebra', 'Alpha'])
+    expect(container.textContent).not.toContain('Hidden')
+  })
+
+  it('reads and navigates latest versions even when the active page names a version', () => {
+    makeDoc(['page'], 'Latest title')
+    setCards('hm://site', ['hm://site/page'])
+    render(hmId('site', {path: ['page'], version: 'old'}))
+    expect(
+      useNavigationDocumentInfosMock.mock.calls.flatMap(([ids]) => ids).every((id) => !id.version && !id.blockRef),
+    ).toBe(true)
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toContain('Latest title')
+    click('Latest title')
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(hmId('site', {path: ['page']}))}, undefined)
+  })
+
+  it('does not overlay unpublished edits on published navigation', () => {
+    const guide = makeDoc(['guides'], 'Published guide')
+    setDirectory({
+      directory: [guide],
+      drafts: [{id: 'edit', editId: guide.id, metadata: {name: 'Draft title'}}],
+    })
+    setCards('hm://site', [guide.id.id])
+    render()
+    expect(container.textContent).toContain('Published guide')
+    expect(container.textContent).not.toContain('Draft title')
+  })
+
+  it('updates navigation when the latest published parent changes', () => {
+    makeDoc(['new'], 'New page')
+    setCards('hm://site', ['hm://site/guides'])
+    render()
+    expect(container.textContent).toContain('Guides')
+    setCards('hm://site', ['hm://site/new'])
+    render()
+    expect(container.textContent).toContain('New page')
+    expect(container.textContent).not.toContain('Guides')
+  })
+
+  it('follows cross-path Cards lazily and stops cycles', () => {
+    makeDoc(['group'], 'Group')
+    makeDoc(['elsewhere', 'child'], 'Child')
+    makeDoc(['deep'], 'Deep page')
+    setCards('hm://site', ['hm://site/group'])
+    setCards('hm://site/group', ['hm://site', 'hm://site/elsewhere/child'])
+    setCards('hm://site/elsewhere/child', ['hm://site/group', 'hm://site/deep'])
+    render()
+    expect(
+      useNavigationDocumentInfosMock.mock.calls
+        .flatMap(([ids]) => ids)
+        .some((id) => id.id === 'hm://site/elsewhere/child'),
+    ).toBe(false)
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Group"]')!.click())
+    expect(container.textContent).toContain('Child')
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(2)
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Child"]')!.click())
+    expect(container.textContent).toContain('Deep page')
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(3)
+  })
+
+  it('opens the target of a moved Card and shows its Cards', () => {
+    const moved = makeDoc(['new', 'page'], 'Moved page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
+    redirect('hm://site/old/page', moved.id.id)
+    setCards('hm://site', ['hm://site/old/page'])
+    render(hmId('site', {path: ['old', 'page']}))
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Moved page')
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Moved page"]')!.click())
+    expect(container.textContent).toContain('Guides')
+    click('Moved page')
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(moved.id)}, undefined)
+  })
+
+  it('keeps a republished Card on its own address while showing the target', () => {
+    const target = makeDoc(['target'], 'Target page', 'DEFAULT', {navigationCards: ['hm://site/guides']})
+    redirect('hm://site/republished', target.id.id, true)
+    setCards('hm://site', ['hm://site/republished'])
+    render()
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Target page"]')!.click())
+    expect(container.textContent).toContain('Guides')
+    click('Target page')
+    expect(openRoute).toHaveBeenCalledWith(
+      {key: 'document', id: latestId(hmId('site', {path: ['republished']}))},
+      undefined,
+    )
+  })
+
+  it('follows redirect chains and gives up on cycles', () => {
+    makeDoc(['final'], 'Final page')
+    redirect('hm://site/first', 'hm://site/second')
+    redirect('hm://site/second', 'hm://site/final')
+    redirect('hm://site/loop-a', 'hm://site/loop-b')
+    redirect('hm://site/loop-b', 'hm://site/loop-a')
+    setCards('hm://site', ['hm://site/first', 'hm://site/loop-a'])
+    render()
+    expect(container.textContent).toContain('Final page')
+    expect(container.textContent).toContain('Could not load page.')
+  })
+
+  it('stops a moved address that resolves back to an ancestor', () => {
+    redirect('hm://site/old-home', 'hm://site')
+    setCards('hm://site', ['hm://site/old-home'])
+    render()
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(0)
+  })
+
+  it('follows Cards into another space', () => {
+    const step = makeDoc(['guide', 'step'], 'Other step', 'DEFAULT', {space: 'other'})
+    const guide = makeDoc(['guide'], 'Other guide', 'DEFAULT', {space: 'other', navigationCards: [step.id.id]})
+    setCards('hm://site', [guide.id.id])
+    render()
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Other guide"]')!.click())
+    click('Other step')
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(step.id)}, undefined)
+  })
+
+  it('marks a row whose document lives outside the document that links it', () => {
+    const marker = (title: string) =>
+      Array.from(container.querySelectorAll<HTMLElement>('[role="treeitem"] a'))
+        .find((row) => row.querySelector('.truncate')?.textContent === title)
+        ?.querySelector('[data-testid="navigation-link-marker"]')
+        ?.getAttribute('aria-label')
+    makeDoc(['guides', 'intro'], 'Intro')
+    makeDoc(['tools', 'convert'], 'Convert')
+    makeDoc(['deep', 'page'], 'Deep page')
+    const theirs = makeDoc(['tools', 'datalab'], 'Datalab', 'DEFAULT', {space: 'other'})
+    const otherHome = makeDoc([], 'Other space', 'DEFAULT', {space: 'other'})
+    // A tool that moved from this space into another one.
+    redirect('hm://site/moved', theirs.id.id)
+    setCards('hm://site', ['hm://site/guides', 'hm://site/deep/page', 'hm://site/moved', otherHome.id.id])
+    setCards('hm://site/guides', ['hm://site/guides/intro', 'hm://site/tools/convert'])
+    render()
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand Guides"]')!.click())
+
+    // Everything in the space lives under its home, at any depth, and a child lives under its parent.
+    expect(marker('Guides')).toBeUndefined()
+    expect(marker('Deep page')).toBeUndefined()
+    expect(marker('Intro')).toBeUndefined()
+    // A document from elsewhere in the space, shown under a document that only links it.
+    expect(marker('Convert')).toBe('This is a link. The document lives at /tools/convert.')
+    // A document that lives in another space, also when the Card names the address it moved from.
+    expect(marker('Datalab')).toBe('This is a link. The document lives in another space, at /tools/datalab.')
+    expect(marker('Other space')).toBe('This is a link to another space.')
+  })
+
+  it('shows retry for a Card target without document info', () => {
+    setCards('hm://site', ['hm://site/guides', 'hm://other/guide'])
+    render()
+    expect(container.textContent).toContain('Guides')
+    expect(container.textContent).toContain('Could not load page.')
+  })
+
+  it('hides a Card whose target was deleted', () => {
+    makeDoc(['live'], 'Live page')
+    tombstone('hm://site/deleted')
+    setCards('hm://site', ['hm://site/deleted', 'hm://site/live'])
+    render()
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
+    expect(container.querySelector('[role="treeitem"]')?.textContent).toBe('Live page')
+    expect(container.textContent).not.toContain('deleted')
+    expect(container.textContent).not.toContain('Could not load page.')
+  })
+
+  it('hides a moved Card whose new address was deleted', () => {
+    makeDoc(['live'], 'Live page')
+    // The Card points at the old path; the move redirects to a path that is a tombstone.
+    redirect('hm://site/old', 'hm://site/new')
+    tombstone('hm://site/new')
+    setCards('hm://site', ['hm://site/old', 'hm://site/live'])
+    render()
+    expect(container.querySelectorAll('[role="treeitem"]')).toHaveLength(1)
+    expect(container.querySelector('[role="treeitem"]')?.textContent).toBe('Live page')
+    expect(container.textContent).not.toContain('old')
+    expect(container.textContent).not.toContain('Could not load page.')
+  })
+
+  it('opens the Drafts section when the active document is an unpublished draft', () => {
+    const draftId = hmId('site', {path: ['unlinked', '-draft-1']})
+    setDirectory({
+      directory: [],
+      drafts: [
+        {id: 'draft-1', locationId: hmId('site', {path: ['unlinked']}), editId: draftId, metadata: {name: 'New draft'}},
+      ],
+    })
+    render(draftId)
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
+  })
+
+  it('keeps unlinked unpublished drafts accessible without creating path-tree entries', () => {
+    setDirectory({
+      directory: [],
+      drafts: [
+        {
+          id: 'draft-1',
+          locationId: hmId('site', {path: ['unlinked']}),
+          editId: hmId('site', {path: ['unlinked', '-draft-1']}),
+          metadata: {name: 'New draft'},
+        },
+        {id: 'draft-2', locationId: hmId('site'), metadata: {}},
+      ],
+    })
+    render()
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')).toBeNull()
+    click('Drafts')
+    expect(container.querySelector('[aria-label="Unpublished drafts"]')?.textContent).toContain('New draft')
+    expect(container.textContent).toContain('Untitled Document')
+    expect(container.textContent).not.toContain('-draft-2')
+    click('New draft')
+    expect(openRoute).toHaveBeenCalledWith(
+      {key: 'document', id: hmId('site', {path: ['unlinked', '-draft-1']})},
+      undefined,
+    )
+  })
+
+  it('shows retry when navigation cannot be loaded', () => {
+    infos.delete('hm://site')
+    render()
+    expect(container.textContent).toContain('Could not load navigation')
+    expect(container.querySelector('[role="treeitem"]')).toBeNull()
+    click('Retry')
+    expect(refetchInfo).toHaveBeenCalledOnce()
+  })
+
+  it('tells where categories will appear while Home has never been published', () => {
+    infos.delete('hm://site')
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('Categories you create on Home will appear here.')
+    expect(container.textContent).not.toContain('Could not load navigation')
+    expect(container.textContent).not.toContain('No pages in navigation')
+  })
+
+  it('drops the categories hint once Home is published', () => {
+    setDirectory({directory: [], drafts: [{id: 'home-draft', editId: hmId('site'), metadata: {name: 'My space'}}]})
+    render()
+    expect(container.textContent).toContain('No pages in navigation')
+    expect(container.textContent).not.toContain('Categories you create on Home')
+  })
+
+  it('shows loading rather than an empty sidebar while the root is loading', () => {
+    useNavigationDocumentInfosMock.mockReturnValue({isLoading: true, rows: []})
+    render()
+    expect(container.querySelector('[aria-label="Loading navigation"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('No pages in navigation')
+  })
+
   it('marks Home active only when the home document is selected', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [], drafts: [], isLoading: false})
-    const props = {siteId: hmId('site'), onNavigate: vi.fn()}
-    act(() => root.render(<SiteFileBrowser {...props} activeDocumentId={null} />))
+    render()
     expect(container.querySelector('[aria-current="page"]')).toBeNull()
-    act(() => root.render(<SiteFileBrowser {...props} activeDocumentId={hmId('site')} />))
+    render(hmId('site'))
     expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Home')
   })
 
-  it('does not load or render unreferenced documents', () => {
-    const install = makeDoc(['guides', 'install'], 'Install Seed', 'PRIVATE')
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [install], drafts: [], isLoading: false})
-    useUnreferencedDocumentsMock.mockReturnValue({documents: [install], isLoading: false, indexIncomplete: false})
-
-    act(() => root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />))
-
-    expect(useUnreferencedDocumentsMock).not.toHaveBeenCalled()
-    expect(container.querySelector('[aria-label="Unreferenced documents"]')).toBeNull()
-  })
-  it('keeps published metadata when an editing draft has no title override', () => {
-    const published = makeDoc(['guides'], 'Published guide')
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [published],
-      drafts: [
-        {
-          id: 'draft-1',
-          metadata: {},
-          editId: published.id,
-        } as unknown as HMListedDraft,
-      ],
-      isLoading: false,
-    })
-
-    act(() => {
-      root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />)
-    })
-
-    expect(container.textContent).toContain('Published guide')
-    expect(container.textContent).not.toContain('Untitled Document')
-  })
-
-  it('renders unpublished drafts in their parent directory', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [makeDoc(['guides'], 'Guides')],
-      drafts: [
-        {
-          id: 'draft-1',
-          metadata: {name: 'Unpublished guide'},
-          locationId: hmId('site', {path: ['guides']}),
-          editId: hmId('site', {path: ['guides', '-draft-1']}),
-        } as unknown as HMListedDraft,
-      ],
-      isLoading: false,
-    })
-
-    act(() => {
-      root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />)
-    })
-
-    act(() => (container.querySelector('[aria-label="Expand Guides"]') as HTMLButtonElement).click())
-
-    const draftRow = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Unpublished guide'),
-    )
-    expect(draftRow?.querySelector('[aria-label="Unpublished draft"]')?.getAttribute('class')).toContain(
-      'text-yellow-500',
-    )
-  })
-
-  it('labels an unnamed unpublished draft Untitled Document instead of its placeholder slug', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [makeDoc(['guides'], 'Guides')],
-      drafts: [
-        {
-          id: 'draft-2',
-          metadata: {},
-          locationId: hmId('site', {path: ['guides']}),
-          editId: hmId('site', {path: ['guides', '-draft-2']}),
-        } as unknown as HMListedDraft,
-      ],
-      isLoading: false,
-    })
-
-    act(() => {
-      root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />)
-    })
-    act(() => (container.querySelector('[aria-label="Expand Guides"]') as HTMLButtonElement).click())
-
-    const labels = Array.from(container.querySelectorAll('button')).map((button) => button.textContent ?? '')
-    expect(labels.some((label) => label.includes('Untitled Document'))).toBe(true)
-    expect(labels.some((label) => label.includes('-draft-2'))).toBe(false)
-  })
-
-  it('marks collections with a grid icon instead of a private icon', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [
-        makeCollection(['collections'], 'Collections'),
-        makeCollection(['private'], 'Private', 'PRIVATE'),
-        makeDoc(['document'], 'Document'),
-      ],
-      drafts: [],
-      isLoading: false,
-    })
-
-    act(() => {
-      root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />)
-    })
-
-    expect(container.querySelectorAll('[aria-label="Collection"]')).toHaveLength(2)
-    expect(container.querySelector('[aria-label="Private document"]')).toBeNull()
-    expect(container.querySelector('[aria-label="Document"]')).toBeTruthy()
-  })
-
-  it('marks mounted agents with an agent icon', () => {
+  it('preserves document kinds and private indicators', () => {
+    const collection = makeDoc(['collection'], 'Collection')
+    collection.isCollection = true
     const agent = makeDoc(['helper'], 'Helper')
-    agent.metadata = {name: 'Helper', type: 'hm://hyper.media/agent'}
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [agent, makeCollection(['collections'], 'Collections'), makeDoc(['document'], 'Document')],
+    agent.metadata.type = 'hm://hyper.media/agent'
+    const privatePage = makeDoc(['private'], 'Private', 'PRIVATE')
+    setDirectory({
+      directory: [collection, agent, privatePage],
       drafts: [],
-      isLoading: false,
     })
-
-    act(() => {
-      root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onNavigate={vi.fn()} />)
-    })
-
-    expect(container.querySelectorAll('[aria-label="Agent"]')).toHaveLength(1)
-    expect(container.querySelectorAll('[aria-label="Collection"]')).toHaveLength(1)
-    expect(container.querySelectorAll('[aria-label="Document"]')).toHaveLength(1)
+    setCards('hm://site', [collection.id.id, agent.id.id, privatePage.id.id])
+    render()
+    expect(container.querySelector('[aria-label="Collection"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Agent"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Private document"]')).not.toBeNull()
   })
 
-  it('reveals the active document and marks private rows', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({
-      directory: [makeDoc(['guides'], 'Guides'), makeDoc(['guides', 'private'], 'Private guide', 'PRIVATE')],
-      drafts: [],
-      isLoading: false,
-    })
+  it('expands a row whose Card target is the active page', () => {
+    makeDoc(['group'], 'Group')
+    const child = makeDoc(['elsewhere', 'child'], 'Child')
+    setCards('hm://site', ['hm://site/group'])
+    setCards('hm://site/group', [child.id.id])
+    render(child.id)
+    expect(container.querySelector('[aria-label="Collapse Group"]')).not.toBeNull()
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Child')
+  })
 
+  it('reads the space listing only while searching', () => {
+    setCards('hm://site', ['hm://site/guides'])
+    act(() => root.render(<SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} searchVisible />))
+    // The All documents count always fetches with siteId; the search query uses null until typing.
+    expect(useDirectoryMock.mock.calls.some(([id]) => id !== null)).toBe(true)
+    const input = container.querySelector('input')!
     act(() => {
-      root.render(
-        <SiteFileBrowser
-          siteId={hmId('site')}
-          activeDocumentId={hmId('site', {path: ['guides', 'private']})}
-          onNavigate={vi.fn()}
-        />,
-      )
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setValue?.call(input, 'guides')
+      input.dispatchEvent(new Event('input', {bubbles: true}))
     })
-
-    expect(container.textContent).toContain('Private guide')
-    expect(container.querySelector('[data-slot="scroll-area"]')).toBeTruthy()
-    expect(container.querySelector('[aria-label="Private document"]')).toBeTruthy()
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toContain('Private guide')
+    expect(useDirectoryMock).toHaveBeenLastCalledWith(hmId('site'), {mode: 'AllDescendants'})
   })
 
   it('shows title matches as a flat list and navigates', () => {
     const install = makeDoc(['guides', 'install'], 'Install Seed')
     install.id = hmId('site', {path: ['guides', 'install'], version: 'listed-version', latest: false})
-    const onNavigate = vi.fn()
     const onPrefetch = vi.fn()
-    useDirectoryWithDraftsMock.mockReturnValue({
+    setDirectory({
       directory: [makeDoc(['guides'], 'Guides'), install],
       drafts: [],
-      isLoading: false,
     })
 
     act(() => {
       root.render(
-        <SiteFileBrowser
-          siteId={hmId('site')}
-          activeDocumentId={null}
-          onNavigate={onNavigate}
-          onPrefetch={onPrefetch}
-          searchVisible
-        />,
+        <Routing>
+          <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} onPrefetch={onPrefetch} searchVisible />
+        </Routing>,
       )
     })
     const input = container.querySelector('input')!
@@ -240,20 +512,20 @@ describe('SiteFileBrowser', () => {
     })
 
     expect(container.textContent).not.toContain('Guides')
-    const result = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('Install Seed'),
+    const result = Array.from(container.querySelectorAll('a')).find(
+      (link) => link.textContent?.includes('Install Seed'),
     )!
     act(() => result.dispatchEvent(new MouseEvent('pointerover', {bubbles: true})))
     act(() => result.focus())
     expect(onPrefetch).toHaveBeenNthCalledWith(1, latestId(install.id))
     expect(onPrefetch).toHaveBeenNthCalledWith(2, latestId(install.id))
     act(() => result.click())
-    expect(onNavigate).toHaveBeenCalledWith(latestId(install.id))
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(install.id)}, undefined)
   })
 
   it('hides search by default and focuses it when revealed', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [], drafts: [], isLoading: false})
-    const props = {siteId: hmId('site'), activeDocumentId: null, onNavigate: vi.fn()}
+    setDirectory({directory: [], drafts: []})
+    const props = {siteId: hmId('site'), activeDocumentId: null}
 
     act(() => root.render(<SiteFileBrowser {...props} />))
     expect(container.querySelector('[aria-label="Filter documents"]')).toBeNull()
@@ -263,18 +535,17 @@ describe('SiteFileBrowser', () => {
   })
 
   it('clears and closes document filtering from the input', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({
+    setDirectory({
       directory: [makeDoc(['guides'], 'Guides')],
       drafts: [],
-      isLoading: false,
     })
+    setCards('hm://site', ['hm://site/guides'])
     const onSearchVisibleChange = vi.fn()
     act(() =>
       root.render(
         <SiteFileBrowser
           siteId={hmId('site')}
           activeDocumentId={null}
-          onNavigate={vi.fn()}
           searchVisible
           onSearchVisibleChange={onSearchVisibleChange}
         />,
@@ -296,14 +567,13 @@ describe('SiteFileBrowser', () => {
   })
 
   it('closes document filtering with Escape while the input is focused', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [], drafts: [], isLoading: false})
+    setDirectory({directory: [], drafts: []})
     const onSearchVisibleChange = vi.fn()
     act(() =>
       root.render(
         <SiteFileBrowser
           siteId={hmId('site')}
           activeDocumentId={null}
-          onNavigate={vi.fn()}
           searchVisible
           onSearchVisibleChange={onSearchVisibleChange}
         />,
@@ -319,20 +589,15 @@ describe('SiteFileBrowser', () => {
   })
 
   it('keeps Home above filtered documents and navigates to the site root', () => {
-    const onNavigate = vi.fn()
-    useDirectoryWithDraftsMock.mockReturnValue({
+    setDirectory({
       directory: [makeDoc(['guides'], 'Guides')],
       drafts: [],
-      isLoading: false,
     })
     act(() =>
       root.render(
-        <SiteFileBrowser
-          siteId={hmId('site')}
-          activeDocumentId={hmId('site', {path: ['guides']})}
-          onNavigate={onNavigate}
-          searchVisible
-        />,
+        <Routing>
+          <SiteFileBrowser siteId={hmId('site')} activeDocumentId={hmId('site', {path: ['guides']})} searchVisible />
+        </Routing>,
       ),
     )
 
@@ -342,16 +607,16 @@ describe('SiteFileBrowser', () => {
       setValue?.call(input, 'missing')
       input.dispatchEvent(new Event('input', {bubbles: true}))
     })
-    const home = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Home')!
+    const home = Array.from(container.querySelectorAll('a')).find((link) => link.textContent === 'Home')!
     expect(home).toBeTruthy()
     act(() => home.click())
-    expect(onNavigate).toHaveBeenCalledWith(hmId('site'))
+    expect(openRoute).toHaveBeenCalledWith({key: 'document', id: latestId(hmId('site'))}, undefined)
   })
 
   it('shows root creation actions only when a creation menu is provided', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [], drafts: [], isLoading: false})
+    setDirectory({directory: [], drafts: []})
     const createDocument = vi.fn()
-    const props = {siteId: hmId('site'), activeDocumentId: null, onNavigate: vi.fn()}
+    const props = {siteId: hmId('site'), activeDocumentId: null}
 
     act(() => root.render(<SiteFileBrowser {...props} />))
     expect(container.querySelector('[aria-label="Create root document"]')).toBeNull()
@@ -376,15 +641,15 @@ describe('SiteFileBrowser', () => {
     expect(container.querySelector('[aria-label="Create root document"]')).toBeTruthy()
   })
 
-  it('offers Agent from the root creation menu when the New menu has it', () => {
-    useDirectoryWithDraftsMock.mockReturnValue({directory: [], drafts: [], isLoading: false})
+  it('offers Agent and Tool from the root creation menu when the New menu has them', () => {
+    setDirectory({directory: [], drafts: []})
     const createAgent = vi.fn()
+    const createTool = vi.fn()
     act(() =>
       root.render(
         <SiteFileBrowser
           siteId={hmId('site')}
           activeDocumentId={null}
-          onNavigate={vi.fn()}
           createMenuItem={{
             key: 'new',
             label: 'New',
@@ -392,6 +657,8 @@ describe('SiteFileBrowser', () => {
             children: [
               {key: 'new-document', label: 'Document', icon: null, onClick: vi.fn()},
               {key: 'new-agent', label: 'Agent', icon: null, onClick: createAgent},
+              // A tool can be made anywhere a document can, so the root of a space offers one too.
+              {key: 'new-standalone-tool', label: 'Tool', icon: null, onClick: createTool},
               {key: 'import', label: 'Import', icon: null, onClick: vi.fn()},
             ],
           }}
@@ -403,8 +670,101 @@ describe('SiteFileBrowser', () => {
       trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0}))
     })
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
-    expect(items).toEqual(['Document', 'Agent'])
+    expect(items).toEqual(['Document', 'Agent', 'Tool'])
     act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
     expect(createAgent).toHaveBeenCalledTimes(1)
+    expect(createTool).not.toHaveBeenCalled()
+  })
+
+  it('renders the All documents entry with a count', () => {
+    setDirectory({directory: [makeDoc(['a'], 'A'), makeDoc(['b'], 'B')], drafts: []})
+    render()
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
+    expect(entry).toBeTruthy()
+    expect(entry?.getAttribute('href')).toContain(':all-documents')
+    expect(entry?.textContent).toContain('2')
+  })
+
+  it('sidebar count excludes the home doc and drafts of published docs', () => {
+    // Home doc (empty path) + two published docs + a draft editing an already-published doc + a new draft
+    setDirectory({
+      directory: [makeDoc([], 'Home'), makeDoc(['a'], 'A'), makeDoc(['b'], 'B')],
+      drafts: [
+        {
+          id: 'draft-edit',
+          locationId: hmId('site', {path: ['a']}),
+          editId: hmId('site', {path: ['a']}),
+          metadata: {name: 'A (edited)'},
+        },
+        {
+          id: 'draft-new',
+          locationId: hmId('site', {path: []}),
+          editId: hmId('site', {path: ['-draft-new']}),
+          metadata: {name: 'New draft'},
+        },
+      ],
+    })
+    render()
+    const entry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.includes('Library'))
+    // Count = 2 published (A, B) + 1 new draft (draft-new) = 3
+    // Home excluded; draft-edit (editing published A) excluded because it's not a placeholder path
+    expect(entry?.textContent).toContain('3')
+  })
+
+  it('highlights All documents and not Home when on the all-documents route', () => {
+    useNavRouteOrNullMock.mockReturnValue({key: 'all-documents', id: hmId('site')} as never)
+    render()
+    const allDocumentsEntry = Array.from(container.querySelectorAll('a')).find(
+      (a) => a.textContent?.includes('Library'),
+    )
+    expect(allDocumentsEntry?.getAttribute('aria-current')).toBe('page')
+    const homeEntry = Array.from(container.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Home')
+    expect(homeEntry?.getAttribute('aria-current')).toBeNull()
+  })
+})
+
+// Pinning was removed; the sidebar keeps bookmarks and other row actions only.
+// This test renders SiteFileBrowser with a DocumentActionsProvider value that
+// still exposes the legacy pin actions, so it would have rendered a Pin button
+// and a Pinned section before the removal. After the removal the components
+// no longer read those actions, so neither element appears.
+describe('sidebar without pins', () => {
+  function renderWithLegacyPinActions() {
+    const guide = makeDoc(['guide'], 'Guide')
+    guide.version = 'v1'
+    setDirectory({directory: [guide], drafts: []})
+    setCards('hm://site', [guide.id.id])
+    const actions = {
+      onBookmarkToggle: vi.fn(),
+      isBookmarked: () => false,
+      pinDocument: vi.fn(),
+      unpinDocument: vi.fn(),
+      isPinned: () => false,
+      getPinsForSite: () => [
+        {siteUid: 'site', path: ['guide'], title: 'Saved guide', seenVersion: 'v1', createdAt: '2026-01-01'},
+      ],
+    } as unknown as DocumentActionsContextValue
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <Routing>
+            <DocumentActionsProvider {...actions}>
+              <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} />
+            </DocumentActionsProvider>
+          </Routing>
+        </TooltipProvider>,
+      ),
+    )
+  }
+
+  it('renders no Pin control and no Pinned section even when legacy pin actions are provided', () => {
+    renderWithLegacyPinActions()
+    expect(container.textContent).toContain('Guide')
+    expect(container.querySelector('[aria-label="Pinned documents"]')).toBeNull()
+    expect(container.querySelector('[aria-label^="Pin "]')).toBeNull()
+    expect(container.querySelector('[aria-label^="Unpin "]')).toBeNull()
+    // The Library and Home entries the sidebar always renders are still present.
+    expect(Array.from(container.querySelectorAll('a')).some((a) => a.textContent?.includes('Library'))).toBe(true)
+    expect(Array.from(container.querySelectorAll('a')).some((a) => a.textContent?.trim() === 'Home')).toBe(true)
   })
 })

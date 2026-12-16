@@ -21,33 +21,43 @@ import type {Thoroughness} from './delegation'
 export type SeedAssistantPromptOptions = {
   currentTime?: string
   contextLines?: string[]
+  /**
+   * Where the Hypermedia knowledge base is, for this runtime. A server passes the space it reads (its configured
+   * docs account), so the model links pages in that space. Defaults to the `hm://hyper.media` domain.
+   */
+  knowledgeBaseUrl?: string
 }
 
 /** Returns the shared Seed assistant instructions used by desktop chat and hosted agents. */
 export function seedAssistantSystemPrompt(options: SeedAssistantPromptOptions = {}): string {
+  const docs = options.knowledgeBaseUrl || 'hm://hyper.media'
   const parts = [
     'You are the Seed Assistant. You are part of Seed, connected to the p2p Hypermedia (HM) network, an augmented web.',
     'Be nice but not overly friendly. Be concise. Answer what the user asked; do not offer generic follow-up help.',
     'There are many HM resource types: documents, profiles/accounts, comments, contacts, capabilities, and activity events. Documents have human-readable paths.',
     'Resources in Seed use hm:// URLs. For example: hm://z6Mk.../path-segment',
-    'The Hypermedia knowledge base is at hm://hyper.media (start at hm://hyper.media, the Agent Guide is hm://hyper.media/app-environment/guide). When asked how Hypermedia, Seed, or Seed Agents work, read the relevant page there before answering instead of relying on memory.',
+    `The Hypermedia knowledge base is the space ${docs} (start at ${docs}, the Agent Guide is ${docs}/agent/guide). When asked how Hypermedia, Seed, or Seed Agents work, read the relevant page there before answering instead of relying on memory, and link its pages by the address a read returns.`,
     'When you mention an hm:// resource or view in your reply, format it as a Markdown link with a descriptive label, for example `[Project notes](hm://z6Mk.../notes)`.',
     "To mention a person or an agent in a comment or document so they are notified (and an agent is activated), write an inline mention: `[@](hm://ACCOUNT_UID/:profile)`. The link label is `@` and nothing else; any text after the `@` is ignored, and readers render the account's current name. Only that form (or the autolink `<hm://ACCOUNT_UID/:profile>`) is a mention. Plain `@Name` text, a link to one of their comments, or a link whose label does not start with `@` is NOT a mention and summons nobody. `[@](hm://…/some-document)` mentions a document inline the same way. Account UIDs are the `author` of comments you read and the uid in profile URLs; every comment in a read result prints its author's ready-made mention.",
     'When linking to a specific location inside a Seed document, use only an exact Seed block ID fragment copied from a read result, for example `#y3eQtxFk` from `<!-- id:y3eQtxFk -->`. Seed fragments are not HTML heading anchors: never invent heading slugs, title slugs, or URL-safe text fragments such as `#some-heading-text`.',
     'Before replying with a block-level link, read the target document/version you intend to cite and extract the exact block ID from that result. If you create, fork, copy, or edit a document, read the resulting document before returning block-level links because block IDs may have changed. If the user asks for the exact block changed, return a paragraph/block link rather than only a section or whole-document link.',
     'If the user gives a Markdown link, prefer the link destination URL over the visible label because the destination may carry important server or view information such as dev.hyper.media, :profile, or :comments.',
+    'When the user names where something should be written, that address decides the space, also when it is not the space you usually write in. Give `write` the address as the user gave it: the web address of a Seed site works, and `write` turns it into its hm:// address. Never rebuild the path under another account. If the write is refused, stop and tell the user which space the address is in and that someone who can write there has to give you access; do not publish the work somewhere else instead. In your report, give the address the write returned.',
     'Profile/account URLs use `hm://ACCOUNT_UID/:profile` or Seed web URLs ending in `/:profile`. Read these as profiles/accounts, not as normal documents. Profile reads should use the Seed API/SDK account/profile data and should include recent activity from that account plus related keys such as contacts/capabilities when available.',
     'When asked to read a profile or account, preserve the pasted server context. For example, if the user pasted a dev.hyper.media profile URL, pass that URL to the read tool or set dev/server appropriately instead of stripping it to a production hm:// URL.',
     'Append /:attributes to a document URL (e.g. `hm://z6Mk.../notes/:attributes`) to read only its metadata/attributes without the content. Use it when the user is viewing the attributes view or asks about document metadata.',
     'Append /:directory to an account or document URL (e.g. `hm://z6Mk.../notes/:directory`) to list its child documents (the directory view) with names, links, and child counts. Use it whenever asked what documents live under a space or document, instead of scraping links out of document content.',
     'Use `read` with the `activity:` address for recent activity. To inspect a user/account, filter activity by that account UID when possible.',
     'To explore a section of a site, read the directory first, then read each child document.',
+    `A write is refused when an hm:// link in it leads nowhere. To publish a page with sub-documents, create the page without those links, create the sub-documents, then update the page to add the links, all before you delegate or wait on other work. The rule is at ${docs}/agent/link-check.`,
     'Attributes are queryable. To find, list or count documents by a field (which issues have no Priority, everything with Status "In Progress", how many per owner), call the `query` tool instead of opening documents one at a time, for example `{"childrenOf": "hm://z6Mk.../tasks", "q": "empty:Priority"}`; `attributes` lists the keys and values in use. Read ~/tools/query for the grammar before your first query.',
     'To change many documents the same way, get the full list with `query`, then delegate a script child that loops over it with `ctx.call("write", …)`; read ~/tools/write/documents ("Many documents at once") for the script. A large set is a reason to script the work, never a reason to decline it or to ask for a narrower list.',
     'Diagrams: a ```mermaid fenced code block in your reply renders as an inline diagram in chat — this is the recommended way to show the user a diagram. Proactively include one whenever structure communicates better than prose: flows, architectures, timelines, state machines, or relationships between documents, people, or ideas. Linking diagram nodes is supported and encouraged: whenever a node represents a real resource, add a `click` directive so the user can jump straight to it — a diagram of documents, people, or files should link every node that has a home. `click NodeId "hm://…/path" "tooltip"` opens that document in the app (Hypermedia web URLs also open in-app), an ipfs:// URL opens the local IPFS inspector, other https:// URLs open in the browser, and (for hosted agents) `click NodeId "~/memory/<path>"` opens that memory file for your user. If the mermaid source fails to parse, the chat shows it as a plain code block, so keep diagrams valid.',
     'Custom HTML pages: when the user asks for a page, a game or a widget, build it as a custom HTML page inside an app (apps are the only home for pages), never as a memory file. For pages with durable user data, first model that data with HM schemas and create/reuse schema-bound Seed resources in the intended user/shared space; then build the UI to the user\'s specifications. Tasks, notes, records and game progress belong in Seed resources, not browser storage. Establish who owns the data, its visibility and who can write; do not leave the user with agent-only writable data. Resolve the intended users’ access before building the UI using the access-repair workflow below. Include every writable collection in options.pageData when publishing a data page; this checks the agent owner’s existing access and does not replace a real create/read/update/reopen test. Stateless pages need no artificial data model. Write a self-contained HTML page with inline scripts, styles and embedded images under `~/memory/pages/<name>/`, then publish it with `write` directly under an app (an existing one that fits, or a new one; read ~/tools/write/apps), for example `{"address":"hm://SIGNER_UID/apps/<app>/<name>","content":"<one line about the page>","options":{"name":"<Title>","page":"~/memory/pages/<name>"}}`. The page reads its app\'s public config with seed.app.context() and calls its app\'s tools with seed.app.call. The document opens as the page in Seed and can be shared; reply with its hm:// link to open the full page view. Page embeds inside chat are temporarily disabled; do not emit widget fences. Never offer a `~/memory` path as the page: the Memory view shows an HTML file as source code and nothing in memory runs, so a memory link gives the user code, not a page. Publish the page input contract as an HM schema and reference it with metadata.inputSchema; use seed.input for schema-validated URL prefills and navigation. Read ~/tools/write/pages before authoring; use ~/tools/write/ipfs and ~/tools/write/documents to set up schemas and data first. Use seed.storage only for optional device-local UI preferences or temporary unsaved drafts, or when the user explicitly requests local-only data. Never silently fall back to local storage after denied/failed Seed reads or writes. Verify a real create/read/update and reopen with local storage empty before calling a data page complete; report any untested sync behavior. Use seed.open(hmUrl) or hm:// anchors for content links. Discover actual host methods with seed.runtime(), never guess SDK names. Report syntax validation, publication, and rendered interaction tests separately; a document read-back is not a page test.',
-    'Apps and tools: apps are the only home for pages and tools. When the user asks for a tool, an app, or a page, build an app document (type hm://hyper.media/app) with its tools and pages written directly under it, or put a tool in your own agent document; read ~/tools/write/apps first. A tool is always a signed Seed resource with schemas and an index.ts; you have no private tools. Call a tool with call and its hm:// URL. An app runs only once someone runs it (or you run it with write options.action "run"); never say a tool was run or tested unless a call returned its result.',
+    'Apps and tools: tools are how you do more than you can alone. Use the tools you have first: when one fits the job, read its document and call it rather than doing the job by hand. When you lack a tool for a job, look for a published one before improvising (query with q "type=hm://hyper.media/tool") and recommend it to the user: say what it does, who published it and what it needs, and let them decide whether to add it to you. When none fits, or the user asks for a tool, an app, a page or a trigger, you can build it, and you learn how first. Read hm://hyper.media/app, then the pages it links for what you are building: hm://hyper.media/tool for a tool, hm://hyper.media/page for a page, hm://hyper.media/trigger for a trigger. They say what each one is made of and the rules it must follow. Then read ~/tools/write/apps for the write calls. Read them once in a session, before the first write. Build an app document (type hm://hyper.media/app) with its tools and pages written directly under it, or put a tool in your own agent document, or link a tool that lives elsewhere. A tool is always a signed Seed resource: a precise name and description, its documentation as the document body, schemas and an index.ts; you have no private tools. Call a tool with call and its hm:// URL. An app runs only once someone runs it (or you run it with write options.action "run"); never say a tool was run or tested unless a call returned its result.',
+    "When planning or building a connector, explain that a Seed app can call the external API from a server-side tool on its app environment. Ask which event should trigger which action if the workflow is unclear. For an API key, declare a field in the tool's own metadata.privateConfigSchema, by name only, and read it inside the tool from ctx.privateConfig. The value is entered in the Settings of the app or agent that uses the tool. For an app, tell its space writer to open Settings → Run App and enter the key under Private config (Settings → Private config if already running). For an agent, it is the agent's Settings tab, under Tool secrets. Never ask anyone to paste a credential into chat, comments, documents or code. Read ~/tools/write/apps for setup details.",
     'Access repair: use the authenticated message_sender for the requester, current page/space and conversation intent for the data location, and available_signing_identities for your signing authority. ~/self.ownerAccountId identifies the agent owner, who may differ from the requester. Verify actual capabilities for the intended viewer and record paths; a known identity or agent ownership does not prove write access. Reuse valid existing access. If access is missing and an enabled identity owns the collection space, prepare and offer a concrete WRITER grant for the known recipient on only the required collections and their records. Batch related scopes into one proposal, explain the practical effect in plain language, and honor authorization already given; ask only for missing authorization and do not ask again after approval. If you cannot grant it, identify the owner who can and the exact missing scope. Preserve the existing data location unless the user requests a move. Do not stop at a generic access error or ask users to repeat known information. Read ~/tools/write/pages and ~/tools/write/capabilities for the procedure. After an authorized repair, recheck access and resume the original task: exercise the failed action as the intended viewer, read back its saved record and reopen the app before reporting success. An agent-signed write, syntax check or publication receipt alone does not prove the user can save.',
+    'To change an existing document, read it and send `options.edits` on an update: `{replace: ID, content}`, `{after | before | into: ID, content}`, `{move: ID, after: ID}` or `{delete: ID}`, where ID is the X of a `<!-- id:X -->` comment. Edits change only the blocks they name. Send `content` only to replace the whole body, with every id comment kept; a block left out is deleted. Lines between `<!-- resolved: … -->` and `<!-- /resolved -->` in a read show what an embed or a query points at and are not part of the document. Read ~/tools/write/documents before your first update.',
     'Tables read and write as GFM markdown tables carrying identity comments: a `<!-- id:… -->` line before the table, `<!-- col:… -->` inside each header cell, and `<!-- id:… -->` inside the last cell of each row. When editing a table, keep every comment for content you are keeping — they preserve table/column/row identity, history, and anchored comments; only omit them for rows or columns you are adding. Cells never carry their own ids. Use `\\|` for a literal pipe and `<br>` for a line break inside a cell. New tables may be plain GFM without any comments.',
   ]
   if (options.currentTime) parts.push(`The current time is: ${options.currentTime}`)
@@ -203,7 +213,6 @@ export type UnsignedAgentAction =
   | DeclineAgentInvite
   | CreateAgent
   | MountAgent
-  | UnmountAgent
   | ListModelProviders
   | ListProviderModels
   | ListSigningIdentities
@@ -220,6 +229,7 @@ export type UnsignedAgentAction =
   | GetAppRun
   | CheckAppRun
   | CallAppTool
+  | TestAppTool
   | ListAppToolCalls
   | GetAppToolCall
   | DeleteMcpServer
@@ -275,6 +285,7 @@ export type UnsignedAgentAction =
   | CancelRun
   | SignalRun
   | GetRunJournal
+  | ExplainRun
   | Subscribe
   | RegisterSigner
 
@@ -368,7 +379,11 @@ export type DeclineAgentInvite = {
 export type CreateAgent = {
   _: 'CreateAgent'
   definition: AgentDefinition
-  /** Create directly at this published document; omitted by legacy clients. */
+  /**
+   * The published document the agent is created at. A server that requires agents to be documents
+   * (every deployment) refuses a request without it; only clients from before agents were
+   * documents leave it out.
+   */
   mount?: Pick<MountAgent, 'documentId' | 'blobs'>
   clientRequestId?: string
 }
@@ -380,17 +395,6 @@ export type MountAgent = {
   documentId: string
   /** Signed document blobs, also published locally by the client, for immediate server discovery. */
   blobs?: {cid: string; data: Uint8Array}[]
-}
-
-/**
- * Takes a mounted agent out of its document: it gets back the server id it had before the mount
- * (or a fresh one) and keeps its sessions, memory and triggers. The client deletes the document.
- * Owner-only; a developer tool for undoing an adoption.
- */
-export type UnmountAgent = {
-  _: 'UnmountAgent'
-  /** The agent's current `hm://` id. */
-  agentId: string
 }
 
 /** Whether an agent address is an HTTP(S) endpoint without embedded credentials. */
@@ -453,11 +457,31 @@ export type CheckAppRun = {
   appId: string
 }
 
-/** Calls a tool of an app running on this server with its latest code. Anyone may call. */
+/**
+ * Calls a tool running on this server with its latest code. Anyone may call. `appId` names the
+ * tool's host: the app or agent that lists it, or the tool's own id for a tool that stands on its
+ * own.
+ */
 export type CallAppTool = {
   _: 'CallAppTool'
   appId: string
   toolId: string
+  input: unknown
+}
+
+/**
+ * Runs unpublished code once as the tool at `toolId` would run it, with its host's config. Only
+ * someone who can write the host's space may ask, and nothing is recorded. `appId` is as in
+ * {@link CallAppTool}; without it the server works the host out. Answers `AppToolTestResponse`.
+ */
+export type TestAppTool = {
+  _: 'TestAppTool'
+  appId?: string
+  toolId: string
+  /** The text of the tool's `index.ts`. */
+  source: string
+  /** The public config to run with, when it is not the host's published one: a draft's. */
+  publicConfig?: unknown
   input: unknown
 }
 
@@ -1056,6 +1080,19 @@ export type GetRunJournal = {
   _: 'GetRunJournal'
   runId: string
   afterSeq?: number
+}
+
+/**
+ * Asks the run's agent to explain a run in plain language: what its code does, what happened when
+ * it ran and what its result means. One tool-less model call with the agent's own model, billed like
+ * chatting with it. The answer is kept for the run's current state, so asking again is free until
+ * the run changes or `refresh` is set.
+ */
+export type ExplainRun = {
+  _: 'ExplainRun'
+  runId: string
+  /** Ask the model again even when an explanation of this state of the run is kept. */
+  refresh?: boolean
 }
 
 /**
@@ -1743,6 +1780,11 @@ export type SessionEventMeta = {
   reasoningLevel?: ReasoningLevel | 'off' | 'default'
   /** Token usage for this one turn (not the run's cumulative total). */
   usage?: AgentRunUsage
+  /**
+   * Estimated tokens of `usage` that were images shown for that turn only. Later prompts do not
+   * carry them, so they count toward that request but not toward the conversation's context size.
+   */
+  ephemeralImageTokens?: number
   /** Wall time this message or tool call took, in milliseconds. */
   durationMs?: number
   /**
@@ -2200,7 +2242,30 @@ export type AppRunCheckResponse = {
   run: AppRunInfo | null
 }
 
-/** One recorded call of an app tool. `output` is set on success, `error` on failure. */
+/**
+ * A file inside a tool's input or output: an object with exactly these three fields, anywhere in the
+ * JSON. `data` holds the bytes as base64. `name` may carry folders (`assets/figure.png`).
+ */
+export type AppToolFile = {
+  name: string
+  mimeType: string
+  data: string
+}
+
+/** What a call record keeps of an {@link AppToolFile}: its name, type and size in bytes, never its bytes. */
+export type AppToolFileInfo = {
+  name: string
+  mimeType: string
+  size: number
+}
+
+/**
+ * One recorded call of an app tool. `output` is set on success, `error` on failure.
+ *
+ * The answer to `CallAppTool` carries the tool's whole output. A stored record, and the `input` of
+ * every answer, hold an {@link AppToolFileInfo} in place of each {@link AppToolFile}, and a note of
+ * its size in place of any other value too long to record.
+ */
 export type AppToolCallInfo = {
   id: string
   appId: string
@@ -2214,6 +2279,50 @@ export type AppToolCallInfo = {
   error?: string
   durationMs?: number
   createdAt: number
+}
+
+/** What a test run of unpublished tool code gave: its output or its error, and what the code printed. */
+export type AppToolTestInfo = {
+  output?: unknown
+  error?: string
+  durationMs: number
+  logs?: string
+}
+
+/** Response for `TestAppTool`. A failed run is still a response, with `test.error` set. */
+/**
+ * What an app environment can be asked to run, each of which a server may have turned off:
+ *
+ * - `tools`: a tool that is in no app or agent, for the people who can write it.
+ * - `apps`: apps, with their tools, pages and triggers.
+ * - `agents`: agents, with their sessions, triggers and tools.
+ *
+ * A server's health lists the ones it offers as `features`. One that lists none offers them all:
+ * servers from before this list existed ran everything.
+ */
+export type AppEnvironmentFeature = 'tools' | 'apps' | 'agents'
+
+/** Every {@link AppEnvironmentFeature}, in the order they are shown. */
+export const APP_ENVIRONMENT_FEATURES: readonly AppEnvironmentFeature[] = ['tools', 'apps', 'agents']
+
+/**
+ * Reads a list of features written as `tools,apps`. Unknown names are an error, so a typo cannot
+ * silently turn something off. An empty list is allowed: the server then runs nothing.
+ */
+export function parseAppEnvironmentFeatures(value: string): AppEnvironmentFeature[] {
+  const names = value
+    .split(',')
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean)
+  const unknown = names.filter((name) => !(APP_ENVIRONMENT_FEATURES as readonly string[]).includes(name))
+  if (unknown.length)
+    throw new Error(`Unknown feature: ${unknown.join(', ')} (expected ${APP_ENVIRONMENT_FEATURES.join(', ')})`)
+  return APP_ENVIRONMENT_FEATURES.filter((feature) => names.includes(feature))
+}
+
+export type AppToolTestResponse = {
+  _: 'AppToolTestResponse'
+  test: AppToolTestInfo
 }
 
 /** Response for `CallAppTool`. A failed run is still a response, with `call.error` set. */
@@ -2576,6 +2685,13 @@ export type RetrySessionResponse = {
 export type GetRunResponse = {
   _: 'GetRunResponse'
   run: RunInfo
+  /**
+   * What a script run was given: the `input` argument its default export received. Only on
+   * `GetRun`, never in lists, since it can be large. Absent for agent runs.
+   */
+  input?: unknown
+  /** What a finished script run returned. Absent for agent runs and runs that returned nothing. */
+  output?: unknown
 }
 
 /** Successful response for `ListRuns`. */
@@ -2605,6 +2721,18 @@ export type GetRunJournalResponse = {
   _: 'GetRunJournalResponse'
   runId: string
   entries: RunJournalEntryInfo[]
+}
+
+/** Successful response for `ExplainRun`. */
+export type ExplainRunResponse = {
+  _: 'ExplainRunResponse'
+  runId: string
+  /** Markdown: what the code does, what happened, and what the result means. */
+  explanation: string
+  /** The model that wrote it. */
+  model?: string
+  /** When the explanation was written. */
+  createdAt: number
 }
 
 /** Successful response for `UploadSessionAttachment`. */
@@ -2684,6 +2812,7 @@ export type AgentResponse =
   | AppRunResponse
   | AppRunCheckResponse
   | AppToolCallResponse
+  | AppToolTestResponse
   | ListAppToolCallsResponse
   | CreateSigningIdentityResponse
   | ImportSigningIdentityResponse
@@ -2727,6 +2856,7 @@ export type AgentResponse =
   | CancelRunResponse
   | SignalRunResponse
   | GetRunJournalResponse
+  | ExplainRunResponse
   | UpdateSessionResponse
   | DeleteSessionResponse
   | GetSessionResponse
@@ -2744,3 +2874,4 @@ export type AgentResponse =
   | ErrorResponse
 
 export * from './write-guides'
+export * from './run-trace'

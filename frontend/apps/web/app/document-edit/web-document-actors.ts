@@ -1,3 +1,5 @@
+import {executePublication, type PublicationOutcome} from '@seed-hypermedia/client/publication'
+import {preflightPublicationPlacement} from '@shm/shared/utils/publication-maintenance'
 import {
   inspectChildDeletions,
   validateConfirmedChildDeletions,
@@ -30,6 +32,7 @@ import type {
   HMBlockNode,
   HMDocument,
   HMMetadata,
+  HMResourceVisibility,
   HMSigner,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -57,6 +60,8 @@ import {queryDirectory} from '@shm/shared/models/queries'
 import type {UniversalClient} from '@shm/shared/universal-client'
 import {
   compareBlocksWithMap,
+  removeDraftCardsFromEditorBlocks,
+  getDraftOverridesAfterPublish,
   createBlocksMap,
   documentChangesToPlain,
   expandObjectRemovals,
@@ -215,6 +220,7 @@ export async function writeWebDraft(
     mineTouchedIds: input.mineTouchedIds,
     maintenanceRevision: input.maintenanceRevision ?? 0,
     removedChildDocumentIds: input.removedChildDocumentIds,
+    removedChildDraftIds: input.removedChildDraftIds,
     navigation: input.navigation ?? null,
     locationUid: isReservedRouteDraft ? deps.docId.uid : input.locationUid || null,
     locationPath: locationPath?.length ? locationPath : null,
@@ -225,7 +231,7 @@ export async function writeWebDraft(
       (isReservedPrivateDraft
         ? 'PRIVATE'
         : currentPath.some((segment) => segment.startsWith('-'))
-          ? 'PUBLIC'
+          ? 'DEFAULT'
           : undefined),
     cursorPosition,
     publishPath: input.publishPath ?? existingDraft?.publishPath ?? null,
@@ -296,7 +302,10 @@ function makeDiscardDraftActor(deps: CreateWebDocumentMachineDeps) {
  *  5. Submit via `client.publishDocument` (universal client; signs client-side).
  *  6. Refetch the doc and return it. Delete the IDB draft.
  */
-export async function publishWebDocument(input: PublishInput, deps: CreateWebDocumentMachineDeps): Promise<HMDocument> {
+export async function publishWebDocument(
+  input: PublishInput,
+  deps: CreateWebDocumentMachineDeps,
+): Promise<HMDocument & {keptDraftContent?: HMBlockNode[]; publicationOutcome?: PublicationOutcome<unknown>}> {
   const draft = await getWebDocDraft(input.draftId)
   if (!draft) throw new Error(`web publish: draft ${input.draftId} not found`)
 
@@ -328,6 +337,8 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
         ? (await followToDocument(deps.client as unknown as SeedClient, deps.docId)).document
         : null
   const isPrivate = draft.visibility === 'PRIVATE' || editDocument?.visibility === 'PRIVATE'
+  // An edit keeps the document in its area; a first publish takes the draft's.
+  const publishedVisibility: HMResourceVisibility = isPrivate ? 'PRIVATE' : editDocument?.visibility ?? 'DEFAULT'
   const currentPath = deps.docId.path ?? []
   const isPlaceholderPath = isWebDraftPlaceholderPath(currentPath, draft.draftId)
   const publishPath = isPrivate
@@ -360,7 +371,7 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   const path = hmIdPathToEntityQueryPath(publishPath)
 
   const baselineMap = createBlocksMap(editDocument?.content ?? [], '')
-  const blockDiff = compareBlocksWithMap(baselineMap, publishBlocks, '')
+  const blockDiff = compareBlocksWithMap(baselineMap, removeDraftCardsFromEditorBlocks(publishBlocks), '')
   const deleteChanges = extractDeletes(baselineMap, blockDiff.touchedBlocks)
 
   const navChanges = getNavigationChanges(
@@ -392,7 +403,7 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   }
 
   const capabilityCid = deps.getCapabilityCid() ?? draft.capabilityCid ?? ''
-  const visibility = isPrivate ? ResourceVisibility.PRIVATE : ResourceVisibility.UNSPECIFIED
+  const visibility = ResourceVisibility[publishedVisibility]
   // Web signs client-side via `signDocumentChange`. Generation must be strictly
   // greater than existing HEAD's — a tie keeps the old HEAD.
   const signer = deps.getSigner(signerAccountUid)
@@ -462,7 +473,6 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
     signer,
   )
 
-  const pendingJobs: string[] = []
   const primaryProof = {
     documentId: publishedDocId.id,
     expectedType: 'document' as const,
@@ -479,31 +489,51 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
       authorizingParentVersion: changeCid.toString(),
     })),
   ]
-  for (const followup of followups) {
-    try {
-      const queued = await enqueueWebDocumentCardCleanup(
-        {
-          ...followup,
-          parentDocumentId:
-            followup.operation === 'add'
-              ? hmId(publishedDocId.uid, {path: publishPath.slice(0, -1)}).id
-              : publishedDocId.id,
-          signingAccountUid: signerAccountUid,
-          capabilityId: capabilityCid || undefined,
-          awaitingPrimary: primaryProof,
-        },
-        {client: deps.client},
-      )
-      if (queued.jobId) pendingJobs.push(queued.jobId)
-    } catch (error) {
-      console.error('Could not persist publication maintenance intent', error)
-      toast.error(
-        'Parent maintenance could not be saved. Publication will continue; please review document references manually.',
-      )
-    }
-  }
-  await (deps.client as any).publish(publishInput)
-  for (const jobId of pendingJobs) await releaseWebDocumentCardCleanup(jobId).catch(console.error)
+  let placement: Awaited<ReturnType<typeof preflightPublicationPlacement>> | undefined
+  const publicationOutcome = await executePublication({
+    profile: 'durable-follow-up',
+    prepare: async () => {
+      if (!editDocument && !isPrivate)
+        placement = await preflightPublicationPlacement(deps.client, publishedDocId, draft.metadata?.type)
+      const pendingJobs: string[] = []
+      for (const followup of followups) {
+        const queued = await enqueueWebDocumentCardCleanup(
+          {
+            ...followup,
+            parentDocumentId:
+              followup.operation === 'add'
+                ? hmId(publishedDocId.uid, {path: publishPath.slice(0, -1)}).id
+                : publishedDocId.id,
+            signingAccountUid: signerAccountUid,
+            capabilityId: capabilityCid || undefined,
+            awaitingPrimary: primaryProof,
+          },
+          {client: deps.client},
+        )
+        if (!queued.jobId)
+          throw new Error('Document maintenance could not be saved. Nothing was published; retry publication.')
+        pendingJobs.push(queued.jobId)
+      }
+      return pendingJobs
+    },
+    publish: async () => {
+      await (deps.client as any).publish(publishInput)
+      return {
+        documentId: publishedDocId.id,
+        version: changeCid.toString(),
+        genesis: signedGenesis,
+        generation: signedGeneration,
+      }
+    },
+    release: releaseWebDocumentCardCleanup,
+  })
+  if (publicationOutcome.status !== 'published') throw publicationOutcome.error
+  if (placement === 'host')
+    toast.info(
+      'Document published. This app or agent does not list ordinary documents. Add its Card to an ordinary document to make it visible there.',
+    )
+  if (publicationOutcome.maintenance.status === 'needs-attention')
+    toast.error('Document published. Parent maintenance needs attention and will be recovered separately.')
 
   // The blob is now published. Refetch by explicit version CID to get the
   // resulting document — but the daemon may not have indexed the new version
@@ -525,7 +555,7 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
     content: editorBlocksToHMBlockNodes(publishBlocks),
     metadata: {...editDocument?.metadata, ...draft.metadata},
     detachedBlocks: editDocument?.detachedBlocks || {},
-    visibility: isPrivate ? 'PRIVATE' : 'PUBLIC',
+    visibility: publishedVisibility,
   } as HMDocument
   const publishedDocument = await resolvePublishedDocument(
     deps,
@@ -539,10 +569,43 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   // orphan record (e.g. an empty draft from an earlier autosave race) would
   // otherwise survive the publish and reload as a blank draft on the next visit
   // — "after publishing, the Content tab is blank with an active Publish button".
-  await deleteAllDocumentDrafts(deps.docId.id, input.draftId, input.deletedChildDraftIds).catch((error) => {
-    console.error('Document published, but local draft cleanup failed', error)
-    toast.error('Document published. Its local draft could not be cleared; please review before publishing again.')
+  // Exception: when the draft still holds unpublished child cards, the parent
+  // draft is kept (rebased onto the version just published) so the cards stay
+  // put until their children ship.
+  let keptDraftContent: HMBlockNode[] | undefined
+  const draftNodes = draft.content ?? []
+  const overrides = getDraftOverridesAfterPublish(draftNodes, {
+    version: publishedDocument.version,
+    content: publishedDocument.content,
   })
+  if (overrides) {
+    for (const id of (input.deletedChildDraftIds ?? []).filter((id) => id && id !== input.draftId))
+      await deleteWebDocDraft(id).catch(console.error)
+    const orphans = await listWebDocDraftsForDoc(deps.docId.id).catch(() => [])
+    for (const orphan of orphans) {
+      if (orphan.draftId !== input.draftId) await deleteWebDocDraft(orphan.draftId).catch(console.error)
+    }
+    // Spread the stored draft so maintenanceRevision, location/edit fields and
+    // every overlay not explicitly reset survive the write. The override's
+    // `undefined` overlays become `null` in the IDB record's nullable fields.
+    await putWebDocDraft({
+      ...draft,
+      ...overrides,
+      navigation: null,
+      publishPath: null,
+      schemaDraft: null,
+      bindingSchemaDrafts: null,
+    }).catch((error) => {
+      console.error('Document published, but the kept local draft could not be saved', error)
+      toast.error('Document published. Its local draft could not be updated; please review before publishing again.')
+    })
+    keptDraftContent = draftNodes
+  } else {
+    await deleteAllDocumentDrafts(deps.docId.id, input.draftId, input.deletedChildDraftIds).catch((error) => {
+      console.error('Document published, but local draft cleanup failed', error)
+      toast.error('Document published. Its local draft could not be cleared; please review before publishing again.')
+    })
+  }
 
   // Shared cache invalidation: writes new doc to cache + marks stale.
   // Do NOT refetch ENTITY — daemon's "latest" pointer may still be stale.
@@ -570,9 +633,13 @@ export async function publishWebDocument(input: PublishInput, deps: CreateWebDoc
   ) {
     inviteWebDomainPublication(hmId(publishedDocId.uid), signerAccountUid)
   }
-  deps.onPublishSuccess?.(publishedDocument)
+  try {
+    deps.onPublishSuccess?.(publishedDocument)
+  } catch (error) {
+    console.error('Document published, but its success notification failed', error)
+  }
 
-  return publishedDocument
+  return {...publishedDocument, publicationOutcome, ...(keptDraftContent ? {keptDraftContent} : {})}
 }
 
 /**

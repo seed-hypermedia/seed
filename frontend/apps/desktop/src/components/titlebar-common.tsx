@@ -23,7 +23,7 @@ import {pathNameify} from '@/utils/path'
 import {useNavigate} from '@/utils/useNavigate'
 import {useListenAppEvent} from '@/utils/window-events'
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {useUniversalAppContext} from '@shm/shared'
+import {useUniversalAppContext, getProfileName, getSpaceName} from '@shm/shared'
 import {VaultBackendMode, VaultConnectionStatus} from '@shm/shared/client/.generated/daemon/v1alpha/daemon_pb'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
@@ -56,9 +56,9 @@ import {
   useAgentServerUrls,
   useAgentSession,
   useLocalAgentServerUrl,
-  useOrphanAgents,
 } from '@shm/ui/agents/models'
-import {ASSISTANT_TOGGLE_LABEL, OrphanAgentsDot, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
+import {useAdoptLegacyAgents} from '@shm/ui/agents/adopt-agents'
+import {ASSISTANT_TOGGLE_LABEL, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
 import {Button} from '@shm/ui/button'
 import {
   DropdownMenu,
@@ -71,6 +71,7 @@ import {
 import {LogoutVaultDialog} from '@shm/ui/components/logout-vault-dialog'
 import {Popover, PopoverContent, PopoverTrigger} from '@shm/ui/components/popover'
 import {focusExploreSearch} from '@shm/ui/explore-search-focus'
+import {SpaceSettingsButton} from '@shm/ui/space-settings-button'
 import {HMIcon} from '@shm/ui/hm-icon'
 import {Back, Forward} from '@shm/ui/icons'
 import {Spinner} from '@shm/ui/spinner'
@@ -107,10 +108,10 @@ import {BookmarkButton} from './bookmarking'
 import {useBookmarksPanel} from './bookmarks-panel'
 import {useCreateSpaceDialog} from './create-space-dialog'
 import {CopyReferenceButton} from './copy-reference-button'
-import {useCreateAccountDialog} from './create-account'
-import {useDesktopAuthDialog} from './desktop-auth-dialog'
+import {useCreateIdentityDialog, useDesktopAuthDialog} from './desktop-auth-dialog'
 import {usePublishSite} from './publish-site'
 import {SearchInput, SearchInputHandle} from './search-input'
+import {ShapeHomeAccountTag, useShapeHomeNeedsShaping} from './shape-home-account-tag'
 const OMNIBAR_DOMAIN_STALE_TIME_MS = 3 * 60 * 60 * 1000
 
 function getUrlHostname(url?: string | null): string | null {
@@ -140,6 +141,7 @@ function NotificationButtonForAccount({accountUid, spaceUid}: {accountUid: strin
   return (
     <Tooltip content="Activity" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 rounded-full border-1 p-0',
           isActive
@@ -175,6 +177,7 @@ export function AccountProfileButton() {
   const selectedIdentityValue = useStream(selectedIdentity)
   const myAccountIds = useMyAccountIds()
   const accountQueries = useAccounts(myAccountIds.data || [])
+  const shapeHomeUids = useShapeHomeNeedsShaping()
   const recentAccountIds = useRecentAccountIds()
   const vaultStatus = useVaultStatus()
   const {isPending: isForceVaultSyncPending, mutate: forceVaultSync} = useForceVaultSync()
@@ -209,7 +212,7 @@ export function AccountProfileButton() {
     () => (route.key === 'inspect' || route.key === 'inspect-ipfs' ? null : createInspectNavRouteFromRoute(route)),
     [route],
   )
-  const createAccountDialog = useCreateAccountDialog()
+  const createIdentityDialog = useCreateIdentityDialog()
   const authDialog = useDesktopAuthDialog()
   const [logoutOpen, setLogoutOpen] = useState(false)
   const logout = useLogout({
@@ -274,6 +277,7 @@ export function AccountProfileButton() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              variant="ghost"
               aria-label="Account menu"
               className="window-no-drag relative size-8 overflow-hidden rounded-full border-1 border-transparent p-0"
             >
@@ -340,13 +344,14 @@ export function AccountProfileButton() {
       >
         <DropdownMenuTrigger asChild>
           <Button
+            variant="ghost"
             aria-label="Account menu"
             className="window-no-drag relative size-8 overflow-hidden rounded-full border-1 border-transparent p-0"
           >
             {accountUid ? (
               <HMIcon
                 id={hmId(accountUid)}
-                name={selectedAccount?.metadata?.name}
+                name={getProfileName(selectedAccount?.metadata)}
                 icon={selectedAccount?.metadata?.icon}
                 size={32}
               />
@@ -365,7 +370,7 @@ export function AccountProfileButton() {
                   accountUid ? (
                     <HMIcon
                       id={hmId(accountUid)}
-                      name={selectedAccount?.metadata?.name}
+                      name={getProfileName(selectedAccount?.metadata)}
                       icon={selectedAccount?.metadata?.icon}
                       size={40}
                     />
@@ -373,9 +378,10 @@ export function AccountProfileButton() {
                     <User className="size-10" />
                   )
                 }
-                name={selectedAccount?.metadata?.name}
+                name={getProfileName(selectedAccount?.metadata)}
                 role={role}
                 email={remoteVaultConnected ? vaultEmail.data : undefined}
+                tag={accountUid && shapeHomeUids.includes(accountUid) ? <ShapeHomeAccountTag /> : undefined}
               />
             }
           >
@@ -386,11 +392,11 @@ export function AccountProfileButton() {
                   onSelect={() => {
                     setMenuOpen(false)
                     setSelectedIdentity?.(option.id.uid)
-                    navigate({key: 'document', id: hmId(option.id.uid)})
                   }}
                 >
                   <AccountAvatar id={option.id} name={option.metadata?.name} icon={option.metadata?.icon} size={24} />
-                  <span className="min-w-0 truncate">{option.metadata?.name || 'Account'}</span>
+                  <span className="min-w-0 flex-1 truncate">{getProfileName(option.metadata)}</span>
+                  {shapeHomeUids.includes(option.id.uid) ? <ShapeHomeAccountTag /> : null}
                 </DropdownMenuItem>
               ) : null,
             )}
@@ -398,7 +404,7 @@ export function AccountProfileButton() {
             <DropdownMenuItem
               onSelect={() => {
                 setMenuOpen(false)
-                createAccountDialog.open({})
+                createIdentityDialog.open()
               }}
             >
               <Plus className="size-4" />
@@ -456,7 +462,7 @@ export function AccountProfileButton() {
             </>
           ) : null}
           <DropdownMenuSeparator />
-          <AccountMenuSection>My sites</AccountMenuSection>
+          <AccountMenuSection>My spaces</AccountMenuSection>
           {accountHome.data?.type === 'document' ? (
             <DropdownMenuItem
               onSelect={() => {
@@ -467,7 +473,7 @@ export function AccountProfileButton() {
               <span className="truncate">
                 {accountHome.data.document.metadata.siteUrl
                   ? getUrlHostname(accountHome.data.document.metadata.siteUrl)
-                  : accountHome.data.document.metadata.name || 'My space'}
+                  : getSpaceName(accountHome.data.document.metadata)}
               </span>
             </DropdownMenuItem>
           ) : (
@@ -477,7 +483,7 @@ export function AccountProfileButton() {
               onSelect={() => createSpaceDialog.open()}
             >
               <Plus className="size-5 text-green-600 dark:text-green-500" />
-              Create new site
+              Create space
             </DropdownMenuItem>
           )}
           {canLogOut ? (
@@ -505,7 +511,7 @@ export function AccountProfileButton() {
         onLogOut={() => logout.mutate()}
       />
       {authDialog.content}
-      {createAccountDialog.content}
+      {createIdentityDialog.content}
       {createSpaceDialog.content}
       {routeDialog.content}
     </>
@@ -523,15 +529,15 @@ function AssistantChatButton() {
   // start from now.
   const agentServerUrls = useAgentServerUrls()
   useAgentReadBaseline(agentServerUrls.data, agentsAccountUid)
-  // Orphan agents (owned, in no space yet) are flagged here too: the panel's card is where they get
-  // adopted, and this button is how someone learns to open it.
-  const orphanAgents = useOrphanAgents(agentsAccountUid)
+  // Agents from before agents were documents get a document in the account's own space, in the
+  // background. This button is in every window, so this is where that runs.
+  useAdoptLegacyAgents(agentsAccountUid)
   if (!toggle) return null
   const isActive = toggle.isOpen
-  const orphans = orphanAgents.settled ? orphanAgents.agents.length : 0
   return (
     <Tooltip content={ASSISTANT_TOGGLE_LABEL} asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 w-8 rounded-full border p-0',
           isActive
@@ -543,7 +549,6 @@ function AssistantChatButton() {
         onClick={toggle.toggle}
       >
         <Bot className="size-4" />
-        <OrphanAgentsDot orphans={orphans} />
       </Button>
     </Tooltip>
   )
@@ -556,6 +561,7 @@ export function BookmarksButton() {
   return (
     <Tooltip content="Bookmarks" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag relative h-8 w-8 rounded-full border p-0',
           isActive
@@ -580,14 +586,31 @@ export function PageActionButtons() {
   )
 }
 
-/** The space's own tools in its header: Agents, Bookmarks, and the Activity bell. */
+/** The space's own tools in its header: Agents, Bookmarks, the Activity bell, and the owner's settings gear. */
 export function SpaceHeaderTools() {
   return (
     <div className="flex items-center gap-1">
       <AssistantChatButton />
       <BookmarksButton />
       <NotificationButton />
+      <SpaceSettingsGear />
     </div>
+  )
+}
+
+function SpaceSettingsGear() {
+  const route = useNavRoute()
+  const navigate = useNavigate()
+  const spaceUid = getRouteSpaceUid(route)
+  const {isSiteOwner} = useIsSiteOwner(spaceUid ?? undefined)
+  if (!spaceUid || !isSiteOwner) return null
+  return (
+    <SpaceSettingsButton
+      spaceUid={spaceUid}
+      className="window-no-drag border border-transparent"
+      isActive={route.key === 'site-settings'}
+      onOpen={() => navigate({key: 'site-settings', id: hmId(spaceUid)})}
+    />
   )
 }
 
@@ -607,6 +630,7 @@ export function ExploreButton({className}: {className?: string}) {
   return (
     <Tooltip content="Explore" asChild>
       <Button
+        variant="ghost"
         className={cn(
           'window-no-drag h-10 w-full justify-start gap-3 rounded-xl border-0 px-3 text-sm font-semibold',
           isActive
@@ -644,6 +668,7 @@ export function NavigationButtons() {
       </Button>
 
       <Button
+        variant="ghost"
         size="iconSm"
         onClick={() => dispatch({type: 'forward'})}
         disabled={state.routeIndex >= state.routes.length - 1}
@@ -692,30 +717,20 @@ export function NavMenuButton({left}: {left?: ReactNode}) {
             content={tooltip}
             key={key} // use this key to make sure the component is unmounted when changes, to blur the button and make tooltip disappear
           >
-            <Button size="icon" key={key} aria-label={tooltip} className="shrink-0" onClick={handleClick}>
+            <Button
+              variant="ghost"
+              size="icon"
+              key={key}
+              aria-label={tooltip}
+              className="shrink-0"
+              onClick={handleClick}
+            >
               {icon}
             </Button>
           </Tooltip>
         </div>
       )}
     </div>
-  )
-}
-
-export function TitlebarTitle() {
-  const route = useNavRoute()
-  if (route.key !== 'document') return null
-  return (
-    // @ts-expect-error
-    <View userSelect="none" minWidth={100}>
-      {/* @ts-expect-error */}
-      <DocumentTitle
-        id={hmId(route.id.uid, {
-          path: route.id.path,
-        })}
-      />
-      {/* @ts-expect-error */}
-    </View>
   )
 }
 
@@ -778,7 +793,7 @@ function AccountSettingsOmnibarLabel({
     return <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">Identity Settings</span>
   }
 
-  const name = account.data?.metadata?.name || 'Account'
+  const name = getProfileName(account.data?.metadata)
   const tabLabel = ACCOUNT_SETTINGS_TAB_LABELS[tab ?? 'devices'] ?? 'Devices'
   return (
     <span className="text-muted-foreground flex min-w-0 flex-1 items-center gap-1 truncate text-xs">
@@ -973,9 +988,11 @@ function useCurrentRouteUrl(): {
       if (route.editField) {
         const docId = unpackHmId(route.editField.docUrl)
         if (docId) {
-          const attributesUrl = routeToUrl({key: 'metadata', id: docId}, {hostname: validatedSiteUrl || gwUrl})
-          const url = `${attributesUrl}/${route.editField.field}`
-          return {displayUrl: url, copyableUrl: attributesUrl}
+          const url = routeToUrl(
+            {key: 'metadata', id: docId, attribute: route.editField.field},
+            {hostname: validatedSiteUrl || gwUrl},
+          )
+          return {displayUrl: url, copyableUrl: url}
         }
       }
       const url = routeToUrl(route, {hostname: validatedSiteUrl || gwUrl})

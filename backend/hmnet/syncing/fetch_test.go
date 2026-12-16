@@ -3,283 +3,236 @@ package syncing
 import (
 	"context"
 	"fmt"
+	"io"
 	"sync"
 	"testing"
 	"time"
 
 	"seed/backend/blob"
 	"seed/backend/config"
-	"seed/backend/core"
+	"seed/backend/core/coretest"
 	p2p "seed/backend/genproto/p2p/v1alpha"
-	"seed/backend/hmnet/syncing/rbsr"
 	"seed/backend/storage"
+	"seed/backend/util/cclock"
 
-	"github.com/ipfs/boxo/exchange"
 	blocks "github.com/ipfs/go-block-format"
-	"github.com/ipfs/go-cid"
-	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/multiformats/go-multiaddr"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
-func TestSyncWithPeerContinuesFetch(t *testing.T) {
-	testPeerFetch(t, "progress", 3, 3, []int{3, 2, 1})
-}
-
-func TestSyncWithPeerBoundsWantlists(t *testing.T) {
-	testPeerFetch(t, "capped", 1025, 1025, []int{512, 512, 1})
-}
-
-func TestFetchSliceResetsIdle(t *testing.T) {
-	tier := fetchTierState{idleStrikes: 1}
-	tier.startSlice(0)
-	t.Cleanup(func() { tier.idle.Stop() })
-
-	// A persistence barrier can outlast the previous slice's idle window.
-	tier.startSlice(time.Hour)
-	select {
-	case <-tier.idle.C:
-		t.Fatal("next slice inherited an expired idle timer")
-	default:
-	}
-
-	require.Equal(t, 1, tier.idleStrikes)
-
-	tier.startSlice(0)
-	select {
-	case <-tier.idle.C:
-	default:
-		t.Fatal("next slice did not start its own idle window")
-	}
-}
-
-func TestFetchSliceExcludesSkippedWants(t *testing.T) {
-	for _, tt := range []struct {
-		name      string
-		present   int
-		inflight  int
-		future    int64
-		hasError  bool
-		keepGoing bool
-	}{
-		{name: "requested backlog", keepGoing: true},
-		{name: "small tail", present: 50, inflight: 49},
-		{name: "all skipped", present: 50, inflight: 50},
-		{name: "unissued wants remain outstanding", present: 50, inflight: 49, future: 100, keepGoing: true},
-		{name: "failed Has still requests", present: 100, hasError: true, keepGoing: true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			tier := fetchTierState{wants: 200 + tt.future, downloaded: 100}
-
-			idx := &fetchClaimIndex{present: make(map[cid.Cid]bool)}
-			if tt.hasError {
-				idx.err = fmt.Errorf("Has failed")
-			}
-
-			var inflight sync.Map
-			var wants []cid.Cid
-
-			expected := make([]cid.Cid, 0)
-			for i := range 100 {
-				id := blocks.NewBlock([]byte(fmt.Sprintf("claim block %d", i))).Cid()
-				wants = append(wants, id)
-				switch {
-				case i < tt.present:
-					idx.present[id] = true
-				case i < tt.present+tt.inflight:
-					inflight.Store(string(id.Hash()), struct{}{})
-				default:
-					expected = append(expected, id)
-				}
-			}
-
-			if tt.hasError {
-				expected = wants
-			}
-
-			claimed := tier.claimWants(t.Context(), idx, &inflight, wants)
-			require.Equal(t, expected, claimed)
-			require.Equal(t, int64(100+len(claimed))+tt.future, tier.wants)
-			require.Equal(t, tt.keepGoing, shouldKeepDrainingTier(tier.wants-tier.downloaded, tier.wants, 1))
-		})
-	}
-}
-
-type fetchClaimIndex struct {
-	Index
-	present map[cid.Cid]bool
-	err     error
-}
-
-func (idx *fetchClaimIndex) Has(_ context.Context, id cid.Cid) (bool, error) {
-	return idx.present[id], idx.err
+func TestSyncWithPeerContinuesActiveFetch(t *testing.T) {
+	testPeerFetch(t, peerFetchCase{mode: "progress", downloaded: 8})
 }
 
 func TestSyncWithPeerFetchStops(t *testing.T) {
-	for _, tt := range []struct {
-		mode       string
-		count      int
-		downloaded int
-		requests   []int
-	}{
-		{mode: "stall", count: 3, requests: []int{3}},
-		{mode: "progress_then_stall", count: 3, downloaded: 1, requests: []int{3, 2}},
-		{mode: "cancel_parent", count: 3, downloaded: 1, requests: []int{3}},
-		{mode: "closed", count: 3, downloaded: 1, requests: []int{3}},
-		{mode: "error", count: 3, requests: []int{3}},
+	for _, tc := range []peerFetchCase{
+		{mode: "stall", err: context.DeadlineExceeded},
+		{mode: "progress_then_stall", downloaded: 1, err: context.DeadlineExceeded},
+		{mode: "duplicates", downloaded: 1, err: context.DeadlineExceeded},
+		{mode: "other_peer_progress", err: context.DeadlineExceeded},
+		{mode: "cancel_parent", downloaded: 1, code: codes.Canceled},
+		{mode: "parent_deadline", err: context.DeadlineExceeded},
+		{mode: "dial_stall", err: context.DeadlineExceeded},
+		{mode: "closed", downloaded: 1},
 		{mode: "empty"},
+		{mode: "fetch_error", code: codes.Unavailable},
+		{mode: "stream_error", downloaded: 1, code: codes.Unavailable},
 	} {
-		t.Run(tt.mode, func(t *testing.T) {
-			testPeerFetch(t, tt.mode, tt.count, tt.downloaded, tt.requests)
-		})
+		t.Run(tc.mode, func(t *testing.T) { testPeerFetch(t, tc) })
 	}
 }
 
-func testPeerFetch(t *testing.T, mode string, count, downloaded int, requestSizes []int) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	db := storage.MakeTestDB(t)
-	idx, err := blob.OpenIndex(ctx, db, zap.NewNop())
-	require.NoError(t, err)
-	h, err := libp2p.New(libp2p.NoListenAddrs)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, h.Close()) })
+type peerFetchCase struct {
+	mode       string
+	downloaded int
+	err        error
+	code       codes.Code
+}
 
-	remote := rbsr.NewSliceStore()
-	fetcher := &slicedFetcher{blocks: make(map[cid.Cid]blocks.Block), mode: mode, cancelParent: cancel}
-	for i := range count {
-		data := []byte(fmt.Sprintf("fetch slice block %d", i))
-		id, err := (cid.Prefix{Version: 1, Codec: cid.Raw, MhType: 0x12, MhLength: -1}).Sum(data)
-		require.NoError(t, err)
-		blk, err := blocks.NewBlockWithCid(data, id)
-		require.NoError(t, err)
-		fetcher.blocks[blk.Cid()] = blk
-		require.NoError(t, remote.Insert(int64(i+1), blk.Cid().Bytes()))
+// Run the actual requester with a real index and a controlled Fetch stream.
+// A peer budget is shorter than the full stream, but longer than each gap.
+func testPeerFetch(t *testing.T, tc peerFetchCase) {
+	t.Helper()
+
+	const peerTimeout = 200 * time.Millisecond
+
+	alice := coretest.NewTester("alice")
+	db := storage.MakeTestDB(t)
+	idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	prog := &Progress{}
+	parentTimeout := 3 * time.Second
+	if tc.mode == "parent_deadline" {
+		parentTimeout = 350 * time.Millisecond
 	}
 
-	require.NoError(t, remote.Seal())
-	session, err := rbsr.NewSession(remote, rbsrMsgSizeBytes)
-	require.NoError(t, err)
-	store := newAuthorizedStore()
-	require.NoError(t, store.Seal())
+	parent, cancel := context.WithTimeout(t.Context(), parentTimeout)
+	defer cancel()
+
+	client := &peerFetchClient{mode: tc.mode, cancelParent: cancel, prog: prog}
+	clock := cclock.New()
+	for i := range 8 {
+		profile, err := blob.NewProfile(alice.Account, fmt.Sprintf("Alice %d", i), "", "", blob.ProfileSettings{}, clock.MustNow())
+		require.NoError(t, err)
+		client.blocks = append(client.blocks, profile)
+	}
+
 	svc := &Service{
-		db:    db,
-		cfg:   config.Syncing{TimeoutPerPeer: 100 * time.Millisecond},
-		host:  h,
-		index: &fetchTestIndex{Index: idx},
-		log:   zap.NewNop(),
-		rbsrClient: func(context.Context, peer.ID, ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
-			return &fetchTestClient{session: session}, nil
+		cfg:         config.Syncing{TimeoutPerPeer: peerTimeout},
+		log:         zap.NewNop(),
+		db:          db,
+		index:       idx,
+		host:        &fakeSelfHost{id: coretest.NewTester("bob").Device.PeerID()},
+		peerBackoff: newPeerBackoff(),
+		rbsrClient: func(ctx context.Context, _ peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+			if tc.mode == "dial_stall" {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return client, nil
 		},
 	}
-	prog := &Progress{}
-	var claimed sync.Map
 
 	pf := startPersistFeeder(t.Context(), idx, zap.NewNop())
 	t.Cleanup(func() { close(pf.ch) })
-	require.NoError(t, svc.syncWithPeer(ctx, peer.ID("remote"), map[string]entityScope{"hm://test": {}}, store, prog, nil, nil, fetcher, &claimed, pf))
-	require.EqualValues(t, downloaded, prog.BlobsDownloaded.Load())
-	require.EqualValues(t, count-downloaded, prog.BlobsFailed.Load())
-	require.Equal(t, len(requestSizes), len(fetcher.requests))
-	for i, size := range requestSizes {
-		require.Len(t, fetcher.requests[i], size)
+	start := time.Now()
+	err = svc.syncWithPeer(parent, coretest.NewTester("carol").Device.PeerID(), map[string]entityScope{
+		"hm://" + alice.Account.Principal().String(): {Recursive: true},
+	}, prog, nil, nil, &sync.Map{}, pf)
 
-		if i > 0 {
-			require.NotContains(t, fetcher.requests[i], fetcher.requests[i-1][0])
-		}
+	switch {
+	case tc.err != nil:
+		require.ErrorIs(t, err, tc.err)
+	case tc.code != codes.OK:
+		require.Equal(t, tc.code, status.Code(err))
+	default:
+		require.NoError(t, err)
 	}
 
-	var persisted int
+	if tc.mode != "cancel_parent" && tc.mode != "parent_deadline" {
+		require.NoError(t, parent.Err(), "a stalled peer must stop before the discovery budget ends")
+	}
+	if tc.mode == "cancel_parent" {
+		require.ErrorIs(t, parent.Err(), context.Canceled)
+	}
 
-	for id := range fetcher.blocks {
-		has, err := idx.Has(t.Context(), id)
+	persisted := 0
+	for _, b := range client.blocks {
+		has, err := idx.Has(t.Context(), b.Cid())
 		require.NoError(t, err)
-
 		if has {
 			persisted++
 		}
 	}
 
-	require.Equal(t, downloaded, persisted)
+	if tc.mode == "other_peer_progress" {
+		// Progress is shared across peers, but another peer must not renew this
+		// stalled peer's budget.
+		require.Positive(t, prog.BlobsDownloaded.Load())
+		require.Zero(t, persisted)
+	} else {
+		require.EqualValues(t, prog.BlobsDownloaded.Load(), persisted, "received blocks must be persisted before returning")
+		if tc.mode == "parent_deadline" {
+			require.ErrorIs(t, parent.Err(), context.DeadlineExceeded)
+			require.Positive(t, persisted)
+			require.Less(t, persisted, len(client.blocks))
+		} else {
+			require.Equal(t, tc.downloaded, persisted)
+		}
+	}
+
+	if tc.mode == "progress" {
+		require.Greater(t, time.Since(start), peerTimeout, "the fetch must outlive the original peer deadline")
+	}
+	if tc.mode == "progress_then_stall" || tc.mode == "duplicates" {
+		require.GreaterOrEqual(t, time.Since(client.firstBlock), peerTimeout, "progress must grant a fresh peer budget")
+	}
+
 	svc.inflight.Range(func(key, _ any) bool {
 		t.Errorf("inflight claim %v was not released", key)
 		return true
 	})
 }
 
-type fetchTestIndex struct{ *blob.Index }
-
-func (*fetchTestIndex) GetAuthorizedSpacesForPeer(context.Context, peer.ID, []blob.IRI) ([]core.Principal, error) {
-	return nil, nil
-}
-
-type fetchTestClient struct {
+type peerFetchClient struct {
 	p2p.SyncingClient
-	session *rbsr.Session
-}
-
-func (c *fetchTestClient) ReconcileBlobs(_ context.Context, in *p2p.ReconcileBlobsRequest, _ ...grpc.CallOption) (*p2p.ReconcileBlobsResponse, error) {
-	ranges, err := c.session.Reconcile(in.Ranges)
-	return &p2p.ReconcileBlobsResponse{Ranges: ranges}, err
-}
-
-type slicedFetcher struct {
-	exchange.Fetcher
-	blocks       map[cid.Cid]blocks.Block
-	requests     [][]cid.Cid
 	mode         string
+	blocks       []blocks.Block
 	cancelParent context.CancelFunc
+	prog         *Progress
+	firstBlock   time.Time
 }
 
-func (f *slicedFetcher) GetBlocks(ctx context.Context, wants []cid.Cid) (<-chan blocks.Block, error) {
-	f.requests = append(f.requests, append([]cid.Cid(nil), wants...))
-	if f.mode == "error" {
-		return nil, fmt.Errorf("fetch failed")
+func (c *peerFetchClient) Summarize(_ context.Context, in *p2p.SummarizeRequest, _ ...grpc.CallOption) (*p2p.SummarizeResponse, error) {
+	out := &p2p.SummarizeResponse{}
+	for range in.Checks {
+		out.Summaries = append(out.Summaries, &p2p.Summary{Status: p2p.Summary_DENIED})
+	}
+	return out, nil
+}
+
+func (c *peerFetchClient) Fetch(ctx context.Context, in *p2p.FetchRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[p2p.FetchResponse], error) {
+	if c.mode == "fetch_error" {
+		return nil, status.Error(codes.Unavailable, "fetch failed")
+	}
+	for _, r := range in.Ranges {
+		if r.Area.Name == string(blob.AreaPublic) {
+			return &peerFetchStream{ctx: ctx, client: c}, nil
+		}
+	}
+	return emptyFetch{}, nil
+}
+
+type peerFetchStream struct {
+	grpc.ClientStream
+	ctx    context.Context
+	client *peerFetchClient
+	sent   int
+}
+
+func (s *peerFetchStream) Recv() (*p2p.FetchResponse, error) {
+	c := s.client
+	if c.mode == "empty" || (c.mode == "closed" && s.sent > 0) || s.sent == len(c.blocks) {
+		return nil, io.EOF
+	}
+	if c.mode == "stream_error" && s.sent > 0 {
+		return nil, status.Error(codes.Unavailable, "stream failed")
+	}
+	if c.mode == "stall" || (c.mode == "progress_then_stall" && s.sent > 0) {
+		<-s.ctx.Done()
+		return nil, status.FromContextError(s.ctx.Err()).Err()
 	}
 
-	stall := f.mode == "stall" || (f.mode == "progress_then_stall" && len(f.requests) > 1)
-	ch := make(chan blocks.Block)
-	go func() {
-		defer close(ch)
-
-		if f.mode == "capped" {
-			for _, id := range wants[:min(len(wants), 1024)] {
-				select {
-				case ch <- f.blocks[id]:
-				case <-ctx.Done():
-					return
-				}
-			}
-
-			if len(wants) > 1024 {
-				<-ctx.Done()
-			}
-
-			return
-		}
-
-		if stall {
-			<-ctx.Done()
-			return
-		}
-
+	timer := time.NewTicker(60 * time.Millisecond)
+	defer timer.Stop()
+	for {
 		select {
-		case ch <- f.blocks[wants[0]]:
-		case <-ctx.Done():
-			return
+		case <-s.ctx.Done():
+			return nil, status.FromContextError(s.ctx.Err()).Err()
+		case <-timer.C:
 		}
+		if c.mode == "other_peer_progress" {
+			c.prog.BlobsDownloaded.Add(1)
+			continue
+		}
+		break
+	}
 
-		if f.mode == "cancel_parent" {
-			f.cancelParent()
-		}
-
-		if len(wants) > 1 && f.mode != "closed" {
-			<-ctx.Done()
-		}
-	}()
-	return ch, nil
+	b := c.blocks[s.sent]
+	if c.firstBlock.IsZero() {
+		c.firstBlock = time.Now()
+	}
+	if c.mode != "duplicates" {
+		s.sent++
+	}
+	if c.mode == "cancel_parent" {
+		c.cancelParent()
+	}
+	return &p2p.FetchResponse{Cid: b.Cid().Bytes(), Data: b.RawData()}, nil
 }

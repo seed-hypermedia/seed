@@ -1,4 +1,4 @@
-import type {HMBlockNode, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import type {HMBlockNode, HMMetadata, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {createContext, useContext} from 'react'
 
 /** Options accepted by DraftActions.onCreateInlineDraft. Used by
@@ -7,12 +7,16 @@ import {createContext, useContext} from 'react'
 export type CreateInlineDraftOptions = {
   initialContent?: HMBlockNode[]
   name?: string
+  /** Merged over `{name}` into the draft's metadata. Used by the New toolbar
+   * to preserve schema metadata from the document creation request. */
+  metadata?: HMMetadata
 }
 
 /**
  * Callbacks the editor needs for inline draft embeds: create a new child
  * draft, look up an existing draft's metadata, delete draft, and navigate to draft
- * editor route. On web the context value null and the "New document" slash item is hidden.
+ * editor route. When the host provides no onCreateInlineDraft (or the context value is null),
+ * the "New document" slash item is hidden.
  */
 export type DraftActions = {
   onCreateInlineDraft?: (

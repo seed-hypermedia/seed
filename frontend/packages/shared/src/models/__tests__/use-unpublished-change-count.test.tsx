@@ -39,7 +39,7 @@ vi.mock('../use-document-machine', () => ({
     }
     return selector(snapshot)
   },
-  selectBlocks: (s: any) => s.context.blocks,
+  selectDraftBlocks: (s: any) => s.context.blocks,
   selectDocument: (s: any) => s.context.document,
   selectDraftId: (s: any) => s.context.draftId,
   selectEditorBaseline: (s: any) => s.context.editorBaseline,

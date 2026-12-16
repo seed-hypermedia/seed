@@ -13,13 +13,17 @@ import {
   AggregatedDiscoveryState,
   DiscoveryProgress,
   DiscoveryState,
+  HMResource,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {Event, FeedOrder} from '@shm/shared/client/.generated/activity/v1alpha/activity_pb'
+import {createActivityCursor, extractResource} from '@shm/shared/activity-changes'
+import {resourceChangeQueryKeys} from '@shm/shared/change-signal'
+import type {Event} from '@shm/shared/client/.generated/activity/v1alpha/activity_pb'
 import {DISCOVERY_DEBOUNCE_MS} from '@shm/shared/constants'
 import {DiscoveryScope, discoveryUrl} from '@shm/shared/discovery'
 import {getErrorMessage, HMRedirectError, HMResourceTombstoneError} from '@shm/shared/models/entity'
 import {queryKeys} from '@shm/shared/models/query-keys'
+import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {createResourceFetcher} from '@shm/shared/resource-loader'
 import {tryUntilSuccess} from '@shm/shared/try-until-success'
 import {getParentPaths} from '@shm/shared/utils/breadcrumbs'
@@ -27,6 +31,7 @@ import {hmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {StateStream, writeableStateStream} from '@shm/shared/utils/stream'
 import {observable} from '@trpc/server/observable'
 import z from 'zod'
+import {readAccountActivityOrder} from './app-account-activity'
 import {isAnyWindowFocused, onAppFocusChange} from './app-focus'
 import {appInvalidateQueries, getInvalidationTargetWindowCount} from './app-invalidation'
 import {t} from './app-trpc'
@@ -118,8 +123,9 @@ function getDiscoveryPollInterval(): number {
 // Debounce window for batching invalidations
 const INVALIDATION_DEBOUNCE_MS = 100
 
-// Page size for fetching activity events
-const ACTIVITY_PAGE_SIZE = 30
+// The least time between two refreshes of the account list. A sync delivers Refs and Comments for
+// minutes on end, and each refresh lists every account the node knows.
+const ACCOUNT_LIST_REFRESH_MIN_MS = 5_000
 
 // Max entries for lastKnownVersions to prevent unbounded memory growth
 const MAX_KNOWN_VERSIONS = 500
@@ -137,8 +143,7 @@ type SubscriptionState = {
 }
 
 type SyncState = {
-  // Activity polling state. lastBlobId is null until the first poll sets the watermark.
-  lastBlobId: bigint | null
+  // Activity polling state
   isPolling: boolean
   pendingInvalidations: Set<string>
   debounceTimer: ReturnType<typeof setTimeout> | null
@@ -160,10 +165,16 @@ type SyncState = {
 
   // Track last known versions to avoid unnecessary invalidations
   lastKnownVersions: Map<string, string>
+
+  // Redirect targets of subscribed resources: target id -> (subscription key -> subscribed id).
+  // A subscribed address that redirects shows its target's content, so a change to the target
+  // makes the queries of the subscribed address stale.
+  redirectSources: Map<string, Map<string, string>>
+  // Where each redirecting subscription last ended up, to notice when that changes.
+  redirectOutcomes: Map<string, string>
 }
 
 const state: SyncState = {
-  lastBlobId: null,
   isPolling: false,
   pendingInvalidations: new Set(),
   debounceTimer: null,
@@ -173,6 +184,8 @@ const state: SyncState = {
   recursiveSubscriptions: new Set(),
   discoveryStreams: new Map(),
   lastKnownVersions: new Map(),
+  redirectSources: new Map(),
+  redirectOutcomes: new Map(),
 }
 
 // Aggregated discovery state
@@ -188,12 +201,33 @@ const [writeAggregatedDiscovery, aggregatedDiscoveryStream] = writeableStateStre
 // Resource fetcher for checking tombstone/redirect status
 const fetchResource = createResourceFetcher(grpcClient)
 
-async function checkResourceStatus(id: UnpackedHypermediaId): Promise<'ok' | 'tombstone' | 'redirect' | 'not-found'> {
-  const resource = await fetchResource(id)
+function resourceStatus(resource: HMResource): 'ok' | 'tombstone' | 'redirect' | 'not-found' {
   if (resource.type === 'tombstone') return 'tombstone'
   if (resource.type === 'redirect') return 'redirect'
   if (resource.type === 'not-found') return 'not-found'
   return 'ok'
+}
+
+// ============ Redirect Targets ============
+
+/** Records the addresses a redirecting subscription leads to, replacing what it led to before. */
+function setRedirectTargets(subscriptionKey: string, sourceId: string, targetIds: string[]) {
+  clearRedirectTargets(subscriptionKey)
+  for (const targetId of targetIds) {
+    let sources = state.redirectSources.get(targetId)
+    if (!sources) {
+      sources = new Map()
+      state.redirectSources.set(targetId, sources)
+    }
+    sources.set(subscriptionKey, sourceId)
+  }
+}
+
+function clearRedirectTargets(subscriptionKey: string) {
+  state.redirectSources.forEach((sources, targetId) => {
+    sources.delete(subscriptionKey)
+    if (sources.size === 0) state.redirectSources.delete(targetId)
+  })
 }
 
 // ============ Discovery State Streams ============
@@ -251,23 +285,8 @@ function updateAggregatedDiscoveryState() {
 // ============ Invalidation ============
 
 function invalidateResource(resource: string) {
-  const id = unpackHmId(resource)
-  if (!id) return
-
   // Broadcast invalidations to all windows
-  appInvalidateQueries([queryKeys.ENTITY, id.id])
-  appInvalidateQueries([queryKeys.RESOLVED_ENTITY, id.id])
-  appInvalidateQueries([queryKeys.ACCOUNT, id.uid])
-  appInvalidateQueries([queryKeys.DOC_LIST_DIRECTORY, id.id])
-
-  getParentPaths(id.path).forEach((parentPath) => {
-    const parentId = hmId(id.uid, {path: parentPath})
-    appInvalidateQueries([queryKeys.DOC_LIST_DIRECTORY, parentId.id])
-  })
-
-  const rootId = hmId(id.uid)
-  appInvalidateQueries([queryKeys.DOC_LIST_DIRECTORY, rootId.id])
-  appInvalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY, id.id])
+  resourceChangeQueryKeys(resource).forEach((queryKey) => appInvalidateQueries(queryKey))
 }
 
 function flushInvalidations() {
@@ -296,16 +315,34 @@ function scheduleInvalidation(resource: string) {
   }
 }
 
+// ============ Account List ============
+
+let accountListTimer: ReturnType<typeof setTimeout> | null = null
+let accountListPending = false
+
+/**
+ * Tells every window that the account list and its activity order changed. The first change
+ * after a quiet stretch goes out at once; changes during a burst are merged into one refresh when
+ * the interval ends, so the last change is never left unreported.
+ */
+function invalidateAccountList() {
+  if (accountListTimer) {
+    accountListPending = true
+    return
+  }
+  appInvalidateQueries([queryKeys.LIST_ACCOUNTS])
+  accountListTimer = setTimeout(() => {
+    accountListTimer = null
+    if (!accountListPending) return
+    accountListPending = false
+    invalidateAccountList()
+  }, ACCOUNT_LIST_REFRESH_MIN_MS)
+}
+
 // ============ Activity Feed Polling ============
 
-/** Extracts the resource IRI from a newBlob activity event (exported for testing). */
-export function extractResource(event: Event): string | null {
-  if (event.data.case === 'newBlob') {
-    const resource = event.data.value.resource
-    return resource.split('?')[0] || null
-  }
-  return null
-}
+// Re-exported for testing.
+export {extractResource}
 
 function isResourceSubscribed(resource: string): boolean {
   const id = unpackHmId(resource)
@@ -388,6 +425,10 @@ function processEventsInner(events: Event[]) {
     const resource = extractResource(event)
     if (resource && isResourceSubscribed(resource)) {
       scheduleInvalidation(resource)
+    }
+    // A subscribed address that redirects here shows this content under its own id.
+    if (resource) {
+      state.redirectSources.get(resource)?.forEach((sourceId) => scheduleInvalidation(sourceId))
     }
 
     const blobType = event.data.value.blobType?.toLowerCase()
@@ -590,6 +631,17 @@ function processEventsInner(events: Event[]) {
     appInvalidateQueries([queryKeys.DOC_CITATIONS])
   }
 
+  // Nothing polls the account list, so every blob that changes what it returns must be named
+  // here. Its order is each space's latest document change or comment (`spaces.last_change_time`
+  // and `last_comment_time` in the daemon), which Ref and Comment blobs move, tombstones included.
+  // A Ref also brings a new space into the list and changes the home document an account is shown
+  // by. A Capability counts too: the daemon holds back a Ref whose signer is not a writer yet and
+  // indexes it when the Capability arrives, under its old blob id, so the feed never reports that
+  // Ref by itself. Profile blobs are handled above.
+  if (seenBlobTypes.has('comment') || seenBlobTypes.has('ref') || seenBlobTypes.has('capability')) {
+    invalidateAccountList()
+  }
+
   // Any feed-visible event type → invalidate feed caches once for the whole batch
   const feedTypes = ['comment', 'ref', 'capability', 'contact']
   if (feedTypes.some((t) => seenBlobTypes.has(t))) {
@@ -598,60 +650,9 @@ function processEventsInner(events: Event[]) {
   }
 }
 
-/** Blob-only event types — excludes mentions (link types like comment/target, doc/embed). */
-const ACTIVITY_BLOB_TYPES = ['Capability', 'Ref', 'Comment', 'DagPB', 'Profile', 'Contact']
-
-/** Extract blobId from a newBlob event. Returns 0 for non-blob events. */
-function getBlobId(event: Event): bigint {
-  if (event.data.case === 'newBlob') return event.data.value.blobId
-  return BigInt(0)
-}
-
-async function fetchNewEvents(): Promise<Event[]> {
-  if (state.lastBlobId === null) {
-    // First poll: set watermark so existing feed events are not replayed.
-    // An empty feed (fresh database) gets watermark 0 so the first events that arrive are processed.
-    const response = await grpcClient.activityFeed.listEvents({
-      pageSize: 1,
-      filterEventType: ACTIVITY_BLOB_TYPES,
-      order: FeedOrder.OBSERVED_TIME,
-    })
-    const firstEvent = response.events[0]
-    state.lastBlobId = firstEvent ? getBlobId(firstEvent) : BigInt(0)
-    // console.log('[Sync] Activity monitor watermark initialized', {
-    //   watermarkBlobId: state.lastBlobId.toString(),
-    // })
-    return []
-  }
-
-  const eventsToProcess: Event[] = []
-  let currentPageToken: string | undefined
-
-  while (true) {
-    const response = await grpcClient.activityFeed.listEvents({
-      pageToken: currentPageToken,
-      pageSize: ACTIVITY_PAGE_SIZE,
-      filterEventType: ACTIVITY_BLOB_TYPES,
-      order: FeedOrder.OBSERVED_TIME,
-    })
-
-    let reachedWatermark = false
-    for (const event of response.events) {
-      const blobId = getBlobId(event)
-      if (blobId <= state.lastBlobId) {
-        reachedWatermark = true
-        break
-      }
-      eventsToProcess.push(event)
-    }
-
-    if (reachedWatermark) break
-    if (!response.nextPageToken) break
-    currentPageToken = response.nextPageToken
-  }
-
-  return eventsToProcess
-}
+// Follows the feed for the life of the process: the watermark survives the monitor stopping and
+// starting, so changes that arrive while no resource is subscribed are still seen afterwards.
+const activityCursor = createActivityCursor((request) => grpcClient.activityFeed.listEvents(request))
 
 const startTime = Date.now()
 async function pollActivity() {
@@ -660,19 +661,12 @@ async function pollActivity() {
 
   try {
     await timeAsync('pollActivity', async () => {
-      const newEvents = await fetchNewEvents()
+      const {events: newEvents} = await activityCursor.poll()
       if (newEvents.length > 0) {
-        const highestBlobId = getBlobId(newEvents[0]!)
-        // console.log('[Sync] Activity poll found new events', {
-        //   eventCount: newEvents.length,
-        //   previousWatermarkBlobId: state.lastBlobId.toString(),
-        //   nextWatermarkBlobId: highestBlobId.toString(),
-        // })
         if (PROFILE_ENABLED) {
           profileLog(`pollActivity: ${newEvents.length} new events`)
         }
         processEvents(newEvents)
-        state.lastBlobId = highestBlobId
       }
     })
   } catch (error) {
@@ -814,58 +808,94 @@ type DiscoveryResult = {
 
 async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult | null> {
   const {id, recursive, scope} = sub
+  const subscriptionKey = getSubscriptionKey(sub)
   const discoveryStream = getOrCreateDiscoveryStream(id.id)
 
   // Use effective recursive value - if any recursive subscription exists, report as recursive
   const getEffectiveRecursive = () => recursive || hasRecursiveSubscription(id.id)
 
-  // Run discovery first (syncs data from network)
-  let discoveryResult: {version: string} | null = null
-  let blobsDownloaded = 0
-  try {
-    discoveryResult = await discoverDocument(
-      id.uid,
-      id.path,
-      undefined,
-      recursive,
-      (progress) => {
-        blobsDownloaded = progress.blobsDownloaded
-        // Don't overwrite settled state (not-found/tombstone) with discovering
-        const currentState = discoveryStream.stream.get()
-        if (currentState?.isNotFound || currentState?.isTombstone) return
+  // Syncs one address from the network, reporting progress on the subscribed resource's stream.
+  async function discover(target: UnpackedHypermediaId): Promise<{version: string} | null> {
+    try {
+      return await discoverDocument(
+        target.uid,
+        target.path,
+        undefined,
+        recursive,
+        (progress) => {
+          // Don't overwrite settled state (not-found/tombstone) with discovering
+          const currentState = discoveryStream.stream.get()
+          if (currentState?.isNotFound || currentState?.isTombstone) return
 
-        discoveryStream.write({
-          isDiscovering: true,
-          startedAt: Date.now(),
-          entityId: id.id,
-          recursive: getEffectiveRecursive(),
-          progress,
-        })
-      },
-      scope,
-    )
-  } catch (e) {
-    // Discovery failed (timeout, network error, etc.)
-    // Check resource status anyway - data may have been synced.
-    discoveryWarn('discoverDocument failed (will still check resource status)', {
-      id: id.id,
-      recursive: getEffectiveRecursive(),
-      error: getErrorMessage(e),
-    })
+          discoveryStream.write({
+            isDiscovering: true,
+            startedAt: Date.now(),
+            entityId: id.id,
+            recursive: getEffectiveRecursive(),
+            progress,
+          })
+        },
+        scope,
+      )
+    } catch (e) {
+      // Discovery failed (timeout, network error, etc.)
+      // Check resource status anyway - data may have been synced.
+      discoveryWarn('discoverDocument failed (will still check resource status)', {
+        id: target.id,
+        recursive: getEffectiveRecursive(),
+        error: getErrorMessage(e),
+      })
+      return null
+    }
   }
+
+  // Run discovery first (syncs data from network)
+  let discoveryResult = await discover(id)
 
   updateAggregatedDiscoveryState()
 
   // After discovery, check resource status via GetResource
-  const status = await checkResourceStatus(id)
+  let resource = await fetchResource(id)
+
+  // A redirect is only the pointer: the content lives at its target, which may be in a space this
+  // node has never synced. Discover each target in turn, or the reader waits forever on a document
+  // nothing is fetching. The chain is daemon-served data, so the walk is bounded and stops on a cycle.
+  const redirectTargets: string[] = []
+  const seen = new Set([id.id])
+  while (resource.type === 'redirect' && redirectTargets.length < MAX_REDIRECT_HOPS) {
+    const target: UnpackedHypermediaId = {...resource.redirectTarget, version: null, latest: true}
+    if (seen.has(target.id)) break
+    seen.add(target.id)
+    redirectTargets.push(target.id)
+    // Registered before discovering, so blobs that arrive meanwhile refresh the subscribed address.
+    setRedirectTargets(subscriptionKey, id.id, redirectTargets)
+    discoveryResult = await discover(target)
+    resource = await fetchResource(target)
+  }
+  if (redirectTargets.length === 0) {
+    clearRedirectTargets(subscriptionKey)
+    state.redirectOutcomes.delete(subscriptionKey)
+  } else {
+    updateAggregatedDiscoveryState()
+    // The subscribed address is read through the redirect, so its queries go stale whenever
+    // the end of the chain changes: the target arrives, gets a new version, or is deleted.
+    const version = resource.type === 'document' ? resource.document.version : ''
+    const outcome = `${redirectTargets[redirectTargets.length - 1]} ${resource.type} ${version}`
+    const previousOutcome = state.redirectOutcomes.get(subscriptionKey)
+    state.redirectOutcomes.set(subscriptionKey, outcome)
+    const isFirstMiss = previousOutcome === undefined && resource.type === 'not-found'
+    if (outcome !== previousOutcome && !isFirstMiss) {
+      scheduleInvalidation(id.id)
+    }
+  }
+
+  const status = resourceStatus(resource)
   discoveryLog('resource status after discovery', {
     id: id.id,
     status,
+    redirectTargets: redirectTargets.length ? redirectTargets : undefined,
     discoveredVersion: discoveryResult?.version || undefined,
   })
-  // if (!PROFILE_ENABLED) {
-  //   console.log(`[Discovery] ${id.id}: status=${status}`)
-  // }
 
   // Get current stream state to detect transitions
   const currentState = discoveryStream.stream.get()
@@ -884,7 +914,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
   }
 
   if (status === 'redirect') {
-    // Resource redirects - clear stream
+    // A redirect chain that never ends at a resource (a cycle, or too long) - clear stream
     discoveryStream.write(null)
     return {isRedirect: true}
   }
@@ -1021,6 +1051,8 @@ function createSubscription(sub: ResourceSubscription): SubscriptionState {
     }
     // Clean up version tracking (discovery stream state persists for settled resources)
     state.lastKnownVersions.delete(id.id)
+    clearRedirectTargets(key)
+    state.redirectOutcomes.delete(key)
   }
 
   return {unsubscribe, discoveryTimer, isCovered}
@@ -1083,6 +1115,7 @@ export function getSyncStats() {
     recursiveSubscriptions: state.recursiveSubscriptions.size,
     discoveryStreams: state.discoveryStreams.size,
     lastKnownVersions: state.lastKnownVersions.size,
+    redirectSources: state.redirectSources.size,
     pendingInvalidations: state.pendingInvalidations.size,
     hasActivityPollTimer: state.activityPollTimer !== null,
     hasDebounceTimer: state.debounceTimer !== null,
@@ -1113,6 +1146,9 @@ const unpackedHmIdSchema = z.object({
 })
 
 export const syncApi = t.router({
+  // Every space the node knows, most recently active first, read once for all windows.
+  accountActivityOrder: t.procedure.query(() => readAccountActivityOrder()),
+
   // Subscribe to a resource - starts discovery and activity polling
   subscribe: t.procedure
     .input(

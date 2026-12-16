@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import {hmId} from '@shm/shared'
+import type {HMComment} from '@seed-hypermedia/client/hm-types'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -14,8 +15,10 @@ const {
   useDocumentCommentsMock,
   useDocumentDiscussionsMock,
   onBookmarkToggleMock,
+  onReplyClickMock,
   currentRoute,
   resourceState,
+  accountState,
 } = vi.hoisted(() => {
   const focusedComment = {
     id: 'alice/comment',
@@ -27,12 +30,13 @@ const {
     content: [{block: {id: 'text', type: 'Paragraph', text: 'A comment worth saving'}}],
     createTime: {seconds: 0, nanos: 0},
     updateTime: {seconds: 0, nanos: 0},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   }
 
   return {
     focusedComment,
     resourceState: {missing: false},
+    accountState: {fetching: false, name: 'Alice' as string | undefined},
     currentRoute: {value: {key: 'document', panel: null} as any},
     useDocumentCommentsMock: vi.fn<() => any>(() => ({
       data: null,
@@ -45,6 +49,7 @@ const {
       isLoading: false,
     })),
     onBookmarkToggleMock: vi.fn(),
+    onReplyClickMock: vi.fn(),
   }
 })
 
@@ -58,7 +63,7 @@ vi.mock('@shm/shared', async (importOriginal) => {
 })
 
 vi.mock('@shm/shared/comments-service-provider', () => ({
-  useCommentsServiceContext: () => ({}),
+  useCommentsServiceContext: () => ({onReplyClick: onReplyClickMock}),
   useDeleteComment: () => ({mutate: vi.fn(), isLoading: false}),
   useHackyAuthorsSubscriptions: () => {},
   useUpdateComment: () => ({mutate: vi.fn(), isLoading: false}),
@@ -88,7 +93,7 @@ vi.mock('@shm/shared/models/comments', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useAccount: () => ({data: {metadata: {name: 'Alice'}}}),
+  useAccount: () => ({data: {metadata: {name: accountState.name}}, isFetching: accountState.fetching}),
   useAccounts: (ids: Array<string | null>) => ids.map((id) => ({data: id ? {metadata: {name: 'Alice'}} : undefined})),
   useIsCurrentUser: () => false,
   useResources: () => [],
@@ -146,21 +151,25 @@ function renderCommentDiscussions(selection?: {blockId: string; blockRange: {sta
   })
 }
 
-function renderDiscussions() {
-  container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
+function renderDiscussions(submittedRoots?: HMComment[]) {
+  if (!root) {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+  }
 
   act(() => {
     root!.render(
       <TooltipProvider>
-        <Discussions targetId={hmId('alice', {path: ['doc']})} />
+        <Discussions targetId={hmId('alice', {path: ['doc']})} submittedRoots={submittedRoots} />
       </TooltipProvider>,
     )
   })
 }
 
 beforeEach(() => {
+  accountState.name = 'Alice'
+  accountState.fetching = false
   // jsdom does not implement the browser scroll API used by thread focus.
   HTMLElement.prototype.scrollIntoView = vi.fn()
   // jsdom does not implement IntersectionObserver/ResizeObserver, used by LazyCommentGroup.
@@ -201,6 +210,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis as any, 'ResizeObserver')
   Reflect.deleteProperty(navigator, 'clipboard')
   onBookmarkToggleMock.mockReset()
+  onReplyClickMock.mockReset()
   resourceState.missing = false
   currentRoute.value = {key: 'document', panel: null}
 })
@@ -285,6 +295,68 @@ describe('CommentDiscussions', () => {
     expect(scrolled[0]?.textContent).toContain('Selected reply')
   })
 
+  it('fetches the comment list again, once, when the requested reply is not in it', () => {
+    const reply = {
+      ...focusedComment,
+      id: 'bob/new-reply',
+      replyParent: focusedComment.id,
+      content: [{block: {id: 'reply-text', type: 'Paragraph', text: 'Published after the list loaded'}}],
+    }
+    const refetch = vi.fn()
+    const id = hmId('alice', {path: ['doc']})
+    currentRoute.value = {
+      key: 'document',
+      id,
+      panel: {key: 'comments', id, openComment: focusedComment.id, replyCommentId: reply.id},
+    }
+    renderCommentDiscussions()
+    const renderThread = () =>
+      act(() =>
+        root!.render(
+          <TooltipProvider>
+            <CommentDiscussions targetId={id} commentId={focusedComment.id} replyCommentId={reply.id} />
+          </TooltipProvider>,
+        ),
+      )
+
+    // The list was cached before the reply was published, as when arriving from a notification.
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderThread()
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(container!.textContent).not.toContain('Published after the list loaded')
+
+    // A reply that stays missing is not asked for again.
+    renderThread()
+    expect(refetch).toHaveBeenCalledTimes(1)
+
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment, reply], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderThread()
+    expect(container!.textContent).toContain('Published after the list loaded')
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not fetch the comment list again when the requested comment is already in it', () => {
+    const refetch = vi.fn()
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment], authors: {}},
+      isLoading: false,
+      isFetching: false,
+      refetch,
+    })
+    renderCommentDiscussions()
+    expect(refetch).not.toHaveBeenCalled()
+  })
+
   it('shows a missing comment without scrolling to another comment', () => {
     resourceState.missing = true
     useDocumentCommentsMock.mockReturnValue({data: {comments: [], authors: {}}, isLoading: false})
@@ -359,6 +431,54 @@ describe('CommentDiscussions', () => {
       authorAccountId: 'alice',
     })
   })
+
+  it('shows the Reply button on the highlighted reply when the thread is opened on it', () => {
+    const reply = {
+      ...focusedComment,
+      id: 'bob/reply',
+      author: 'bob',
+      replyParent: focusedComment.id,
+      threadRoot: focusedComment.id,
+      content: [{block: {id: 'reply-text', type: 'Paragraph', text: 'A distinct reply text'}}],
+    }
+    useDocumentCommentsMock.mockReturnValue({
+      data: {comments: [focusedComment, reply], authors: {}},
+      error: null,
+      isLoading: false,
+    })
+    const id = hmId('alice', {path: ['doc']})
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+
+    act(() => {
+      root!.render(
+        <TooltipProvider>
+          <CommentDiscussions targetId={id} commentId={reply.id} isEntirelyHighlighted />
+        </TooltipProvider>,
+      )
+    })
+
+    // The opened/highlighted reply shows a Reply button.
+    const highlighted = container!.querySelector<HTMLElement>('.bg-highlight')
+    expect(highlighted).not.toBeNull()
+    const replyButton = Array.from(highlighted!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(replyButton).toBeDefined()
+    act(() => replyButton!.click())
+    expect(onReplyClickMock).toHaveBeenCalledWith(reply)
+
+    // The root comment still has no Reply button (enableReplies is false for index 0).
+    const rootContainer = Array.from(container!.querySelectorAll<HTMLElement>('[data-resourceid]')).find(
+      (el) => !el.classList.contains('bg-highlight'),
+    )
+    expect(rootContainer).toBeDefined()
+    const rootReplyButton = Array.from(rootContainer!.querySelectorAll<HTMLButtonElement>('button')).find(
+      (button) => button.textContent?.trim() === 'Reply',
+    )
+    expect(rootReplyButton).toBeUndefined()
+  })
 })
 
 describe('commentBookmarkTitle', () => {
@@ -411,6 +531,35 @@ describe('comment version fragment links', () => {
 })
 
 describe('Discussions', () => {
+  it('waits for the author of a submitted root until the listing supplies the name', () => {
+    accountState.name = undefined
+    accountState.fetching = true
+    const submitted = focusedComment as HMComment
+    useDocumentDiscussionsMock.mockReturnValue({data: {discussions: [], authors: {}}, isLoading: false})
+
+    renderDiscussions([submitted])
+    expect(container?.textContent).not.toContain('A comment worth saving')
+
+    useDocumentDiscussionsMock.mockReturnValue({
+      data: {
+        discussions: [{id: submitted.id, type: 'commentGroup', comments: [submitted], moreCommentsCount: 0}],
+        authors: {alice: {id: hmId('alice'), metadata: {name: 'Alice Profile'}}},
+      },
+      isLoading: false,
+    })
+    renderDiscussions([submitted])
+    expect(container?.textContent).toContain('Alice Profile')
+    expect(container?.textContent).toContain('A comment worth saving')
+  })
+
+  it('renders a submitted root even if its settled account lookup has no name', () => {
+    accountState.name = undefined
+    useDocumentDiscussionsMock.mockReturnValue({data: {discussions: [], authors: {}}, isLoading: false})
+
+    renderDiscussions([focusedComment as HMComment])
+    expect(container?.textContent).toContain('A comment worth saving')
+  })
+
   it('renders only comments targeting the current document', () => {
     const directComment = {
       ...focusedComment,

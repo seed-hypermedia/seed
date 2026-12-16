@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest'
 import {navStateReducer} from './navigation'
 import {hmId, unpackHmId, routeToHmUrl, routeToUrl} from './entity-id-url'
-import {hypermediaUrlToHref, hypermediaUrlToRoute} from './url-to-route'
+import {hypermediaUrlToHref, hypermediaUrlToRoute, isCreateSpaceUrl} from './url-to-route'
 import {routeToHref} from '../routing'
 
 describe('hypermediaUrlToRoute', () => {
@@ -99,6 +99,27 @@ describe('hypermediaUrlToRoute', () => {
     // Plain settings are untouched, and the site's own settings page keeps its tabs.
     expect(hypermediaUrlToRoute('hm://alice/team/helper/:settings')).toMatchObject({agentView: 'settings'})
     expect(hypermediaUrlToRoute('hm://alice/:settings/members')).toMatchObject({key: 'site-settings', tab: 'members'})
+  })
+
+  test('a run of a mounted agent has the same document URL on the web and in the desktop omnibar', () => {
+    const agentId = 'hm://alice/helper'
+    const route = {key: 'agent-run', agentId, runId: 'run/1', serverUrl: 'https://api.example'} as const
+    expect(routeToHref(route)).toBe('/hm/alice/helper/:run/run%2F1')
+    expect(routeToHmUrl(route)).toBe('hm://alice/helper/:run/run%2F1')
+    const webUrl = routeToUrl(route, {hostname: 'https://seed.example'})
+    expect(webUrl).toBe('https://seed.example/hm/alice/helper/:run/run%2F1')
+    for (const url of ['hm://alice/helper/:run/run%2F1', webUrl!]) {
+      expect(hypermediaUrlToRoute(url)).toMatchObject({
+        key: 'document',
+        id: {id: agentId},
+        agentView: 'run',
+        agentRunId: 'run/1',
+      })
+    }
+    // A run of an agent that is not a document keeps its server-route address.
+    expect(routeToHref({key: 'agent-run', runId: 'r1', serverUrl: 'https://api.example'})).toBe(
+      '/hm/agents/run/r1?server=https%3A%2F%2Fapi.example',
+    )
   })
 
   test('canonical agent navigation uses document URLs and preserves session and tool details', () => {
@@ -450,4 +471,23 @@ test('navigation never opens two Comments views', () => {
     },
   )
   expect(state.routes[1]).toMatchObject({key: 'comments', openComment: 'root', replyCommentId: 'child', panel: null})
+})
+
+describe('create-space links', () => {
+  test.each([
+    'https://hyper.media/hm/create-site',
+    'https://seed.hyper.media/hm/create-site/',
+    'https://example.com/hm/create-site?ref=home#cta',
+    '/hm/create-site',
+  ])('recognizes %s as the create-space action, not a document', (url) => {
+    expect(isCreateSpaceUrl(url)).toBe(true)
+    expect(hypermediaUrlToRoute(url)).toBeNull()
+  })
+
+  test.each(['https://hyper.media/hm/create-site-guide', 'https://hyper.media/create-site', 'hm://uid1/create-site'])(
+    'leaves %s alone',
+    (url) => {
+      expect(isCreateSpaceUrl(url)).toBe(false)
+    },
+  )
 })

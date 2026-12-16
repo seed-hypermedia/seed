@@ -1,3 +1,4 @@
+import {storeBlobsInArea} from '@shm/shared/api-publish-blobs'
 import {grpcClient} from '@/client.server'
 import {OWNER_KEY_NAME, bearerMatches, changeBase, siteUrlOps} from '@/enterprise-bootstrap.server'
 import {parseRequest} from '@/request'
@@ -48,7 +49,7 @@ export const action: ActionFunction = async ({request}) => {
     if (!config) throw new Error(`No config defined for ${hostname}`)
     const accountUid = config.registeredAccountUid
     if (!accountUid) {
-      return json({message: 'This site is not registered to a space yet'}, {status: 409})
+      return json({message: 'This server is not registered to a space yet'}, {status: 409})
     }
     const siteUrl = SITE_BASE_URL
     if (!siteUrl) throw new Error('SEED_BASE_URL is not set')
@@ -94,7 +95,7 @@ export const action: ActionFunction = async ({request}) => {
       {space: accountUid, path: '', genesis: base.genesis, version: change.cid.toString(), generation},
       signer,
     )
-    await grpcClient.daemon.storeBlobs({
+    await storeBlobsInArea(grpcClient, {
       blobs: [{cid: change.cid.toString(), data: change.bytes}, ...ref.blobs.map((b) => ({cid: b.cid, data: b.data}))],
     })
 

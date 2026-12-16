@@ -8,15 +8,21 @@ import {
   DocumentMachineInput,
   PushDocumentInput,
   retargetQueryBlockIncludesForPublish,
+  WriteDraftInput,
   WriteDraftOutput,
 } from '../document-machine'
 import {
   selectCanEditCurrentRoute,
+  selectCanToggleDraftHidden,
+  selectDraftBlocks,
   selectIsCollection,
+  selectIsUnpublishedDraft,
   selectPendingRemoteVersion,
   selectRenderableBlocks,
   selectShouldFocusDraftTitle,
   selectShouldUseDraftOverlay,
+  selectSaveStatus,
+  selectSaveIndicatorStatus,
 } from '../use-document-machine'
 import {HMBlockNode, HMDocument} from '@seed-hypermedia/client/hm-types'
 import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
@@ -43,7 +49,7 @@ const mockDocument = {
   updateTime: '2025-01-01T00:00:00Z',
   metadata: {name: 'Test Doc'},
   genesis: 'bafygenesis',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 } as unknown as HMDocument
 
 describe('document collection helpers', () => {
@@ -85,7 +91,7 @@ describe('document collection helpers', () => {
     expect(deriveDocumentType([], mockDocumentId)).toBe('document')
     expect(deriveDocumentType([paragraph], mockDocumentId)).toBe('document')
     expect(deriveDocumentType([queryWithIncludes([]), paragraph], mockDocumentId)).toBe('document')
-    expect(deriveDocumentType([queryWithIncludes([{space: '', path: 'doc'}])], mockDocumentId)).toBe('document')
+    expect(deriveDocumentType([queryWithIncludes([{space: '', path: 'doc'}])], mockDocumentId)).toBe('collection')
     expect(deriveDocumentType([queryWithIncludes([{space: mockDocumentId.uid, path: ''}])], mockDocumentId)).toBe(
       'document',
     )
@@ -342,6 +348,39 @@ describe('document collection helpers', () => {
     actor.stop()
   })
 
+  it('leaves a tool’s body to the editor when its settings change, so its documentation is not replaced', async () => {
+    const writeInputs: any[] = []
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<WriteDraftOutput, any>(async ({input}) => {
+          writeInputs.push(input)
+          return {id: 'tool-draft', content: []}
+        }),
+        publishDocument: fromPromise<HMDocument, any>(async () => mockDocument),
+        discardDraft: fromPromise<void, any>(async () => {}),
+      },
+      delays: {autosaveTimeout: 10, saveIndicatorDismiss: 10},
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true},
+    }).start()
+    // The published tool has no documentation yet; the draft on screen has some, in the editor.
+    loadDocument(actor, {
+      ...mockDocument,
+      metadata: {...mockDocument.metadata, type: 'hm://hyper.media/tool'},
+      content: [],
+    } as unknown as HMDocument)
+    await vi.waitFor(() => expect(actor.getSnapshot().matches('loaded')).toBe(true))
+
+    actor.send({type: 'edit.start'})
+    actor.send({type: 'change', metadata: {summary: 'Converts a document'}})
+
+    await vi.waitFor(() => expect(writeInputs).toHaveLength(1))
+    // No body is forced on the save: whoever writes the draft reads the editor.
+    expect(writeInputs[0].contentOverride).toBeUndefined()
+    actor.stop()
+  })
+
   it('derives a loaded collection without creating a style repair draft', async () => {
     const actor = createTestActor().start()
     const query = createDefaultCollectionQueryBlock('query')
@@ -388,6 +427,181 @@ function loadDocument(actor: ReturnType<typeof createTestActor>, doc = mockDocum
   actor.send({type: 'document.loaded', document: doc})
   actor.send({type: 'draft.resolved', draftId: null, content: null, cursorPosition: null})
 }
+
+describe('serialized draft writes', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void
+    let reject!: (reason: Error) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return {promise, resolve, reject}
+  }
+
+  it.each([undefined, 'existing-draft'])(
+    'does not publish a failed save (%s), and retries before publishing',
+    async (existingDraftId) => {
+      const firstWrite = deferred<WriteDraftOutput>()
+      const write = vi
+        .fn()
+        .mockImplementationOnce(() => firstWrite.promise)
+        .mockResolvedValue({id: existingDraftId ?? 'new-draft'})
+      const publish = vi.fn().mockResolvedValue({...mockDocument, version: 'published'})
+      const actor = createActor(
+        documentMachine.provide({
+          actors: {
+            writeDraft: fromPromise<WriteDraftOutput, WriteDraftInput>(({input}) => write(input)),
+            publishDocument: fromPromise(publish),
+          },
+        }),
+        {input: {documentId: mockDocumentId, canEdit: true, existingDraftId}},
+      ).start()
+      try {
+        loadDocument(actor)
+        actor.send({type: 'edit.start'})
+        actor.send({type: 'change', metadata: {name: 'Unsaved title'}})
+        actor.send({type: 'publish.start', pathOverride: ['first-attempt']})
+        firstWrite.reject(new Error('Disk unavailable'))
+        await waitFor(actor, (snapshot) => snapshot.matches({editing: {draft: 'failed'}}))
+
+        expect(publish).not.toHaveBeenCalled()
+        expect(selectSaveStatus(actor.getSnapshot())).toBe('changed')
+        expect(selectSaveIndicatorStatus(actor.getSnapshot())).toBe('hidden')
+        expect(actor.getSnapshot().context.pendingPublish).toBe(false)
+        expect(actor.getSnapshot().context.pendingPathOverride).toBeNull()
+
+        actor.send({type: 'publish.start', pathOverride: ['retry']})
+        await waitFor(actor, (snapshot) => snapshot.matches('loaded'))
+        expect(write).toHaveBeenCalledTimes(2)
+        expect(write.mock.calls[1]![0].metadata.name).toBe('Unsaved title')
+        expect(publish).toHaveBeenCalledTimes(1)
+        expect(publish.mock.calls[0]![0].input.pathOverride).toEqual(['retry'])
+      } finally {
+        actor.stop()
+      }
+    },
+  )
+
+  it('serializes navigation edits behind the first write and publishes the final snapshot', async () => {
+    const firstWrite = deferred<WriteDraftOutput>()
+    const secondWrite = deferred<WriteDraftOutput>()
+    const write = vi
+      .fn()
+      .mockImplementationOnce(() => firstWrite.promise)
+      .mockImplementationOnce(() => secondWrite.promise)
+    const publish = vi.fn().mockResolvedValue({...mockDocument, version: 'published'})
+    const actor = createActor(
+      documentMachine.provide({
+        actors: {
+          writeDraft: fromPromise<WriteDraftOutput, WriteDraftInput>(({input}) => write(input)),
+          publishDocument: fromPromise(publish),
+        },
+      }),
+      {input: {documentId: mockDocumentId, canEdit: true}},
+    ).start()
+    try {
+      loadDocument(actor)
+      actor.send({type: 'edit.start'})
+      actor.send({type: 'change', metadata: {name: 'First title'}})
+      actor.send({type: 'publish.start'})
+      actor.send({type: 'change.navigation', navigation: []})
+      actor.send({type: 'change', metadata: {name: 'Final title'}})
+      expect(write).toHaveBeenCalledTimes(1)
+
+      firstWrite.resolve({id: 'only-draft'})
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+      expect(write.mock.calls[1]![0]).toMatchObject({
+        draftId: 'only-draft',
+        navigation: [],
+        metadata: {name: 'Final title'},
+      })
+      expect(publish).not.toHaveBeenCalled()
+      secondWrite.resolve({id: 'only-draft'})
+      await waitFor(actor, (snapshot) => snapshot.matches('loaded'))
+      expect(publish).toHaveBeenCalledTimes(1)
+      expect(publish.mock.calls[0]![0].input.draftId).toBe('only-draft')
+    } finally {
+      actor.stop()
+    }
+  })
+
+  it.each([undefined, 'existing-draft'])(
+    'drains an in-flight write before hiding the draft (%s)',
+    async (existingDraftId) => {
+      const firstWrite = deferred<WriteDraftOutput>()
+      const secondWrite = deferred<WriteDraftOutput>()
+      const write = vi
+        .fn()
+        .mockImplementationOnce(() => firstWrite.promise)
+        .mockImplementationOnce(() => secondWrite.promise)
+      const publish = vi.fn().mockResolvedValue(mockDocument)
+      const pushExitContentToEditor = vi.fn()
+      const actor = createActor(
+        documentMachine.provide({
+          actions: {pushExitContentToEditor},
+          actors: {
+            writeDraft: fromPromise<WriteDraftOutput, WriteDraftInput>(({input}) => write(input)),
+            publishDocument: fromPromise(publish),
+          },
+        }),
+        {input: {documentId: mockDocumentId, canEdit: true, existingDraftId}},
+      ).start()
+      try {
+        loadDocument(actor)
+        actor.send({type: 'edit.start'})
+        actor.send({type: 'change', metadata: {name: 'First title'}})
+        actor.send({type: 'publish.start'})
+        actor.send({type: 'change', metadata: {name: 'Final title'}})
+        actor.send({type: 'draftHidden.set', hidden: true})
+        expect(write).toHaveBeenCalledTimes(1)
+        expect(actor.getSnapshot().matches({editing: {draft: 'saving'}})).toBe(true)
+
+        const draftId = existingDraftId ?? 'new-draft'
+        firstWrite.resolve({id: draftId})
+        await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2))
+        expect(write.mock.calls[1]![0]).toMatchObject({draftId, metadata: {name: 'Final title'}})
+        expect(pushExitContentToEditor).not.toHaveBeenCalled()
+        secondWrite.resolve({id: draftId})
+        await waitFor(actor, (snapshot) => snapshot.matches('loaded'))
+        expect(actor.getSnapshot().context.draftHidden).toBe(true)
+        expect(pushExitContentToEditor).toHaveBeenCalledTimes(1)
+        expect(publish).not.toHaveBeenCalled()
+      } finally {
+        actor.stop()
+      }
+    },
+  )
+
+  it('does not flush a queued publish when a rebase conflict arrives during the save', async () => {
+    const saved = deferred<WriteDraftOutput>()
+    const publish = vi.fn().mockResolvedValue(mockDocument)
+    const actor = createActor(
+      documentMachine.provide({
+        actors: {
+          writeDraft: fromPromise<WriteDraftOutput, WriteDraftInput>(() => saved.promise),
+          publishDocument: fromPromise(publish),
+        },
+      }),
+      {input: {documentId: mockDocumentId, canEdit: true}},
+    ).start()
+    try {
+      loadDocument(actor)
+      actor.send({type: 'edit.start'})
+      actor.send({type: 'change', metadata: {name: 'Local edit'}})
+      actor.send({type: 'publish.start', pathOverride: ['blocked']})
+      actor.send({type: 'rebase.detectConflict', conflictedBlockIds: ['block'], author: null})
+      saved.resolve({id: 'conflicted-draft'})
+      await waitFor(actor, (snapshot) => snapshot.matches({editing: {draft: 'idle'}}))
+      expect(publish).not.toHaveBeenCalled()
+      expect(actor.getSnapshot().matches({editing: {rebase: 'conflict'}})).toBe(true)
+      expect(actor.getSnapshot().context.pendingPublish).toBe(false)
+      expect(actor.getSnapshot().context.pendingPathOverride).toBeNull()
+    } finally {
+      actor.stop()
+    }
+  })
+})
 
 describe('retargetQueryBlockIncludesForPublish', () => {
   const draftId = {...mockDocumentId, path: ['parent', '-draft-123']}
@@ -526,6 +740,24 @@ describe('DocumentLifecycle machine', () => {
     expect(actor.getSnapshot().context.documentReady).toBe(true)
     expect(actor.getSnapshot().context.draftReady).toBe(false)
     expect(actor.getSnapshot().context.document).toBe(mockDocument)
+    actor.stop()
+  })
+
+  it('replaces a draft placeholder with the published document that loads before edit permission', () => {
+    const actor = createTestActor({canEdit: false, existingDraftId: 'draft-1'})
+    actor.start()
+    const placeholder = {...mockDocument, version: '', metadata: {}} as HMDocument
+    actor.send({type: 'document.loaded', document: placeholder})
+    actor.send({type: 'draft.resolved', draftId: 'draft-1', content: [], cursorPosition: null})
+    expect(actor.getSnapshot().matches('loaded')).toBe(true)
+
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'capability.changed', canEdit: true})
+
+    expect(actor.getSnapshot().matches('editing')).toBe(true)
+    expect(selectIsUnpublishedDraft(actor.getSnapshot())).toBe(false)
+    expect(actor.getSnapshot().context.document?.metadata.name).toBe('Test Doc')
+    expect(actor.getSnapshot().context.publishedVersion).toBe(mockDocument.version)
     actor.stop()
   })
 
@@ -1002,7 +1234,7 @@ describe('DocumentLifecycle machine', () => {
     actor.stop()
   })
 
-  it('editing.changed → autosave timeout → editing.creating (no draftId)', async () => {
+  it('editing.changed → autosave timeout → editing.saving (no draftId)', async () => {
     const actor = createTestActor()
     actor.start()
     loadDocument(actor)
@@ -1014,7 +1246,7 @@ describe('DocumentLifecycle machine', () => {
     expect(actor.getSnapshot().value).toEqual({
       editing: {draft: 'idle', saveIndicator: 'hidden', rebase: 'idle', rename: 'idle'},
     })
-    // After creating completes, it goes to idle with draftId set
+    // After the first save completes, it goes to idle with draftId set
     expect(actor.getSnapshot().context.draftId).toBe('draft-123')
     expect(actor.getSnapshot().context.draftCreated).toBe(true)
     actor.stop()
@@ -1066,6 +1298,87 @@ describe('DocumentLifecycle machine', () => {
     expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}})
     expect(actor.getSnapshot().context.draftId).toBeNull()
     expect(actor.getSnapshot().context.draftCreated).toBe(false)
+    actor.stop()
+  })
+
+  it('publishing with keptDraftContent keeps the draft rebased onto the published version', async () => {
+    const publishedNode: HMBlockNode = {
+      block: {id: 'published', type: 'Paragraph', text: 'published text', attributes: {}},
+      children: [],
+    }
+    const cardNode: HMBlockNode = {
+      block: {
+        id: 'card',
+        type: 'Embed',
+        link: 'hm://z6Mktest/child',
+        attributes: {view: 'Card', draftId: 'child-draft'},
+      },
+      children: [{block: {id: 'nested', type: 'Paragraph', text: 'in card', attributes: {}}, children: []}],
+    }
+    const publishedDocument = {
+      ...mockDocument,
+      content: [publishedNode],
+      version: 'bafynew',
+    }
+    const keptDraftContent = [publishedNode, cardNode]
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<{id: string}, any>(async () => ({id: 'my-draft'})),
+        publishDocument: fromPromise<HMDocument & {keptDraftContent?: HMBlockNode[]}, any>(async () => ({
+          ...publishedDocument,
+          keptDraftContent,
+        })),
+      },
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, existingDraftId: 'my-draft', maintenanceRevision: 3},
+    })
+    actor.start()
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'childDraftRefs.changed', draftIds: ['child-draft']})
+    actor.send({type: 'publish.start'})
+
+    await new Promise((r) => setTimeout(r, 50))
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    // The draft survives: its content is the kept draft (cards included),
+    // rebased onto the version just published.
+    expect(snapshot.context.draftId).toBe('my-draft')
+    expect(snapshot.context.draftContent).toEqual(keptDraftContent)
+    expect(snapshot.context.deps).toEqual(['bafynew'])
+    expect(snapshot.context.baseBlocks).toEqual(publishedDocument.content)
+    expect(snapshot.context.document).toMatchObject(publishedDocument)
+    expect(snapshot.context.publishedVersion).toBe('bafynew')
+    expect(snapshot.context.mineTouchedIds).toEqual([])
+    expect(snapshot.context.pendingDeletedChildDraftIds).toEqual([])
+    expect(snapshot.context.removedChildDocumentIds).toEqual([])
+    // The maintenance epoch and the still-referenced child drafts survive: the
+    // cards stay in the draft, so autosaves and removals must keep tracking them.
+    expect(snapshot.context.maintenanceRevision).toBe(3)
+    expect(snapshot.context.referencedChildDraftIds).toEqual(['child-draft'])
+    actor.stop()
+  })
+
+  it('publishing without keptDraftContent clears draft state as before', async () => {
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<{id: string}, any>(async () => ({id: 'my-draft'})),
+        publishDocument: fromPromise<HMDocument, any>(async () => ({...mockDocument, version: 'bafynew'})),
+      },
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, existingDraftId: 'my-draft'},
+    })
+    actor.start()
+    actor.send({type: 'document.loaded', document: mockDocument})
+    actor.send({type: 'publish.start'})
+
+    await new Promise((r) => setTimeout(r, 50))
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    expect(snapshot.context.draftId).toBeNull()
+    expect(snapshot.context.draftContent).toBeNull()
+    expect(snapshot.context.baseBlocks).toBeNull()
     actor.stop()
   })
 
@@ -1230,12 +1543,12 @@ describe('DocumentLifecycle machine', () => {
     // Click publish during the 500ms autosave debounce window.
     actor.send({type: 'publish.start', pathOverride: ['my', 'slug']})
     expect(actor.getSnapshot().context.pendingPublish).toBe(true)
-    // No draftId yet → flushed via creating.
+    // No draftId yet → flushed via saving.
     expect(actor.getSnapshot().value).toEqual({
-      editing: {draft: 'creating', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
+      editing: {draft: 'saving', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
     })
 
-    // Wait for create + raised _save.completed → publishing → cleaningUp → loaded.
+    // Wait for the successful write → publishing → cleaningUp → loaded.
     await new Promise((r) => setTimeout(r, 100))
     expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}})
     expect(publishCalls).toHaveLength(1)
@@ -1246,7 +1559,7 @@ describe('DocumentLifecycle machine', () => {
     actor.stop()
   })
 
-  it('publish.start while editing.creating queues + publishes once the create resolves', async () => {
+  it('publish.start while editing.saving queues + publishes once the create resolves', async () => {
     const publishCalls: any[] = []
     const machine = documentMachine.provide({
       actors: {
@@ -1272,16 +1585,16 @@ describe('DocumentLifecycle machine', () => {
     actor.send({type: 'draft.resolved', draftId: null, content: null, cursorPosition: null})
     actor.send({type: 'edit.start'})
     actor.send({type: 'change'})
-    // Wait for autosave to enter `creating`.
+    // Wait for autosave to enter `saving`.
     await new Promise((r) => setTimeout(r, 25))
     expect(actor.getSnapshot().value).toEqual({
-      editing: {draft: 'creating', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
+      editing: {draft: 'saving', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
     })
 
     actor.send({type: 'publish.start'})
-    // Stays in creating, just flips the flag.
+    // Stays in saving, just flips the flag.
     expect(actor.getSnapshot().value).toEqual({
-      editing: {draft: 'creating', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
+      editing: {draft: 'saving', saveIndicator: 'saving', rebase: 'idle', rename: 'idle'},
     })
     expect(actor.getSnapshot().context.pendingPublish).toBe(true)
 
@@ -1670,7 +1983,8 @@ describe('DocumentLifecycle machine', () => {
     actor.send({type: 'childDraftRefs.changed', draftIds: ['child-b']})
     actor.send({type: 'edit.discard'})
     await new Promise((r) => setTimeout(r, 0))
-    expect(discardInput).toEqual({draftId: 'parent-draft', deletedChildDraftIds: ['child-a']})
+    // Discarding deletes both the removed-card drafts and the still-referenced ones.
+    expect(discardInput).toEqual({draftId: 'parent-draft', deletedChildDraftIds: ['child-a', 'child-b']})
     expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}})
     actor.stop()
   })
@@ -1741,7 +2055,7 @@ describe('DocumentLifecycle machine', () => {
     // Initially: changed, indicator hidden
     expect(actor.getSnapshot().matches({editing: {saveIndicator: 'hidden'}})).toBe(true)
 
-    // After autosave triggers (50ms) → creating entry raises _save.started → indicator: saving
+    // After autosave triggers (50ms) → saving entry raises _save.started → indicator: saving
     // Actor is still running (takes 100ms), so indicator stays in saving
     await new Promise((r) => setTimeout(r, 70))
     expect(actor.getSnapshot().matches({editing: {saveIndicator: 'saving'}})).toBe(true)
@@ -2692,7 +3006,7 @@ describe('draft hidden preview (draftHidden)', () => {
       actors: {
         writeDraft: fromPromise<WriteDraftOutput, any>(async ({input}) => {
           writeInputs.push(input)
-          return {id: 'draft-safe'}
+          return {id: input.draftId ?? 'draft-safe'}
         }),
         publishDocument: fromPromise<HMDocument, any>(async () => mockDocument),
         discardDraft: fromPromise<void, any>(async () => {}),
@@ -2712,7 +3026,7 @@ describe('draft hidden preview (draftHidden)', () => {
     expect(writeInputs[0].metadata).toMatchObject({name: 'Unsaved title'})
     expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
     expect(snapshot.context.draftHidden).toBe(true)
-    // An existing draft keeps its id; `saving` does not reassign it.
+    // Updating an existing draft returns the same id.
     expect(snapshot.context.draftId).toBe('draft-1')
     actor.stop()
   })
@@ -2778,6 +3092,137 @@ describe('draft hidden preview (draftHidden)', () => {
     expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
     expect(snapshot.context.draftHidden).toBe(true)
     expect(selectRenderableBlocks(snapshot)).toBe(publishedBlocks)
+    actor.stop()
+  })
+
+  it('ignores publish.start while hidden even with a persisted draft', () => {
+    const publishInputs: any[] = []
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<WriteDraftOutput, any>(async () => ({id: 'draft-1'})),
+        publishDocument: fromPromise<HMDocument, any>(async ({input}) => {
+          publishInputs.push(input)
+          return mockDocument
+        }),
+        discardDraft: fromPromise<void, any>(async () => {}),
+      },
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, isLatest: true, routeVersion: null},
+    })
+    actor.start()
+    startEditingWithDraft(actor)
+    actor.send({type: 'draftHidden.set', hidden: true})
+    expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}})
+
+    actor.send({type: 'publish.start', pathOverride: ['doc', 'custom-slug']})
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    expect(snapshot.context.draftHidden).toBe(true)
+    expect(publishInputs).toHaveLength(0)
+    actor.stop()
+  })
+
+  it('ignores publish.start during the hide flush, while saving out of editing', async () => {
+    const publishInputs: any[] = []
+    let resolveWrite: ((output: WriteDraftOutput) => void) | null = null
+    const machine = documentMachine.provide({
+      actors: {
+        writeDraft: fromPromise<WriteDraftOutput, any>(
+          () =>
+            new Promise((resolve) => {
+              resolveWrite = resolve
+            }),
+        ),
+        publishDocument: fromPromise<HMDocument, any>(async ({input}) => {
+          publishInputs.push(input)
+          return mockDocument
+        }),
+        discardDraft: fromPromise<void, any>(async () => {}),
+      },
+      delays: {autosaveTimeout: 10, saveIndicatorDismiss: 10},
+    })
+    const actor = createActor(machine, {
+      input: {documentId: mockDocumentId, canEdit: true, isLatest: true, routeVersion: null},
+    })
+    actor.start()
+    startEditingWithDraft(actor)
+    actor.send({type: 'change', metadata: {name: 'Unsaved title'}})
+    // Hiding a dirty draft flushes the pending save first: the machine sits in
+    // editing.draft.saving with draftHidden already true.
+    actor.send({type: 'draftHidden.set', hidden: true})
+    expect(actor.getSnapshot().matches({editing: {draft: 'saving'}})).toBe(true)
+    expect(actor.getSnapshot().context.draftHidden).toBe(true)
+
+    actor.send({type: 'publish.start'})
+    expect(actor.getSnapshot().context.pendingPublish).toBe(false)
+
+    resolveWrite!({id: 'draft-1'})
+    await vi.waitFor(() => expect(actor.getSnapshot().value).toEqual({loaded: {rename: 'idle'}}))
+    expect(actor.getSnapshot().context.draftHidden).toBe(true)
+    expect(publishInputs).toHaveLength(0)
+    actor.stop()
+  })
+
+  it('ignores publish.start while hidden without a persisted draft', () => {
+    const actor = createTestActor()
+    actor.start()
+    loadDocument(actor, publishedDoc)
+    actor.send({type: 'draftHidden.set', hidden: true})
+    expect(actor.getSnapshot().context.draftHidden).toBe(true)
+
+    actor.send({type: 'publish.start'})
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.value).toEqual({loaded: {rename: 'idle'}})
+    expect(snapshot.context.draftHidden).toBe(true)
+    actor.stop()
+  })
+
+  it('selectCanToggleDraftHidden requires a draft, a published version, an editable latest route', () => {
+    const actor = createTestActor()
+    actor.start()
+    startEditingWithDraft(actor)
+    expect(selectCanToggleDraftHidden(actor.getSnapshot())).toBe(true)
+
+    // No published version → nothing to preview.
+    const unpublished = createTestActor()
+    unpublished.start()
+    unpublished.send({type: 'document.loaded', document: {...publishedDoc, version: ''} as HMDocument})
+    unpublished.send({type: 'draft.resolved', draftId: 'draft-1', content: draftBlocks, cursorPosition: null})
+    expect(selectCanToggleDraftHidden(unpublished.getSnapshot())).toBe(false)
+    unpublished.stop()
+
+    // No draft → nothing to show back.
+    const noDraft = createTestActor()
+    noDraft.start()
+    loadDocument(noDraft, publishedDoc)
+    expect(selectCanToggleDraftHidden(noDraft.getSnapshot())).toBe(false)
+    noDraft.stop()
+
+    // Old-version route → the draft does not apply here.
+    actor.send({type: 'version.changed', isLatest: false, routeVersion: 'old-version'})
+    expect(selectCanToggleDraftHidden(actor.getSnapshot())).toBe(false)
+    actor.send({type: 'version.changed', isLatest: true, routeVersion: null})
+    expect(selectCanToggleDraftHidden(actor.getSnapshot())).toBe(true)
+
+    // Read-only → no editing affordances.
+    actor.send({type: 'capability.changed', canEdit: false})
+    expect(selectCanToggleDraftHidden(actor.getSnapshot())).toBe(false)
+    actor.stop()
+  })
+
+  it('selectDraftBlocks returns the draft content even while hidden', () => {
+    const actor = createTestActor()
+    actor.start()
+    startEditingWithDraft(actor)
+    expect(selectDraftBlocks(actor.getSnapshot())).toBe(draftBlocks)
+
+    actor.send({type: 'draftHidden.set', hidden: true})
+    const snapshot = actor.getSnapshot()
+    expect(snapshot.context.draftHidden).toBe(true)
+    // The renderable view shows the published doc, the draft blocks stay readable.
+    expect(selectRenderableBlocks(snapshot)).toBe(publishedBlocks)
+    expect(selectDraftBlocks(snapshot)).toBe(draftBlocks)
     actor.stop()
   })
 })

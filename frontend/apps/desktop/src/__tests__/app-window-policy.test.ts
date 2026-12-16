@@ -2,7 +2,12 @@ import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import path from 'node:path'
 import {describe, expect, it} from 'vitest'
-import {appContentSecurityPolicy, isAllowedFrameURL, type AppWindowPolicy} from '../app-window-policy'
+import {
+  appContentSecurityPolicy,
+  isAllowedFrameURL,
+  isEmbedProviderLink,
+  type AppWindowPolicy,
+} from '../app-window-policy'
 
 const policy: AppWindowPolicy = {
   appOrigin: 'http://localhost:17654',
@@ -83,4 +88,26 @@ it('pins the exact loading bootstrap without permitting other inline scripts', (
   const hash = createHash('sha256').update(script).digest('base64')
   expect(html).toContain(`script-src 'self' 'sha256-${hash}'`)
   expect(html).not.toContain("script-src 'self' 'unsafe-inline'")
+})
+
+describe('isEmbedProviderLink', () => {
+  const tweet = 'https://platform.twitter.com/embed/Tweet.html?id=1'
+  it('lets an embed open links of its own provider only', () => {
+    expect(isEmbedProviderLink('https://x.com/user/status/1', tweet)).toBe(true)
+    expect(isEmbedProviderLink('https://t.co/abc', tweet)).toBe(true)
+    expect(isEmbedProviderLink('https://twitter.com/user', tweet)).toBe(true)
+    expect(isEmbedProviderLink('https://www.instagram.com/p/1', tweet)).toBe(false)
+    expect(isEmbedProviderLink('https://evil.example/x.com', tweet)).toBe(false)
+    expect(isEmbedProviderLink('https://x.com.evil.example/', tweet)).toBe(false)
+    expect(isEmbedProviderLink('javascript:alert(1)', tweet)).toBe(false)
+    expect(isEmbedProviderLink('https://www.instagram.com/p/1', 'https://www.instagram.com/p/1/embed')).toBe(true)
+    expect(isEmbedProviderLink('https://www.youtube.com/watch?v=1', 'https://www.youtube-nocookie.com/embed/1')).toBe(
+      true,
+    )
+  })
+
+  it('refuses frames that are not supported embeds', () => {
+    expect(isEmbedProviderLink('https://x.com/user/status/1', 'https://evil.example/embed')).toBe(false)
+    expect(isEmbedProviderLink('https://x.com/user/status/1', '')).toBe(false)
+  })
 })

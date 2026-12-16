@@ -1,4 +1,5 @@
-import {DAEMON_FILE_UPLOAD_URL, IS_PROD_DESKTOP} from '@shm/shared/constants'
+import {IS_PROD_DESKTOP} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {Extension} from '@tiptap/core'
 import {Plugin, PluginKey} from 'prosemirror-state'
 
@@ -253,7 +254,7 @@ async function uploadMedia(file: File) {
   const formData = new FormData()
   formData.append('file', file)
 
-  const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+  const response = await fetch(daemonFileUploadUrl(), {
     method: 'POST',
     body: formData,
   })

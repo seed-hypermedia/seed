@@ -11,6 +11,7 @@ import {
   inferAttributeType,
   moveQueryTableColumn,
   queryTableItemMatchesSearch,
+  queryTableValueToDisplayString,
 } from '../query-block-table-model'
 
 function item(name: string, metadata: Record<string, unknown>): HMDocumentInfo {
@@ -28,7 +29,7 @@ function item(name: string, metadata: Record<string, unknown>): HMDocumentInfo {
     activitySummary: {commentCount: 0, latestCommentTime: null},
     generationInfo: {},
     metadata: {name, ...metadata},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 
@@ -165,6 +166,22 @@ describe('query block table model', () => {
     expect(getQueryTableAccountIds('Ready', context)).toEqual([])
   })
 
+  it('labels known account refs and preserves non-account and unknown refs in mixed values', () => {
+    const context = {accountsMetadata: {alice: {id: hmId('alice'), metadata: {name: 'Alice'}}}}
+    expect(queryTableValueToDisplayString('hm://alice', context)).toBe('Alice')
+    expect(queryTableValueToDisplayString('hm://alice?v=version', context)).toBe('Alice')
+    expect(queryTableValueToDisplayString('hm://alice#block', context)).toBe('Alice')
+    expect(queryTableValueToDisplayString('hm://missing?v=version', context)).toBe('hm://missing?v=version')
+    expect(queryTableValueToDisplayString('hm://alice/note?v=version', context)).toBe('hm://alice/note?v=version')
+    expect(queryTableValueToDisplayString('hm://alice')).toBe('hm://alice')
+    expect(queryTableValueToDisplayString(['hm://alice', 'hm://missing', 'hm://alice/note', 'Ready'], context)).toBe(
+      'Alice, hm://missing, hm://alice/note, Ready',
+    )
+    expect(
+      queryTableValueToDisplayString('hm://alice', {accountsMetadata: {alice: {id: hmId('alice'), metadata: {}}}}),
+    ).toBe('hm://alice')
+  })
+
   it('searches all row data, including values belonging to hidden columns', () => {
     expect(queryTableItemMatchesSearch(item('One', {secret: 'Needle'}), 'needle', buildQueryTableColumns())).toBe(true)
   })
@@ -212,6 +229,38 @@ describe('query block table model', () => {
       'title',
       'updated',
     ])
+  })
+})
+
+describe('buildQueryTableColumns attribute key discovery', () => {
+  it('lists keys saved on any item, including keys empty on every item', () => {
+    const columns = buildQueryTableColumns([
+      item('One', {Priority: 'High', Assignee: '', Empty: null, Blank: []}),
+      item('Two', {Priority: 'Low', Assignee: '', Empty: '', Blank: []}),
+      item('Three', {Object: {id: 'x'}, Assignee: ''}),
+    ])
+    expect(
+      columns
+        .filter((c) => c.id.startsWith('metadata:'))
+        .map((c) => c.label)
+        .sort(),
+    ).toEqual(['Assignee', 'Blank', 'Empty', 'Object', 'Priority'].sort())
+  })
+
+  it('never lists schema-binding keys, whether they come from items or from filterOptions metadata keys', () => {
+    const columns = buildQueryTableColumns(
+      [
+        item('One', {
+          attributesSchema: 'hm://hyper.media/example/article',
+          childAttributesSchema: 'hm://hyper.media/example/article',
+        }),
+      ],
+      {
+        'metadata:attributesSchema': {type: 'text', values: ['hm://hyper.media/example/article']},
+        'metadata:childAttributesSchema': {type: 'text', values: ['hm://hyper.media/example/article']},
+      },
+    )
+    expect(columns.filter((c) => c.id.startsWith('metadata:')).map((c) => c.label)).toEqual([])
   })
 })
 

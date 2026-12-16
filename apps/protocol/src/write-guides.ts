@@ -19,7 +19,7 @@ const preamble = `All Seed resource operations use the write verb. The common sh
 }
 \`\`\`
 
-The address identifies the signed account and, for document operations, usually the document. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
+The address identifies the signed account and, for document operations, usually the document. The web address of a document on a Seed site (\`https://<site>/<path>\`) works as the address: the write happens at its hm:// address, in the space of that site, and the result's \`id\` names it. When the user gave a web address, pass it as it is and never rebuild its path under another account. Select an enabled signer with \`options.signer.publicKey\` or \`options.signer.profileName\`. Put fields for dotted actions in \`options.input\`, not loose inside \`options\`. Use top-level \`dryRun: true\` to validate an hm:// operation without publishing.`
 
 /** Detailed Seed write guides, loaded progressively through reads of ~/tools/write/<resource>. */
 export const writeGuideRegistry = {
@@ -41,10 +41,14 @@ Memory addresses stay private to the agent and use \`~/memory/<path>\`.
 Memory writes are not public and do not use \`dryRun\` or a signer. A write replaces the entire target file.`,
   },
   tools: {
-    summary: 'Make a tool: a tool is a resource in an app or an agent, never a private file.',
+    summary: 'Make a tool: a Seed document with a description, documentation, schemas and code, never a private file.',
     markdown: `# Making tools
 
-A tool is always a **resource**: a Seed document typed \`hm://hyper.media/tool\` that lives in an **app** (a document typed \`hm://hyper.media/app\`) or in an **agent** (your own agent document works). It has a name, a summary, an input schema, an optional output schema, and code, and its host lists it with a card embed. There are no private tools: \`~/tools/<name>\` cannot be written, and "make me a tool" always means publishing a tool resource. Read \`~/tools/write/apps\` for the steps.
+Before you make a tool, check that nobody has published one that does the job: \`query\` with \`q: "type=hm://hyper.media/tool"\` lists published tools. If one fits, recommend it to your user instead of writing another; they decide whether to add it to you or to an app.
+
+Read \`hm://hyper.media/tool\` first. That page says what a tool is made of and the rules it must follow: a precise name and description, its documentation as the document body, its schemas, and the settings and secrets it declares. This guide and \`~/tools/write/apps\` hold the write calls.
+
+A tool is always a **resource**: a Seed document typed \`hm://hyper.media/tool\`. It has a name, a summary, a body that documents it, an input schema, an optional output schema, and code. An **app** (a document typed \`hm://hyper.media/app\`) or an **agent** (your own agent document works) uses it by listing it with a card embed: write the tool directly under that host, or link one that lives elsewhere. There are no private tools: \`~/tools/<name>\` cannot be written, and "make me a tool" always means publishing a tool resource. Read \`~/tools/write/apps\` for the steps.
 
 Your built-in callables (search, web_search, web_read, execute, browser, …) and the tools of your MCP servers are part of you, not resources; read \`~/tools/<name>\` for their contracts.
 
@@ -91,7 +95,7 @@ A trigger's \`continuation\` decides what a firing does. The default starts a th
 {"address":"~/triggers/deploy-hook","content":"{\"source\":{\"type\":\"webhook\"},\"continuation\":{\"kind\":\"tool\",\"tool\":\"record-deploy\",\"input\":{\"payload\":\"$event.payload\"},\"onFailure\":\"thread\"},\"prompt\":\"The deploy recorder failed; investigate and fix the record.\"}"}
 \`\`\`
 
-Replace the stored trigger to edit it, write with \`enabled: false\` to disable it, or use \`options: {delete: true}\` to remove it. An edit keeps the kind of source that starts the trigger; switching kinds needs \`options: {replaceSource: true}\`, and interval schedules under 5 minutes need \`options: {frequentSchedule: true}\`, only when the user asked for exactly that. Writes to ~/triggers do not use a signer. A stored trigger that a document can express is published as a trigger document under you once you can write your document, and from then on it is that document.`,
+Replace the stored trigger to edit it (address it by name or id), add \`name\` to the content to rename it, write with \`enabled: false\` to disable it, or use \`options: {delete: true}\` to remove it. An edit keeps the kind of source that starts the trigger; switching kinds needs \`options: {replaceSource: true}\`, and interval schedules under 5 minutes need \`options: {frequentSchedule: true}\`, only when the user asked for exactly that. Writes to ~/triggers do not use a signer. A stored trigger that a document can express is published as a trigger document under you once you can write your document, and from then on it is that document.`,
   },
   ipfs: {
     summary: 'Publish a file to IPFS, or a JSON object: a schema, an object that follows one, or a signed blob.',
@@ -107,7 +111,9 @@ Write to \`ipfs://\` with exactly one source:
 {"address":"ipfs://","options":{"fromPath":"~/memory/site-assets/icon.png"}}
 \`\`\`
 
-The result includes the CID and \`ipfs://\` URL. Publishing is public and requires the agent's publish grant. File publishing has no \`dryRun\` and no signer.
+The result includes the CID and \`ipfs://\` URL. Publishing requires the agent's publish grant. File publishing has no \`dryRun\` and signs nothing.
+
+Every \`write ipfs://\` stores its blobs in an area of a space, which decides who reads them. \`options.space\` names the account (by default the signer's: the identity \`options.signer\` chooses, else yours, else your owner's when you have none) and \`options.area\` the area: \`public\`, \`default\` (the default) or \`private\`. Publish into the space and area of the document that will link the blob: the default area is where documents go unless they are made public or private.
 
 The gateway serves a file only once public Hypermedia content references it (a document image, a comment, a profile icon); an \`ipfs://\` URL on its own does not display anywhere yet. To show your user a file from memory in this chat, do not publish it — reference its memory path in markdown instead: \`![caption](~/memory/path/to/image.png)\`.
 
@@ -119,7 +125,7 @@ A JSON object in \`content\` publishes as one content-addressed DAG-CBOR blob (d
 - \`options.sign: true\` — a signed blob: the object's own fields are wrapped in the Hypermedia signed-blob envelope (\`type\`, \`signer\`, \`ts\`, \`sig\`) and signed by one of the agent's identities (\`options.signer\` chooses one as for hm:// writes). \`type\` comes from the schema when it pins one (a signed type extends \`blob\` and fixes \`type\` to a literal), else from \`options.type\`. Leave \`signer\`, \`ts\` and \`sig\` out of the content. The result carries the CID, \`signer\`, \`ts\` and \`blobType\`.
 - \`dryRun: true\` validates and returns the CID and the exact value that would publish, without publishing.
 
-Define a type: publish its schema as an object that follows \`schema\`, then bind it to a page with a document write whose \`options.metadata.schemaDefinition\` is the schema's \`ipfs://<cid>\`. The page's \`hm://\` URL is the type's name from then on. To change the type, publish the new schema and update that same page's \`schemaDefinition\`: the page's version history is the schema's history, and everything bound to its URL follows. Don't publish a second type page with a version suffix; pin \`?v=<version>\` or the CID where a fixed contract is needed.
+Define a type in one document write: pass the schema object itself as \`options.metadata.schemaDefinition\` (see \`~/tools/write/documents\`, Typed documents). The write validates it against \`schema\`, publishes it beside the document, and stores its \`ipfs://<cid>\`. Don't publish a type's schema on its own with \`write ipfs://\` first: a blob nothing links to is not public, so the server cannot read it, and a document write pointing at it is refused. The page's \`hm://\` URL is the type's name from then on. To change the type, update that same page with the new schema object as its \`schemaDefinition\`: the page's version history is the schema's history, and everything bound to its URL follows. Don't publish a second type page with a version suffix; pin \`?v=<version>\` or the CID where a fixed contract is needed.
 
 \`\`\`json
 {"address":"ipfs://","content":"{\\"type\\":\\"hm://hyper.media/struct\\",\\"properties\\":{\\"name\\":{\\"value\\":{\\"type\\":\\"hm://hyper.media/string\\"},\\"required\\":true}}}","options":{"schema":"schema"}}
@@ -151,17 +157,74 @@ Use this guide for document bodies, names, metadata, paths, and document lifecyc
 
 Omit \`options.action\` (or use \`document\`). Write markdown in \`content\`; pass the required document name in \`options.name\`. Additional attributes such as summary, icon, or cover belong in \`options.metadata\`. Parent documents must exist before nested paths.
 
+## Every document has a place
+
+A document has two kinds of parent. Its **path parent** is the document one path segment up (\`/projects/tb\` for \`/projects/tb/report\`; the home document for a top-level path): that is only its address. Its **Card parent** is a document whose body holds a Card embed of it. People find documents by following Cards down from the home document, so a document that no Card reaches is invisible: its parent does not show it, and the sidebar does not list it. A sub-document that is not a Card in its parent is not finished.
+
+Create does this for you. It adds a Card of the new document at the end of its path parent, in the same publish, and the result says so in \`placedIn\` and \`placement\`. Read them and tell the user where the document is shown.
+
+- To show the document somewhere other than its path parent, pass \`options.parent: "hm://…"\` with the document that should hold the Card.
+- When you cannot write the parent, the create is refused and nothing is published. Pass \`options.parent\` with a document you can write, or ask for access. Do not work around it by writing somewhere nobody looks.
+- No Card is added when the parent already links the document, lists its children with a Query block, or is a typed collection. Under an app or an agent, only tools, pages, triggers and apps are listed: \`placement\` says "Not placed" for anything else, so pass \`options.parent\`.
+- The Card lands at the end of the parent. To put it where it belongs, update the parent with \`options.edits\` and move that block.
+- \`options.parent: false\` creates the document with no Card anywhere. That is a deliberate exception, for a document that is meant to be reached only by a link, an embed you are about to write, or its address: a scratch page, a record another document embeds, something the user asked to keep out of the navigation. Do not use it to get past a parent you cannot write, and say in your answer that the document is not shown by any parent.
+- To place a document that already exists, add this block to the document that should show it:
+
+\`\`\`
+<hm://SPACE_UID/projects/tb/report> <!-- id:report-card type:Embed attrs:{"view":"Card"} -->
+\`\`\`
+
+Never tell a user that sub-documents do not appear in their parent. They do, as Cards, and when one is missing that is a defect to fix.
+
 \`\`\`json
 {"address":"hm://SIGNER_UID/notes","content":"First paragraph.","options":{"name":"Notes","metadata":{"summary":"Working notes"},"signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
 \`\`\`
 
+## A document with sub-documents
+
+Every hm:// link is resolved before publishing, and a parent has to exist before its children. So a parent that links its children is written in this order, all in the same turn:
+
+1. Create the parent with its real text and no links to children that do not exist yet.
+2. Create each child. Each one is added to the parent as a Card.
+3. Update the parent with \`options.edits\` when the Cards belong elsewhere in it, or when its text should link the children too.
+
+Finish all three before you delegate, wait on another session, or start long work. A page that only lists its children needs no links: give it a Query block (\`mode: "Children"\`). \`options.allowMissingLinks\` is not for this. Read \`hm://hyper.media/agent/link-check\` for the whole rule.
+
 ## Update
 
-Use \`options.action: "update"\` at the existing document address. Supplying \`content\` replaces the whole body, so first read the current document and preserve block/table identity comments for retained content. Omit \`content\` to change only \`name\` or \`metadata\`.
+Use \`options.action: "update"\` at the existing document address, and read the document first. Its body changes in one of two ways. Omit both to change only \`name\` or \`metadata\`.
+
+### Edits: change blocks by id
+
+\`options.edits\` is the usual way. It changes the blocks it names and nothing else, so it costs as much as the change, not as much as the document, and the page of a long document that holds a block is enough to edit it. A block's id is the \`X\` of its \`<!-- id:X -->\` comment in the read.
+
+- \`{"replace": "ID", "content": "…"}\` rewrites one block. Its children stay. When \`content\` holds several blocks, the rest follow it.
+- \`{"after": "ID", "content": "…"}\`, \`{"before": "ID", …}\` and \`{"into": "ID", …}\` add blocks beside a block, or as its last children. A heading's section is its children: \`into\` a heading adds at the end of its section, and \`after\` a heading comes after the whole section.
+- \`{"move": "ID", "after": "ID"}\` (or \`before\`, \`into\`) moves a block with its children.
+- \`{"delete": "ID"}\` or \`{"delete": ["ID", "ID"]}\` deletes blocks with their children.
+
+\`content\` is markdown as a read prints it. Leave id comments off new blocks. Edits apply in order, each to the result of the one before, and all or none.
+
+\`\`\`json
+{"address":"hm://TARGET_UID/notes","options":{"action":"update","edits":[{"replace":"Ab3xYz12","content":"The corrected sentence."},{"after":"Ab3xYz12","content":"A new paragraph."},{"delete":"Qr5tUv78"}],"signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
+\`\`\`
+
+### Content: a whole new body
+
+\`content\` replaces the body, for a rewrite. Write back the markdown of the read with your changes:
+
+- Keep each \`<!-- id:… -->\` comment whole. It is the block's identity, and for a block markdown cannot show (a video, a query, an embed) it also holds the type and attributes: \`<!-- id:X type:Query attrs:{…} -->\`. A block that keeps its comment and its text is not stored again.
+- A block you leave out is deleted. A body that would delete more than half of the document's blocks is refused; pass \`options.force: true\` only when the document should lose them.
+- The lines between \`<!-- resolved: … -->\` and \`<!-- /resolved -->\` under an embed or a query show what it points at. They are not part of the document: writing them back, or dropping them, changes nothing, and text edited inside them is ignored. To change an embed or a query, change its own line.
+- A page of a paged read ends with a \`<!-- page: … -->\` line and is refused as a body. Use edits for a long document.
 
 \`\`\`json
 {"address":"hm://TARGET_UID/notes","content":"Complete replacement body.","options":{"action":"update","name":"Renamed Notes","signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
 \`\`\`
+
+### What the result says
+
+A content update, and a dry run of one, returns \`changes: {added, rewritten, moved, deleted}\` in blocks. Compare it with what you meant: a one-sentence fix that reports many blocks rewritten or deleted went wrong, and the previous version is still there to write back. Only what differs is stored (the site computes the change; when it cannot, the service builds it and a level whose order changed is stored whole, which reads the same). A write that changes nothing publishes nothing and returns \`unchanged: true\` with the document's current \`version\`; that is a success, do not retry it. Links and diagrams are checked only in the blocks the write stores.
 
 ## Many documents at once
 
@@ -218,7 +281,7 @@ Call it with \`delegate {title, script, input: {parent: "hm://SPACE_UID/tasks", 
 
 ## Apps, pages and tools
 
-A custom HTML page or a tool always belongs to an **app** (or an agent): there is no standalone page and no private tool. To build a page, put it in an app (use an existing one that fits, or make one); to make a tool, publish it as a resource in an app or an agent. Read \`~/tools/write/apps\` first, then \`~/tools/write/pages\` for the page itself. An app is a document typed \`hm://hyper.media/app\` whose card embeds list its tools and pages. Durable page data uses schema-bound Seed resources; create the data model and resources before the HTML.
+A custom HTML page belongs to an **app** (or an agent), and a tool is a Seed document that an app or an agent uses: there is no private tool. To build a page, put it in an app (use an existing one that fits, or make one); to make a tool, publish it as a resource in an app or an agent. Read \`hm://hyper.media/app\` first, and the pages it links for what you are building. Then read \`~/tools/write/apps\`, and \`~/tools/write/pages\` for the page itself. An app is a document typed \`hm://hyper.media/app\` whose card embeds list its tools and pages. Durable page data uses schema-bound Seed resources; create the data model and resources before the HTML.
 
 ## Typed documents
 
@@ -226,11 +289,17 @@ Any metadata key is allowed: \`options.metadata\` is merged into the document's 
 
 - \`attributesSchema\` — the type this document conforms to: the \`hm://\` URL of a schema document whose struct describes the document's attributes (an \`ipfs://\` schema CID also works, but it pins one version and hides the type's page).
 - \`childAttributesSchema\` — the type every direct child of this document conforms to, unless a child sets its own \`attributesSchema\`.
-- \`schemaDefinition\` — this document defines a type: the \`ipfs://<cid>\` of a schema blob (publish it first with \`write ipfs://\` and \`options.schema: "schema"\`; see \`~/tools/write/ipfs\`). A changed schema is an update of this same document, not a new one.
+- \`schemaDefinition\` — this document defines a type. Pass the Hypermedia schema object itself; the write validates it, publishes it with the document and stores its \`ipfs://<cid>\` (the result's \`inlineSchemas\` lists it). An existing schema's \`ipfs://<cid>\` also works, but only when public content already links it: a schema published alone with \`write ipfs://\` is not public and the write is refused. A changed schema is an update of this same document, not a new one.
+
+\`attributesSchema\` and \`childAttributesSchema\` take a schema object the same way, though a type document's \`hm://\` URL is usually better.
+
+\`\`\`json
+{"address":"hm://DATA_OWNER/types/task","content":"The task type.","options":{"name":"Task","metadata":{"schemaDefinition":{"type":"hm://hyper.media/struct","properties":{"name":{"value":{"type":"hm://hyper.media/string"},"required":true}}}}}}
+\`\`\`
 
 These keys already say what a document is. Don't add \`kind\` or \`type\` fields that repeat them, and don't give a folder a type of its own because it groups documents: a plain parent with \`childAttributesSchema\` is the collection.
 
-Conformance is advisory: a document that violates its type still publishes, and the result says so beside the id — \`schema\` ({schema, via, required, missing, violations}) and \`warnings\`, one line per violation (a \`schemaDefinition\` that is not a valid schema warns too). A \`dryRun\` reports the same, so check before publishing. A \`read\` of a typed document returns the same \`schema\` block.
+A write that would leave a document out of line with its type is refused, and nothing is published: the error lists each violation (a \`schemaDefinition\` that is not a valid schema is refused too). Fix the metadata to the type's allowed values: map the user's wording onto them ("in progress" is the type's "In Development" when that is the variant it offers) rather than writing their words verbatim. An update is refused only for violations it introduces, so editing a document that already violates its type in a field you don't touch still works. Pass \`options.force: true\` only when the user explicitly wants a nonconforming value; it publishes and returns the violations as \`warnings\`. A conforming or forced write reports \`schema\` ({schema, via, required, missing, violations}) beside the id, a \`dryRun\` reports the same without refusing, so check before publishing, and a \`read\` of a typed document returns the same \`schema\` block. A type that cannot be loaded only warns.
 
 \`\`\`json
 {"address":"hm://ACCOUNT_UID/people/bob","content":"Bob is a person.","options":{"name":"Bob","metadata":{"surname":"Smith","born":"1990-01-01","attributesSchema":"hm://ACCOUNT_UID/types/person"}},"dryRun":true}
@@ -238,9 +307,9 @@ Conformance is advisory: a document that violates its type still publishes, and 
 
 Document create/update (including memory files and draft publication) checks Image, Video and File blocks plus icon/cover metadata. HTTP(S) media checks GET the exact embedded URL (never substitute another gateway), require a successful nonempty response, and require image/video MIME types and recognized signatures. Requests use public destinations only, standard ports, no credentials, bounded redirects, at most 64 distinct URLs, four requests at once, a 20-second batch deadline and a 1024-byte sample. These checks do not prove full decoding, full-file hashes, future availability or browser playback. Embed blocks, ordinary text hyperlinks and assets inside custom HTML pages are outside this check.
 
-Native ipfs:// assets may not be served until a public document references them, so preflight marks them pending-publication rather than falsely rejecting an upload. After publication, media-bearing documents are read back at the committed version; their literal asset URLs are compared and checked again (native IPFS uses the configured HM gateway). The response's assetVerification distinguishes preflight, verified and unverified. A post-publication failure returns hypermedia_write_error with published: true, the committed id/version/cids and repair guidance: the document already exists; do not blindly retry creation. Dry runs check preflight only, including draft publication, and never claim read-back verification. skipLinkCheck does not bypass media checks.
+Native ipfs:// assets may not be served until a public document references them, so preflight marks them pending-publication rather than falsely rejecting an upload. After publication, media-bearing documents are read back at the committed version; their literal asset URLs are compared and checked again (native IPFS uses the configured HM gateway). The response's assetVerification distinguishes preflight, verified and unverified. A post-publication failure returns hypermedia_write_error with published: true, the committed id/version/cids and repair guidance: the document already exists; do not blindly retry creation. Dry runs check preflight only, including draft publication, and never claim read-back verification.
 
-Every hm:// link in document content is resolved before publishing. Use \`options.skipLinkCheck: true\` only when a linked resource is about to be created. Read the resulting document before citing block-level links because publishing can change block IDs.`,
+A link to an hm:// resource that does not exist refuses the whole write: see **A document with sub-documents** above. Only a link that must be published dead is named in \`options.allowMissingLinks: ["hm://…"]\`; the result lists it under missingLinks. Read the resulting document before citing block-level links because publishing can change block IDs.`,
   },
   pages: {
     summary: 'Build schema-first pages backed by Seed resources, then publish and test their UI.',
@@ -254,8 +323,8 @@ Every hm:// link in document content is resolved before publishing. Use \`option
 **Default: model first, resources second, UI third.** A request such as “build me a task tracker” means a working page backed by Seed data, not a browser-local demo. Use existing types and collections where suitable. Stateless calculators need no invented schema; local-only primary data requires an explicit user request.
 
 1. Infer the entities, fields, interactions, data owner/space and visibility from the user's specifications and current context. Model only what the current workflow needs: every type, field and constraint should serve a concrete action, query or invariant. Distinguish a shared collection from per-user collections. Follow **Resolve access before building the UI** below; do not ship a collection only the authoring agent can edit.
-2. Read ~/tools/write/ipfs. Publish each needed HM schema with write ipfs:// and options.schema: "schema"; bind the returned CID to a type document via metadata.schemaDefinition. These are Hypermedia schemas (type/properties/value/required), not JSON Schema. A record's fields are its document attributes, which hold text, whole numbers, booleans and nested fields — never lists: declare tags, ingredients or steps as a string field (one item per line, or comma-separated) or keep them in the record's body, and never as hm://hyper.media/list. Reuse existing types; to change one, update its type document in place rather than publishing a versioned sibling.
-3. Read ~/tools/write/documents. Create required parent documents, then a data collection with childAttributesSchema pointing to the type document. Store each independently editable record as a child document with structured metadata fields and optional body content. Do not pack the whole database into a JSON string, one localStorage entry or a comment thread. Schema conformance is advisory in today's document API: fix dry-run/read-back schema warnings before calling it valid.
+2. Read ~/tools/write/ipfs. Define each needed HM schema as a type document: one document write whose metadata.schemaDefinition is the schema object itself (it is validated and published with the document). These are Hypermedia schemas (type/properties/value/required), not JSON Schema. A record's fields are its document attributes, which hold text, whole numbers, booleans and nested fields — never lists: declare tags, ingredients or steps as a string field (one item per line, or comma-separated) or keep them in the record's body, and never as hm://hyper.media/list. Reuse existing types; to change one, update its type document in place rather than publishing a versioned sibling.
+3. Read ~/tools/write/documents. Create required parent documents, then a data collection with childAttributesSchema pointing to the type document. Store each independently editable record as a child document with structured metadata fields and optional body content. Do not pack the whole database into a JSON string, one localStorage entry or a comment thread. A record that does not conform to the collection's type is refused; fix it rather than forcing it.
 4. Keep real collection/type HM URLs in one place: constants in the bundle, or page metadata only when the code actually reads that configuration. Do not add redundant dataRoot/type/collection attributes. Build the HTML against these resources through seed.directory (list a collection), seed.resource (read one record) and seed.publishDocument(recordUrl, {name, metadata}) (create or edit a record). When publishing, pass options.pageData: ["hm://DATA_OWNER/collection", ...] for every writable collection. The publisher checks child-record write access for the agent owner, not the agent signing key, and stops publication when access is missing. Its structured missingAccess result includes whether an enabled identity can grant access and exact dry-run grant inputs; use these to offer the repair, then recheck access after authorized publication of the grant. This is an access preflight, not an interaction test; shared apps must verify access for their other intended users too. Keep the URLs stable across page revisions and preserve existing records. Respect collection visibility and runtime protocol capabilities; do not silently publish private records publicly. UI permission approval is separate from having protocol write authority.
 5. Exercise create → read → edit → read-back against the actual target, then reopen with local page state empty. Verify the same record through an ordinary Seed document/attributes view. Test deletion/archive and denied/error states where offered. A second host reading the same resource is sync evidence; browser refresh alone is not. Report which checks ran. Never report local state as Seed persistence, and never fall back to local-only saves when permission is denied or Seed is unavailable.
 
@@ -281,7 +350,7 @@ Local storage (including seed.storage) is optional for filters, theme, dismissed
 
 ## Schema-defined URL input
 
-Before publishing the HTML, define the page's input contract as an HM struct and publish it with write ipfs:// and options.schema: "schema". Bind it to a type resource through schemaDefinition, then set the page metadata.inputSchema to that resource's hm:// URL (or the schema's ipfs:// CID). The publisher sets metadata.type to "hm://hyper.media/page" and metadata.html to the bundle. No inputs uses the published empty contract "hm://hyper.media/page-input".
+Before publishing the HTML, define the page's input contract as an HM struct: write a type resource whose metadata.schemaDefinition is the struct object itself, then set the page metadata.inputSchema to that resource's hm:// URL. The publisher sets metadata.type to "hm://hyper.media/page" and metadata.html to the bundle. No inputs uses the published empty contract "hm://hyper.media/page-input".
 
 For example, an optional prompt field: {"type":"hm://hyper.media/struct","properties":{"prompt":{"value":{"type":"hm://hyper.media/string"}}}}. Other tools read inputSchema to discover valid inputs. URL fields are named p.<field>, and each value is JSON encoded then URL encoded: ?p.prompt=%22Hello%22&p.count=3. These fields cannot overwrite Seed's v, l or panel parameters. Never put secrets or durable records in URL state.
 
@@ -289,11 +358,13 @@ Use seed.input.get() to get {values, schema, errors}. Incoming malformed or sche
 
 ## Example: task schema and collection
 
-Adapt the fields/statuses to the requested tracker. Publish this schema with options.schema: "schema", then a type document at hm://DATA_OWNER/types/task with schemaDefinition: "ipfs://<returned CID>". Create parents first. Create hm://DATA_OWNER/tasks with childAttributesSchema: "hm://DATA_OWNER/types/task"; choose its privacy deliberately. Configure the bundle with those real URLs; page metadata is optional and should only be added if the code reads it. DATA_OWNER is the intended data space, not a guessed viewer or agent account.
+Adapt the fields/statuses to the requested tracker. Write a type document at hm://DATA_OWNER/types/task with this schema object as its metadata.schemaDefinition. Create parents first. Create hm://DATA_OWNER/tasks with childAttributesSchema: "hm://DATA_OWNER/types/task"; choose its privacy deliberately. Configure the bundle with those real URLs; page metadata is optional and should only be added if the code reads it. DATA_OWNER is the intended data space, not a guessed viewer or agent account.
 
 \`\`\`json
-{"type":"hm://hyper.media/struct","properties":{"name":{"value":{"type":"hm://hyper.media/string"},"required":true},"status":{"value":{"anyOf":["todo","doing","done","archived"]},"required":true}}}
+{"type":"hm://hyper.media/struct","properties":{"name":{"value":{"type":"hm://hyper.media/string"},"required":true},"status":{"value":{"anyOf":["todo","doing","done","archived"]},"required":true,"default":"todo"}}}
 \`\`\`
+
+A property may carry \`default\`: the value a new record starts with. It must match the property's \`value\` schema. Creating a document under the collection writes each default the write did not set as an ordinary attribute and returns them as \`defaultsApplied\`. Defaults only initialize: an update never applies them, a record that lacks the field still lacks it, and a required field stays required.
 
 The following data adapter uses the bridge's real protobuf change shapes. Pass the configured collection URL; its \`childAttributesSchema\` types every record, so records carry no type field of their own. The host resolves an existing writer capability for the selected viewer; it never creates a grant. No page approval can substitute for protocol write authority. Create parents and verify access during setup; never embed a secret or an agent signing key. If configuration lives in metadata, read the page document identified by seed.context().document. Use the initial resource only for configuration; mutable task reads use unversioned HM URLs.
 
@@ -308,6 +379,10 @@ async function createTaskData(seed, {dataRoot}) {
   return {
     async list() {
       return seed.directory(dataRoot)
+    },
+    // Calls render(records) now and after every change, whoever made it. Returns a stop function.
+    watch(render, onError) {
+      return seed.watch.directory(dataRoot, render, onError)
     },
     async create(name) {
       name = name.trim()
@@ -353,7 +428,7 @@ For pages that work on both web and desktop, use a single self-contained HTML pa
 
 Publication validates classic JavaScript syntax and rejects external assets for the default \`options.pageTarget: "web-desktop"\`. Only use \`pageTarget: "desktop"\` when the user explicitly wants a desktop-only bundle. A dry run returns the same \`pageValidation\` receipt, pinned to the bundle CID. This is static validation, not a startup or interaction test. Report evidence separately: generated, syntax-checked, published/read-back, opened, interaction-tested. Never say "verified" when you only read the published document. After a tool/session error, read the destination before retrying: publication may already have succeeded.
 
-Use \`seed.runtime()\` to discover the actual host's SDK version, implementation digest, method inventory and storage limits. This guide expects SDK 2.0.0. Feature-detect newer methods; if absent, show "Update Seed to use this feature" instead of guessing alternatives. The authoring server and the desktop/web host may run different builds.
+Use \`seed.runtime()\` to discover the actual host's SDK version, implementation digest, method inventory and storage limits. This guide expects SDK 2.1.0. Feature-detect newer methods; if absent, show "Update Seed to use this feature" instead of guessing alternatives. The authoring server and the desktop/web host may run different builds.
 
 For content links use ordinary \`<a href="hm://ACCOUNT/path?v=VERSION#BLOCK">Read the document</a>\` or \`await seed.open(hmUrl)\` in a click handler. Seed opens the content outside the page sandbox and preserves version/block references. Use \`{newWindow: true}\` when desired; anchors support Ctrl/Cmd/middle click and target="_blank". Explicit HTTP(S) URLs retain their original server, which matters for local and private networks. Do not replace window.location, invent gateway URLs, use parent DOM, or open the content inside the sandbox. Opening a link requires no account-write grant. Handle rejected opens visibly and preserve input. Use meaningful link labels.
 
@@ -378,8 +453,9 @@ Remembered rules belong to the selected viewer and canonical page document ID on
 The same APIs work on web and desktop, subject to those independent approvals:
 
 - \`seed.resource(hmUrl)\` and \`seed.directory(hmUrl, {all})\` read other documents/directories with the host's access.
+- Anything the page keeps on screen comes from a live read: \`seed.watch.directory(hmUrl, {all}?, listener, onError?)\` and \`seed.watch.resource(hmUrl, listener, onError?)\` call \`listener\` with the same value the one-shot read gives, now and again each time it changes (a save by this page, another viewer, an agent or a trigger). Each returns a function that stops it. Seed pushes the changes, so never poll with a timer or reload on focus.
 - \`seed.request(key, input)\` exposes every request in the HM TypeScript SDK's \`HMRequest\` union, including Resource, Account, Query, PrepareDocumentChange and PublishBlobs. Use the existing SDK's exact input shapes; no invented daemon methods.
-- App data, exactly: \`await seed.directory(collectionUrl)\` resolves to an **array** of records, each \`{url: "hm://…", id: {id: "hm://…", uid, path}, metadata: {…}, updateTime, …}\` (read \`record.metadata.status\`; \`record.url\` is its address, a string: use it for links, keys and comparisons). \`await seed.resource(recordUrl)\` (a URL, or a record from the list) resolves to \`{type: "document", document: {metadata, content, version}}\`, with \`metadata\`, \`content\` and \`version\` also on the result itself. \`seed.publishDocument(recordUrl, {name?, metadata?, content?, visibility?})\` creates the record at an hm:// address, or edits it when it exists (its history is kept); the viewer approves one save, not each signature. After saving, list the collection again to show the new record. \`metadata\` values are text, whole numbers, true/false or nested objects. A page cannot save a list: store a set as a map (\`tags: {dinner: true, quick: true}\`, which also lets each entry change on its own) and anything ordered in the body or as child records. To point at another record (a check-in's habit), put the record itself or its URL in the field: it is saved as the record's hm:// URL, and \`seed.app.call\` input does the same. \`content\` is the record's body as markdown, and saving it again replaces the body (so keep it in step with the fields): write the record out readably there (a recipe's ingredients and steps, an entry's notes), because owners also open records as documents.
+- App data, exactly: \`await seed.directory(collectionUrl)\` resolves to an **array** of records, each \`{url: "hm://…", id: {id: "hm://…", uid, path}, metadata: {…}, updateTime, …}\` (read \`record.metadata.status\`; \`record.url\` is its address, a string: use it for links, keys and comparisons). \`await seed.resource(recordUrl)\` (a URL, or a record from the list) resolves to \`{type: "document", document: {metadata, content, version}}\`, with \`metadata\`, \`content\` and \`version\` also on the result itself. \`seed.publishDocument(recordUrl, {name?, metadata?, content?, visibility?})\` creates the record at an hm:// address, or edits it when it exists (its history is kept); the viewer approves one save, not each signature. Show the collection with \`seed.watch.directory(collectionUrl, render)\`: a saved record arrives through it, so do not list again after saving. \`metadata\` values are text, whole numbers, true/false or nested objects. A page cannot save a list: store a set as a map (\`tags: {dinner: true, quick: true}\`, which also lets each entry change on its own) and anything ordered in the body or as child records. To point at another record (a check-in's habit), put the record itself or its URL in the field: it is saved as the record's hm:// URL, and \`seed.app.call\` input does the same. \`content\` is the record's body as markdown, and saving it again replaces the body (so keep it in step with the fields): write the record out readably there (a recipe's ingredients and steps, an entry's notes), because owners also open records as documents.
 - \`seed.publish({blobs: [{cid, data}]})\` publishes arbitrary blobs; \`data\` is a Uint8Array, not base64. The raw form \`seed.publishDocument({account, path, changes, baseVersion?, genesis?, generation?, capability?, visibility?})\` prepares, signs and publishes document changes using the selected viewer. The account field is the TARGET space; the signer cannot be selected by the page. Changes use SDK protobuf operation shapes, not markdown.
 - \`seed.signer.getPublicKey()\` and \`seed.signer.sign(new Uint8Array(bytes))\` implement the SDK's HMSigner interface. They return public key/signature bytes; private keys never leave Seed. Web sign-in may use a delegated device key, so its signing principal can differ from the selected account UID; existing protocol delegation still applies. A prebundled SDK can use this signer; do not fetch dependencies at runtime.
 - \`seed.hm.createComment(input)\`, \`updateComment\`, \`deleteComment\`, \`createDocumentBlobs\`, \`createVersionRef\`, \`createRedirectRef\`, \`createTombstoneRef\`, \`createCapability\`, \`createContact\`, \`updateContact\`, \`deleteContact\`, and \`signDocumentChange\` use the corresponding SDK input and return types, with the host supplying the signer. Helpers sign but do not publish. The signed-change result uses a string for \`changeCid\` so it survives the bridge. \`seed.hm.signBlob(body)\` signs a custom dag-json blob body, returning \`{cid, data, ts, signer}\`; publish its cid/data through \`seed.publish\`.
@@ -393,10 +469,12 @@ Use click handlers for actions rather than form submission. Disable Submit while
 `,
   },
   apps: {
-    summary: 'Build an app: the only home for pages and tools; its card embeds list them.',
+    summary: 'Build an app: the home of pages, tools and triggers; its card embeds list them.',
     markdown: `# Building apps and tools
 
-An **app** is a published Seed document with \`metadata.type: "hm://hyper.media/app"\`. Its children are its **tools**, its custom HTML **pages** and its **triggers**, and nothing else. Apps are the only way to have a page or a tool: every page and every tool belongs to an app (an agent can host tools and pages the same way; your own agent document works). Every child lives directly under its app (\`hm://SPACE/you/weather/forecast\` under \`hm://SPACE/you/weather\`) and is listed by a card embed in the app's content. Seed shows an app as tabs (Home, Tools, Pages, Triggers, Settings), not as a text document. In these examples \`hm://SPACE/you\` is your agent document, the address your instructions say you can write: make apps there, never in a signing identity's own space (\`hm://SIGNER_UID\`), which nobody browses.
+Read \`hm://hyper.media/app\` first, then the pages it links for what you are building: \`hm://hyper.media/tool\` for a tool, \`hm://hyper.media/page\` for a page, \`hm://hyper.media/trigger\` for a trigger. Those pages say what each thing is made of and the rules it must follow. This guide holds the write calls. If those reads fail, this guide is enough to build with.
+
+An **app** is a published Seed document with \`metadata.type: "hm://hyper.media/app"\`. Its children are its **tools**, its custom HTML **pages** and its **triggers**, and nothing else. An app is where pages and tools are put to use (an agent can host tools and pages the same way; your own agent document works). It can also use a tool that lives elsewhere, by linking it. Every child lives directly under its app (\`hm://SPACE/you/weather/forecast\` under \`hm://SPACE/you/weather\`) and is listed by a card embed in the app's content. Seed shows an app as tabs (Home, Tools, Pages, Triggers, Settings), not as a text document. In these examples \`hm://SPACE/you\` is your agent document, the address your instructions say you can write: make apps there, never in a signing identity's own space (\`hm://SIGNER_UID\`), which nobody browses.
 
 A **tool** is a document with \`metadata.type: "hm://hyper.media/tool"\`: a name, a summary saying what it does, an input schema, an optional output schema, and code. Once someone runs the app on an app server, anyone can call its tools; an agent's tools run whenever the agent is mounted. When someone asks you to make a tool, they always mean this: a tool resource in an app or an agent. You have no private tools, and \`~/tools/<name>\` cannot be written.
 
@@ -405,7 +483,7 @@ The app's **pages** are its interface and its **tools** are its server side. A p
 ## What runs where
 
 - A **tool** takes input and returns output. It runs in a sandbox with internet access but holds no signing key and cannot reach this server's Seed node: it cannot publish Seed documents, and it should not try to read them (no localhost, no guessed Seed endpoints). Give it the records it needs as input: a page reads them with \`seed.directory\` and passes them in \`seed.app.call\`, and you read them before calling it. A tool that fails to fetch or parse must throw, never return an empty result as if there were no data.
-- A tool has **no language model**. Work that needs judgment (summarizing, classifying, drafting text) is not tool code alone: either the tool calls a model API with a key from the app's private config (ask your user for the key; never put it in code), or the work is yours, as your own trigger (under your document) whose message asks you to do it. Never ship an excerpt as a "summary" without saying it is an excerpt.
+- A tool has **no language model**. Work that needs judgment (summarizing, classifying, drafting text) is not tool code alone: either the tool calls a model API with a key from the app's private config (have a space writer enter the key under Private config in the app’s Settings), or the work is yours, as your own trigger (under your document) whose message asks you to do it. Never ship an excerpt as a "summary" without saying it is an excerpt.
 - A **page** runs in the viewer's browser and writes Seed records as the viewer (\`seed.publishDocument\`), within the viewer's access.
 - A **trigger** under an app calls one of the app's tools when something happens. Use it when the tool call itself is the work (post to a webhook, refresh an external service). Scheduled or event-driven work that reads or writes the app's Seed data or needs judgment (a daily digest of new records, a shopping list from this week's recipes) is your own trigger, under your document: its message tells you what to do, and you read the records, call the app's tools with them, and publish the result where the app keeps it (for a digest, a record in one of its collections).
 
@@ -439,7 +517,9 @@ export default async function (input: Input, ctx: {publicConfig: {units?: string
 
 Never put a secret in the code, the app or a tool document: declare it in the app's private config schema instead.
 
-4. Publish the tool under the app with \`options.tool\` naming that folder (or one .ts file). The publisher checks that index.ts parses and default-exports a function, publishes the folder, sets \`type\` and \`code\`, and adds the tool's card embed to the app in the same publish. A tool anywhere but directly under an app is refused.
+A tool takes JSON and returns JSON, and nothing else. A file travels inside that JSON as an object with exactly three fields, \`{name, mimeType, data}\`, where \`data\` is the bytes as base64; a tool that works on a file declares such a field in its input schema, and one that makes files returns them the same way. Nothing is stored for the tool: the caller decides where a returned file goes. You cannot hold bytes, so when you call such a tool you name the file instead: \`{"tool": "hm://…", "input": {"file": {"fromPath": "~/memory/<path>"}}}\`, or \`{"fromAttachment": "<id>"}\`. The files it returns become attachments of this session, private to it, and the result shows each as its name, type, size and \`attachment:<id>\`; add \`"saveTo": "~/memory/<folder>"\` to have them written under that memory folder at their names instead. Call records are public and keep each file's name, type and size, never its bytes. One call takes at most 64 MiB of JSON and returns at most 128 MiB. A call runs for 60 seconds unless the tool's \`metadata.timeoutSecs\` says otherwise, and 300 at most: a tool that waits on a slow service returns a job the caller passes back in a second call.
+
+4. Publish the tool under the app with \`options.tool\` naming that folder (or one .ts file). The body of the tool's document is its documentation, so write one: how to use the tool, what to prepare before a call, and what to do with the result (checks, post-processing, where the output should go). It is an ordinary document body, with links, embeds and media. Whoever uses the tool reads it. An agent that has a tool is shown the tool's name and its summary, and nothing else, until it decides to use the tool. So write the summary with care: one or two precise sentences that say what the tool does, what it takes and gives back, and when to use it. A vague summary means the tool is never picked, or is picked for the wrong job. Before your own first call of a tool in a session, read the tool's document: its body is the documentation, and the read also gives the input and output schemas. A call you make without having read it still runs, and the documentation comes with its result. Either way, do what it says to prepare before a call, and everything it says to do with the result. The publisher checks that index.ts parses and default-exports a function, publishes the folder, sets \`type\` and \`code\`, and adds the tool's card embed to the app in the same publish. A tool written anywhere else is not refused: it stands on its own, in no app. Such a tool is for trying, not for serving others: only someone who can write its space can call it (you can, for a tool you wrote). It names no server: it runs on the server that is asked, so you call it on your own. An app or an agent uses a tool that lives elsewhere by reference: add a top-level Embed block with \`attributes.view: "Card"\` and the tool's hm:// address to the host's document. With \`?v=<version>\` in the link the host runs that exact version; without it, the tool's latest. Pin a tool whose space you cannot write. A referenced tool gets only the private fields it declares. Call it with the host named, or as an agent whose own document references it. To make a separate tool of your own instead, fork it to an address directly under the app or agent. A tool says what config it needs in its own \`metadata.publicConfigSchema\` and \`metadata.privateConfigSchema\`. Under an app the app supplies the values, matched by field name, and the tool gets only the private fields it declares (all of them when it declares none). To give a tool on its own the secrets you try it with, write its address with \`options: {action: "run", privateConfig: {…}}\`.
 5. Pages work the same way: a page written directly under an app (with \`options.page\`, read ~/tools/write/pages) is added to the app's list too. Set the app's \`metadata.homePage\` to one of its pages' hm:// URL to make that page the app's Home tab.
 6. Build the app's page against its own backend: \`const {publicConfig} = await seed.app.context()\` for its settings, \`await seed.app.call("<tool name>", input)\` for its tools (read ~/tools/write/pages). Pages of one app share their permissions, so a viewer who allows a tool on one page has allowed it on all of them. Whatever the page saves, its owner will want to change: give each listed record its everyday actions in place (mark an article done, edit a recipe, archive a habit) with \`seed.publishDocument(record.url, {metadata})\`; to remove one, set a field such as \`archived: true\` and leave archived records out of the list. Show one card per record: when saving the same thing twice (the same article URL), edit the existing record instead of adding a duplicate.
 
@@ -447,7 +527,8 @@ Never put a secret in the code, the app or a tool document: declare it in the ap
 
 - An app declares its config as two HM struct schemas, referenced like tool schemas: \`metadata.publicConfigSchema\` (values anyone can read, stored on the app as \`metadata.publicConfig\`) and \`metadata.privateConfigSchema\` (secrets such as API keys, which the person running the app enters and the app server keeps; they are never published).
 - An app runs only on the server it names: its \`metadata.appEnvironmentUrl\`, or, without one, the app environment its space's site advertises. It cannot run, and its tools cannot be called, anywhere else. A person who can write the app's space runs it from the app's Settings (Run App), which sets that server and the private config.
-- You can run or stop an app only when it names the server you run on: write the app's address with \`options.action: "run"\` and its private config, \`{"address":"hm://SPACE/you/weather","options":{"action":"run","privateConfig":{"apiKey":"…"},"signer":{"publicKey":"SIGNER_UID"}}}\`. The signer must be able to write the app's space. Running again updates the private config fields you give and keeps the others; \`options.action: "stop"\` stops the app and forgets it. An app you can write (one in your own space, for example) that names no server: set its \`metadata.appEnvironmentUrl\` to the app server you run on (your prompt names it) with an update, then run it. An app that names another server runs only there: tell the user, who can run it from the app's Settings. Set public config first with an update of \`metadata.publicConfig\`. Never ask for a secret in a document or comment: when you do not have a private value, tell the user to run the app from its Settings instead.
+- You can run or stop an app only when it names the server you run on: write the app's address with \`options.action: "run"\` and its private config, \`{"address":"hm://SPACE/you/weather","options":{"action":"run","privateConfig":{"apiKey":"…"},"signer":{"publicKey":"SIGNER_UID"}}}\`. The signer must be able to write the app's space. Running again updates the private config fields you give and keeps the others; \`options.action: "stop"\` stops the app and forgets it. An app you can write (one in your own space, for example) that names no server: set its \`metadata.appEnvironmentUrl\` to the app server you run on (your prompt names it) with an update, then run it. An app that names another server runs only there: tell the user, who can run it from the app's Settings. Set public config first with an update of \`metadata.publicConfig\`. When a credential is missing, direct a space writer to Settings → Run App → Private config, or Settings → Private config if the app is already running. Never request the value in conversation or put it in a published resource.
+- A tool declares what it reads in its own \`metadata.publicConfigSchema\` and \`metadata.privateConfigSchema\`, by name only, and whoever uses the tool supplies the values: an app in its Settings, an agent in its Settings tab under Tool settings and Tool secrets. Give a secret a name that says whose it is (\`datalabApiKey\`, not \`apiKey\`), because values are matched by field name.
 - A tool in an agent's document runs on the server that agent runs on (the document's \`agentServerUrl\`), with no run step.
 - A running app is also served over plain HTTP by its server: \`GET /hm/api/apps\` lists running apps, \`GET /hm/api/apps/SPACE/apps/weather\` is the app with its tools, and \`GET …/forecast\` a tool with its recent calls. Calls themselves are signed (the call verb signs yours as your account), so every run names who triggered it and the tool version that ran.
 - \`read <tool>/:calls\` lists a tool's recent calls on this server (any app's tool you can read, and yours), and \`read <tool>/:call/<id>\` one call with its input and output: check how a tool or its triggers have been doing before changing it.

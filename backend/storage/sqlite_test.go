@@ -687,3 +687,19 @@ func TestBase58BTC(t *testing.T) {
 		})
 	}
 }
+
+// The daemon registers its extensions before it opens the first connection,
+// and registering one initializes SQLite. The process-wide settings must be
+// applied before that, or SQLite refuses them and keeps its defaults: memory
+// statistics stayed on in the daemon although they were configured off.
+func TestOpenSQLiteAppliesProcessSettings(t *testing.T) {
+	pool := MakeTestDB(t)
+
+	conn, release, err := pool.ReadConn(t.Context())
+	require.NoError(t, err)
+	defer release()
+
+	require.NoError(t, sqlitex.ExecTransient(conn, "SELECT 1", nil))
+	require.False(t, sqlite.MemoryStatisticsEnabled(), "memory statistics are off unless asked for")
+	require.Zero(t, sqlite.MemoryUsed(), "SQLite keeps no heap total with the statistics off")
+}

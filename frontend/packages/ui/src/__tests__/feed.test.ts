@@ -187,6 +187,17 @@ describe.each([getActivityEventRoute, getEventRoute])('comment event destination
     })
   })
 
+  it('opens a document mention at the block that contains it', () => {
+    const source = {...target, uid: 'source', path: ['doc'], version: 'source-version', blockRef: 'mention-block'}
+    const event = {
+      type: 'citation',
+      citationType: 'd',
+      source: {id: source},
+      targetFragment: 'cited-target-block',
+    } as any
+    expect(getRoute(event)).toEqual({key: 'document', id: source})
+  })
+
   it('opens a document update as the document itself, with no panel', () => {
     const event = {type: 'doc-update', docId: target, document: {version: 'v1'}} as any
     const route = getRoute(event)

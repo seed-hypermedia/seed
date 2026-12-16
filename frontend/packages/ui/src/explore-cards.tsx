@@ -1,5 +1,5 @@
 import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
-import {getMetadataName} from '@shm/shared/content'
+import {getMetadataName, getProfileName, getSpaceName, UNKNOWN_SPACE_NAME} from '@shm/shared/content'
 import {isExploreSpaceId} from '@shm/shared/explore'
 import {useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {useAccountsMetadata} from '@shm/shared/models/entity'
@@ -13,6 +13,7 @@ import {FacePile} from './face-pile'
 import {HMIcon} from './hm-icon'
 import {AccountAvatar} from './account-avatar'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock, SpacePrivateBadge} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -39,14 +40,12 @@ export function ExploreDocumentCard({document, spaceName}: {document: HMDocument
   const interactions = useInteractionSummary(id)
   const authorUids = document.authors ?? []
   const accountsMetadata = useAccountsMetadata(authorUids)
-  const authorName = authorUids.length
-    ? getMetadataName(accountsMetadata.data?.[authorUids[0]!]?.metadata) || undefined
-    : undefined
+  const authorName = authorUids.length ? getProfileName(accountsMetadata.data?.[authorUids[0]!]?.metadata) : undefined
   const tag =
     spaceName ||
     document.breadcrumbs?.[0]?.name ||
-    (isExploreSpaceId(id) ? getMetadataName(document.metadata) : undefined) ||
-    id.uid.slice(0, 8)
+    (isExploreSpaceId(id) ? getSpaceName(document.metadata) : undefined) ||
+    UNKNOWN_SPACE_NAME
   const trail = (document.breadcrumbs ?? [])
     .slice(1, -1)
     .map((crumb) => crumb.name)
@@ -74,6 +73,7 @@ export function ExploreDocumentCard({document, spaceName}: {document: HMDocument
           </SizableText>
         </a>
         {document.visibility === 'PRIVATE' ? <PrivateBadge size="sm" /> : null}
+        <DocumentPrivacyLock uid={id.uid} visibility={document.visibility} inheritedOnly />
       </div>
 
       <div className="flex items-center justify-between gap-3">
@@ -128,13 +128,14 @@ export function ExploreSpaceCard({space}: {space: HMDocumentInfo}) {
   // so show member role if no capability.
   const role = exploreRoleLabel(capability?.role) ?? 'Member'
   const linkProps = useRouteLink({key: 'document', id})
-  const name = getMetadataName(space.metadata) || space.id.uid.slice(0, 8)
+  const name = getSpaceName(space.metadata)
   const updated = space.updateTime
   return (
     <a {...linkProps} className={exploreCardClassName}>
       <div className="flex items-center gap-2">
         <HMIcon size={24} id={id} name={name} icon={space.metadata?.icon} />
         <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+        <SpacePrivateBadge uid={id.uid} size="sm" />
         <span className="bg-muted text-muted-foreground shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold tracking-wider uppercase">
           {role}
         </span>
@@ -149,7 +150,7 @@ export function ExplorePersonCard({account}: {account: ExploreAccount & {role?: 
   const id = hmId(account.uid)
   const linkProps = useRouteLink({key: 'profile', id})
   const metadata = useAccountsMetadata([account.uid])
-  const name = account.name || getMetadataName(metadata.data?.[account.uid]?.metadata) || account.uid.slice(0, 8)
+  const name = account.name || getProfileName(metadata.data?.[account.uid]?.metadata)
   const role = exploreRoleLabel(account.role)
   return (
     <div className={cn(exploreCardClassName, 'gap-2')}>

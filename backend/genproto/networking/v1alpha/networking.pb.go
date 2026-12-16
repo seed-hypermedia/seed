@@ -137,7 +137,12 @@ type ListPeersRequest struct {
 	// Optional. Number of results per page. Default is defined by the server.
 	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Optional. Value from next_page_token obtains from a previous response.
-	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Optional. Lists only the peers the node holds a connection to right now
+	// that speak the Hypermedia protocol. The answer comes from the live
+	// connections, without reading the stored peers, so it is cheap to poll.
+	// It is not paginated, and is_direct, created_at and updated_at are not set.
+	ConnectedOnly bool `protobuf:"varint,3,opt,name=connected_only,json=connectedOnly,proto3" json:"connected_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -184,6 +189,13 @@ func (x *ListPeersRequest) GetPageToken() string {
 		return x.PageToken
 	}
 	return ""
+}
+
+func (x *ListPeersRequest) GetConnectedOnly() bool {
+	if x != nil {
+		return x.ConnectedOnly
+	}
+	return false
 }
 
 // Various details about a list of peers.
@@ -440,11 +452,12 @@ const file_networking_v1alpha_networking_proto_rawDesc = "" +
 	"\n" +
 	"#networking/v1alpha/networking.proto\x12\x1bcom.seed.networking.v1alpha\x1a\x1fgoogle/protobuf/timestamp.proto\"1\n" +
 	"\x12GetPeerInfoRequest\x12\x1b\n" +
-	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"N\n" +
+	"\tdevice_id\x18\x01 \x01(\tR\bdeviceId\"u\n" +
 	"\x10ListPeersRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x02 \x01(\tR\tpageToken\"x\n" +
+	"page_token\x18\x02 \x01(\tR\tpageToken\x12%\n" +
+	"\x0econnected_only\x18\x03 \x01(\bR\rconnectedOnly\"x\n" +
 	"\x11ListPeersResponse\x12;\n" +
 	"\x05peers\x18\x01 \x03(\v2%.com.seed.networking.v1alpha.PeerInfoR\x05peers\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"&\n" +

@@ -6,20 +6,36 @@ import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 ;(globalThis as typeof globalThis & {React?: typeof React}).React = React
 
-const updateProfileMock = vi.hoisted(() => vi.fn())
+const universal = vi.hoisted(() => ({
+  current: null as {profile?: unknown; published: Uint8Array[]; signer: unknown} | null,
+}))
 const fileUploadMock = vi.hoisted(() => vi.fn())
 const invalidateQueriesMock = vi.hoisted(() => vi.fn())
 const useAccountMock = vi.hoisted(() => vi.fn())
 const toastSuccessMock = vi.hoisted(() => vi.fn())
 const capturedFormProps = vi.hoisted(() => ({current: null as any}))
 
-vi.mock('@/grpc-client', () => ({
-  grpcClient: {
-    documents: {
-      updateProfile: updateProfileMock,
+vi.mock('@/desktop-universal-client', async () => {
+  const {ipldToDagJson} = await import('@seed-hypermedia/client/dag-json')
+  const {hmId} = await import('@shm/shared/utils/entity-id-url')
+  return {
+    desktopUniversalClient: {
+      getSigner: () => universal.current!.signer,
+      request: async (key: string, input: unknown) => {
+        const profile = universal.current!.profile as {cid: {toString(): string}; decoded: unknown} | undefined
+        if (key === 'Account') {
+          return profile
+            ? {type: 'account', id: hmId(input as string), metadata: null, profileVersion: profile.cid.toString()}
+            : {type: 'account-not-found', uid: input}
+        }
+        return {value: JSON.parse(JSON.stringify(ipldToDagJson(profile!.decoded)))}
+      },
+      publish: async ({blobs}: {blobs: {data: Uint8Array}[]}) => {
+        universal.current!.published.push(...blobs.map((b) => b.data))
+      },
     },
-  },
-}))
+  }
+})
 
 vi.mock('@/utils/file-upload', () => ({
   fileUpload: fileUploadMock,
@@ -79,9 +95,36 @@ vi.mock('@shm/ui/universal-dialog', () => ({
   useAppDialog: vi.fn(),
 }))
 
+import * as blobs from '@seed-hypermedia/client/blobs'
+import * as cbor from '@seed-hypermedia/client/cbor'
 import {EditProfileDialog} from '../components/edit-profile-dialog'
 
 const ACCOUNT_UID = 'z6MkaccountExampleUid'
+
+/** Serves `fields` as the account's current Profile, or none when undefined. */
+async function serveProfile(fields: Record<string, unknown> | undefined) {
+  const kp = blobs.generateNobleKeyPair()
+  const profile = fields
+    ? blobs.encode(
+        await blobs.sign(kp, {
+          type: 'Profile',
+          signer: kp.principal,
+          sig: new Uint8Array(blobs.ED25519_SIGNATURE_SIZE),
+          ts: 1000,
+          ...fields,
+        } as blobs.Profile),
+      )
+    : undefined
+  universal.current = {signer: kp, profile, published: []}
+}
+
+/** The one Profile the dialog published, decoded and verified. */
+function publishedProfile() {
+  expect(universal.current!.published).toHaveLength(1)
+  const profile = cbor.decode<blobs.Profile>(universal.current!.published[0]!)
+  expect(blobs.verify(profile)).toBe(true)
+  return profile
+}
 
 function renderDialog(onClose: () => void) {
   const container = document.createElement('div')
@@ -113,8 +156,7 @@ function cleanup(root: Root, container: HTMLDivElement, queryClient: QueryClient
 describe('EditProfileDialog', () => {
   beforeEach(() => {
     ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
-    updateProfileMock.mockReset()
-    updateProfileMock.mockResolvedValue(undefined)
+    universal.current = null
     fileUploadMock.mockReset()
     invalidateQueriesMock.mockReset()
     useAccountMock.mockReset()
@@ -126,7 +168,14 @@ describe('EditProfileDialog', () => {
     document.body.innerHTML = ''
   })
 
-  it('keeps the published icon and description when only the name is edited', async () => {
+  it('keeps every other field of the current profile when only the name is edited', async () => {
+    await serveProfile({
+      name: 'Old Name',
+      avatar: 'ipfs://oldiconcid',
+      description: 'Existing description',
+      private: true,
+      futureField: 'kept',
+    })
     useAccountMock.mockReturnValue({
       isLoading: false,
       data: {
@@ -151,15 +200,12 @@ describe('EditProfileDialog', () => {
     })
 
     expect(fileUploadMock).not.toHaveBeenCalled()
-    expect(updateProfileMock).toHaveBeenCalledTimes(1)
-    expect(updateProfileMock).toHaveBeenCalledWith({
-      account: ACCOUNT_UID,
-      profile: {
-        name: 'New Name',
-        icon: 'ipfs://oldiconcid',
-        description: 'Existing description',
-      },
-      signingKeyName: ACCOUNT_UID,
+    expect(publishedProfile()).toMatchObject({
+      name: 'New Name',
+      avatar: 'ipfs://oldiconcid',
+      description: 'Existing description',
+      private: true,
+      futureField: 'kept',
     })
     expect(invalidateQueriesMock).toHaveBeenCalledWith(['ACCOUNT', ACCOUNT_UID])
     expect(invalidateQueriesMock).toHaveBeenCalledWith(['LIST_ACCOUNTS'])
@@ -169,7 +215,8 @@ describe('EditProfileDialog', () => {
     cleanup(root, container, queryClient)
   })
 
-  it('uploads a newly picked image and passes the resulting ipfs URI', async () => {
+  it('uploads a newly picked image and publishes the resulting ipfs URI', async () => {
+    await serveProfile({name: 'Alice', description: 'Alice bio'})
     useAccountMock.mockReturnValue({
       isLoading: false,
       data: {
@@ -191,22 +238,19 @@ describe('EditProfileDialog', () => {
     })
 
     expect(fileUploadMock).toHaveBeenCalledTimes(1)
-    expect(fileUploadMock).toHaveBeenCalledWith(imageFile, AVATAR_IMAGE_POLICY)
+    expect(fileUploadMock).toHaveBeenCalledWith(imageFile, AVATAR_IMAGE_POLICY, {space: ACCOUNT_UID, area: 'public'})
 
-    expect(updateProfileMock).toHaveBeenCalledWith({
-      account: ACCOUNT_UID,
-      profile: {
-        name: 'Alice',
-        icon: 'ipfs://newcid123',
-        description: 'Alice bio',
-      },
-      signingKeyName: ACCOUNT_UID,
+    expect(publishedProfile()).toMatchObject({
+      name: 'Alice',
+      avatar: 'ipfs://newcid123',
+      description: 'Alice bio',
     })
 
     cleanup(root, container, queryClient)
   })
 
-  it('passes an empty icon string when no icon is set', async () => {
+  it('publishes a first profile with only a name when the account has none', async () => {
+    await serveProfile(undefined)
     useAccountMock.mockReturnValue({
       isLoading: false,
       data: {
@@ -228,11 +272,10 @@ describe('EditProfileDialog', () => {
     })
 
     expect(fileUploadMock).not.toHaveBeenCalled()
-    expect(updateProfileMock).toHaveBeenCalledWith({
-      account: ACCOUNT_UID,
-      profile: {name: 'Bob', icon: '', description: ''},
-      signingKeyName: ACCOUNT_UID,
-    })
+    const profile = publishedProfile()
+    expect(profile.name).toBe('Bob')
+    expect(profile).not.toHaveProperty('avatar')
+    expect(profile).not.toHaveProperty('description')
 
     cleanup(root, container, queryClient)
   })

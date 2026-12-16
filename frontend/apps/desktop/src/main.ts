@@ -64,6 +64,7 @@ import {BIG_INT, IS_PROD_DESKTOP, OS_PROTOCOL_SCHEME, VERSION} from '@shm/shared
 import {initDerivedSubscriptions} from './derived-subscriptions'
 import {initCommentDrafts} from './app-comments'
 import {initDrafts} from './app-drafts'
+import {placeDraftFilesOnce} from './app-drafts-placement'
 import {getStoredEmbeddingEnabled} from './app-experiments'
 import {getStoredNetworkConfig} from './app-settings'
 import {setupOnboardingHandlers} from './app-onboarding-store'
@@ -339,6 +340,9 @@ app.whenReady().then(async () => {
       return Promise.all([
         initDrafts().then(() => {
           logger.info('Drafts ready')
+          placeDraftFilesOnce().catch((e) =>
+            logger.error('[MAIN]: Failed to place draft files: ' + (e as Error).message),
+          )
         }),
         initCommentDrafts().then(() => {
           logger.info('Comment Drafts ready')
@@ -450,6 +454,7 @@ function initializeIpcHandlers() {
     Promise.all([
       initDrafts().then(() => {
         logger.info('Drafts ready')
+        placeDraftFilesOnce().catch((e) => logger.error('[MAIN]: Failed to place draft files: ' + (e as Error).message))
       }),
       initCommentDrafts().then(() => {
         logger.info('Comment Drafts ready')

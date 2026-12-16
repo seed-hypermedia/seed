@@ -8,11 +8,14 @@ const state = vi.hoisted(() => ({enterprise: true, loaded: false, pathname: '/no
 vi.mock('@remix-run/react', () => ({
   useRouteLoaderData: () => ({requireSignIn: state.enterprise}),
   useLocation: () => ({pathname: state.pathname}),
+  useMatches: () => [],
   Outlet: () => <main>Site content</main>,
 }))
 vi.mock('@sentry/remix', () => ({withSentry: (component: unknown) => component}))
 vi.mock('../auth', () => ({useLocalKeyPairLoaded: () => state.loaded}))
 vi.mock('../providers', () => ({Providers: ({children}: React.PropsWithChildren) => children}))
+// Arrival tests exercise the root sign-in gate, not the resource page/editor bundle.
+vi.mock('../web-resource-page', () => ({WebResourcePage: () => null}))
 vi.mock('@shm/editor/editor-styles', () => ({}))
 // This component test does not run the loader or need deployment config files.
 vi.mock('../site-config.server', () => ({getServiceConfig: async () => null}))

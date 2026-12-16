@@ -30,8 +30,6 @@ export function documentChangesToPlain(changes: (DocumentChange | PlainDocumentC
   })
 }
 
-export type AttributeValueType = 'boolValue' | 'nullValue' | 'intValue' | 'stringValue'
-
 export type BlocksMap = Record<string, BlocksMapItem>
 
 export type BlocksMapItem = {
@@ -238,6 +236,97 @@ export function createBlocksMap(blockNodes: Array<HMBlockNode> = [], parentId: s
   })
 
   return result
+}
+
+/** An embed is an unpublished draft card only while it has a draftId and no URL. */
+function isEditorDraftCard(block: EditorBlock): boolean {
+  const props = block.props as {draftId?: string; url?: string}
+  return block.type === 'embed' && !!props.draftId && !props.url
+}
+
+/**
+ * Remove draft card embeds (unlinked embeds whose `props.draftId` is set)
+ * together with their whole subtree. An embed that still carries a stale
+ * `draftId` next to a real URL is a published card: it is kept, with the
+ * `draftId` stripped. Used at publish time so unpublished child cards and
+ * everything nested under them stay out of the published changes.
+ */
+export function removeDraftCardsFromEditorBlocks(blocks: Array<EditorBlock>): Array<EditorBlock> {
+  return blocks
+    .filter((block) => !isEditorDraftCard(block))
+    .map((block) => {
+      const cleaned =
+        block.type === 'embed' && !!(block.props as {draftId?: string}).draftId
+          ? ({...block, props: {...block.props, draftId: undefined}} as EditorBlock)
+          : block
+      return cleaned.children?.length
+        ? ({...cleaned, children: removeDraftCardsFromEditorBlocks(cleaned.children)} as EditorBlock)
+        : cleaned
+    })
+}
+
+/** An embed is an unpublished draft card only while it has a draftId and no link. */
+function isDraftCardNode(node: HMBlockNode): boolean {
+  const attrs = (node.block as {attributes?: Record<string, unknown>}).attributes
+  const link = 'link' in node.block ? (node.block as {link?: unknown}).link : undefined
+  return node.block.type === 'Embed' && !!attrs?.draftId && !link
+}
+
+/** True when any embed in the tree still references an unpublished child draft. */
+export function hasDraftCards(nodes: HMBlockNode[]): boolean {
+  for (const node of nodes) {
+    if (isDraftCardNode(node)) return true
+    if (node.children?.length && hasDraftCards(node.children)) return true
+  }
+  return false
+}
+
+/**
+ * Overrides that keep a local draft alive after publishing while it still
+ * embeds unpublished child draft cards. Returns `null` when the content has no
+ * draft cards — the draft should be deleted as usual. Otherwise returns the
+ * fields to spread over the stored draft: `deps`/`baseBlocks` from the version
+ * just published, `mineTouchedIds` covering the card subtrees, and cleared
+ * child-removal, schema, navigation and publish-path overlays (those were just
+ * published, so keeping them would show phantom changes and could republish
+ * them). The caller spreads the result over the stored draft so unrelated
+ * stored fields (maintenance revision, location, signing account) survive.
+ */
+export function getDraftOverridesAfterPublish(
+  contentNodes: HMBlockNode[],
+  published: {version: string; content?: HMBlockNode[]},
+): {
+  deps: string[]
+  baseBlocks: HMBlockNode[] | undefined
+  mineTouchedIds: string[]
+  removedChildDocumentIds: string[]
+  removedChildDraftIds: string[]
+  schemaDraft: undefined
+  bindingSchemaDrafts: undefined
+  navigation: undefined
+  publishPath: undefined
+} | null {
+  const mineTouchedIds: string[] = []
+  const collectCardSubtreeIds = (nodes: HMBlockNode[], insideCard: boolean) => {
+    for (const node of nodes) {
+      const inCard = insideCard || isDraftCardNode(node)
+      if (inCard) mineTouchedIds.push(node.block.id)
+      if (node.children?.length) collectCardSubtreeIds(node.children, inCard)
+    }
+  }
+  collectCardSubtreeIds(contentNodes, false)
+  if (!mineTouchedIds.length) return null
+  return {
+    deps: published.version ? published.version.split('.') : [],
+    baseBlocks: published.content,
+    mineTouchedIds,
+    removedChildDocumentIds: [],
+    removedChildDraftIds: [],
+    schemaDraft: undefined,
+    bindingSchemaDrafts: undefined,
+    navigation: undefined,
+    publishPath: undefined,
+  }
 }
 
 export function compareBlocksWithMap(blocksMap: BlocksMap, blocks: Array<EditorBlock>, parentId: string) {
@@ -582,6 +671,33 @@ export type RebaseClassification = {
   autoMergeable: boolean
   conflictedBlockIds: string[]
   plan: RebasePlan
+}
+
+/**
+ * Collect ids of blocks present in both trees whose block differs by `isBlocksEqual`.
+ *
+ * `isBlocksEqual` already normalizes editor defaults (e.g. `childrenType: 'Group'`
+ * on childless media/embed blocks), so an untouched image written outside the
+ * editor does not count as a change. These are the edits a publish diff would
+ * write, so a rebase must treat them as the user's even when persisted touch
+ * tracking (`mineTouchedIds`) missed them — for example a draft restored from
+ * disk whose touch list was incomplete.
+ */
+export function collectChangedBlockIds(base: HMBlockNode[], mine: HMBlockNode[]): string[] {
+  const baseMap = flattenBlocks(base)
+  const changed: string[] = []
+  const walk = (ns: HMBlockNode[]) => {
+    for (const n of ns) {
+      const id = n.block?.id
+      if (id) {
+        const baseBlock = baseMap.get(id)
+        if (baseBlock && !isBlocksEqual(baseBlock, n.block)) changed.push(id)
+      }
+      if (n.children?.length) walk(n.children)
+    }
+  }
+  walk(mine)
+  return changed
 }
 
 /**

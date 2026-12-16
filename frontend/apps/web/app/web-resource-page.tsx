@@ -1,12 +1,18 @@
+import {areaForVisibility, type HMArea} from '@seed-hypermedia/client/areas'
+import {setUploadArea} from '@shm/shared/upload-area'
 import {registerWebAgentsPlatform} from '@/web-agents-platform'
-import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
-import {useOrphanAgentMenu} from '@shm/ui/agents/orphan-agent'
-import {HMDocument, HMDocumentInfo, HMExistingDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  blobVisibility,
+  HMDocument,
+  HMDocumentInfo,
+  HMExistingDraft,
+  UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {CommentsProvider, InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
-import {getDocumentTitle} from '@shm/shared/content'
+import {getDocumentTitle, hasQueryBlockTargetingSelf, hasSelfQueryBlockInEditorContent} from '@shm/shared/content'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import type {DocumentContentProps} from '@shm/shared/document-content-props'
 import {canCreateChildDocuments} from '@shm/shared/document-utils'
@@ -20,13 +26,18 @@ import {selectContext, useDocumentMachineRef, useOnDocumentRenamed} from '@shm/s
 import {QueryBlockDraftsProvider} from '@shm/shared/query-block-drafts-context'
 import {replaceRouteDocumentId} from '@shm/shared/routes'
 import {getDraftPlaceholderParentId} from '@shm/shared/utils/breadcrumbs'
+import {collectChildDraftIds} from '@shm/shared/utils/child-draft-refs'
 import {useCommentNavigation} from '@shm/shared/utils/comment-navigation'
 import type {DocumentCardActionOrigin} from '@shm/shared/utils/document-actions'
 import {createWebHMUrl, latestId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute, useNavigate} from '@shm/shared/utils/navigation'
 import {entityQueryPathToHmIdPath} from '@shm/shared/utils/path-api'
 import {getDraftReturnParentId, isReservedLazyDraftId} from '@shm/shared/utils/reserved-draft-ids'
+import {AgentDocumentViewContext, type AgentDocumentViewProps} from '@shm/ui/agent-document-view'
+import {useMountedAgentProfileMenuItem} from '@shm/ui/agents/mounted-agent-menu'
 import {Button} from '@shm/ui/button'
+import {AlertDialogFooter, AlertDialogTitle} from '@shm/ui/components/alert-dialog'
+import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
 import {EditingDocToolsRight, type EditingToolbarCallbacks} from '@shm/ui/editing-toolbar'
 import {Trash} from '@shm/ui/icons'
@@ -34,13 +45,12 @@ import {InlineSubscribeBox} from '@shm/ui/inline-subscribe-box'
 import {InspectorPage} from '@shm/ui/inspector-page'
 import type {MenuItemType} from '@shm/ui/options-dropdown'
 import {CommentEditorProps, ResourcePage} from '@shm/ui/resource-page-common'
-import {AgentDocumentViewContext, type AgentDocumentViewProps} from '@shm/ui/agent-document-view'
-import {clientLazy} from './client-lazy'
 import {Spinner} from '@shm/ui/spinner'
+import {Text} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import {useQuery} from '@tanstack/react-query'
-import {FileCode2, FileInput, Globe, Settings} from 'lucide-react'
+import {FileInput, Globe, Settings} from 'lucide-react'
 import {Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
   EditProfileDialog,
@@ -50,7 +60,8 @@ import {
   useLocalKeyPairLoaded,
   useVaultSuccessDialog,
 } from './auth'
-import {preloadCommenting} from './client-lazy'
+import {clientLazy, preloadCommenting} from './client-lazy'
+import {WebHeaderAddLink, useCanOpenSpaceSettings} from './components/web-space-settings-menu'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
 import {isPendingSpaceUid, isSpaceHomeDraftId} from './document-edit/web-create-space-draft'
 import {createWebDocumentMachine} from './document-edit/web-document-actors'
@@ -70,16 +81,16 @@ import {makeWebFileUpload} from './document-edit/web-image-upload'
 import {WebQueryBlockDraftSlot} from './document-edit/web-query-block-draft-slot'
 import {restoreWebDocumentVersion} from './document-edit/web-restore-document-version'
 import {setPendingIntent} from './local-db'
+import {openWebDomainSettings} from './models/domain-publishing'
 import {PageFooter} from './page-footer'
 import {processPendingIntent} from './pending-intent'
-import {openWebDomainSettings} from './models/domain-publishing'
-import {useCanOpenSpaceSettings} from './components/web-space-settings-menu'
-import {CreateSpaceProvider} from '@shm/ui/create-space-context'
-import {useCreateSpaceDialog, useHasExistingSpace, usePublishSpaceDraft} from './web-create-space-dialog'
+import {WebShapeHomeHelper} from './shape-home/shape-home-helper'
+import {useHasExistingSpace, useOpenCreateSpacePage, usePublishSpaceDraft} from './web-create-space-dialog'
 import {useWebDeleteDocumentDialog} from './web-delete-document-dialog'
 import {WebDocumentPrefetch} from './web-document-prefetch'
 import {useWebDocumentDestinationDialog} from './web-move-document-dialog'
 import {WebQuerySearchInput} from './web-query-search-input'
+import {WebSpaceOnboardingBlock} from './web-space-onboarding-block'
 import {
   WebDocumentCreateButton,
   WebHeaderActions,
@@ -116,6 +127,17 @@ function WebDraftExternalModificationListener() {
     return subscribeWebDraftExternallyModified(async (event) => {
       const context = selectContext(actorRef.getSnapshot())
       if (event.source !== 'document-card-cleanup' || event.draftId !== context.draftId) return
+      const conflictCount = event.conflictedBlockIds?.length ?? 0
+      if (conflictCount > 0) {
+        toast.info(
+          `Another author also edited ${conflictCount} ${
+            conflictCount === 1 ? 'block' : 'blocks'
+          } — your version was kept.`,
+          {
+            duration: 6000,
+          },
+        )
+      }
       const draft = await loadWebCleanupDraft(event.draftId)
       if (
         event.publishedDocument &&
@@ -146,6 +168,7 @@ function WebDraftExternalModificationListener() {
         baseBlocks: draft?.baseBlocks ?? null,
         maintenanceRevision: draft?.maintenanceRevision ?? 0,
         removedChildDocumentIds: draft?.removedChildDocumentIds ?? null,
+        removedChildDraftIds: draft?.removedChildDraftIds ?? null,
         mineTouchedIds: draft?.mineTouchedIds ?? null,
       })
     })
@@ -184,6 +207,52 @@ function useClientDocumentEditor(): React.ComponentType<DocumentContentProps> | 
   return Component
 }
 
+function WebDiscardDraftDialog({
+  onClose,
+  input,
+}: {
+  onClose: () => void
+  input: {childDraftCount: number; onConfirm: (deleteChildDrafts: boolean) => void}
+}) {
+  return (
+    <>
+      <AlertDialogTitle>Discard draft changes?</AlertDialogTitle>
+      <Text className="text-muted-foreground text-sm">Your unpublished changes will be discarded.</Text>
+      {input.childDraftCount > 0 ? (
+        <Text className="text-muted-foreground text-sm">
+          {`This draft contains ${input.childDraftCount} unpublished child document(s). Discarding removes their cards.`}
+        </Text>
+      ) : null}
+      <AlertDialogFooter className="flex-col">
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        {input.childDraftCount > 0 ? (
+          <Button
+            variant="outline"
+            title="Not recommended"
+            onClick={() => {
+              input.onConfirm(false)
+              onClose()
+            }}
+          >
+            Discard and keep drafts (not recommended)
+          </Button>
+        ) : null}
+        <Button
+          variant="destructive"
+          onClick={() => {
+            input.onConfirm(true)
+            onClose()
+          }}
+        >
+          {input.childDraftCount > 0 ? 'Discard and delete drafts' : 'Yes, discard changes'}
+        </Button>
+      </AlertDialogFooter>
+    </>
+  )
+}
+
 export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResourcePageProps) {
   const DocumentContentComponent = useClientDocumentEditor()
   const {origin, originHomeId} = useUniversalAppContext()
@@ -193,6 +262,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   const replaceRoute = useNavigate('replace')
   const userKeyPair = useLocalKeyPair()
   const editProfileDialog = useAppDialog(EditProfileDialog)
+  const discardDraftDialog = useAppDialog(WebDiscardDraftDialog, {isAlert: true})
   const vaultSuccessContent = useVaultSuccessDialog()
   const universalClient = useUniversalClient()
   const gwUrl = useGatewayUrlStream()
@@ -200,7 +270,12 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   const {canEdit, signingAccountId, capability, capabilitiesLoading} = useWebCanEdit(docId)
   const {createAccount, content: createAccountContent} = useCreateAccount()
   const keyPairLoaded = useLocalKeyPairLoaded()
-  const fileUpload = useMemo(() => makeWebFileUpload(universalClient), [universalClient])
+  // Files uploaded while editing go into the document's area, kept current below.
+  const uploadAreaRef = useRef<HMArea | null>(null)
+  const fileUpload = useMemo(
+    () => makeWebFileUpload(universalClient, undefined, () => uploadAreaRef.current),
+    [universalClient],
+  )
 
   // Editor accessor — populated by the editor's onEditorReady callback.
   const editorRef = useRef<any>(null)
@@ -211,8 +286,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
     }),
     [],
   )
+  const currentDocIdRef = useRef(docId.id)
+  currentDocIdRef.current = docId.id
+  const [editorDocId, setEditorDocId] = useState<string | null>(null)
+  const editorReady = editorDocId === docId.id
   const onEditorReady = useCallback((editor: any) => {
     editorRef.current = editor
+    setEditorDocId(editor ? currentDocIdRef.current : null)
   }, [])
 
   // Post-publish: navigate to latest version so user sees published content
@@ -404,7 +484,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   }, [isOwnProfile, isDelegated, profileAccountUid, editProfileDialog])
 
   // "Create a space" side panel, opened from the profile header.
-  const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   const {data: existingSpace} = useHasExistingSpace(isOwnProfile ? ownAccountUid : undefined, universalClient)
   const hasExistingSpace = !!existingSpace?.exists
 
@@ -415,13 +495,13 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       <>
         <LogoutButton />
         {hasExistingSpace ? null : (
-          <Button variant="default" onClick={openCreateSpaceDialog}>
+          <Button variant="default" onClick={openCreateSpacePage}>
             Create my space
           </Button>
         )}
       </>
     )
-  }, [isOwnProfile, hasExistingSpace, openCreateSpaceDialog])
+  }, [isOwnProfile, hasExistingSpace, openCreateSpacePage])
 
   // Follow intent flow for unauthenticated users
   const {content: followAccountContent, createAccount: openFollowAccountDialog} = useCreateAccount({
@@ -463,18 +543,25 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
           hostname: origin || null,
           originHomeId: originHomeId ?? undefined,
         }),
-      onDiscardConfirm: (discardDraftId: string, send) => {
-        if (window.confirm('Discard draft changes?')) {
-          send({type: 'edit.discard'})
-          const parentId = getDraftPlaceholderParentId(docId, discardDraftId) ?? getDraftReturnParentId(discardDraftId)
-          if (parentId) {
-            replaceRoute({
-              ...(route.key === 'document' ? route : {key: 'document'}),
-              id: parentId,
-            } as any)
-          }
-          toast.success('Draft changes discarded')
-        }
+      onDiscardConfirm: (discardDraftId: string, send, childDraftIds = []) => {
+        // Only count child drafts that still exist; published children were already deleted.
+        void Promise.all(childDraftIds.map((id) => getWebDocDraft(id).catch(() => null))).then((drafts) => {
+          discardDraftDialog.open({
+            childDraftCount: drafts.filter(Boolean).length,
+            onConfirm: (deleteChildDrafts) => {
+              send({type: 'edit.discard', deleteChildDrafts})
+              const parentId =
+                getDraftPlaceholderParentId(docId, discardDraftId) ?? getDraftReturnParentId(discardDraftId)
+              if (parentId) {
+                replaceRoute({
+                  ...(route.key === 'document' ? route : {key: 'document'}),
+                  id: parentId,
+                } as any)
+              }
+              toast.success('Draft changes discarded')
+            },
+          })
+        })
       },
       onGoToVersions: (id: UnpackedHypermediaId) => {
         navigate({
@@ -504,6 +591,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       navigate,
       publishSpaceDraft,
       replaceRoute,
+      discardDraftDialog,
       docId,
       route,
       isSpaceHomeDraft,
@@ -516,7 +604,21 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
 
   const showPublishToolbar = route.key === 'document' || route.key === 'metadata'
   const currentResource = useResource(useLocalDraftShell ? undefined : docId)
+  // Walk the editor's blocks for embed blocks with a draftId.
+  // Called at Publish click time so the popover always opens
+  // when there are unresolved draft embeds
+  const getUnpublishedChildCount = useCallback(() => {
+    return collectChildDraftIds(editorRef.current?.topLevelBlocks ?? []).length
+  }, [])
+
   const currentDocument = currentResource.data?.type === 'document' ? currentResource.data.document : undefined
+  uploadAreaRef.current = areaForVisibility(docId.uid, blobVisibility(currentDocument?.visibility))
+  const uploadArea = uploadAreaRef.current
+  // Data and files the editor publishes on its own go into the same area.
+  useEffect(() => {
+    setUploadArea(uploadArea)
+    return () => setUploadArea(null)
+  }, [uploadArea.space, uploadArea.area])
   // An agent page is the agent, so Publish only appears once attributes or content are dirty.
   // The base URL (no agentView) opens the agent's sessions, so the document's type decides too.
   const isAgentPage =
@@ -524,8 +626,6 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   // A mounted agent's menu opens the profile the agent signs as.
   registerWebAgentsPlatform()
   const agentProfileMenuItem = useMountedAgentProfileMenuItem(docId, currentDocument?.metadata)
-  // Developer mode: undo an adoption.
-  const orphanAgent = useOrphanAgentMenu(docId, currentDocument?.metadata)
 
   const editingFloatingActions =
     effectiveCanEdit && showPublishToolbar
@@ -533,6 +633,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
           <EditingDocToolsRight
             docId={docId}
             existingMenuItems={menuItems}
+            getUnpublishedChildCount={getUnpublishedChildCount}
             beforePublish={
               <WebDocumentCreateButton
                 locationId={docId}
@@ -540,6 +641,12 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                 canEdit={effectiveCanEdit}
                 signingAccountId={signingAccountId ?? undefined}
                 capabilityCid={effectiveCapabilityCid}
+                canCreateInline={canCreateInlineDraft}
+                hasSelfQuery={hasSelfQuery}
+                getEditor={getEditor}
+                setLastCreatedDraftId={setLastCreatedDraftId}
+                parentDraftId={draftData && typeof draftData === 'object' ? draftData.draftId : undefined}
+                unpublished={!currentDocument?.version}
               />
             }
             hidePublishWhenClean={isAgentPage}
@@ -590,6 +697,23 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
   )
   const canCreateChildDocs =
     !!currentDocument?.version && canCreateChildDocuments(currentDocument?.visibility, draftData?.visibility)
+  // Detect a self-referential query block on the current page so inline child
+  // drafts surface through the query-block slots instead of an appended card.
+  // Checks both the published doc content and the parent's draft editor
+  // content so a query block added in an unpublished draft also applies.
+  const hasSelfQuery = useMemo(() => {
+    const parentPath = docId.path || null
+    if (existingDraftContent && hasSelfQueryBlockInEditorContent(existingDraftContent, docId.uid, parentPath)) {
+      return true
+    }
+    if (currentDocument?.content && hasQueryBlockTargetingSelf(currentDocument.content, docId.uid, parentPath)) {
+      return true
+    }
+    return false
+  }, [currentDocument?.content, existingDraftContent, docId.uid, docId.path])
+  // Stable accessor for the live editor so the New toolbar can append a draft
+  // card embed through the mounted editor (autosave persists it).
+  const getEditor = useCallback(() => editorRef.current, [])
   // The file browser's plus menu opens dialogs (Create Agent) whose content mounts here.
   const {menuItem: fileBrowserCreateMenuItem, content: fileBrowserCreateContent} = useWebCreateDocumentMenuItem({
     locationId: hmId(docId.uid),
@@ -698,7 +822,6 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
     () =>
       [
         agentProfileMenuItem,
-        orphanAgent.item,
         ...webMenuItems,
         isHomeTarget && canOpenSpaceSettings && !placeholderDraftId
           ? {
@@ -721,7 +844,6 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       ].filter(Boolean) as MenuItemType[],
     [
       agentProfileMenuItem,
-      orphanAgent.item,
       deleteMenuItem,
       moveMenuItem,
       webMenuItems,
@@ -828,7 +950,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
             >
               <QuerySearchInputProvider value={WebQuerySearchInput}>
                 <WebDraftBreadcrumbProvider>
-                  <CreateSpaceProvider open={openCreateSpaceDialog}>
+                  <CreateSpaceProvider open={openCreateSpacePage}>
                     <HomeDraftProvider value={homeDraftOverride}>
                       <WebDocumentPrefetch originHomeId={originHomeId}>
                         {(onPrefetchDocument) => (
@@ -842,6 +964,7 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                               profileHeaderButtons={profileHeaderButtons}
                               onFollowClick={onFollowClick}
                               rightActions={<WebHeaderActions siteUid={docId.uid} />}
+                              editNavPane={<WebHeaderAddLink siteUid={docId.uid} />}
                               optionsMenuItems={optionsMenuItems}
                               fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
                               fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
@@ -874,11 +997,30 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
                               existingDraftBaseBlocks={draftData?.baseBlocks ?? undefined}
                               existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
                               existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
+                              existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
                               existingDraftMineTouchedIds={draftData?.mineTouchedIds}
                               draftVersionOnDiscardConfirm={webToolbarCallbacks.onDiscardConfirm}
                               editingFloatingActions={editingFloatingActions}
                               fileUpload={fileUpload}
                               onPrefetchDocument={onPrefetchDocument}
+                              contentTopInsert={
+                                <>
+                                  {(isSpaceHomeDraft || !docId.path?.length) &&
+                                  effectiveCanEdit &&
+                                  signingAccountId &&
+                                  !isPendingSpace ? (
+                                    <WebSpaceOnboardingBlock
+                                      uid={docId.uid}
+                                      homeDraftId={isSpaceHomeDraft ? placeholderDraftId : null}
+                                      signingAccountId={signingAccountId}
+                                      capabilityCid={effectiveCapabilityCid}
+                                      getEditor={getEditor}
+                                      editorReady={editorReady}
+                                    />
+                                  ) : null}
+                                  {!docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : null}
+                                </>
+                              }
                             />
                           </AgentDocumentViewContext.Provider>
                         )}
@@ -893,10 +1035,9 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       </CommentsProvider>
       {editProfileDialog.content}
       {followAccountContent}
-      {createSpaceDialogContent}
       {createAccountContent}
       {deleteDialog.content}
-      {orphanAgent.content}
+      {discardDraftDialog.content}
       {destinationDialog.content}
       {vaultSuccessContent}
     </WebSitePageShell>

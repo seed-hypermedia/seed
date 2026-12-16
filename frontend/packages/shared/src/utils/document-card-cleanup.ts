@@ -1,6 +1,14 @@
+import {isToolHostType} from '@seed-hypermedia/client/app-types'
+import {embedReferenceUrl} from '@seed-hypermedia/client/embed-reference'
+import {
+  documentHasSelfQuery,
+  parentPlacementStatus,
+  queryIncludeTargetsDocument,
+} from '@seed-hypermedia/client/document-placement'
 import {
   type HMBlockNode,
   type HMDocument,
+  type HMRequest,
   type UnpackedHypermediaId,
   unpackHmId,
 } from '@seed-hypermedia/client/hm-types'
@@ -266,41 +274,10 @@ function rewriteBlockLinks(block: HMBlockNode['block'], sourceKey: string, targe
   } as HMBlockNode['block']
 }
 
-function queryIncludeTargetsParent(include: any, parentUid: string, parentPath: string[]) {
-  if (!include) return false
-  // An empty space is the relative form a Collection's own query is created with, and it means
-  // "the document holding this block".
-  if (!include.space) return true
-  if (include.space !== parentUid) return false
-  const includePath = String(include.path || '')
-    .replace(/^\/+/, '')
-    .split('/')
-    .filter(Boolean)
-  return includePath.join('/') === parentPath.join('/')
-}
-
-/** Whether content contains a query covering this parent's children, independent of display limits. */
+/** Whether content lists this parent's children, independent of filters or display limits. */
 export function hasSelfQueryBlock(nodes: HMBlockNode[], parentDocumentId: string) {
   const parent = unpackHmId(parentDocumentId)
-  if (!parent?.uid) return false
-  const parentUid = parent.uid
-  const parentPath = parent.path || []
-
-  function walk(blocks: HMBlockNode[]): boolean {
-    return blocks.some((node) => {
-      const block = node.block
-      const includes = block?.type === 'Query' ? (block.attributes as any)?.query?.includes : undefined
-      if (
-        Array.isArray(includes) &&
-        includes.some((include) => queryIncludeTargetsParent(include, parentUid, parentPath))
-      ) {
-        return true
-      }
-      return walk(node.children || [])
-    })
-  }
-
-  return walk(nodes)
+  return !!parent && documentHasSelfQuery({content: nodes}, parent)
 }
 
 function collectMatchingReferences(nodes: HMBlockNode[], documentKey: string): HMBlockNode[] {
@@ -418,16 +395,19 @@ export const planDocumentCardRemoval = planDeletedDocumentCardEmbedCleanup
 
 /** Plans pure document changes that append a Card embed for a child document to a parent document. */
 export function planDocumentCardAppend(
-  document: Pick<HMDocument, 'content'>,
+  document: Pick<HMDocument, 'content'> & Partial<Pick<HMDocument, 'metadata'>>,
   parentDocumentId: string,
   childDocumentId: string,
   newBlockId: string,
+  childType?: unknown,
 ): DocumentCardAppendPlan {
   const childDocumentKey = hmDocumentKey(childDocumentId)
   if (!childDocumentKey || !newBlockId) return {changes: [], addedBlockIds: []}
   const content = document.content || []
-  if (hasSelfQueryBlock(content, parentDocumentId)) return {changes: [], addedBlockIds: []}
-  if (documentContainsLinkToDocument(content, childDocumentKey)) return {changes: [], addedBlockIds: []}
+  const parentId = unpackHmId(parentDocumentId)
+  const childId = unpackHmId(childDocumentId)
+  if (!parentId || !childId || parentPlacementStatus(document, parentId, childId, childType) !== 'place')
+    return {changes: [], addedBlockIds: []}
 
   const lastBlockId = content.at(-1)?.block?.id || ''
   const embedBlock = Block.fromJson({
@@ -447,6 +427,219 @@ export function planDocumentCardAppend(
       }),
     ],
     addedBlockIds: [newBlockId],
+  }
+}
+
+/** Reads the published target before creating its Card, with a durable versioned link. */
+export async function planPublishedDocumentCardAppend(
+  request: <K extends HMRequest['key']>(
+    key: K,
+    input: Extract<HMRequest, {key: K}>['input'],
+  ) => Promise<Extract<HMRequest, {key: K}>['output']>,
+  document: Pick<HMDocument, 'content'> & Partial<Pick<HMDocument, 'metadata'>>,
+  parentDocumentId: string,
+  childDocumentId: string,
+  newBlockId: string,
+  savedTargetLink?: string,
+  hasResolvedReference?: (targetLink: string) => Promise<boolean>,
+): Promise<DocumentCardAppendPlan & {targetLink: string}> {
+  const child = unpackHmId(childDocumentId)
+  if (!child) throw new Error(`Invalid child document id: ${childDocumentId}`)
+  const resource = await request('Resource', {...child, version: null, latest: true})
+  if (resource.type !== 'document' || !resource.document?.version)
+    throw new Error(
+      'The child target moved, was deleted, or is not yet available. Review this reference update before retrying.',
+    )
+  const targetLink = savedTargetLink || embedReferenceUrl(child, resource.document.version)
+  const plan = planDocumentCardAppend(
+    document,
+    parentDocumentId,
+    targetLink,
+    newBlockId,
+    resource.document.metadata?.type,
+  )
+  // A web-domain reference can cover ordinary placement, but cannot register a host child.
+  if (plan.changes.length && !isToolHostType(document.metadata?.type) && (await hasResolvedReference?.(targetLink)))
+    return {changes: [], addedBlockIds: [], targetLink}
+  return {...plan, targetLink}
+}
+
+/** Result of planning a batch append of Card embeds for several children to a parent document. */
+export type DocumentCardsAppendPlan = {
+  changes: DocumentChange[]
+  addedBlockIds: string[]
+  addedTargetIds: string[]
+  skippedTargetIds: string[]
+}
+
+type SelfQueryLocation = {blockId: string; parent: string; leftSibling: string}
+
+function findFirstSelfQuery(
+  nodes: HMBlockNode[],
+  parentDocumentId: string,
+  parentBlockId: string,
+): SelfQueryLocation | null {
+  const parent = unpackHmId(parentDocumentId)
+  if (!parent?.uid) return null
+  let found: SelfQueryLocation | null = null
+  function walk(blocks: HMBlockNode[], currentParent: string, leftSibling: string) {
+    let prevSibling = leftSibling
+    for (const node of blocks) {
+      if (found) return
+      const block = node.block
+      const includes = block?.type === 'Query' ? (block.attributes as any)?.query?.includes : undefined
+      if (Array.isArray(includes) && includes.length === 1 && queryIncludeTargetsDocument(includes[0], parent!)) {
+        found = {blockId: block.id, parent: currentParent, leftSibling: prevSibling}
+        return
+      }
+      walk(node.children || [], block.id, '')
+      prevSibling = block.id
+    }
+  }
+  walk(nodes, parentBlockId, '')
+  return found
+}
+
+/** Whether a document already links the given document id as a Card (navigationCards key match OR Card-view Embed anywhere in content, version-agnostic). */
+export function documentHasNavigationCard(
+  document: Pick<HMDocument, 'content' | 'navigationCards'>,
+  documentId: string,
+): boolean {
+  const targetKey = hmDocumentKey(documentId)
+  if (!targetKey) return false
+  for (const link of document.navigationCards || []) {
+    if (hmDocumentKey(link) === targetKey) return true
+  }
+  return documentContainsCardForTarget(document.content || [], targetKey)
+}
+
+function isCardEmbedForTarget(node: HMBlockNode, targetKey: string): boolean {
+  const block = node.block
+  if (block?.type !== 'Embed' || (block.attributes as any)?.view !== 'Card') return false
+  if (!block.link) return false
+  return hmDocumentKey(block.link) === targetKey
+}
+
+function documentContainsCardForTarget(nodes: HMBlockNode[], targetKey: string): boolean {
+  return nodes.some(
+    (node) => isCardEmbedForTarget(node, targetKey) || documentContainsCardForTarget(node.children || [], targetKey),
+  )
+}
+
+/** Plans pure document changes that append Card embeds for several children to a parent in one publish. */
+export function planDocumentCardsAppend(
+  document: Pick<HMDocument, 'content' | 'navigationCards'>,
+  parentDocumentId: string,
+  targets: Array<{documentId: string; blockId: string}>,
+): DocumentCardsAppendPlan {
+  const toAdd: Array<{documentId: string; blockId: string; targetKey: string}> = []
+  const skippedTargetIds: string[] = []
+  const seenTargetKeys = new Set<string>()
+  for (const target of targets) {
+    const targetKey = hmDocumentKey(target.documentId)
+    if (!targetKey || !target.blockId) {
+      skippedTargetIds.push(target.documentId)
+      continue
+    }
+    if (documentHasNavigationCard(document, target.documentId) || seenTargetKeys.has(targetKey)) {
+      skippedTargetIds.push(target.documentId)
+      continue
+    }
+    seenTargetKeys.add(targetKey)
+    toAdd.push({documentId: target.documentId, blockId: target.blockId, targetKey})
+  }
+  if (!toAdd.length) {
+    return {changes: [], addedBlockIds: [], addedTargetIds: [], skippedTargetIds}
+  }
+
+  const changes: DocumentChange[] = []
+  const addedBlockIds: string[] = []
+  const addedTargetIds: string[] = []
+  const content = document.content || []
+
+  const selfQuery = findFirstSelfQuery(content, parentDocumentId, '')
+  let anchorParent = ''
+  let anchorLeftSibling = ''
+  if (selfQuery) {
+    anchorParent = selfQuery.parent
+    anchorLeftSibling = selfQuery.leftSibling
+  } else {
+    anchorLeftSibling = content.at(-1)?.block?.id || ''
+  }
+
+  let previousBlockId = anchorLeftSibling
+  for (const target of toAdd) {
+    changes.push(
+      new DocumentChange({
+        op: {
+          case: 'moveBlock',
+          value: {blockId: target.blockId, parent: anchorParent, leftSibling: previousBlockId},
+        },
+      }),
+    )
+    changes.push(
+      new DocumentChange({
+        op: {
+          case: 'replaceBlock',
+          value: Block.fromJson({
+            id: target.blockId,
+            type: 'Embed',
+            link: target.documentId,
+            attributes: {view: 'Card'},
+          }),
+        },
+      }),
+    )
+    addedBlockIds.push(target.blockId)
+    addedTargetIds.push(target.documentId)
+    previousBlockId = target.blockId
+  }
+
+  if (selfQuery) {
+    changes.push(
+      new DocumentChange({
+        op: {case: 'deleteBlock', value: selfQuery.blockId},
+      }),
+    )
+  }
+
+  return {changes, addedBlockIds, addedTargetIds, skippedTargetIds}
+}
+
+/** Plans an add-cards cleanup job: checks each target via Resource, skips non-documents, then plans the batch append. */
+export async function planAddCardsJob(
+  request: <K extends HMRequest['key']>(
+    key: K,
+    input: Extract<HMRequest, {key: K}>['input'],
+  ) => Promise<Extract<HMRequest, {key: K}>['output']>,
+  cardTargets: Array<{id: UnpackedHypermediaId; blockId: string}>,
+  parentDocumentId: string,
+  parentDocument: Pick<HMDocument, 'content' | 'navigationCards'>,
+): Promise<{
+  changes: DocumentChange[]
+  removedBlockIds: string[]
+  addedTargetIds: string[]
+  skippedTargetIds: string[]
+}> {
+  const checkedTargets: Array<{documentId: string; blockId: string}> = []
+  const skippedTargetIds: string[] = []
+  for (const target of cardTargets) {
+    const resource = await request('Resource', {...target.id, version: null, latest: true})
+    if (resource.type !== 'document') {
+      skippedTargetIds.push(target.id.id)
+    } else {
+      checkedTargets.push({
+        documentId: embedReferenceUrl(target.id, resource.document.version),
+        blockId: target.blockId,
+      })
+    }
+  }
+  const plan = planDocumentCardsAppend(parentDocument, parentDocumentId, checkedTargets)
+  return {
+    changes: plan.changes,
+    removedBlockIds: plan.addedBlockIds,
+    addedTargetIds: plan.addedTargetIds.map((id) => unpackHmId(id)!.id),
+    skippedTargetIds: [...skippedTargetIds, ...plan.skippedTargetIds.map((id) => unpackHmId(id)!.id)],
   }
 }
 
@@ -621,45 +814,35 @@ export function appendDraftCardToEditorBlocks(
   }
 }
 
-/** Proof captured before a primary operation, used to recover its follow-up without speculative parent writes. */
-export type DocumentCleanupPrimaryProof = {
-  documentId: string
-  expectedVersion?: string
-  expectedGenesis?: string
-  expectedType: 'document' | 'redirect' | 'tombstone'
-  targetDocumentId?: string
+/** The part of a mounted BlockNote editor used to add a draft card. */
+export type DraftCardEditorLike = {
+  topLevelBlocks: EditorDraftCardBlockLike[]
+  insertBlocks: (
+    blocks: EditorDraftCardBlockLike[],
+    reference: EditorDraftCardBlockLike,
+    placement: 'before' | 'after',
+  ) => unknown
 }
 
-/** Verifies an interrupted primary operation; incomplete or changed evidence requires manual review. */
-export async function verifyDocumentCleanupPrimary(
-  client: Pick<import('../universal-client').UniversalClient, 'request'>,
-  proof: DocumentCleanupPrimaryProof,
-): Promise<void> {
-  const id = unpackHmId(proof.documentId)
-  if (!id) throw new Error('Primary operation needs review: invalid document ID')
-  const resource = await client.request('Resource', {...id, version: null, latest: true})
-  if (resource.type !== proof.expectedType) throw new Error('Primary operation needs review: outcome not confirmed')
-  if (resource.type === 'document') {
-    if (!proof.expectedVersion && !proof.expectedGenesis)
-      throw new Error('Primary operation needs review: publication identity is unavailable')
-    if (proof.expectedVersion && resource.document.version !== proof.expectedVersion)
-      throw new Error('Primary operation needs review: publication version changed')
-    if (proof.expectedGenesis && resource.document.genesis !== proof.expectedGenesis)
-      throw new Error('Primary operation needs review: document identity changed')
-  }
-  if (resource.type === 'redirect') {
-    if (!proof.targetDocumentId || resource.redirectTarget.id !== proof.targetDocumentId)
-      throw new Error('Primary operation needs review: redirect destination changed')
-    if (!proof.expectedGenesis)
-      throw new Error('Primary operation needs review: original document identity is unavailable')
-    const target = unpackHmId(proof.targetDocumentId)!
-    const targetResource = await client.request('Resource', {...target, version: null, latest: true})
-    if (targetResource.type !== 'document')
-      throw new Error('Primary operation needs review: captured destination moved or is unavailable')
-    if (targetResource.document.genesis !== proof.expectedGenesis)
-      throw new Error('Primary operation needs review: moved document identity changed')
+function isEmptyParagraph(block: EditorDraftCardBlockLike) {
+  return block.type === 'paragraph' && !block.content?.length && !block.children?.length
+}
+
+/** Adds a draft-card embed at the end of a mounted editor. */
+export function insertDraftCardEmbed(editor: DraftCardEditorLike, draftId: string) {
+  const blocks = editor.topLevelBlocks
+  const lastBlock = blocks[blocks.length - 1]
+  const embedBlock = {type: 'embed', props: {draftId, url: '', view: 'Card'}}
+  if (!lastBlock) {
+    editor.insertBlocks([embedBlock], {id: ''}, 'before')
+  } else if (isEmptyParagraph(lastBlock)) {
+    editor.insertBlocks([embedBlock], lastBlock, 'before')
+  } else {
+    editor.insertBlocks([embedBlock], lastBlock, 'after')
   }
 }
+
+export {verifyDocumentCleanupPrimary, type DocumentCleanupPrimaryProof} from './document-cleanup-primary'
 
 /** Captures authored reference removals for asynchronous redirect-aware publish-time classification. */
 export function getRemovedChildReferenceTargets(

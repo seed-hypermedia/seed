@@ -1,14 +1,8 @@
 import {Plugin, PluginKey, PluginView} from 'prosemirror-state'
 import {EditorView} from 'prosemirror-view'
 import type {BlockNoteEditor} from '../../BlockNoteEditor'
-import {BaseUiElementState} from '../../shared/BaseUiElementTypes'
-import type {Block, BlockSchema} from '../Blocks/api/blockTypes'
+import type {BlockSchema} from '../Blocks/api/blockTypes'
 import {createBlockDragGuardPlugin, setupDragMonitor} from './pragmatic-dnd-bridge'
-
-export type SideMenuState<BSchema extends BlockSchema> = BaseUiElementState & {
-  block: Block<BSchema>
-  lineHeight: string
-}
 
 /**
  * PluginView that wires up the pragmatic drag-and-drop monitor for the editor.

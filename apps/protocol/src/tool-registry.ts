@@ -99,7 +99,7 @@ const readVerb = {
     '- `~/triggers/<name>` — one of your triggers (its source, prompt, status, and recent firings). `~/triggers/` lists them all, including your trigger documents (read those by their hm:// address too).',
     "- `hm://…/<tool>/:calls` — a tool's recent calls on this server (who ran it, when, how it went); `hm://…/<tool>/:call/<id>` one call with its input and output; `hm://…/<trigger>/:firings` a trigger's recent firings. Readable whenever you can read the tool or trigger itself, in apps and agents alike.",
     '- `~/self` — everything about you: your definition (model, system prompt, grants, signing keys), your triggers, and a memory summary.',
-    '- `hm://…` (or a Seed gateway/site URL) — a hypermedia document or comment, as markdown by default. Append `/:directory` to list the child documents under an account or document, each with its attributes (to filter, sort or count them by attribute, call the `query` tool with `childrenOf`); `/:attributes` for metadata only; `/:profile` on an account for its profile; `/:comments` on a document for its whole discussion (every comment with its id, author, time, and what it replies to). A typed document (metadata `attributesSchema`, or a parent with `childAttributesSchema`) also returns `schema`: the type it conforms to, `via` (own or inherited), the `required` metadata fields, the `missing` ones, and `violations`.',
+    '- `hm://…` (or a Seed gateway/site URL) — a hypermedia document or comment, as markdown by default. Each block ends with its `<!-- id:X -->` comment (the id a block link and a `write` edit use), and what an embed or a query points at is shown under it between `<!-- resolved: … -->` and `<!-- /resolved -->`, which is not part of the document. Append `/:directory` to list the child documents under an account or document, each with its attributes (to filter, sort or count them by attribute, call the `query` tool with `childrenOf`); `/:attributes` for metadata only; `/:profile` on an account for its profile; `/:comments` on a document for its whole discussion (every comment with its id, author, time, and what it replies to). A typed document (metadata `attributesSchema`, or a parent with `childAttributesSchema`) also returns `schema`: the type it conforms to, `via` (own or inherited), the `required` metadata fields, the `missing` ones, and `violations`.',
     '- A comment id is `<authorUid>/<tsid>` (the value in replyTo, replyParent, threadRoot and activity `comment.id` fields). Read a comment at `hm://<authorUid>/<tsid>` — a bare `<authorUid>/<tsid>` works too — and the result includes the whole thread it belongs to (oldest first, the requested comment marked) plus the exact write call that replies to it. Never prefix a comment id with the target document: `hm://<docUid>/<authorUid>/<tsid>` is not an address (it is corrected when recognizable, but do not rely on it).',
     '- `ipfs://<cid>` — a file: fetched by CID into memory and returned (binary files return metadata only). A DAG-CBOR object (a schema, a typed blob, a signed blob) is decoded instead: `value` as JSON, `signature` (who signed, when, whether it verifies; null when unsigned), and `schema` (violations against the schema it links to, or options {schema}).',
     '- `https://…` — read a public web page as markdown.',
@@ -160,10 +160,10 @@ const writeVerb = {
     '- `~/memory/<path>` — files: replace content, delete, download a URL, or save an attachment. Details: `~/tools/write/memory`.',
     '- triggers — automations. Prefer a trigger document under your agent document or an app (`hm://…` with `options.trigger`); `~/triggers/<name>` stores one on the server, for what a document cannot express yet. Details: `~/tools/write/triggers`.',
     '- `ipfs://` — publish a memory file or attachment, or a JSON object given as `content` (a schema, an object that follows one, a signed blob). Details: `~/tools/write/ipfs`.',
-    '- `hm://<account>/<path>` — signed Seed resources. Features are grouped below; read the exact guide before an unfamiliar operation:',
+    '- `hm://<account>/<path>` — signed Seed resources. The web address of a document on a Seed site (`https://<site>/<path>`) works too: it is turned into its hm:// address, in the space of that site, and the result names it. Features are grouped below; read the exact guide before an unfamiliar operation:',
     '  - `~/tools/write/apps` — build an app: the only home for tools and pages. "Make a tool" means a tool resource in an app (or an agent); there are no private tools (`~/tools/write/tools`).',
     "  - `~/tools/write/pages` — build a custom HTML page inside an app: define HM schemas and Seed resources first, use the app's public config and tools from the page, then connect and test the UI.",
-    '  - `~/tools/write/documents` — create, replace, rename, move, redirect, fork, or delete documents; metadata and memory-file publishing.',
+    '  - `~/tools/write/documents` — create documents (each new one is placed: a Card of it is added to its parent, or to `options.parent`, in the same publish, and the create is refused when you cannot write that parent; `options.parent: false` is the deliberate opt-out for a document no parent should show); change one by block id with `options.edits` (send only what changes, never the whole document) or replace its body; rename, move, redirect, fork, or delete; metadata and memory-file publishing.',
     '  - `~/tools/write/comments` — comment, reply, edit, or delete comments.',
     '  - `~/tools/write/capabilities` — grant WRITER or AGENT access to an account or path.',
     '  - `~/tools/write/contacts` — create named contacts or delete contact records.',
@@ -178,7 +178,8 @@ const writeVerb = {
       address: {
         type: 'string',
         minLength: 1,
-        description: 'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, or hm://<account>/<path>.',
+        description:
+          'Where to write: ~/memory/<path>, ~/triggers/<name>, ipfs://, hm://<account>/<path>, or the web address of a document on a Seed site.',
       },
       content: {
         type: 'string',
@@ -274,7 +275,16 @@ const callVerb = {
     additionalProperties: false,
     properties: {
       tool: {type: 'string', minLength: 1, description: 'The tool name, as listed under ~/tools/.'},
-      input: {type: 'object', description: "The tool's input, matching its contract."},
+      input: {
+        type: 'object',
+        description:
+          'The tool\'s input, matching its contract. Where a tool called by its hm:// URL takes a file ({name, mimeType, data}), write {"fromPath": "~/memory/<path>"} or {"fromAttachment": "<id>"} in its place, with "name" to rename it.',
+      },
+      saveTo: {
+        type: 'string',
+        description:
+          'Only for a tool called by its hm:// URL: the memory folder (~/memory/<path>) that receives the files the tool returns, each at its name. Without it they become attachments of this session.',
+      },
       description: {
         type: 'string',
         minLength: 3,

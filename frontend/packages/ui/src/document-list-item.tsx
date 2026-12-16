@@ -10,7 +10,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {
   formattedDate,
-  getMetadataName,
+  getDocumentTitle,
   hmId,
   InteractionSummaryPayload,
   useRouteLink,
@@ -35,6 +35,7 @@ import {Download, Trash} from './icons'
 import {MergedBadge} from './merged-badge'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -120,6 +121,7 @@ export function DocumentListItem({
     0
   const canExpand = !!expandable && (childCount > 0 || expandable.expanded || expandable.isLoading)
 
+  const itemTitle = getDocumentTitle({metadata, path: id.path}, 'Untitled Document')
   const isOwner = actions.selectedAccountUid === id.uid
   const hasPath = !!id.path?.length
   const selectedAccountCanWriteSource = isOwner || !!actions.canWriteDocument?.(id)
@@ -294,16 +296,17 @@ export function DocumentListItem({
           )}
           <div className="flex flex-1 items-center gap-3">
             <div className="flex flex-1 items-center gap-1.5 overflow-hidden">
-              <SizableText className={cn('truncate text-left font-sans')} weight={computedIsRead ? undefined : 'bold'}>
-                {getMetadataName(metadata)}
+              <SizableText className="truncate text-left font-sans" weight={computedIsRead ? undefined : 'bold'}>
+                {itemTitle}
               </SizableText>
               {!!draftId && <DraftBadge />}
               {isPrivate && <PrivateBadge size="sm" />}
+              {!draftId && <DocumentPrivacyLock uid={id.uid} visibility={visibility} inheritedOnly />}
               {headCount > 1 && <MergedBadge count={headCount} size="sm" />}
             </div>
             {commentCount > 0 && !hasActions && <DocumentListItemCommentCount count={commentCount} />}
             {!itemActivitySummary && 'updateTime' in item && (
-              <SizableText size="xs" color="muted" className="font-sans">
+              <SizableText size="xs" color="muted" className="font-sans" suppressHydrationWarning>
                 {formattedDate(item.updateTime)}
               </SizableText>
             )}

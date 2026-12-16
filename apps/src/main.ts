@@ -175,6 +175,11 @@ export function createAPIRoutes(
         ipfsServerUrl: svc.ipfsServerUrl,
         webTools: svc.webToolCapabilities(),
         subscriptionAuth: svc.subscriptionAuthEnabled,
+        // What this server runs: tools on their own, apps, agents. A client offers only these.
+        features: svc.features,
+        // The one-time start of the first sandbox, when this server was asked to do it at startup:
+        // while it is `warming`, a first tool run is slow, and a client can say why.
+        sandboxWarmUp: svc.sandboxWarmUp,
         // Resolved to the knowledge base account: clients write it into documents (a new agent's
         // document embeds it), where the `hm://hyper.media` alias would not load.
         defaultPromptUrl: defaultPromptUrl ? resolveDocsUrl(defaultPromptUrl) : defaultPromptUrl,
@@ -460,6 +465,11 @@ function yieldToEventLoop(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // One background task's rejected promise must not exit the server and every session on it (Bun
+  // exits on an unhandled rejection by default). Log it and keep serving.
+  process.on('unhandledRejection', (reason) => {
+    console.error('[agents] unhandled rejection', reason instanceof Error ? reason.stack ?? reason.message : reason)
+  })
   if (process.argv.includes('--exec-selfcheck')) {
     // Verifies the microsandbox SDK is loadable through the same path execute_code uses. The SDK
     // is external to the compiled binary and staged on disk by build-binary.ts, so this catches
@@ -663,6 +673,9 @@ async function main(): Promise<void> {
     web: cfg.web,
     exec: cfg.exec,
     subscriptionAuth: cfg.subscriptionAuth,
+    features: cfg.features,
+    // Agents are documents, on every deployment. Not a setting.
+    requireAgentDocument: true,
     titleGeneration: cfg.titleGeneration,
     runQueue: cfg.runQueue,
     storage: {path: filepath.dirname(filepath.resolve(cfg.dbPath)), minFreeBytes: cfg.storage.minFreeDiskBytes},
@@ -711,6 +724,8 @@ async function main(): Promise<void> {
   // on for the hosted server). See exec-canary.ts for the outage that motivated it.
   const execCanary = new ExecCanary({probe: () => svc.probeCodeExec(), intervalMs: cfg.execCanaryIntervalMs})
   execCanary.start()
+  // Pays for the sandbox's slow first start now, in the background, and not on someone's first Run.
+  if (cfg.execWarmUp) void svc.warmUpCodeExec()
   // Bounds the database's growth: drops durable stores of long-idle sessions and compacts the
   // journals of long-finished runs, in throttled steps (see db-retention.ts).
   const retentionTask = new retention.RetentionTask(db, {
@@ -850,7 +865,10 @@ function isCBORRequest(req: Request): boolean {
 }
 
 // Compiled executables don't reliably set import.meta.main (false on Windows in bun 1.3,
-// oven-sh/bun#6009), so the binary build injects SEED_AGENTS_STANDALONE via define instead.
-if (import.meta.main || config.envVar(process.env, 'STANDALONE') === '1') {
+// oven-sh/bun#6009), so the binary build injects SEED_APPS_STANDALONE via define instead.
+// It must be read as this literal expression: define rewrites source text at build time, so a
+// lookup through config.envVar (a computed key) is never replaced, and the Windows binary then
+// starts nothing and exits 0 without a word.
+if (import.meta.main || process.env.SEED_APPS_STANDALONE === '1') {
   main()
 }

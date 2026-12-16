@@ -48,8 +48,9 @@ export function WebSpaceSettingsPage({
   const updateHome = useUpdateHomeDocument(siteId.uid)
   const client = useUniversalClient()
   const uploadImage = useMemo(
-    () => (file: File, policy: ImageProcessingPolicy) => makeWebFileUpload(client, policy)(file),
-    [client],
+    () => (file: File, policy: ImageProcessingPolicy) =>
+      makeWebFileUpload(client, policy, () => ({space: siteUid, area: 'default'}))(file),
+    [client, siteUid],
   )
   // Whether the open tab has unsaved edits.
   const [isDirty, setIsDirty] = useState(false)
@@ -114,7 +115,11 @@ export function WebSpaceSettingsPage({
               <p role="alert">
                 {resource.isError ? 'Could not load your space.' : 'Publish your space before changing its settings.'}
               </p>
-              {resource.isError ? <Button onClick={() => resource.refetch()}>Retry</Button> : null}
+              {resource.isError ? (
+                <Button variant="ghost" onClick={() => resource.refetch()}>
+                  Retry
+                </Button>
+              ) : null}
             </div>
           ) : (
             <div

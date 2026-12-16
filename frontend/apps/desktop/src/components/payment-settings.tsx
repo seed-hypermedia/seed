@@ -14,8 +14,8 @@ import {
 import {PlainMessage} from '@bufbuild/protobuf'
 import {HMInvoice, HMWallet} from '@seed-hypermedia/client/hm-types'
 import {Invoice} from '@shm/shared/client/.generated/payments/v1alpha/invoices_pb'
-import {getAccountName} from '@shm/shared/content'
-import {useResource} from '@shm/shared/models/entity'
+import {getProfileName} from '@shm/shared/content'
+import {useAccount} from '@shm/shared/models/entity'
 import {useInvoiceStatus} from '@shm/shared/models/payments'
 import {formattedDateMedium} from '@shm/shared/utils/date'
 import {hmId} from '@shm/shared/utils/entity-id-url'
@@ -95,7 +95,7 @@ export function AccountWallet({
 function WalletButton({walletId, onOpen}: {walletId: string; onOpen: () => void}) {
   const wallet = useWallet(walletId)
   return (
-    <Button onClick={onOpen}>
+    <Button variant="ghost" onClick={onOpen}>
       <div className="flex flex-1 items-center justify-between">
         <SizableText family="mono">x{walletId.slice(-8).toUpperCase()}</SizableText>
         <div className="flex items-center gap-3">
@@ -126,16 +126,15 @@ export function WalletPage({
   onClose: () => void
 }) {
   const wallet = useWallet(walletId)
-  const accountDoc = useResource(hmId(accountUid))
+  const account = useAccount(accountUid)
   const invoices = useListInvoices(walletId)
   const exportDialog = useAppDialog(ExportWalletDialog)
   const exportWallet = useExportWallet(walletId)
-  const document = accountDoc.data?.type === 'document' ? accountDoc.data.document : undefined
-  const walletName = `${getAccountName(document)} Main Wallet`
+  const walletName = `${getProfileName(account.data?.metadata)} Main Wallet`
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-between">
-        <Button size="sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose}>
           <ChevronLeft className="size-4" />
           Profile
         </Button>
@@ -247,6 +246,7 @@ function WalletDetails({
       <div className="flex justify-between">
         <Tooltip content="Click to Copy Lightning Address">
           <Button
+            variant="ghost"
             size="sm"
             onClick={() => {
               copyTextToClipboard(walletId)
@@ -264,6 +264,7 @@ function WalletDetails({
       </div>
       <div className="flex gap-4">
         <Button
+          variant="ghost"
           className="flex-1"
           size="sm"
           onClick={() => {
@@ -275,6 +276,7 @@ function WalletDetails({
         </Button>
         {addFundsDialog.content}
         <Button
+          variant="ghost"
           className="flex-1"
           size="sm"
           onClick={() => {
@@ -325,6 +327,7 @@ function WithdrawDialog({
         </div>
         <div className="flex gap-4">
           <Button
+            variant="ghost"
             className="flex-1"
             onClick={() => {
               reset()
@@ -334,6 +337,7 @@ function WithdrawDialog({
             Cancel
           </Button>
           <Button
+            variant="default"
             className="flex-1"
             onClick={() => {
               payInvoice
@@ -367,10 +371,10 @@ function WithdrawDialog({
         <Input value={payreqInput} onChangeText={setPayreqInput} />
       </Field>
       <div className="flex gap-4">
-        <Button className="flex-1" onClick={onClose}>
+        <Button variant="ghost" className="flex-1" onClick={onClose}>
           Cancel
         </Button>
-        <Button className="flex-1" disabled>
+        <Button variant="default" className="flex-1" disabled>
           Send Funds
         </Button>
       </div>
@@ -451,11 +455,11 @@ function AddFundsDialog({
             <Spinner hide={!createInvoice.isLoading} />
           </div>
           <div className="flex gap-4">
-            <Button className="flex-1" onClick={onClose}>
+            <Button variant="ghost" className="flex-1" onClick={onClose}>
               Cancel
             </Button>
 
-            <Button type="submit" className="flex-1" onClick={submit}>
+            <Button variant="default" type="submit" className="flex-1" onClick={submit}>
               Create Invoice
             </Button>
           </div>
@@ -486,7 +490,9 @@ function InvoiceInfo({
         <DialogDescription>
           {invoice.amount} SATS have been transferred to {walletName}.
         </DialogDescription>
-        <Button onClick={onCancel}>Done</Button>
+        <Button variant="ghost" onClick={onCancel}>
+          Done
+        </Button>
       </>
     )
   }
@@ -501,6 +507,7 @@ function InvoiceInfo({
         <QRCode value={invoice.payload} />
         <Tooltip content="Click to Copy Invoice Text">
           <Button
+            variant="ghost"
             onClick={() => {
               copyTextToClipboard(invoice.payload)
               toast.success('Copied Invoice to Clipboard')
@@ -512,7 +519,9 @@ function InvoiceInfo({
           </Button>
         </Tooltip>
       </div>
-      <Button onClick={onCancel}>Cancel</Button>
+      <Button variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
     </>
   )
 }
@@ -522,7 +531,9 @@ function ExportWalletDialog({input, onClose}: {input: string; onClose: () => voi
     <>
       <DialogTitle>Wallet Exported</DialogTitle>
       <DialogDescription>Your wallet has been exported. Here is the credentials: {input}</DialogDescription>
-      <Button onClick={onClose}>Done</Button>
+      <Button variant="ghost" onClick={onClose}>
+        Done
+      </Button>
     </>
   )
 }

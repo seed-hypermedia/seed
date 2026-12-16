@@ -8,6 +8,7 @@ import {UniversalAppProvider} from '@shm/shared/routing'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {DocumentListItem} from '../document-list-item'
+import {TooltipProvider} from '../tooltip'
 ;(globalThis as typeof globalThis & {React?: typeof React; IS_REACT_ACT_ENVIRONMENT?: boolean}).React = React
 ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -32,6 +33,12 @@ vi.mock('@shm/shared/utils/navigation', () => ({
   useNavigate: () => vi.fn(),
 }))
 
+const privateSpaces = vi.hoisted(() => new Set<string>())
+
+vi.mock('@shm/shared/models/entity', () => ({
+  useAccount: (uid: string | null | undefined) => ({data: uid ? {isPrivate: privateSpaces.has(uid)} : null}),
+}))
+
 const copyUrlToClipboardWithFeedbackMock = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock('../copy-to-clipboard', () => ({
@@ -44,6 +51,7 @@ let root: Root
 beforeEach(() => {
   window.history.pushState({}, '', 'http://localhost:3000/current')
   copyUrlToClipboardWithFeedbackMock.mockClear()
+  privateSpaces.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -57,7 +65,7 @@ afterEach(() => {
   document.body.querySelectorAll('[data-slot="dropdown-menu-content"]').forEach((node) => node.remove())
 })
 
-function makeItem(name: string): HMDocumentInfo {
+function makeItem(name: string, visibility: HMDocumentInfo['visibility'] = 'DEFAULT'): HMDocumentInfo {
   const id = hmId('uid-1', {path: ['doc']})
   return {
     type: 'document',
@@ -70,7 +78,7 @@ function makeItem(name: string): HMDocumentInfo {
     genesis: 'genesis',
     version: 'version-1',
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility,
   } as HMDocumentInfo
 }
 
@@ -79,9 +87,11 @@ function renderDocumentListItem(
     getDraft?: (id: ReturnType<typeof hmId>) => any
     origin?: string | null
     onCopyLink?: () => void
+    itemName?: string
+    visibility?: HMDocumentInfo['visibility']
   } = {},
 ) {
-  const item = makeItem('Published title')
+  const item = makeItem(options.itemName ?? 'Published title', options.visibility)
   act(() => {
     root.render(
       <UniversalAppProvider
@@ -91,7 +101,9 @@ function renderDocumentListItem(
         universalClient={{request: vi.fn()} as any}
       >
         <DocumentActionsProvider getDraft={options.getDraft} onCopyLink={options.onCopyLink}>
-          <DocumentListItem item={item} />
+          <TooltipProvider>
+            <DocumentListItem item={item} />
+          </TooltipProvider>
         </DocumentActionsProvider>
       </UniversalAppProvider>,
     )
@@ -110,6 +122,40 @@ describe('DocumentListItem draft metadata', () => {
     expect(container.textContent).toContain('Draft list title')
     expect(container.textContent).not.toContain('Published title')
     expect(container.textContent).toContain('Draft')
+  })
+})
+
+describe('DocumentListItem privacy', () => {
+  const spaceLock = () =>
+    container.querySelector('[aria-label="Only this space\'s members can see it, because the space is private."]')
+
+  it('shows a lock on a default-area document of a private space', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem()
+
+    expect(spaceLock()).not.toBeNull()
+    expect(container.textContent).not.toContain('Private')
+  })
+
+  it('shows no lock on a document of a public space', () => {
+    renderDocumentListItem()
+
+    expect(spaceLock()).toBeNull()
+  })
+
+  it('shows no lock on a public-area document of a private space', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem({visibility: 'PUBLIC'})
+
+    expect(spaceLock()).toBeNull()
+  })
+
+  it('shows only the Private badge on a private document', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem({visibility: 'PRIVATE'})
+
+    expect(container.textContent).toContain('Private')
+    expect(spaceLock()).toBeNull()
   })
 })
 

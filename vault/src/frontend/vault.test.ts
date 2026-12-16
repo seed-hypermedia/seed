@@ -235,32 +235,45 @@ describe('vault-data', () => {
     expect(account.name).toBe(blobs.principalToString(kp.principal))
   })
 
-  test('serialize deduplicates accounts by canonical name', async () => {
+  test('two different keys under one name both survive a save', async () => {
     const older = blobs.generateNobleKeyPair()
     const newer = blobs.generateNobleKeyPair()
     const state: vault.State = {
       version: vault.VAULT_VERSION,
       accounts: [
-        {
-          name: 'shared',
-          seed: older.seed,
-          createTime: 1,
-          delegations: [],
-        },
-        {
-          name: 'shared',
-          seed: newer.seed,
-          createTime: 2,
-          delegations: [],
-        },
+        {name: 'shared', seed: older.seed, createTime: 1, delegations: []},
+        {name: 'shared', seed: newer.seed, createTime: 2, delegations: []},
       ],
     }
 
     const restored = await vault.deserialize(await vault.serialize(state))
 
-    expect(restored.accounts).toHaveLength(1)
-    expect(restored.accounts[0]!.name).toBe('shared')
-    expect(new Uint8Array(restored.accounts[0]!.seed)).toEqual(new Uint8Array(newer.seed))
+    expect(restored.accounts).toHaveLength(2)
+    expect(restored.accounts.map((account) => account.name)).toEqual(['shared', 'shared'])
+    expect(restored.accounts.map((account) => new Uint8Array(account.seed))).toEqual([
+      new Uint8Array(older.seed),
+      new Uint8Array(newer.seed),
+    ])
+  })
+
+  test('repeated records of one key collapse to one, whatever their names', async () => {
+    const kp = blobs.generateNobleKeyPair()
+    const other = blobs.generateNobleKeyPair()
+    const state: vault.State = {
+      version: vault.VAULT_VERSION,
+      accounts: [
+        {name: 'first', seed: kp.seed, createTime: 1, delegations: []},
+        {name: 'other', seed: other.seed, createTime: 1, delegations: []},
+        {name: 'second', seed: kp.seed, createTime: 2, delegations: []},
+      ],
+    }
+
+    const restored = await vault.deserialize(await vault.serialize(state))
+
+    expect(restored.accounts).toHaveLength(2)
+    expect(restored.accounts[0]!.name).toBe('second')
+    expect(new Uint8Array(restored.accounts[0]!.seed)).toEqual(new Uint8Array(kp.seed))
+    expect(restored.accounts[1]!.name).toBe('other')
   })
 
   test('unknown fields survive deserialize and serialize', async () => {

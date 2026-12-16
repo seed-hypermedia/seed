@@ -55,12 +55,3 @@ export const loggingInterceptor = (next) => async (req) => {
     clearTimeout(slowRPC)
   }
 }
-
-// @ts-expect-error - interceptor types from connect-web not imported for simplicity
-export const prodInter = (next) => async (req) => {
-  const result = await next({
-    ...req,
-    init: {...req.init, redirect: 'follow'},
-  })
-  return result
-}

@@ -13,9 +13,12 @@ type ResourceBookmarkItem = {
   id: UnpackedHypermediaId
   url: string
   viewTerm: ViewTerm | null
+  /** Exact top-level metadata attribute targeted by a `/:attributes/<key>` bookmark. */
+  attribute?: string
   /** A mounted agent's view (`/:sessions`, `/:session/ID`, ...), kept so the bookmark reopens it. */
   agentView?: DocumentRoute['agentView']
   agentSessionId?: string
+  agentRunId?: string
   agentTriggerId?: string
   agentMemoryPath?: string
 }
@@ -80,17 +83,21 @@ export function bookmarkItemsFromStored(bookmarks: StoredBookmark[]): BookmarkIt
         url: cleanUrl,
         viewTerm,
         accountUid,
+        attributeKey,
         agentView,
         agentSessionId,
+        agentRunId,
         agentTriggerId,
       } = extractViewTermFromUrl(bookmark.url)
       const id = unpackHmId(cleanUrl)
       if (!id) return null
       const key = isProfileViewTerm(viewTerm) ? 'profile' : 'document'
       const item: ResourceBookmarkItem = {key, id: accountUid ? hmId(accountUid) : id, url: bookmark.url, viewTerm}
+      if (attributeKey) item.attribute = attributeKey
       if (agentView) {
         item.agentView = agentView
         if (agentSessionId) item.agentSessionId = agentSessionId
+        if (agentRunId) item.agentRunId = agentRunId
         if (agentTriggerId) item.agentTriggerId = agentTriggerId
         const file = bookmark.url.match(/[?&]file=([^&#]+)/)?.[1]
         if (file) item.agentMemoryPath = decodeURIComponent(file)

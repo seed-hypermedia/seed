@@ -1,5 +1,6 @@
-import {ActivityPanelProvider, ActivityPanelOutlet} from '@shm/ui/activity-panel-layout'
 import {useAppContext, useListen} from '@/app-context'
+import {ActivityPanelOutlet, ActivityPanelProvider} from '@shm/ui/activity-panel-layout'
+import {getNavigationResourceKey, NavigationRouteBoundary} from '../utils/navigation-route-boundary'
 
 import {BookmarksPanel, BookmarksPanelProvider, useBookmarksPanel} from '@/components/bookmarks-panel'
 import {CloseButton} from '@/components/window-controls'
@@ -9,7 +10,6 @@ import {useDraft} from '@/models/accounts'
 import {useConnectPeer} from '@/models/contacts'
 import {useCreateDraft} from '@/models/documents'
 import {useLocalAgentsServerMigration} from '@/models/local-agents-server'
-import {useEnsureLocalAssistantAgent} from '@/models/local-assistant'
 import {useSelectedAccountId} from '@/selected-account'
 import {SidebarContextProvider, useSidebarContext} from '@/sidebar-context'
 import {draftDocumentRouteId} from '@/utils/draft-route'
@@ -27,6 +27,7 @@ import {AssistantPanelToggleContext, type AssistantPanelToggle} from '@shm/ui/as
 import {Button} from '@shm/ui/button'
 import {DialogTitle} from '@shm/ui/components/dialog'
 import {windowContainerStyles} from '@shm/ui/container'
+import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {AnimatedPanel, PanelSeparator, useSavedPanelLayout} from '@shm/ui/resizable-panels'
 import {SidePanelSlotContent, useSidePanelSlot} from '@shm/ui/side-panel-slot'
 import {Spinner} from '@shm/ui/spinner'
@@ -39,13 +40,13 @@ import {ErrorBoundary} from 'react-error-boundary'
 import {Group, Panel} from 'react-resizable-panels'
 import {AppErrorPage, RootAppError} from '../components/app-error'
 import {AutoUpdater} from '../components/auto-updater'
+import {useCreateSpaceDialog} from '../components/create-space-dialog'
+import {DesktopDraftBreadcrumbProvider} from '../components/desktop-draft-breadcrumb-provider'
 import {DesktopNotificationInbox} from '../components/desktop-notification-inbox'
 import Footer from '../components/footer'
 import {HypermediaHighlight} from '../components/hypermedia-highlight'
-import {useCreateSpaceDialog} from '../components/create-space-dialog'
-import {DesktopDraftBreadcrumbProvider} from '../components/desktop-draft-breadcrumb-provider'
+import {ShapeHomeAnnouncementDialog} from '../components/shape-home-announcement'
 import {AppSidebar} from '../components/sidebar'
-import {CreateSpaceProvider} from '@shm/ui/create-space-context'
 import {TitleBar} from '../components/titlebar'
 import {WindowTitle} from '../components/window-title'
 import {BaseLoading, NotFoundPage} from './base'
@@ -147,9 +148,6 @@ export default function Main({className}: {className?: string}) {
   // with. While the agent lists are still resolving we treat the assistant as available so a
   // restored sidebar is not torn down on every launch.
   const agentServerUrls = useAgentServerUrls()
-  // On a fresh install the local server has no agents, which would keep the assistant hidden
-  // forever — provision the built-in Assistant as soon as a model provider exists.
-  useEnsureLocalAssistantAgent(selectedAccountId)
   // After an upgrade, decides whether the bundled local server stays on (it holds agents) or goes.
   useLocalAgentsServerMigration()
   const {hasAgents, isSettled: agentsSettled} = useHasAnyAgent(agentServerUrls.data, selectedAccountId)
@@ -199,10 +197,10 @@ export default function Main({className}: {className?: string}) {
   useEffect(() => {
     if (navR.key === 'web') setBrowserMounted(true)
   }, [navR.key])
-  // Reset route-scoped crashes on navigation without forcing the entire page tree
-  // to unmount. Document routes share a single page component and rely on staying
-  // mounted so the site header and editor state do not flash between navigations.
+  // A resource boundary stops the outgoing document before navigation is acknowledged.
+  // Version changes keep the same boundary, preserving the editor and its state.
   const routeKey = useMemo(() => getRouteKey(navR), [navR])
+  const resourceKey = getNavigationResourceKey(navR)
   useListen<NavRoute>(
     'open_route',
     (event) => {
@@ -222,6 +220,8 @@ export default function Main({className}: {className?: string}) {
     [isAssistantAvailable, shouldRenderAssistantPanel, assistantSessionId, handleSessionChange, handleCloseAssistant],
   )
   const createSpaceDialog = useCreateSpaceDialog()
+  // hm/create-site url opens this window's create-space panel.
+  useListenAppEvent('open_create_space', createSpaceDialog.open)
   const windowType = getWindowType()
   let titlebar: ReactElement | null = null
   let sidebar: ReactElement | null = null
@@ -248,9 +248,9 @@ export default function Main({className}: {className?: string}) {
           }}
         >
           {titlebar}
-          <Suspense fallback={<Fallback />}>
+          <NavigationRouteBoundary routeKey={resourceKey} fallback={<Fallback />}>
             <PageComponent />
-          </Suspense>
+          </NavigationRouteBoundary>
         </ErrorBoundary>
       </div>
     )
@@ -267,9 +267,9 @@ export default function Main({className}: {className?: string}) {
             window.location.reload()
           }}
         >
-          <Suspense fallback={<Fallback />}>
+          <NavigationRouteBoundary routeKey={resourceKey} fallback={<Fallback />}>
             <PageComponent />
-          </Suspense>
+          </NavigationRouteBoundary>
         </ErrorBoundary>
       </div>
     )
@@ -303,14 +303,16 @@ export default function Main({className}: {className?: string}) {
                         root boundary and the whole window — chrome included — becomes a spinner. */}
                               <Suspense fallback={<Fallback />}>
                                 {(browserMounted || navR.key === 'web') && <WebBrowser />}
-                                {navR.key !== 'web' && (
+                              </Suspense>
+                              {navR.key !== 'web' && (
+                                <NavigationRouteBoundary routeKey={resourceKey} fallback={<Fallback />}>
                                   <AssistantPanelToggleContext.Provider value={assistantPanelToggle}>
                                     <NotificationInboxProvider value={DesktopNotificationInbox}>
                                       <PageComponent />
                                     </NotificationInboxProvider>
                                   </AssistantPanelToggleContext.Provider>
-                                )}
-                              </Suspense>
+                                </NavigationRouteBoundary>
+                              )}
                             </ErrorBoundary>
                           </div>
                         </div>
@@ -324,6 +326,7 @@ export default function Main({className}: {className?: string}) {
                 <Footer />
 
                 <AutoUpdater />
+                <ShapeHomeAnnouncementDialog />
                 <ConfirmConnectionDialog />
                 <HypermediaHighlight />
               </SidebarContextProvider>

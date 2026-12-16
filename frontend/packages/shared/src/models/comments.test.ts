@@ -12,7 +12,7 @@ function comment(id: string, author: string, threadRoot?: string, seconds = 1): 
     targetAccount: 'site',
     targetVersion: 'v1',
     content: [],
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: {seconds, nanos: 0},
     updateTime: {seconds, nanos: 0},
   }

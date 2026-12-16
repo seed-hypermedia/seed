@@ -29,7 +29,6 @@ export type AppWindowEvent =
   | {type: 'forward'}
   /** Cmd/Ctrl+Up: one level up the breadcrumb hierarchy of the current route. */
   | {type: 'go_to_parent'}
-  | {type: 'trigger_database_reindex'}
   | {type: 'open_launcher'}
   | {type: 'focus_omnibar'; mode: 'url' | 'search'}
   | {type: 'find_in_page'}
@@ -50,17 +49,19 @@ export type AppWindowEvent =
       targetBlockId?: string
       maintenanceRevision?: number
       jobId?: string
-      operation?: 'add' | 'remove' | 'rewrite'
+      operation?: 'add' | 'remove' | 'rewrite' | 'add-cards'
       sourceDocumentId?: string
       targetDocumentId?: string
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       previousContent?: HMBlockNode[]
       publishedDocument?: HMDocument
       autoReload?: boolean
     }
   | {type: 'document_path_changed'; oldId: string; newId: string}
   | {type: 'create_new_document'}
+  | {type: 'open_create_space'}
 
 // Helper type to extract payload for a given key
 type EventPayload<K extends AppWindowEvent['type']> = Extract<AppWindowEvent, {type: K}>

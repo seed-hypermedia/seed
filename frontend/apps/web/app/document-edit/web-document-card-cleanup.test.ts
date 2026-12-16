@@ -1,3 +1,4 @@
+import {documentPlacementFixtures} from '../../../../packages/client/src/__fixtures__/document-placement'
 import 'fake-indexeddb/auto'
 import type {HMBlockNode, HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {QueryClient} from '@tanstack/react-query'
@@ -89,6 +90,79 @@ describe('web document card cleanup', () => {
     expect(setItem.mock.calls.every(([key]) => key !== 'WebDocumentCardCleanupMachineSnapshot-v001')).toBe(true)
   })
 
+  it.each(documentPlacementFixtures.filter((fixture) => fixture.covered))(
+    'does not request parent write access for $name',
+    async ({content}) => {
+      const mod = await import('./web-document-card-cleanup')
+      const parentId = makeId('alice', ['parent'])
+      const childId = makeId('alice', ['parent', 'child'])
+      const client = {
+        request: vi.fn(async (key, id) => {
+          if (key !== 'Resource') throw new Error('No parent write permission')
+          return {type: 'document', document: makeDocument(id, id.id === parentId.id ? content : [])}
+        }),
+        publishDocument: vi.fn(),
+      }
+      await mod.enqueueWebDocumentCardCleanup(
+        {
+          operation: 'add',
+          parentDocumentId: parentId.id,
+          targetDocumentId: childId.id,
+          signingAccountUid: 'child-writer',
+        },
+        {client} as any,
+      )
+      await mod.runNextWebDocumentCardCleanupForTest()
+      expect(mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]?.state).toBe('done')
+      expect(client.request.mock.calls.every(([key]) => key === 'Resource')).toBe(true)
+      expect(client.publishDocument).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([true, false])(
+    'resolves permission for a redirected parent and ignores its old capability (allowed=%s)',
+    async (allowed) => {
+      const mod = await import('./web-document-card-cleanup')
+      const requested = makeId('alice', ['parent'])
+      const resolved = makeId('bob', ['moved-parent'])
+      const child = makeId('alice', ['parent', 'child'])
+      let published = false
+      const client = {
+        request: vi.fn(async (key, input) => {
+          if (key === 'ListCapabilities')
+            return {capabilities: allowed ? [{id: 'live-capability', delegate: 'alice'}] : []}
+          if (input.id === requested.id) return {type: 'redirect', redirectTarget: resolved, republish: false}
+          return {type: 'document', document: makeDocument(resolved, published ? [] : [embed('card', child.id)])}
+        }),
+        publishDocument: vi.fn(async () => {
+          published = true
+        }),
+      }
+      await mod.enqueueWebDocumentCardCleanup(
+        {
+          deletedDocumentId: child.id,
+          parentDocumentId: requested.id,
+          signingAccountUid: 'alice',
+          capabilityId: 'old-capability',
+        },
+        {client} as any,
+      )
+      await mod.runNextWebDocumentCardCleanupForTest()
+      expect(client.request).toHaveBeenCalledWith('ListCapabilities', {
+        targetId: expect.objectContaining({id: resolved.id}),
+      })
+      if (allowed) {
+        expect(client.publishDocument).toHaveBeenCalledWith(
+          expect.objectContaining({account: 'bob', path: '/moved-parent', capability: 'live-capability'}),
+        )
+        expect(mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]?.state).toBe('done')
+      } else {
+        expect(client.publishDocument).not.toHaveBeenCalled()
+        expect(mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]?.failureReason).toBe('permission_denied')
+      }
+    },
+  )
+
   it('acknowledges enqueue before parent execution and exposes retry and dismiss', async () => {
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
     const mod = await import('./web-document-card-cleanup')
@@ -173,7 +247,7 @@ describe('web document card cleanup', () => {
     expect(mod.getWebDocumentCardCleanupSnapshot().jobs[0]?.lastError).toBeUndefined()
     const draft = await getWebDocDraft('parent-draft')
     expect(draft?.content.map((node) => node.block.id)).toEqual(['before', 'nested', 'after'])
-    expect(client.request).toHaveBeenCalledTimes(2)
+    expect(client.request).toHaveBeenCalledTimes(3)
     expect(client.publishDocument).toHaveBeenCalledOnce()
     expect(draft?.deps).toEqual(['new-version'])
     expect(draft?.baseBlocks).toEqual(published.content)
@@ -228,7 +302,7 @@ describe('web document card cleanup', () => {
     const publishedBlockId = (client.publishDocument.mock.calls[0] as any)[0].changes[0].op.value.blockId
     const draft = await getWebDocDraft('parent-draft-add')
     expect(draft?.content.map((node) => node.block.id)).toEqual(['published', publishedBlockId, 'unpublished-text'])
-    expect(draft?.content[1]?.block).toMatchObject({type: 'Embed', link: childId.id})
+    expect(draft?.content[1]?.block).toMatchObject({type: 'Embed', link: `${childId.id}?v=parent-version&l`})
     expect(draft?.deps).toEqual(['included-version'])
     expect(draft?.baseBlocks?.map((node) => node.block.id)).toEqual(['published', publishedBlockId])
     expect(mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]).toMatchObject({
@@ -236,6 +310,276 @@ describe('web document card cleanup', () => {
       publishedVersion: 'included-version',
       cardBlockId: publishedBlockId,
     })
+  })
+
+  it('converts stored draft cards to real cards in place and keeps other draft cards', async () => {
+    const parentId = makeId('alice', ['conv-parent'])
+    const childId = makeId('alice', ['conv-parent', 'child'])
+    const draftCard = (id: string, draftId: string): HMBlockNode => ({
+      block: {id, type: 'Embed', link: '', attributes: {view: 'Card', draftId}} as any,
+      children: [],
+    })
+    await putWebDocDraft({
+      draftId: 'parent-draft-conv',
+      docId: parentId.id,
+      signingAccountId: 'alice',
+      content: [
+        paragraph('published'),
+        draftCard('temp-card', 'child-draft'),
+        draftCard('dup-card', 'child-draft'),
+        draftCard('other-card', 'other-draft'),
+      ],
+      baseBlocks: [paragraph('published')],
+      mineTouchedIds: [],
+      metadata: {name: 'Parent draft'},
+      deps: ['parent-version'],
+      navigation: null,
+      locationUid: null,
+      locationPath: null,
+      editUid: 'alice',
+      editPath: ['conv-parent'],
+      cursorPosition: 5,
+    })
+    let publishedCard: HMBlockNode | null = null
+    const client = {
+      request: vi.fn(async () => ({
+        type: 'document',
+        document: {
+          ...makeDocument(parentId, [paragraph('published'), ...(publishedCard ? [publishedCard] : [])]),
+          version: publishedCard ? 'included-version' : 'parent-version',
+        },
+      })),
+      publishDocument: vi.fn(async () => {
+        publishedCard = {
+          block: {id: 'temp-card', type: 'Embed', link: childId.id, attributes: {view: 'Card'}},
+          children: [],
+        } as any
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+
+    await mod.enqueueWebDocumentCardCleanup(
+      {
+        operation: 'add',
+        parentDocumentId: parentId.id,
+        targetDocumentId: childId.id,
+        childDraftId: 'child-draft',
+        signingAccountUid: 'alice',
+      },
+      {client} as any,
+    )
+    await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+
+    expect(client.publishDocument).toHaveBeenCalledTimes(1)
+    const move = (client.publishDocument.mock.calls[0] as any)[0].changes.find(
+      (change: any) => change.op.case === 'moveBlock',
+    )
+    expect(move.op.value).toMatchObject({blockId: 'temp-card', parent: '', leftSibling: 'published'})
+    const draft = await getWebDocDraft('parent-draft-conv')
+    // Both copies of the child card are converted in place, not deduplicated.
+    expect(draft?.content.map((node) => node.block.id)).toEqual(['published', 'temp-card', 'dup-card', 'other-card'])
+    expect(draft?.content[1]?.block).toMatchObject({type: 'Embed', link: `${childId.id}?v=parent-version&l`})
+    expect((draft?.content[1]?.block as any).attributes?.draftId).toBeUndefined()
+    expect((draft?.content[2]?.block as any).attributes?.draftId).toBeUndefined()
+    expect(draft?.content[2]?.block).toMatchObject({type: 'Embed', link: `${childId.id}?v=parent-version&l`})
+    expect((draft?.content[3]?.block as any).attributes?.draftId).toBe('other-draft')
+  })
+
+  it('appends the published card at the root end even when the draft card is nested', async () => {
+    const parentId = makeId('alice', ['nested-parent'])
+    const childId = makeId('alice', ['nested-parent', 'child'])
+    const draftCard = (id: string, draftId: string): HMBlockNode => ({
+      block: {id, type: 'Embed', link: '', attributes: {view: 'Card', draftId}} as any,
+      children: [],
+    })
+    await putWebDocDraft({
+      draftId: 'parent-draft-nested',
+      docId: parentId.id,
+      signingAccountId: 'alice',
+      content: [
+        paragraph('published'),
+        paragraph('tail'),
+        {...paragraph('group'), children: [draftCard('temp-card', 'child-draft')]},
+      ],
+      baseBlocks: [paragraph('published'), paragraph('tail')],
+      metadata: {name: 'Parent draft'},
+      deps: ['parent-version'],
+      navigation: null,
+      locationUid: null,
+      locationPath: null,
+      editUid: 'alice',
+      editPath: ['nested-parent'],
+      cursorPosition: 5,
+    })
+    let publishedCard: HMBlockNode | null = null
+    const client = {
+      request: vi.fn(async () => ({
+        type: 'document',
+        document: {
+          ...makeDocument(parentId, [
+            paragraph('published'),
+            paragraph('tail'),
+            ...(publishedCard ? [publishedCard] : []),
+          ]),
+          version: publishedCard ? 'included-version' : 'parent-version',
+        },
+      })),
+      publishDocument: vi.fn(async () => {
+        publishedCard = {
+          block: {id: 'temp-card', type: 'Embed', link: childId.id, attributes: {view: 'Card'}},
+          children: [],
+        } as any
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+    await mod.enqueueWebDocumentCardCleanup(
+      {
+        operation: 'add',
+        parentDocumentId: parentId.id,
+        targetDocumentId: childId.id,
+        childDraftId: 'child-draft',
+        signingAccountUid: 'alice',
+      },
+      {client} as any,
+    )
+    await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+
+    const move = (client.publishDocument.mock.calls[0] as any)[0].changes.find(
+      (change: any) => change.op.case === 'moveBlock',
+    )
+    expect(move.op.value).toMatchObject({blockId: 'temp-card', parent: '', leftSibling: 'tail'})
+    const draft = await getWebDocDraft('parent-draft-nested')
+    expect(draft?.content.map((node) => node.block.id)).toEqual(['published', 'tail', 'group'])
+    expect(draft?.content[2]?.children?.map((node) => node.block.id)).toEqual(['temp-card'])
+    expect((draft?.content[2]?.children?.[0]?.block as any).attributes?.draftId).toBeUndefined()
+    expect(draft?.content[2]?.children?.[0]?.block).toMatchObject({
+      type: 'Embed',
+      link: `${childId.id}?v=parent-version&l`,
+    })
+  })
+
+  it('does not add the card to the draft when the child draft was already removed', async () => {
+    const parentId = makeId('alice', ['removed-parent'])
+    const childId = makeId('alice', ['removed-parent', 'child'])
+    await putWebDocDraft({
+      draftId: 'parent-draft-removed',
+      docId: parentId.id,
+      signingAccountId: 'alice',
+      content: [paragraph('published'), paragraph('tail')],
+      baseBlocks: [paragraph('published'), paragraph('tail')],
+      removedChildDraftIds: ['child-draft'],
+      metadata: {name: 'Parent draft'},
+      deps: ['parent-version'],
+      navigation: null,
+      locationUid: null,
+      locationPath: null,
+      editUid: 'alice',
+      editPath: ['removed-parent'],
+      cursorPosition: 5,
+    })
+    let publishedCard: HMBlockNode | null = null
+    const client = {
+      request: vi.fn(async () => ({
+        type: 'document',
+        document: {
+          ...makeDocument(parentId, [
+            paragraph('published'),
+            paragraph('tail'),
+            ...(publishedCard ? [publishedCard] : []),
+          ]),
+          version: publishedCard ? 'included-version' : 'parent-version',
+        },
+      })),
+      publishDocument: vi.fn(async (input: any) => {
+        const block = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value
+        publishedCard = block ? ({block, children: []} as any) : null
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+    await mod.enqueueWebDocumentCardCleanup(
+      {
+        operation: 'add',
+        parentDocumentId: parentId.id,
+        targetDocumentId: childId.id,
+        childDraftId: 'child-draft',
+        signingAccountUid: 'alice',
+      },
+      {client} as any,
+    )
+    await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+
+    const draft = await getWebDocDraft('parent-draft-removed')
+    expect(draft?.content.map((node) => node.block.id)).toEqual(['published', 'tail'])
+  })
+
+  it('forwards conflicted block ids to the dispatched draft_externally_modified event', async () => {
+    const parentId = makeId('alice', ['conflict-parent'])
+    const childId = makeId('alice', ['conflict-parent', 'child'])
+    const localEdit: HMBlockNode = {
+      block: {id: 'published', type: 'Paragraph', text: 'local edit', attributes: {}} as any,
+      children: [],
+    }
+    const remoteEdit: HMBlockNode = {
+      block: {id: 'published', type: 'Paragraph', text: 'remote edit', attributes: {}} as any,
+      children: [],
+    }
+    await putWebDocDraft({
+      draftId: 'parent-draft-conflict',
+      docId: parentId.id,
+      signingAccountId: 'alice',
+      content: [localEdit],
+      baseBlocks: [paragraph('published')],
+      metadata: {name: 'Parent draft'},
+      deps: ['parent-version'],
+      navigation: null,
+      locationUid: null,
+      locationPath: null,
+      editUid: 'alice',
+      editPath: ['conflict-parent'],
+      cursorPosition: 5,
+    })
+    let publishedCard: HMBlockNode | null = null
+    const client = {
+      request: vi.fn(async () => ({
+        type: 'document',
+        document: {
+          ...makeDocument(parentId, [remoteEdit, ...(publishedCard ? [publishedCard] : [])]),
+          version: publishedCard ? 'included-version' : 'parent-version',
+        },
+      })),
+      publishDocument: vi.fn(async (input: any) => {
+        const block = input.changes.find((change: any) => change.op.case === 'replaceBlock')?.op.value
+        publishedCard = block ? ({block, children: []} as any) : null
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+    const events: any[] = []
+    const unsubscribe = mod.subscribeWebDraftExternallyModified((event) => events.push(event))
+    try {
+      await mod.enqueueWebDocumentCardCleanup(
+        {
+          operation: 'add',
+          parentDocumentId: parentId.id,
+          targetDocumentId: childId.id,
+          childDraftId: 'child-draft',
+          signingAccountUid: 'alice',
+        },
+        {client} as any,
+      )
+      await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+      // BroadcastChannel delivery is a macrotask; let it flush before asserting.
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    } finally {
+      unsubscribe()
+    }
+    const modified = events.find((event) => event.type === 'web_draft_externally_modified')
+    expect(modified?.conflictedBlockIds).toEqual(['published'])
+    const draft = await getWebDocDraft('parent-draft-conflict')
+    expect(draft?.content.map((node) => node.block.id)).toEqual([
+      'published',
+      (publishedCard as HMBlockNode | null)?.block.id,
+    ])
+    expect((draft?.content[0]?.block as {text?: string}).text).toBe('local edit')
   })
 
   it('includes a child even when an unrelated web link cannot be resolved', async () => {
@@ -408,5 +752,95 @@ describe('web document card cleanup', () => {
     expect(cached.document).toEqual(parentDocument)
     expect(queryClient.getQueryState([queryKeys.ENTITY, parentId.id, undefined, false])?.isInvalidated).toBe(true)
     expect(mod.getWebDocumentCardCleanupSnapshot().jobs[0]?.state).toBe('retryScheduled')
+  })
+
+  it('add-cards publishes all cards in one publish and records added/skipped targets', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+    const parentId = makeId('alice', [])
+    const about = makeId('alice', ['about'])
+    const projects = makeId('alice', ['projects'])
+    let published = false
+    const client = {
+      request: vi.fn(async (key: string, input: any) => {
+        if (key === 'Resource' && (input.id === about.id || input.id === projects.id))
+          return {type: 'document', document: {version: 'child-version', metadata: {}}}
+        if (key === 'Resource' && input.id === parentId.id) {
+          return {
+            type: 'document',
+            document: {
+              ...makeDocument(parentId, [
+                paragraph('intro'),
+                ...(published ? [embed('card-about', about.id), embed('card-projects', projects.id)] : []),
+              ]),
+              version: published ? 'new-version' : 'parent-version',
+            },
+          }
+        }
+        return {type: 'document', document: {version: 'child-version', metadata: {}}}
+      }),
+      publishDocument: vi.fn(async () => {
+        published = true
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+    await mod.enqueueWebDocumentCardCleanup(
+      {
+        operation: 'add-cards',
+        parentDocumentId: parentId.id,
+        signingAccountUid: 'alice',
+        targetDocumentIds: [about.id, projects.id],
+      },
+      {client} as any,
+    )
+    await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+    expect(client.publishDocument).toHaveBeenCalledTimes(1)
+    const job = mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]!
+    expect(job.state).toBe('done')
+    expect(job.addedTargetIds).toEqual([about.id, projects.id])
+    expect(job.skippedTargetIds).toEqual([])
+    expect(job.cardTargets).toHaveLength(2)
+  })
+
+  it('add-cards skips non-document targets without throwing', async () => {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+    const parentId = makeId('alice', [])
+    const about = makeId('alice', ['about'])
+    const nonDoc = makeId('alice', ['missing'])
+    let published = false
+    const client = {
+      request: vi.fn(async (key: string, input: any) => {
+        if (key === 'Resource' && input.id === nonDoc.id) return {type: 'not-found'}
+        if (key === 'Resource' && input.id === about.id)
+          return {type: 'document', document: {version: 'child-version', metadata: {}}}
+        if (key === 'Resource' && input.id === parentId.id) {
+          return {
+            type: 'document',
+            document: {
+              ...makeDocument(parentId, [paragraph('intro'), ...(published ? [embed('card-about', about.id)] : [])]),
+              version: published ? 'new-version' : 'parent-version',
+            },
+          }
+        }
+        return {type: 'document', document: {version: 'child-version', metadata: {}}}
+      }),
+      publishDocument: vi.fn(async () => {
+        published = true
+      }),
+    }
+    const mod = await import('./web-document-card-cleanup')
+    await mod.enqueueWebDocumentCardCleanup(
+      {
+        operation: 'add-cards',
+        parentDocumentId: parentId.id,
+        signingAccountUid: 'alice',
+        targetDocumentIds: [about.id, nonDoc.id],
+      },
+      {client} as any,
+    )
+    await mod.runNextWebDocumentCardCleanupForTest({now: () => 1_000})
+    const job = mod.getWebDocumentCardCleanupSnapshotForTest().jobs[0]!
+    expect(job.state).toBe('done')
+    expect(job.addedTargetIds).toEqual([about.id])
+    expect(job.skippedTargetIds).toEqual([nonDoc.id])
   })
 })

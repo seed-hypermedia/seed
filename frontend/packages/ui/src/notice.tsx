@@ -129,17 +129,3 @@ const TONE_STYLES: Record<NoticeTone, {frame: string; bubble: string; icon: stri
     icon: 'text-muted-foreground',
   },
 }
-
-/** Text color for a one-line status that carries a notice tone without the frame. */
-export const NOTICE_TONE_TEXT_CLASS: Record<NoticeTone, string> = {
-  error: 'text-destructive',
-  warning: 'text-amber-600 dark:text-amber-400',
-  info: 'text-muted-foreground',
-}
-
-/** Dot color for a status indicator that carries a notice tone. */
-export const NOTICE_TONE_DOT_CLASS: Record<NoticeTone, string> = {
-  error: 'bg-destructive',
-  warning: 'bg-amber-500',
-  info: 'bg-muted-foreground/40',
-}

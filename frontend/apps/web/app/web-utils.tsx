@@ -3,18 +3,26 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client'
 import type {HMDocument, HMResourceVisibility, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {
   createInspectNavRouteFromRoute,
+  getSpaceName,
   hmId,
   routeToUrl,
   useJoinSite,
   useUniversalAppContext,
   useUniversalClient,
 } from '@shm/shared'
-import {documentCreationMachine, inferDocumentSchema, resolveDocumentCreationDestination} from '@shm/shared'
+import {
+  documentCreationMachine,
+  inferDocumentSchema,
+  resolveDocumentCreationDestination,
+  resolveInlineCreationPlacement,
+} from '@shm/shared'
 import {buildCollectionDraftSeed} from '@shm/shared/collection'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {useIsSiteOwner, useSelectedAccountCapability} from '@shm/shared/models/capabilities'
 import {createDefaultCollectionQueryBlock, deriveDocumentType} from '@shm/shared/models/document-machine'
-import {useAccount, useResource} from '@shm/shared/models/entity'
+import {useDraftActions} from '@shm/editor/draft-actions-context'
+import {appendDraftCardToEditorBlocks, insertDraftCardEmbed} from '@shm/shared/utils/document-card-cleanup'
+import {useAccount, useResource, useSpacesHomeMetadata} from '@shm/shared/models/entity'
 import {queryQueryBlock} from '@shm/shared/models/queries'
 import {hmIdPathToEntityQueryPath} from '@shm/shared/utils/path-api'
 import {isNotificationEventRead} from '@shm/shared/models/notification-read-logic'
@@ -79,11 +87,11 @@ import {useActorRef, useSelector} from '@xstate/react'
 import {useQuery} from '@tanstack/react-query'
 import {LogoutDialog, useCreateAccount, useLocalKeyPair} from './auth'
 import {createWebDocumentDraft, createWebDocumentDraftFromMarkdownFile} from './document-edit/web-create-draft'
-import {listWebDocChildDrafts} from './document-edit/web-draft-db'
+import {getWebDocDraft, listWebDocChildDrafts, putWebDocDraft} from './document-edit/web-draft-db'
 import {useWebCanEdit} from './document-edit/use-web-can-edit'
-import {WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
+import {WebSpaceSettingsButton, WebSpaceSettingsMenuItem} from './components/web-space-settings-menu'
 import {getVaultAccountSettingsUrl} from './vault-links'
-import {useCreateSpaceDialog, useHasExistingSpace} from './web-create-space-dialog'
+import {useHasExistingSpace, useOpenCreateSpacePage} from './web-create-space-dialog'
 import {useWebNotificationInbox, useWebNotificationReadState} from './web-notifications'
 
 export function useWebMenuItems(docId: UnpackedHypermediaId, options?: {includeInspect?: boolean}): MenuItemType[] {
@@ -235,13 +243,13 @@ export function useWebCreateDocumentMenuItem({
           key: 'new-document',
           label: 'Document',
           icon: <FilePlus2 className="size-4" />,
-          onClick: () => createDraft('PUBLIC'),
+          onClick: () => createDraft('DEFAULT'),
         },
         {
           key: 'new-collection',
           label: 'Collection',
           icon: <Grid3X3 className="size-4" />,
-          onClick: () => createDraft('PUBLIC', true),
+          onClick: () => createDraft('DEFAULT', true),
         },
         ...(createAgent.open
           ? [
@@ -322,6 +330,40 @@ function useWebCreateAgentAtLocation(
   return {open, content: dialog.content}
 }
 
+/**
+ * Append a draft Card embed for `draftId` to the current doc's editor content.
+ * Inserts through the live editor when mounted so autosave persists it; falls
+ * back to writing the parent draft content directly (via
+ * `appendDraftCardToEditorBlocks`) when no editor is mounted (e.g. the
+ * published-preview / metadata state on an editable published doc).
+ */
+export function appendWebDraftCardEmbed(getEditor: () => any, draftId: string, parentDraftId?: string) {
+  const editor = getEditor()
+  if (editor && typeof editor.insertBlocks === 'function' && Array.isArray(editor.topLevelBlocks)) {
+    insertDraftCardEmbed(editor, draftId)
+    return
+  }
+  if (!parentDraftId) return
+  void (async () => {
+    try {
+      const draft = await getWebDocDraft(parentDraftId)
+      if (!draft) return
+      const {content, addedBlockIds} = appendDraftCardToEditorBlocks(
+        (draft.content || []) as any[],
+        draftId,
+        nanoid(10),
+      )
+      if (!addedBlockIds.length) return
+      await putWebDocDraft({
+        ...draft,
+        content: content as any,
+      })
+    } catch (error) {
+      console.error('Failed to append inline draft card to parent draft', error)
+    }
+  })()
+}
+
 function WebActorCreateButton({
   locationId,
   signingAccountId,
@@ -332,6 +374,12 @@ function WebActorCreateButton({
   capabilityCid,
   schema,
   onFinished,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   signingAccountId: string
@@ -342,9 +390,17 @@ function WebActorCreateButton({
   capabilityCid?: string
   schema?: ReturnType<typeof inferDocumentSchema>
   onFinished: () => void
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const navigate = useNavigate()
   const client = useUniversalClient()
+  const draftActions = useDraftActions()
   const inputRef = useRef<HTMLInputElement>(null)
   const destination = resolveDocumentCreationDestination(locationId, {
     canEditCurrent: true,
@@ -367,12 +423,36 @@ function WebActorCreateButton({
         schema,
       }),
       create: async (request) => {
+        const placement = resolveInlineCreationPlacement({
+          request,
+          currentId: locationId,
+          currentIsCollection,
+          hasSelfQuery,
+          canCreateInline,
+        })
+        // Inline creation reuses the DraftActions provider so the on-disk draft
+        // shape stays identical to the slash-menu / "Turn into doc" path.
+        if (placement !== 'navigate' && draftActions?.onCreateInlineDraft) {
+          const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
+          const {draftId} = await draftActions.onCreateInlineDraft(locationId, {
+            metadata: {...(seed?.metadata ?? {}), ...request.metadata},
+            initialContent: seed
+              ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))])
+              : undefined,
+          })
+          if (placement === 'query-block') {
+            setLastCreatedDraftId(draftId)
+          } else if (placement === 'append-card') {
+            appendWebDraftCardEmbed(getEditor, draftId, parentDraftId)
+          }
+          return request.destination
+        }
         const seed = request.kind === 'collection' ? buildCollectionDraftSeed(crypto.randomUUID()) : null
         const result = await createWebDocumentDraft({
           client,
           locationId: request.destination,
           signingAccountId,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: {...seed?.metadata, ...request.metadata},
           content: seed ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))]) : undefined,
           capabilityCid,
@@ -401,7 +481,7 @@ function WebActorCreateButton({
   return (
     <>
       <DocumentCreateButton
-        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'})}
+        disabled={JSON.stringify(snapshot.value) !== JSON.stringify({resolved: 'ready'}) || unpublished}
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
@@ -447,12 +527,25 @@ export function WebDocumentCreateButton({
   canEdit,
   signingAccountId,
   capabilityCid,
+  canCreateInline,
+  hasSelfQuery,
+  getEditor,
+  setLastCreatedDraftId,
+  parentDraftId,
+  unpublished,
 }: {
   locationId: UnpackedHypermediaId
   currentDocument?: HMDocument
   canEdit: boolean
   signingAccountId?: string
   capabilityCid?: string
+  canCreateInline: boolean
+  hasSelfQuery: boolean
+  getEditor: () => any
+  setLastCreatedDraftId: (id: string | null) => void
+  parentDraftId?: string
+  /** True when the current doc is unpublished — the whole New button is disabled. */
+  unpublished: boolean
 }) {
   const client = useUniversalClient()
   const parentId = locationId.path?.length ? hmId(locationId.uid, {path: locationId.path.slice(0, -1)}) : undefined
@@ -521,6 +614,12 @@ export function WebDocumentCreateButton({
       }
       schema={schema}
       onFinished={() => setGeneration((value) => value + 1)}
+      canCreateInline={canCreateInline}
+      hasSelfQuery={hasSelfQuery}
+      getEditor={getEditor}
+      setLastCreatedDraftId={setLastCreatedDraftId}
+      parentDraftId={parentDraftId}
+      unpublished={unpublished}
     />
   )
 }
@@ -529,9 +628,9 @@ function PlaceholderAvatar({onClick}: {onClick: () => void}) {
   return (
     <button
       onClick={onClick}
-      className="flex size-8 cursor-pointer items-center justify-center rounded-full border border-dashed border-gray-400"
+      className="border-muted-foreground/50 flex size-8 cursor-pointer items-center justify-center rounded-full border border-dashed"
     >
-      <User className="size-4 text-gray-400" />
+      <User className="text-muted-foreground size-4" />
     </button>
   )
 }
@@ -554,7 +653,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ? 'Member'
       : undefined
   const logoutDialog = useAppDialog(LogoutDialog, {showCloseButton: false})
-  const {open: openCreateSpaceDialog, content: createSpaceDialogContent} = useCreateSpaceDialog()
+  const openCreateSpacePage = useOpenCreateSpacePage()
   const universalClient = useUniversalClient()
   const {data: existingSpace} = useHasExistingSpace(accountId, universalClient)
   const canCreateSpace = !existingSpace?.exists
@@ -572,6 +671,8 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       metadata: myAccount.data.metadata ?? undefined,
     }
   }, [myAccount.data])
+
+  const myHomeMetadata = useSpacesHomeMetadata(accountId ? [accountId] : []).data[0]
 
   const navigate = useNavigate()
   const vaultAccountSettingsUrl = getVaultAccountSettingsUrl({
@@ -643,7 +744,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
   const mySiteUrl = account?.metadata?.siteUrl || null
   const mySiteLabel = mySiteUrl
     ? mySiteUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
-    : account?.metadata?.name || 'My space'
+    : getSpaceName(myHomeMetadata)
   const goToMySite = () => {
     if (mySiteUrl) window.open(mySiteUrl, '_blank', 'noopener,noreferrer')
     else if (accountId) navigate({key: 'document', id: hmId(accountId, {latest: true})})
@@ -728,17 +829,17 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
         </button>
       ) : null}
       <div className="bg-border h-px" />
-      <AccountMenuSection>My sites</AccountMenuSection>
+      <AccountMenuSection>My spaces</AccountMenuSection>
       {canCreateSpace ? (
         <button
           className="hover:bg-accent flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left font-normal text-green-600 dark:text-green-500"
           onClick={() => {
             setMobileMenuOpen(false)
-            openCreateSpaceDialog()
+            openCreateSpacePage()
           }}
         >
           <Plus className="size-4" />
-          <span className="text-sm">Create new site</span>
+          <span className="text-sm">Create space</span>
         </button>
       ) : (
         <>
@@ -774,6 +875,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       {isMobile ? (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <button
             ref={accountMenuTriggerRef}
             aria-label="Account menu"
@@ -794,6 +896,7 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       ) : (
         <div className="flex items-center gap-2">
           <NotifsButton signedIn />
+          <WebSpaceSettingsButton siteUid={siteUid} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -862,14 +965,14 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator className="bg-black/10 dark:bg-white/10" />
-              <AccountMenuSection>My sites</AccountMenuSection>
+              <AccountMenuSection>My spaces</AccountMenuSection>
               {canCreateSpace ? (
                 <DropdownMenuItem
-                  onClick={openCreateSpaceDialog}
+                  onClick={openCreateSpacePage}
                   className="font-normal text-green-600 focus:text-green-600 dark:text-green-500 dark:focus:text-green-500"
                 >
                   <Plus className="size-4 text-green-600 dark:text-green-500" />
-                  Create new site
+                  Create space
                 </DropdownMenuItem>
               ) : (
                 <>
@@ -892,7 +995,6 @@ export function WebHeaderActions({siteUid}: {siteUid: string}) {
       )}
       {logoutDialog.content}
       {createAccountContent}
-      {createSpaceDialogContent}
     </>
   )
 }

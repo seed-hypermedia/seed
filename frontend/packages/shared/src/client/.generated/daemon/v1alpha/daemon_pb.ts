@@ -1699,6 +1699,24 @@ export class StoreBlobsRequest extends Message<StoreBlobsRequest> {
    */
   blobs: Blob[] = [];
 
+  /**
+   * Required. The account ID of the space the blobs are stored into:
+   * the space of the document they're for.
+   *
+   * @generated from field: string space = 2;
+   */
+  space = "";
+
+  /**
+   * Required. The area of the space the blobs are stored into: "public",
+   * "default" or "private". The node holds the blobs in that area, and gives
+   * them only to readers of the area. A claim that names another area fails
+   * the whole request.
+   *
+   * @generated from field: string area = 3;
+   */
+  area = "";
+
   constructor(data?: PartialMessage<StoreBlobsRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1708,6 +1726,8 @@ export class StoreBlobsRequest extends Message<StoreBlobsRequest> {
   static readonly typeName = "com.seed.daemon.v1alpha.StoreBlobsRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "blobs", kind: "message", T: Blob, repeated: true },
+    { no: 2, name: "space", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "area", kind: "scalar", T: 9 /* ScalarType.STRING */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): StoreBlobsRequest {

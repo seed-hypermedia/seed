@@ -21,7 +21,6 @@ import type {
 
 export type WebClientDependencies = Pick<UniversalClient, 'request' | 'publish'> & {
   listWritableLocations?: UniversalClient['listWritableLocations']
-  listUnreferencedDocuments?: UniversalClient['listUnreferencedDocuments']
   queryDocuments?: (request: QueryDocumentsRequest, options?: {signal?: AbortSignal}) => Promise<QueryDocumentsResponse>
   listAccounts?: (request: ListAccountsRequest, options?: {signal?: AbortSignal}) => Promise<ListAccountsResponse>
   listDocumentAttributeNames?: (
@@ -36,6 +35,7 @@ export type WebClientDependencies = Pick<UniversalClient, 'request' | 'publish'>
   fetchRecents?: () => Promise<any[]>
   deleteRecent?: (id: string) => Promise<void>
   getSigner?: (accountUid: string) => HMSigner
+  watchChanges?: UniversalClient['watchChanges']
 }
 
 export function createWebUniversalClient(deps: WebClientDependencies): UniversalClient {
@@ -137,11 +137,11 @@ export function createWebUniversalClient(deps: WebClientDependencies): Universal
     deleteRecent: deps.deleteRecent,
 
     getSigner: deps.getSigner,
+    watchChanges: deps.watchChanges,
 
     request: deps.request,
     publish: deps.publish,
     queryDocuments: deps.queryDocuments,
-    listUnreferencedDocuments: deps.listUnreferencedDocuments,
     listAccounts: deps.listAccounts,
     listDocumentAttributeNames: deps.listDocumentAttributeNames,
     listDocumentAttributeValues: deps.listDocumentAttributeValues,

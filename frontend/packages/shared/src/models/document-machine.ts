@@ -1,4 +1,6 @@
-import {HM_APP_TYPE, HM_TOOL_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
+import type {PublicationOutcome} from '@seed-hypermedia/client/publication'
+import {isCollectionContent, queryIncludeTargetsDocument} from '@seed-hypermedia/client/document-placement'
+import {HM_APP_TYPE, HM_TRIGGER_TYPE} from '@seed-hypermedia/client/apps'
 import {
   draftBindingSchemaDrafts,
   draftSchemaDraft,
@@ -10,7 +12,6 @@ import {
 import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {EditorBlock, EditorQueryBlock} from '@seed-hypermedia/client/editor-types'
 import {
-  entityQueryPathToHmIdPath,
   HMBlockChildrenType,
   HMBlockNode,
   HMDocument,
@@ -21,7 +22,7 @@ import {
 } from '@seed-hypermedia/client/hm-types'
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {nanoid} from 'nanoid'
-import {assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild, StateFrom} from 'xstate'
+import {and, assign, emit, enqueueActions, fromPromise, raise, setup, spawnChild} from 'xstate'
 import {collectChildDraftIds} from '../utils/child-draft-refs'
 import {
   getDirectChildrenLosingReferences,
@@ -59,7 +60,16 @@ export function reconcileLiveDocumentMaintenance(
   }
   const result =
     previous && liveContent
-      ? rebaseDocumentReferenceDraft(event, previous, mine, event.content)
+      ? rebaseDocumentReferenceDraft(
+          {
+            ...event,
+            cardRemoved:
+              !!event.childDraftId && (context.pendingDeletedChildDraftIds ?? []).includes(event.childDraftId),
+          },
+          previous,
+          mine,
+          event.content,
+        )
       : {content: event.content, mineTouchedIds: event.mineTouchedIds ?? context.mineTouchedIds}
   const baseline = event.publishedDocument?.content ?? event.baseBlocks ?? context.baseBlocks
   return {
@@ -69,6 +79,10 @@ export function reconcileLiveDocumentMaintenance(
       event,
       Array.from(new Set([...context.removedChildDocumentIds, ...(event.removedChildDocumentIds ?? [])])),
     ),
+    pendingDeletedChildDraftIds:
+      event.type === 'draft.externallyModified'
+        ? Array.from(new Set([...(context.pendingDeletedChildDraftIds ?? []), ...(event.removedChildDraftIds ?? [])]))
+        : context.pendingDeletedChildDraftIds,
     metadata: context.metadata,
     deps: event.deps ?? context.deps,
     baseBlocks: baseline,
@@ -139,48 +153,15 @@ export function shouldAllowDraftOverlay(
 }
 
 function includeTargetsDocument(include: QueryInclude, documentId: UnpackedHypermediaId) {
-  if (include.space !== documentId.uid) return false
-  const includePath = entityQueryPathToHmIdPath(typeof include.path === 'string' ? include.path : '')
-  return includePath.join('/') === (documentId.path ?? []).join('/')
+  return queryIncludeTargetsDocument(include, documentId)
 }
 
-function includeIsEmpty(include: QueryInclude) {
-  const space = typeof include.space === 'string' ? include.space : ''
-  const path = typeof include.path === 'string' ? include.path : ''
-  return space === '' && path === ''
-}
-
-/** Derives whether top-level content represents a normal document or a Collection. */
+/** Derives Collection layout using the same policy as publication maintenance and the SDK. */
 export function deriveDocumentType(
   content: HMBlockNode[] | EditorBlock[] | null | undefined,
   documentId: UnpackedHypermediaId,
 ): DerivedDocumentType {
-  if (!Array.isArray(content) || content.length !== 1) return 'document'
-
-  const root = content[0]
-  let includes: unknown
-  if (root && 'block' in root) {
-    if (root.block.type !== 'Query') return 'document'
-    includes = root.block.attributes?.query?.includes
-  } else {
-    if (!root || root.type !== 'query') return 'document'
-    const rawIncludes = root.props.queryIncludes
-    if (!rawIncludes) return 'collection'
-    try {
-      includes = JSON.parse(rawIncludes)
-    } catch {
-      return 'document'
-    }
-  }
-
-  if (includes == null) return 'collection'
-  if (!Array.isArray(includes)) return 'document'
-  if (includes.length === 0) return 'collection'
-  if (includes.length !== 1) return 'document'
-  const include = includes[0]
-  if (!include || typeof include !== 'object') return 'document'
-  const queryInclude = include as QueryInclude
-  return includeIsEmpty(queryInclude) || includeTargetsDocument(queryInclude, documentId) ? 'collection' : 'document'
+  return isCollectionContent(content, documentId) ? 'collection' : 'document'
 }
 
 function retargetQueryBlock(block: EditorBlock, fromId: UnpackedHypermediaId, toId: UnpackedHypermediaId) {
@@ -289,7 +270,7 @@ export type DocumentMachineInput = {
  */
 export type PendingRebase =
   | {kind: 'auto'; author: string | null}
-  | {kind: 'conflict'; conflictedBlockIds: string[]; author: string | null}
+  | {kind: 'conflict'; conflictedBlockIds: string[]; author: string | null; authorId: string | null}
 
 // Desktop draft snapshots use editor blocks; reference analysis consumes published block nodes.
 function getChildDeletionContent(context: DocumentMachineContext): HMBlockNode[] {
@@ -371,13 +352,17 @@ export type DocumentMachineContext = {
   referencedChildDraftIds: string[]
   /** Child draft ids whose cards were removed and should be deleted on publish/discard unless restored by undo. */
   pendingDeletedChildDraftIds: string[]
+  /** Whether an in-flight discard should also delete the child drafts whose cards this draft references or removed. */
+  discardDeleteChildDrafts: boolean
   /**
    * True when `publish.start` is received while an autosave/create is in flight
    * or while the draft has unsaved changes. Causes the machine to flush the
-   * pending save and then enter `publishing` once `_save.completed` raises.
+   * pending save and then enter `publishing` once the write succeeds.
    * Cleared on entry to `publishing` so a second publish click does not double-fire.
    */
   pendingPublish: boolean
+  /** Child receipt plus initial follow-up state; durable job snapshots carry subsequent progress. */
+  publicationOutcome?: PublicationOutcome<unknown>
   pendingExitEditingAfterSave: boolean
   error: unknown
   /**
@@ -432,13 +417,27 @@ export function getCollectionEditorBlocks(context: DocumentMachineContext): Edit
   return contentToEditorBlocks(useDraft || context.document?.content)
 }
 
+/**
+ * Pure variant of {@link selectCollectionQueryBlock} that derives the query
+ * block from raw document content (no machine context). Used before the
+ * document machine has loaded, so SSR/hydration render the collection layout
+ * from the document prop instead of a plain document with a subscribe box.
+ */
+export function getCollectionQueryBlockFromContent(
+  content: HMBlockNode[] | EditorBlock[] | null | undefined,
+): EditorBlock | null {
+  return contentToEditorBlocks(content).find((block) => block.type === 'query') ?? null
+}
+
 function getMachineOwnedContentOverride(context: DocumentMachineContext): EditorBlock[] | undefined {
   const publishedType = deriveDocumentType(context.document?.content, context.documentId)
-  // An app's or tool's body (the card embeds that list an app's tools and pages) is kept by the
-  // publisher, and their views edit metadata only, with no editor showing the body: writing the
-  // editor would publish an empty body and offer to delete every child.
+  // An app's body (the card embeds that list its tools and pages) is kept by the publisher, and its
+  // views edit metadata only, with no editor showing the body: writing the editor would publish an
+  // empty body and offer to delete every child. A tool's body is not kept this way: it is the
+  // tool's documentation, written in the editor on the tool's page, and is saved like any
+  // document's. Putting the published body in its place would drop what was written.
   const type = getEffectiveDocumentMetadata(context).type
-  if (type === HM_APP_TYPE || type === HM_TOOL_TYPE) return contentToEditorBlocks(context.document?.content)
+  if (type === HM_APP_TYPE) return contentToEditorBlocks(context.document?.content)
   // A trigger's body (a session trigger's message) is edited on its own page, through `change`.
   if (type === HM_TRIGGER_TYPE) return contentToEditorBlocks(context.draftContent ?? context.document?.content)
   if (context.documentType !== 'collection' && publishedType !== 'collection') return undefined
@@ -502,7 +501,7 @@ export type DocumentMachineEvent =
   | {type: 'publish.skipChildDeletion'}
   | {type: 'publish.cancelChildDeletion'}
   | {type: 'document.remoteUpdate'; document: HMDocument}
-  | {type: 'edit.discard'}
+  | {type: 'edit.discard'; deleteChildDrafts?: boolean}
   | {type: 'childReferences.removed'; documentIds: string[]}
   | {type: 'childDraftRefs.changed'; draftIds: string[]}
   | {type: 'capability.changed'; canEdit: boolean}
@@ -520,6 +519,8 @@ export type DocumentMachineEvent =
       maintenanceRevision?: number
       /** Block IDs the user previously touched in this draft (persisted across reloads). */
       removedChildDocumentIds?: string[] | null
+      /** Child draft ids whose cards were removed in this draft (persisted across reloads). */
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       /** Three-way merge base captured when the draft was first started or last rebased. */
       baseBlocks?: HMBlockNode[] | null
@@ -536,7 +537,7 @@ export type DocumentMachineEvent =
       childDraftId?: string
       targetBlockId?: string
       jobId?: string
-      operation?: 'add' | 'remove' | 'rewrite'
+      operation?: 'add' | 'remove' | 'rewrite' | 'add-cards'
       sourceDocumentId?: string
       targetDocumentId?: string
       previousContent?: HMBlockNode[]
@@ -545,24 +546,29 @@ export type DocumentMachineEvent =
       source?: 'document-card-cleanup'
       deletedDocumentId?: string
       removedBlockIds?: string[]
+      conflictedBlockIds?: string[]
       content?: HMBlockNode[] | null
       cursorPosition?: number | null
       metadata?: HMMetadata | null
       deps?: string[] | null
       maintenanceRevision?: number
       removedChildDocumentIds?: string[] | null
+      removedChildDraftIds?: string[] | null
       mineTouchedIds?: string[] | null
       baseBlocks?: HMBlockNode[] | null
       publishPath?: string[] | null
     }
   | {type: '_save.started'}
   | {type: '_save.completed'}
+  | {type: '_save.failed'}
   | {type: 'editor.baselineUpdate'; blocks: EditorBlock[]}
   | {type: 'scroll'}
   | {type: 'rebase.blockTouched'; blockIds: string[]}
   | {type: 'rebase.apply'; mergedBlocks: HMBlockNode[]; newDocument: HMDocument}
-  | {type: 'rebase.detectConflict'; conflictedBlockIds: string[]; author: string | null}
+  | {type: 'rebase.detectConflict'; conflictedBlockIds: string[]; author: string | null; authorId?: string | null}
   | {type: 'rebase.dismiss'}
+  /** Resolve a conflict by taking the latest published version of the conflicted blocks (Reload latest). */
+  | {type: 'rebase.resolveWithLatest'}
   | {type: 'resource.transientError'; error: NonNullable<TransientResourceError>}
   | {type: 'resource.recovered'}
   | {type: 'rename.start'}
@@ -584,6 +590,8 @@ export type WriteDraftInput = {
   signingAccountId: string | null
   /** Explicit authored child-reference removals retained across reloads. */
   removedChildDocumentIds?: string[]
+  /** Child drafts whose cards were removed; persisted so a reload still deletes them on publish/discard. */
+  removedChildDraftIds?: string[]
   /** Block IDs the user has locally touched since edit-start (or last rebase). */
   mineTouchedIds: string[]
   /** Three-way merge base captured at edit-start (or updated by `rebase.apply`). */
@@ -654,8 +662,6 @@ export type RenameDraftInput = {
   draftId: string
   path: string[]
 }
-
-export type DocumentMachineState = StateFrom<typeof documentMachine>
 
 /** Parallel rename region shared by the `loaded` and `editing` top-level states. */
 function renameRegion(): any {
@@ -730,6 +736,44 @@ function renameRegion(): any {
 
 // -- Machine --
 
+/**
+ * Overlay fields reset whenever draft state is cleared or concluded — shared by
+ * `clearDraftState` and `concludePublishDraftState` so the two cannot drift.
+ */
+const draftOverlayReset = {
+  hasChangedWhileSaving: false,
+  draftCursorPosition: null,
+  pendingEditCursorPosition: null,
+  metadata: {},
+  navigation: undefined,
+  removedChildDocumentIds: [],
+  mineTouchedIds: [],
+  maintenanceRevision: 0,
+  pendingRemoteDocument: null,
+  pendingRebase: null,
+  pendingPathOverride: null,
+  pendingPublish: false,
+  pendingExitEditingAfterSave: false,
+  referencedChildDraftIds: [],
+  pendingDeletedChildDraftIds: [],
+  discardDeleteChildDrafts: true,
+  publishPath: null,
+  schemaDraft: null,
+  bindingSchemaDrafts: null,
+  renameError: null,
+  renameTargetPath: null,
+  draftHidden: false,
+}
+
+/**
+ * Shared document lifecycle for web and desktop.
+ *
+ * Loading joins document and draft queries; loaded is read-only. Editing owns
+ * independent draft-save, save-indicator, rebase, and rename regions. One writer
+ * handles both the first draft and subsequent saves, draining edits before a
+ * queued publish or version switch. Publishing and discarding own their async
+ * work outside editing; platform-specific effects are supplied via .provide().
+ */
 export const documentMachine = setup({
   types: {
     input: {} as DocumentMachineInput,
@@ -850,10 +894,9 @@ export const documentMachine = setup({
         return context.publishedVersion ? [context.publishedVersion] : context.deps
       },
     }),
-    setDraftIdFromResult: assign({
-      draftId: (_, params: {id: string}) => params.id,
-    }),
-    setDraftSavedSnapshotFromResult: assign({
+    recordDraftSave: assign({
+      draftId: (_, params: WriteDraftOutput) => params.id,
+      draftCreated: true,
       draftContent: ({context}, params: WriteDraftOutput) => {
         if (params.content !== undefined) return params.content ?? null
         return context.draftContent
@@ -862,9 +905,6 @@ export const documentMachine = setup({
         if (params.cursorPosition !== undefined) return params.cursorPosition ?? null
         return context.draftCursorPosition
       },
-    }),
-    setDraftCreated: assign({
-      draftCreated: true,
     }),
     resetChangeWhileSaving: assign({
       hasChangedWhileSaving: false,
@@ -934,33 +974,40 @@ export const documentMachine = setup({
         return deriveDocumentType(content, context.documentId)
       },
     }),
+    concludePublishDraftState: assign(({context, event}) => {
+      const output = (event as any).output as (HMDocument & {keptDraftContent?: HMBlockNode[]}) | undefined
+      if (output?.keptDraftContent) {
+        // The publish left draft cards (and their subtrees) behind: keep the
+        // draft, rebase it onto the version just published, and hold back the
+        // card overlays until their children ship. The maintenance epoch and
+        // the still-referenced child drafts survive — the cards stay in the
+        // draft, so autosaves and removals must keep tracking them.
+        return {
+          ...draftOverlayReset,
+          maintenanceRevision: context.maintenanceRevision,
+          referencedChildDraftIds: context.referencedChildDraftIds,
+          documentType: deriveDocumentType(output.keptDraftContent, context.documentId),
+          draftContent: output.keptDraftContent,
+          deps: output.version ? output.version.split('.') : context.deps,
+          baseBlocks: output.content ?? context.baseBlocks,
+        }
+      }
+      return {
+        ...draftOverlayReset,
+        documentType: deriveDocumentType(output?.content ?? context.document?.content ?? [], context.documentId),
+        draftId: null,
+        draftCreated: false,
+        draftContent: null,
+        baseBlocks: null,
+      }
+    }),
     clearDraftState: assign({
+      ...draftOverlayReset,
       documentType: ({context}) => deriveDocumentType(context.document?.content ?? [], context.documentId),
       draftId: null,
       draftCreated: false,
-      hasChangedWhileSaving: false,
       draftContent: null,
-      draftCursorPosition: null,
-      pendingEditCursorPosition: null,
-      metadata: {},
-      navigation: undefined,
       baseBlocks: null,
-      removedChildDocumentIds: [],
-      mineTouchedIds: [],
-      maintenanceRevision: 0,
-      pendingRemoteDocument: null,
-      pendingRebase: null,
-      pendingPathOverride: null,
-      pendingPublish: false,
-      pendingExitEditingAfterSave: false,
-      referencedChildDraftIds: [],
-      pendingDeletedChildDraftIds: [],
-      publishPath: null,
-      schemaDraft: null,
-      bindingSchemaDrafts: null,
-      renameError: null,
-      renameTargetPath: null,
-      draftHidden: false,
     }),
     clearEditingState: assign({
       // Preserve draftId and metadata so re-entering editing reuses the same draft
@@ -1049,6 +1096,26 @@ export const documentMachine = setup({
         return null
       },
     }),
+    // A draft restored against a newer published version arrived as
+    // `document.loaded` (not `document.remoteUpdate`), so it never queued a
+    // rebase via setPendingRemoteDocument. Treat the loaded document as the
+    // pending remote so useAutoRebase runs the same DAG walk + classify/apply
+    // path a live remote update would. Only fires when the draft's deps are a
+    // different version set than the loaded published version.
+    queueStaleDraftRebase: assign({
+      pendingRemoteDocument: ({context}) => {
+        if (context.pendingRemoteDocument) return context.pendingRemoteDocument
+        if (!context.draftId || !context.deps.length) return context.pendingRemoteDocument
+        const doc = context.document
+        if (!doc?.version || !context.isLatestVersion) return context.pendingRemoteDocument
+        const publishedHeads = new Set(doc.version.split('.'))
+        const draftHeads = new Set(context.deps)
+        if (publishedHeads.size === draftHeads.size && Array.from(publishedHeads).every((h) => draftHeads.has(h))) {
+          return context.pendingRemoteDocument
+        }
+        return doc
+      },
+    }),
     applyRebaseMerge: assign({
       document: ({context, event}) => {
         if (event.type !== 'rebase.apply') return context.document
@@ -1094,6 +1161,7 @@ export const documentMachine = setup({
           kind: 'conflict',
           conflictedBlockIds: event.conflictedBlockIds,
           author: event.author,
+          authorId: event.authorId ?? null,
         }
       },
     }),
@@ -1152,6 +1220,9 @@ export const documentMachine = setup({
     }),
     markPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: true,
+    }),
+    setDiscardDeleteChildDrafts: assign({
+      discardDeleteChildDrafts: ({event}) => (event.type === 'edit.discard' ? event.deleteChildDrafts ?? true : true),
     }),
     clearPendingExitEditingAfterSave: assign({
       pendingExitEditingAfterSave: false,
@@ -1229,6 +1300,10 @@ export const documentMachine = setup({
         event.type === 'draft.resolved'
           ? event.removedChildDocumentIds ?? context.removedChildDocumentIds
           : context.removedChildDocumentIds,
+      pendingDeletedChildDraftIds: ({event, context}) =>
+        event.type === 'draft.resolved'
+          ? event.removedChildDraftIds ?? context.pendingDeletedChildDraftIds
+          : context.pendingDeletedChildDraftIds,
       maintenanceRevision: ({event, context}) =>
         event.type === 'draft.resolved' ? event.maintenanceRevision ?? 0 : context.maintenanceRevision,
       mineTouchedIds: ({event, context}) => {
@@ -1304,6 +1379,7 @@ export const documentMachine = setup({
       // Provided via .provide() in the React layer (editor handlers ref)
     },
     updatePublishedVersion: assign({
+      publicationOutcome: ({event}) => (event as any).output?.publicationOutcome,
       documentType: ({context, event}) => {
         const doc = (event as any).output as HMDocument
         return deriveDocumentType(doc?.content ?? [], context.documentId)
@@ -1319,9 +1395,11 @@ export const documentMachine = setup({
         return doc ?? null
       },
       editorBaseline: ({event}) => {
-        const doc = (event as any).output as HMDocument
+        const doc = (event as any).output as HMDocument & {keptDraftContent?: HMBlockNode[]}
         if (!doc) return null
-        return hmBlocksToEditorContent(doc.content ?? [], {childrenType: 'Group'})
+        // When the publish held back draft cards, the editor baseline is the
+        // kept draft (cards included), not the published content.
+        return hmBlocksToEditorContent(doc.keptDraftContent ?? doc.content ?? [], {childrenType: 'Group'})
       },
     }),
     setEditorBaselineFromSnapshot: assign({
@@ -1438,6 +1516,8 @@ export const documentMachine = setup({
     didChangeWhileSaving: ({context}) => context.hasChangedWhileSaving,
     hasDraftId: ({context}) => context.draftId !== null,
     hasPersistedDraft: ({context}) => context.draftId !== null && context.draftCreated,
+    /** Publish is blocked while the draft is hidden for the published preview. */
+    draftNotHidden: ({context}) => !context.draftHidden,
     hasPersistedDraftAndNoRebaseConflict: ({context}) =>
       context.draftId !== null && context.draftCreated && context.pendingRebase?.kind !== 'conflict',
     hasExistingDraft: ({context}) => context.shouldAutoEdit,
@@ -1483,7 +1563,6 @@ export const documentMachine = setup({
     saveIndicatorDismiss: 1000,
   },
 }).createMachine({
-  /** @xstate-layout N4IgpgJg5mDOIC5QBED2BjArgWzAOwBcAZASwDMx0BPdAGzADpbUBDCEvKAYggx3wJNWESAG0ADAF1EoAA6pYJAiVR4ZIAB6IAHOIDsDACyGAnCYCse7SYCM2mw4A0IKogBM58QwBsAZmt63tp6Nt4WFgC+Ec5oWLiEpBTUdIzMbBzcvHECDGAATnmoeRLSSCDyisqq6loIpiYMFuL22m7ihuIehs6uCG6+5gzawd5u-d7ifg5RMXzxxOSUNPRC6ZxcGrAELASMLGS7eQAUaeycACokuKiYBACUXLH8CYvJK6cZJeoVSipqZbVzDZBn5tL5jOITNpRsCeohzGEfOZhiY3CZDHpkcYZiAnvNEksUqsRBAuJAlAwtiw8gQvmUflV-qBajZfFCGOIbP1fA4uX5vOY4Qg9B4GG4HOJzFCJYYxji8QICW9UsJIDw5jk8mBsKhdgBVWQQHZgOlyBS-aoAxAmPQNKGmXydSFBcFChzaJHWNnacyGcyWQLyjUvJLLFVsNWm8rmxk1RCs9mc7m8tz8wUuRC+PxGaxhTwmbyGByGIPZEOElbk5TrKsMdAsPDoMC0KMMv5xhCszkMLlF8H2foWboZhD2HvBNzQqysnmF0vPBaholVjJcdAACwbMAYeBYADcSFAdn9WzH21bO3pwT5UZy9HpDKNbUKBjYOeY2j6gh-J9p5-jXjDXJ2GrbgNy3RhdwPI9GVEGxSjNSpz2ZeMr0MG82hse9HzcZ8RxTBhbUCItDAGP0oX-RVAOXEDVyyBcGC1HV9UNY1TyQy0UL6B8DFIvlmnFXQ3DdaEGA-CZjARcxfF8NxSMo8tlWA35OAYEgIHoNdN04E0pG+M9OM0dxWi8TpRk5STPEmIVMUGWxtCLe8HPsLCFMXCtGBXVT1M0rVYDAQR0FUXZCHYi0mSMvoTI5VNMMs8RrJHH03w8EJbKCAdzDcpUgK8qA1I0sAuFkTAACNaBIWB10pbYaTC2MLw-N0eV8G92mMMwEtlGxsuoytaNU8CdNJIaYHq5DIp5XCGF8B80UhLCpVTIVvyGIFrBsSErALHrolxYN3KUvK620mBST8gK62CgRxsM2opta3R7VTUj7JWgYhhMfR-A-DETFk3ql36lT8tGtVNm2XYGH2Q4jhYW4FH3MBLmuW4HgVRTcoG0HTrEPT6QMiL7twhoxgFcRZtTPRORs4IjARbwsL9YFbRMQGPOU0CTog0kIeNaGDnyOGEdgJGUbAG57keA6cpokHueGuCEOjDiieMtoYvMmx4sS3pqY9CwHx9UiMoLdmjuxustWPdZeDwRgOD3VAAGtGAAdzyJQwGQPIYdutW+lfIwC1MJ9ZWGXw3WBdDvELRnsNsaSSz2jHDqx+X0Gt0D1XttS8Cd12GA9r2fb9+D9NVjt+iBYPCwLXDw7BN0KZBfxbUlATCz0c3065zOwBt7h8kKPIGFkWgdjIIpsCLz3dlLg5-aroPQ9Dhvf0jkd0Vax1OllRmWqCHu5b7rPVzBpeLzabxeLCVMbAsLM+yFMw3xCWwQ+CdpwWP4HT4H7OF1ArXVCvjRC4Uq6TFvqiRmj9CysiFLmGauhSJf0dPvX+nlLaiwPLbVQDt84u3dnPb2vtF5gJVhAi8Ax0SETktJEYaI8J60mI0SUuFZrWHRLtWYZY04nwyJSfcdF8F5wLsQkuZDaTlwJpXahjpBgP0COKKYQQX5XjFJw2BN8hxZRTjLPqWD5Y4NXMPIoY8J4ECnnkGexd55SMvlxcEGsBiTFTJKHknQhSmHQmMbWhYAxjFRJgzmgiTHrAvhQtsd1MwClaglL6WYrybShN4IUWIhi2jkgMIEkpQghOOuE7gQCrqEBulEwmHYszSQ5JCCmN9PGpO8dYMSHRDA+kCNTTw94QklXKpVdcgiOAAAVChQD8rAHOBDxFjzKhVKqqdHGTWaIRAstopTEVZHoRB3Yiwuk5AKOw4pelzIGUMvAozUDjLgJMsxo9x6T2nrM-pCyDpLNqDaVqsUzDBHaeKCwiDURiTCK+bqzQH4nJeYMwa9AGwZANFwd51oNHfKhEbf56ZejSTcKsiYaJ0GShvlEPaeBUAiHgGUVOst6AVyoVxAAtP4sS99QiDmkveIU9K7JmB5QKG+j5qZuBCR8TgtKGpcSBdCQs-gKaoP+m6IsYkZKJMhOJMwejeELmpeGEkYqJosjJjNGSD8ZyTD9MOXoAwDaYk6FCGSyIgQav2nw7VoTRWyLpZFUIok753gfE+EwQpUyPTjknHJvp5L6JdYYt1+UfJgD1TE7iDgjBFm1jOEIyI0lb0LHQx0LQsKEr-FGrVMbjpgwgImgOPJZRrU5Ale8skPyYsQFYbwPYvqFmGC0AsbMS0ASBkY-+g8q2QMfEMLCN8b5SlGNJKOdhCJ+jJiKKUsli2aoHRzQpwj3XgPFZNPwOKBgPkdbNZom89bIiGLHa+WzoQA37VRQdzz5nQqgKOi89L2TiQcKMNk7KQgrWzH4La1cEmBkfZjIkfTX3nMudc2AFK936sQFyrwP7WX-tmiEC1rbbC1K7t67ptpIWwZhQPPA8LZAfq4s2nsmJbAU02oEawNlPATvsP9aEzQP4FIKEUGjkURQpQ6X4fwX0sLbJHMYdtbJJwZTcTabwxKIhAA */
   id: 'DocumentLifecycle',
   on: {
     scroll: {
@@ -1551,6 +1630,7 @@ export const documentMachine = setup({
     pendingExitEditingAfterSave: false,
     referencedChildDraftIds: [],
     pendingDeletedChildDraftIds: [],
+    discardDeleteChildDrafts: true,
     error: null,
     transientResourceError: null,
     oldVersionEditNoticeShown: false,
@@ -1624,6 +1704,7 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
+            actions: ['setDiscardDeleteChildDrafts'],
           },
           {
             actions: ['clearDraftState', 'pushPublishedContentToEditor'],
@@ -1633,6 +1714,11 @@ export const documentMachine = setup({
           target: 'loaded',
           actions: ['setDocumentData', 'pushContentToEditor'],
           reenter: true,
+        },
+        // A local draft can load the machine over a version-less placeholder before the
+        // published document arrives; the real document then replaces the placeholder.
+        'document.loaded': {
+          actions: ['setDocumentData', 'markDocumentReady'],
         },
         'capability.changed': {
           actions: ['setCanEdit'],
@@ -1692,6 +1778,7 @@ export const documentMachine = setup({
       type: 'parallel',
       entry: [
         'logEnterEditing',
+        'queueStaleDraftRebase',
         {type: 'setEditorEditable'},
         enqueueActions(({event, enqueue}) => {
           // Canceled or failed publication resumes the same live editing session.
@@ -1701,12 +1788,7 @@ export const documentMachine = setup({
           enqueue('placeCursorFromPendingOrDraft')
         }),
       ],
-      exit: [
-        () => {
-          //console.log('[DocMachine] exit editing'),
-        },
-        {type: 'setEditorReadOnly'},
-      ],
+      exit: ['setEditorReadOnly'],
       on: {
         'collection.convertToCollection': {
           actions: ['convertToCollection', raise({type: 'change'})],
@@ -1730,7 +1812,10 @@ export const documentMachine = setup({
           {
             target: 'discarding',
             guard: 'hasPersistedDraft',
-            actions: [() => console.log('[DocMachine] edit.discard received in editing → discarding')],
+            actions: [
+              'setDiscardDeleteChildDrafts',
+              () => console.log('[DocMachine] edit.discard received in editing → discarding'),
+            ],
           },
           {
             target: 'loaded',
@@ -1768,44 +1853,64 @@ export const documentMachine = setup({
       },
       states: {
         rename: renameRegion(),
+        // Draft writes are serialized: idle → changed (debounce) → saving.
+        // Changes during a write trigger another write before publish or route exit.
         draft: {
           initial: 'idle',
           on: {
-            'change.navigation': [
+            'collection.query.change': {
+              target: '.changed',
+              actions: ['updateCollectionQuery'],
+              reenter: true,
+            },
+            change: {
+              target: '.changed',
+              actions: ['setMetadata'],
+              reenter: true,
+            },
+            'rootChildrenType.change': {
+              target: '.changed',
+              actions: ['setMetadata'],
+              reenter: true,
+            },
+            'reset.content': {target: '.changed', reenter: true},
+            'change.navigation': {
+              target: '.saving',
+              actions: ['setNavigation'],
+            },
+            'publish.start': {
+              target: '.saving',
+              guard: and(['noRebaseConflict', 'draftNotHidden']),
+              actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
+            },
+            'version.changed': [
               {
                 target: '.saving',
-                guard: 'hasPersistedDraft',
-                actions: ['setNavigation'],
+                guard: 'draftOverlayBecomesDisallowed',
+                actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
               },
+              {actions: ['setRouteVersionState']},
+            ],
+            'draftHidden.set': [
               {
-                target: '.creating',
-                actions: ['setNavigation'],
+                target: '.saving',
+                guard: 'draftOverlayBecomesDisallowed',
+                actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
               },
+              {actions: ['setDraftHidden']},
             ],
           },
           states: {
             idle: {
               on: {
-                'collection.query.change': {
-                  target: 'changed',
-                  actions: ['updateCollectionQuery'],
-                },
-                change: {
-                  target: 'changed',
-                  actions: ['setMetadata'],
-                },
-                'rootChildrenType.change': {
-                  target: 'changed',
-                  actions: ['setMetadata'],
-                },
-                'reset.content': {
-                  target: 'changed',
-                },
-                'publish.start': {
-                  target: '#DocumentLifecycle.publishing',
-                  guard: 'hasPersistedDraftAndNoRebaseConflict',
-                  actions: ['setPathOverrideFromEvent'],
-                },
+                'publish.start': [
+                  {
+                    target: '#DocumentLifecycle.publishing',
+                    guard: and(['hasPersistedDraftAndNoRebaseConflict', 'draftNotHidden']),
+                    actions: ['setPathOverrideFromEvent'],
+                  },
+                  {actions: []},
+                ],
                 'version.changed': [
                   {
                     target: '#DocumentLifecycle.loaded',
@@ -1817,9 +1922,7 @@ export const documentMachine = setup({
                       'pushContentToEditor',
                     ],
                   },
-                  {
-                    actions: ['setRouteVersionState'],
-                  },
+                  {actions: ['setRouteVersionState']},
                 ],
                 'draftHidden.set': [
                   {
@@ -1827,248 +1930,12 @@ export const documentMachine = setup({
                     guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setDraftHidden', 'clearEditingState', 'pushPublishedContentToEditor'],
                   },
-                  {
-                    actions: ['setDraftHidden'],
-                  },
+                  {actions: ['setDraftHidden']},
                 ],
-                // A `publish.start` queued during a previous saving/creating
-                // raises `_save.completed` from the actor's onDone, lands here,
-                // and immediately flushes into `publishing`.
-                '_save.completed': {
-                  target: '#DocumentLifecycle.publishing',
-                  guard: 'hasPendingPublish',
-                },
               },
             },
             changed: {
-              on: {
-                'collection.query.change': {
-                  target: 'changed',
-                  actions: ['updateCollectionQuery'],
-                  reenter: true,
-                },
-                change: {
-                  target: 'changed',
-                  actions: ['setMetadata'],
-                  reenter: true,
-                },
-                'rootChildrenType.change': {
-                  target: 'changed',
-                  actions: ['setMetadata'],
-                  reenter: true,
-                },
-                'reset.content': {
-                  target: 'changed',
-                  reenter: true,
-                },
-                // Publish during the autosave debounce window: skip the timer,
-                // jump straight into saving/creating, and queue the publish to
-                // fire once the save completes.
-                'publish.start': [
-                  {
-                    target: 'saving',
-                    guard: 'hasPersistedDraftAndNoRebaseConflict',
-                    actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
-                  },
-                  {
-                    target: 'creating',
-                    guard: 'noRebaseConflict',
-                    actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
-                  },
-                ],
-                'version.changed': [
-                  {
-                    target: 'saving',
-                    guard: ({context, event}) =>
-                      context.draftId !== null &&
-                      context.draftCreated &&
-                      event.type === 'version.changed' &&
-                      !shouldAllowDraftOverlay(
-                        event.isLatest,
-                        event.routeVersion ?? context.routeVersion,
-                        context.draftHidden,
-                      ),
-                    actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    target: 'creating',
-                    guard: 'draftOverlayBecomesDisallowed',
-                    actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    actions: ['setRouteVersionState'],
-                  },
-                ],
-                'draftHidden.set': [
-                  {
-                    // Flush the pending autosave first, then exit via pendingExitEditingAfterSave.
-                    target: 'saving',
-                    guard: ({context, event}) =>
-                      context.draftId !== null &&
-                      context.draftCreated &&
-                      event.type === 'draftHidden.set' &&
-                      event.hidden &&
-                      !!context.publishedVersion,
-                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    target: 'creating',
-                    guard: 'draftOverlayBecomesDisallowed',
-                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    actions: ['setDraftHidden'],
-                  },
-                ],
-              },
-              after: {
-                autosaveTimeout: [
-                  {
-                    target: 'saving',
-                    guard: 'hasPersistedDraft',
-                  },
-                  {
-                    target: 'creating',
-                  },
-                ],
-              },
-            },
-            creating: {
-              entry: ['logSaveStarted', 'resetChangeWhileSaving', raise({type: '_save.started'})],
-              on: {
-                'collection.query.change': {
-                  actions: ['setHasChangedWhileSaving', 'updateCollectionQuery'],
-                },
-                change: {
-                  actions: ['setHasChangedWhileSaving', 'setMetadata'],
-                },
-                'rootChildrenType.change': {
-                  actions: ['setHasChangedWhileSaving', 'setMetadata'],
-                },
-                'reset.content': {
-                  actions: ['setHasChangedWhileSaving'],
-                },
-                // Queue the publish; flushed when the in-flight create resolves
-                // and onDone raises `_save.completed` in idle.
-                'publish.start': {
-                  guard: 'noRebaseConflict',
-                  actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
-                },
-                'version.changed': [
-                  {
-                    guard: 'draftOverlayBecomesDisallowed',
-                    actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    actions: ['setRouteVersionState'],
-                  },
-                ],
-                'draftHidden.set': [
-                  {
-                    guard: 'draftOverlayBecomesDisallowed',
-                    actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
-                  },
-                  {
-                    actions: ['setDraftHidden'],
-                  },
-                ],
-              },
-              invoke: {
-                id: 'writeDraft',
-                src: 'writeDraft',
-                input: ({context}) => ({
-                  draftId: context.draftId,
-                  metadata: context.metadata,
-                  deps: context.deps,
-                  maintenanceRevision: context.maintenanceRevision,
-                  navigation: context.navigation,
-                  locationUid: context.locationUid,
-                  locationPath: context.locationPath,
-                  editUid: context.editUid,
-                  editPath: context.editPath,
-                  signingAccountId: context.signingAccountId,
-                  removedChildDocumentIds: context.removedChildDocumentIds,
-                  mineTouchedIds: context.mineTouchedIds,
-                  // Fall back to the published document body so an
-                  // attributes-only edit (no content editor mounted) preserves
-                  // the existing content instead of persisting an empty draft
-                  // body that blanks the Content tab and wipes content on publish.
-                  baseBlocks: context.baseBlocks ?? context.document?.content ?? null,
-                  publishPath: context.publishPath,
-                  schemaDraft: context.schemaDraft,
-                  bindingSchemaDrafts: context.bindingSchemaDrafts,
-                  contentOverride: getMachineOwnedContentOverride(context),
-                }),
-                onDone: [
-                  {
-                    target: 'saving',
-                    guard: 'didChangeWhileSaving',
-                    actions: [
-                      'setDraftCreated',
-                      {
-                        type: 'setDraftIdFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      'logSaveCompleted',
-                    ],
-                    reenter: true,
-                  },
-                  {
-                    target: '#DocumentLifecycle.loaded',
-                    guard: 'hasPendingExitEditingAfterSave',
-                    actions: [
-                      'setDraftCreated',
-                      {
-                        type: 'setDraftIdFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      'logSaveCompleted',
-                      'promotePendingRemoteDocument',
-                      'clearEditingState',
-                      'pushExitContentToEditor',
-                      raise({type: '_save.completed'}),
-                    ],
-                  },
-                  {
-                    target: 'idle',
-                    actions: [
-                      'setDraftCreated',
-                      {
-                        type: 'setDraftIdFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                      'logSaveCompleted',
-                      raise({type: '_save.completed'}),
-                    ],
-                  },
-                ],
-                onError: {
-                  target: 'idle',
-                  actions: [
-                    ({event}: {event: any}) => {
-                      documentEmbedCleanupError(
-                        `${DOCUMENT_EMBED_CLEANUP_LOG_PREFIX} document machine draft create failed`,
-                        {
-                          error: event.error,
-                        },
-                      )
-                    },
-                    raise({type: '_save.completed'}),
-                  ],
-                },
-              },
+              after: {autosaveTimeout: {target: 'saving'}},
             },
             saving: {
               entry: ['logSaveStarted', 'resetChangeWhileSaving', raise({type: '_save.started'})],
@@ -2085,11 +1952,11 @@ export const documentMachine = setup({
                 'reset.content': {
                   actions: ['setHasChangedWhileSaving'],
                 },
-                // Same flush semantics as `creating`. Repeated clicks are
-                // idempotent thanks to `markPendingPublish` being a constant
-                // assign.
+                'change.navigation': {
+                  actions: ['setHasChangedWhileSaving', 'setNavigation'],
+                },
                 'publish.start': {
-                  guard: 'noRebaseConflict',
+                  guard: and(['noRebaseConflict', 'draftNotHidden']),
                   actions: ['markPendingPublish', 'setPathOverrideFromEvent'],
                 },
                 'version.changed': [
@@ -2097,18 +1964,14 @@ export const documentMachine = setup({
                     guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setRouteVersionState', 'markPendingExitEditingAfterSave'],
                   },
-                  {
-                    actions: ['setRouteVersionState'],
-                  },
+                  {actions: ['setRouteVersionState']},
                 ],
                 'draftHidden.set': [
                   {
                     guard: 'draftOverlayBecomesDisallowed',
                     actions: ['setDraftHidden', 'markPendingExitEditingAfterSave'],
                   },
-                  {
-                    actions: ['setDraftHidden'],
-                  },
+                  {actions: ['setDraftHidden']},
                 ],
               },
               invoke: {
@@ -2126,6 +1989,7 @@ export const documentMachine = setup({
                   editPath: context.editPath,
                   signingAccountId: context.signingAccountId,
                   removedChildDocumentIds: context.removedChildDocumentIds,
+                  removedChildDraftIds: context.pendingDeletedChildDraftIds,
                   mineTouchedIds: context.mineTouchedIds,
                   // Fall back to the published document body so an
                   // attributes-only edit (no content editor mounted) preserves
@@ -2141,37 +2005,32 @@ export const documentMachine = setup({
                   {
                     target: 'saving',
                     guard: 'didChangeWhileSaving',
-                    actions: [
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
-                    ],
+                    actions: [{type: 'recordDraftSave', params: ({event}) => event.output}],
                     reenter: true,
                   },
                   {
                     target: '#DocumentLifecycle.loaded',
                     guard: 'hasPendingExitEditingAfterSave',
                     actions: [
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
+                      {type: 'recordDraftSave', params: ({event}) => event.output},
                       'logSaveCompleted',
                       'promotePendingRemoteDocument',
                       'clearEditingState',
                       'pushExitContentToEditor',
-                      raise({type: '_save.completed'}),
                     ],
+                  },
+                  {
+                    target: '#DocumentLifecycle.publishing',
+                    guard: and(['hasPendingPublish', 'noRebaseConflict', 'draftNotHidden']),
+                    actions: [{type: 'recordDraftSave', params: ({event}) => event.output}, 'logSaveCompleted'],
                   },
                   {
                     target: 'idle',
                     actions: [
-                      {
-                        type: 'setDraftSavedSnapshotFromResult',
-                        params: ({event}: {event: any}) => event.output,
-                      },
+                      {type: 'recordDraftSave', params: ({event}) => event.output},
                       'logSaveCompleted',
+                      'clearPendingPublish',
+                      'clearPathOverride',
                       raise({type: '_save.completed'}),
                     ],
                   },
@@ -2179,22 +2038,25 @@ export const documentMachine = setup({
                 onError: [
                   {target: 'saving', guard: 'didChangeWhileSaving', reenter: true},
                   {
-                    target: 'idle',
+                    target: 'failed',
                     actions: [
-                      ({event}: {event: any}) => {
+                      'clearPendingPublish',
+                      'clearPathOverride',
+                      ({event}) => {
                         documentEmbedCleanupError(
                           `${DOCUMENT_EMBED_CLEANUP_LOG_PREFIX} document machine draft save failed`,
-                          {
-                            error: event.error,
-                          },
+                          {error: event.error},
                         )
                       },
-                      raise({type: '_save.completed'}),
+                      raise({type: '_save.failed'}),
                     ],
                   },
                 ],
               },
             },
+            // Keep unsaved work dirty without an automatic retry loop. An edit,
+            // publish attempt, or route change retries through the parent handlers.
+            failed: {},
           },
         },
         saveIndicator: {
@@ -2211,6 +2073,9 @@ export const documentMachine = setup({
               on: {
                 '_save.completed': {
                   target: 'saved',
+                },
+                '_save.failed': {
+                  target: 'hidden',
                 },
               },
             },
@@ -2229,17 +2094,18 @@ export const documentMachine = setup({
           },
         },
         // Rebase region: tracks whether an incoming remote update has been
-        // classified as a conflict awaiting Phase B resolution. The actual
+        // classified as a conflict awaiting resolution. The actual
         // classification + auto-merge happens in `useAutoRebase` (React layer);
         // the machine just records the resulting state so guards (like
-        // publish.start) and selectors can read it explicitly.
+        // publish.start) and selectors can read it explicitly. `conflict`
+        // blocks publish until the user picks "Publish anyway" (rebase.dismiss
+        // + publish.start) or "Reload latest" (rebase.resolveWithLatest),
+        // which re-runs the merge taking theirs for the conflicted blocks and
+        // then sends `rebase.apply`.
         rebase: {
           initial: 'idle',
           states: {
             idle: {
-              entry: () => {
-                //console.log('[Rebase machine] region.idle entered')
-              },
               on: {
                 'rebase.detectConflict': {
                   target: 'conflict',
@@ -2254,9 +2120,26 @@ export const documentMachine = setup({
               },
             },
             conflict: {
-              entry: () => {
-                //console.log('[Rebase machine] region.conflict entered')
+              on: {
+                'rebase.apply': {
+                  target: 'idle',
+                  actions: ['applyRebaseMerge'],
+                },
+                'rebase.dismiss': {
+                  target: 'idle',
+                  actions: ['clearPendingRemoteUpdate'],
+                },
+                // The React layer re-classifies against the pending remote
+                // doc, takes the latest version for the conflicted blocks,
+                // keeps the user's other edits, then sends `rebase.apply`.
+                // pendingRebase stays set while resolving so publish stays
+                // blocked until the merge lands.
+                'rebase.resolveWithLatest': {
+                  target: 'resolvingWithLatest',
+                },
               },
+            },
+            resolvingWithLatest: {
               on: {
                 'rebase.apply': {
                   target: 'idle',
@@ -2279,7 +2162,9 @@ export const documentMachine = setup({
         src: 'discardDraft',
         input: ({context}) => ({
           draftId: context.draftId!,
-          deletedChildDraftIds: context.pendingDeletedChildDraftIds,
+          deletedChildDraftIds: context.discardDeleteChildDrafts
+            ? Array.from(new Set([...context.pendingDeletedChildDraftIds, ...context.referencedChildDraftIds]))
+            : [],
         }),
         onDone: {
           target: 'loaded',
@@ -2409,7 +2294,7 @@ export const documentMachine = setup({
         },
         cleaningUp: {
           entry: [
-            'clearDraftState',
+            'concludePublishDraftState',
             'updatePublishedVersion',
             // Fire-and-forget push to destination servers. The spawned child runs
             // independently of the machine's state transitions; its outcome is

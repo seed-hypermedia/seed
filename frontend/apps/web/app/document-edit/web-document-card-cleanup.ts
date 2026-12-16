@@ -1,20 +1,19 @@
+import {followRedirects} from '@seed-hypermedia/client/document-state'
 import {reconcileChildRemovalIntent} from '@shm/shared/utils/confirmed-child-deletion'
 import {getCleanupJobParent} from '@shm/shared/models/document-card-cleanup-machine'
 import {createWebCleanupWorker} from './web-cleanup-worker'
-import type {HMDocument} from '@seed-hypermedia/client/hm-types'
-import {unpackHmId} from '@seed-hypermedia/client/hm-types'
+import type {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {packHmId, unpackHmId} from '@seed-hypermedia/client/hm-types'
 import {
   applyDocumentCardCleanupToBlockNodes,
   verifyDocumentCleanupPrimary,
-  planDocumentCardAppend,
+  planPublishedDocumentCardAppend,
+  planAddCardsJob,
   planDocumentCardRemoval,
   planDocumentCardRewrite,
 } from '@shm/shared/utils/document-card-cleanup'
-import {
-  executeConfirmedChildDeletion,
-  resolveDirectDocumentReferences,
-} from '@shm/shared/utils/confirmed-child-deletion'
-import {rebaseDocumentReferenceDraft, findPublishedCardPosition} from '@shm/shared/utils/document-reference-rebase'
+import {contentReferencesDocument, executeConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
+import {rebaseDocumentReferenceDraft} from '@shm/shared/utils/document-reference-rebase'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {hmId} from '@shm/shared/utils/entity-id-url'
@@ -26,6 +25,7 @@ import {
   cleanupJobId,
   createDocumentCardCleanupCoordinatorMachine,
   DocumentCardCleanupJob,
+  DocumentContentMutationDeclinedError,
   DocumentCardCleanupOperation,
   DocumentCardCleanupStore,
   getPublicDocumentCardCleanupSnapshot,
@@ -63,6 +63,7 @@ type EnqueueWebDocumentCardCleanupInput = {
   targetBlockId?: string
   approvedSubtree?: Array<{id: string; version: string}>
   authorizingParentVersion?: string
+  targetDocumentIds?: string[]
 }
 
 const WEB_CLEANUP_MACHINE_STORAGE_KEY = `Web${CLEANUP_MACHINE_STORAGE_KEY}`
@@ -125,7 +126,8 @@ function getJobSourceDocumentId(job: DocumentCardCleanupJob) {
 }
 
 function getJobTargetDocumentId(job: DocumentCardCleanupJob) {
-  return job.target?.id || job.source?.id
+  const target = job.target || job.source
+  return job.targetLink || (target && (job.operation === 'add' ? packHmId(target) : target.id))
 }
 
 async function loadParentDraft(parentDocumentId: string): Promise<(WebDocDraft & {id: string}) | null> {
@@ -142,19 +144,24 @@ async function loadParentDraft(parentDocumentId: string): Promise<(WebDocDraft &
 }
 
 async function reconcileParentDraft(job: DocumentCardCleanupJob, publishedDocument: HMDocument) {
-  const found = await loadParentDraft(getCleanupJobParent(job).id)
+  const found = await loadParentDraft(job.resolvedDocumentId || getCleanupJobParent(job).id)
   if (!found) return
   const {id: _id, ...draft} = found
   let base = draft.baseBlocks
   if (!base) {
     if (!draft.deps.length) throw new Error('Parent draft has no published baseline')
-    const parent = getCleanupJobParent(job)
+    const parent = unpackHmId(job.resolvedDocumentId || getCleanupJobParent(job).id)!
     const resource = await cleanupDeps!.client.request('Resource', {...parent, version: draft.deps.join('.')})
     if (resource.type !== 'document') throw new Error('Cannot load the parent draft baseline')
     base = resource.document.content || []
   }
   const result = rebaseDocumentReferenceDraft(
-    {...job, sourceDocumentId: job.source?.id, targetDocumentId: job.target?.id},
+    {
+      ...job,
+      sourceDocumentId: job.source?.id,
+      targetDocumentId: job.targetLink || job.target?.id,
+      cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
+    },
     base,
     draft.content,
     publishedDocument.content || [],
@@ -190,17 +197,32 @@ async function reconcileParentDraft(job: DocumentCardCleanupJob, publishedDocume
     targetDocumentId: getJobTargetDocumentId(job),
     previousContent: draft.content,
     publishedDocument,
+    conflictedBlockIds: result.conflictedBlockIds,
   })
 }
 
 async function loadParentDocument(
   client: WebCleanupDeps['client'],
   parentDocumentId: string,
-): Promise<HMDocument | null> {
+): Promise<
+  | (HMDocument & {
+      resolvedDocumentId: string
+      requestedDocumentId: string
+      redirectHops: Array<{from: string; to: string; republish?: boolean}>
+    })
+  | null
+> {
   const parent = unpackHmId(parentDocumentId)
   if (!parent) throw new Error(`Invalid parent document id: ${parentDocumentId}`)
-  const resource = await client.request('Resource', parent)
-  if (resource.type === 'document') return resource.document
+  const followed = await followRedirects(client, {...parent, version: null, latest: true})
+  const resource = followed.resource
+  if (resource.type === 'document')
+    return {
+      ...resource.document,
+      requestedDocumentId: parent.id,
+      resolvedDocumentId: followed.targetId.id,
+      redirectHops: followed.redirects.map((hop) => ({from: hop.from.id, to: hop.to.id, republish: hop.republish})),
+    }
   if (resource.type === 'not-found' || resource.type === 'tombstone') return null
   throw new Error(`Cannot cleanup parent card: resource is ${resource.type}`)
 }
@@ -212,8 +234,21 @@ async function publishParentUpdate(
   changes: any[],
 ) {
   if (!client.publishDocument) throw new Error('Universal client does not provide publishDocument')
-  const parent = getCleanupJobParent(job)
+  const parent = unpackHmId(job.resolvedDocumentId || getCleanupJobParent(job).id)
   if (!parent) throw new Error(`Invalid parent document id: ${getCleanupJobParent(job).id}`)
+  const live = await followRedirects(client, {...getCleanupJobParent(job), version: null, latest: true})
+  if (live.resource.type !== 'document' || live.targetId.id !== parent.id)
+    throw new Error('Parent moved while planning; retry with its current address')
+  let capability: string | undefined
+  if (parent.uid !== job.signingAccountUid) {
+    const result = await client.request('ListCapabilities', {targetId: parent})
+    capability = result.capabilities.find((cap) => cap.delegate === job.signingAccountUid)?.id
+    if (!capability)
+      throw new DocumentContentMutationDeclinedError(
+        'permission_denied',
+        `Account ${job.signingAccountUid} cannot change ${parent.id}`,
+      )
+  }
   const currentGeneration = parentDocument.generationInfo?.generation
   const generation = currentGeneration == null ? undefined : Number(currentGeneration)
   await client.publishDocument({
@@ -224,19 +259,17 @@ async function publishParentUpdate(
     genesis: parentDocument.genesis,
     generation,
     changes,
-    capability: job.capabilityId,
+    capability,
   })
   return 'published' as const
 }
 
 function invalidateParent(parentDocumentId: string) {
-  const parent = unpackHmId(parentDocumentId)
   invalidateQueries([queryKeys.ENTITY, parentDocumentId], {refetchType: 'all'})
   invalidateQueries([queryKeys.RESOLVED_ENTITY, parentDocumentId], {refetchType: 'all'})
   invalidateQueries([queryKeys.DOC_LIST_DIRECTORY, parentDocumentId, 'Children'], {refetchType: 'all'})
   invalidateQueries([queryKeys.DOC_LIST_DIRECTORY, parentDocumentId, 'AllDescendants'], {refetchType: 'all'})
   invalidateQueries([queryKeys.DOCUMENT_INTERACTION_SUMMARY, parentDocumentId], {refetchType: 'all'})
-  if (parent) invalidateQueries([queryKeys.DOC_LIST_UNREFERENCED, parent.uid], {refetchType: 'all'})
 }
 
 function createCleanupActor(deps: WebCleanupDeps) {
@@ -253,7 +286,7 @@ function createCleanupActor(deps: WebCleanupDeps) {
     now: () => Date.now(),
     getParentDocumentId,
     scheduleCleanup: scheduleWebDocumentCardCleanup,
-    loadParentDraft: (job) => loadParentDraft(getCleanupJobParent(job).id) as any,
+    loadParentDraft: (job) => loadParentDraft(job.resolvedDocumentId || getCleanupJobParent(job).id) as any,
     loadParentDocument: (job) => loadParentDocument(deps.client, getCleanupJobParent(job).id),
     cleanupParentDraft: async () => [],
     verifyPrimaryOutcome: (job) => verifyDocumentCleanupPrimary(deps.client, job.awaitingPrimary!),
@@ -266,7 +299,8 @@ function createCleanupActor(deps: WebCleanupDeps) {
       )
     },
     findTemporaryCard: async (job) => {
-      const draft = await loadParentDraft(getCleanupJobParent(job).id)
+      const resolution = await followRedirects(deps.client, {...getCleanupJobParent(job), version: null, latest: true})
+      const draft = await loadParentDraft(resolution.targetId.id)
       function find(nodes: NonNullable<HMDocument['content']>): string | undefined {
         for (const node of nodes) {
           if (node.block.type === 'Embed' && (node.block.attributes as any)?.draftId === job.childDraftId)
@@ -276,11 +310,7 @@ function createCleanupActor(deps: WebCleanupDeps) {
         }
         return undefined
       }
-      const blockId = find(draft?.content || [])
-      if (!blockId || !draft) return undefined
-      const published = await loadParentDocument(deps.client, getCleanupJobParent(job).id)
-      const position = findPublishedCardPosition(published?.content || [], draft.content, blockId)
-      return {blockId, parentId: position?.parent || '', leftSibling: position?.leftSibling || ''}
+      return find(draft?.content || [])
     },
     reconcileParentDraft: (job, document) => {
       if (workerError) throw new Error(workerError)
@@ -290,33 +320,32 @@ function createCleanupActor(deps: WebCleanupDeps) {
       const operation = getJobOperation(job)
       const sourceDocumentId = getJobSourceDocumentId(job)
       const targetDocumentId = getJobTargetDocumentId(job)
+      if (operation === 'add-cards') {
+        return await planAddCardsJob(
+          deps.client.request.bind(deps.client) as any,
+          job.cardTargets || [],
+          getCleanupJobParent(job).id,
+          parentDocument as any,
+        )
+      }
       const plan =
         operation === 'add' && targetDocumentId
-          ? planDocumentCardAppend(
+          ? await planPublishedDocumentCardAppend(
+              deps.client.request.bind(deps.client) as any,
               parentDocument as any,
-              getCleanupJobParent(job).id,
+              (parentDocument.resolvedDocumentId as string) || getCleanupJobParent(job).id,
               targetDocumentId,
               job.cardBlockId || nanoid(10),
+              job.targetLink,
+              (link) => contentReferencesDocument((parentDocument as HMDocument).content || [], link),
             )
           : operation === 'rewrite' && sourceDocumentId && targetDocumentId
             ? planDocumentCardRewrite(parentDocument as any, sourceDocumentId, targetDocumentId)
             : sourceDocumentId
               ? planDocumentCardRemoval(parentDocument as any, sourceDocumentId, {targetBlockId: job.targetBlockId})
               : {changes: [], removedBlockIds: []}
-      if (operation === 'add' && plan.changes.length && targetDocumentId) {
-        const references = await resolveDirectDocumentReferences((parentDocument as HMDocument).content || [])
-        if (references.ids.some((id) => id.id === targetDocumentId)) return {changes: [], removedBlockIds: []}
-        if (job.cardParentId !== undefined) {
-          for (const change of plan.changes) {
-            if (change.op.case === 'moveBlock') {
-              change.op.value.parent = job.cardParentId
-              change.op.value.leftSibling = job.cardLeftSibling || ''
-            }
-          }
-        }
-      }
       const targetIdentity = job.target || (operation === 'add' ? job.source : undefined)
-      if ((operation === 'add' || operation === 'rewrite') && plan.changes.length && targetIdentity) {
+      if (operation === 'rewrite' && plan.changes.length && targetIdentity) {
         const target = await deps.client.request('Resource', {...targetIdentity, version: null, latest: true})
         if (target.type !== 'document')
           throw new Error(
@@ -325,6 +354,7 @@ function createCleanupActor(deps: WebCleanupDeps) {
       }
       return {
         changes: plan.changes,
+        ...('targetLink' in plan ? {targetLink: plan.targetLink} : {}),
         removedBlockIds:
           'removedBlockIds' in plan
             ? plan.removedBlockIds
@@ -409,6 +439,18 @@ export async function enqueueWebDocumentCardCleanup(input: EnqueueWebDocumentCar
   if (!parent) return {enqueued: false, reason: 'no-parent' as const}
   const sourceDocumentId = input.sourceDocumentId || input.deletedDocumentId
   const targetDocumentId = input.targetDocumentId
+
+  let cardTargets: Array<{id: UnpackedHypermediaId; blockId: string}> | undefined
+  if (operation === 'add-cards') {
+    const targetIds = input.targetDocumentIds || []
+    cardTargets = targetIds
+      .map((documentId) => {
+        const id = unpackHmId(documentId)
+        return id ? {id, blockId: nanoid(10)} : null
+      })
+      .filter((t): t is {id: UnpackedHypermediaId; blockId: string} => t !== null)
+  }
+
   const intentId = input.awaitingPrimary ? nanoid(16) : undefined
   const jobId = cleanupJobId({
     targetBlockId: input.targetBlockId,
@@ -419,6 +461,7 @@ export async function enqueueWebDocumentCardCleanup(input: EnqueueWebDocumentCar
     targetDocumentId,
     parentDocumentId: parent.id,
     signingAccountUid: input.signingAccountUid,
+    cardTargetIds: cardTargets?.map((t) => t.id.id),
   })
   if (deps) cleanupDeps = deps
   const snapshot = hasBrowserStorage()
@@ -443,6 +486,7 @@ export async function enqueueWebDocumentCardCleanup(input: EnqueueWebDocumentCar
     targetBlockId: input.targetBlockId,
     approvedSubtree: input.approvedSubtree,
     authorizingParentVersion: input.authorizingParentVersion,
+    cardTargets,
   } as any)
   return {enqueued: true, jobId}
 }
@@ -657,6 +701,7 @@ export type WebDraftExternallyModifiedEvent = {
   previousContent?: HMDocument['content']
   publishedDocument?: HMDocument
   changedBlockIds?: string[]
+  conflictedBlockIds?: string[]
 }
 
 function dispatchWebDraftExternallyModified(input: Omit<WebDraftExternallyModifiedEvent, 'type' | 'source'>) {

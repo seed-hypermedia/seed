@@ -8,7 +8,10 @@ import {
   normalizeDocumentCardCleanupStore,
   type DocumentCardCleanupJob,
   runCleanupJobWithMachine,
+  DocumentContentMutationDeclinedError,
 } from '../document-card-cleanup-machine'
+import {unpackHmId} from '@seed-hypermedia/client/hm-types'
+import {verifyDocumentCleanupPrimary} from '../../utils/document-card-cleanup'
 
 function job(
   overrides: Partial<DocumentCardCleanupJob> & {
@@ -59,6 +62,95 @@ function coordinator(
 }
 
 describe('document card cleanup queue recovery', () => {
+  it('recovers permission-denied legacy jobs into visible attention without automatically retrying', () => {
+    const stored = job({state: 'skippedTerminal', failureReason: 'permission_denied', lastError: 'Cannot write parent'})
+    expect(stored).toMatchObject({
+      state: 'failedNeedsAttention',
+      lastError: 'Cannot write parent',
+      failureReason: 'permission_denied',
+    })
+    expect(nextDocumentCardCleanupDelayMs([stored], 1000)).toBeNull()
+  })
+
+  it('keeps an actual permission denial available for manual retry', async () => {
+    const actor = coordinator([job()], () => 1000, {
+      loadParentDocument: async () => ({version: 'parent-version'}),
+      planPublishedParent: () => ({changes: [{}], removedBlockIds: []}),
+      publishParentUpdate: async () => {
+        throw new DocumentContentMutationDeclinedError('permission_denied', 'Cannot write parent')
+      },
+    })
+    actor.start()
+    try {
+      actor.send({type: 'cleanup.tick'})
+      await waitFor(actor, (snapshot) => snapshot.value === 'idle')
+      expect(actor.getSnapshot().context.jobs[0]).toMatchObject({
+        state: 'failedNeedsAttention',
+        attempts: 0,
+        failureReason: 'permission_denied',
+      })
+      actor.send({type: 'cleanup.retry', jobId: 'remove-child'})
+      expect(actor.getSnapshot().context.jobs[0]?.state).toBe('idle')
+    } finally {
+      actor.stop()
+    }
+  })
+
+  it('retries a transient startup failure while keeping primary proof and Card identity', async () => {
+    let now = 1000
+    let proofReads = 0
+    let parentReads = 0
+    const held = job({
+      operation: 'add',
+      cardBlockId: 'stable-card',
+      state: 'awaitingPrimary',
+      awaitingPrimary: {
+        documentId: 'hm://alice/parent/child',
+        expectedType: 'document',
+        expectedVersion: 'child-version',
+      },
+    })
+    const actor = coordinator([held], () => now, {
+      verifyPrimaryOutcome: (current) =>
+        verifyDocumentCleanupPrimary(
+          {
+            request: async () => {
+              if (++proofReads === 1) throw new Error('Network error fetching Resource: fetch failed')
+              return {type: 'document', document: {version: 'child-version'}}
+            },
+          } as any,
+          current.awaitingPrimary!,
+        ),
+      loadParentDocument: async () => {
+        parentReads++
+        return {version: 'parent-version'}
+      },
+    })
+    actor.start()
+    try {
+      actor.send({type: 'cleanup.tick'})
+      await waitFor(actor, (snapshot) => snapshot.value === 'idle')
+      expect(actor.getSnapshot().context.jobs[0]).toMatchObject({
+        state: 'retryScheduled',
+        attempts: 1,
+        nextRunAt: 2000,
+        cardBlockId: 'stable-card',
+        awaitingPrimary: held.awaitingPrimary,
+      })
+      expect(parentReads).toBe(0)
+      now = 2000
+      actor.send({type: 'cleanup.tick'})
+      await waitFor(actor, (snapshot) => snapshot.value === 'idle')
+      expect(actor.getSnapshot().context.jobs[0]).toMatchObject({
+        state: 'done',
+        primaryConfirmed: true,
+        cardBlockId: 'stable-card',
+      })
+      expect(proofReads).toBe(2)
+    } finally {
+      actor.stop()
+    }
+  })
   it('keeps operations on the same parent ordered while allowing a retry to wait', () => {
     const jobs = [job({state: 'retryScheduled', nextRunAt: 5_000}), job({id: 'same-parent'})]
     expect(nextDocumentCardCleanupDelayMs(jobs, 1_000)).toBe(4_000)
@@ -292,7 +384,14 @@ describe('primary intents and supersession', () => {
   })
   it('retargets an uncompleted first-publication addition when the child is renamed', () => {
     const actor = coordinator(
-      [job({id: 'add', operation: 'add', targetDocumentId: 'hm://alice/parent/child'})],
+      [
+        job({
+          id: 'add',
+          operation: 'add',
+          targetDocumentId: 'hm://alice/parent/child',
+          targetLink: 'hm://alice/parent/child?v=v1&l',
+        }),
+      ],
       () => 1000,
     )
     actor.start()
@@ -305,6 +404,7 @@ describe('primary intents and supersession', () => {
       signingAccountUid: 'alice',
     })
     expect(actor.getSnapshot().context.jobs[0]?.target?.id).toBe('hm://alice/parent/renamed')
+    expect(actor.getSnapshot().context.jobs[0]?.targetLink).toBeUndefined()
     actor.stop()
   })
   it('surfaces an unprovable recovered primary without touching the parent', async () => {
@@ -318,9 +418,8 @@ describe('primary intents and supersession', () => {
       ],
       () => 1000,
       {
-        verifyPrimaryOutcome: async () => {
-          throw new Error('Cannot prove publication')
-        },
+        verifyPrimaryOutcome: (current) =>
+          verifyDocumentCleanupPrimary({request: async () => ({type: 'not-found'})} as any, current.awaitingPrimary!),
         loadParentDocument: async () => {
           parentReads++
           return null
@@ -741,4 +840,63 @@ describe('dismissed maintenance history', () => {
       actor.stop()
     },
   )
+})
+
+describe('add-cards job reconciliation', () => {
+  it('keeps existing addedTargetIds when a later re-plan yields zero changes', async () => {
+    const addCardsJob = job({
+      id: 'add-cards-job',
+      operation: 'add-cards',
+      container: unpackHmId('hm://alice')!,
+      cardTargets: [{id: unpackHmId('hm://alice/about')!, blockId: 'block-1'}],
+      state: 'idle',
+      attempts: 0,
+      addedTargetIds: ['hm://alice/about'],
+      skippedTargetIds: [],
+    })
+    let planCallCount = 0
+    const actor = coordinator([addCardsJob], () => 1_000, {
+      loadParentDocument: async () => ({id: 'hm://alice', version: 'v1', content: [], navigationCards: []}) as any,
+      planPublishedParent: async () => {
+        planCallCount++
+        return {changes: [], removedBlockIds: [], addedTargetIds: [], skippedTargetIds: []}
+      },
+      publishParentUpdate: async () => 'published',
+      invalidateParent: () => {},
+    })
+    actor.start()
+    actor.send({type: 'cleanup.tick'})
+    await waitFor(actor, (s) => s.context.jobs[0]?.state === 'done' || s.status === 'done')
+    expect(planCallCount).toBeGreaterThanOrEqual(2)
+    const finalJob = actor.getSnapshot().context.jobs[0]
+    expect(finalJob?.state).toBe('done')
+    expect(finalJob?.addedTargetIds).toEqual(['hm://alice/about'])
+    actor.stop()
+  })
+
+  it('allows cleanup.retry to revive a failedNeedsAttention add-cards job', async () => {
+    const addCardsJob = job({
+      id: 'add-cards-job',
+      operation: 'add-cards',
+      container: unpackHmId('hm://alice')!,
+      cardTargets: [{id: unpackHmId('hm://alice/about')!, blockId: 'block-1'}],
+      state: 'failedNeedsAttention',
+      attempts: 3,
+      maxRetries: 3,
+      lastError: 'publish failed',
+    })
+    const actor = coordinator([addCardsJob], () => 1_000, {
+      loadParentDocument: async () => ({id: 'hm://alice', version: 'v1', content: [], navigationCards: []}) as any,
+      planPublishedParent: async () => ({changes: [], removedBlockIds: []}),
+      publishParentUpdate: async () => 'published',
+      invalidateParent: () => {},
+    })
+    actor.start()
+    actor.send({type: 'cleanup.retry', jobId: 'add-cards-job'})
+    const after = actor.getSnapshot().context.jobs[0]
+    expect(after?.state).toBe('idle')
+    expect(after?.attempts).toBe(0)
+    expect(after?.lastError).toBeUndefined()
+    actor.stop()
+  })
 })

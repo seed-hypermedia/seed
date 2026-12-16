@@ -1,4 +1,4 @@
-import {hostnameStripProtocol, StateStream} from '@shm/shared'
+import {StateStream} from '@shm/shared'
 import {useStream} from '@shm/shared/use-stream'
 
 export type PushResourceStatus = {
@@ -42,60 +42,4 @@ export function CopiedToast({
     return <p>{`Copied URL. Pushed${suffix}`}</p>
   }
   return <p>{errorMessage ? `Copied URL. Failed to push: ${errorMessage}` : 'Copied URL. Failed to push to servers'}</p>
-}
-
-export function PublishedToast({
-  pushStatus,
-  status,
-  errorMessage,
-}: {
-  pushStatus: StateStream<PushResourceStatus | null>
-  status: 'loading' | 'success' | 'error'
-  errorMessage?: string
-}) {
-  return (
-    <PushToast
-      pushStatus={pushStatus}
-      status={status}
-      baseMessage="Published on your node"
-      errorMessage={errorMessage}
-    />
-  )
-}
-
-export function PushToast({
-  pushStatus,
-  status,
-  baseMessage,
-  errorMessage,
-}: {
-  pushStatus: StateStream<PushResourceStatus | null>
-  status: 'loading' | 'success' | 'error'
-  baseMessage: string
-  errorMessage?: string
-}) {
-  const state = useStream(pushStatus)
-  const hosts = state?.hosts || []
-  let statusMessage = baseMessage
-  if (status === 'success') {
-    statusMessage += ' and pushed to all spaces.'
-  } else if (status === 'error') {
-    statusMessage += ' but failed to push. Your content will be distributed eventually.'
-  } else {
-    // loading
-    statusMessage += '. Now pushing to spaces:'
-  }
-  return (
-    <>
-      {errorMessage ? <p className="">{errorMessage}</p> : <p>{statusMessage}</p>}
-      {hosts.map(({host, message, status}) => {
-        return (
-          <p key={host} className={status === 'error' ? 'text-destructive' : 'text-muted-foreground'}>
-            <span>{hostnameStripProtocol(host)}</span>
-            <span className="font-thin">{` - ${message || 'Syncing...'}`}</span>
-          </p>
-        )
-      })}
-    </>
-  )
 }

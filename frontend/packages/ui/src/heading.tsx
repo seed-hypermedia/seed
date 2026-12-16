@@ -2,7 +2,7 @@ import {cva, type VariantProps} from 'class-variance-authority'
 import {forwardRef} from 'react'
 import {cn} from './utils'
 
-export const headingVariants = cva('font-bold text-gray-900 dark:text-gray-100', {
+export const headingVariants = cva('text-foreground font-bold', {
   variants: {
     level: {
       1: 'text-2xl leading-9 md:text-3xl md:leading-10',
@@ -15,13 +15,6 @@ export const headingVariants = cva('font-bold text-gray-900 dark:text-gray-100',
     level: 2,
   },
 })
-
-export const marginClasses = {
-  1: 'mt-8 md:mt-10 lg:mt-12', // Largest margin for h1
-  2: 'mt-6 md:mt-8 lg:mt-10', // Medium margin for h2
-  3: 'mt-4 md:mt-6 lg:mt-8', // Smaller margin for h3
-  default: 'mt-6 md:mt-8 lg:mt-10', // Default margin for other headings
-}
 
 export interface SeedHeadingProps
   extends React.HTMLAttributes<HTMLHeadingElement>,

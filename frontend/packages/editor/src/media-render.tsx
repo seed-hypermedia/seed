@@ -1,4 +1,5 @@
-import {DAEMON_FILE_UPLOAD_URL, MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
@@ -152,14 +153,14 @@ export const MediaRender: React.FC<RenderProps> = ({
   if (hasSrc || uploading) {
     // this means we have a URL in the props.url that is not starting with `ipfs://`, which means we are uploading the image to IPFS
     return (
-      <Button contentEditable={false} size="lg" className="w-full justify-start">
+      <Button variant="ghost" contentEditable={false} size="lg" className="w-full justify-start">
         uploading...
       </Button>
     )
   }
 
   return (
-    <BlockSelectionWrapper editor={editor} block={block}>
+    <BlockSelectionWrapper editor={editor} block={block} keepEditable={mediaType === 'image'}>
       <div className="flex w-full flex-col">
         {hideForm ? (
           <MediaComponent block={block} editor={editor} assign={assignMedia} DisplayComponent={DisplayComponent} />
@@ -346,7 +347,7 @@ function MediaForm({
         const formData = new FormData()
         // @ts-ignore
         formData.append('file', files[0])
-        const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+        const response = await fetch(daemonFileUploadUrl(), {
           method: 'POST',
           body: formData,
         })

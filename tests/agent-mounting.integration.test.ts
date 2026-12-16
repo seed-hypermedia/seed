@@ -9,7 +9,6 @@ import path from 'node:path'
 import {chromium, type Browser} from 'playwright'
 import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest'
 import {
-  createCapability,
   createSeedClient,
   unpackHmId,
   createDocumentBlobs,
@@ -19,7 +18,7 @@ import {
 } from '../frontend/packages/client/src'
 import {nobleKeyPairFromSeed} from '../frontend/packages/client/src/blobs'
 import {createSignerFromKey} from '../frontend/apps/cli/src/utils/signer'
-import {createDocumentUpdate, generateTestAccount, registerAccount} from '../frontend/apps/cli/src/test/account-helpers'
+import {createDocumentUpdate} from '../frontend/apps/cli/src/test/account-helpers'
 import {FIXTURE_ACCOUNT} from '../frontend/apps/cli/src/test/fixture-seed'
 import {postSignedAgentAction, signAgentActionWith} from '../frontend/packages/ui/src/agents/client'
 import type {UnsignedAgentAction} from '../apps/protocol/src'
@@ -33,7 +32,6 @@ const localServerUrl = 'http://127.0.0.1:59415'
 const serverUrl = localServerUrl
 let modelServer: Server | undefined
 const signer = nobleKeyPairFromSeed(FIXTURE_ACCOUNT.keyPair.privateKey)
-const sharedSpace = generateTestAccount()
 let legacyId: string
 let sessionId: string
 
@@ -55,17 +53,53 @@ beforeAll(async () => {
     agentServerUrl: localServerUrl,
   })
   agentDataDir = mkdtempSync(path.join(tmpdir(), 'seed-agent-mount-'))
+  modelServer = createServer((_request, response) => {
+    response.writeHead(200, {'content-type': 'application/json'})
+    response.end(JSON.stringify({data: [{id: 'test', object: 'model', owned_by: 'test'}]}))
+  })
+  await new Promise<void>((resolve) => modelServer!.listen(0, '127.0.0.1', resolve))
+  const modelPort = (modelServer.address() as import('node:net').AddressInfo).port
+  const agentEnv = {
+    ...process.env,
+    SEED_APPS_HTTP_HOSTNAME: '127.0.0.1',
+    SEED_APPS_HTTP_PORT: '59415',
+    SEED_APPS_DB_PATH: path.join(agentDataDir, 'agents.sqlite'),
+    SEED_APPS_DATA_DIR: agentDataDir,
+    SEED_APPS_HM_SERVER_URL: env.web.baseUrl,
+    SEED_APPS_TITLE_GENERATION: 'false',
+  }
+  // An agent from before agents were documents: it has no document, a chat and a memory file. A
+  // running server refuses to make one, so it is put in the database before the server starts.
+  // Not a blocking call: this process serves the model stand-in and drains the other servers'
+  // output, and both must keep going while the seed publishes the agent's account.
+  const seedOutput = await new Promise<string>((resolve, reject) => {
+    const seed = spawn('bun', ['scripts/seed-agent-without-document.ts'], {
+      cwd: path.resolve(__dirname, '../apps'),
+      env: {
+        ...process.env,
+        SEED_PATH_DB: agentEnv.SEED_APPS_DB_PATH,
+        SEED_DATA_DIR: agentDataDir!,
+        SEED_HM_URL: env!.web.baseUrl,
+        SEED_OWNER_KEY: Buffer.from(FIXTURE_ACCOUNT.keyPair.privateKey).toString('hex'),
+        SEED_MODEL_URL: `http://127.0.0.1:${modelPort}`,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    seed.stdout.on('data', (data) => (stdout += String(data)))
+    seed.stderr.on('data', (data) => (stderr += String(data)))
+    seed.once('error', reject)
+    seed.once('exit', (code) =>
+      code === 0 ? resolve(stdout) : reject(new Error(`Seeding the agent failed (exit ${code}): ${stderr || stdout}`)),
+    )
+  })
+  const seeded = JSON.parse(seedOutput.trim().split('\n').at(-1)!) as {agentId: string; sessionId: string}
+  legacyId = seeded.agentId
+  sessionId = seeded.sessionId
   agentProcess = spawn('bun', ['src/main.ts'], {
     cwd: path.resolve(__dirname, '../apps'),
-    env: {
-      ...process.env,
-      SEED_APPS_HTTP_HOSTNAME: '127.0.0.1',
-      SEED_APPS_HTTP_PORT: '59415',
-      SEED_APPS_DB_PATH: path.join(agentDataDir, 'agents.sqlite'),
-      SEED_APPS_DATA_DIR: agentDataDir,
-      SEED_APPS_HM_SERVER_URL: env.web.baseUrl,
-      SEED_APPS_TITLE_GENERATION: 'false',
-    },
+    env: agentEnv,
     stdio: 'pipe',
   })
   agentProcess.stderr?.on('data', (data) => console.error('[agents]', String(data)))
@@ -73,42 +107,6 @@ beforeAll(async () => {
   await vi.waitFor(async () => expect((await fetch(`${localServerUrl}/agents/api/health`)).ok).toBe(true), {
     timeout: 30_000,
   })
-  await send({_: 'SetSecret', name: 'test-key', value: new TextEncoder().encode('test-key-not-used')})
-  modelServer = createServer((_request, response) => {
-    response.writeHead(200, {'content-type': 'application/json'})
-    response.end(JSON.stringify({data: [{id: 'test', object: 'model', owned_by: 'test'}]}))
-  })
-  await new Promise<void>((resolve) => modelServer!.listen(0, '127.0.0.1', resolve))
-  const modelPort = (modelServer.address() as import('node:net').AddressInfo).port
-  await send({
-    _: 'SetModelProvider',
-    name: 'test',
-    provider: {
-      type: 'custom',
-      baseUrl: `http://127.0.0.1:${modelPort}`,
-      secretRefs: {apiKey: 'test-key'},
-    },
-  })
-  const initialIdentity = await send({_: 'CreateSigningIdentity', label: 'Mount test agent'})
-  if (initialIdentity._ !== 'CreateSigningIdentityResponse') throw new Error('Identity creation failed')
-  const agent = await send({
-    _: 'CreateAgent',
-    definition: {
-      name: 'Mount test agent',
-      systemPrompt: 'Test agent',
-      modelProvider: 'test',
-      model: 'test',
-      tools: [],
-      signingKey: initialIdentity.identity.name,
-    },
-  })
-  if (agent._ !== 'CreateAgentResponse') throw new Error('Agent creation failed')
-  legacyId = agent.agentId
-  const session = await send({_: 'CreateSession', agentId: legacyId})
-  if (session._ !== 'CreateSessionResponse') throw new Error('Session creation failed')
-  sessionId = session.sessionId
-  await send({_: 'UpdateSession', sessionId, title: 'Existing conversation'})
-  await send({_: 'WriteAgentMemoryFile', agentId: legacyId, path: 'notes.md', content: 'Preserve this memory'})
   await createDocumentUpdate(env.web.baseUrl, FIXTURE_ACCOUNT, '/server-directory', [
     {
       type: 'SetAttributes',
@@ -118,10 +116,6 @@ beforeAll(async () => {
       ],
     },
   ])
-  await registerAccount(env.web.baseUrl, sharedSpace, 'Shared team')
-  await createDocumentUpdate(env.web.baseUrl, sharedSpace, '/team', [
-    {type: 'SetAttributes', attrs: [{key: ['name'], value: 'Team agents'}]},
-  ])
   await createDocumentUpdate(env.web.baseUrl, FIXTURE_ACCOUNT, '/team', [
     {type: 'SetAttributes', attrs: [{key: ['name'], value: 'Site team'}]},
   ])
@@ -130,15 +124,6 @@ beforeAll(async () => {
   await createDocumentUpdate(env.web.baseUrl, FIXTURE_ACCOUNT, '', [
     {type: 'SetAttributes', attrs: [{key: ['agentServerUrl'], value: serverUrl}]},
   ])
-  const client = createSeedClient(env.web.baseUrl)
-  await client.publish(
-    await createCapability(
-      // A grant on the whole space: adoption always lands directly under a space's home, so a
-      // grant on a location inside the space would not offer the space at all.
-      {delegateUid: FIXTURE_ACCOUNT.accountId, role: 'WRITER', path: ''},
-      createSignerFromKey(sharedSpace.keyPair),
-    ),
-  )
   browser = await chromium.launch({headless: true})
 }, 600_000)
 
@@ -161,7 +146,7 @@ afterAll(async () => {
 })
 
 describe('agent mounting', () => {
-  it('mounts through the picker in a shared writable location and serves document/session URLs', async () => {
+  it('gives an agent without a document a document in its owner space, unasked, and serves document/session URLs', async () => {
     const page = await browser!.newPage({viewport: {width: 1440, height: 1000}})
     const errors: string[] = []
     page.on('pageerror', (error) => {
@@ -231,24 +216,21 @@ describe('agent mounting', () => {
     await page.getByRole('alert').filter({hasText: 'No agent is registered at this document.'}).waitFor()
     expect(await page.getByRole('link', {name: 'Sessions', exact: true}).count()).toBe(0)
     await page.unroute(`${localServerUrl}/api/message`)
-    await page.goto(`${env!.web.baseUrl}/hm/agents/agent/${legacyId}?server=${encodeURIComponent(localServerUrl)}`)
-    // The banner and any refusal render from the same agent data, so check after the banner shows.
-    await page.getByRole('button', {name: 'Adopt agent', exact: true}).waitFor()
-    expect(await page.getByText('Local agents cannot be mounted', {exact: true}).count()).toBe(0)
-    await page.getByRole('button', {name: 'Adopt agent', exact: true}).click()
+    // The owner signed in and opened the site. Nothing else is asked of them: the app publishes a
+    // document for the agent in their own space, at a path made from its name, and mounts it there.
+    const id = `hm://${FIXTURE_ACCOUNT.accountId}/mount-test-agent`
+    await vi.waitFor(async () => expect(await send({_: 'GetAgent', agentId: legacyId})).toMatchObject({agent: {id}}), {
+      timeout: 60_000,
+      interval: 500,
+    })
     const dialog = page.getByRole('dialog')
-    // Only whole spaces are offered, nothing inside them, and the document keeps the agent's name.
-    expect(await dialog.getByRole('button', {name: /Team agents/}).count()).toBe(0)
-    expect(await dialog.getByPlaceholder('Search location…').count()).toBe(0)
-    await dialog.getByRole('button', {name: /Shared team/}).click()
-    expect(await dialog.getByRole('button', {name: 'Back', exact: true}).count()).toBe(0)
-    await dialog.getByPlaceholder('url-path').fill('helper')
-    await dialog.getByRole('button', {name: 'Adopt Agent', exact: true}).click()
-    const docUrl = `${env!.web.baseUrl}/hm/${sharedSpace.accountId}/helper`
-    await page.waitForURL(`${docUrl}/:sessions`)
+    const docUrl = `${env!.web.baseUrl}/mount-test-agent`
+    await page.goto(`${docUrl}/:sessions`)
     await page.getByText('Existing conversation', {exact: true}).first().waitFor()
     expect(await page.getByRole('region', {name: 'Adopt agent'}).count()).toBe(0)
-    const id = `hm://${sharedSpace.accountId}/helper`
+    expect(await page.getByRole('button', {name: 'Adopt agent', exact: true}).count()).toBe(0)
+    // Once moved, it is an agent like any other: a new chat starts.
+    expect((await send({_: 'CreateSession', agentId: id}))._).toBe('CreateSessionResponse')
     const client = createSeedClient(env!.web.baseUrl)
     const document = await client.request('Resource', unpackHmId(id)!)
     expect(document).toMatchObject({
@@ -303,29 +285,20 @@ describe('agent mounting', () => {
     await page.getByText('Existing conversation', {exact: true}).first().waitFor()
     await page.screenshot({path: path.join(tmpdir(), 'seed-agent-mount-mobile.png')})
 
-    const personal = await send({
-      _: 'CreateAgent',
-      definition: {
-        name: 'Personal helper',
-        systemPrompt: 'Test agent',
-        modelProvider: 'test',
-        model: 'test',
-        tools: [],
-      },
-    })
-    if (personal._ !== 'CreateAgentResponse') throw new Error('Agent creation failed')
+    // A server refuses to create an agent anywhere but at a document.
+    await expect(
+      send({
+        _: 'CreateAgent',
+        definition: {
+          name: 'Personal helper',
+          systemPrompt: 'Test agent',
+          modelProvider: 'test',
+          model: 'test',
+          tools: [],
+        },
+      }),
+    ).rejects.toThrow('created as a document')
     await page.setViewportSize({width: 1440, height: 1000})
-    await page.goto(`${env!.web.baseUrl}/hm/agents/agent/${personal.agentId}?server=${encodeURIComponent(serverUrl)}`)
-    await page.getByRole('button', {name: 'Adopt agent', exact: true}).click()
-    await dialog.getByRole('button', {name: 'Minimal Fixture Site', exact: true}).click()
-    await dialog.getByPlaceholder('url-path').fill('personal-helper')
-    await dialog.getByRole('button', {name: 'Adopt Agent', exact: true}).click()
-    await page.waitForURL(`${env!.web.baseUrl}/personal-helper/:sessions`)
-    await page.goto(`${env!.web.baseUrl}/personal-helper/:settings`)
-    await page.getByRole('link', {name: 'Settings', exact: true}).waitFor()
-    expect(await send({_: 'GetAgent', agentId: personal.agentId})).toMatchObject({
-      agent: {id: `hm://${FIXTURE_ACCOUNT.accountId}/personal-helper`},
-    })
     // New agents are created from the home document's New menu, as children of home, at a path
     // derived from the agent's name. The server sees one CreateAgent action with that document ID.
     // Under any other document the New menu has no Agent entry.
@@ -388,7 +361,6 @@ describe('agent mounting', () => {
     expect(grant.path || '').toBe('')
     expect(grant.noRecursive).not.toBe(true)
     expect(grant.isExact).not.toBe(true)
-    expect(capabilities.some((cap) => cap.delegate === sharedSpace.accountId)).toBe(false)
     // Prove the mount space's key can edit the agent's existing root and create descendants.
     const homeState = await resolveDocumentState(client, home.id)
     const mountOwnerSigner = createSignerFromKey(FIXTURE_ACCOUNT.keyPair)

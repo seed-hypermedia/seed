@@ -22,7 +22,9 @@ export interface FeedPageProps {
 
 export function FeedPage({docId, extraMenuItems, rightActions}: FeedPageProps) {
   const siteHomeId = hmId(docId.uid)
-  const siteHomeResource = useResource(siteHomeId, {subscribed: true})
+  // The loader prefetches the latest key; the non-latest key misses, so /:feed
+  // SSRs a spinner and a header with no site name. Use the latest key here.
+  const siteHomeResource = useResource(hmId(docId.uid, {latest: true}), {subscribed: true})
 
   const siteHomeDocument: HMDocument | null =
     siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document : null

@@ -2,9 +2,11 @@ package llm
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"math"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -162,16 +164,13 @@ func TestEmbedderRunOnce_IndexingBehavior(t *testing.T) {
 			fts2: {alreadyEmbeddedText, "document"},
 			fts3: {shortText, "title"},
 		} {
-			if err := sqlitex.Exec(conn,
-				`INSERT INTO fts(rowid, raw_content, type) VALUES (?, ?, ?);`,
-				nil, id, entry[0], entry[1],
-			); err != nil {
+			if err := insertFTSText(conn, id, entry[0]); err != nil {
 				return err
 			}
-			// The indexer always writes fts and fts_index in lockstep;
-			// the pending query drives from fts_index.
+			// One text with one occurrence, as the indexer writes them;
+			// the pending query drives from fts_texts.
 			if err := sqlitex.Exec(conn,
-				`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+				`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 				nil, id, id*100, fmt.Sprintf("block%d", id), fmt.Sprintf("v%d", id), entry[1], id*1000,
 			); err != nil {
 				return err
@@ -284,10 +283,7 @@ func TestEmbedderRunOnce_RequiresDaemonActive(t *testing.T) {
 
 	db := storage.MakeTestMemoryDB(t)
 	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
-		return sqlitex.Exec(conn,
-			`INSERT INTO fts(rowid, raw_content, type) VALUES (?, ?, ?);`,
-			nil, int64(1), "hello world", "document",
-		)
+		return insertFTSText(conn, int64(1), "hello world")
 	}))
 
 	// Default is State_STARTING; runOnce must refuse to run.
@@ -323,16 +319,13 @@ func TestEmbedderInit_StartsIndexingLoop(t *testing.T) {
 
 	db := storage.MakeTestMemoryDB(t)
 	require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
-		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts(rowid, raw_content, type) VALUES (?, ?, ?);`,
-			nil, int64(1), "this is a test document", "document",
-		); err != nil {
+		if err := insertFTSText(conn, int64(1), "this is a test document"); err != nil {
 			return err
 		}
 		// The indexer always writes fts and fts_index in lockstep;
 		// the pending query drives from fts_index.
 		return sqlitex.Exec(conn,
-			`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+			`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 			nil, int64(1), int64(100), "block1", "v1", "document", int64(1000),
 		)
 	}))
@@ -471,15 +464,12 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 				return err
 			}
 			// Insert FTS entry
-			if err := sqlitex.Exec(conn,
-				`INSERT INTO fts(rowid, raw_content, type, blob_id, block_id, version) VALUES (?, ?, ?, ?, ?, ?);`,
-				nil, s.id, s.text, s.contentType, s.id*100, fmt.Sprintf("block%d", s.id), fmt.Sprintf("v%d", s.id),
-			); err != nil {
+			if err := insertFTSText(conn, s.id, s.text); err != nil {
 				return err
 			}
 			// Insert fts_index entry
 			if err := sqlitex.Exec(conn,
-				`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+				`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 				nil, s.id, s.id*100, fmt.Sprintf("block%d", s.id), fmt.Sprintf("v%d", s.id), s.contentType, s.id*1000,
 			); err != nil {
 				return err
@@ -511,7 +501,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	}, 30*time.Second, 100*time.Millisecond, "indexing tasks should complete")
 
 	t.Run("English ML query finds tech content first", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "artificial intelligence and machine learning", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "artificial intelligence and machine learning", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -543,7 +533,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	})
 
 	t.Run("Spanish ML query finds tech content", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "inteligencia artificial y redes neuronales", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "inteligencia artificial y redes neuronales", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -559,7 +549,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	})
 
 	t.Run("Food query finds cooking content", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "how to cook Italian food with pasta", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "how to cook Italian food with pasta", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -575,7 +565,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	})
 
 	t.Run("Spanish food query finds cooking content", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "recetas de comida italiana con aceite", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "recetas de comida italiana con aceite", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -591,7 +581,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	})
 
 	t.Run("Pets query finds animal content", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "pets and domestic animals", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "pets and domestic animals", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -608,12 +598,12 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 
 	t.Run("Cross-language similarity works", func(t *testing.T) {
 		// Query in English about dogs
-		resultsEn, err := e.SemanticSearch(ctx, "dogs playing and having fun", 10, allTypes, "*", 0.0, false, false)
+		resultsEn, err := e.SemanticSearch(ctx, "dogs playing and having fun", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, resultsEn)
 
 		// Query in Spanish about dogs
-		resultsEs, err := e.SemanticSearch(ctx, "perros jugando y divirtiéndose", 10, allTypes, "*", 0.0, false, false)
+		resultsEs, err := e.SemanticSearch(ctx, "perros jugando y divirtiéndose", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, resultsEs)
 
@@ -643,7 +633,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 
 	t.Run("Content type filtering works with real embeddings", func(t *testing.T) {
 		// Only comments (animals topic)
-		results, err := e.SemanticSearch(ctx, "domestic pets", 10, map[string]bool{"comment": true}, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "domestic pets", 10, map[string]bool{"comment": true}, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -660,7 +650,7 @@ func TestEmbedder_SemanticSearch_Manual(t *testing.T) {
 	})
 
 	t.Run("Scores are ordered correctly", func(t *testing.T) {
-		resultsMap, err := e.SemanticSearch(ctx, "software development", 10, allTypes, "*", 0.0, false, false)
+		resultsMap, err := e.SemanticSearch(ctx, "software development", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, resultsMap)
 
@@ -726,40 +716,33 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 		}
 
 		// Insert FTS entries
-		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts(rowid, raw_content, type, blob_id, block_id, version) VALUES (?, ?, ?, ?, ?, ?);`,
-			nil, int64(1), "machine learning algorithms", "document", 100, "block1", "v1",
-		); err != nil {
+		if err := insertFTSText(conn, int64(1), "machine learning algorithms"); err != nil {
 			return err
 		}
-		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts(rowid, raw_content, type, blob_id, block_id, version) VALUES (?, ?, ?, ?, ?, ?);`,
-			nil, int64(2), "deep neural networks", "document", 101, "block2", "v2",
-		); err != nil {
+
+		if err := insertFTSText(conn, int64(2), "deep neural networks"); err != nil {
 			return err
 		}
-		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts(rowid, raw_content, type, blob_id, block_id, version) VALUES (?, ?, ?, ?, ?, ?);`,
-			nil, int64(3), "cooking recipes for beginners", "title", 102, "block3", "v3",
-		); err != nil {
+
+		if err := insertFTSText(conn, int64(3), "cooking recipes for beginners"); err != nil {
 			return err
 		}
 
 		// Insert fts_index entries (required for join)
 		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+			`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 			nil, int64(1), 100, "block1", "v1", "document", 1000,
 		); err != nil {
 			return err
 		}
 		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+			`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 			nil, int64(2), 101, "block2", "v2", "document", 2000,
 		); err != nil {
 			return err
 		}
 		if err := sqlitex.Exec(conn,
-			`INSERT INTO fts_index(rowid, blob_id, block_id, version, type, ts) VALUES (?, ?, ?, ?, ?, ?);`,
+			`INSERT INTO fts_index(id, text, blob_id, block_id, version, type, ts) VALUES (?1, ?1, ?2, ?3, ?4, ?5, ?6);`,
 			nil, int64(3), 102, "block3", "v3", "title", 3000,
 		); err != nil {
 			return err
@@ -833,7 +816,7 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 	}, 2*time.Second, 10*time.Millisecond)
 
 	t.Run("basic search returns results", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "artificial intelligence", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "artificial intelligence", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -842,7 +825,7 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 	})
 
 	t.Run("search with content type filter", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"document": true}, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"document": true}, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -853,14 +836,14 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 	})
 
 	t.Run("search restricted to root documents", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"document": true}, "*", 0.0, false, true)
+		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"document": true}, "*", 0.0, nil, true)
 		require.NoError(t, err)
 		require.Len(t, results, 1)
 		require.Contains(t, results, int64(1))
 	})
 
 	t.Run("search with title filter", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"title": true}, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "test query", 10, map[string]bool{"title": true}, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -870,14 +853,95 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 		}
 	})
 
+	t.Run("a reader sees only blobs it may read", func(t *testing.T) {
+		// Nothing in the test data is placed in an area, so a reader who reads
+		// no closed area, like an anonymous caller in server mode, sees nothing.
+		for _, rootOnly := range []bool{false, true} {
+			results, err := e.SemanticSearch(ctx, "test query", 10, allTypes, "*", 0.0, "[]", rootOnly)
+			require.NoError(t, err)
+			require.Empty(t, results)
+		}
+	})
+
+	t.Run("unreadable neighbors don't crowd out readable matches", func(t *testing.T) {
+		// Only the title blob is live in an area the reader reads, and it is
+		// the farthest match. Trimming after taking the k nearest would leave
+		// nothing; trimming first keeps a full page.
+		require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+			if err := sqlitex.Exec(conn, `INSERT INTO areas(id, node, space, kind) VALUES (1, 'area:test/private', 1, 'private');`, nil); err != nil {
+				return err
+			}
+
+			if err := sqlitex.Exec(conn, `INSERT INTO blob_placements(blob, area, live, origin, ts) VALUES (102, 1, 1, 'local', 0);`, nil); err != nil {
+				return err
+			}
+
+			// Point the title away from the query, which the fake backend
+			// embeds along the first axis like the other two texts.
+			return setTestEmbedding(conn, 3, 10, 10)
+		}))
+		t.Cleanup(func() {
+			require.NoError(t, db.WithTx(context.Background(), func(conn *sqlite.Conn) error {
+				if err := sqlitex.Exec(conn, `DELETE FROM blob_placements;`, nil); err != nil {
+					return err
+				}
+
+				if err := sqlitex.Exec(conn, `DELETE FROM areas;`, nil); err != nil {
+					return err
+				}
+
+				return setTestEmbedding(conn, 3, 29)
+			}))
+		})
+
+		query := strings.Repeat("x", 20) // Nearer to the two texts the reader can't see.
+		for _, rootOnly := range []bool{false, true} {
+			results, err := e.SemanticSearch(ctx, query, 1, allTypes, "*", 0.0, "[1]", rootOnly)
+			require.NoError(t, err)
+
+			if rootOnly {
+				require.Empty(t, results, "the title is not on a root document")
+				continue
+			}
+
+			require.Len(t, results, 1)
+			require.Contains(t, results, int64(3))
+		}
+
+		// More unreadable texts near the query: enough to need a wider k,
+		// then more than the widest k holds, which needs the fallback.
+		for _, crowd := range []int{10, vecMaxK + 1} {
+			require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+				emb := make([]int8, 384)
+				emb[0] = 29
+				for i := range crowd {
+					if err := sqlitex.Exec(conn, `INSERT INTO embeddings (multilingual_minilm_l12_v2, fts_id) VALUES (vec_int8(?), ?);`, nil, emb, 1000+i); err != nil {
+						return err
+					}
+				}
+
+				return nil
+			}))
+
+			results, err := e.SemanticSearch(ctx, query, 1, allTypes, "*", 0.0, "[1]", false)
+			require.NoError(t, err)
+			require.Len(t, results, 1, "crowd of %d", crowd)
+			require.Contains(t, results, int64(3), "crowd of %d", crowd)
+
+			require.NoError(t, db.WithTx(ctx, func(conn *sqlite.Conn) error {
+				return sqlitex.Exec(conn, `DELETE FROM embeddings WHERE fts_id >= 1000;`, nil)
+			}))
+		}
+	})
+
 	t.Run("search respects limit", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "test", 1, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "test", 1, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(results), 1)
 	})
 
 	t.Run("results have valid scores", func(t *testing.T) {
-		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 0.0, false, false)
+		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, results)
 
@@ -899,26 +963,26 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 		require.NoError(t, err)
 		// Don't call Init
 
-		_, err = uninitialized.SemanticSearch(ctx, "test", 10, allTypes, "*", 0.0, false, false)
+		_, err = uninitialized.SemanticSearch(ctx, "test", 10, allTypes, "*", 0.0, nil, false)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "model not loaded")
 	})
 
 	t.Run("rejects invalid content types", func(t *testing.T) {
-		_, err := e.SemanticSearch(ctx, "test", 10, map[string]bool{"malicious'; DROP TABLE embeddings; --": true}, "*", 0.0, false, false)
+		_, err := e.SemanticSearch(ctx, "test", 10, map[string]bool{"malicious'; DROP TABLE embeddings; --": true}, "*", 0.0, nil, false)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid content type")
 	})
 
 	t.Run("rejects unknown content types", func(t *testing.T) {
-		_, err := e.SemanticSearch(ctx, "test", 10, map[string]bool{"unknown_type": true}, "*", 0.0, false, false)
+		_, err := e.SemanticSearch(ctx, "test", 10, map[string]bool{"unknown_type": true}, "*", 0.0, nil, false)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid content type")
 	})
 
 	t.Run("threshold filters out low similarity results", func(t *testing.T) {
 		// Get all results without threshold
-		allResults, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 0.0, false, false)
+		allResults, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 0.0, nil, false)
 		require.NoError(t, err)
 		require.NotEmpty(t, allResults, "Should have results with no threshold")
 
@@ -930,7 +994,7 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 		t.Logf("All results range: min=%.4f, max=%.4f, threshold=%.4f", minScore, maxScore, threshold)
 
 		// Search with threshold - should only get results >= threshold
-		filteredResults, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", threshold, false, false)
+		filteredResults, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", threshold, nil, false)
 		require.NoError(t, err)
 
 		// Verify all filtered results have scores >= threshold
@@ -962,7 +1026,7 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 		// Set a high threshold - should only get very similar results
 		highThreshold := float32(0.95)
 
-		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", highThreshold, false, false)
+		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", highThreshold, nil, false)
 		require.NoError(t, err)
 
 		// All results must meet the threshold
@@ -977,7 +1041,7 @@ func TestEmbedder_SemanticSearch(t *testing.T) {
 
 	t.Run("threshold of 1.0 returns only perfect matches", func(t *testing.T) {
 		// Threshold of 1.0 should only return exact matches (if any)
-		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 1.0, false, false)
+		results, err := e.SemanticSearch(ctx, "machine learning", 10, allTypes, "*", 1.0, nil, false)
 		require.NoError(t, err)
 
 		// All results must have score == 1.0
@@ -1165,4 +1229,27 @@ func TestCosineSimilarityInt8(t *testing.T) {
 		sim := cosineSimilarityInt8(v1, v2)
 		require.Equal(t, float32(0), sim)
 	})
+}
+
+// insertFTSText stores content as the full-text row id, as the indexer does.
+func insertFTSText(conn *sqlite.Conn, id int64, content string) error {
+	if err := sqlitex.Exec(conn, `INSERT INTO fts(rowid, raw_content) VALUES (?, ?);`, nil, id, content); err != nil {
+		return err
+	}
+
+	hash := sha256.Sum256([]byte(content))
+	return sqlitex.Exec(conn, `INSERT INTO fts_texts(id, hash) VALUES (?, ?);`, nil, id, hash[:])
+}
+
+// setTestEmbedding replaces the embedding of an FTS text with one whose first
+// components are the given values.
+func setTestEmbedding(conn *sqlite.Conn, ftsID int64, values ...int8) error {
+	emb := make([]int8, 384)
+	copy(emb, values)
+
+	if err := sqlitex.Exec(conn, `DELETE FROM embeddings WHERE fts_id = ?;`, nil, ftsID); err != nil {
+		return err
+	}
+
+	return sqlitex.Exec(conn, `INSERT INTO embeddings (multilingual_minilm_l12_v2, fts_id) VALUES (vec_int8(?), ?);`, nil, emb, ftsID)
 }

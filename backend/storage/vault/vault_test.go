@@ -7,10 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,6 +49,19 @@ func testEncodedRemoteAuthKey(t *testing.T) string {
 	return base64.RawURLEncoding.EncodeToString(authKey)
 }
 
+// withoutNetwork keeps a test vault off the network. Tests that connect to a
+// fake remote URL would otherwise sync with a real host in the background
+// after every local change.
+func withoutNetwork() RemoteOption {
+	return WithHTTPClient(&http.Client{Transport: noNetworkTransport{}})
+}
+
+type noNetworkTransport struct{}
+
+func (noNetworkTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("tests make no network requests: %s", req.URL)
+}
+
 func TestRemote(t *testing.T) {
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -55,7 +71,7 @@ func TestRemote(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	connectTestRemoteVault(t, ks, remoteURL, 0, time.Time{})
 
@@ -116,7 +132,7 @@ func TestRemoteDeleteKeyRecordsTombstone(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	connectTestRemoteVault(t, ks, remoteURL, 0, time.Time{})
 
@@ -403,7 +419,7 @@ func TestRemoteSyncUploadsOldVaultFileToBackfillSyncedLocalVersion(t *testing.T)
 	remoteKey, err := remoteVaultKEKName(server.URL, testRemoteUserID)
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(remoteKey, testRemoteCredentialID, remoteCredential))
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, WithHTTPClient(server.Client()))
 	require.NoError(t, err)
 
 	require.NoError(t, ks.ForceSyncNow(ctx))
@@ -570,7 +586,7 @@ func TestRemoteKeepsLocalEnvelopeLocalUntilConnect(t *testing.T) {
 	localSecretStore, err := NewMemorySecretStore()
 	require.NoError(t, err)
 	require.NoError(t, localSecretStore.Store(localVaultKEKName, "", keyMaterial))
-	local, err := New(dataDir, localSecretStore)
+	local, err := New(dataDir, localSecretStore, withoutNetwork())
 	require.NoError(t, err)
 	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
 	require.NoError(t, err)
@@ -579,7 +595,7 @@ func TestRemoteKeepsLocalEnvelopeLocalUntilConnect(t *testing.T) {
 	remoteSecretStore, err := NewMemorySecretStore()
 	require.NoError(t, err)
 	require.NoError(t, remoteSecretStore.Store(localVaultKEKName, "", keyMaterial))
-	ks, err := New(dataDir, remoteSecretStore)
+	ks, err := New(dataDir, remoteSecretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	got, err := ks.GetKey(ctx, "main")
@@ -605,7 +621,7 @@ func TestRemoteMergeKeepsNewerDeleteTombstone(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	connectTestRemoteVault(t, ks, remoteURL, 0, time.Time{})
 
@@ -645,7 +661,7 @@ func TestDisconnectCanClearLocalVaultWithoutTombstones(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	connectTestRemoteVault(t, ks, "https://example.com/vault", 1, time.Now())
 
@@ -937,7 +953,7 @@ func TestRemotePreservesSyncMetadataAndBumpsLocalVersion(t *testing.T) {
 	remoteKey, err := remoteVaultKEKName(remoteURL, testRemoteUserID)
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(remoteKey, testRemoteCredentialID, remoteCredential))
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
@@ -969,7 +985,7 @@ func TestRemoteConnectCreatesEnvelopeWhenMissing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	connectTestRemoteVault(t, ks, remoteURL, 7, time.Unix(1234, 0).UTC())
@@ -998,7 +1014,7 @@ func TestNewMigratesLegacyLocalCredentialRecord(t *testing.T) {
 	require.NoError(t, backend.Set(legacyVaultKEKKeychainService, localVaultKEKName, legacyEncoded))
 	secretStore := newTestOSKeychainSecretStore(backend)
 
-	_, err := New(dataDir, secretStore)
+	_, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	legacyStored, ok := backend.Secret(legacyVaultKEKKeychainService, localVaultKEKName)
@@ -1029,7 +1045,7 @@ func TestNewMigratesLegacyRemoteCredentialRecord(t *testing.T) {
 	require.NoError(t, backend.Set(legacyVaultKEKKeychainService, legacyName, legacyEncoded))
 	secretStore := newTestOSKeychainSecretStore(backend)
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	status, err := ks.Status()
 	require.NoError(t, err)
@@ -1066,7 +1082,7 @@ func TestNewKeepsExistingRemoteSecretBundle(t *testing.T) {
 	require.NoError(t, secretStore.Store(remoteKey, testRemoteCredentialID, remoteSecret))
 	require.NoError(t, secretStore.Store(remoteKey, "cred-2", bytes.Repeat([]byte{0x44}, vaultSecretSize)))
 
-	_, err = New(dataDir, secretStore)
+	_, err = New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	credentialIDs, err := secretStore.ListCredentialIDs(remoteKey)
@@ -1092,7 +1108,7 @@ func TestNewRejectsUndecryptableLegacyRemoteCredentialRecord(t *testing.T) {
 	require.NoError(t, backend.Set(legacyVaultKEKKeychainService, legacyName, base64.StdEncoding.EncodeToString(wrongRemoteSecret)))
 	secretStore := newTestOSKeychainSecretStore(backend)
 
-	_, err = New(dataDir, secretStore)
+	_, err = New(dataDir, secretStore, withoutNetwork())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "failed to verify legacy remote vault secret")
 	remoteKey, err := remoteVaultKEKName(remoteURL, testRemoteUserID)
@@ -1108,7 +1124,7 @@ func TestRemoteRecordsSyncFailureWithoutRemoteIsNoop(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", keyMaterial))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	ks.recordSyncFailure("temporary failure")
@@ -1122,7 +1138,7 @@ func TestRemoteRejectsInvalidConfiguration(t *testing.T) {
 	secretStore, err := NewMemorySecretStore()
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", []byte("0123456789abcdef0123456789abcdef")))
-	_, err = New("relative/path", secretStore)
+	_, err = New("relative/path", secretStore, withoutNetwork())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "must be absolute")
 
@@ -1279,11 +1295,11 @@ func TestRemoteLoadRemoteSyncStateLoadsStoredRemoteSecretAfterRestart(t *testing
 	require.NoError(t, err)
 	require.NoError(t, secretStore.Store(localVaultKEKName, "", localKey))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 	connectTestRemoteVault(t, ks, remoteURL, 7, time.Unix(1234, 0).UTC())
 
-	reopened, err := New(dataDir, secretStore)
+	reopened, err := New(dataDir, secretStore, withoutNetwork())
 	require.NoError(t, err)
 
 	remote, credential, remoteSecret, enabled, err := reopened.loadRemoteSyncState()
@@ -1338,7 +1354,7 @@ func TestProbeConnectionCredentialsTriesStoredCredentialsUntilOneConnects(t *tes
 	require.NoError(t, secretStore.Store(remoteKey, "bad-credential", badSecret))
 	require.NoError(t, secretStore.Store(remoteKey, testRemoteCredentialID, goodSecret))
 
-	ks, err := New(dataDir, secretStore)
+	ks, err := New(dataDir, secretStore, WithHTTPClient(server.Client()))
 	require.NoError(t, err)
 	start, err := ks.StartConnection(server.URL, false)
 	require.NoError(t, err)
@@ -1642,4 +1658,214 @@ func connectTestRemoteVault(t *testing.T, ks *Vault, remoteURL string, remoteVer
 		0,
 		syncTime,
 	))
+}
+
+// Two devices that hold one key under different labels used to rewrite the remote vault on every
+// sync, each restoring its own label (one production vault reached version 242,000 this way).
+func TestRemoteSyncSettlesWhenDevicesLabelOneKeyDifferently(t *testing.T) {
+	ctx := context.Background()
+	remoteCredential, err := base64.RawURLEncoding.DecodeString(testEncodedRemoteCredential())
+	require.NoError(t, err)
+	wrappedDEK, err := encryptXChaCha20Payload([]byte("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"), remoteCredential, "wrapped DEK")
+	require.NoError(t, err)
+
+	var (
+		mu            sync.Mutex
+		encryptedData string
+		version       int
+		posts         int
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodGet:
+			if version > 0 && r.URL.Query().Get("knownVersion") == strconv.Itoa(version) {
+				require.NoError(t, json.NewEncoder(w).Encode(GetVaultResponse{Unchanged: true}))
+				return
+			}
+
+			require.NoError(t, json.NewEncoder(w).Encode(GetVaultResponse{
+				EncryptedData: encryptedData,
+				RemoteVersion: version,
+				Credentials: []Credential{{
+					Kind:         "secret",
+					CredentialID: testRemoteCredentialID,
+					WrappedDEK:   base64.RawURLEncoding.EncodeToString(wrappedDEK),
+				}},
+			}))
+		case http.MethodPost:
+			var req saveRequest
+
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+
+			if req.ExpectedVersion != version {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+
+			encryptedData = req.EncryptedData
+			version++
+			posts++
+			require.NoError(t, json.NewEncoder(w).Encode(saveResponse{Success: true}))
+		default:
+			t.Errorf("unexpected remote vault method %s", r.Method)
+		}
+	}))
+	defer server.Close()
+	uploads := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return posts
+	}
+
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+	newDevice := func(name string) *Vault {
+		secretStore, err := NewMemorySecretStore()
+		require.NoError(t, err)
+		require.NoError(t, secretStore.Store(localVaultKEKName, "", []byte("0123456789abcdef0123456789abcdef")))
+		ks, err := New(t.TempDir(), secretStore)
+		require.NoError(t, err)
+		require.NoError(t, ks.StoreKey(ctx, name, kp))
+		connectTestRemoteVault(t, ks, server.URL, 0, time.Time{})
+		return ks
+	}
+	nameOf := func(ks *Vault) string {
+		keys, err := ks.ListKeys(ctx)
+		require.NoError(t, err)
+		require.Len(t, keys, 1)
+		return keys[0].Name
+	}
+	syncBoth := func(devices ...*Vault) {
+		for round := 0; round < 3; round++ {
+			for _, ks := range devices {
+				require.NoError(t, ks.ForceSyncNow(ctx))
+			}
+		}
+	}
+
+	one := newDevice("hm-sync-hypermedia")
+	two := newDevice("hm-sync-hypermedia-tzWdT55r")
+
+	syncBoth(one, two)
+	settled := uploads()
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one), "a device keeps its own label")
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two), "a device keeps its own label")
+
+	syncBoth(one, two)
+	require.Equal(t, settled, uploads(), "two labels for one key must not rewrite the remote vault")
+
+	// A device that has no label for the key (its name is the principal) takes the remote's.
+	three := newDevice(kp.Principal().String())
+	syncBoth(three, one, two)
+	require.Contains(t, []string{"hm-sync-hypermedia", "hm-sync-hypermedia-tzWdT55r"}, nameOf(three))
+	require.Equal(t, "hm-sync-hypermedia", nameOf(one))
+	require.Equal(t, "hm-sync-hypermedia-tzWdT55r", nameOf(two))
+
+	// Joining uploads once (the later creation time); after that all three are quiet.
+	settled = uploads()
+	syncBoth(three, one, two)
+	require.Equal(t, settled, uploads())
+}
+
+// A label set on one device reaches the remote, and through it the devices that have none.
+func TestStatesEqualTreatsTwoLabelsAsEqualButNotALabelAndNone(t *testing.T) {
+	kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+	require.NoError(t, err)
+	seed, err := exportedSeed(kp)
+	require.NoError(t, err)
+
+	principal := kp.Principal().String()
+	state := func(name string) State {
+		return State{
+			SchemaVersion: stateSchemaVersion,
+			Accounts:      []AccountInfo{{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}},
+		}
+	}
+	equal := func(left string, right string) bool {
+		ok, err := statesEqual(state(left), state(right))
+		require.NoError(t, err)
+
+		return ok
+	}
+
+	require.True(t, equal("one-label", "another-label"))
+	require.False(t, equal("one-label", principal))
+	require.False(t, equal(principal, "one-label"))
+	require.True(t, equal(principal, principal))
+
+	merge := func(localName string, remoteName string) (string, bool) {
+		local, err := normalizeLocalState(state(localName))
+		require.NoError(t, err)
+		remote, err := normalizeRemoteState(state(remoteName))
+		require.NoError(t, err)
+		merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+		require.NoError(t, err)
+
+		return merged.Accounts[0].Name, changed
+	}
+
+	name, changed := merge("one-label", "another-label")
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
+
+	name, changed = merge(principal, "another-label")
+	require.Equal(t, "another-label", name)
+	require.True(t, changed)
+
+	name, changed = merge("one-label", principal)
+	require.Equal(t, "one-label", name)
+	require.False(t, changed)
+}
+
+// Taking a label from the remote must never leave two local accounts under one name.
+func TestMergeTakesATakenLabelWithTheAccountSuffix(t *testing.T) {
+	account := func(name string) (AccountInfo, string) {
+		kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+		require.NoError(t, err)
+		seed, err := exportedSeed(kp)
+		require.NoError(t, err)
+
+		principal := kp.Principal().String()
+		if name == "" {
+			name = principal
+		}
+
+		return AccountInfo{Name: name, Seed: seed, CreateTime: 1, Delegations: []DelegationInfo{}}, principal
+	}
+	unlabelled, principal := account("")
+	holder, holderPrincipal := account("shared")
+	remoteHolder := holder
+	remoteHolder.Name = "other"
+	labelled := unlabelled
+	labelled.Name = "shared"
+
+	localState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{unlabelled, holder}}
+	remoteState := State{SchemaVersion: stateSchemaVersion, Accounts: []AccountInfo{labelled, remoteHolder}}
+	local, err := normalizeLocalState(localState)
+	require.NoError(t, err)
+	remote, err := normalizeRemoteState(remoteState)
+	require.NoError(t, err)
+
+	merged, changed, err := mergeNormalizedStates(local, remote, 1, 2)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	names := map[string]string{}
+	for _, a := range merged.Accounts {
+		id, err := principalStringFromSeed(a.Seed)
+		require.NoError(t, err)
+
+		names[id] = a.Name
+	}
+
+	require.Equal(t, "shared", names[holderPrincipal])
+	require.Equal(t, "shared-"+principal[len(principal)-8:], names[principal])
+
+	// Both sides now hold a label for each key, so there is nothing to upload.
+	equal, err := statesEqual(remoteState, merged)
+	require.NoError(t, err)
+	require.True(t, equal)
 }

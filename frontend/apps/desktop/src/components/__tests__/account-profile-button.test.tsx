@@ -23,8 +23,7 @@ vi.mock('@/models/daemon', () => ({
 vi.mock('@/models/experiments', () => ({useExperiments: () => ({data: {}})}))
 vi.mock('@/utils/navigation-container', () => ({queryDevtoolsOpen: undefined, RouteDialog: () => null}))
 vi.mock('@shm/ui/universal-dialog', () => ({useAppDialog: () => ({})}))
-vi.mock('../create-account', () => ({useCreateAccountDialog: () => ({})}))
-vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({})}))
+vi.mock('../desktop-auth-dialog', () => ({useDesktopAuthDialog: () => ({}), useCreateIdentityDialog: () => ({})}))
 vi.mock('@/selected-account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/selected-account')>()),
   useSelectedAccountId: () => 'account-1',
@@ -43,7 +42,6 @@ vi.mock('@/app-context', () => ({useIPC: () => ({invoke: vi.fn()})}))
 vi.mock('@/telemetry', () => ({reportTelemetry: vi.fn(), TelemetryStage: {}, telemetryKeyForRoute: vi.fn()}))
 vi.mock('@shm/ui/highlight-context', () => ({useHighlighter: () => () => ({})}))
 vi.mock('@shm/ui/account-avatar', () => ({AccountAvatar: () => null}))
-vi.mock('../onboarding', () => ({dispatchOnboardingDialog: vi.fn()}))
 
 vi.mock('@/models/drafts', () => ({}))
 vi.mock('@/models/notification-inbox', () => ({}))
@@ -62,6 +60,11 @@ vi.mock('../publish-site', () => ({}))
 vi.mock('../search-input', () => ({}))
 vi.mock('@shm/ui/activity-panel', () => ({}))
 vi.mock('@shm/ui/agents/activity', () => ({}))
+const shapeHome = vi.hoisted(() => ({uids: [] as string[]}))
+vi.mock('../shape-home-account-tag', () => ({
+  useShapeHomeNeedsShaping: () => shapeHome.uids,
+  ShapeHomeAccountTag: () => <span data-testid="shape-home-tag">Shape Home</span>,
+}))
 
 import {AccountProfileButton, BookmarksButton} from '../titlebar-common'
 
@@ -78,6 +81,7 @@ beforeEach(() => {
   document.head.append(animationStyle)
   ;(globalThis as any).CSS ??= {escape: (value: string) => value}
   accountFixture.names = {}
+  shapeHome.uids = []
   bookmarksPanel.isOpen = false
   vi.mocked(bookmarksPanel.open).mockClear()
   vi.mocked(bookmarksPanel.close).mockClear()
@@ -271,11 +275,11 @@ describe('titlebar account switching', () => {
     expect(state.get().selectedIdentity).toBe('account-1')
   })
 
-  it('opens the new account home when switching from another site', () => {
+  it('keeps the current document when switching account', () => {
     const state = renderAccountMenu()
     selectAccount('account-2')
     expect(state.get().selectedIdentity).toBe('account-2')
-    expect(state.get().routes[state.get().routeIndex]).toEqual({key: 'document', id: hmId('account-2')})
+    expect(state.get().routes).toEqual([{key: 'document', id: hmId('site-1')}])
   })
 
   function finishExitAnimations() {
@@ -336,6 +340,23 @@ describe('titlebar account switching', () => {
     act(() => header.dispatchEvent(new MouseEvent('pointerdown', {button: 0, bubbles: true})))
     expect(state.get().routes).toEqual([{key: 'document', id: hmId('site-1')}])
     expect(state.get().routeIndex).toBe(0)
+  })
+
+  it('labels the accounts whose site still needs Shape Home', () => {
+    shapeHome.uids = ['account-1', 'account-3']
+    renderAccountMenu()
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-slot="dropdown-menu-trigger"]')!
+        .dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})),
+    )
+    const header = document.querySelector<HTMLElement>('[aria-label="Switch account"]')!
+    expect(header.querySelector('[data-testid="shape-home-tag"]')).not.toBeNull()
+    act(() => header.dispatchEvent(new MouseEvent('pointerdown', {button: 0, bubbles: true})))
+    const items = Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Accounts"] [role="menuitem"]'))
+    const item = (uid: string) => items.find((element) => element.textContent?.startsWith(uid))!
+    expect(item('account-2').querySelector('[data-testid="shape-home-tag"]')).toBeNull()
+    expect(item('account-3').querySelector('[data-testid="shape-home-tag"]')).not.toBeNull()
   })
 })
 

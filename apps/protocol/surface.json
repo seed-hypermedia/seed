@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "protocol": 3,
+  "protocol": 4,
   "minClientProtocol": 1,
   "envelope": {
     "fields": {
@@ -193,6 +193,13 @@
         "agentId": "string",
         "path?": "string",
         "url": "string"
+      }
+    },
+    "ExplainRun": {
+      "fields": {
+        "_": "\"ExplainRun\"",
+        "refresh?": "boolean",
+        "runId": "string"
       }
     },
     "GetAgent": {
@@ -550,10 +557,14 @@
         "key": "`account/${string}` | `agents/${string}` | `runs/${string}` | `sessions/${string}`"
       }
     },
-    "UnmountAgent": {
+    "TestAppTool": {
       "fields": {
-        "_": "\"UnmountAgent\"",
-        "agentId": "string"
+        "_": "\"TestAppTool\"",
+        "appId?": "string",
+        "input": "unknown",
+        "publicConfig?": "unknown",
+        "source": "string",
+        "toolId": "string"
       }
     },
     "UpdateAgent": {
@@ -644,6 +655,12 @@
       "fields": {
         "_": "\"AppToolCallResponse\"",
         "call": "AppToolCallInfo"
+      }
+    },
+    "AppToolTestResponse": {
+      "fields": {
+        "_": "\"AppToolTestResponse\"",
+        "test": "AppToolTestInfo"
       }
     },
     "AppendFileUploadChunkResponse": {
@@ -780,6 +797,15 @@
         "message": "string"
       }
     },
+    "ExplainRunResponse": {
+      "fields": {
+        "_": "\"ExplainRunResponse\"",
+        "createdAt": "number",
+        "explanation": "string",
+        "model?": "string",
+        "runId": "string"
+      }
+    },
     "GetAgentResponse": {
       "fields": {
         "_": "\"GetAgentResponse\"",
@@ -806,6 +832,8 @@
     "GetRunResponse": {
       "fields": {
         "_": "\"GetRunResponse\"",
+        "input?": "unknown",
+        "output?": "unknown",
         "run": "RunInfo"
       }
     },
@@ -1499,6 +1527,14 @@
         "toolVersion?": "string"
       }
     },
+    "AppToolTestInfo": {
+      "fields": {
+        "durationMs": "number",
+        "error?": "string",
+        "logs?": "string",
+        "output?": "unknown"
+      }
+    },
     "BrowserCommand": {
       "alias": "{action: \"archive\"; document: string} | {action: \"click\"; document: string; ref: string} | {action: \"navigate\"; document: string; url: string} | {action: \"press\"; document: string; key: \"ArrowDown\" | \"ArrowUp\" | \"Backspace\" | \"Enter\" | \"Escape\" | \"Tab\"} | {action: \"screenshot\"; document: string} | {action: \"scroll\"; document: string; x?: number; y: number} | {action: \"snapshot\"} | {action: \"type\"; clear?: boolean; document: string; ref: string; text: string}"
     },
@@ -1782,6 +1818,7 @@
         "accountId?": "string",
         "continuedFrom?": "{eventId: string; seq: number; sessionId: string}",
         "durationMs?": "number",
+        "ephemeralImageTokens?": "number",
         "model?": "string",
         "provider?": "string",
         "reasoningLevel?": "\"default\" | \"high\" | \"low\" | \"max\" | \"medium\" | \"minimal\" | \"off\" | \"xhigh\"",

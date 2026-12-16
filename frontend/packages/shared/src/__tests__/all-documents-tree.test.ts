@@ -25,7 +25,7 @@ function makeDoc(path: string[], name?: string): HMDocumentInfo {
     activitySummary: {commentCount: 0, changeCount: 0},
     generationInfo: {},
     metadata: {name: name ?? path[path.length - 1] ?? 'Home'},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 
@@ -97,6 +97,14 @@ describe('all documents tree', () => {
 
     expect(filterDocumentsByTitle(docs, 'INSTALL')).toEqual([docs[1]])
     expect(filterDocumentsByTitle(docs, 'guides/install')).toEqual([])
+  })
+
+  test('filters untitled documents by their path slug', () => {
+    const docs = [makeDoc(['untitled-abc'], ''), makeDoc(['guides'], 'Guides')]
+
+    expect(filterDocumentsByTitle(docs, 'abc')).toEqual([docs[0]])
+    expect(filterDocumentsByTitle(docs, 'untitled')).toEqual([docs[0]])
+    expect(filterDocumentsByTitle(docs, 'Guides')).toEqual([docs[1]])
   })
 
   test('returns ancestor path keys for the active document', () => {

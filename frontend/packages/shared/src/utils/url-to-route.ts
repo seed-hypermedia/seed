@@ -1,32 +1,39 @@
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {
-  INSPECT_TABS,
-  type InspectTab,
-  type NavRoute,
   createDocumentNavRoute,
   createInspectIpfsNavRoute,
   createInspectNavRoute,
+  INSPECT_TABS,
+  type InspectTab,
+  type NavRoute,
   type SiteSettingsTab,
 } from '../routes'
+import {agentsRouteFromAbsoluteUrl} from './agents-routing'
+import {parseAllDocumentsSearchParams} from './all-documents-view'
 import {
   activitySlugToFilter,
   extractViewTermFromUrl,
   parseCustomURL,
   routeToUrl,
+  unpackHmId,
   viewTermToRouteKey,
 } from './entity-id-url'
 import {appRouteOfId} from './navigation'
-import {agentsRouteFromAbsoluteUrl} from './agents-routing'
-import {unpackHmId} from './entity-id-url'
 
 const EXPLORE_SORTS = ['relevance', 'recently_updated', 'newest', 'oldest', 'title'] as const
 type ExploreSort = (typeof EXPLORE_SORTS)[number]
+
+// True for a `/hm/create-site` link on any host.
+export function isCreateSpaceUrl(url: string): boolean {
+  return /^(?:https?:\/\/[^/]+)?\/hm\/create-site\/?(?:[?#].*)?$/.test(url)
+}
 
 /**
  * Converts a directly parseable Hypermedia app URL into an application route.
  */
 export function hypermediaUrlToRoute(url: string): NavRoute | null {
   if (/^(?:https?:\/\/[^/]+)?\/hm\/drafts\/?(?:[?#].*)?$/.test(url)) return {key: 'drafts'}
+  if (isCreateSpaceUrl(url)) return null
   // A link to the web agents UI (what "Copy trigger link" and friends produce) is an app route.
   const agentsRoute = agentsRouteFromAbsoluteUrl(url)
   if (agentsRoute) return agentsRoute
@@ -48,6 +55,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     activityFilter,
     feedTab,
     commentId,
+    attributeKey,
     accountUid,
     settingsTab,
     settingsDomain,
@@ -55,6 +63,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
     appView,
     toolCallId,
     agentSessionId,
+    agentRunId,
     agentTriggerId,
   } = extractViewTermFromUrl(url)
   const routeKey = viewTermToRouteKey(viewTerm)
@@ -71,6 +80,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       id: {...id, version: null, latest: true, blockRef: null, blockRange: null},
       agentView: agentView || 'settings',
       ...(agentSessionId ? {agentSessionId} : {}),
+      ...(agentRunId ? {agentRunId} : {}),
       ...(agentTriggerId || params.get('trigger') ? {agentTriggerId: agentTriggerId || params.get('trigger')!} : {}),
       ...(params.get('file') ? {agentMemoryPath: params.get('file')!} : {}),
     }
@@ -93,6 +103,14 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       context: {type: 'site', id},
       q: query?.q || undefined,
       sort,
+    }
+  }
+  if (routeKey === 'all-documents') {
+    const params = parseAllDocumentsSearchParams(query ?? {})
+    return {
+      key: 'all-documents',
+      id,
+      ...params,
     }
   }
   const panelParam = query?.panel || null
@@ -121,6 +139,7 @@ export function hypermediaUrlToRoute(url: string): NavRoute | null {
       accountUid,
       commentVersion,
       query?.reply,
+      attributeKey,
     )
     if (route.key === 'comments' && query?.quote) {
       const range = query.quoteRange?.match(/^(\d+):(\d+)$/)

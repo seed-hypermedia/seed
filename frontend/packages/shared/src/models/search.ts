@@ -17,11 +17,6 @@ export type SearchResultItem = {
   type: 'document' | 'profile' | 'contact' | 'comment'
 }
 
-export type SearchPayload = {
-  entities: SearchResultItem[]
-  searchQuery: string
-}
-
 export function useSearch(
   query: string,
   {

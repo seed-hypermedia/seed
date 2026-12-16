@@ -42,9 +42,12 @@ export function getLinkMenuItems({
   latestVersion?: string | null // resource latest version
 }) {
   let linkMenuItems: LinkMenuItem[] = []
-  // Embeds always store a version. The link's own version wins,
-  // otherwise the resolved latest version.
-  const embedHmId = hmId ? {...hmId, version: hmId.version ?? latestVersion ?? null, latest: false} : hmId
+  // Embeds always store a version: the link's own, otherwise the resolved
+  // latest one. Document links that follow the latest version (no `?v=`, or
+  // an explicit `l`) keep `l`; block embeds stay pinned without it.
+  const embedHmId = hmId
+    ? {...hmId, version: hmId.version ?? latestVersion ?? null, latest: hmId.blockRef ? false : !!hmId.latest}
+    : hmId
 
   if (sourceUrl && !isHypermediaScheme(sourceUrl)) {
     linkMenuItems = [

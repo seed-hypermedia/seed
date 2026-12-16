@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"seed/backend/blob"
 	"seed/backend/core/coretest"
 	"seed/backend/ipfs"
 	"seed/backend/logging"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/ipfs/boxo/blockstore"
 	uio "github.com/ipfs/boxo/ipld/unixfs/io"
+	blocks "github.com/ipfs/go-block-format"
+	"github.com/ipfs/go-cid"
 	"github.com/ipfs/go-datastore"
 	"github.com/ipfs/go-datastore/sync"
 	ipld "github.com/ipfs/go-ipld-format"
@@ -40,7 +43,7 @@ func TestAddFile(t *testing.T) {
 	fileBytes, err := createFile0toBound(fileBoundary)
 	require.NoError(t, err)
 	fileReader := bytes.NewReader(fileBytes)
-	node, err := server.addFile(fileReader)
+	node, _, err := server.addFile(fileReader)
 	require.NoError(t, err)
 	size, err := node.Size()
 	require.NoError(t, err)
@@ -72,7 +75,7 @@ func TestPostGet(t *testing.T) {
 		require.NoError(t, srv.Shutdown(context.Background()))
 	})
 
-	res := makeRequest(t, "POST", "/ipfs/file-upload", fileBytes, router)
+	res := makeRequest(t, "POST", uploadURL, fileBytes, router)
 	require.Equal(t, http.StatusCreated, res.Code)
 	responseData, err := ioutil.ReadAll(res.Body)
 	require.NoError(t, err)
@@ -107,7 +110,7 @@ func TestRangeRequests(t *testing.T) {
 	})
 
 	// First upload the file
-	res := makeRequest(t, "POST", "/ipfs/file-upload", fileBytes, router)
+	res := makeRequest(t, "POST", uploadURL, fileBytes, router)
 	require.Equal(t, http.StatusCreated, res.Code)
 	cid := res.Body.String()
 
@@ -218,8 +221,25 @@ func makeManager(t *testing.T, k crypto.PrivKey) *FileManager {
 
 	t.Cleanup(func() { require.NoError(t, n.Close()) })
 
-	return NewFileManager(logging.New("seed/ipfs", "debug"), bs, bitswap, nil)
+	return NewFileManager(logging.New("seed/ipfs", "debug"), bs, bitswap, storeOnlyIndex{bs})
 }
+
+// storeOnlyIndex stores what the file manager places, and serves nothing
+// as public.
+type storeOnlyIndex struct {
+	bs blockstore.Blockstore
+}
+
+func (storeOnlyIndex) IsPublicCID(context.Context, cid.Cid) (bool, error) {
+	return false, nil
+}
+
+func (s storeOnlyIndex) Place(ctx context.Context, _ blob.Send, blks []blocks.Block) error {
+	return s.bs.PutMany(ctx, blks)
+}
+
+// uploadURL is the upload endpoint with the area uploads in tests go to.
+var uploadURL = "/ipfs/file-upload?space=" + coretest.NewTester("alice").Account.Principal().String() + "&area=default"
 
 // createFile0toBound creates a file with the number 0 to bound.
 func createFile0toBound(bound uint) ([]byte, error) {
@@ -240,7 +260,7 @@ func TestGetDirectoryEntries(t *testing.T) {
 	server := makeManager(t, akey)
 	ctx := context.Background()
 	addFile := func(content string) ipld.Node {
-		node, err := server.addFile(strings.NewReader(content))
+		node, _, err := server.addFile(strings.NewReader(content))
 		require.NoError(t, err)
 		return node
 	}

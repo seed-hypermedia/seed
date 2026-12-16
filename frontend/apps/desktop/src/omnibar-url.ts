@@ -134,9 +134,11 @@ export async function resolveOmnibarUrlToRoute(url: string, opts?: ResolveOption
     viewTerm,
     activityFilter,
     commentId,
+    attributeKey,
     accountUid,
     agentView,
     agentSessionId,
+    agentRunId,
     agentTriggerId,
     settingsTab,
   } = extractViewTermFromUrl(url)
@@ -157,6 +159,7 @@ export async function resolveOmnibarUrlToRoute(url: string, opts?: ResolveOption
         id: result.hmId,
         agentView: agentView || 'settings',
         agentSessionId,
+        agentRunId,
         agentTriggerId: agentTriggerId || query.get('trigger') || undefined,
         agentMemoryPath: query.get('file') || undefined,
       }
@@ -168,7 +171,16 @@ export async function resolveOmnibarUrlToRoute(url: string, opts?: ResolveOption
       : appRouteOfId(result.hmId)
     if (!baseRoute) return null
 
-    return applyResolvedViewTerm(baseRoute, routeKey, activityFilter, commentId, accountUid, isInspect, replyCommentId)
+    return applyResolvedViewTerm(
+      baseRoute,
+      routeKey,
+      activityFilter,
+      commentId,
+      accountUid,
+      isInspect,
+      replyCommentId,
+      attributeKey,
+    )
   } catch {
     return null
   }
@@ -311,6 +323,7 @@ function applyResolvedViewTerm(
   accountUid?: string,
   isInspect?: boolean,
   replyCommentId?: string | null,
+  attributeKey?: string,
 ): NavRoute {
   if (route.key !== 'document') return route
 
@@ -355,6 +368,10 @@ function applyResolvedViewTerm(
 
   if (routeKey === 'schema') {
     return {key: 'schema', id: route.id}
+  }
+
+  if (routeKey === 'metadata') {
+    return {key: 'metadata', id: route.id, ...(attributeKey ? {attribute: attributeKey} : {})}
   }
 
   return {key: routeKey, id: route.id}

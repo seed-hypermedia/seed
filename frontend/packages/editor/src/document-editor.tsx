@@ -5,6 +5,7 @@ import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to
 import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {hypermediaUrlToHref, RenderResourceProvider, useOpenUrl, useUniversalAppContext} from '@shm/shared'
 import type {DocumentContentProps} from '@shm/shared/document-content-props'
+import {useIsHomeDraftOverride} from '@shm/shared/home-draft-context'
 import type {EditCursorPosition} from '@shm/shared/models/document-machine'
 import {useEditorHandlersRef} from '@shm/shared/models/editor-handlers-context'
 import {
@@ -18,7 +19,7 @@ import {getRemovedChildReferenceTargets, hmLinkTargetsDocument} from '@shm/share
 import {useImageUrl} from '@shm/ui/get-file-url'
 import {Extension} from '@tiptap/core'
 import {Plugin, PluginKey, NodeSelection as PMNodeSelection, TextSelection} from 'prosemirror-state'
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react'
 import {
   BlockHoverActionsPositioner,
   BlockNoteEditor,
@@ -49,6 +50,7 @@ import {createHypermediaDocLinkPlugin} from './hypermedia-link-plugin'
 import {InlineAddBlockButton} from './inline-add-block-button'
 import {MentionMenuPositioner} from './mention-menu-positioner'
 import {PublishRequiredDialog} from './publish-required-dialog'
+import {replaceEditorContent} from './replace-editor-content'
 import {hmBlockSchema, HMBlockSchema} from './schema'
 import {getSlashMenuItems} from './slash-menu-items'
 import {useBlockBorderDebug} from './use-block-border-debug'
@@ -135,6 +137,10 @@ function removeDeletedDocumentEmbedsFromEditorBlocks(
   }
 }
 
+// Home is where members land, so its empty editor names the kinds of content it can hold.
+const HOME_EDITOR_PLACEHOLDER = 'Write, or press + / type / to add images, videos, a document or an embed'
+const homeEditorStyle = {'--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER)} as CSSProperties
+
 export function DocumentEditor({
   blocks,
   resourceId,
@@ -213,7 +219,14 @@ export function DocumentEditor({
   const editor = useBlockNote<HMBlockSchema>(
     {
       editable: false,
-      willBeEditable: canEdit,
+      // This editor toggles editability at runtime while `canEdit` may
+      // arrive asynchronously (capability.changed) after creation.
+      // BlockNoteEditor only registers enableInputRules/enablePasteRules
+      // when `editable || willBeEditable`, and later toggling `isEditable`
+      // does not re-register them — so markdown shortcuts would silently
+      // no-op until the editor is recreated. Pass `willBeEditable: true`
+      // so rules are always registered (they stay inert while read-only).
+      willBeEditable: true,
       renderType: 'document',
       blockSchema: hmBlockSchema,
       importWebFile: importWebFile as any,
@@ -527,7 +540,7 @@ export function DocumentEditor({
       replaceCurrentContent: (blocks) => {
         suppressChangeRef.current = true
         try {
-          editor.replaceBlocks(editor.topLevelBlocks, blocks as any)
+          replaceEditorContent(editor, blocks as any)
         } finally {
           suppressChangeRef.current = false
         }
@@ -541,7 +554,7 @@ export function DocumentEditor({
 
         suppressChangeRef.current = true
         try {
-          editor.replaceBlocks(editor.topLevelBlocks, content)
+          replaceEditorContent(editor, content)
         } finally {
           suppressChangeRef.current = false
         }
@@ -701,6 +714,8 @@ export function DocumentEditor({
   // tree on every parent render. An inline arrow here was causing
   // HMFormattingToolbar to mount/unmount continuously, wiping its panel
   // state
+  // The web Home draft lives at a draft path, so the override says it is home.
+  const isHome = useIsHomeDraftOverride() ?? !resourceId.path?.length
   const hmFormattingToolbar = useCallback(
     (p: FormattingToolbarProps<any>) => <HMFormattingToolbar {...p} docId={resourceId} />,
     [resourceId],
@@ -712,6 +727,7 @@ export function DocumentEditor({
         <BlockNoteView
           editor={editor}
           className="hm-prose draft-editor"
+          style={isHome ? homeEditorStyle : undefined}
           data-highlight-resource={resourceId.id}
           data-publish-shortcut="allow"
         >
@@ -779,11 +795,14 @@ export function DocumentEditor({
 
         {/* Click-to-edit affordance below the content. Only for users who can
             edit — for readers it would add 500px of dead space that the SSR
-            HTML doesn't have, shifting everything below it on hydration. */}
+            HTML doesn't have, shifting everything below it on hydration.
+            A page that shows the document as one part among others (a tool's
+            documentation) shortens it through `data-editor-end-area`. */}
         {canEdit && (
           <button
             type="button"
             aria-label="Focus editor at end"
+            data-editor-end-area
             tabIndex={-1}
             className="block h-[500px] w-full cursor-text appearance-none border-0 bg-transparent p-0 text-left"
             onPointerDown={(event) => {

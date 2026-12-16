@@ -57,10 +57,6 @@ export function extractMentionedAccountUidsFromComment(comment: HMComment | null
   return accountUids
 }
 
-export function commentMentionsAccount(comment: HMComment | null | undefined, accountUid: string): boolean {
-  return extractMentionedAccountUidsFromComment(comment).has(accountUid)
-}
-
 export type NotificationReason = 'mention' | 'reply' | 'discussion'
 
 export function classifyCommentNotificationForAccount(input: {

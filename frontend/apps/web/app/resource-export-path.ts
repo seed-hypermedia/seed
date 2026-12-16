@@ -123,7 +123,7 @@ export type ResourceExportView =
 
 /**
  * Split an export path into the document path and the requested view,
- * mirroring the web page routing in routes/$.tsx.
+ * mirroring the web page routing in routes/_document.$.tsx.
  */
 export function extractExportView(pathParts: string[]): {
   docPathParts: string[]

@@ -30,12 +30,15 @@ import {FileDropGuard} from '@shm/ui/file-drop-guard'
 // editor chunk loads (see @shm/editor/ssr-render).
 import '@shm/editor/editor-styles'
 import sonnerStyles from 'sonner/dist/styles.css?url'
+import {MediaHintProvider, type ViewportClass} from '@shm/ui/use-media'
 import {Providers} from './providers'
 import {parseRequest} from './request'
 import {getServiceConfig} from './site-config.server'
 import {useLocalKeyPairLoaded} from './auth'
 import {isOpenPath} from './require-sign-in'
+import {shouldRevalidateRootRoute} from './routes/revalidation'
 import {requireSignInEnabled} from './require-sign-in.server'
+import {getViewportClass} from './viewport-class'
 import {SignInLoading} from '@shm/ui/spinner'
 import slashMenuStyles from './slash-menu.css?url'
 import globalStyles from './styles.css?url'
@@ -85,9 +88,24 @@ export async function loader({request}: LoaderFunctionArgs) {
     process.env.SEED_HOST_URL ||
     process.env.VITE_SEED_HOST_URL ||
     (isProd ? 'https://host.seed.hyper.media' : SEED_HOST_URL)
-  const result = {isProd, enableStats, domain, siteHost, seedHostUrl, isGateway, requireSignIn: requireSignInEnabled()}
+  const viewportClass: ViewportClass = getViewportClass(request.headers)
+  const result = {
+    isProd,
+    enableStats,
+    domain,
+    siteHost,
+    seedHostUrl,
+    isGateway,
+    requireSignIn: requireSignInEnabled(),
+    viewportClass,
+  }
 
   return json(result)
+}
+
+/** Keeps client-side navigations from refetching root data that only depends on the host. */
+export function shouldRevalidate(args: Parameters<typeof shouldRevalidateRootRoute>[0]) {
+  return shouldRevalidateRootRoute(args)
 }
 
 export function Layout({children}: {children: React.ReactNode}) {
@@ -137,7 +155,9 @@ export function Layout({children}: {children: React.ReactNode}) {
       </head>
       <body className="bg-muted min-h-screen font-sans antialiased">
         <FileDropGuard />
-        <Providers>{children}</Providers>
+        <MediaHintProvider viewport={data?.viewportClass ?? 'desktop'}>
+          <Providers>{children}</Providers>
+        </MediaHintProvider>
 
         {/* Note: Removed Remix's <ScrollRestoration /> because it interferes with
             hash-based scrolling. We use a custom useScrollRestoration hook in

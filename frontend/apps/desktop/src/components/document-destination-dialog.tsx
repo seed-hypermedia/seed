@@ -1,3 +1,5 @@
+import {createDefaultCollectionQueryBlock} from '@shm/shared/models/document-machine'
+import {nanoid} from 'nanoid'
 import {useSelectedAccountWritableDocuments} from '@/models/access-control'
 import {useCreateDraft, useMoveDocument, useMoveDraft, useRepublishDocument} from '@/models/documents'
 import {useMoveChildrenAndDeleteDocument} from '@/models/entities'
@@ -8,12 +10,11 @@ import {
   DOCUMENT_CREATE_MODES,
   DocumentDestinationDialog as SharedDocumentDestinationDialog,
   type DocumentDestinationDialogInput,
-  type DocumentDestinationMode,
   type DocumentDestinationSubmitInput,
   type WritableDocumentDestination,
 } from '@shm/ui/document-destination-dialog'
 
-export type {DocumentDestinationDialogInput, DocumentDestinationMode}
+export type {DocumentDestinationDialogInput}
 
 /** Adapts the shared destination dialog to desktop move and republish mutations. */
 export function DocumentDestinationDialog({
@@ -55,6 +56,9 @@ export function DocumentDestinationDialog({
       await createDraft({
         location: {locationUid: submitInput.to.uid, locationPath: submitInput.to.path?.slice(0, -1) ?? []},
         initialMetadata: {name: submitInput.name || 'Untitled', [bindingKey]: schemaUrl},
+        ...(submitInput.mode === 'new-typed-collection'
+          ? {initialContent: [createDefaultCollectionQueryBlock(nanoid(10))]}
+          : {}),
       })
       return
     }
