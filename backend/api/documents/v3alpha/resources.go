@@ -681,9 +681,12 @@ var qCitationCommentExists = dqb.Str(`
 // check preserves the "target is not itself redirected" behavior, including for
 // resources with no generations at all.
 //
-// The Ref (document) arm attributes each citing Change to the document that published
-// it. A Change carries no resource of its own, so the row is attributed to the Ref that
-// lists the Change as a head (blob_links type ref/head, served by blob_backlinks); when
+// The Ref (document) arm collects links to the target and to every path that redirects
+// to it, so a document that was linked before it moved keeps those citations. A
+// redirected target still reports the links made to its own path. It attributes each
+// citing Change to the document that published it. A Change carries no resource of its
+// own, so the row is attributed to the Ref that lists the Change as a head (blob_links
+// type ref/head, served by blob_backlinks); when
 // no Ref heads the Change locally, the walk follows change/dep back-links to the nearest
 // headed descendants, expanding only through unheaded nodes. Attributing by genesis
 // instead let every document that shares a genesis (a republish carries its target's
@@ -743,7 +746,7 @@ changes AS MATERIALIZED (
     resource_links.type AS type
   FROM resource_links
   JOIN structural_blobs ON structural_blobs.id = resource_links.source
-  WHERE resource_links.target = :target
+  WHERE resource_links.target IN (SELECT :target UNION SELECT resource FROM redirect_ancestors)
   AND structural_blobs.type = 'Change'
 ),
 visible_changes AS (

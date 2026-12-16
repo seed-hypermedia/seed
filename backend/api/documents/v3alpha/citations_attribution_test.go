@@ -318,6 +318,36 @@ func TestListCitations_SourceMovedReportsNewPath(t *testing.T) {
 	require.Equal(t, citIRI(kp, "/s3"), got[0].Source, "multi-hop moves resolve to the final address")
 }
 
+// A document that links to A before A moves keeps citing A at its new address: the
+// link is indexed against A's old path, and the move leaves a redirect there. Before
+// the fix only comments followed the redirect chain, so a project embedding an issue
+// disappeared from the issue's connections once the issue was renamed.
+func TestListCitations_TargetMovedKeepsCitationsToOldPath(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+
+	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("b1", "target block")...)...)
+	oldIRI := a.iri()
+	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to A", oldIRI+"#b1")...)
+
+	a.moveTo(t, clock, "/a2")
+	got := refCitations(listCitationsAll(t, srv, a.iri()))
+	require.Len(t, got, 1, "the link to the old path is a citation of the moved document")
+	require.Equal(t, s.iri(), got[0].Source)
+	require.Equal(t, "L1", got[0].SourceContext)
+	require.Equal(t, a.iri(), got[0].Target)
+
+	a.moveTo(t, clock, "/a3")
+	got = refCitations(listCitationsAll(t, srv, a.iri()))
+	require.Len(t, got, 1, "multi-hop moves still collect links to the first address")
+	require.Equal(t, s.iri(), got[0].Source)
+
+	require.Len(t, refCitations(listCitationsAll(t, srv, oldIRI)), 1, "the old path keeps reporting its own links")
+}
+
 func TestListCitations_SourceDeletedAndRecreated(t *testing.T) {
 	t.Parallel()
 
