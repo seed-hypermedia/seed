@@ -14,9 +14,9 @@ A citation is one indexed link. Every `hm://` link the [daemon](../software/daem
 - A link with a pinned version is marked as exact. A link that follows the latest marks its version as a suggested minimum.
 - `ListCitations` on a target returns these records as citations, ordered by when the citing blob arrived locally. The order ignores the time the blob claims. So an old blob that arrives late can never hide a newer citation on the next page.
 - Four links from one version count as four citations.
-- For a comment citation, `sourceDocument` is the document the comment was written on (its target at write time). It is not the document the comment links to. So a comment elsewhere that mentions a page shows up among that page's connections, grouped under its own document.
+- For a comment citation, `source` identifies the comment and `sourceDocument` identifies the document that version of the comment was written on. It is not the document the comment links to. So a comment elsewhere that mentions a page shows up among that page's connections, grouped under its own document.
 
-A comment citation identifies the comment in `source` and the current address of the document it was written on in `source_document`. This address follows subsequent document moves. The `ListEntityMentions` call is deprecated. Use `ListCitations`. <!-- id:s094t8hZ -->
+A comment's source document follows its indexed document identity across moves. A redirect to a different document does not transfer the comment. The recorded address is preferred while it still serves that identity; otherwise the API selects a readable live address of the same identity. When none is available, it retains the historical address unless a different document now occupies it. In that case `sourceDocument` is empty, and `source` still identifies the comment. The deprecated `ListEntityMentions` call uses the same attribution rule; use `ListCitations` for new clients. <!-- id:s094t8hZ -->
 
 # Block citations
 

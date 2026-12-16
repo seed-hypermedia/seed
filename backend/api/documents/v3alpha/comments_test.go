@@ -1521,21 +1521,9 @@ func TestCommentCitations(t *testing.T) {
 	}
 }
 
-// TestListCitations_CommentSourceDocument is a regression test for
-// https://github.com/seed-hypermedia/seed/issues/921.
-//
-// A comment cites a document either by targeting it directly, or by linking to it
-// from a comment that lives on some other document. In both cases SourceDocument
-// must name the document the comment lives on: that's what clients use to fetch
-// the comment (ListComments is keyed by target document) and to render "citing
-// discussions". Since 5213a8e1f the query reported the *requested* document for
-// every comment citation, so a comment on another document was attributed to the
-// cited document itself, where it could never be found — the document showed a
-// comment count of 1 with an empty comments panel.
-//
-// Comments record their target's path at write time, so the test also moves both
-// documents to check that SourceDocument follows redirects to the current path,
-// which is what the frontend needs to load the document's metadata.
+// TestListCitations_CommentSourceDocument checks direct and external comment
+// attribution before and after moves of both the source and cited documents.
+// Connections and activity consumers need the source document's current address.
 func TestListCitations_CommentSourceDocument(t *testing.T) {
 	t.Parallel()
 
@@ -1628,7 +1616,7 @@ func TestListCitations_CommentSourceDocument(t *testing.T) {
 	// A comment on the cited document itself.
 	direct := comment(cited, "/cited", "Direct comment", "")
 	// A comment on another document whose body links to the cited document.
-	// This is the #921 scenario: it counts as a citation of /cited, but it lives on /other.
+	// It counts as a citation of /cited, but it lives on /other.
 	external := comment(other, "/other", "Comment linking to the cited document", citedIRI)
 
 	citations := commentCitations(citedIRI)

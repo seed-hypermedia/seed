@@ -2404,6 +2404,8 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			return status.Errorf(codes.NotFound, "entity '%s' is not found", in.Id)
 		}
 
+		var commentBlobIDs []int64
+		var commentPositions []int
 		var lastCursor mentionsCursor
 
 		var count int32
@@ -2441,6 +2443,8 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			}
 
 			if blobType == "Comment" {
+				commentBlobIDs = append(commentBlobIDs, lastCursor.BlobID)
+				commentPositions = append(commentPositions, len(resp.Mentions))
 				ts = tsid.Timestamp()
 				sourceDoc = source
 				source = "hm://" + author + "/" + tsid.String()
@@ -2472,7 +2476,18 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			return err
 		}
 
-		return resolveCommentSourceDocuments(conn, resp.Mentions)
+		sources, err := blob.ResolveCommentSources(conn, commentBlobIDs, readable)
+		if err != nil {
+			return fmt.Errorf("failed to resolve comment source documents: %w", err)
+		}
+
+		for i, id := range commentBlobIDs {
+			if source, ok := sources[id]; ok {
+				resp.Mentions[commentPositions[i]].SourceDocument = source
+			}
+		}
+
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -2520,46 +2535,11 @@ var qEntitiesLookupID = dqb.Str(`
 	LIMIT 1
 `)
 
-// resolveCommentSourceDocuments rewrites the SourceDocument of comment mentions to the
-// current location of the document each comment was written against. The query reports
-// the path recorded in the comment blob, which goes stale once that document is moved.
-// See the same-named helper in the documents API for ListCitations.
-func resolveCommentSourceDocuments(conn *sqlite.Conn, mentions []*entpb.Mention) error {
-	var iris []string
-
-	seen := make(map[string]struct{})
-	for _, m := range mentions {
-		if m.SourceType != "Comment" || m.SourceDocument == "" {
-			continue
-		}
-
-		if _, ok := seen[m.SourceDocument]; ok {
-			continue
-		}
-
-		seen[m.SourceDocument] = struct{}{}
-		iris = append(iris, m.SourceDocument)
-	}
-
-	moved, err := blob.ResolveRedirects(conn, iris)
-	if err != nil {
-		return fmt.Errorf("failed to resolve comment source documents: %w", err)
-	}
-
-	for _, m := range mentions {
-		if current, ok := moved[m.SourceDocument]; ok && m.SourceType == "Comment" {
-			m.SourceDocument = current
-		}
-	}
-
-	return nil
-}
-
 // The Comment branch of the query reports source_iri as the document the comment was
 // written against (structural_blobs.resource), not the requested target, so that a
 // comment on another document that links to the target is attributed to that other
-// document. resolveCommentSourceDocuments then follows redirects forward for
-// comments written against a since-moved document.
+// document. ResolveCommentSources then finds a current location of that same
+// document identity, without treating unrelated redirects as document moves.
 var qListMentionsTpl = `
 WITH RECURSIVE
 latest_document_generations AS (
