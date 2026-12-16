@@ -11411,6 +11411,62 @@ describe('api service', () => {
     }
   })
 
+  test('agent call accepts the same tool and input nested in parameters', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const svc = new apisvc.Service(db, dataDir, {titleGeneration: false})
+    const originalFetch = globalThis.fetch
+    try {
+      const account = blobs.generateNobleKeyPair()
+      const sessionId = await seedAgentSession(svc, account, 'Try the search tool.', {tools: ['search']})
+      let result: string | undefined
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(await fetchBodyText(url, init))
+        const toolResult = body.messages.find((message: {role: string}) => message.role === 'tool')
+        if (toolResult) {
+          result = JSON.stringify(toolResult)
+          return openAIStreamResponse([
+            {id: 'done', choices: [{delta: {content: 'Done.'}}]},
+            {id: 'done', choices: [{delta: {}, finish_reason: 'stop'}], usage: openAIUsage()},
+          ])
+        }
+        const args = {tool: 'search', parameters: {tool: 'search', input: {}}}
+        return openAIStreamResponse([
+          {
+            id: 'wrapped',
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'wrapped',
+                      type: 'function',
+                      function: {name: 'call', arguments: JSON.stringify(args)},
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {id: 'wrapped', choices: [{delta: {}, finish_reason: 'tool_calls'}], usage: openAIUsage()},
+        ])
+      }) as unknown as typeof fetch
+      await svc.message(
+        await apisvc.createSignedEnvelope(account, {
+          action: {_: 'MessageSession', sessionId, content: [{type: 'text', text: 'Search'}]},
+        }),
+      )
+      await svc.awaitQueueIdle()
+      // The call envelope is accepted, but the selected tool still checks its own input.
+      expect(result).toContain('did not match its contract')
+    } finally {
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('status verb names and describes the session; any client creation title stays provisional', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
