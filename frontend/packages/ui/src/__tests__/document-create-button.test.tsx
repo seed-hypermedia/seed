@@ -26,7 +26,7 @@ afterEach(() => {
 })
 
 function openMenu() {
-  const trigger = container.querySelector('[aria-label="Choose what to create"]') as HTMLElement
+  const trigger = container.querySelector('[aria-label="New"]') as HTMLElement
   act(() => {
     trigger.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, cancelable: true, button: 0, ctrlKey: false}))
   })
@@ -34,67 +34,72 @@ function openMenu() {
 
 function menuItem(label: string) {
   return Array.from(document.querySelectorAll('[role="menuitem"]')).find(
-    (item) => item.textContent?.trim() === label,
+    (item) => document.getElementById(item.getAttribute('aria-labelledby') || '')?.textContent === label,
   ) as HTMLElement | undefined
 }
 
 describe('DocumentCreateButton', () => {
-  it('renders both split controls disabled while resolving', () => {
+  it('disables the single trigger while resolving or when creation is unavailable', () => {
     act(() => root.render(<DocumentCreateButton disabled onCreate={vi.fn()} onImport={vi.fn()} />))
     const buttons = container.querySelectorAll('button')
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(1)
     expect(Array.from(buttons).every((button) => button.disabled)).toBe(true)
+    act(() => buttons[0]!.click())
+    expect(document.querySelector('[role="menu"]')).toBeNull()
   })
 
-  it('renders both actions inside one bordered, rounded button', () => {
-    act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} />))
-
-    const group = container.firstElementChild as HTMLDivElement
-    expect(group.className).toContain('rounded-md')
-    expect(group.className).toContain('border')
-    expect(group.className).toContain('overflow-hidden')
-    expect(container.querySelectorAll('button')[1]?.className).toContain('border-l')
-    expect(container.querySelectorAll('button')[1]?.className).toContain('w-7')
-  })
-
-  it('sends a document request from the primary action', () => {
+  it('opens the menu from New without creating a document', () => {
     const onCreate = vi.fn()
     act(() => root.render(<DocumentCreateButton onCreate={onCreate} onImport={vi.fn()} />))
-    act(() => (container.querySelector('button') as HTMLButtonElement).click())
+    expect(container.querySelectorAll('button')).toHaveLength(1)
+    expect(container.querySelector('button')?.textContent).toBe('New')
+    openMenu()
+    expect(onCreate).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-slot="dropdown-menu-label"]')?.textContent).toBe('In this document')
+    expect(menuItem('Document')?.textContent).toContain('A document that can have children documents')
+    expect(menuItem('Collection')?.textContent).toContain('Many documents, shown as table, list or cards')
+    expect(menuItem('Import')?.textContent).toContain('Bring in documents you already have')
+    expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(3)
+    expect(menuItem('App')).toBeUndefined()
+    expect(menuItem('Tool')).toBeUndefined()
+    expect(menuItem('Agent')).toBeUndefined()
+    act(() => menuItem('Document')!.click())
     expect(onCreate).toHaveBeenCalledWith('document')
   })
 
-  it('keeps an accessible name for the icon-only primary action', () => {
-    act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} />))
-    const primary = container.querySelector('button')!
-    expect(primary.getAttribute('aria-label')).toBe('New')
-    expect(primary.querySelector('svg')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Choose what to create"]')).not.toBeNull()
+  it('keeps collection creation available from the menu', () => {
+    const onCreate = vi.fn()
+    act(() => root.render(<DocumentCreateButton onCreate={onCreate} onImport={vi.fn()} />))
+    openMenu()
+    act(() => menuItem('Collection')!.click())
+    expect(onCreate).toHaveBeenCalledWith('collection')
   })
 
-  it('omits Agent from the menu when agent creation is not wired', () => {
+  it('describes the menu items accessibly', () => {
     act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} />))
     openMenu()
-    expect(menuItem('Collection')).toBeDefined()
-    expect(menuItem('Agent')).toBeUndefined()
+    for (const item of document.querySelectorAll('[role="menuitem"]')) {
+      expect(document.getElementById(item.getAttribute('aria-describedby') || '')?.textContent).toBeTruthy()
+    }
   })
 
-  it('offers Agent in the menu when agent creation is wired', () => {
-    const onCreateAgent = vi.fn()
-    act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} onCreateAgent={onCreateAgent} />))
+  it('preserves the platform import action and label', () => {
+    const onImport = vi.fn()
+    act(() =>
+      root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={onImport} importLabel="Import Markdown File" />),
+    )
     openMenu()
-    act(() => menuItem('Agent')!.click())
-    expect(onCreateAgent).toHaveBeenCalledTimes(1)
+    act(() => menuItem('Import Markdown File')!.click())
+    expect(onImport).toHaveBeenCalledTimes(1)
   })
 
-  it('offers Tool in the menu when tool creation is wired, and not otherwise', () => {
-    const onCreateTool = vi.fn()
-    act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} />))
+  it('preserves contextual subdocument creation without claiming every option creates a child', () => {
+    const onCreate = vi.fn()
+    act(() => root.render(<DocumentCreateButton showSubdocument onCreate={onCreate} onImport={vi.fn()} />))
     openMenu()
-    expect(menuItem('Tool')).toBeUndefined()
-    act(() => root.render(<DocumentCreateButton onCreate={vi.fn()} onImport={vi.fn()} onCreateTool={onCreateTool} />))
-    act(() => menuItem('Tool')!.click())
-    expect(onCreateTool).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-slot="dropdown-menu-label"]')?.textContent).toBe('Create new')
+    act(() => menuItem('Sub document')!.click())
+    expect(onCreate).toHaveBeenCalledWith('subdocument')
   })
 
   it('renders nothing when hidden', () => {
@@ -102,9 +107,21 @@ describe('DocumentCreateButton', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('disables both split controls when the current doc is unpublished', () => {
-    act(() => root.render(<DocumentCreateButton disabled onCreate={vi.fn()} onImport={vi.fn()} />))
-    const buttons = container.querySelectorAll('button')
-    expect(Array.from(buttons).every((button) => button.disabled)).toBe(true)
+  it('opens custom resource options without running the first option immediately', () => {
+    const onSelect = vi.fn()
+    act(() =>
+      root.render(
+        <DocumentCreateButton
+          onCreate={vi.fn()}
+          onImport={vi.fn()}
+          options={[{key: 'trigger', label: 'Trigger', description: 'Run on an event', icon: null, onSelect}]}
+        />,
+      ),
+    )
+    openMenu()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(menuItem('Document')).toBeUndefined()
+    act(() => menuItem('Trigger')!.click())
+    expect(onSelect).toHaveBeenCalledTimes(1)
   })
 })

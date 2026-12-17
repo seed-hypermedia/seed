@@ -225,14 +225,29 @@ export function DocumentCardThumbnail({
   iconImage,
   kind = 'document',
   banner = false,
+  compact = false,
 }: {
   coverImage?: string
   iconImage?: string
   /** Picks the placeholder icon when no image is available. */
   kind?: DocumentKind
   banner?: boolean
+  /** Small square thumbnail for a compact row, including when a cover is present. */
+  compact?: boolean
 }) {
   const imageUrl = useImageUrl()
+  if (compact) {
+    const image = coverImage || iconImage
+    return (
+      <div className="bg-accent flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+        {image ? (
+          <img src={imageUrl(image, 'S')} alt="" className="size-full object-cover" />
+        ) : (
+          <DocumentKindIcon kind={kind} className="text-primary dark:text-brand-4 size-5" strokeWidth={1.5} />
+        )}
+      </div>
+    )
+  }
   if (coverImage) {
     // Cover image. Banner cards keep a half width cover.
     // Regular row cards get a rectangle that stretches
@@ -267,12 +282,13 @@ export function DocumentCardThumbnail({
 
 /**
  * Presentational body of a document card: thumbnail, title, summary, badges, and an
- * actions row. Kept separate from {@link DocumentCard} so unpublished draft placeholders
- * can render with pixel-identical structure — only their slot contents differ.
+ * actions row. Shared by published cards and unpublished draft placeholders; compact
+ * rows keep their thumbnail, content, and actions horizontally aligned at every width.
  */
 export function DocumentCardShell({
   interactive = false,
   hasCover = false,
+  compact = false,
   thumbnail,
   title,
   summary,
@@ -283,6 +299,7 @@ export function DocumentCardShell({
 }: {
   interactive?: boolean
   hasCover?: boolean
+  compact?: boolean
   thumbnail: ReactNode
   title: ReactNode
   summary?: ReactNode
@@ -293,21 +310,21 @@ export function DocumentCardShell({
 }) {
   // A card with nothing under its title puts the title and its actions on one row, centred with the thumbnail,
   // instead of pinning the title to the top and the actions to the bottom.
-  const titleOnly = !summary && !details && !actionDetails
+  const titleOnly = compact || (!summary && !details && !actionDetails)
   return (
     <div
       className={cn(
-        'flex max-w-full min-w-0 flex-1 flex-col @md:flex-row',
+        'flex max-w-full min-w-0 flex-1',
         interactive && 'cursor-pointer',
         // Stack items vertically in narrow containers like grid items.
         // Switch to horizontal once the card has room.
-        '@md:items-center',
-        hasCover && '@md:items-stretch',
+        compact ? 'flex-row items-center gap-4 p-4' : 'flex-col @md:flex-row @md:items-center',
+        hasCover && !compact && '@md:items-stretch',
       )}
     >
       {thumbnail}
       <div className={cn('flex min-h-0 min-w-0 flex-1', titleOnly ? 'items-center' : 'flex-col justify-between')}>
-        <div className={cn('p-3', titleOnly && 'min-w-0 flex-1')}>
+        <div className={cn(!compact && 'p-3', titleOnly && 'min-w-0 flex-1')}>
           {title}
           <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
             {badges}
@@ -317,7 +334,10 @@ export function DocumentCardShell({
             {details}
           </div>
         </div>
-        <div data-testid="document-card-action-row" className="flex items-center justify-between py-2 pr-2 pl-3">
+        <div
+          data-testid="document-card-action-row"
+          className={cn('flex items-center justify-between pl-3', compact ? 'shrink-0' : 'py-2 pr-2')}
+        >
           <div className="pointer-events-none relative z-10 flex items-center gap-3 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
             {actionDetails}
           </div>

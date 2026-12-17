@@ -396,6 +396,36 @@ describe('EmbedLauncherInput paste handling', () => {
 })
 
 describe('DraftEmbedPlaceholder title input', () => {
+  it.each([
+    {kind: 'Document', placeholder: 'Untitled document', draftFields: {}},
+    {kind: 'Collection', placeholder: 'Untitled collection', draftFields: {isCollection: true}},
+    {
+      kind: 'Collection',
+      placeholder: 'Untitled collection',
+      draftFields: {content: [{id: 'query', type: 'query', props: {queryIncludes: '[]'}, children: []}]},
+    },
+  ])(
+    'shows the $kind icon and Draft badge without placeholder details ($draftFields)',
+    ({kind, placeholder, draftFields}) => {
+      const {input} = renderDraftEmbed({
+        draft: {id: 'draft-1', metadata: {}, locationUid: 'uid-1', locationPath: ['parent'], ...draftFields},
+      })
+
+      expect(container.querySelector(`svg[aria-label="${kind}"]`)).not.toBeNull()
+      expect(input.placeholder).toBe(placeholder)
+      expect(container.textContent).toContain('Draft')
+      expect(container.textContent).not.toContain('Add some details here')
+      expect(container.textContent).not.toContain('sub-documents')
+    },
+  )
+
+  it('keeps an authored summary on a draft card', () => {
+    renderDraftEmbed({
+      draft: {id: 'draft-1', metadata: {name: 'Notes', summary: 'An existing summary'}, locationUid: 'uid-1'},
+    })
+    expect(container.textContent).toContain('An existing summary')
+  })
+
   it('renders the child draft title in an editable input', () => {
     const {input} = renderDraftEmbed()
 
