@@ -73,6 +73,8 @@ Large downloads share one slot for the whole daemon, so a large PDF never holds 
 
 The daemon fetches nothing over [Bitswap](https://docs.ipfs.tech/concepts/bitswap/). It still answers Bitswap requests from other IPFS clients, but only for blobs live in an area everyone reads. <!-- id:8htzlUD2 -->
 
+By default, a peer gets two minutes before its first new verified blob, and each new blob renews that budget. A blob already received for its area in the current wave does not renew it, nor does another peer's progress. This lets a slow transfer continue while useful blobs arrive. The discovery deadline and cancellation still stop the transfer, and received blobs finish persisting before the requester returns.
+
 # Discovery, step by step <!-- id:RyvMaoH1 -->
 
 `DiscoverEntity` is the one call that the Seed app, a site server and subscriptions all use. It takes an [`hm://`](./urls.md) discovery URL: <!-- id:hDOJOgRm -->

@@ -113,7 +113,7 @@ You can also set every flag as an environment variable with the `SEED_` prefix: 
 | `-syncing.no-peer-sharing` | false | refuse to answer peer-exchange requests <!-- id:iXxwJ0zo --> |
 | `-syncing.interval` | 1m | cadence of subscription reruns <!-- id:3_Aq7uvm --> |
 | `-syncing.max-workers` | 6 | scheduler pool; one slot is reserved for hot work <!-- id:4sCPvyU3 --> |
-| `-syncing.timeout-per-peer` | 2m | budget for one peer inside a wave <!-- id:gacr1Mb- --> |
+| `-syncing.timeout-per-peer` | 2m | budget before the first blob and between new verified blobs from one peer; the discovery deadline still bounds the wave <!-- id:gacr1Mb- --> |
 | `-syncing.warmup-duration` | 20s | random delay before the first dispatch after start <!-- id:bQwDpQ_3 --> |
 | `-syncing.exhaustive-wave-interval` | 10m | how often a recursive scope runs a full-width wave <!-- id:JtFDmPYH --> |
 | `-syncing.no-pull` | false | do not run the scheduler, so neither `DiscoverEntity` tasks nor subscription reruns execute; the one-shot discovery inside `Subscribe`, the file gateway and push still reach the network <!-- id:Ian9qsQl --> |

@@ -145,6 +145,10 @@ type requester struct {
 	site    string
 	log     *zap.Logger
 
+	// progress renews this peer's budget after accepting a new block. Progress
+	// is shared across peers, so its counters cannot drive this deadline.
+	progress func()
+
 	// done holds the ranges reconciled in this sync, so follow-ups skip them.
 	done map[string]bool
 
@@ -545,6 +549,10 @@ func (rq *requester) fetch(ctx context.Context, a blob.Area, cids []cid.Cid, ran
 
 		rq.prog.BlobsDownloaded.Add(1)
 		rq.prog.BytesDownloaded.Add(int64(len(msg.Data)))
+
+		if rq.progress != nil {
+			rq.progress()
+		}
 
 		batch = append(batch, blk)
 		if len(batch) >= persistBatchSize {
@@ -966,12 +974,22 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 
 	prog.PeersFound.Add(1)
 
-	{
-		var cancel context.CancelFunc
+	// Bound setup and stalls, but let useful downloads continue within the
+	// parent discovery budget. Cancel the live RPC rather than restarting its
+	// range: a restarted range would replay blocks already received.
+	ctx, cancel := context.WithCancelCause(ctx)
+	idle := time.AfterFunc(s.cfg.TimeoutPerPeer, func() { cancel(context.DeadlineExceeded) })
+	defer func() {
+		// WithCancelCause cancels RPCs with Canceled; retain the deadline cause
+		// for callers and outcome metrics when our budget or the parent's ends.
+		if errors.Is(context.Cause(ctx), context.DeadlineExceeded) &&
+			(errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled || status.Code(err) == codes.DeadlineExceeded) {
+			err = context.DeadlineExceeded
+		}
 
-		ctx, cancel = context.WithTimeout(ctx, s.cfg.TimeoutPerPeer)
-		defer cancel()
-	}
+		idle.Stop()
+		cancel(context.Canceled)
+	}()
 
 	ctx = blob.ContextWithUnreadsTracking(ctx)
 
@@ -1109,6 +1127,13 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		log:     s.log.With(zap.String("peer", pid.String())),
 		done:    make(map[string]bool),
 		mayPull: mayPull,
+		progress: func() {
+			// An expired timer has already won; never revive that peer. Only
+			// this requester resets it, after CID verification and wave dedup.
+			if idle.Stop() {
+				idle.Reset(s.cfg.TimeoutPerPeer)
+			}
+		},
 
 		fetchedWhole: make(map[string]bool),
 	}
