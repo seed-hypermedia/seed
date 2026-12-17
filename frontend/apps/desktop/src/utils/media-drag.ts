@@ -1,4 +1,5 @@
-import {DAEMON_FILE_UPLOAD_URL, MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {toast} from '@shm/ui/toast'
 type FileType = {
   id: string
@@ -22,7 +23,7 @@ export async function handleDragMedia(file: File) {
   formData.append('file', file)
 
   try {
-    const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+    const response = await fetch(daemonFileUploadUrl(), {
       method: 'POST',
       body: formData,
     })

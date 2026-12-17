@@ -8,6 +8,7 @@ import {
   HMListDiscussionsOutput,
   HMMetadataPayload,
   HMPublishBlobsInput,
+  HMResourceVisibility,
   packHmId,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
@@ -31,7 +32,7 @@ export type BuildOptimisticCommentParams = {
   quoting?: QuotingTarget
   /** Deprecated alias retained for callers still passing only a block id. */
   quotingBlockId?: string
-  visibility?: 'PUBLIC' | 'PRIVATE'
+  visibility?: HMResourceVisibility
 }
 
 /**
@@ -65,7 +66,7 @@ export async function buildOptimisticComment(params: BuildOptimisticCommentParam
     content,
     createTime: now,
     updateTime: now,
-    visibility: params.visibility || 'PUBLIC',
+    visibility: params.visibility || 'DEFAULT',
   }
 }
 

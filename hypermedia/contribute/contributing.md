@@ -10,7 +10,7 @@ This page covers four things:
 
 - The layout of the repository.
 - The development stack, which one command starts.
-- The checks to run for each area before a pull request.
+- The checks to run for each [area](../protocol/privacy.md) before a pull request.
 - The rules for changes that are hard to undo: storage migrations and protocol changes.
 
 [Working on Seed](../contribute.md) lists the other guides for contributors.

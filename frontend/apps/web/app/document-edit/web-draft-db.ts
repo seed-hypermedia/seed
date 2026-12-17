@@ -6,7 +6,13 @@
  * index on `docId` lets us look up the latest draft for a document on mount.
  */
 
-import type {HMBlockNode, HMMetadata, HMNavigationItem, HMResourceVisibility} from '@seed-hypermedia/client/hm-types'
+import {
+  HMDraftVisibilitySchema,
+  type HMBlockNode,
+  type HMMetadata,
+  type HMNavigationItem,
+  type HMResourceVisibility,
+} from '@seed-hypermedia/client/hm-types'
 import {deriveDocumentType} from '@shm/shared/models/document-machine'
 import {hmId, unpackHmId} from '@shm/shared/utils/entity-id-url'
 import type {HMListedDraftWithLocation} from '@shm/shared/draft-breadcrumb-context'
@@ -48,8 +54,8 @@ export interface WebDocDraft {
   editUid: string | null
   /** Edit path under that account. */
   editPath: string[] | null
-  /** Draft document visibility. Defaults to public for older records. */
-  visibility?: HMResourceVisibility
+  /** Draft document visibility. Older records have none, or `PUBLIC` for the default area. */
+  visibility?: HMResourceVisibility | 'PUBLIC'
   /** Cursor offset to restore on re-entering editing. */
   cursorPosition: number | null
   /** Optional path the user picked via the publish-popover rename affordance. */
@@ -328,7 +334,7 @@ export function webDraftToListedDraft(draft: WebDocDraft): HMListedDraftWithLoca
     editUid,
     editPath,
     metadata: (draft.metadata ?? {}) as HMMetadata,
-    visibility: draft.visibility ?? 'PUBLIC',
+    visibility: HMDraftVisibilitySchema.parse(draft.visibility ?? 'DEFAULT'),
     deps: draft.deps,
     navigation: draft.navigation ?? undefined,
     lastUpdateTime: draft.updatedAt,

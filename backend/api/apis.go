@@ -58,12 +58,12 @@ func New(
 	tel := telemetryapi.NewServer(logging.New("seed/telemetry", LogLevel))
 	activity.SetTelemetry(tel)
 
-	docs := documentsv3.NewServer(cfg, repo.KeyStore(), idx, db, logging.New("seed/documents", LogLevel), node)
+	docs := documentsv3.NewServer(cfg, repo.KeyStore(), idx, db, logging.New("seed/documents", LogLevel), sync)
 	docs.SetTelemetry(tel)
 
 	return Server{
 		Activity:    activity,
-		Daemon:      daemon.NewServer(repo, node, idx, taskMgr, logging.New("seed/daemon-api", LogLevel)),
+		Daemon:      daemon.NewServer(cfg, repo, node, idx, sync, taskMgr, logging.New("seed/daemon-api", LogLevel)),
 		Networking:  networking.NewServer(node, db, logging.New("seed/networking", LogLevel)),
 		Entities:    entities.NewServer(cfg, db, sync, embedder, logging.New("seed/entities", LogLevel)),
 		DocumentsV3: docs,

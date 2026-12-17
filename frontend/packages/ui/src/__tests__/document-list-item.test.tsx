@@ -3,7 +3,7 @@ import React from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
-import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {UniversalAppProvider} from '@shm/shared/routing'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -33,6 +33,12 @@ vi.mock('@shm/shared/utils/navigation', () => ({
   useNavigate: () => vi.fn(),
 }))
 
+const privateSpaces = vi.hoisted(() => new Set<string>())
+
+vi.mock('@shm/shared/models/entity', () => ({
+  useAccount: (uid: string | null | undefined) => ({data: uid ? {isPrivate: privateSpaces.has(uid)} : null}),
+}))
+
 const copyUrlToClipboardWithFeedbackMock = vi.hoisted(() => vi.fn(async () => undefined))
 
 vi.mock('../copy-to-clipboard', () => ({
@@ -45,6 +51,7 @@ let root: Root
 beforeEach(() => {
   window.history.pushState({}, '', 'http://localhost:3000/current')
   copyUrlToClipboardWithFeedbackMock.mockClear()
+  privateSpaces.clear()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -58,7 +65,7 @@ afterEach(() => {
   document.body.querySelectorAll('[data-slot="dropdown-menu-content"]').forEach((node) => node.remove())
 })
 
-function makeItem(name: string): HMDocumentInfo {
+function makeItem(name: string, visibility: HMDocumentInfo['visibility'] = 'DEFAULT'): HMDocumentInfo {
   const id = hmId('uid-1', {path: ['doc']})
   return {
     type: 'document',
@@ -71,7 +78,7 @@ function makeItem(name: string): HMDocumentInfo {
     genesis: 'genesis',
     version: 'version-1',
     metadata: {name},
-    visibility: 'PUBLIC',
+    visibility,
   } as HMDocumentInfo
 }
 
@@ -81,11 +88,10 @@ function renderDocumentListItem(
     origin?: string | null
     onCopyLink?: () => void
     itemName?: string
-    pinDocument?: DocumentActionsContextValue['pinDocument']
-    pinState?: React.ComponentProps<typeof DocumentListItem>['pinState']
+    visibility?: HMDocumentInfo['visibility']
   } = {},
 ) {
-  const item = makeItem(options.itemName ?? 'Published title')
+  const item = makeItem(options.itemName ?? 'Published title', options.visibility)
   act(() => {
     root.render(
       <UniversalAppProvider
@@ -94,13 +100,9 @@ function renderDocumentListItem(
         origin={options.origin}
         universalClient={{request: vi.fn()} as any}
       >
-        <DocumentActionsProvider
-          getDraft={options.getDraft}
-          onCopyLink={options.onCopyLink}
-          pinDocument={options.pinDocument}
-        >
+        <DocumentActionsProvider getDraft={options.getDraft} onCopyLink={options.onCopyLink}>
           <TooltipProvider>
-            <DocumentListItem item={item} pinState={options.pinState} />
+            <DocumentListItem item={item} />
           </TooltipProvider>
         </DocumentActionsProvider>
       </UniversalAppProvider>,
@@ -123,21 +125,37 @@ describe('DocumentListItem draft metadata', () => {
   })
 })
 
-describe('DocumentListItem pins', () => {
-  it('displays and saves the slug when pinning a document without a title', () => {
-    const pinDocument = vi.fn()
-    renderDocumentListItem({itemName: '', pinDocument})
+describe('DocumentListItem privacy', () => {
+  const spaceLock = () =>
+    container.querySelector('[aria-label="Only this space\'s members can see it, because the space is private."]')
 
-    expect(container.textContent).not.toContain('Untitled')
-    expect(container.querySelector('span.truncate')?.textContent).toBe('doc')
-    act(() => container.querySelector<HTMLButtonElement>('button')!.click())
-    expect(pinDocument).toHaveBeenCalledWith(makeItem('').id, 'doc', 'version-1')
+  it('shows a lock on a default-area document of a private space', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem()
+
+    expect(spaceLock()).not.toBeNull()
+    expect(container.textContent).not.toContain('Private')
   })
 
-  it('preserves the unavailable pin styling with the slug fallback', () => {
-    renderDocumentListItem({itemName: '', pinState: {isPinned: true, isDeleted: true}})
+  it('shows no lock on a document of a public space', () => {
+    renderDocumentListItem()
 
-    expect(container.querySelector('.line-through')?.textContent).toBe('doc')
+    expect(spaceLock()).toBeNull()
+  })
+
+  it('shows no lock on a public-area document of a private space', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem({visibility: 'PUBLIC'})
+
+    expect(spaceLock()).toBeNull()
+  })
+
+  it('shows only the Private badge on a private document', () => {
+    privateSpaces.add('uid-1')
+    renderDocumentListItem({visibility: 'PRIVATE'})
+
+    expect(container.textContent).toContain('Private')
+    expect(spaceLock()).toBeNull()
   })
 })
 

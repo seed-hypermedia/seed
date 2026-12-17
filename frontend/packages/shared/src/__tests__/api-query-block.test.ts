@@ -42,7 +42,7 @@ const resultA: HMDocumentInfo = {
   },
   generationInfo: {generation: 0n, genesis: 'genesis-a'},
   metadata: {name: 'Doc A'},
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 }
 
 const resultB: HMDocumentInfo = {
@@ -65,7 +65,7 @@ const resultB: HMDocumentInfo = {
   },
   generationInfo: {generation: 0n, genesis: 'genesis-b'},
   metadata: {name: 'Doc B'},
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 }
 
 describe('QueryBlock.getData', () => {

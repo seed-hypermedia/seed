@@ -63,7 +63,7 @@ func (srv *Server) ListDocumentChanges(ctx context.Context, in *documents.ListDo
 		return nil, err
 	}
 
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		if err := srv.denyPrivateDocument(ctx, acc, in.Path); err != nil {
 			return nil, err
 		}

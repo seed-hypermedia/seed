@@ -45,7 +45,7 @@ function createDocument(content: HMBlockNode[]): HMDocument {
     authors: [],
     content,
     metadata: {},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: new Date(),
     updateTime: new Date(),
     genesis: 'genesis-id',
@@ -467,7 +467,7 @@ describe('computeNewDraftParams', () => {
       locationPath: ['docs', 'sub'],
     }
     const result = computeNewDraftParams(
-      'PUBLIC',
+      'DEFAULT',
       draftParams,
       'selected-account-uid',
       mockGenerateId,
@@ -478,7 +478,7 @@ describe('computeNewDraftParams', () => {
       locationUid: 'location-uid',
       locationPath: ['docs', 'sub'],
       deps: undefined,
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     })
     expect(result?.routeId.uid).toBe('location-uid')
     expect(result?.routeId.path).toEqual(['docs', 'sub', '-draft-id-10'])
@@ -487,7 +487,7 @@ describe('computeNewDraftParams', () => {
 
   it('writes a seeded public draft immediately', () => {
     const result = computeNewDraftParams(
-      'PUBLIC',
+      'DEFAULT',
       {locationUid: 'location-uid'},
       'selected-account-uid',
       mockGenerateId,
@@ -516,7 +516,7 @@ describe('computeNewDraftParams', () => {
       editUid: 'edit-uid',
       editPath: ['existing', 'doc'],
       deps: ['v1'],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     })
     expect(result?.routeId.uid).toBe('edit-uid')
     expect(result?.routeId.path).toEqual(['existing', 'doc'])

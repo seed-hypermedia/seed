@@ -1,6 +1,7 @@
 import {Block, BlockNoteEditor, defaultProps, getBlockInfoFromPos} from '@shm/editor/blocknote'
 import {createReactBlockSpec} from './blocknote/react/ReactBlockSpec'
-import {DAEMON_FILE_UPLOAD_URL, DAEMON_FILE_URL} from '@shm/shared/constants'
+import {DAEMON_FILE_URL} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
 import {Tabs, TabsContent, TabsList, TabsTrigger} from '@shm/ui/components/tabs'
@@ -319,7 +320,7 @@ function NostrForm({
 
       const formData = new FormData()
       formData.append('file', blob, event.id)
-      const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+      const response = await fetch(daemonFileUploadUrl(), {
         method: 'POST',
         body: formData,
       })

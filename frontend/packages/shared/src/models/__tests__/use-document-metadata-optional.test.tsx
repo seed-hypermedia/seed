@@ -33,7 +33,7 @@ const mockDocument = {
   updateTime: '2025-01-01T00:00:00Z',
   metadata: {name: 'Old', icon: 'ipfs://old'},
   genesis: 'bafygenesis',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 } as unknown as HMDocument
 
 function mockMachine() {

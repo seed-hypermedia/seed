@@ -11,6 +11,7 @@ import {ed25519} from '@noble/curves/ed25519.js'
 import {base58btc} from 'multiformats/bases/base58'
 import {CID} from 'multiformats/cid'
 import {sha256} from 'multiformats/hashes/sha2'
+import type {HMArea} from './areas'
 import * as cbor from './cbor'
 import {dagJsonToIpld, findSeedIndexerCollision} from './dag-json'
 import type {HMSigner} from './hm-types'
@@ -88,12 +89,20 @@ export async function signBlob(
   return {cid: CID.createV1(cbor.code, digest).toString(), data, ts, signer: principal}
 }
 
-/** Sign and publish. Refuses a `type` that collides with a built-in Seed blob type it doesn't match. */
+/**
+ * Sign and publish. Refuses a `type` that collides with a built-in Seed blob type it doesn't match.
+ * The signature names no area, so the publish does: `opts.area`, by default the signer's default area.
+ */
 export async function publishSignedBlob(
-  client: {request: (key: 'PublishBlobs', input: {blobs: {cid: string; data: Uint8Array}[]}) => Promise<unknown>},
+  client: {
+    request: (
+      key: 'PublishBlobs',
+      input: {blobs: {cid: string; data: Uint8Array}[]; space?: string; area?: HMArea['area']},
+    ) => Promise<unknown>
+  },
   signer: HMSigner,
   body: Record<string, unknown>,
-  opts: {typeTag?: string; ts?: number} = {},
+  opts: {typeTag?: string; ts?: number; area?: HMArea} = {},
 ): Promise<SignedBlobResult> {
   const result = await signBlob(signer, body, opts)
   const collision = findSeedIndexerCollision(result.data)
@@ -102,7 +111,8 @@ export async function publishSignedBlob(
       `This blob can't be published: its "type" collides with the built-in Seed "${collision}" blob type but does not match its shape. Use a different type tag.`,
     )
   }
-  await client.request('PublishBlobs', {blobs: [{cid: result.cid, data: result.data}]})
+  const area = opts.area ?? {space: base58btc.encode(result.signer), area: 'default'}
+  await client.request('PublishBlobs', {blobs: [{cid: result.cid, data: result.data}], ...area})
   return result
 }
 

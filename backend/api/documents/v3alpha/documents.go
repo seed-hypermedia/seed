@@ -13,7 +13,7 @@ import (
 	"seed/backend/config"
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
-	"seed/backend/hmnet"
+	"seed/backend/hmnet/syncing"
 	"seed/backend/storage"
 	"seed/backend/util/apiutil"
 	"seed/backend/util/attrkey"
@@ -30,7 +30,6 @@ import (
 	"time"
 
 	"github.com/invopop/validation"
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
 	"go.uber.org/zap"
@@ -44,20 +43,22 @@ import (
 )
 
 const (
-	defaultPageSize                = 100
-	maxPageSize                    = 2000 // Hard cap on client-requested page sizes; clients wanting more must follow next_page_token.
-	maxPageAllocBuffer             = 400  // Arbitrary limit to prevent allocating too much memory when client requested huge page size.
-	maxQueryDocumentsPageSize      = 1000
-	maxQueryDocumentSorts          = 16
-	maxRedirectHops                = 5 // Matches MAX_REDIRECT_HOPS in frontend/packages/shared/src/redirects.ts.
-	serverModeListVisibilityFilter = `dg.visibility IS NOT 'Private'`
-	indexedAttributeString         = "s"
-	indexedAttributeBool           = "b"
-	indexedAttributeInt            = "i"
+	defaultPageSize           = 100
+	maxPageSize               = 2000 // Hard cap on client-requested page sizes; clients wanting more must follow next_page_token.
+	maxPageAllocBuffer        = 400  // Arbitrary limit to prevent allocating too much memory when client requested huge page size.
+	maxQueryDocumentsPageSize = 1000
+	maxQueryDocumentSorts     = 16
+	maxRedirectHops           = 5 // Matches MAX_REDIRECT_HOPS in frontend/packages/shared/src/redirects.ts.
+	indexedAttributeString    = "s"
+	indexedAttributeBool      = "b"
+	indexedAttributeInt       = "i"
 )
 
+// serverModeListVisibilityFilter keeps documents everyone may read.
+var serverModeListVisibilityFilter = `NOT ` + blob.SQLDocumentClosed("dg.resource")
+
 var authenticatedListVisibilityFilter = `(
-	dg.visibility IS NOT 'Private'
+	NOT ` + blob.SQLDocumentClosed("dg.resource") + `
 	OR ` + blob.SQLCanWriteRootByOwnerID("r.owner") + `
 )`
 
@@ -68,20 +69,21 @@ type Server struct {
 	idx       *blob.Index
 	db        *sqlitex.Pool
 	log       *zap.Logger
-	p2p       *hmnet.Node
+	sync      *syncing.Service
 	telemetry *telemetry.Server
 	hydrated  *hydrateCache
 }
 
 // NewServer creates a new Documents API v3 server.
-func NewServer(cfg config.Base, keys core.KeyStore, idx *blob.Index, db *sqlitex.Pool, log *zap.Logger, p2p *hmnet.Node) *Server {
+// sync pushes resources to peers, and may be nil when nothing pushes.
+func NewServer(cfg config.Base, keys core.KeyStore, idx *blob.Index, db *sqlitex.Pool, log *zap.Logger, sync *syncing.Service) *Server {
 	srv := &Server{
 		cfg:      cfg,
 		keys:     keys,
 		idx:      idx,
 		db:       db,
 		log:      log,
-		p2p:      p2p,
+		sync:     sync,
 		hydrated: newHydrateCache(),
 	}
 
@@ -970,7 +972,7 @@ func (srv *Server) GetDocument(ctx context.Context, in *documents.GetDocumentReq
 		return nil, srv.redirectOrError(ctx, iri, heads, err)
 	}
 
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		if err := srv.denyPrivateDocument(ctx, ns, in.Path); err != nil {
 			return nil, err
 		}
@@ -1037,7 +1039,7 @@ func (srv *Server) cachedDocument(ctx context.Context, iri blob.IRI, ns core.Pri
 		return nil, false, nil //nolint:nilerr // Intentional: fall back to the slow path.
 	}
 
-	if state.Visibility == blob.VisibilityPrivate {
+	if state.Closed {
 		if err := srv.denyPrivateDocument(ctx, ns, path); err != nil {
 			return nil, false, err
 		}
@@ -1067,7 +1069,12 @@ func (srv *Server) GetDocumentInfo(ctx context.Context, in *documents.GetDocumen
 		return nil, err
 	}
 
-	if info.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+	closed, err := sqlitex.QueryOnePool[int](ctx, srv.db, qDocumentInfoClosed(), info.Account, info.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	if closed == 1 {
 		if err := srv.denyPrivateDocument(ctx, ns, in.Path); err != nil {
 			return nil, err
 		}
@@ -1086,6 +1093,10 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	iris := make([]blob.IRI, len(in.Requests))
 	{
 		for i, req := range in.Requests {
+			if req == nil {
+				return nil, status.Errorf(codes.InvalidArgument, "missing document info request at index %d", i)
+			}
+
 			ns, err := core.DecodePrincipal(req.Account)
 			if err != nil {
 				return nil, status.Errorf(codes.InvalidArgument, "failed to decode account %s: %v", req.Account, err)
@@ -1104,26 +1115,49 @@ func (srv *Server) BatchGetDocumentInfo(ctx context.Context, in *documents.Batch
 	}
 
 	out := &documents.BatchGetDocumentInfoResponse{
-		Documents: make([]*documents.DocumentInfo, len(in.Requests)),
+		Documents: make([]*documents.DocumentInfo, 0, len(in.Requests)),
 	}
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
 		lookup := blob.NewLookupCache(conn)
 		for i, iri := range iris {
 			info, err := getDocumentOrMoveInfo(conn, lookup, iri)
 			if err != nil {
+				if in.SkipUnavailable && status.Code(err) == codes.NotFound {
+					deleted, err := isPlainDeletedDocument(conn, iri)
+					if err != nil {
+						return err
+					}
+
+					if deleted {
+						out.Tombstones = append(out.Tombstones, in.Requests[i])
+					}
+
+					continue
+				}
+
 				return fmt.Errorf("failed to get document info for %s: %w", iri, err)
 			}
-			if info.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+
+			closed, err := sqlitex.QueryOne[int](conn, qDocumentInfoClosed(), info.Account, info.Path)
+			if err != nil {
+				return err
+			}
+
+			if closed == 1 {
 				acc, _, err := iri.SpacePath()
 				if err != nil {
 					return err
 				}
 
 				if err := srv.denyPrivateDocumentConn(ctx, conn, acc); err != nil {
+					if in.SkipUnavailable && status.Code(err) == codes.PermissionDenied {
+						continue
+					}
+
 					return err
 				}
 			}
-			out.Documents[i] = info
+			out.Documents = append(out.Documents, info)
 		}
 		return nil
 	}); err != nil {
@@ -1277,7 +1311,7 @@ func (srv *Server) loadDocumentForChange(ctx context.Context, identity blob.IRI,
 
 	// Preparation exposes the base's genesis and dependencies. Check the loaded generation's
 	// visibility, just as GetDocument does, including pinned bases and redirect targets.
-	if doc.Visibility() == blob.VisibilityPrivate {
+	if doc.Closed() {
 		sourceNS, sourcePath, err := source.SpacePath()
 		if err != nil {
 			return nil, err
@@ -1594,6 +1628,7 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 
 	lookup := blob.NewLookupCache(conn)
 
+	var iris []blob.IRI
 	var count int32
 	rows, discard, check := sqlitex.Query(conn, query, args...).All()
 	defer discard(&err)
@@ -1604,12 +1639,15 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 		}
 		count++
 
-		item, err := srv.accountFromRow(row, lookup)
+		item, err := srv.accountFromRow(ctx, conn, row, lookup)
 		if err != nil {
 			return nil, err
 		}
 
 		out.Accounts = append(out.Accounts, item.Proto)
+		if !item.profileOnly {
+			iris = append(iris, blob.IRI("hm://"+item.SpaceID))
+		}
 
 		cursor.ActivityTime = item.LastActivityTime
 		cursor.ID = item.SpaceID
@@ -1620,11 +1658,6 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 
 	// Every account's home document, in one query rather than one per account.
 	{
-		iris := make([]blob.IRI, len(out.Accounts))
-		for i, acc := range out.Accounts {
-			iris[i] = blob.IRI("hm://" + acc.Id)
-		}
-
 		infos, err := getRootDocumentInfos(conn, lookup, iris)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load home document info: %w", err)
@@ -1633,8 +1666,8 @@ func (srv *Server) ListAccounts(ctx context.Context, in *documents.ListAccountsR
 		// Accounts with no home document simply aren't in the map, which leaves
 		// HomeDocumentInfo nil — the same result the per-account lookup produced
 		// when it returned NotFound.
-		for i, acc := range out.Accounts {
-			acc.HomeDocumentInfo = infos[iris[i]]
+		for _, acc := range out.Accounts {
+			acc.HomeDocumentInfo = infos[blob.IRI("hm://"+acc.Id)]
 		}
 	}
 
@@ -1703,7 +1736,7 @@ func (srv *Server) GetAccount(ctx context.Context, in *documents.GetAccountReque
 
 	return sqlitex.Read(ctx, srv.db, func(conn *sqlite.Conn) (*documents.Account, error) {
 		lookup := blob.NewLookupCache(conn)
-		return srv.getAccountByID(conn, lookup, in.Id)
+		return srv.getAccountByID(ctx, conn, lookup, in.Id)
 	})
 }
 
@@ -1733,7 +1766,7 @@ func (srv *Server) BatchGetAccounts(ctx context.Context, in *documents.BatchGetA
 	in.Ids = slices.Compact(in.Ids)
 
 	for _, id := range in.Ids {
-		acc, err := srv.getAccountByID(conn, lookup, id)
+		acc, err := srv.getAccountByID(ctx, conn, lookup, id)
 		if err != nil {
 			if out.Errors == nil {
 				out.Errors = make(map[string][]byte, len(in.Ids))
@@ -1759,7 +1792,8 @@ func (srv *Server) BatchGetAccounts(ctx context.Context, in *documents.BatchGetA
 }
 
 type dbAccount struct {
-	Proto *documents.Account
+	Proto       *documents.Account
+	profileOnly bool
 
 	// Data for pagination.
 	SpaceID          string
@@ -1796,12 +1830,14 @@ func (srv *Server) baseAccountQuery() *dqb.SelectQuery {
 	ORDER BY sb.ts DESC, sb.id DESC
 	LIMIT 1
 ) AS profile`,
+			"spaces.private",
+			"spaces.site_url",
 		).
 		From("spaces").
 		LeftJoin("(SELECT DISTINCT substr(iri, 6, 48) AS id FROM subscriptions) subs", "spaces.id = subs.id")
 }
 
-func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, id string) (out *documents.Account, err error) {
+func (srv *Server) getAccountByID(ctx context.Context, conn *sqlite.Conn, lookup *blob.LookupCache, id string) (out *documents.Account, err error) {
 	acc, err := core.DecodePrincipal(id)
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to decode account %s: %v", id, err)
@@ -1813,11 +1849,14 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 	rows, discard, check := sqlitex.Query(conn, qb.String(), id).All()
 	defer discard(&err)
 	for row := range rows {
-		item, err := srv.accountFromRow(row, lookup)
+		item, err := srv.accountFromRow(ctx, conn, row, lookup)
 		if err != nil {
 			return nil, err
 		}
 		out = item.Proto
+		if item.profileOnly {
+			return out, nil
+		}
 		break
 	}
 	if err := check(); err != nil {
@@ -1847,7 +1886,7 @@ func (srv *Server) getAccountByID(conn *sqlite.Conn, lookup *blob.LookupCache, i
 	return out, nil
 }
 
-func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*dbAccount, error) {
+func (srv *Server) accountFromRow(ctx context.Context, conn *sqlite.Conn, row *sqlite.Stmt, lookup *blob.LookupCache) (*dbAccount, error) {
 	seq := sqlite.NewIncrementor(0)
 	var (
 		spaceID          = row.ColumnText(seq())
@@ -1860,22 +1899,42 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		isUnread         = row.ColumnInt64(seq()) > 0
 		metadataJSON     = row.ColumnBytesUnsafe(seq())
 		profileRaw       = row.ColumnBytesUnsafe(seq())
+		private          = row.ColumnInt(seq()) != 0
+		siteURL          = row.ColumnText(seq())
 	)
 
+	// An invitee needs the public Profile and its site, not the private home
+	// document or the space's comment activity.
+	profileOnly := false
+	if private && srv.cfg.ServerMode {
+		space, err := core.DecodePrincipal(spaceID)
+		if err != nil {
+			return nil, err
+		}
+		allowed, err := srv.canReadPrivateConn(ctx, conn, space)
+		if err != nil {
+			return nil, err
+		}
+		profileOnly = !allowed
+	}
+
 	var attrs blob.DocIndexedAttrs
-	if len(metadataJSON) > 0 {
+	if !profileOnly && len(metadataJSON) > 0 {
 		if err := json.Unmarshal(metadataJSON, &attrs); err != nil {
 			srv.log.Warn("Unmarshal error", zap.Any("metadataJSON", metadataJSON), zap.Error(err))
 		}
 	}
 
 	metadata := attrs.PublicMap()
+	if siteURL != "" {
+		metadata["siteUrl"] = siteURL
+	}
 
 	var (
 		latestCommentID   string
 		latestCommentTime *timestamppb.Timestamp
 	)
-	if lastCommentID != 0 {
+	if !profileOnly && lastCommentID != 0 {
 		lc, err := lookup.CID(lastCommentID)
 		if err != nil {
 			return nil, fmt.Errorf("accountFromRow: %w", err)
@@ -1896,8 +1955,9 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 	}
 
 	item := &documents.Account{
-		Id:       spaceID,
-		Metadata: metastruct,
+		Id:        spaceID,
+		IsPrivate: private,
+		Metadata:  metastruct,
 		ActivitySummary: &documents.ActivitySummary{
 			CommentCount:      int32(commentCount), //nolint:gosec
 			LatestCommentId:   latestCommentID,
@@ -1908,6 +1968,9 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 		IsSubscribed: isSubscribed,
 	}
 
+	if profileOnly {
+		item.ActivitySummary = nil
+	}
 	if len(profileRaw) > 0 {
 		var p dbProfile
 
@@ -1940,6 +2003,7 @@ func (srv *Server) accountFromRow(row *sqlite.Stmt, lookup *blob.LookupCache) (*
 
 	return &dbAccount{
 		Proto:            item,
+		profileOnly:      profileOnly,
 		SpaceID:          spaceID,
 		LastActivityTime: lastActivityTime,
 	}, nil
@@ -1986,12 +2050,12 @@ func (srv *Server) UpdateProfile(ctx context.Context, in *documents.UpdateProfil
 		return nil, status.Errorf(codes.PermissionDenied, "only the account's own key can sign its profile: key '%s' is not account '%s'", kp.Principal(), acc)
 	}
 
-	sb, err := blob.NewProfile(kp, in.Profile.Name, blob.URI(in.Profile.Icon), in.Profile.Description, acc, cclock.New().MustNow())
+	sb, err := blob.NewProfile(kp, in.Profile.Name, blob.URI(in.Profile.Icon), in.Profile.Description, blob.ProfileSettings{}, cclock.New().MustNow())
 	if err != nil {
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, sb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, sb); err != nil {
 		return nil, fmt.Errorf("failed to save profile blob: %w", err)
 	}
 
@@ -2296,6 +2360,26 @@ func getDocumentOrMoveInfo(conn *sqlite.Conn, lookup *blob.LookupCache, iri blob
 	return nil, moveErr
 }
 
+// isPlainDeletedDocument is called only after both live and move-redirect info
+// returned NotFound. Read the latest indexed generation in the same batch DB
+// transaction: a confirmed deletion is distinct from an absent Card target.
+func isPlainDeletedDocument(conn *sqlite.Conn, iri blob.IRI) (deleted bool, err error) {
+	rows, discard, check := sqlitex.Query(conn, `
+        SELECT dg.is_deleted FROM resources r
+        JOIN document_generations dg ON dg.resource = r.id
+        WHERE r.iri = ? ORDER BY dg.generation DESC LIMIT 1`, iri).All()
+	defer discard(&err)
+	for row := range rows {
+		return row.ColumnInt(0) != 0, nil
+	}
+
+	if err := check(); err != nil {
+		return false, err
+	}
+
+	return false, nil
+}
+
 // listedDocumentInfoFromRow decodes a list row like [documentInfoFromRow] and then makes a
 // republished document present its target's display fields. Every listing must use it: a
 // republish Ref has no content of its own, so its bare row carries the redirect target but empty
@@ -2347,7 +2431,13 @@ func fillRepublishDisplayFields(conn *sqlite.Conn, lookup *blob.LookupCache, inf
 			}
 			return err
 		}
-		if target.Visibility == documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE {
+
+		closed, err := sqlitex.QueryOne[int](conn, qDocumentInfoClosed(), target.Account, target.Path)
+		if err != nil {
+			return err
+		}
+
+		if closed == 1 {
 			return nil
 		}
 
@@ -2391,7 +2481,7 @@ func documentsQuery(liveness string) *dqb.SelectQuery {
 			// instead of dg.last_activity_time, which misses comments made on the
 			// document's previous paths.
 			"MAX(COALESCE(agg.last_comment_time, 0), dg.last_alive_ref_time) AS activity_time",
-			"dg.visibility",
+			blob.SQLDocumentVisibility("dg.resource")+" AS visibility",
 		).
 		// CROSS JOIN forces the join order: seek resources by IRI first, then probe
 		// document_generations by its (resource, ...) primary key. Left to itself, the
@@ -2742,11 +2832,44 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, err
 	}
 
+	iri, err := blob.NewIRI(ns, in.Path)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid path: %v", err)
+	}
+
+	latestRefTime, latestGeneration, err := srv.latestRefAtPath(ctx, iri)
+	if err != nil {
+		return nil, err
+	}
+
 	var ts time.Time
 	if in.Timestamp != nil {
 		ts = in.Timestamp.AsTime().Round(blob.ClockPrecision)
 	} else {
+		// A Ref only replaces the Refs it orders after. A fresh clock can return the same
+		// millisecond as a Ref signed just before, or an earlier one than a Ref from a device
+		// whose clock runs ahead, and then a delete or a move would silently do nothing.
 		ts = cclock.New().MustNow()
+		if next := latestRefTime.Add(blob.ClockPrecision); ts.Before(next) {
+			ts = next
+		}
+	}
+
+	// A new Ref stays in the document's area. A Ref for a private document must stay
+	// private, or it would make the document public, so a Private Ref this node holds
+	// but hasn't applied yet counts too.
+	private, err := srv.idx.HasPrivateRef(ctx, iri)
+	if err != nil {
+		return nil, err
+	}
+
+	visibility, err := srv.idx.GetDocumentVisibility(ctx, ns, in.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	if private {
+		visibility = blob.VisibilityPrivate
 	}
 
 	var refBlob blob.Encoded[*blob.Ref]
@@ -2778,7 +2901,7 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			}
 		}
 
-		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, heads, ts, blob.VisibilityPublic)
+		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, heads, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
@@ -2797,12 +2920,16 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			return nil, status.Errorf(codes.InvalidArgument, "failed to parse genesis: %v", err)
 		}
 
-		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, nil, ts, blob.VisibilityPublic)
+		refBlob, err = blob.NewRef(kp, in.Generation, genesis, ns, in.Path, nil, ts, visibility)
 		if err != nil {
 			return nil, err
 		}
 
 	case *documents.RefTarget_Redirect_:
+		if visibility == blob.VisibilityPrivate {
+			return nil, status.Errorf(codes.FailedPrecondition, "private documents can't be redirected")
+		}
+
 		var targetSpace core.Principal
 		if rt.Redirect.Account == "" {
 			targetSpace = ns
@@ -2813,9 +2940,10 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 			}
 		}
 
+		// A redirect starts a generation of its own, which must be above every generation at the
+		// path to become the current one.
 		if in.Generation == 0 {
-			clock := cclock.New()
-			in.Generation = clock.MustNow().UnixMilli()
+			in.Generation = max(ts.UnixMilli(), latestGeneration+1)
 		}
 
 		if _, err := blob.NewIRI(targetSpace, rt.Redirect.Path); err != nil {
@@ -2850,12 +2978,42 @@ func (srv *Server) CreateRef(ctx context.Context, in *documents.CreateRefRequest
 		return nil, fmt.Errorf("BUG: unhandled ref target type %T", rt)
 	}
 
-	if err := srv.idx.Put(ctx, refBlob); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, refBlob); err != nil {
 		return nil, err
 	}
 
 	return refToProto(refBlob.CID, refBlob.Decoded)
 }
+
+// latestRefAtPath returns the timestamp of the newest Ref this node has indexed for the resource,
+// and the highest generation the resource has. Both are zero for a resource the node doesn't know.
+func (srv *Server) latestRefAtPath(ctx context.Context, iri blob.IRI) (ts time.Time, generation int64, err error) {
+	conn, release, err := srv.db.ReadConn(ctx)
+	if err != nil {
+		return ts, 0, err
+	}
+	defer release()
+
+	var tsMillis int64
+
+	if err := sqlitex.Exec(conn, qLatestRefAtPath(), func(stmt *sqlite.Stmt) error {
+		tsMillis = stmt.ColumnInt64(0)
+		generation = stmt.ColumnInt64(1)
+		return nil
+	}, iri); err != nil {
+		return ts, 0, err
+	}
+
+	return time.UnixMilli(tsMillis), generation, nil
+}
+
+var qLatestRefAtPath = dqb.Str(`
+	SELECT
+		COALESCE((SELECT MAX(sb.ts) FROM structural_blobs sb WHERE sb.resource = r.id AND sb.type = 'Ref'), 0),
+		COALESCE((SELECT MAX(dg.generation) FROM document_generations dg WHERE dg.resource = r.id), 0)
+	FROM resources r
+	WHERE r.iri = :iri
+`)
 
 // GetRef implements Documents API v3.
 func (srv *Server) GetRef(ctx context.Context, in *documents.GetRefRequest) (*documents.Ref, error) {
@@ -2989,7 +3147,7 @@ func (srv *Server) CreateAlias(ctx context.Context, in *documents.CreateAliasReq
 		return nil, err
 	}
 
-	if err := srv.idx.Put(ctx, sb); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, sb); err != nil {
 		return nil, err
 	}
 
@@ -3080,12 +3238,12 @@ func (srv *Server) ensureProfileGenesis(ctx context.Context, kp *core.KeyPair) e
 		return err
 	}
 
-	ebr, err := blob.NewRef(kp, 0, ebc.CID, space, path, []cid.Cid{ebc.CID}, blob.ZeroUnixTime(), blob.VisibilityPublic)
+	ebr, err := blob.NewRef(kp, 0, ebc.CID, space, path, []cid.Cid{ebc.CID}, blob.ZeroUnixTime(), blob.VisibilityDefault)
 	if err != nil {
 		return err
 	}
 
-	if err := srv.idx.PutMany(ctx, []blocks.Block{ebc, ebr}); err != nil {
+	if err := srv.idx.PlaceLocal(ctx, ebc, ebr); err != nil {
 		return err
 	}
 
@@ -3133,6 +3291,7 @@ func (srv *Server) loadDocumentFrom(ctx context.Context, identity, source blob.I
 	changes, check := srv.idx.IterChanges(ctx, source, heads)
 	for ch := range changes {
 		doc.SetVisibility(ch.Visibility)
+		doc.SetClosed(ch.Closed)
 		if doc.Generation.IsSet() {
 			if doc.Generation.Value() != ch.Generation {
 				err = fmt.Errorf("BUG: IterChanges returned changes with different generations")
@@ -3383,3 +3542,9 @@ func DocumentToListItem(doc *documents.Document) *documents.DocumentInfo {
 		NavigationCards: doc.NavigationCards,
 	}
 }
+
+// qDocumentInfoClosed reports whether not everyone may read the document a
+// DocumentInfo describes, by its account and path.
+var qDocumentInfoClosed = dqb.Q(func() string {
+	return `SELECT ` + blob.SQLDocumentClosed(`(SELECT id FROM resources WHERE iri = 'hm://' || ?1 || ?2)`)
+})

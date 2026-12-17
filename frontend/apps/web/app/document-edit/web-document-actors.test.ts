@@ -20,12 +20,15 @@ import {
 } from './web-document-actors'
 import {_resetWebDocDraftDBForTesting, getWebDocDraft, listWebDocDraftsForDoc, putWebDocDraft} from './web-draft-db'
 
-const enqueueWebDocumentCardCleanupMock = vi.hoisted(() => vi.fn(async () => ({enqueued: true})))
+const enqueueWebDocumentCardCleanupMock = vi.hoisted(() =>
+  vi.fn(async () => ({enqueued: true, jobId: 'maintenance-job'})),
+)
+const releaseWebDocumentCardCleanupMock = vi.hoisted(() => vi.fn(async () => {}))
 const inviteDomainMock = vi.hoisted(() => vi.fn())
 vi.mock('../models/domain-publishing', () => ({inviteWebDomainPublication: inviteDomainMock}))
 
 vi.mock('./web-document-card-cleanup', () => ({
-  releaseWebDocumentCardCleanup: vi.fn(async () => {}),
+  releaseWebDocumentCardCleanup: releaseWebDocumentCardCleanupMock,
   enqueueWebDocumentCardCleanup: enqueueWebDocumentCardCleanupMock,
 }))
 
@@ -78,7 +81,7 @@ function makeBaselineDoc(content: HMBlockNode[] = [], overrides: Partial<HMDocum
     metadata: {},
     content,
     detachedBlocks: {navigation: null} as any,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...overrides,
   } as unknown as HMDocument
 }
@@ -264,7 +267,7 @@ describe('publishWebDocument', () => {
       label: 'new public home',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: true,
@@ -273,7 +276,7 @@ describe('publishWebDocument', () => {
       label: 'new home from placeholder',
       path: [`-${draftId}`],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: true,
@@ -282,7 +285,7 @@ describe('publishWebDocument', () => {
       label: 'existing home',
       path: [],
       initial: 'document',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: undefined,
       invited: false,
@@ -300,7 +303,7 @@ describe('publishWebDocument', () => {
       label: 'previous publication baseline',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: ['older-head'],
       siteUrl: undefined,
       invited: false,
@@ -309,7 +312,7 @@ describe('publishWebDocument', () => {
       label: 'already chosen domain',
       path: [],
       initial: 'not-found',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       deps: [],
       siteUrl: 'https://existing.example',
       invited: false,
@@ -323,7 +326,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {name: 'New space', ...(scenario.siteUrl ? {siteUrl: scenario.siteUrl} : {})},
       deps: scenario.deps,
-      visibility: scenario.visibility as 'PUBLIC' | 'PRIVATE',
+      visibility: scenario.visibility as 'DEFAULT' | 'PRIVATE',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -365,7 +368,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {name: 'Draft'},
       deps: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -395,7 +398,7 @@ describe('publishWebDocument', () => {
       content: [],
       metadata: {},
       deps: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       navigation: null,
       locationUid: OWNER,
       locationPath: [],
@@ -736,7 +739,7 @@ describe('publishWebDocument', () => {
       locationPath: [],
       editUid: OWNER,
       editPath: [`-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -776,6 +779,50 @@ describe('publishWebDocument', () => {
     expect(finalResourceCall[1].path).toEqual(['hello-web'])
   })
 
+  it.each(['save-fails', 'release-fails', 'queued'] as const)(
+    'keeps publication and maintenance outcomes distinct: %s',
+    async (scenario) => {
+      const docId = makeDocId(OWNER, ['parent', `-${draftId}`])
+      await putWebDocDraft({
+        draftId,
+        docId: docId.id,
+        signingAccountId: OWNER,
+        content: [paragraph('p', 'Text')],
+        metadata: {name: 'Child'},
+        deps: [],
+        navigation: null,
+        locationUid: OWNER,
+        locationPath: ['parent'],
+        editUid: OWNER,
+        editPath: docId.path!,
+        visibility: 'DEFAULT',
+        cursorPosition: null,
+      })
+      const request = vi.fn(async (key: string, id: any) => {
+        if (key === 'PrepareDocumentChange') return {unsignedChange: createTestUnsignedChangeBytes()}
+        if (key === 'Resource' && id.id === docId.id) return {type: 'not-found'}
+        return {type: 'document', document: makeBaselineDoc([], {version: id.version || 'parent-version'})}
+      })
+      const deps = makeDeps({docId, request})
+      if (scenario === 'save-fails') enqueueWebDocumentCardCleanupMock.mockRejectedValueOnce(new Error('disk full'))
+      if (scenario === 'release-fails') releaseWebDocumentCardCleanupMock.mockRejectedValueOnce(new Error('offline'))
+      if (scenario === 'save-fails') {
+        await expect(publishWebDocument({...baseInput, documentId: docId}, deps)).rejects.toThrow('disk full')
+        expect(deps.client.publish).not.toHaveBeenCalled()
+        expect(await getWebDocDraft(draftId)).not.toBeNull()
+      } else {
+        const result = await publishWebDocument({...baseInput, documentId: docId}, deps)
+        expect(deps.client.publish).toHaveBeenCalledOnce()
+        expect((result as any).publicationOutcome).toMatchObject({
+          status: 'published',
+          receipt: {version: result.version},
+          maintenance: {status: scenario === 'queued' ? 'pending' : 'needs-attention', jobIds: ['maintenance-job']},
+        })
+        expect(await getWebDocDraft(draftId)).toBeNull()
+      }
+    },
+  )
+
   it('first-publish public child document enqueues parent card creation after publish succeeds', async () => {
     const docId = makeDocId(OWNER, ['parent', `-${draftId}`])
     const after = makeBaselineDoc([], {path: '/parent/hello-web'})
@@ -792,7 +839,7 @@ describe('publishWebDocument', () => {
       locationPath: ['parent'],
       editUid: OWNER,
       editPath: ['parent', `-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -846,7 +893,7 @@ describe('publishWebDocument', () => {
       locationPath: ['parent'],
       editUid: OWNER,
       editPath: ['parent', `-${draftId}`],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 
@@ -964,7 +1011,7 @@ describe('publishWebDocument', () => {
       locationPath: [],
       editUid: OWNER,
       editPath: [],
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       cursorPosition: null,
     })
 

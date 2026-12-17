@@ -1,6 +1,7 @@
 'use strict'
 // https://github.com/advisories/GHSA-g3hv-75wg-m249
 // https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
+// https://github.com/advisories/GHSA-qxr8-q827-836c
 const assert = require('node:assert/strict')
 const {test} = require('node:test')
 const fs = require('node:fs')
@@ -75,10 +76,7 @@ for (const directory of packages) {
           const pattern = Array(10).fill('**/../a/b').join('/')
           if (major >= 11) {
             // v11 rejects excessive expansion instead of returning a truncated set.
-            assert.throws(
-              () => new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64}),
-              RangeError,
-            )
+            assert.throws(() => new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64}), RangeError)
           } else {
             const bounded = new Minimatch(pattern, {optimizationLevel: 2, braceExpandMax: 64})
             assert.equal(bounded.set.length, 64)
@@ -87,6 +85,7 @@ for (const directory of packages) {
           // v11 keeps range expansion lazy; matching the upper bound still works.
           assert.equal(large.set.length, major >= 11 ? 1 : 2000)
           assert.ok(large.match('y/999'))
+          assert.equal(large.match('y/1000'), false)
         }
       } else if (major >= 9) {
         const controller = new AbortController()
@@ -144,5 +143,19 @@ for (const directory of packages) {
         }
       }
     })
+    if (metadata.name === 'glob' && major >= 13) {
+      test(`${directory}/${file}: ignore patterns respect expansion bounds`, async () => {
+        const glob = await import(pathToFileURL(resolve(directory, file)))
+        assert.deepEqual(glob.globSync('package.json', {ignore: ['package.json']}), [])
+        for (const [groups, options] of [
+          [14, {}],
+          [10, {braceExpandMax: 64}],
+        ]) {
+          const ignore = Array.from({length: groups}, (_, i) => `**/../x${i}/y${i}`).join('/')
+          assert.throws(() => glob.globSync('package.json', {...options, ignore}), RangeError)
+          await assert.rejects(async () => glob.glob('package.json', {...options, ignore}), RangeError)
+        }
+      })
+    }
   }
 }

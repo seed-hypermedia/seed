@@ -1,6 +1,7 @@
-import {HMBlockNode} from '@seed-hypermedia/client/hm-types'
+import {HMBlockNode, HMDocument} from '@seed-hypermedia/client/hm-types'
 import {describe, expect, it} from 'vitest'
-import {getDraftMentionRefs, getDraftNodesOutline, getNodesOutline} from '../outline'
+import {getDraftMentionRefs, getDraftNodesOutline, getNodesOutline, getOutlineEmbedLinks} from '../outline'
+import {hmId} from '../utils'
 
 function getDraftOutline(blocks: any[], resolvedNames?: Record<string, string>) {
   return getDraftNodesOutline(blocks, undefined, undefined, resolvedNames)
@@ -276,5 +277,109 @@ describe('getNodesOutline', () => {
     ]
     const names = {'account:hm://alice': 'Alice', 'hm://site/doc': 'Roadmap'}
     expect(getNodesOutline(blocks, undefined, undefined, names)[0]!.title).toBe('🌱 Alice and Roadmap')
+  })
+
+  const embedBlock = (link: string): HMBlockNode => ({
+    block: {id: 'embed-1', type: 'Embed', link, text: '', attributes: {view: 'Content'}},
+    children: [],
+  })
+
+  it('leaves out an embed whose document is not loaded, such as a comment', () => {
+    const blocks: HMBlockNode[] = [
+      {block: {id: 'h1', type: 'Heading', text: 'Notes', attributes: {}}, children: []},
+      embedBlock('hm://z6MkAuthor/z6KaComment'),
+    ]
+    expect(getNodesOutline(blocks)).toEqual([expect.objectContaining({id: 'h1', title: 'Notes'})])
+  })
+
+  const heading = (id: string, text: string, children: HMBlockNode[] = []): HMBlockNode => ({
+    block: {id, type: 'Heading', text, attributes: {}},
+    children,
+  })
+  const doc = (name: string | undefined, content: HMBlockNode[]) =>
+    ({metadata: {name}, path: '/plan', content}) as unknown as HMDocument
+
+  it('lists an embedded document by its name, with its headings marked as shown by the embed', () => {
+    const link = 'hm://z6MkSite/plan'
+    const plan = doc('Plan', [heading('p1', 'Goals', [heading('p2', 'First goal')])])
+    expect(getNodesOutline([embedBlock(link)], undefined, {[link]: plan})).toMatchObject([
+      {
+        id: 'embed-1',
+        title: 'Plan',
+        children: [
+          {id: 'p1', title: 'Goals', embedBlockId: 'embed-1', children: [{id: 'p2', embedBlockId: 'embed-1'}]},
+        ],
+      },
+    ])
+  })
+
+  it('points headings of nested embeds at the embed block of the page', () => {
+    const planLink = 'hm://z6MkSite/plan'
+    const notesLink = 'hm://z6MkSite/notes'
+    const inner = {...embedBlock(notesLink), block: {...embedBlock(notesLink).block, id: 'inner-embed'}} as HMBlockNode
+    const embeds = {[planLink]: doc('Plan', [inner]), [notesLink]: doc('Notes', [heading('n1', 'Today')])}
+    const [plan] = getNodesOutline([embedBlock(planLink)], undefined, embeds)
+    expect(plan!.children).toMatchObject([
+      {id: 'inner-embed', embedBlockId: 'embed-1', children: [{id: 'n1', embedBlockId: 'embed-1'}]},
+    ])
+  })
+
+  it('lists headings under an embedded heading only when the embed shows them', () => {
+    const plan = doc('Plan', [heading('p1', 'Goals', [heading('p2', 'First goal')])])
+    const outlineOf = (link: string) => getNodesOutline([embedBlock(link)], undefined, {[link]: plan})
+    expect(outlineOf('hm://z6MkSite/plan#p1')).toMatchObject([{id: 'embed-1', title: 'Goals', children: []}])
+    expect(outlineOf('hm://z6MkSite/plan#p1+')).toMatchObject([
+      {id: 'embed-1', title: 'Goals', children: [{id: 'p2', title: 'First goal'}]},
+    ])
+  })
+
+  it.each(['Card', 'Link', 'Comments'] as const)('leaves out a %s embed, which shows no content', (view) => {
+    const link = 'hm://z6MkSite/plan'
+    const block = embedBlock(link)
+    const blocks = [{...block, block: {...block.block, attributes: {view}}}] as HMBlockNode[]
+    expect(getNodesOutline(blocks, undefined, {[link]: doc('Plan', [heading('p1', 'Goals')])})).toEqual([])
+    expect(getOutlineEmbedLinks(blocks)).toEqual([])
+  })
+
+  it('leaves out a document embedded in itself', () => {
+    const link = 'hm://z6MkSite/plan'
+    const content = [heading('p1', 'Goals'), embedBlock(link)]
+    const outline = getNodesOutline(content, hmId('z6MkSite', {path: ['plan']}), {[link]: doc('Plan', content)})
+    expect(outline.map((node) => node.id)).toEqual(['p1'])
+  })
+})
+
+describe('getOutlineEmbedLinks', () => {
+  it('collects each embed link once, from published and draft blocks', () => {
+    const embed = (link: string) => ({block: {id: link, type: 'Embed', link, text: '', attributes: {}}, children: []})
+    const parent = {block: {id: 'h1', type: 'Heading', text: 'A', attributes: {}}, children: [embed('hm://a/x')]}
+    expect(getOutlineEmbedLinks([parent, embed('hm://a/x'), embed('hm://a/y')] as any)).toEqual([
+      'hm://a/x',
+      'hm://a/y',
+    ])
+    expect(
+      getOutlineEmbedLinks([
+        {id: 'p', type: 'paragraph', props: {}, children: [{id: 'e', type: 'embed', props: {url: 'hm://a/x'}}]},
+      ] as any),
+    ).toEqual(['hm://a/x'])
+  })
+})
+
+describe('getDraftNodesOutline embeds', () => {
+  it('leaves out an embed whose document is not loaded', () => {
+    const blocks = [{id: 'embed-1', type: 'embed', props: {url: 'hm://z6MkAuthor/z6KaComment', view: 'Content'}}]
+    expect(getDraftOutline(blocks)).toEqual([])
+  })
+
+  it('lists an embedded document with its headings', () => {
+    const url = 'hm://z6MkSite/plan'
+    const plan = {
+      metadata: {name: 'Plan'},
+      content: [{block: {id: 'p1', type: 'Heading', text: 'Goals', attributes: {}}, children: []}],
+    } as unknown as HMDocument
+    const blocks = [{id: 'embed-1', type: 'embed', props: {url, view: 'Content'}}] as any
+    expect(getDraftNodesOutline(blocks, undefined, {[url]: plan})).toMatchObject([
+      {id: 'embed-1', title: 'Plan', children: [{id: 'p1', title: 'Goals', embedBlockId: 'embed-1'}]},
+    ])
   })
 })

@@ -81,7 +81,7 @@ afterEach(() => {
 function makeDoc(
   path: string[],
   name: string,
-  opts: {type?: string; isCollection?: boolean; visibility?: 'PUBLIC' | 'PRIVATE'; updateTime?: string} = {},
+  opts: {type?: string; isCollection?: boolean; visibility?: 'DEFAULT' | 'PRIVATE'; updateTime?: string} = {},
 ): HMDocumentInfo {
   const id = hmId('site', {path})
   return {
@@ -103,7 +103,7 @@ function makeDoc(
     },
     generationInfo: {genesis: 'genesis', generation: 1n},
     metadata: opts.type ? {name, type: opts.type} : {name},
-    visibility: opts.visibility ?? 'PUBLIC',
+    visibility: opts.visibility ?? 'DEFAULT',
     isCollection: opts.isCollection,
   } as HMDocumentInfo
 }

@@ -80,16 +80,21 @@ vi.mock('@shm/shared/models/entity', () => ({
         // The pinned version still has the quoted block; the latest version does not.
         content: id?.version ? [blockNode] : [],
         version: id?.version ?? 'version-1',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     },
     isInitialLoading: false,
     isError: false,
     isTombstone: false,
   }),
-  useAccount: () => ({data: null, isLoading: false}),
+  useAccount: (uid: string | null | undefined) => ({
+    data: uid && privateSpaces.has(uid) ? {isPrivate: true} : null,
+    isLoading: false,
+  }),
   useResources: () => [],
 }))
+
+const privateSpaces = vi.hoisted(() => new Set<string>())
 
 vi.mock('@shm/shared/models/interaction-summary', () => ({
   useInteractionSummary: () => ({data: null}),
@@ -167,6 +172,7 @@ let root: Root
 
 beforeEach(() => {
   routeLinkMock.mockReset()
+  privateSpaces.clear()
   currentRoute.value = {key: 'document', id: hmId('uid-1', {path: ['doc']})}
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -284,11 +290,33 @@ function renderHmLinkEmbed(openOnClick: boolean) {
   }
 
   act(() => {
-    root.render(<BlockEmbedLink block={block} parentBlockId={null} openOnClick={openOnClick} />)
+    root.render(
+      <TooltipProvider>
+        <BlockEmbedLink block={block} parentBlockId={null} openOnClick={openOnClick} />
+      </TooltipProvider>,
+    )
   })
 
   return {docId}
 }
+
+describe('HM link embed privacy', () => {
+  const spaceLock = () =>
+    container.querySelector('[aria-label="Only this space\'s members can see it, because the space is private."]')
+
+  it('locks a link to a document of a private space', () => {
+    privateSpaces.add('uid-target')
+    renderHmLinkEmbed(true)
+
+    expect(spaceLock()).not.toBeNull()
+  })
+
+  it('shows no lock on a link to a document of a public space', () => {
+    renderHmLinkEmbed(true)
+
+    expect(spaceLock()).toBeNull()
+  })
+})
 
 describe('HM link embed title navigation', () => {
   it('preserves the active panel for title-only navigation', () => {
@@ -323,7 +351,7 @@ function renderBlockEmbedContentComment(fragment = false, threadRoot?: string) {
     content: [],
     createTime: {seconds: 0, nanos: 0},
     updateTime: {seconds: 0, nanos: 0},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...(threadRoot ? {threadRoot} : {}),
   }
   const block: HMBlockEmbed = {

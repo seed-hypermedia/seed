@@ -18,6 +18,7 @@ import {
   type ConfirmedChildDeletion,
 } from '@shm/shared/utils/confirmed-child-deletion'
 import {getDraftOverridesAfterPublish, hasDraftCards} from '@shm/shared/utils/document-changes'
+import {getDocumentReferenceLinks} from '@shm/shared/utils/document-card-cleanup'
 import {appResourceKind} from '@shm/ui/apps/tabs'
 // import {InlineNewDocumentCard} from '@/components/inline-new-document-card'
 import {useFollowProfileIntent} from '@/components/desktop-intents'
@@ -42,6 +43,7 @@ import {useGatewayUrl, useGatewayUrlStream} from '@/models/gateway-settings'
 import {useHostSession} from '@/models/host'
 import {usePushAfterAction} from '@/models/push-after-action'
 import {useOpenUrl} from '@/open-url'
+import {prefetchSeedSiteLinks} from '@/seed-site-links'
 import {useSelectedAccount, useSelectedAccountId} from '@/selected-account'
 import {reportTelemetry, telemetryKeyForId, TelemetryStage} from '@/telemetry'
 import {client} from '@/trpc'
@@ -49,6 +51,8 @@ import {useHackyAuthorsSubscriptions} from '@/use-hacky-authors-subscriptions'
 import {convertBlocksToMarkdown} from '@/utils/blocks-to-markdown'
 import {getPublishedResourceIdForDraftRoute} from '@/utils/draft-route'
 import {fileUpload} from '@/utils/file-upload'
+import {areaForVisibility} from '@seed-hypermedia/client/areas'
+import {setUploadArea} from '@shm/shared/upload-area'
 import {useNavigate} from '@/utils/useNavigate'
 import {useBroadcastWindowEvent, useListenAppEvent} from '@/utils/window-events'
 import {
@@ -595,7 +599,7 @@ export default function DesktopResourcePage() {
           editUid: isReservedPublicDraft ? undefined : input.editUid || undefined,
           editPath: isReservedRouteDraft ? (isReservedPrivateDraft ? currentPath : []) : input.editPath,
         }
-        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'PUBLIC')
+        const draftVisibility = existingDraft?.visibility ?? (isReservedPrivateDraft ? 'PRIVATE' : 'DEFAULT')
         const anchors = resolveDraftWriteAnchors(existingDraft, {
           locationUid: defaultAnchors.locationUid,
           locationPath: defaultAnchors.locationPath,
@@ -685,42 +689,18 @@ export default function DesktopResourcePage() {
         // inside `usePublishResource` so both the unified-editor flow and the
         // legacy draft-route flow share the same logic. We just hand it the
         // raw route id.
-        const pendingDeletionJobs: string[] = []
-        for (const confirmation of input.confirmedChildDeletions || []) {
-          const queued = await client.documentCardCleanup.enqueue
-            .mutate({
-              operation: 'delete-child',
-              sourceDocumentId: confirmation.childId.id,
-              parentDocumentId: input.documentId.id,
-              approvedSubtree: confirmation.documents,
-              authorizingParentVersion: 'pending-publication',
-              awaitingPrimary: {documentId: input.documentId.id, expectedType: 'document'},
-              signingAccountUid: input.publishAccountUid || '',
-              capabilityId: capability?.role === 'owner' ? undefined : capability?.id,
-            })
-            .catch((error) => {
-              console.error('Parent published, but confirmed deletion could not be queued', error)
-              toast.error(
-                'Parent published. Confirmed child deletions need manual review because maintenance could not be saved.',
-              )
-            })
-          if (queued?.jobId) pendingDeletionJobs.push(queued.jobId)
-        }
         const result = await publishResourceRef.current.mutateAsync({
           draft: draftData,
           destinationId: input.documentId,
           accountId: input.publishAccountUid || '',
           pathOverride: input.pathOverride,
+          confirmedChildDeletions: input.confirmedChildDeletions,
         })
 
         const oldRouteId = input.documentId
         const newRouteId = hmId(result.account, {
           path: entityQueryPathToHmIdPath(result.path),
         })
-        for (const jobId of pendingDeletionJobs)
-          await client.documentCardCleanup.release
-            .mutate({jobId, authorizingParentVersion: result.version})
-            .catch(console.error)
         const pathChanged = oldRouteId.id !== newRouteId.id
 
         // If the URL changed (first publish from `-${draftId}` → real slug),
@@ -900,6 +880,22 @@ export default function DesktopResourcePage() {
   // Hooks for options dropdown
   const resource = useResource(documentResourceId)
   const doc = resource.data?.type === 'document' ? resource.data.document : undefined
+  // Look up linked Seed sites as soon as the document loads, so clicking a link never waits.
+  useEffect(() => {
+    if (doc?.content) prefetchSeedSiteLinks(getDocumentReferenceLinks(doc.content))
+  }, [doc?.content])
+
+  // Files uploaded while editing go into the document's area: the private
+  // area for a private document, the default area otherwise.
+  const uploadSpace = existingDraftRecord?.locationUid || docId.uid
+  const uploadPrivate =
+    doc?.visibility === 'PRIVATE' ||
+    draftData?.visibility === 'PRIVATE' ||
+    isPrivateDraftPathSegment(docId.path?.at(-1))
+  useEffect(() => {
+    setUploadArea(areaForVisibility(uploadSpace, uploadPrivate ? 'Private' : undefined))
+    return () => setUploadArea(null)
+  }, [uploadSpace, uploadPrivate])
   lastPublishedContentRef.current = useMemo(
     () => (doc?.content ? hmBlocksToEditorContent(doc.content, {childrenType: 'Group'}) : null),
     [doc],

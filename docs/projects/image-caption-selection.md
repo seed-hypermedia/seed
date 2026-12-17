@@ -193,7 +193,7 @@ Five phases. Phases 1–3 are the shippable core; 4 and 5 gate the production pu
 - CDP mobile emulation at 390×844, dsf 2, touch on. Long-press caption text; selection handles; range action bubble
   appears and is tappable; soft keyboard opening and the resulting visual-viewport resize; caption Enter.
 - Real mouse dragging is unreliable under CDP mobile emulation — set the native DOM selection and the PM selection, then
-  dispatch `mouseup`, as documented in the testing-editor-harness skill.
+  dispatch `mouseup`.
 
 **Total: ~4 days**, of which ~3 are tests. Phases 3–5 can run in parallel once Phase 2 lands.
 

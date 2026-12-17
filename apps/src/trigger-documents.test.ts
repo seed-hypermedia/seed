@@ -137,7 +137,7 @@ describe('trigger documents', () => {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     const card = (id: string, link: string) => ({
@@ -295,7 +295,7 @@ describe('trigger documents', () => {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     const card = (id: string, link: string) => ({
@@ -441,7 +441,7 @@ describe('reading app records', () => {
         path: '',
         createTime: '',
         updateTime: '',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       },
     })
     globalThis.fetch = mock(async (url: string | URL | Request) => {

@@ -2,15 +2,11 @@ package blob
 
 import (
 	"context"
-	"crypto/rand"
-	"seed/backend/core"
 	"seed/backend/core/coretest"
 	"seed/backend/storage"
-	"seed/backend/util/cclock"
 	"testing"
 	"time"
 
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -34,6 +30,8 @@ func TestAuthenticateValidToken(t *testing.T) {
 
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+
+	idx.PlaceOnPutForTests()
 
 	// Prepare authentication request: Alice authenticates to Bob with her account key.
 	now := time.Now().Round(ClockPrecision)
@@ -73,6 +71,8 @@ func TestAuthenticateInvalidSignature(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Create token with invalid signature.
 	now := time.Now().Round(ClockPrecision)
 	badSig := make([]byte, alice.Account.SignatureSize())
@@ -106,6 +106,8 @@ func TestAuthenticateExpiredToken(t *testing.T) {
 
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+
+	idx.PlaceOnPutForTests()
 
 	// Create a token with an old timestamp (more than authTokenTimeout in the past).
 	now := time.Now()
@@ -142,6 +144,8 @@ func TestAuthenticateFutureToken(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Create a token with a future timestamp (more than authTokenTimeout in the future).
 	now := time.Now()
 	futureTime := now.Add(2 * time.Minute).Round(ClockPrecision)
@@ -176,6 +180,8 @@ func TestClearPeerOnDisconnect(t *testing.T) {
 
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
+
+	idx.PlaceOnPutForTests()
 
 	// Authenticate Alice.
 	now := time.Now().Round(ClockPrecision)
@@ -221,6 +227,8 @@ func TestAuthenticateWrongAudience(t *testing.T) {
 	idx, err := OpenIndex(ctx, db, zap.NewNop())
 	require.NoError(t, err)
 
+	idx.PlaceOnPutForTests()
+
 	// Alice signs a token intended for Carol (audience = Carol's peer ID).
 	now := time.Now().Round(ClockPrecision)
 	aliceAccount := alice.Account.Principal()
@@ -260,6 +268,7 @@ func TestCanPeerAccessSpace_DirectAuthentication(t *testing.T) {
 	// Create blob index for Bob.
 	bobIndex, err := OpenIndex(ctx, bobDB, zap.NewNop())
 	require.NoError(t, err)
+	bobIndex.PlaceOnPutForTests()
 
 	// Alice authenticates with her account.
 	now := time.Now().Round(ClockPrecision)
@@ -272,50 +281,29 @@ func TestCanPeerAccessSpace_DirectAuthentication(t *testing.T) {
 	require.NoError(t, err)
 
 	// Test: Alice can access her own space via authentication.
-	canAccess, err := bobIndex.canPeerAccessSpace(ctx, alicePeerID, aliceAccount)
+	canAccess, err := bobIndex.PeerIsPrivateMember(ctx, alicePeerID, aliceAccount)
 	require.NoError(t, err, "Must not error checking authenticated space")
 	require.True(t, canAccess, "Alice must be able to access her own space via authentication")
 
 	// Test: Bob cannot access Alice's space (he hasn't authenticated).
-	canAccess, err = bobIndex.canPeerAccessSpace(ctx, bobPeerID, aliceAccount)
+	canAccess, err = bobIndex.PeerIsPrivateMember(ctx, bobPeerID, aliceAccount)
 	require.NoError(t, err, "Must not error checking unauthenticated space")
 	require.False(t, canAccess, "Bob must not be able to access Alice's space without authentication")
 }
 
-// TestGetSpacesByAccount checks that an account can reach its own space plus
-// the spaces that granted it a WRITER capability, and nothing else.
-func TestGetSpacesByAccount(t *testing.T) {
-	alice := coretest.NewTester("alice").Account
-	bob := coretest.NewTester("bob").Account
-	carol := coretest.NewTester("carol").Account
-	unknown, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
-	require.NoError(t, err)
-
+func TestSiteSignInEndsOnDisconnect(t *testing.T) {
+	server := coretest.NewTester("alice").Device.PeerID()
+	other := coretest.NewTester("bob").Device.PeerID()
 	db := storage.MakeTestDB(t)
 	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
 	require.NoError(t, err)
-
-	clock := cclock.New()
-	aliceToBob, err := NewCapability(alice, bob.Principal(), alice.Principal(), "", RoleWriter, "", clock.MustNow())
-	require.NoError(t, err)
-	// The same grant again for another path must not duplicate the space.
-	aliceToBobPath, err := NewCapability(alice, bob.Principal(), alice.Principal(), "/shared", RoleWriter, "", clock.MustNow())
-	require.NoError(t, err)
-	carolToBob, err := NewCapability(carol, bob.Principal(), carol.Principal(), "", RoleWriter, "", clock.MustNow())
-	require.NoError(t, err)
-	// Agent capabilities don't grant access to the issuer's private content here.
-	aliceToCarol, err := NewCapability(alice, carol.Principal(), alice.Principal(), "", RoleAgent, "", clock.MustNow())
-	require.NoError(t, err)
-
-	require.NoError(t, idx.PutMany(t.Context(), []blocks.Block{aliceToBob, aliceToBobPath, carolToBob, aliceToCarol}))
-
-	accounts := []core.Principal{alice.Principal(), bob.Principal(), carol.Principal(), unknown.Principal()}
-	got, err := idx.GetSpacesByAccount(t.Context(), accounts)
-	require.NoError(t, err)
-
-	require.Equal(t, []core.Principal{alice.Principal()}, got[alice.Principal().UnsafeString()])
-	require.ElementsMatch(t, []core.Principal{bob.Principal(), alice.Principal(), carol.Principal()}, got[bob.Principal().UnsafeString()])
-	require.Equal(t, []core.Principal{carol.Principal()}, got[carol.Principal().UnsafeString()])
-	require.Equal(t, []core.Principal{unknown.Principal()}, got[unknown.Principal().UnsafeString()])
-	require.Len(t, got, len(accounts))
+	confirm := idx.BeginSiteSignIn(server)
+	require.False(t, idx.SignedInToSite(server))
+	confirm()
+	require.True(t, idx.SignedInToSite(server))
+	require.False(t, idx.SignedInToSite(other))
+	late := idx.BeginSiteSignIn(server)
+	idx.ClearPeer(server)
+	late()
+	require.False(t, idx.SignedInToSite(server))
 }

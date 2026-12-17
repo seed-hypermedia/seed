@@ -89,8 +89,10 @@ func Open(dataDir string, device crypto.PrivKey, kms core.KeyStore, logLevel str
 	}
 	if err := db.ForWrite(func(conn *sqlite.Conn) error {
 		// TRUNCATE reports the frame count *after* truncating (0), so we log the
-		// pre-drain file size measured above instead.
-		return sqlitex.ExecTransient(conn, "PRAGMA wal_checkpoint(TRUNCATE);", nil)
+		// pre-drain file size measured above instead. It names main because,
+		// unqualified, it also checkpoints the temp database, which the write
+		// connection's temp table keeps locked. See OpenSQLite.
+		return sqlitex.ExecTransient(conn, "PRAGMA main.wal_checkpoint(TRUNCATE);", nil)
 	}); err != nil {
 		return nil, fmt.Errorf("failed to drain inherited WAL on startup: %w", err)
 	}
@@ -246,6 +248,42 @@ func (s *Store) Migrate() error {
 // Device returns the device key pair.
 func (s *Store) Device() *core.KeyPair {
 	return s.device
+}
+
+// cliPrivateKeyPath holds the libp2p key of command-line tools.
+const cliPrivateKeyPath = keysDir + "/cli_libp2p_id_ed25519"
+
+// CLIKey returns the libp2p key command-line tools use with the data
+// directory, creating it on first use. It's not the device key, because two
+// hosts with one peer ID confuse remotes, and it's stable across runs, so
+// remotes don't see a new peer each time.
+func (s *Store) CLIKey() (crypto.PrivKey, error) {
+	path := filepath.Join(s.path, cliPrivateKeyPath)
+
+	data, err := os.ReadFile(path)
+	if err == nil {
+		return crypto.UnmarshalPrivateKey(data)
+	}
+
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	pk, _, err := crypto.GenerateEd25519Key(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err = crypto.MarshalPrivateKey(pk)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		return nil, err
+	}
+
+	return pk, nil
 }
 
 func newSQLite(path string) (*sqlitex.Pool, error) {

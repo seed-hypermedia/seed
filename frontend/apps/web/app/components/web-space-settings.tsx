@@ -48,8 +48,9 @@ export function WebSpaceSettingsPage({
   const updateHome = useUpdateHomeDocument(siteId.uid)
   const client = useUniversalClient()
   const uploadImage = useMemo(
-    () => (file: File, policy: ImageProcessingPolicy) => makeWebFileUpload(client, policy)(file),
-    [client],
+    () => (file: File, policy: ImageProcessingPolicy) =>
+      makeWebFileUpload(client, policy, () => ({space: siteUid, area: 'default'}))(file),
+    [client, siteUid],
   )
   // Whether the open tab has unsaved edits.
   const [isDirty, setIsDirty] = useState(false)

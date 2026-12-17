@@ -178,6 +178,80 @@ export class PushResourcesToPeerRequest extends Message<PushResourcesToPeerReque
 }
 
 /**
+ * Progress of a push to a peer, summed over the areas pushed.
+ *
+ * @generated from message com.seed.documents.v3alpha.PushResourcesProgress
+ */
+export class PushResourcesProgress extends Message<PushResourcesProgress> {
+  /**
+   * Blobs the reconciliation found to push.
+   *
+   * @generated from field: int32 blobs_announced = 1;
+   */
+  blobsAnnounced = 0;
+
+  /**
+   * Blobs the peer already held.
+   *
+   * @generated from field: int32 blobs_known = 2;
+   */
+  blobsKnown = 0;
+
+  /**
+   * Blobs the peer lacks: announced - known.
+   *
+   * @generated from field: int32 blobs_wanted = 3;
+   */
+  blobsWanted = 0;
+
+  /**
+   * Wanted blobs the peer has taken so far, failures included. When it
+   * equals blobs_wanted, the push is done.
+   *
+   * @generated from field: int32 blobs_processed = 4;
+   */
+  blobsProcessed = 0;
+
+  /**
+   * Wanted blobs the peer couldn't take.
+   *
+   * @generated from field: int32 blobs_failed = 5;
+   */
+  blobsFailed = 0;
+
+  constructor(data?: PartialMessage<PushResourcesProgress>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "com.seed.documents.v3alpha.PushResourcesProgress";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "blobs_announced", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 2, name: "blobs_known", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 3, name: "blobs_wanted", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 4, name: "blobs_processed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+    { no: 5, name: "blobs_failed", kind: "scalar", T: 5 /* ScalarType.INT32 */ },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): PushResourcesProgress {
+    return new PushResourcesProgress().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): PushResourcesProgress {
+    return new PushResourcesProgress().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): PushResourcesProgress {
+    return new PushResourcesProgress().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: PushResourcesProgress | PlainMessage<PushResourcesProgress> | undefined, b: PushResourcesProgress | PlainMessage<PushResourcesProgress> | undefined): boolean {
+    return proto3.util.equals(PushResourcesProgress, a, b);
+  }
+}
+
+/**
  * Request to list citations of a resource.
  *
  * @generated from message com.seed.documents.v3alpha.ListCitationsRequest

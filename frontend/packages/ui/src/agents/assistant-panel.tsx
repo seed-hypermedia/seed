@@ -138,7 +138,7 @@ function isTriggeredSession(session: SessionInfo): boolean {
  * an agent is a document, made from the New menu of a space's home document.
  *
  * Shared between desktop and web: on both it lives in the side panel beside the page, which it
- * shares with Activity (on desktop also Bookmarks), toggled from the space or site header.
+ * shares with Activity, toggled from the space or site header.
  * Everything host-specific — signing, navigation, the account, the rich editor — comes through the
  * agents platform seam.
  */
@@ -653,7 +653,7 @@ export function AssistantPanel({
       ) : (
         // Nothing to talk to yet — neither agents of the user's own on any server nor agents the
         // space publishes. The sidebar's whole purpose is blocked, so say so prominently and point
-        // at the one place agents are made: the New menu of a space's home document.
+        // at the creation menu beside Home in the file browser.
         <>
           {adoptFailures}
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
@@ -662,7 +662,7 @@ export function AssistantPanel({
             </div>
             <SizableText weight="bold">No agents yet</SizableText>
             <SizableText size="sm" color="muted">
-              Create one from the New menu on your home document: pick Agent, then choose its name and model.
+              Use the plus button beside Home in the file browser: pick Agent, then choose its name and model.
             </SizableText>
           </div>
         </>

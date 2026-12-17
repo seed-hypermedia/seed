@@ -2,6 +2,7 @@ package documents
 
 import (
 	"context"
+	"fmt"
 	"seed/backend/api/apitest"
 	"seed/backend/api/documents/v3alpha/docmodel"
 	"seed/backend/blob"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // TestPrivateDocSecurityAudit contains security tests that attempt to bypass
@@ -125,33 +127,28 @@ func TestPrivateDocSecurity_ServerModeRequiresRootCapabilityForPrivateRead(t *te
 		})
 	}
 
-	// A public replacement must not make the older private base readable or preparable.
+	// A later public Ref doesn't make the document public: once a document is
+	// private, it stays private, and neither version opens to strangers.
 	publicDoc, err := docmodel.New(blob.IRI("hm://"+account+"/secret"), cclock.New())
 	require.NoError(t, err)
 	require.NoError(t, publicDoc.SetMetadata("title", "Public replacement"))
 	publicChange, err := publicDoc.SignChange(alice.me.Account)
 	require.NoError(t, err)
-	publicRef, err := publicDoc.Ref(alice.me.Account, blob.VisibilityPublic)
+	publicRef, err := publicDoc.Ref(alice.me.Account, blob.VisibilityDefault)
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.Put(ctx, publicChange))
 	require.NoError(t, alice.idx.Put(ctx, publicRef))
-	got, err = alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/secret"})
-	require.NoError(t, err)
-	require.Equal(t, publicChange.CID.String(), got.Version)
+	_, err = alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/secret"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 
 	for _, version := range []string{privateDoc.Version, publicChange.CID.String()} {
-		expected := codes.OK
-		if version == privateDoc.Version {
-			expected = codes.PermissionDenied
-		}
-
 		_, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/secret", Version: version})
-		require.Equal(t, expected, status.Code(err))
+		require.Equal(t, codes.PermissionDenied, status.Code(err))
 		_, err = alice.PrepareChange(ctx, &documents.PrepareChangeRequest{
 			Account: account, Path: "/secret", BaseVersion: version,
 			Changes: appendBlockChange("update", "Update", ""),
 		})
-		require.Equal(t, expected, status.Code(err), "%v", err)
+		require.Equal(t, codes.PermissionDenied, status.Code(err), "%v", err)
 	}
 }
 
@@ -328,24 +325,15 @@ func TestPrivateDocSecurity_GetDocumentChangeLeaksBlob(t *testing.T) {
 // before the DAG JSON handler calls blockstore.Get().
 // See TestMakeBlobDAGJSONHandler_ServerMode in backend/daemon/http_test.go.
 
-// VULN-5: CreateRef always creates refs with VisibilityPublic.
-// When CreateRef is called for a path that currently holds a private document,
-// the Ref blob is created with blob.VisibilityPublic (hardcoded in documents.go).
-// This means if someone creates a Ref to update a private document,
-// the Ref itself becomes public, leaking that the document path exists.
-//
-// WARNING: this is NOT a regression test. It asserts nothing and ends in a t.Log, so it passes
-// whether or not the vulnerability exists. VULN-5 is still open. Do not read a green CI run here as
-// coverage. See .agents/skills/security-audit/resources/audit-log.md.
-func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
+// VULN-5: CreateRef used to sign every Ref as public. A Ref for a path that holds a private
+// document made the document public and exposed its history.
+func TestPrivateDocSecurity_CreateRefKeepsPrivateDocumentsPrivate(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	// Use a default-mode server so we can create the Ref, then check from ServerMode.
 	alice := newTestDocsAPI(t, "alice")
 	account := alice.me.Account.PublicKey.String()
 
-	// Create a private document.
 	privateDoc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
 		SigningKeyName: "main",
 		Account:        account,
@@ -359,7 +347,13 @@ func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Create a Ref for the private document.
+	isPrivate := func() bool {
+		vis, err := alice.idx.GetDocumentVisibility(ctx, alice.me.Account.Principal(), "/secret")
+		require.NoError(t, err)
+		return vis == blob.VisibilityPrivate
+	}
+
+	// A version Ref for the private document comes out private.
 	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
 		Account:        account,
 		Path:           "/secret",
@@ -368,23 +362,27 @@ func TestPrivateDocSecurity_CreateRefIgnoresVisibility(t *testing.T) {
 			Target: &documents.RefTarget_Version_{
 				Version: &documents.RefTarget_Version{
 					Version: privateDoc.Version,
-					Genesis: privateDoc.Version,
+					Genesis: privateDoc.Genesis,
 				},
 			},
 		},
 	})
 	require.NoError(t, err)
+	require.True(t, isPrivate())
 
-	// Now create a ServerMode view of the same database.
-	// The Ref was created with VisibilityPublic, so the document info
-	// might now be exposed via listings on a gateway.
-	alicePub := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
-	_ = alicePub
-
-	// This test documents the issue. The fix would be for CreateRef to inherit
-	// the visibility from the existing document at that path.
-	// Currently, blob.NewRef is always called with blob.VisibilityPublic in CreateRef.
-	t.Log("VULN-5: CreateRef always hardcodes VisibilityPublic — Ref blobs for private docs should inherit private visibility")
+	// Private documents don't move, so a redirect from one is refused.
+	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
+		Account:        account,
+		Path:           "/secret",
+		SigningKeyName: "main",
+		Target: &documents.RefTarget{
+			Target: &documents.RefTarget_Redirect_{
+				Redirect: &documents.RefTarget_Redirect{Path: "/elsewhere"},
+			},
+		},
+	})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "%v", err)
+	require.True(t, isPrivate())
 }
 
 // VULN-6a: GetCommentReplyCount leaks reply count for private comments.
@@ -574,9 +572,9 @@ func TestPrivateDocSecurity_ServerModeListingsExcludePrivateDocs(t *testing.T) {
 		visibility documents.ResourceVisibility
 		title      string
 	}{
-		{path: "/public-a", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, title: "Public A"},
+		{path: "/public-a", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, title: "Public A"},
 		{path: "/private-a", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, title: "Private A"},
-		{path: "/public-b", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, title: "Public B"},
+		{path: "/public-b", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, title: "Public B"},
 		{path: "/private-b", visibility: documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, title: "Private B"},
 	} {
 		_, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
@@ -714,5 +712,244 @@ func TestPrivateChecksReuseTheHeldConnection(t *testing.T) {
 		cancel()
 		require.NotEqual(t, codes.DeadlineExceeded, status.Code(err), "%s waited for a second pooled connection: %v", name, err)
 		require.NotErrorIs(t, err, context.DeadlineExceeded, "%s waited for a second pooled connection", name)
+	}
+}
+
+// Every document of a private space is closed to non-members, but it isn't a
+// private document: it stays in the default area, so the editor lets it have
+// public children and comments on it go to the default area too.
+func TestPrivateSpaceDocumentsAreClosedButNotPrivate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	account := alice.me.Account.PublicKey.String()
+	owner := blob.WithAuthenticatedCaller(ctx, alice.me.Account.Principal())
+
+	const site = "https://alice.example.org/"
+	profile, err := blob.NewProfile(alice.me.Account, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: site}, cclock.New().MustNow())
+	require.NoError(t, err)
+	require.NoError(t, alice.idx.PlaceLocal(ctx, profile))
+	public, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.True(t, public.IsPrivate)
+	require.Equal(t, site, public.Metadata.AsMap()["siteUrl"], "an invitee has only the public Profile")
+
+	for _, path := range []string{"", "/notes"} {
+		_, err := alice.PublishDocumentChangeForTest(owner, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main",
+			Account:        account,
+			Path:           path,
+			Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Notes"},
+			}}},
+		})
+		require.NoError(t, err)
+	}
+
+	public, err = alice.GetAccount(ctx, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.Nil(t, public.HomeDocumentInfo)
+	require.Nil(t, public.ActivitySummary)
+	require.Equal(t, map[string]any{"siteUrl": site}, public.Metadata.AsMap())
+	member, err := alice.GetAccount(owner, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.NotNil(t, member.HomeDocumentInfo)
+
+	doc, err := alice.GetDocument(owner, &documents.GetDocumentRequest{Account: account, Path: "/notes"})
+	require.NoError(t, err)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, doc.Visibility, "a document of a private space is in its default area, not private")
+
+	info, err := alice.GetDocumentInfo(owner, &documents.GetDocumentInfoRequest{Account: account, Path: "/notes"})
+	require.NoError(t, err)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT, info.Visibility)
+
+	vis, err := alice.idx.GetDocumentVisibility(ctx, alice.me.Account.Principal(), "/notes")
+	require.NoError(t, err)
+	require.Equal(t, blob.VisibilityDefault, vis, "comments on it go to the default area")
+
+	_, err = alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/notes"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err), "non-members can't read it")
+
+	_, err = alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: account, Path: "/notes"})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	list, err := alice.ListDocuments(ctx, &documents.ListDocumentsRequest{Account: account})
+	require.NoError(t, err)
+	require.Empty(t, list.Documents, "server-mode listings leave it out")
+}
+
+// The API names the area a document is in: DEFAULT for the default area,
+// PUBLIC for the public area. A version Ref the daemon makes keeps the
+// document in its area, and a comment on it goes there too.
+func TestDocumentVisibilityNamesItsArea(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{})
+	account := alice.me.Account.PublicKey.String()
+
+	for _, tc := range []struct {
+		path       string
+		visibility documents.ResourceVisibility
+	}{
+		{"", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT},
+		{"/default", documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT},
+		{"/public", documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC},
+	} {
+		_, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main",
+			Account:        account,
+			Path:           tc.path,
+			Visibility:     tc.visibility,
+			Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: tc.path},
+			}}},
+		})
+		require.NoError(t, err)
+	}
+
+	for path, want := range map[string]documents.ResourceVisibility{
+		"":         documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
+		"/default": documents.ResourceVisibility_RESOURCE_VISIBILITY_DEFAULT,
+		"/public":  documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC,
+	} {
+		doc, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: path})
+		require.NoError(t, err)
+		require.Equal(t, want, doc.Visibility, path)
+
+		info, err := alice.GetDocumentInfo(ctx, &documents.GetDocumentInfoRequest{Account: account, Path: path})
+		require.NoError(t, err)
+		require.Equal(t, want, info.Visibility, path)
+	}
+
+	doc, err := alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/public"})
+	require.NoError(t, err)
+
+	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main",
+		Account:        account,
+		Path:           "/public",
+		Target:         &documents.RefTarget{Target: &documents.RefTarget_Version_{Version: &documents.RefTarget_Version{Genesis: doc.GenerationInfo.Genesis, Version: doc.Version}}},
+	})
+	require.NoError(t, err)
+
+	doc, err = alice.GetDocument(ctx, &documents.GetDocumentRequest{Account: account, Path: "/public"})
+	require.NoError(t, err)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, doc.Visibility, "a new Ref stays in the public area")
+
+	comment, err := alice.CreateComment(ctx, &documents.CreateCommentRequest{
+		SigningKeyName: "main",
+		TargetAccount:  account,
+		TargetPath:     "/public",
+		TargetVersion:  doc.Version,
+		Content:        []*documents.BlockNode{{Block: &documents.Block{Id: "b1", Type: "paragraph", Text: "hi"}}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC, comment.Visibility)
+}
+
+func TestBatchGetDocumentInfoManyMissingAndTombstone(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	account := alice.me.Account.PublicKey.String()
+	doc, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main", Account: account, Path: "/deleted",
+		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Deleted"},
+		}}},
+	})
+	require.NoError(t, err)
+	_, err = alice.CreateRef(ctx, &documents.CreateRefRequest{
+		SigningKeyName: "main", Account: doc.Account, Path: doc.Path,
+		Target: &documents.RefTarget{Target: &documents.RefTarget_Tombstone_{
+			Tombstone: &documents.RefTarget_Tombstone{},
+		}},
+	})
+	require.NoError(t, err)
+
+	req := &documents.BatchGetDocumentInfoRequest{SkipUnavailable: true}
+	for i := 0; i < 46; i++ {
+		req.Requests = append(req.Requests, &documents.GetDocumentInfoRequest{Account: account, Path: fmt.Sprintf("/missing-%d", i)})
+	}
+
+	req.Requests = append(req.Requests, &documents.GetDocumentInfoRequest{Account: account, Path: "/deleted"})
+	got, err := alice.BatchGetDocumentInfo(ctx, req)
+	require.NoError(t, err)
+	require.Empty(t, got.Documents)
+	require.Equal(t, []*documents.GetDocumentInfoRequest{{Account: account, Path: "/deleted"}}, got.Tombstones)
+}
+
+func TestBatchGetDocumentInfoSkipUnavailable(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	alice := newTestDocsAPIWithConfig(t, "alice", config.Base{ServerMode: true})
+	account := alice.me.Account.PublicKey.String()
+	for _, path := range []string{"/z", "/secret", "/a"} {
+		visibility := documents.ResourceVisibility_RESOURCE_VISIBILITY_PUBLIC
+		if path == "/secret" {
+			visibility = documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE
+		}
+
+		_, err := alice.PublishDocumentChangeForTest(ctx, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main", Account: account, Path: path, Visibility: visibility,
+			Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: path},
+			}}},
+		})
+		require.NoError(t, err)
+	}
+
+	req := &documents.BatchGetDocumentInfoRequest{SkipUnavailable: true}
+	for _, path := range []string{"/z", "/missing", "/secret", "/a"} {
+		req.Requests = append(req.Requests, &documents.GetDocumentInfoRequest{Account: account, Path: path})
+	}
+
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want []string
+	}{
+		{"anonymous", ctx, []string{"/z", "/a"}},
+		{"owner", blob.WithAuthenticatedCaller(ctx, alice.me.Account.Principal()), []string{"/z", "/secret", "/a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := alice.BatchGetDocumentInfo(tc.ctx, req)
+			require.NoError(t, err)
+			require.Len(t, got.Documents, len(tc.want))
+			for i, path := range tc.want {
+				want, err := alice.GetDocumentInfo(tc.ctx, &documents.GetDocumentInfoRequest{Account: account, Path: path})
+				require.NoError(t, err)
+				require.True(t, proto.Equal(want, got.Documents[i]), "entry %d must match %s", i, path)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name     string
+		requests []*documents.GetDocumentInfoRequest
+		skip     bool
+		code     codes.Code
+	}{
+		{"strict missing", req.Requests[:2], false, codes.NotFound},
+		{"strict private", req.Requests[2:], false, codes.PermissionDenied},
+		{"all unavailable", req.Requests[1:3], true, codes.OK},
+		{"duplicate", []*documents.GetDocumentInfoRequest{req.Requests[0], req.Requests[0]}, true, codes.InvalidArgument},
+		{"invalid path", []*documents.GetDocumentInfoRequest{{Account: account, Path: "bad"}}, true, codes.InvalidArgument},
+		{"invalid account", []*documents.GetDocumentInfoRequest{{Account: "bad"}}, true, codes.InvalidArgument},
+		{"nil entry", []*documents.GetDocumentInfoRequest{nil}, true, codes.InvalidArgument},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := alice.BatchGetDocumentInfo(ctx, &documents.BatchGetDocumentInfoRequest{Requests: tc.requests, SkipUnavailable: tc.skip})
+			require.Equal(t, tc.code, status.Code(err))
+
+			if tc.code == codes.OK {
+				require.NotNil(t, got)
+				require.Empty(t, got.Documents)
+			} else {
+				require.Nil(t, got)
+			}
+		})
 	}
 }

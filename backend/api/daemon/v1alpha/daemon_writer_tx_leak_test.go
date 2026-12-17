@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core/coretest"
 	taskmanager "seed/backend/daemon/taskmanager"
 	daemon "seed/backend/genproto/daemon/v1alpha"
@@ -51,8 +52,9 @@ func TestStoreBlobsAckMustBeDurable(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	// The prod trigger: an earlier request is canceled mid-transaction, so
 	// WithTx's plain ROLLBACK is interrupted. Before the fix this leaked the
@@ -79,6 +81,8 @@ func TestStoreBlobsAckMustBeDurable(t *testing.T) {
 
 	resp, err := srv.StoreBlobs(t.Context(), &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{{Cid: c.String(), Data: data}},
+		Space: coretest.NewTester("alice").Account.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	require.NoError(t, err, "StoreBlobs acknowledged the blob")
 	require.Equal(t, []string{c.String()}, resp.Cids)

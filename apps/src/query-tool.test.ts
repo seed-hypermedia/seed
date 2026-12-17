@@ -284,7 +284,7 @@ describe('directory listing as the model reads it', () => {
           ...(index % 2 ? {Priority: 'High'} : {}),
           Owner: 'hm://z6Mkvz9TgGtv9zsGsdrksfNk1ajbFancgHREJEz3Y2HsAVdk',
         },
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       }
     })
     globalThis.fetch = mock(async (url: string | URL) => {

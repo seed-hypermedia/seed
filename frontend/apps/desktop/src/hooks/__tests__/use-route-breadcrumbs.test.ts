@@ -27,8 +27,8 @@ describe('getIconForRoute', () => {
   it('profile -> contact', () => {
     expect(getIconForRoute('profile')).toBe('contact')
   })
-  it('bookmarks -> star', () => {
-    expect(getIconForRoute('bookmarks')).toBe('star')
+  it('removed bookmarks route has no icon', () => {
+    expect(getIconForRoute('bookmarks')).toBeNull()
   })
   it('draft -> file', () => {
     expect(getIconForRoute('draft')).toBe('file')
@@ -89,12 +89,8 @@ describe('computeSimpleRouteBreadcrumbs', () => {
     expect(result!.icon).toBe('contact')
     expect(result!.windowTitle).toBe('Contacts')
   })
-  it('bookmarks', () => {
-    const result = computeSimpleRouteBreadcrumbs('bookmarks')
-    expect(result).not.toBeNull()
-    expect(result!.items).toHaveLength(1)
-    expect(result!.items[0].name).toBe('Bookmarks')
-    expect(result!.icon).toBe('star')
+  it('removed bookmarks route has no simple breadcrumb', () => {
+    expect(computeSimpleRouteBreadcrumbs('bookmarks')).toBeNull()
   })
   it('api-inspector', () => {
     const result = computeSimpleRouteBreadcrumbs('api-inspector')
@@ -394,7 +390,7 @@ describe('computeDraftEntityParams', () => {
   it('with locationId from draft data', () => {
     const locationId = makeId('uid1', ['path1'])
     const result = computeDraftEntityParams(
-      {metadata: {name: 'My Draft'}, visibility: 'PUBLIC'},
+      {metadata: {name: 'My Draft'}, visibility: 'DEFAULT'},
       draftRoute as any,
       locationId,
       undefined,

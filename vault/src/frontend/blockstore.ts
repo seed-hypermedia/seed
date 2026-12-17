@@ -12,14 +12,18 @@ const IDB_DB_NAME = 'seed-blockstore'
 const IDB_STORE_NAME = 'blocks'
 const IDB_VERSION = 1
 
+import type * as areas from '@seed-hypermedia/client/areas'
 import type {CID} from 'multiformats/cid'
 
 /** Minimal blockstore interface for raw IPFS block bytes. */
 export interface Blockstore {
   /** Retrieve raw block bytes for the given CID. Throws if not found. */
   get(cid: CID): Promise<Uint8Array>
-  /** Store raw block bytes. The server validates that the bytes hash to the CID. */
-  put(cid: CID, data: Uint8Array): Promise<void>
+  /**
+   * Store raw block bytes in an area of a space. The server validates that the bytes hash to the CID,
+   * and places them in the area, which says who may read them.
+   */
+  put(cid: CID, data: Uint8Array, area: areas.HMArea): Promise<void>
 }
 
 // ---- Remote blockstore ----
@@ -38,9 +42,10 @@ export class RemoteBlockstore implements Blockstore {
     return new Uint8Array(await resp.arrayBuffer())
   }
 
-  async put(cid: CID, data: Uint8Array): Promise<void> {
+  async put(cid: CID, data: Uint8Array, area: areas.HMArea): Promise<void> {
     const cidStr = cid.toString()
-    const url = `${this.baseUrl}/ipfs/${cidStr}`
+    const params = new URLSearchParams({space: area.space, area: area.area})
+    const url = `${this.baseUrl}/ipfs/${cidStr}?${params}`
     const resp = await fetch(url, {
       method: 'POST',
       headers: {'Content-Type': 'application/octet-stream'},
@@ -108,8 +113,8 @@ export class IndexedDBBlockstore implements Blockstore {
     return data
   }
 
-  async put(cid: CID, data: Uint8Array): Promise<void> {
-    await this.remote.put(cid, data)
+  async put(cid: CID, data: Uint8Array, area: areas.HMArea): Promise<void> {
+    await this.remote.put(cid, data, area)
     await idbPut(cid, data).catch(() => {})
   }
 }

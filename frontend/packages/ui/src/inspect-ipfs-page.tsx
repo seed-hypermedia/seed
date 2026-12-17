@@ -18,6 +18,7 @@ import {AttachSchemaBar, BlobJsonMode, RawDagJsonView, SchemaStatusRow} from './
 import {Button} from './button'
 import {Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle} from './components/dialog'
 import {Textarea} from './components/textarea'
+import {InspectorPdf} from './inspector-pdf'
 import {copyTextToClipboard} from './copy-to-clipboard'
 import {base64ToBytes, isDagJsonBytes, isDagJsonLink, parseCidString} from './dag-json'
 import {useFileProxyUrl, useImageUrl} from './get-file-url'
@@ -51,64 +52,66 @@ import {
   ValueEditorProvider,
 } from './value-editor'
 
-type IpfsKind = 'loading' | 'image' | 'cbor' | 'text'
+type IpfsKind = 'loading' | 'image' | 'cbor' | 'text' | 'pdf' | 'file-error'
 
 /**
  * Probes whether an image URL loads. Returns `null` while testing, `true`/`false`
  * once known. More reliable than a content-type header the gateway may not set.
  */
 function useIsLoadableImage(imageUrl: string): boolean | null {
-  const [isImage, setIsImage] = useState<boolean | null>(imageUrl ? null : false)
+  const [result, setResult] = useState<{url: string; loaded: boolean}>()
   useEffect(() => {
-    if (!imageUrl || typeof window === 'undefined') {
-      setIsImage(false)
-      return
-    }
-    setIsImage(null)
-    let cancelled = false
+    if (!imageUrl) return
     const img = new window.Image()
-    img.onload = () => {
-      if (!cancelled) setIsImage(true)
-    }
-    img.onerror = () => {
-      if (!cancelled) setIsImage(false)
-    }
+    img.onload = () => setResult({url: imageUrl, loaded: true})
+    img.onerror = () => setResult({url: imageUrl, loaded: false})
     img.src = imageUrl
     return () => {
-      cancelled = true
+      img.onload = img.onerror = null
     }
   }, [imageUrl])
-  return isImage
+  return imageUrl ? (result?.url === imageUrl ? result.loaded : null) : false
 }
 
-/** Fetches an IPFS file as text (for editing/viewing plain-text blobs). */
-function useIpfsText(url: string): {text: string | null; loading: boolean} {
-  const [state, setState] = useState<{text: string | null; loading: boolean}>({text: null, loading: !!url})
+type FilePreview = {kind: 'text'; text: string} | {kind: 'pdf'; blob: Blob} | {kind: 'file-error'; status?: number}
+
+/** Fetch non-image content once, without treating an HTTP error body as a file. */
+function useIpfsFile(url: string): FilePreview | undefined {
+  const [state, setState] = useState<{url: string; preview: FilePreview}>()
   useEffect(() => {
-    if (!url) {
-      setState({text: null, loading: false})
-      return
+    if (!url) return
+    const controller = new AbortController()
+    const signal = controller.signal
+    async function load(): Promise<FilePreview> {
+      const response = await fetch(url, {signal})
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {})
+        return {kind: 'file-error', status: response.status}
+      }
+      const blob = await response.blob()
+      const mime = blob.type.split(';')[0]?.trim()
+      // Some gateways leave a UnixFS file's content type unspecified.
+      if (
+        mime === 'application/pdf' ||
+        ((!mime || mime === 'application/octet-stream') && (await blob.slice(0, 5).text()) === '%PDF-')
+      ) {
+        return {kind: 'pdf', blob}
+      }
+      return {kind: 'text', text: await blob.text()}
     }
-    let cancelled = false
-    setState({text: null, loading: true})
-    fetch(url)
-      .then((r) => r.text())
-      .then((text) => {
-        if (!cancelled) setState({text, loading: false})
+    void load()
+      .catch((): FilePreview => ({kind: 'file-error'}))
+      .then((preview) => {
+        if (!signal.aborted) setState({url, preview})
       })
-      .catch(() => {
-        if (!cancelled) setState({text: null, loading: false})
-      })
-    return () => {
-      cancelled = true
-    }
+    return () => controller.abort()
   }, [url])
-  return state
+  return state?.url === url ? state.preview : undefined
 }
 
 /**
  * THE IPFS page: viewer and editor in one. `ipfsPath` is
- *   - `<cid>[/sub/path]` — view a published blob (image, text, or DAG-CBOR);
+ *   - `<cid>[/sub/path]` — view a published blob (image, PDF, text, or DAG-CBOR);
  *     "Edit…" turns a DAG-CBOR or text blob into a draft in place;
  *   - `new` — a blank DAG-CBOR draft;
  *   - `new/<schemaCid>` — a draft seeded by that schema, linked via `schema`
@@ -157,7 +160,7 @@ export function InspectIpfsPage({
   const openUrl = useOpenUrl()
 
   // The CID's codec tells us definitively whether this is structured DAG-CBOR
-  // (0x71) or a raw UnixFS file (dag-pb / raw) — an image or plain text.
+  // (0x71) or a raw UnixFS file (dag-pb / raw).
   const codec = useMemo(() => {
     try {
       return CID.parse(cid!).code
@@ -182,19 +185,27 @@ export function InspectIpfsPage({
   // like the editor; only decode `signer` bytes to a readable hm:// principal.
   const preparedData = useMemo(() => (viewValue === null ? null : decodeSignerBytes(viewValue)), [viewValue])
 
+  const fileUrl =
+    !isDraft &&
+    !hasSubpath &&
+    cid &&
+    (isFile ? isImage === false : !isDagCbor && !ipfsData.isLoading && rawValue == null)
+      ? getFileUrl(`ipfs://${cid}`)
+      : ''
+  const file = useIpfsFile(fileUrl)
+
   let kind: IpfsKind
   if (isDraft) {
     kind = 'cbor'
   } else if (hasSubpath || isDagCbor) {
     kind = ipfsData.isLoading ? 'loading' : 'cbor'
   } else if (isFile) {
-    kind = isImage === null ? 'loading' : isImage ? 'image' : 'text'
+    kind = isImage === true ? 'image' : file?.kind ?? 'loading'
   } else {
-    kind = ipfsData.isLoading ? 'loading' : rawValue != null ? 'cbor' : 'text'
+    kind = ipfsData.isLoading ? 'loading' : rawValue != null ? 'cbor' : file?.kind ?? (fileUrl ? 'loading' : 'text')
   }
 
-  const textUrl = kind === 'text' && !hasSubpath && cid ? getFileUrl(`ipfs://${cid}`) : ''
-  const {text: rawText, loading: textLoading} = useIpfsText(textUrl)
+  const rawText = file?.kind === 'text' ? file.text : null
 
   // ── field context (document › field) ──
   const contextDocId = useMemo(() => (editField ? unpackHmId(editField.docUrl) : null), [editField?.docUrl])
@@ -282,7 +293,7 @@ export function InspectIpfsPage({
   }
 
   // "Edit…" edits in place: the published value becomes the draft.
-  const canEdit = canAuthor && !isDraft && !hasSubpath && (kind === 'cbor' || kind === 'text')
+  const canEdit = canAuthor && !isDraft && !hasSubpath && (kind === 'cbor' || (kind === 'text' && rawText !== null))
   const startEdit = () => {
     if (kind === 'cbor') setEditJson(rawValue)
     else if (kind === 'text') setEditText(rawText ?? '')
@@ -508,7 +519,7 @@ export function InspectIpfsPage({
         className="min-h-[60vh] font-mono text-sm"
       />
     )
-  } else if (kind === 'loading' || (kind === 'text' && textLoading)) {
+  } else if (kind === 'loading') {
     body = (
       <div className="flex items-center justify-center py-8">
         <Spinner />
@@ -522,6 +533,14 @@ export function InspectIpfsPage({
           alt={`ipfs://${cid}`}
           className="max-h-[80vh] max-w-full rounded-md object-contain shadow-sm"
         />
+      </div>
+    )
+  } else if (file?.kind === 'pdf') {
+    body = <InspectorPdf key={fileUrl} blob={file.blob} />
+  } else if (file?.kind === 'file-error') {
+    body = (
+      <div role="alert" className="text-muted-foreground text-sm">
+        Could not load file{file.status ? ` (HTTP ${file.status})` : ''}.
       </div>
     )
   } else if (kind === 'text') {
@@ -594,7 +613,9 @@ export function InspectIpfsPage({
             ? 'Image'
             : kind === 'text'
               ? 'Text file'
-              : 'IPFS blob'
+              : kind === 'pdf'
+                ? 'PDF document'
+                : 'IPFS blob'
 
   return (
     <div className="bg-background flex h-full max-h-full flex-col overflow-hidden">

@@ -53,8 +53,6 @@ export function getIconForRoute(routeKey: string): BreadcrumbIconKey {
     case 'contact':
     case 'profile':
       return 'contact'
-    case 'bookmarks':
-      return 'star'
     case 'draft':
       return 'file'
     default:
@@ -66,7 +64,6 @@ const STATIC_WINDOW_TITLES: Partial<Record<NavRoute['key'], string>> = {
   onboarding: 'Welcome to Seed Hypermedia',
   library: 'Library',
   contacts: 'Contacts',
-  bookmarks: 'Bookmarks',
   drafts: 'Drafts',
   settings: 'Settings',
   'account-settings': 'Identity Settings',
@@ -121,12 +118,6 @@ export function computeSimpleRouteBreadcrumbs(routeKey: string): {
         items: [{name: 'Contacts', id: null, crumbKey: 'contacts'}],
         icon: 'contact',
         windowTitle: 'Contacts',
-      }
-    case 'bookmarks':
-      return {
-        items: [{name: 'Bookmarks', id: null, crumbKey: 'bookmarks'}],
-        icon: 'star',
-        windowTitle: 'Bookmarks',
       }
     case 'api-inspector':
       return {

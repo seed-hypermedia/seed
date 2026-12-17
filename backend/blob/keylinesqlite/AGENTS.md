@@ -1,7 +1,5 @@
 # keylinesqlite Rules
 
-- Applies to `backend/blob/keylinesqlite/**`.
-
 ## Incremental edges
 
 - This store keeps every subject's evaluated edges in `keyline_edges` and maintains them incrementally on `Apply`

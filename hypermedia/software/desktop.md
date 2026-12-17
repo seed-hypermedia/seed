@@ -43,7 +43,7 @@ While the daemon starts or reindexes its database, a small loading window shows 
 The app has four settings that matter to a person who builds or runs it.
 
 - **Ports.** A released app and a development app use different daemon and bridge ports, so both can run at the same time. The development values come from `.env.vars`. See the [port table](../software.md).
-- **Local app environment.** The switch under Settings > App environments turns the bundled server on or off. It is on by default. Three checks under it say what the server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked by default. `SEED_NO_APPS_SPAWN` skips it, and `SEED_APPS_SERVER_URL` attaches the app to a server that you name. [The app environment](./app-environment.md) gives the full order.
+- **Local app environment.** The **Local app environment** switch in Settings > General settings turns the bundled server on or off. It is on by default. Three checks under it say what the server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked by default. `SEED_NO_APPS_SPAWN` skips it, and `SEED_APPS_SERVER_URL` attaches the app to a server that you name. [The app environment](./app-environment.md) gives the full order.
 - **Notify service.** The build sets the default with `VITE_NOTIFY_SERVICE_HOST`, and account settings can override it. See [The notify API](../build/notify-api.md).
 - **Integrated web browser.** Off by default. See [The web browser](#the-web-browser).
 
@@ -77,12 +77,6 @@ Typing `/New document` in the editor creates a child draft from inside the text 
 
 The editor itself is the shared `@shm/editor` package. [The shared packages](./packages.md) describes its schema, its typography and how embeds are rendered.
 
-# Pinned documents
-
-Pin a published document from its row in the sidebar's space browser. It appears in a compact **Pinned** section above the document tree. Pins belong to the selected space and stay on this device across app restarts; they do not sync between devices.
-
-Open a pin to navigate to the latest version. A divider separates pins from the document tree. Hover a pin to reveal its drag handle and Unpin action. Drag the handle to reorder pins, or focus it and press **Alt + Up/Down**. A line shows where a dragged pin will land. The three-dot menu appears only when **Mark as up to date** is available; unpinning uses the row’s Unpin button. An update indicator means the published version differs from the version saved with the pin; choose **Mark as up to date** to acknowledge it. A document missing from the loaded space listing keeps its saved title and shows an unavailable indicator so you can remove the pin. Filtering the document tree temporarily hides the pinned section.
-
 # Inspecting the raw data <!-- id:D8QcuKZ1 -->
 
 Two screens, which only the desktop app has, show the protocol data directly. <!-- id:SHBUOTJL -->
@@ -97,7 +91,7 @@ The desktop app can open ordinary websites in a pane beside the sidebar and the 
 
 With the switch off:
 
-- Web links, and any website you type into the address bar, open in the system browser.
+- Web links, and any website you type into the address bar, open in the system browser. A link to a page of a Seed site that your node already knows, such as a copied block link on a custom domain, still opens in the app, whether the switch is on or off. The app looks up the sites behind a document's links when the document loads, from local data only. So a click never waits for the network.
 - The address bar only opens Hypermedia addresses.
 - Agents are not offered the `browser` tool.
 

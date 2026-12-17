@@ -22,9 +22,6 @@ import {
   extractRefs,
   findContentBlock,
   getBlockText,
-  getDraftMentionRefs,
-  getDraftNodesOutline,
-  getNodesOutline,
   getSpaceName,
   hmId,
   NavRoute,
@@ -218,13 +215,20 @@ import {
 import {useDocumentLayout} from './layout'
 import {MergedBadge} from './merged-badge'
 import {MobilePanelSheet} from './mobile-panel-sheet'
-import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHeaderItem} from './navigation'
+import {
+  DocNavigationItem,
+  DocNavigationWrapper,
+  DocumentOutline,
+  isValidSiteHeaderItem,
+  useNodesOutline,
+} from './navigation'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
 import {PanelHeader} from './panel-header'
 import {PanelLayout} from './panel-layout'
 import {PrivateBadge} from './private-badge'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {QueryBlockContent} from './query-block-content'
 import {buildSlotItems} from './query-block-draft-items'
 import {RequiredAttributesEditor} from './required-attributes-editor'
@@ -936,15 +940,21 @@ export function getDocumentSyncIsPlaceholderData({
   return !!resourceIsPreviousData && resourceFetchId !== null && !hasUnpublishedDraft
 }
 
-/** Returns the published document ID to use for citation queries, or null when citations cannot exist yet. */
+/**
+ * Returns the published document ID to use for citation queries, or null when citations cannot exist yet.
+ * A republished address renders another document's content, and the daemon only reports comment citations
+ * for the document that is not itself redirected, so citations are queried for the document that was loaded.
+ */
 export function getCitationsTargetId({
   docId,
-  documentVersion,
+  document,
 }: {
   docId: UnpackedHypermediaId
-  documentVersion?: string | null
+  document: Pick<HMDocument, 'account' | 'path' | 'version'>
 }) {
-  if (!documentVersion || isPendingSpaceUid(docId.uid)) return null
+  if (!document.version || isPendingSpaceUid(docId.uid)) return null
+  const contentId = document.account ? hmId(document.account, {path: entityQueryPathToHmIdPath(document.path)}) : null
+  if (contentId && contentId.id !== docId.id) return contentId
   return {...docId, blockRef: null, blockRange: null}
 }
 
@@ -2395,15 +2405,29 @@ function DocumentBody({
       const msg = author ? `Draft updated with ${author}'s latest changes.` : `Draft updated to latest version.`
       toast.success(msg)
     },
-    // Conflict path applies a mine-wins merge automatically (publish is never
-    // blocked). The toast informs the user so they can review the other side's
-    // changes if desired. Phase B will surface a per-block picker.
-    onConflictDetected: ({conflictedBlockIds, author}) => {
+    // Conflict path blocks publish until the user picks "Publish anyway" or
+    // "Reload latest" in the publish popover. The toast tells them the remote
+    // author (or their own other window) changed blocks they edited, and points
+    // them to Publish to choose which version to keep.
+    onConflictDetected: ({conflictedBlockIds, author, authorId}) => {
       const blockCount = conflictedBlockIds.length
+      const blockWord = blockCount === 1 ? 'block was' : 'blocks were'
       const blockNoun = blockCount === 1 ? 'block' : 'blocks'
-      const who = author ? `${author}` : 'another author'
-      toast.info(`${who} also edited ${blockCount} ${blockNoun} — your version was kept.`, {duration: 6000})
+      const own = !!signingAccountId && authorId === signingAccountId
+      if (own) {
+        toast.info(
+          `This draft is open in another window, where ${blockCount} ${blockWord} also changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      } else {
+        const who = author ? `${author}` : 'Another author'
+        toast.info(
+          `${who} also edited ${blockCount} ${blockNoun} you changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      }
     },
+    onResolvedWithLatest: () => toast.success('Draft updated to the latest version.'),
   })
 
   const route = useNavRoute()
@@ -2553,6 +2577,9 @@ function DocumentBody({
   // Skip the queries for anonymous pending drafts.
   const isLocalOnlyDoc = isPendingSpaceUid(docId.uid)
   const directory = useDirectory(isLocalOnlyDoc ? null : docId)
+  // A document in the default area of a private space is closed to everyone but the space's members.
+  const space = useAccount(isLocalOnlyDoc || headerVisibility !== 'DEFAULT' ? null : docId.uid)
+  const closedBySpace = headerVisibility === 'DEFAULT' && !!space.data?.isPrivate
   const interactionSummary = useInteractionSummary(isLocalOnlyDoc ? null : docId)
   const commentsPanelSummary = useInteractionSummary(
     !isLocalOnlyDoc && panelKey === 'comments' ? commentsPanelTarget.docId : null,
@@ -2563,8 +2590,8 @@ function DocumentBody({
     [collaborators.data, isHomeDoc],
   )
   const citationsTargetId = useMemo(
-    () => getCitationsTargetId({docId, documentVersion: document.version}),
-    [docId, document.version],
+    () => getCitationsTargetId({docId, document}),
+    [docId, document.account, document.path, document.version],
   )
   const citations = useCitations(citationsTargetId)
   const connectionCount = useMemo(
@@ -3288,9 +3315,10 @@ function DocumentBody({
     <DocumentTopBar
       breadcrumbs={topBarBreadcrumbs}
       status={
-        !isHomeDoc && (headerVisibility === 'PRIVATE' || versionHeadCount > 1) ? (
+        !isHomeDoc && (headerVisibility === 'PRIVATE' || closedBySpace || versionHeadCount > 1) ? (
           <>
             {headerVisibility === 'PRIVATE' ? <PrivateBadge size="sm" /> : null}
+            {closedBySpace ? <DocumentPrivacyLock uid={docId.uid} visibility={headerVisibility} inheritedOnly /> : null}
             <MergedBadge count={versionHeadCount} size="sm" />
           </>
         ) : null
@@ -5462,24 +5490,7 @@ function ContentViewWithOutline({
     requiredAttrMetadata,
     draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
-  // existingDraftContent may arrive in HMBlockNode[] or
-  // EditorBlock[] shape. Pick the outline builder that matches.
-  const outlineSource = existingDraftContent ?? document.content ?? []
-  const firstOutlineBlock = outlineSource[0] as any
-  const isEditorFormat = firstOutlineBlock != null && 'type' in firstOutlineBlock && !('block' in firstOutlineBlock)
-  const outlineMentionNames = useMentionNames(
-    useMemo(
-      () => (isEditorFormat ? getDraftMentionRefs(outlineSource as any) : extractRefs(outlineSource)),
-      [outlineSource, isEditorFormat],
-    ),
-  )
-  const outline = useMemo(
-    () =>
-      isEditorFormat
-        ? getDraftNodesOutline(outlineSource as any, docId, undefined, outlineMentionNames)
-        : getNodesOutline(outlineSource, docId, undefined, outlineMentionNames),
-    [outlineSource, isEditorFormat, docId, outlineMentionNames],
-  )
+  const outline = useNodesOutline(existingDraftContent ?? document.content, docId)
   const handleFileAttachment = useMemo<DocumentContentProps['handleFileAttachment'] | undefined>(() => {
     if (!fileUpload) return undefined
     return async (file: File) => {

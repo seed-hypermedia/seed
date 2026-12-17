@@ -8,6 +8,7 @@
  */
 
 import {normalizeQuerySort} from '@seed-hypermedia/client/hm-types'
+import {queryIncludesOrImplicit, resolveQueryInclude} from '@seed-hypermedia/client/document-placement'
 
 export const defaultQueryIncludes = '[{"space":"","path":"","mode":"Children"}]'
 // Newest-first (updated descending), matching the previous UpdateTime default.
@@ -21,14 +22,22 @@ export type QueryBlockInputProps = {
   queryFilters?: string
 }
 
-/** The document a query block sits in; an include with an empty space targets it. */
+/** The document a query block sits in; empty targets resolve to this document. */
 export type QueryBlockContainer = {uid: string; path?: string[] | null}
 
-/** Points includes with an empty space at the containing document, as the collection view does. */
+/** Resolves implicit and relative targets with the same rules as publication placement. */
 export function resolveQueryIncludes(includes: any[], container: QueryBlockContainer | null | undefined): any[] {
-  if (!Array.isArray(includes) || !container) return includes
-  const path = (container.path ?? []).filter(Boolean).join('/')
-  return includes.map((include) => (include?.space ? include : {...include, space: container.uid, path}))
+  if (!container) return includes
+  return queryIncludesOrImplicit(includes).map((include) => {
+    const target = resolveQueryInclude(include, {uid: container.uid, path: container.path ?? null})
+    if (!target) return include
+    return {
+      ...(include as object),
+      space: target.uid,
+      path: (target.path ?? []).join('/'),
+      mode: (include as {mode?: string}).mode || 'Children',
+    }
+  })
 }
 
 export function getQueryBlockInput(

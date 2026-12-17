@@ -49,7 +49,7 @@ export function makeDocument(input: {
     updateTime: '2026-09-01T00:00:00Z',
     genesis: `genesis-${input.path.join('-') || 'home'}`,
     generationInfo: {genesis: `genesis-${input.path.join('-') || 'home'}`, generation: 1n},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocument
 }
 
@@ -76,7 +76,7 @@ export function makeComment(input: {
     ],
     createTime: '2026-09-01T00:00:00Z',
     updateTime: '2026-09-01T00:00:00Z',
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMComment
 }
 

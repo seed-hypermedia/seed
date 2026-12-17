@@ -50,7 +50,8 @@ func (sc *singleConn) Close() error {
 // discovery. 8 MiB gives comfortable headroom for realistic peer tables and
 // CID-inventory RPCs (ListBlobs / ReconcileBlobs — ~38 B per CID, so ~200k
 // CIDs fit) while still capping worst-case memory on a malicious sender.
-// Actual content transfer uses bitswap streams and is not affected by this.
+// Content moves with the syncing Fetch and Put streams, one block per
+// message, so a block's size limit stays far below this.
 const maxP2PMessageSize = 8 * 1024 * 1024
 
 // newClient creates a new Client using the provided libp2p host.

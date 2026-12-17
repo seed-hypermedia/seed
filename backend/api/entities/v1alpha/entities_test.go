@@ -14,9 +14,7 @@ import (
 	"seed/backend/storage"
 	"seed/backend/util/must"
 	"testing"
-	"time"
 
-	blocks "github.com/ipfs/go-block-format"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,25 +23,11 @@ import (
 // fakeDiscoverer captures the args passed to TouchHotTask for assertion in
 // handler tests, without exercising the real syncing service.
 type fakeDiscoverer struct {
-	calls []fakeDiscoverCall
+	calls []syncing.DiscoveryKey
 }
 
-type fakeDiscoverCall struct {
-	IRI       blob.IRI
-	Version   blob.Version
-	Recursive bool
-	DepthOne  bool
-	BlobTypes []string
-}
-
-func (f *fakeDiscoverer) TouchHotTask(iri blob.IRI, version blob.Version, recursive bool, depthOne bool, blobTypes []string) syncing.TaskInfo {
-	f.calls = append(f.calls, fakeDiscoverCall{
-		IRI:       iri,
-		Version:   version,
-		Recursive: recursive,
-		DepthOne:  depthOne,
-		BlobTypes: blobTypes,
-	})
+func (f *fakeDiscoverer) TouchHotTask(key syncing.DiscoveryKey, refresh bool) syncing.TaskInfo {
+	f.calls = append(f.calls, key)
 	return syncing.TaskInfo{}
 }
 
@@ -63,6 +47,8 @@ func newTestServices(t *testing.T, name string) testServices {
 	require.NoError(t, ks.StoreKey(context.Background(), "main", u.Account))
 
 	idx := must.Do2(blob.OpenIndex(context.Background(), db, logging.New("seed/index"+"/"+name, "debug")))
+
+	idx.PlaceOnPutForTests()
 
 	return testServices{
 		documents: documentsapi.NewServer(config.Base{}, ks, idx, db, logging.New("seed/documents"+"/"+name, "debug"), nil),
@@ -202,42 +188,6 @@ func TestSearchEntitiesProfileRenameDropsOldName(t *testing.T) {
 	require.Equal(t, "Douglas", current[0].Content)
 }
 
-// A Profile that an agent key signs for an account is ignored, like in GetAccount,
-// so search doesn't find the account by that name.
-func TestSearchEntitiesIgnoresAgentProfiles(t *testing.T) {
-	t.Parallel()
-
-	svc := newTestServices(t, "bob")
-	ctx := context.Background()
-	owner := svc.me.Account.Principal()
-	agent := coretest.NewTester("alice").Account
-	now := time.Now().Truncate(time.Millisecond)
-
-	_, err := svc.documents.UpdateProfile(ctx, &documents.UpdateProfileRequest{
-		Account:        owner.String(),
-		SigningKeyName: "main",
-		Profile:        &documents.Profile{Name: "Douglas"},
-	})
-	require.NoError(t, err)
-
-	agentCap, err := blob.NewCapability(svc.me.Account, agent.Principal(), owner, "", blob.RoleAgent, "", now)
-	require.NoError(t, err)
-	byAgent, err := blob.NewProfile(agent, "Zebediah", "", "", owner, now.Add(time.Second))
-	require.NoError(t, err)
-	require.NoError(t, svc.idx.PutMany(ctx, []blocks.Block{agentCap, byAgent}))
-
-	search := func(query string) []*entpb.Entity {
-		res, err := svc.entities.SearchEntities(ctx, &entpb.SearchEntitiesRequest{
-			Query:            query,
-			EntityKindFilter: []entpb.EntityKindFilter{entpb.EntityKindFilter_ENTITY_KIND_SPACE},
-		})
-		require.NoError(t, err)
-		return res.Entities
-	}
-	require.Empty(t, search("zebediah"), "a profile signed by an agent key must not match")
-	require.Len(t, search("douglas"), 1)
-}
-
 func TestBuildRankMap(t *testing.T) {
 	t.Parallel()
 
@@ -282,7 +232,7 @@ func TestDiscoverEntity_RequestShapes(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, fd.calls, 1)
 		require.Equal(t, blob.IRI("hm://"+aliceID), fd.calls[0].IRI)
-		require.Equal(t, []string{"Profile", "Ref", "Change"}, fd.calls[0].BlobTypes)
+		require.Equal(t, syncing.BlobTypesString([]string{"Profile", "Ref", "Change"}), fd.calls[0].BlobTypes)
 		require.False(t, fd.calls[0].Recursive)
 		require.False(t, fd.calls[0].DepthOne)
 	})
@@ -321,7 +271,7 @@ func TestDiscoverEntity_RequestShapes(t *testing.T) {
 		require.Len(t, fd.calls, 1)
 		require.Equal(t, blob.IRI("hm://"+aliceID+"/notes/foo"), fd.calls[0].IRI)
 		require.True(t, fd.calls[0].Recursive)
-		require.Nil(t, fd.calls[0].BlobTypes)
+		require.Empty(t, fd.calls[0].BlobTypes)
 	})
 
 	t.Run("id rejects mixing with account", func(t *testing.T) {

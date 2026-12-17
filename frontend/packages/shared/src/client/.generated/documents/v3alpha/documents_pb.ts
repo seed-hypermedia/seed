@@ -7,34 +7,45 @@ import type { BinaryReadOptions, FieldList, JsonReadOptions, JsonValue, PartialM
 import { Empty, Message, proto3, protoInt64, Struct, Timestamp } from "@bufbuild/protobuf";
 
 /**
- * Hypermedia resources can have different visibility levels declared by their creators.
- * By default everything is public, because this is what our system started with.
+ * Which area of its space a resource is in. Every space has three areas, and
+ * a Ref or a Comment names one with its visibility.
  *
- * Currently, private visibility means the resource is accessible by the owner of the account an its collaborators with WRITER role.
+ * For a document, it's PRIVATE once any of its Refs is in the private area,
+ * otherwise DEFAULT once any is in the default area, otherwise PUBLIC.
+ * Whether everyone may read a DEFAULT document depends on its space: everyone
+ * while the space is public, only its private members and site server once it's private.
  *
  * @generated from enum com.seed.documents.v3alpha.ResourceVisibility
  */
 export enum ResourceVisibility {
   /**
-   * @generated from enum value: RESOURCE_VISIBILITY_UNSPECIFIED = 0;
+   * The space's default area: read by everyone while the space is public,
+   * and by its private members and site server once it's private. It's the zero value,
+   * so a request that names no visibility means this area.
+   *
+   * @generated from enum value: RESOURCE_VISIBILITY_DEFAULT = 0;
    */
-  UNSPECIFIED = 0,
+  DEFAULT = 0,
 
   /**
-   * @generated from enum value: RESOURCE_VISIBILITY_PUBLIC = 1;
-   */
-  PUBLIC = 1,
-
-  /**
+   * The space's private area: read by its private members and site server.
+   *
    * @generated from enum value: RESOURCE_VISIBILITY_PRIVATE = 2;
    */
   PRIVATE = 2,
+
+  /**
+   * The space's public area: read by everyone, even in a private space.
+   *
+   * @generated from enum value: RESOURCE_VISIBILITY_PUBLIC = 3;
+   */
+  PUBLIC = 3,
 }
 // Retrieve enum metadata with: proto3.getEnumType(ResourceVisibility)
 proto3.util.setEnumType(ResourceVisibility, "com.seed.documents.v3alpha.ResourceVisibility", [
-  { no: 0, name: "RESOURCE_VISIBILITY_UNSPECIFIED" },
-  { no: 1, name: "RESOURCE_VISIBILITY_PUBLIC" },
+  { no: 0, name: "RESOURCE_VISIBILITY_DEFAULT" },
   { no: 2, name: "RESOURCE_VISIBILITY_PRIVATE" },
+  { no: 3, name: "RESOURCE_VISIBILITY_PUBLIC" },
 ]);
 
 /**
@@ -371,6 +382,15 @@ export class BatchGetDocumentInfoRequest extends Message<BatchGetDocumentInfoReq
    */
   requests: GetDocumentInfoRequest[] = [];
 
+  /**
+   * If true, omit missing documents and private documents the caller cannot read.
+   * Returned documents stay in request order and can be matched by account and path.
+   * By default either condition fails the entire batch. Other errors always fail the batch.
+   *
+   * @generated from field: bool skip_unavailable = 2;
+   */
+  skipUnavailable = false;
+
   constructor(data?: PartialMessage<BatchGetDocumentInfoRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -380,6 +400,7 @@ export class BatchGetDocumentInfoRequest extends Message<BatchGetDocumentInfoReq
   static readonly typeName = "com.seed.documents.v3alpha.BatchGetDocumentInfoRequest";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "requests", kind: "message", T: GetDocumentInfoRequest, repeated: true },
+    { no: 2, name: "skip_unavailable", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BatchGetDocumentInfoRequest {
@@ -410,6 +431,14 @@ export class BatchGetDocumentInfoResponse extends Message<BatchGetDocumentInfoRe
    */
   documents: DocumentInfo[] = [];
 
+  /**
+   * Confirmed plain deletions only when skip_unavailable is true.
+   * Missing and inaccessible documents are omitted from both fields.
+   *
+   * @generated from field: repeated com.seed.documents.v3alpha.GetDocumentInfoRequest tombstones = 2;
+   */
+  tombstones: GetDocumentInfoRequest[] = [];
+
   constructor(data?: PartialMessage<BatchGetDocumentInfoResponse>) {
     super();
     proto3.util.initPartial(data, this);
@@ -419,6 +448,7 @@ export class BatchGetDocumentInfoResponse extends Message<BatchGetDocumentInfoRe
   static readonly typeName = "com.seed.documents.v3alpha.BatchGetDocumentInfoResponse";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "documents", kind: "message", T: DocumentInfo, repeated: true },
+    { no: 2, name: "tombstones", kind: "message", T: GetDocumentInfoRequest, repeated: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): BatchGetDocumentInfoResponse {
@@ -490,7 +520,7 @@ export class PrepareChangeRequest extends Message<PrepareChangeRequest> {
    *
    * @generated from field: com.seed.documents.v3alpha.ResourceVisibility visibility = 6;
    */
-  visibility = ResourceVisibility.UNSPECIFIED;
+  visibility = ResourceVisibility.DEFAULT;
 
   /**
    * Optional. Human-readable message describing the change, like a commit message.
@@ -1100,6 +1130,14 @@ export class Account extends Message<Account> {
    */
   homeDocumentInfo?: DocumentInfo;
 
+  /**
+   * Output only. Whether the account's space is private: once any of its
+   * Profiles says so, only the space's private members read its default area.
+   *
+   * @generated from field: bool is_private = 8;
+   */
+  isPrivate = false;
+
   constructor(data?: PartialMessage<Account>) {
     super();
     proto3.util.initPartial(data, this);
@@ -1115,6 +1153,7 @@ export class Account extends Message<Account> {
     { no: 5, name: "alias_account", kind: "scalar", T: 9 /* ScalarType.STRING */ },
     { no: 6, name: "profile", kind: "message", T: Profile },
     { no: 7, name: "home_document_info", kind: "message", T: DocumentInfo },
+    { no: 8, name: "is_private", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): Account {
@@ -3697,7 +3736,7 @@ export class CreateRefRequest extends Message<CreateRefRequest> {
    *
    * @generated from field: com.seed.documents.v3alpha.ResourceVisibility visibility = 8;
    */
-  visibility = ResourceVisibility.UNSPECIFIED;
+  visibility = ResourceVisibility.DEFAULT;
 
   constructor(data?: PartialMessage<CreateRefRequest>) {
     super();
@@ -4074,7 +4113,7 @@ export class DocumentInfo extends Message<DocumentInfo> {
    *
    * @generated from field: com.seed.documents.v3alpha.ResourceVisibility visibility = 14;
    */
-  visibility = ResourceVisibility.UNSPECIFIED;
+  visibility = ResourceVisibility.DEFAULT;
 
   /**
    * Output only. Link of the first image block in the document's content
@@ -4472,7 +4511,7 @@ export class Document extends Message<Document> {
    *
    * @generated from field: com.seed.documents.v3alpha.ResourceVisibility visibility = 15;
    */
-  visibility = ResourceVisibility.UNSPECIFIED;
+  visibility = ResourceVisibility.DEFAULT;
 
   /**
    * Output only. Documents this version links as Card embeds that follow the

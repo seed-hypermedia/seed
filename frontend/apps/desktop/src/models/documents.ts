@@ -1,3 +1,6 @@
+import {executePublication, type PublicationOutcome} from '@seed-hypermedia/client/publication'
+import type {ConfirmedChildDeletion} from '@shm/shared/utils/confirmed-child-deletion'
+import {preflightPublicationPlacement} from '@shm/shared/utils/publication-maintenance'
 import {
   canUseDocumentDestination,
   getChildMoveDestinationPath,
@@ -27,10 +30,11 @@ import {
   HMResourceVisibility,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
+import {HMResourceVisibilitySchema} from '@seed-hypermedia/client/hm-types'
 import {BlockNoteEditor} from '@shm/editor/blocknote/core'
 import {getCommentTargetId, getParentPaths, UniversalClient, useUniversalClient} from '@shm/shared'
 import {ResourceVisibility} from '@shm/shared/client/.generated/documents/v3alpha/documents_pb'
-import {AnnounceBlobsProgress} from '@shm/shared/client/.generated/p2p/v1alpha/syncing_pb'
+import {PushResourcesProgress} from '@shm/shared/client/.generated/documents/v3alpha/resources_pb'
 import {BIG_INT, DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {getAnnotations} from '@shm/shared/content'
 import {prepareHMDocument} from '@shm/shared/document-utils'
@@ -154,7 +158,7 @@ export function useCreateInlineDraft(parentId: UnpackedHypermediaId | undefined)
       const writeParams = buildInlineDraftWrite({
         parentId,
         draftId: nanoid(10),
-        visibility: visibility ?? 'PUBLIC',
+        visibility: visibility ?? 'DEFAULT',
       })
       await client.drafts.write.mutate(writeParams)
       return {draftId: writeParams.id, draftPath: writeParams.editPath}
@@ -200,6 +204,7 @@ type PublishDraftInput = {
    * it wins over the inline first-publish slug rename below.
    */
   pathOverride?: string[]
+  confirmedChildDeletions?: ConfirmedChildDeletion[]
 }
 export function usePublishResource(
   editId: UnpackedHypermediaId | undefined | null,
@@ -214,7 +219,13 @@ export function usePublishResource(
     mutationFn: (signingKeyName: string) => client.recentSigners.writeRecentSigner.mutate(signingKeyName),
   })
   return useMutation<HMDocument, any, PublishDraftInput>({
-    mutationFn: async ({draft, destinationId, accountId, pathOverride}: PublishDraftInput): Promise<HMDocument> => {
+    mutationFn: async ({
+      draft,
+      destinationId,
+      accountId,
+      pathOverride,
+      confirmedChildDeletions,
+    }: PublishDraftInput): Promise<HMDocument & {publicationOutcome?: PublicationOutcome<unknown>}> => {
       const blocksMap = editId ? createBlocksMap(editDocument?.content || [], '') : {}
       let newContent = removeTrailingBlocks(draft.content || [])
 
@@ -246,6 +257,8 @@ export function usePublishResource(
           // target's content, so the publish builds on the target's DAG and mints a fresh
           // generation, which supersedes the redirect Ref at this path.
           let takesOverRedirect = false
+          // The area of the document already published at the destination, as this node knows it.
+          let destinationVisibility: HMResourceVisibility = 'DEFAULT'
           if (editId || !destinationId.path?.length) {
             try {
               const latestDoc = await grpcClient.documents.getDocument({
@@ -255,6 +268,7 @@ export function usePublishResource(
               if (latestDoc?.version) {
                 existingDocVersion = latestDoc.version
               }
+              destinationVisibility = HMResourceVisibilitySchema.parse(latestDoc?.visibility ?? 0)
             } catch (err) {
               destinationIsMissing = ConnectError.from(err).code === Code.NotFound
               try {
@@ -347,18 +361,13 @@ export function usePublishResource(
             invalidateQueries([queryKeys.RECENT_SIGNERS])
           })
 
-          let visibility = ResourceVisibility.UNSPECIFIED
-
-          // We only care to set the visibility if it's private.
-          if (draft.visibility === 'PRIVATE') {
-            visibility = ResourceVisibility.PRIVATE
-          }
-
-          // We must only specify the visibility if this is a first publish.
-          // For subsequent publishes we set it to unspecified, to let the server decide.
-          if (draft.deps?.length > 0) {
-            visibility = ResourceVisibility.UNSPECIFIED
-          }
+          // The app signs the Ref itself, so the server can't fill in the visibility later. A first
+          // publish takes it from the draft. An edit takes it from the published document, so the
+          // document stays in its area: an edit of a private document signed without it would make
+          // the document public.
+          const publishedVisibility: HMResourceVisibility =
+            draft.deps?.length > 0 ? destinationVisibility : draft.visibility === 'PRIVATE' ? 'PRIVATE' : 'DEFAULT'
+          const visibility = ResourceVisibility[publishedVisibility]
 
           const docPath = hmIdPathToEntityQueryPath(resolvedDestinationId.path || [])
 
@@ -417,30 +426,71 @@ export function usePublishResource(
               releaseDomainPublishingInvitation(resolvedDestinationId.uid)
             }
           }
-          let parentMaintenanceJobId: string | undefined
-          if (!existingDocVersion && draft.visibility !== 'PRIVATE' && resolvedPath.length) {
-            try {
-              const queued = await client.documentCardCleanup.enqueue.mutate({
-                operation: 'add',
-                parentDocumentId: hmId(resolvedDestinationId.uid, {path: resolvedPath.slice(0, -1)}).id,
-                targetDocumentId: resolvedDestinationId.id,
-                childDraftId: draft.id,
-                signingAccountUid: accountId,
-                awaitingPrimary: {documentId: resolvedDestinationId.id, expectedType: 'document'},
+          let placement: Awaited<ReturnType<typeof preflightPublicationPlacement>> | undefined
+          const deletionJobs = new Set<string>()
+          const publicationOutcome = await executePublication({
+            profile: 'durable-follow-up',
+            prepare: async () => {
+              const pendingJobs: string[] = []
+              const awaitingPrimary = {documentId: resolvedDestinationId.id, expectedType: 'document' as const}
+              if (!existingDocVersion && draft.visibility !== 'PRIVATE') {
+                placement = await preflightPublicationPlacement(
+                  desktopUniversalClient,
+                  resolvedDestinationId,
+                  draft.metadata?.type,
+                )
+                if (resolvedPath.length) {
+                  const queued = await client.documentCardCleanup.enqueue.mutate({
+                    operation: 'add',
+                    parentDocumentId: hmId(resolvedDestinationId.uid, {path: resolvedPath.slice(0, -1)}).id,
+                    targetDocumentId: resolvedDestinationId.id,
+                    childDraftId: draft.id,
+                    signingAccountUid: accountId,
+                    awaitingPrimary,
+                  })
+                  if (!queued.jobId)
+                    throw new Error('Parent maintenance could not be saved. Nothing was published; retry publication.')
+                  pendingJobs.push(queued.jobId)
+                }
+              }
+              for (const confirmation of confirmedChildDeletions || []) {
+                const queued = await client.documentCardCleanup.enqueue.mutate({
+                  operation: 'delete-child',
+                  sourceDocumentId: confirmation.childId.id,
+                  parentDocumentId: resolvedDestinationId.id,
+                  approvedSubtree: confirmation.documents,
+                  authorizingParentVersion: 'pending-publication',
+                  awaitingPrimary,
+                  signingAccountUid: accountId,
+                  capabilityId,
+                })
+                if (!queued.jobId)
+                  throw new Error(
+                    'Child deletion maintenance could not be saved. Nothing was published; retry publication.',
+                  )
+                pendingJobs.push(queued.jobId)
+                deletionJobs.add(queued.jobId)
+              }
+              return pendingJobs
+            },
+            publish: () => desktopUniversalClient.publishDocument!(publishInput),
+            release: (jobId, receipt) => {
+              if (deletionJobs.has(jobId) && !receipt?.version)
+                throw new Error('Missing publication receipt for confirmed child deletion')
+              return client.documentCardCleanup.release.mutate({
+                jobId,
+                ...(deletionJobs.has(jobId) ? {authorizingParentVersion: receipt?.version} : {}),
               })
-              parentMaintenanceJobId = queued.jobId
-            } catch (error) {
-              console.error('Could not persist first publication maintenance intent', error)
-              toast.error(
-                'Parent maintenance could not be saved. Publication will continue; please review parent links manually.',
-              )
-            }
-          }
-          const publication = await desktopUniversalClient.publishDocument!(publishInput)
-          if (parentMaintenanceJobId)
-            await client.documentCardCleanup.release.mutate({jobId: parentMaintenanceJobId}).catch((error) => {
-              console.error('Published document maintenance awaits recovery', error)
-            })
+            },
+          })
+          if (publicationOutcome.status !== 'published') throw publicationOutcome.error
+          const publication = publicationOutcome.receipt
+          if (placement === 'host')
+            toast.info(
+              'Document published. This app or agent does not list ordinary documents. Add its Card to an ordinary document to make it visible there.',
+            )
+          if (publicationOutcome.maintenance.status === 'needs-attention')
+            toast.error('Document published. Parent maintenance needs attention and will be recovered separately.')
 
           let updatedDoc
           try {
@@ -457,6 +507,7 @@ export function usePublishResource(
             inviteAfterPublication()
             return {
               ...editDocument,
+              publicationOutcome,
               account: resolvedDestinationId.uid,
               path: docPath,
               version: publication.version,
@@ -464,7 +515,7 @@ export function usePublishResource(
               generationInfo: {genesis: publication.genesis, generation: BigInt(publication.generation)},
               metadata: draft.metadata,
               content: editorBlocksToHMBlockNodes(newContent),
-              visibility: draft.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+              visibility: publishedVisibility,
               detachedBlocks: editDocument?.detachedBlocks || {},
             } as HMDocument
           }
@@ -494,7 +545,7 @@ export function usePublishResource(
           }
           const resultDoc: HMDocument = prepareHMDocument(updatedDoc)
           inviteAfterPublication()
-          return resultDoc
+          return {...resultDoc, publicationOutcome}
         } else {
           throw Error('PUBLISH ERROR: Please select an account to sign first')
         }
@@ -778,7 +829,7 @@ export async function pushResource(
 
   await Promise.all(
     Array.from(peerIdsToPush).map(async (peerId, syncDebugId) => {
-      let lastProgress: AnnounceBlobsProgress | undefined = undefined
+      let lastProgress: PushResourcesProgress | undefined = undefined
       const addrs = addrsForPeer.get(peerId)
       if (!addrs) {
         updatePeerStatus(peerId, 'error', 'No addresses found for peer')

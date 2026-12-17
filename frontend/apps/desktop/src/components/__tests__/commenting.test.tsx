@@ -163,7 +163,7 @@ vi.mock('@shm/shared/models/entity', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@shm/shared/models/entity')>()
   return {
     ...actual,
-    useResource: () => ({data: {type: 'document', document: {visibility: 'PUBLIC'}}}),
+    useResource: () => ({data: {type: 'document', document: {visibility: 'DEFAULT'}}}),
   }
 })
 
@@ -183,7 +183,7 @@ vi.mock('@shm/shared/optimistic-comment', async (importOriginal) => ({
     targetVersion: 'doc-version',
     replyParent: replyParentId || '',
     content: [],
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     createTime: '2026-01-01T00:00:00Z',
     updateTime: '2026-01-01T00:00:00Z',
   }),

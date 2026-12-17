@@ -4,7 +4,7 @@ import {
 } from '@seed-hypermedia/client'
 import {useMutation} from '@tanstack/react-query'
 import {createContext, PropsWithChildren, ReactNode, useContext, useMemo, useCallback, useState} from 'react'
-import {HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {blobVisibility, HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {invalidateQueries} from './models/query-client'
 import {queryKeys} from './models/query-keys'
 import {useUniversalClient} from './routing'
@@ -198,7 +198,7 @@ export function useDeleteComment() {
           targetAccount: params.comment.targetAccount,
           targetPath: params.comment.targetPath || '',
           targetVersion: params.comment.targetVersion,
-          visibility: params.comment.visibility === 'PRIVATE' ? 'Private' : '',
+          visibility: blobVisibility(params.comment.visibility),
         },
         signer,
       )
@@ -243,7 +243,7 @@ export function useUpdateComment() {
           content: params.newContent,
           replyParentVersion: params.comment.replyParentVersion || null,
           rootReplyCommentVersion: params.comment.threadRootVersion || null,
-          visibility: params.comment.visibility === 'PRIVATE' ? 'Private' : '',
+          visibility: blobVisibility(params.comment.visibility),
         },
         signer,
       )

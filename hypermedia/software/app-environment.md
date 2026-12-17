@@ -100,7 +100,7 @@ The same build runs in three places. <!-- id:7xiIpHiu -->
 3. A healthy server already answers on the default port: attach to it. This is the `./dev up` case.
 4. The `agentsLocalServer` setting is not `off`, and something is checked for the server to run: spawn the binary on the first free port from the default. A development build spawns it only when the setting is `on`, so that it does not take the port of the server `./dev up` runs.
 
-If no step applies, no local server runs and the app uses the hosted one. The switch under Settings > App environments changes the setting.
+If no step applies, no local server runs and the app uses the hosted one. The **Local app environment** switch in Settings > General settings changes the setting.
 
 **What the local server runs.** Three checks under that switch pick from tools on their own, apps and agents. The setting `localAppEnvironmentFeatures` holds the list, and the app passes it to the server as `--features`. The server refuses the rest itself, for every client that reaches it.
 

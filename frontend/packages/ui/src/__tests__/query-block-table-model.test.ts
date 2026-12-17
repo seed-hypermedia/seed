@@ -29,7 +29,7 @@ function item(name: string, metadata: Record<string, unknown>): HMDocumentInfo {
     activitySummary: {commentCount: 0, latestCommentTime: null},
     generationInfo: {},
     metadata: {name, ...metadata},
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   } as unknown as HMDocumentInfo
 }
 

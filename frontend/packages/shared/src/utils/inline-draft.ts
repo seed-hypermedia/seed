@@ -45,7 +45,7 @@ export function buildInlineDraftWrite({
   parentId,
   draftId,
   options,
-  visibility = 'PUBLIC',
+  visibility = 'DEFAULT',
 }: {
   parentId: UnpackedHypermediaId
   draftId: string

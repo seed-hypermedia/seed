@@ -3,9 +3,8 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { GetResourceRequest, ListCitationsRequest, ListCitationsResponse, PushResourcesToPeerRequest, Resource } from "./resources_pb";
+import { GetResourceRequest, ListCitationsRequest, ListCitationsResponse, PushResourcesProgress, PushResourcesToPeerRequest, Resource } from "./resources_pb";
 import { MethodKind } from "@bufbuild/protobuf";
-import { AnnounceBlobsProgress } from "../../p2p/v1alpha/syncing_pb";
 
 /**
  * Service for querying Hypermedia resources.
@@ -47,7 +46,7 @@ export const Resources = {
     pushResourcesToPeer: {
       name: "PushResourcesToPeer",
       I: PushResourcesToPeerRequest,
-      O: AnnounceBlobsProgress,
+      O: PushResourcesProgress,
       kind: MethodKind.ServerStreaming,
     },
   }

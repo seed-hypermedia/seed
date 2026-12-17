@@ -2,6 +2,9 @@
   "name": "seed",
   "private": true,
   "scripts": {
+    "agents:check": "node scripts/agents/check.mjs",
+    "agents:check:test": "node --test scripts/agents/check.test.mjs",
+    "check:changed": "node scripts/check-changed.mjs",
     "design:audit": "node scripts/design-audit.mjs",
     "design:audit:test": "node --test scripts/design-audit.test.mjs",
     "design:capture": "bun tests/design-capture/capture.ts",

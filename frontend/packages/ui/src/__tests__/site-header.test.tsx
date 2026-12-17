@@ -21,6 +21,11 @@ vi.mock('@shm/shared/constants', async () => {
   }
 })
 
+const account = vi.hoisted(() => ({isPrivate: false}))
+vi.mock('@shm/shared/models/entity', () => ({
+  useAccount: () => ({data: account.isPrivate ? {isPrivate: true} : {}}),
+}))
+
 vi.mock('@shm/shared/home-draft-context', () => ({
   useIsHomeDraftOverride: () => null,
 }))
@@ -210,5 +215,24 @@ describe('SiteHeaderMenu external links', () => {
       Array.from(container.querySelectorAll('a')).find((a) => a.textContent === name)!.parentElement!
     expect(linkRow('Facebook').querySelector('.lucide-arrow-up-right')).not.toBeNull()
     expect(linkRow('Team').querySelector('.lucide-arrow-up-right')).toBeNull()
+  })
+})
+
+describe('SiteHeader private space label', () => {
+  afterEach(() => {
+    account.isPrivate = false
+  })
+
+  it('labels a private space as Private next to its name', () => {
+    account.isPrivate = true
+    renderHeader()
+
+    expect(container.textContent).toContain('Private')
+  })
+
+  it('shows no label for a public space', () => {
+    renderHeader()
+
+    expect(container.textContent).not.toContain('Private')
   })
 })

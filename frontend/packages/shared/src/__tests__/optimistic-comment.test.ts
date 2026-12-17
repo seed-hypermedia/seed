@@ -39,7 +39,7 @@ function makeComment(overrides: Partial<HMComment> = {}): HMComment {
     ] as HMBlockNode[],
     createTime: new Date().toISOString(),
     updateTime: new Date().toISOString(),
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...overrides,
   }
 }

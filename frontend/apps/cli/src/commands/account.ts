@@ -9,6 +9,7 @@ import * as blobs from '@shm/shared/blobs'
 import {getClient, getOutputFormat, isPretty} from '../index'
 import {formatOutput, printError, printSuccess} from '../output'
 import {resolveIdWithClient} from '../utils/resolve-id'
+import {loadProfile} from '@seed-hypermedia/client/profile'
 import {keyOptions, resolveSigningKey} from '../utils/keys'
 
 export function registerAccountCommands(program: Command) {
@@ -107,8 +108,10 @@ export function registerAccountCommands(program: Command) {
 
   profile
     .command('set')
-    .description("Publish a profile blob for the signing key's own account")
-    .requiredOption('--name <value>', 'Profile display name')
+    .description(
+      "Publish a profile blob for the signing key's own account. Fields not given keep their current values.",
+    )
+    .option('--name <value>', 'Profile display name (required when the account has no profile yet)')
     .option('--icon <value>', 'Profile icon/avatar URI (ipfs://...)')
     .option('--avatar <value>', 'Alias for --icon')
     .option('--description <value>', 'Short profile description')
@@ -123,9 +126,9 @@ export function registerAccountCommands(program: Command) {
 
       try {
         const key = await resolveSigningKey(options.key, keyOptions(globalOpts))
-        const name = options.name.trim()
+        const name = options.name?.trim()
         const description = options.description?.trim()
-        if (!name) throw new Error('Profile name cannot be empty')
+        if (options.name !== undefined && !name) throw new Error('Profile name cannot be empty')
         if (description && new TextEncoder().encode(description).length >= 512) {
           throw new Error('Profile description must be less than 512 bytes')
         }
@@ -143,15 +146,19 @@ export function registerAccountCommands(program: Command) {
           if (!cidString) throw new Error('Profile icon/avatar must include an IPFS CID')
           CID.parse(cidString)
         }
-        const encoded = await blobs.createProfile(
+        // The new Profile replaces the current one, so it carries over every field not given here.
+        const previous = await loadProfile(client, key.accountId)
+        const encoded = await blobs.updateProfile(
           signer,
+          previous,
           {
-            name,
+            ...(name ? {name} : {}),
             ...(avatar ? {avatar} : {}),
             ...(description ? {description} : {}),
           },
           Date.now(),
         )
+        const published = encoded.decoded
 
         await client.publish({blobs: [{data: encoded.data, cid: encoded.cid.toString()}]})
 
@@ -159,9 +166,9 @@ export function registerAccountCommands(program: Command) {
           cid: encoded.cid.toString(),
           account: key.accountId,
           profile: {
-            name,
-            ...(avatar ? {icon: avatar} : {}),
-            ...(description ? {description} : {}),
+            name: published.name,
+            ...(published.avatar ? {icon: published.avatar} : {}),
+            ...(published.description ? {description: published.description} : {}),
           },
         }
 

@@ -16,6 +16,10 @@ func readOS() osReading {
 // processes of every user by itself.
 func processListCommands(int) []systemCommand { return nil }
 
+// appThreadCommands is empty: the trace of the desktop app has the CPU time of
+// its threads, and this platform has no command that adds to it.
+func appThreadCommands() []systemCommand { return nil }
+
 // systemStateCommands is empty on this platform.
 func systemStateCommands() []systemCommand { return nil }
 

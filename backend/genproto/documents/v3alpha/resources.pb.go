@@ -11,7 +11,6 @@ import (
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
-	v1alpha "seed/backend/genproto/p2p/v1alpha"
 	sync "sync"
 	unsafe "unsafe"
 )
@@ -246,6 +245,89 @@ func (x *PushResourcesToPeerRequest) GetRecursive() bool {
 	return false
 }
 
+// Progress of a push to a peer, summed over the areas pushed.
+type PushResourcesProgress struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Blobs the reconciliation found to push.
+	BlobsAnnounced int32 `protobuf:"varint,1,opt,name=blobs_announced,json=blobsAnnounced,proto3" json:"blobs_announced,omitempty"`
+	// Blobs the peer already held.
+	BlobsKnown int32 `protobuf:"varint,2,opt,name=blobs_known,json=blobsKnown,proto3" json:"blobs_known,omitempty"`
+	// Blobs the peer lacks: announced - known.
+	BlobsWanted int32 `protobuf:"varint,3,opt,name=blobs_wanted,json=blobsWanted,proto3" json:"blobs_wanted,omitempty"`
+	// Wanted blobs the peer has taken so far, failures included. When it
+	// equals blobs_wanted, the push is done.
+	BlobsProcessed int32 `protobuf:"varint,4,opt,name=blobs_processed,json=blobsProcessed,proto3" json:"blobs_processed,omitempty"`
+	// Wanted blobs the peer couldn't take.
+	BlobsFailed   int32 `protobuf:"varint,5,opt,name=blobs_failed,json=blobsFailed,proto3" json:"blobs_failed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PushResourcesProgress) Reset() {
+	*x = PushResourcesProgress{}
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PushResourcesProgress) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PushResourcesProgress) ProtoMessage() {}
+
+func (x *PushResourcesProgress) ProtoReflect() protoreflect.Message {
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PushResourcesProgress.ProtoReflect.Descriptor instead.
+func (*PushResourcesProgress) Descriptor() ([]byte, []int) {
+	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *PushResourcesProgress) GetBlobsAnnounced() int32 {
+	if x != nil {
+		return x.BlobsAnnounced
+	}
+	return 0
+}
+
+func (x *PushResourcesProgress) GetBlobsKnown() int32 {
+	if x != nil {
+		return x.BlobsKnown
+	}
+	return 0
+}
+
+func (x *PushResourcesProgress) GetBlobsWanted() int32 {
+	if x != nil {
+		return x.BlobsWanted
+	}
+	return 0
+}
+
+func (x *PushResourcesProgress) GetBlobsProcessed() int32 {
+	if x != nil {
+		return x.BlobsProcessed
+	}
+	return 0
+}
+
+func (x *PushResourcesProgress) GetBlobsFailed() int32 {
+	if x != nil {
+		return x.BlobsFailed
+	}
+	return 0
+}
+
 // Request to list citations of a resource.
 type ListCitationsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -271,7 +353,7 @@ type ListCitationsRequest struct {
 
 func (x *ListCitationsRequest) Reset() {
 	*x = ListCitationsRequest{}
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[3]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -283,7 +365,7 @@ func (x *ListCitationsRequest) String() string {
 func (*ListCitationsRequest) ProtoMessage() {}
 
 func (x *ListCitationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[3]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -296,7 +378,7 @@ func (x *ListCitationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCitationsRequest.ProtoReflect.Descriptor instead.
 func (*ListCitationsRequest) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{3}
+	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListCitationsRequest) GetIri() string {
@@ -340,7 +422,7 @@ type ListCitationsResponse struct {
 
 func (x *ListCitationsResponse) Reset() {
 	*x = ListCitationsResponse{}
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[4]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +434,7 @@ func (x *ListCitationsResponse) String() string {
 func (*ListCitationsResponse) ProtoMessage() {}
 
 func (x *ListCitationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[4]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +447,7 @@ func (x *ListCitationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCitationsResponse.ProtoReflect.Descriptor instead.
 func (*ListCitationsResponse) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{4}
+	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListCitationsResponse) GetCitations() []*Citation {
@@ -418,7 +500,7 @@ type Citation struct {
 
 func (x *Citation) Reset() {
 	*x = Citation{}
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[5]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -430,7 +512,7 @@ func (x *Citation) String() string {
 func (*Citation) ProtoMessage() {}
 
 func (x *Citation) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[5]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -443,7 +525,7 @@ func (x *Citation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Citation.ProtoReflect.Descriptor instead.
 func (*Citation) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{5}
+	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Citation) GetSource() string {
@@ -538,7 +620,7 @@ type Citation_BlobInfo struct {
 
 func (x *Citation_BlobInfo) Reset() {
 	*x = Citation_BlobInfo{}
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[6]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -550,7 +632,7 @@ func (x *Citation_BlobInfo) String() string {
 func (*Citation_BlobInfo) ProtoMessage() {}
 
 func (x *Citation_BlobInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_documents_v3alpha_resources_proto_msgTypes[6]
+	mi := &file_documents_v3alpha_resources_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,7 +645,7 @@ func (x *Citation_BlobInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Citation_BlobInfo.ProtoReflect.Descriptor instead.
 func (*Citation_BlobInfo) Descriptor() ([]byte, []int) {
-	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{5, 0}
+	return file_documents_v3alpha_resources_proto_rawDescGZIP(), []int{6, 0}
 }
 
 func (x *Citation_BlobInfo) GetCid() string {
@@ -591,7 +673,7 @@ var File_documents_v3alpha_resources_proto protoreflect.FileDescriptor
 
 const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\n" +
-	"!documents/v3alpha/resources.proto\x12\x1acom.seed.documents.v3alpha\x1a!documents/v3alpha/documents.proto\x1a documents/v3alpha/comments.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x19p2p/v1alpha/syncing.proto\"&\n" +
+	"!documents/v3alpha/resources.proto\x12\x1acom.seed.documents.v3alpha\x1a!documents/v3alpha/documents.proto\x1a documents/v3alpha/comments.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"&\n" +
 	"\x12GetResourceRequest\x12\x10\n" +
 	"\x03iri\x18\x01 \x01(\tR\x03iri\"\xf2\x01\n" +
 	"\bResource\x12B\n" +
@@ -603,7 +685,14 @@ const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\x1aPushResourcesToPeerRequest\x12\x14\n" +
 	"\x05addrs\x18\x01 \x03(\tR\x05addrs\x12\x1c\n" +
 	"\tresources\x18\x02 \x03(\tR\tresources\x12\x1c\n" +
-	"\trecursive\x18\x03 \x01(\bR\trecursive\"\x89\x01\n" +
+	"\trecursive\x18\x03 \x01(\bR\trecursive\"\xd0\x01\n" +
+	"\x15PushResourcesProgress\x12'\n" +
+	"\x0fblobs_announced\x18\x01 \x01(\x05R\x0eblobsAnnounced\x12\x1f\n" +
+	"\vblobs_known\x18\x02 \x01(\x05R\n" +
+	"blobsKnown\x12!\n" +
+	"\fblobs_wanted\x18\x03 \x01(\x05R\vblobsWanted\x12'\n" +
+	"\x0fblobs_processed\x18\x04 \x01(\x05R\x0eblobsProcessed\x12!\n" +
+	"\fblobs_failed\x18\x05 \x01(\x05R\vblobsFailed\"\x89\x01\n" +
 	"\x14ListCitationsRequest\x12\x10\n" +
 	"\x03iri\x18\x01 \x01(\tR\x03iri\x12\x1b\n" +
 	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
@@ -632,11 +721,11 @@ const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12;\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime2\xe4\x02\n" +
+	"createTime2\xeb\x02\n" +
 	"\tResources\x12c\n" +
 	"\vGetResource\x12..com.seed.documents.v3alpha.GetResourceRequest\x1a$.com.seed.documents.v3alpha.Resource\x12t\n" +
-	"\rListCitations\x120.com.seed.documents.v3alpha.ListCitationsRequest\x1a1.com.seed.documents.v3alpha.ListCitationsResponse\x12|\n" +
-	"\x13PushResourcesToPeer\x126.com.seed.documents.v3alpha.PushResourcesToPeerRequest\x1a+.com.seed.p2p.v1alpha.AnnounceBlobsProgress0\x01B3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
+	"\rListCitations\x120.com.seed.documents.v3alpha.ListCitationsRequest\x1a1.com.seed.documents.v3alpha.ListCitationsResponse\x12\x82\x01\n" +
+	"\x13PushResourcesToPeer\x126.com.seed.documents.v3alpha.PushResourcesToPeerRequest\x1a1.com.seed.documents.v3alpha.PushResourcesProgress0\x01B3Z1seed/backend/genproto/documents/v3alpha;documentsb\x06proto3"
 
 var (
 	file_documents_v3alpha_resources_proto_rawDescOnce sync.Once
@@ -650,34 +739,34 @@ func file_documents_v3alpha_resources_proto_rawDescGZIP() []byte {
 	return file_documents_v3alpha_resources_proto_rawDescData
 }
 
-var file_documents_v3alpha_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_documents_v3alpha_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_documents_v3alpha_resources_proto_goTypes = []any{
-	(*GetResourceRequest)(nil),            // 0: com.seed.documents.v3alpha.GetResourceRequest
-	(*Resource)(nil),                      // 1: com.seed.documents.v3alpha.Resource
-	(*PushResourcesToPeerRequest)(nil),    // 2: com.seed.documents.v3alpha.PushResourcesToPeerRequest
-	(*ListCitationsRequest)(nil),          // 3: com.seed.documents.v3alpha.ListCitationsRequest
-	(*ListCitationsResponse)(nil),         // 4: com.seed.documents.v3alpha.ListCitationsResponse
-	(*Citation)(nil),                      // 5: com.seed.documents.v3alpha.Citation
-	(*Citation_BlobInfo)(nil),             // 6: com.seed.documents.v3alpha.Citation.BlobInfo
-	(*Document)(nil),                      // 7: com.seed.documents.v3alpha.Document
-	(*Comment)(nil),                       // 8: com.seed.documents.v3alpha.Comment
-	(*Contact)(nil),                       // 9: com.seed.documents.v3alpha.Contact
-	(*timestamppb.Timestamp)(nil),         // 10: google.protobuf.Timestamp
-	(*v1alpha.AnnounceBlobsProgress)(nil), // 11: com.seed.p2p.v1alpha.AnnounceBlobsProgress
+	(*GetResourceRequest)(nil),         // 0: com.seed.documents.v3alpha.GetResourceRequest
+	(*Resource)(nil),                   // 1: com.seed.documents.v3alpha.Resource
+	(*PushResourcesToPeerRequest)(nil), // 2: com.seed.documents.v3alpha.PushResourcesToPeerRequest
+	(*PushResourcesProgress)(nil),      // 3: com.seed.documents.v3alpha.PushResourcesProgress
+	(*ListCitationsRequest)(nil),       // 4: com.seed.documents.v3alpha.ListCitationsRequest
+	(*ListCitationsResponse)(nil),      // 5: com.seed.documents.v3alpha.ListCitationsResponse
+	(*Citation)(nil),                   // 6: com.seed.documents.v3alpha.Citation
+	(*Citation_BlobInfo)(nil),          // 7: com.seed.documents.v3alpha.Citation.BlobInfo
+	(*Document)(nil),                   // 8: com.seed.documents.v3alpha.Document
+	(*Comment)(nil),                    // 9: com.seed.documents.v3alpha.Comment
+	(*Contact)(nil),                    // 10: com.seed.documents.v3alpha.Contact
+	(*timestamppb.Timestamp)(nil),      // 11: google.protobuf.Timestamp
 }
 var file_documents_v3alpha_resources_proto_depIdxs = []int32{
-	7,  // 0: com.seed.documents.v3alpha.Resource.document:type_name -> com.seed.documents.v3alpha.Document
-	8,  // 1: com.seed.documents.v3alpha.Resource.comment:type_name -> com.seed.documents.v3alpha.Comment
-	9,  // 2: com.seed.documents.v3alpha.Resource.contact:type_name -> com.seed.documents.v3alpha.Contact
-	5,  // 3: com.seed.documents.v3alpha.ListCitationsResponse.citations:type_name -> com.seed.documents.v3alpha.Citation
-	6,  // 4: com.seed.documents.v3alpha.Citation.source_blob:type_name -> com.seed.documents.v3alpha.Citation.BlobInfo
-	10, // 5: com.seed.documents.v3alpha.Citation.BlobInfo.create_time:type_name -> google.protobuf.Timestamp
+	8,  // 0: com.seed.documents.v3alpha.Resource.document:type_name -> com.seed.documents.v3alpha.Document
+	9,  // 1: com.seed.documents.v3alpha.Resource.comment:type_name -> com.seed.documents.v3alpha.Comment
+	10, // 2: com.seed.documents.v3alpha.Resource.contact:type_name -> com.seed.documents.v3alpha.Contact
+	6,  // 3: com.seed.documents.v3alpha.ListCitationsResponse.citations:type_name -> com.seed.documents.v3alpha.Citation
+	7,  // 4: com.seed.documents.v3alpha.Citation.source_blob:type_name -> com.seed.documents.v3alpha.Citation.BlobInfo
+	11, // 5: com.seed.documents.v3alpha.Citation.BlobInfo.create_time:type_name -> google.protobuf.Timestamp
 	0,  // 6: com.seed.documents.v3alpha.Resources.GetResource:input_type -> com.seed.documents.v3alpha.GetResourceRequest
-	3,  // 7: com.seed.documents.v3alpha.Resources.ListCitations:input_type -> com.seed.documents.v3alpha.ListCitationsRequest
+	4,  // 7: com.seed.documents.v3alpha.Resources.ListCitations:input_type -> com.seed.documents.v3alpha.ListCitationsRequest
 	2,  // 8: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:input_type -> com.seed.documents.v3alpha.PushResourcesToPeerRequest
 	1,  // 9: com.seed.documents.v3alpha.Resources.GetResource:output_type -> com.seed.documents.v3alpha.Resource
-	4,  // 10: com.seed.documents.v3alpha.Resources.ListCitations:output_type -> com.seed.documents.v3alpha.ListCitationsResponse
-	11, // 11: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:output_type -> com.seed.p2p.v1alpha.AnnounceBlobsProgress
+	5,  // 10: com.seed.documents.v3alpha.Resources.ListCitations:output_type -> com.seed.documents.v3alpha.ListCitationsResponse
+	3,  // 11: com.seed.documents.v3alpha.Resources.PushResourcesToPeer:output_type -> com.seed.documents.v3alpha.PushResourcesProgress
 	9,  // [9:12] is the sub-list for method output_type
 	6,  // [6:9] is the sub-list for method input_type
 	6,  // [6:6] is the sub-list for extension type_name
@@ -703,7 +792,7 @@ func file_documents_v3alpha_resources_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_documents_v3alpha_resources_proto_rawDesc), len(file_documents_v3alpha_resources_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

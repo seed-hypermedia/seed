@@ -12,7 +12,6 @@ import {serialize} from 'superjson'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import * as zlib from 'node:zlib'
 import {z} from 'zod/v3'
 import {
   AGENTS_PROTOCOL_HEADER,
@@ -67,7 +66,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: validDocument
                 ? {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: 'Document helper'}
                 : {},
@@ -222,7 +221,7 @@ describe('api service', () => {
             createTime: '',
             updateTime: '',
             genesis: 'test-genesis',
-            visibility: 'PUBLIC',
+            visibility: 'DEFAULT',
             metadata,
           },
         }),
@@ -336,7 +335,7 @@ describe('api service', () => {
             document: {
               authors: [ownerId],
               genesis: 'test-genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {type: 'hm://hyper.media/agent', name: 'Helper', agentServerUrl: 'https://agent.example'},
             },
           }),
@@ -855,7 +854,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Space'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -874,7 +873,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Employees', summary: 'Team roster'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -946,7 +945,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Agent Guide'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1018,7 +1017,7 @@ describe('api service', () => {
               updateTime: '',
               metadata: {name: 'Document History'},
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }),
         )
@@ -1094,7 +1093,7 @@ describe('api service', () => {
     content,
     createTime,
     updateTime: createTime,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
   })
   const threadComments = [
     commentFixture(ROOT_ID, '2026-09-07T23:15:28.169Z', [paragraph('r1', 'hey @ion make a library-themed picture')]),
@@ -1336,7 +1335,7 @@ describe('api service', () => {
                 },
                 generationInfo: {genesis: 'gen', generation: 1n},
                 metadata: {name: 'Alpha', summary: 'First child'},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             ],
           }),
@@ -3357,7 +3356,7 @@ describe('api service', () => {
         if (!href.includes('/codex/responses')) throw new Error(`unexpected fetch: ${href}`)
         const raw = init?.body instanceof Uint8Array ? init.body : new TextEncoder().encode(String(init?.body))
         const zstd = new Headers(init?.headers).get('content-encoding') === 'zstd'
-        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? zlib.zstdDecompressSync(raw) : raw)))
+        bodies.push(JSON.parse(new TextDecoder().decode(zstd ? Bun.zstdDecompressSync(raw) : raw)))
         return codexStreamResponse([{text: 'Hello'}])
       }) as unknown as typeof fetch
       await svc.message(
@@ -3726,7 +3725,12 @@ describe('api service', () => {
     const originalFetch = globalThis.fetch
     try {
       const publishedBodies: Uint8Array[] = []
-      globalThis.fetch = mock(async (_url: string | URL | Request, init?: RequestInit) => {
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        // Profile updates read the current Profile first; this identity has none yet.
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
         return Response.json(serialize({cids: ['profile-cid']}))
       }) as never
@@ -4630,7 +4634,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Prompt'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5625,7 +5629,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Embedded Doc'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -5977,7 +5981,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6126,7 +6130,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Example'},
                 genesis: 'genesis',
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6421,10 +6425,31 @@ describe('api service', () => {
       const commentRequestUrls: string[] = []
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
+        // Profile updates read the current Profile first; the identity has none yet.
+        if (href.includes('/api/Account?')) {
+          return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
+        }
         if (href.includes('/api/PublishBlobs')) {
           publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
           return Response.json(serialize({cids: [`published-${publishedBodies.length}`]}))
         }
+        // A new top-level document is placed in the home document, in the same publish.
+        if (href.includes('/api/ListChanges'))
+          return Response.json(
+            serialize({
+              changes: [
+                {
+                  id: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
+                  deps: [],
+                  author: signerPublicKey,
+                },
+              ],
+            }),
+          )
+        if (href.includes('/api/PrepareDocumentChange'))
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
         if (href.includes('/api/Comment')) {
           commentRequestUrls.push(href)
           return Response.json(
@@ -6443,7 +6468,7 @@ describe('api service', () => {
               content: [],
               createTime: '',
               updateTime: '',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             }),
           )
         }
@@ -6468,7 +6493,7 @@ describe('api service', () => {
                   generation: 1,
                   genesis: 'bafyreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku',
                 },
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -6991,7 +7016,7 @@ describe('api service', () => {
                   ...(dataCollection ? {childAttributesSchema: 'hm://hyper.media/example/person'} : {}),
                 },
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -7222,6 +7247,7 @@ describe('api service', () => {
       const owner = blobs.generateNobleKeyPair()
       let signerPublicKey = ''
       let existing: {version: string; metadata: Record<string, unknown>} | null = null
+      const parentVersion = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
       const publishes: number[] = []
       const doc = (path: string, version: string, metadata: Record<string, unknown>) => ({
         type: 'document',
@@ -7236,7 +7262,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: version,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7252,7 +7278,9 @@ describe('api service', () => {
           )
         }
         if (href.includes('/api/ListChanges')) {
-          return Response.json(serialize({changes: [{id: existing?.version, deps: [], author: signerPublicKey}]}))
+          // The collection's own heads are read when a new record's Card is placed in it.
+          const id = href.includes('/people/bob') ? existing?.version : parentVersion
+          return Response.json(serialize({changes: [{id, deps: [], author: signerPublicKey}]}))
         }
         if (href.includes('/api/Resource')) {
           const requested = new URL(href).searchParams.get('id') ?? ''
@@ -7260,7 +7288,8 @@ describe('api service', () => {
             if (!existing) return Response.json(serialize({type: 'not-found', id: unpackHmId(requested)}))
             return Response.json(serialize(doc('/people/bob', existing.version, existing.metadata)))
           }
-          if (requested.includes('/people')) return Response.json(serialize(doc('/people', 'p1', {name: 'People'})))
+          if (requested.includes('/people'))
+            return Response.json(serialize(doc('/people', parentVersion, {name: 'People'})))
           return Response.json(serialize(doc('', 'r1', {name: 'Root'})))
         }
         throw new Error(`Unexpected fetch: ${href}`)
@@ -7357,15 +7386,15 @@ describe('api service', () => {
         id: unpackHmId(`hm://${signerPublicKey}${path}`),
         document: {
           content: [],
-          version: 'v1',
+          version: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
           account: signerPublicKey,
           authors: [signerPublicKey],
           path,
           createTime: '',
           updateTime: '',
           metadata,
-          genesis: 'v1',
-          visibility: 'PUBLIC',
+          genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7379,6 +7408,15 @@ describe('api service', () => {
           const cid = href.match(/baf[a-z0-9]+/)?.[0] ?? ''
           return new Response(`Failed to fetch /ipfs/${cid}.dagjson: blob ${cid} is not public`, {status: 500})
         }
+        // The parent's heads are read when the new document's Card is placed in it.
+        if (href.includes('/api/ListChanges'))
+          return Response.json(
+            serialize({
+              changes: [
+                {id: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy', deps: [], author: signerPublicKey},
+              ],
+            }),
+          )
         if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
         if (href.includes('/api/PrepareDocumentChange')) {
           return Response.json(
@@ -7522,7 +7560,7 @@ describe('api service', () => {
           updateTime: '',
           metadata,
           genesis: 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy',
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         },
       })
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
@@ -7750,6 +7788,189 @@ describe('api service', () => {
     }
   })
 
+  test('a new document is placed in a parent in the same publish, or it is not created, unless its author asks for no place', async () => {
+    const {db, dataDir, cleanup} = createTestState()
+    const originalFetch = globalThis.fetch
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    try {
+      const owner = blobs.generateNobleKeyPair()
+      const otherSpace = 'z6MkiAKDcRSzQ4zPZfnJcS5HYx5MwgN6MU9foHihJGrhqNBj'
+      const version = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+      let signerPublicKey = ''
+      let reportExists = false
+      const notesContent: unknown[] = [
+        {block: {id: 'intro', type: 'Paragraph', text: 'Notes.', annotations: [], attributes: {}}, children: []},
+      ]
+      const logContent = [{block: {id: 'q', type: 'Query', attributes: {query: {includes: [{}]}}}, children: []}]
+      const publishes: {blobs: {cid?: string; data: Uint8Array}[]}[] = []
+      const prepares: {account?: string; path?: string; changes: {op: {case: string; value: any}}[]}[] = []
+      const document = (uid: string, path: string, metadata: Record<string, unknown>, content: unknown[] = []) => ({
+        type: 'document',
+        id: unpackHmId(`hm://${uid}${path}`),
+        document: {
+          content,
+          version,
+          account: uid,
+          authors: [uid],
+          path,
+          createTime: '',
+          updateTime: '',
+          metadata,
+          genesis: version,
+          visibility: 'DEFAULT',
+        },
+      })
+      globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
+        const href = url instanceof Request ? url.url : String(url)
+        if (href.includes('/api/PublishBlobs')) {
+          publishes.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          return Response.json(serialize({cids: [`published-${publishes.length}`]}))
+        }
+        if (href.includes('/api/PrepareDocumentChange')) {
+          prepares.push(cbor.decode(new Uint8Array(init?.body as ArrayBuffer)))
+          return Response.json(
+            serialize({unsignedChange: fakePreparedChange(new Uint8Array(init?.body as ArrayBuffer))}),
+          )
+        }
+        if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+        if (href.includes('/api/ListChanges'))
+          return Response.json(serialize({changes: [{id: version, deps: [], author: signerPublicKey}]}))
+        if (href.includes('/api/Resource')) {
+          const target = decodeURIComponent(href)
+          if (target.includes(otherSpace))
+            return Response.json(serialize(document(otherSpace, '/projects', {name: 'Projects'})))
+          if (reportExists && /\/notes\/report\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/notes/report', {name: 'Report'})))
+          if (/\/(notes|log)\/[a-z]+\b/.test(target) || /\/plan\b/.test(target))
+            return Response.json(serialize({type: 'not-found', id: unpackHmId(`hm://${signerPublicKey}/x`)}))
+          if (/\/notes\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/notes', {name: 'Notes'}, notesContent)))
+          if (/\/log\b/.test(target))
+            return Response.json(serialize(document(signerPublicKey, '/log', {name: 'Log'}, logContent)))
+          return Response.json(serialize(document(signerPublicKey, '', {name: 'Home'})))
+        }
+        throw new Error(`Unexpected fetch: ${href}`)
+      }) as unknown as typeof fetch
+
+      const identity = await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {_: 'CreateSigningIdentity', label: 'Publisher', clientRequestId: 'publisher'},
+        }),
+      )
+      if (identity._ !== 'CreateSigningIdentityResponse') throw new Error('unexpected response')
+      if (!identity.identity.accountId) throw new Error('missing signing account id')
+      signerPublicKey = identity.identity.accountId
+      const sessionId = await seedAgentSession(svc, owner, 'Writer', {
+        tools: ['publish'],
+        signingKey: identity.identity.name,
+      })
+      const write = async (input: Record<string, unknown>) => {
+        const response = await svc.message(
+          await apisvc.createSignedEnvelope(owner, {
+            action: {_: 'InvokeSessionTool', sessionId, verb: 'write', input, continueAgent: false},
+          }),
+        )
+        if (response._ !== 'InvokeSessionToolResponse') throw new Error('Unexpected response')
+        return {...(response.output as Record<string, unknown> | undefined), error: response.error} as Record<
+          string,
+          unknown
+        >
+      }
+      const cardLinks = (publish: {blobs: {data: Uint8Array}[]}) =>
+        publish.blobs.flatMap((blob) => {
+          try {
+            const change = cbor.decode<{type?: string; body?: {ops?: {type: string; block?: any}[]}}>(blob.data)
+            if (change?.type !== 'Change') return []
+            return (change.body?.ops ?? [])
+              .filter((op) => op.type === 'ReplaceBlock' && op.block?.type === 'Embed' && op.block?.view === 'Card')
+              .map((op) => op.block.link as string)
+          } catch {
+            return []
+          }
+        })
+      publishes.length = 0
+      const notes = `hm://${signerPublicKey}/notes`
+      const report = `${notes}/report`
+
+      // A dry run says where the document would go and publishes nothing.
+      const dryRun = await write({address: report, content: 'Findings.', options: {name: 'Report'}, dryRun: true})
+      expect(dryRun.error).toBeUndefined()
+      expect(dryRun.placedIn).toBe(notes)
+      expect(publishes).toHaveLength(0)
+
+      // One publish carries the document and its Card on the path parent.
+      const created = await write({address: report, content: 'Findings.', options: {name: 'Report'}})
+      expect(created.error).toBeUndefined()
+      expect(created.placedIn).toBe(notes)
+      expect(publishes).toHaveLength(1)
+      expect(prepares).toHaveLength(1)
+      expect(prepares[0]).toMatchObject({account: signerPublicKey, path: '/notes'})
+      expect(cardLinks(publishes[0]!)).toEqual([`${report}?v=${created.version}&l`])
+
+      // A top-level document is placed in the home document.
+      const plan = await write({address: `hm://${signerPublicKey}/plan`, content: 'Plan.', options: {name: 'Plan'}})
+      expect(plan.error).toBeUndefined()
+      expect(plan.placedIn).toBe(`hm://${signerPublicKey}`)
+      expect(prepares[1]).toMatchObject({path: ''})
+      expect(cardLinks(publishes[1]!)).toEqual([`hm://${signerPublicKey}/plan?v=${plan.version}&l`])
+
+      // A parent that lists its children with a Query needs no Card...
+      const entry = `hm://${signerPublicKey}/log/entry`
+      const listed = await write({address: entry, content: 'Entry.', options: {name: 'Entry'}})
+      expect(listed.error).toBeUndefined()
+      expect(String(listed.placement)).toContain('Query')
+      expect(prepares).toHaveLength(2)
+      expect(cardLinks(publishes[2]!)).toEqual([])
+      // ...and options.parent places the document in a document other than its path parent.
+      const chosen = await write({
+        address: `hm://${signerPublicKey}/log/other`,
+        content: 'Entry.',
+        options: {name: 'Other', parent: notes},
+      })
+      expect(chosen.error).toBeUndefined()
+      expect(chosen.placedIn).toBe(notes)
+      expect(prepares[2]).toMatchObject({path: '/notes'})
+      expect(cardLinks(publishes[3]!)).toEqual([`hm://${signerPublicKey}/log/other?v=${chosen.version}&l`])
+
+      // A parent this signer cannot write refuses the create: nothing is published.
+      const refused = await write({
+        address: `hm://${signerPublicKey}/notes/elsewhere`,
+        content: 'Text.',
+        options: {name: 'Elsewhere', parent: `hm://${otherSpace}/projects`},
+      })
+      expect(String(refused.error)).toContain('Nothing was published')
+      expect(String(refused.error)).toContain(`hm://${otherSpace}/projects`)
+      expect(publishes).toHaveLength(4)
+
+      // The author can ask for no place: the document is published alone and the result says so.
+      const unplaced = await write({
+        address: `hm://${signerPublicKey}/notes/scratch`,
+        content: 'Text.',
+        options: {name: 'Scratch', parent: false},
+      })
+      expect(unplaced.error).toBeUndefined()
+      expect(unplaced.placedIn).toBeUndefined()
+      expect(String(unplaced.placement)).toContain('Not placed, as options.parent: false asked')
+      expect(publishes).toHaveLength(5)
+      expect(prepares).toHaveLength(3)
+      expect(cardLinks(publishes[4]!)).toEqual([])
+
+      // Deleting the document takes its Card out of the path parent in the same publish.
+      reportExists = true
+      notesContent.push({block: {id: 'card1', type: 'Embed', link: report, attributes: {view: 'Card'}}, children: []})
+      const deleted = await write({address: report, options: {action: 'delete'}})
+      expect(deleted.error).toBeUndefined()
+      expect(deleted.removedFromParent).toBe(notes)
+      expect(publishes).toHaveLength(6)
+      expect(prepares[3]!.changes.map((change) => change.op.case)).toEqual(['deleteBlock'])
+    } finally {
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      sqlite.closeDatabase(db)
+      cleanup()
+    }
+  })
+
   test('publishes a markdown memory file as a seed document, uploading memory images and updating in place', async () => {
     const {db, dataDir, cleanup} = createTestState()
     const originalFetch = globalThis.fetch
@@ -7792,7 +8013,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Weekly Report'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8036,7 +8257,7 @@ describe('api service', () => {
                 metadata: {name: 'Notes'},
                 genesis,
                 generationInfo: {genesis, generation: DOCUMENT_GENERATION},
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8133,7 +8354,7 @@ describe('api service', () => {
                 updateTime: '',
                 metadata: {name: 'Test Doc'},
                 genesis: existingVersion,
-                visibility: 'PUBLIC',
+                visibility: 'DEFAULT',
               },
             }),
           )
@@ -8363,7 +8584,7 @@ describe('api service', () => {
               metadata: {name: 'Agent Guide'},
               genesis: targetGenesis,
               generationInfo: {genesis: targetGenesis, generation: 1000},
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
             },
           }
           if (requestedId.includes('/agent-guide') || requestedId.includes('/old-link')) {
@@ -8610,7 +8831,7 @@ describe('api service', () => {
                   metadata: {name: 'Agent Guide'},
                   genesis: targetGenesis,
                   generationInfo: {genesis: targetGenesis, generation: 1000},
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 },
               }),
             )

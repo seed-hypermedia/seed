@@ -111,7 +111,9 @@ Write to \`ipfs://\` with exactly one source:
 {"address":"ipfs://","options":{"fromPath":"~/memory/site-assets/icon.png"}}
 \`\`\`
 
-The result includes the CID and \`ipfs://\` URL. Publishing is public and requires the agent's publish grant. File publishing has no \`dryRun\` and no signer.
+The result includes the CID and \`ipfs://\` URL. Publishing requires the agent's publish grant. File publishing has no \`dryRun\` and signs nothing.
+
+Every \`write ipfs://\` stores its blobs in an area of a space, which decides who reads them. \`options.space\` names the account (by default the signer's: the identity \`options.signer\` chooses, else yours, else your owner's when you have none) and \`options.area\` the area: \`public\`, \`default\` (the default) or \`private\`. Publish into the space and area of the document that will link the blob: the default area is where documents go unless they are made public or private.
 
 The gateway serves a file only once public Hypermedia content references it (a document image, a comment, a profile icon); an \`ipfs://\` URL on its own does not display anywhere yet. To show your user a file from memory in this chat, do not publish it — reference its memory path in markdown instead: \`![caption](~/memory/path/to/image.png)\`.
 
@@ -155,6 +157,25 @@ Use this guide for document bodies, names, metadata, paths, and document lifecyc
 
 Omit \`options.action\` (or use \`document\`). Write markdown in \`content\`; pass the required document name in \`options.name\`. Additional attributes such as summary, icon, or cover belong in \`options.metadata\`. Parent documents must exist before nested paths.
 
+## Every document has a place
+
+A document has two kinds of parent. Its **path parent** is the document one path segment up (\`/projects/tb\` for \`/projects/tb/report\`; the home document for a top-level path): that is only its address. Its **Card parent** is a document whose body holds a Card embed of it. People find documents by following Cards down from the home document, so a document that no Card reaches is invisible: its parent does not show it, and the sidebar does not list it. A sub-document that is not a Card in its parent is not finished.
+
+Create does this for you. It adds a Card of the new document at the end of its path parent, in the same publish, and the result says so in \`placedIn\` and \`placement\`. Read them and tell the user where the document is shown.
+
+- To show the document somewhere other than its path parent, pass \`options.parent: "hm://…"\` with the document that should hold the Card.
+- When you cannot write the parent, the create is refused and nothing is published. Pass \`options.parent\` with a document you can write, or ask for access. Do not work around it by writing somewhere nobody looks.
+- No Card is added when the parent already links the document, lists its children with a Query block, or is a typed collection. Under an app or an agent, only tools, pages, triggers and apps are listed: \`placement\` says "Not placed" for anything else, so pass \`options.parent\`.
+- The Card lands at the end of the parent. To put it where it belongs, update the parent with \`options.edits\` and move that block.
+- \`options.parent: false\` creates the document with no Card anywhere. That is a deliberate exception, for a document that is meant to be reached only by a link, an embed you are about to write, or its address: a scratch page, a record another document embeds, something the user asked to keep out of the navigation. Do not use it to get past a parent you cannot write, and say in your answer that the document is not shown by any parent.
+- To place a document that already exists, add this block to the document that should show it:
+
+\`\`\`
+<hm://SPACE_UID/projects/tb/report> <!-- id:report-card type:Embed attrs:{"view":"Card"} -->
+\`\`\`
+
+Never tell a user that sub-documents do not appear in their parent. They do, as Cards, and when one is missing that is a defect to fix.
+
 \`\`\`json
 {"address":"hm://SIGNER_UID/notes","content":"First paragraph.","options":{"name":"Notes","metadata":{"summary":"Working notes"},"signer":{"publicKey":"SIGNER_UID"}},"dryRun":true}
 \`\`\`
@@ -164,8 +185,8 @@ Omit \`options.action\` (or use \`document\`). Write markdown in \`content\`; pa
 Every hm:// link is resolved before publishing, and a parent has to exist before its children. So a parent that links its children is written in this order, all in the same turn:
 
 1. Create the parent with its real text and no links to children that do not exist yet.
-2. Create each child.
-3. Update the parent to add the links, with \`options.edits\`.
+2. Create each child. Each one is added to the parent as a Card.
+3. Update the parent with \`options.edits\` when the Cards belong elsewhere in it, or when its text should link the children too.
 
 Finish all three before you delegate, wait on another session, or start long work. A page that only lists its children needs no links: give it a Query block (\`mode: "Children"\`). \`options.allowMissingLinks\` is not for this. Read \`hm://hyper.media/agent/link-check\` for the whole rule.
 

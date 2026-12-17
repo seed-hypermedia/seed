@@ -24,7 +24,7 @@ const document = {
   createTime: '2026-09-01T00:00:00Z',
   updateTime: '2026-09-01T00:00:00Z',
   genesis: 'bafy-genesis',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
 } as unknown as HMDocument
 
 function daemonResource(id: UnpackedHypermediaId): HMResource {

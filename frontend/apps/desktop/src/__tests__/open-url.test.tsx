@@ -24,6 +24,17 @@ vi.mock('../models/experiments', () => ({
   readWebBrowserEnabled: async () => mockState.browserEnabled,
 }))
 
+vi.mock('../grpc-client', () => ({
+  grpcClient: {
+    daemon: {
+      getDomain: vi.fn(async (req: {domain: string}) => {
+        if (req.domain === 'pizza.hyper.media') return {registeredAccountUid: 'z6Mksite', isGateway: false}
+        throw new Error('not found')
+      }),
+    },
+  },
+}))
+
 vi.mock('../utils/useNavigate', () => ({
   useNavigate: (mode?: string) => (mode === 'spawn' ? mockState.spawnNavigate : mockState.pushNavigate),
 }))
@@ -63,16 +74,32 @@ describe('useOpenUrl', () => {
     mockState.spawnNavigate.mockReset()
     mockState.latestOpenUrl = null
     mockState.browserEnabled = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
   })
 
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.unstubAllGlobals()
   })
 
   it('opens websites externally unless the user opts in', async () => {
     const {container, root} = renderHarness()
     await act(async () => mockState.latestOpenUrl?.('https://example.com'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com')
+    expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
+
+  it('does not reuse a known HTTPS site for another scheme or port', async () => {
+    const {container, root} = renderHarness()
+    for (const url of ['http://pizza.hyper.media/notes', 'https://pizza.hyper.media:8443/notes']) {
+      await act(async () => mockState.latestOpenUrl?.(url))
+      expect(mockState.externalOpen).toHaveBeenCalledWith(url)
+    }
     expect(mockState.pushNavigate).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
@@ -90,6 +117,7 @@ describe('useOpenUrl', () => {
     act(() => root.render(<OpenUrlHarness />))
     await act(async () => mockState.latestOpenUrl?.('https://example.com/external'))
     expect(mockState.externalOpen).toHaveBeenCalledWith('https://example.com/external')
+    expect(fetch).not.toHaveBeenCalled()
     cleanupRendered(root, container)
   })
 
@@ -190,4 +218,35 @@ describe('useOpenUrl', () => {
       cleanupRendered(root, container)
     },
   )
+
+  it('opens Seed site links in-app instead of the system browser', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+'))
+    await act(async () => {})
+    expect(mockState.pushNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
+
+  it('opens Seed site links in a new app window when requested', async () => {
+    const {container, root} = renderHarness()
+    await act(async () => mockState.latestOpenUrl?.('https://pizza.hyper.media/resources/doc?v=bafyv#blk1+', true))
+    await act(async () => {})
+    expect(mockState.spawnNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'document',
+        id: expect.objectContaining({uid: 'z6Mksite', path: ['resources', 'doc'], blockRef: 'blk1'}),
+      }),
+    )
+    expect(mockState.pushNavigate).not.toHaveBeenCalled()
+    expect(mockState.externalOpen).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    cleanupRendered(root, container)
+  })
 })

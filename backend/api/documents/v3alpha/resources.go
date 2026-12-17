@@ -3,20 +3,20 @@ package documents
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/url"
 	"regexp"
 	"seed/backend/blob"
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
-	p2p "seed/backend/genproto/p2p/v1alpha"
 	"seed/backend/hlc"
 	"seed/backend/hmnet/netutil"
 	"seed/backend/hmnet/syncing"
+	"seed/backend/storage/sqlaccess"
 	"seed/backend/util/dqb"
 	"seed/backend/util/errutil"
 	"seed/backend/util/sqlite"
@@ -26,7 +26,6 @@ import (
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	gonanoid "github.com/matoous/go-nanoid/v2"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -75,14 +74,14 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 
 	srv.clampPageSize("ListCitations", &in.PageSize, 10)
 
-	filterPrivate, err := srv.shouldFilterPrivate(ctx, targetAccount, targetURL.Path)
-	if err != nil {
-		return nil, err
-	}
-
 	resp := &documents.ListCitationsResponse{}
 	var deletedList []string
 	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		readable, err := blob.ReadableAreas(ctx, conn, srv.cfg.ServerMode)
+		if err != nil {
+			return err
+		}
+
 		var eid int64
 		if err := sqlitex.Exec(conn, qResourceLookupID(), func(stmt *sqlite.Stmt) error {
 			eid = stmt.ColumnInt64(0)
@@ -162,7 +161,7 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 			})
 
 			return nil
-		}, eid, filterPrivate, cursor.BlobID, cursor.LinkID, in.PageSize); err != nil {
+		}, eid, readable, cursor.BlobID, cursor.LinkID, in.PageSize); err != nil {
 			return err
 		}
 
@@ -194,13 +193,122 @@ func (srv *Server) ListCitations(ctx context.Context, in *documents.ListCitation
 	return resp, nil
 }
 
+// relatedResources adds to the resources the ones a reader of them needs
+// along: the home documents of their spaces and of the accounts that wrote
+// in them, the documents they link to, and the documents that link to them.
+// It goes one step out, not further.
+func (srv *Server) relatedResources(ctx context.Context, resources []string) ([]string, error) {
+	type named struct {
+		Space string   `json:"space"`
+		Keys  []string `json:"keys"`
+	}
+
+	in := make([]named, 0, len(resources))
+	for _, res := range resources {
+		space, path, err := blob.IRI(res).SpacePath()
+		if err != nil || strings.IndexByte(path, 0) >= 0 {
+			continue
+		}
+
+		in = append(in, named{
+			Space: hex.EncodeToString(space),
+			Keys: []string{
+				hex.EncodeToString(blob.SyncIndexKey(blob.IndexDoc, path)),
+				hex.EncodeToString(blob.SyncIndexKey(blob.IndexComment, path)),
+			},
+		})
+	}
+
+	inJSON, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+
+	iris, err := json.Marshal(resources)
+	if err != nil {
+		return nil, err
+	}
+
+	out := slices.Clone(resources)
+
+	if err := srv.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		return sqlitex.Exec(conn, qRelatedResources(), func(stmt *sqlite.Stmt) error {
+			out = append(out, stmt.ColumnText(0))
+			return nil
+		}, string(inJSON), string(iris))
+	}); err != nil {
+		return nil, err
+	}
+
+	slices.Sort(out)
+	return slices.Compact(out), nil
+}
+
+// ?1 is a JSON list of the named documents' spaces, as hex principals, and
+// the keys of their doc.1 and comment.1 indexes, as hex. ?2 is a JSON list
+// of their IRIs. A document's IRI is rebuilt from its doc.1 or comment.1 key:
+// the path sits between the name's 00 and the final 00.
+var qRelatedResources = dqb.Str(`
+	WITH named_items (blob) AS (
+		SELECT si.blob
+		FROM json_each(?1) n
+		JOIN public_keys pk ON pk.principal = unhex(n.value->>'space')
+		JOIN areas a ON a.space = pk.id
+		JOIN sync_indexes ix ON ix.area = a.id
+			AND ix.key IN (SELECT unhex(k.value) FROM json_each(n.value->'keys') k)
+		JOIN sync_items si ON si.idx = ix.id
+	),
+	named (id, owner) AS (
+		SELECT r.id, r.owner FROM resources r WHERE r.iri IN (SELECT value FROM json_each(?2))
+	),
+	accounts (id) AS (
+		SELECT owner FROM named
+		UNION
+		SELECT sb.author
+		FROM named_items ni
+		JOIN structural_blobs sb ON sb.id = ni.blob
+	)
+	SELECT home.iri
+	FROM resources home
+	WHERE home.owner IN (SELECT id FROM accounts)
+	AND instr(substr(home.iri, 6), '/') = 0
+	UNION
+	SELECT target.iri
+	FROM resource_links rl
+	JOIN resources target ON target.id = rl.target
+	WHERE rl.source IN (SELECT blob FROM named_items)
+	UNION
+	SELECT 'hm://z' || base58btc_encode(pk.principal) || CAST(substr(ix.key, 7, length(ix.key) - 7) AS TEXT)
+	FROM resource_links rl
+	JOIN sync_items si ON si.blob = rl.source
+	JOIN sync_indexes ix ON ix.id = si.idx AND substr(ix.key, 1, 6) = x'646F632E3100'
+	JOIN areas a ON a.id = ix.area
+	JOIN public_keys pk ON pk.id = a.space
+	WHERE rl.target IN (SELECT id FROM named)
+`)
+
 // PushResourcesToPeer implements the corresponding gRPC method.
-func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[p2p.AnnounceBlobsProgress]) error {
+// It pushes the resources and the identity of their spaces with
+// syncing.Service.PushToPeer: every peer gets what everyone reads, and only
+// the space's server gets the areas only private members read.
+// It also pushes the resources related to the ones named, see relatedResources.
+// Children are pushed only when req.Recursive is set.
+func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest, stream grpc.ServerStreamingServer[documents.PushResourcesProgress]) error {
 	ctx := stream.Context()
 
-	dkeys := make(map[syncing.DiscoveryKey]struct{}, len(req.Resources))
-	spaces := make(map[core.PrincipalUnsafeString]struct{})
-	for _, res := range req.Resources {
+	if srv.sync == nil {
+		return status.Errorf(codes.Unavailable, "syncing is not available")
+	}
+
+	resources, err := srv.relatedResources(ctx, req.Resources)
+	if err != nil {
+		return err
+	}
+
+	var spaces []syncing.SpacePaths
+
+	index := make(map[core.PrincipalUnsafeString]int)
+	for _, res := range resources {
 		u, err := url.Parse(res)
 		if err != nil {
 			return fmt.Errorf("failed to parse resource URL: %w", err)
@@ -215,15 +323,14 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 			return fmt.Errorf("failed to decode principal: %w", err)
 		}
 
-		path := u.Path
-
-		iri, err := blob.NewIRI(space, path)
-		if err != nil {
-			return fmt.Errorf("failed to create IRI: %w", err)
+		i, ok := index[space.UnsafeString()]
+		if !ok {
+			i = len(spaces)
+			index[space.UnsafeString()] = i
+			spaces = append(spaces, syncing.SpacePaths{Space: space})
 		}
 
-		dkeys[syncing.DiscoveryKey{IRI: iri}] = struct{}{}
-		spaces[space.UnsafeString()] = struct{}{}
+		spaces[i].Paths = append(spaces[i].Paths, strings.TrimSuffix(u.Path, "/"))
 	}
 
 	// We want to support connecting to plain peer IDs, so we need to convert it into multiaddr.
@@ -239,79 +346,15 @@ func (srv *Server) PushResourcesToPeer(req *documents.PushResourcesToPeerRequest
 		return fmt.Errorf("failed to parse multiaddr: %w", err)
 	}
 
-	// Determine which spaces' private blobs we can share with the target peer.
-	// We only include private blobs for spaces where the target peer is the siteURL server.
-	// For other spaces, only public blobs are included.
-	var authorizedSpaces []core.Principal
-	for x := range spaces {
-		space := x.Unwrap()
-		siteURL, err := srv.idx.GetSiteURL(ctx, space)
-		if err != nil || siteURL == "" {
-			continue
-		}
-		// Check if the target peer matches the siteURL server.
-		// We need to resolve siteURL to peer ID via HTTP.
-		resolvedInfo, err := srv.idx.ResolveSiteURL(ctx, siteURL)
-		if err != nil {
-			continue
-		}
-		if resolvedInfo.ID == info.ID {
-			authorizedSpaces = append(authorizedSpaces, space)
-		}
-	}
-
-	// Get related material with proper authorization.
-	// If authorizedSpaces is empty, only public blobs are included.
-	// If authorizedSpaces has entries, those spaces' private blobs are also included.
-	var cids []syncing.CIDWithTS
-	if err := srv.db.WithSaveTempOnly(ctx, func(conn *sqlite.Conn) (err error) {
-		cids, err = syncing.GetRelatedMaterial(conn, dkeys, true, authorizedSpaces)
-		return err
-	}); err != nil {
-		return err
-	}
-
-	// Convert CIDs to cid.Cid slice for allowlist.
-	cidList := make([]cid.Cid, len(cids))
-	for i, c := range cids {
-		cidList[i] = c.CID
-	}
-
-	requestID := gonanoid.Must(16)
-	// Allowlist the blobs for this peer during the push operation.
-	srv.idx.AddAllowlist(info.ID, requestID, cidList)
-	defer srv.idx.RemoveAllowlist(info.ID, requestID)
-
-	request := &p2p.AnnounceBlobsRequest{
-		Cids: make([]string, len(cids)),
-	}
-	for i, c := range cids {
-		request.Cids[i] = c.CID.String()
-	}
-
-	syncClient, err := srv.p2p.SyncingClient(ctx, info.ID, info.Addrs...)
-	if err != nil {
-		return fmt.Errorf("could not get p2p client: %w", err)
-	}
-
-	streamRx, err := syncClient.AnnounceBlobs(ctx, request)
-	if err != nil {
-		return fmt.Errorf("failed to start AnnounceBlobs RPC: %w", err)
-	}
-
-	for {
-		progIn, err := streamRx.Recv()
-		if errors.Is(err, io.EOF) {
-			_ = stream.Send(progIn) // ignore send error on termination
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if err := stream.Send(progIn); err != nil {
-			return err
-		}
-	}
+	return srv.sync.PushToPeer(ctx, info, spaces, req.Recursive, func(p syncing.PushProgress) error {
+		return stream.Send(&documents.PushResourcesProgress{
+			BlobsAnnounced: int32(p.Announced), //nolint:gosec
+			BlobsKnown:     int32(p.Known),     //nolint:gosec
+			BlobsWanted:    int32(p.Wanted),    //nolint:gosec
+			BlobsProcessed: int32(p.Processed), //nolint:gosec
+			BlobsFailed:    int32(p.Failed),    //nolint:gosec
+		})
+	})
 }
 
 // GetResource implements the corresponding gRPC method.
@@ -448,7 +491,7 @@ func (srv *Server) GetResource(ctx context.Context, in *documents.GetResourceReq
 			return nil, srv.redirectOrError(ctx, iri, heads, err)
 		}
 
-		if doc.Visibility() == blob.VisibilityPrivate {
+		if doc.Closed() {
 			if err := srv.denyPrivateDocument(ctx, acc, u.Path); err != nil {
 				return nil, err
 			}
@@ -629,18 +672,19 @@ var qCitationCommentExists = dqb.Str(`
 
 // qListCitationsTpl lists the blobs that link to a resource.
 //
-// The Comment arm walks redirect chains backwards from the target (the redirected CTE
-// selects only the flattened current attributes that carry a redirect, served by the
-// document_attributes_by_key index, instead of materializing the latest generation of
-// every document in the database). MATERIALIZED is required there: without it SQLite
-// 3.45 inlines the subquery and re-runs it on every recursion level. A resource whose
-// latest generation redirects elsewhere has a row in the CTE, so the seed's NOT IN
-// check preserves the "target is not itself redirected" behavior, including for
-// resources with no generations at all.
+// Both arms collect links to the target and to every address that redirects to it.
+// redirect_ancestors walks those chains backwards, one document_attributes_by_key probe
+// per address, so it costs almost nothing for a document nobody redirects to. Loading
+// every redirect in the database first cost each call 2.7ms with 4,400 of them.
+// A target that itself redirects elsewhere starts no walk: the NOT EXISTS keeps its
+// comments with the document it redirects to.
 //
-// The Ref (document) arm attributes each citing Change to the document that published
-// it. A Change carries no resource of its own, so the row is attributed to the Ref that
-// lists the Change as a head (blob_links type ref/head, served by blob_backlinks); when
+// The Ref (document) arm collects links to the target and to every path that redirects
+// to it, so a document that was linked before it moved keeps those citations. A
+// redirected target still reports the links made to its own path. It attributes each
+// citing Change to the document that published it. A Change carries no resource of its
+// own, so the row is attributed to the Ref that lists the Change as a head (blob_links
+// type ref/head, served by blob_backlinks); when
 // no Ref heads the Change locally, the walk follows change/dep back-links to the nearest
 // headed descendants, expanding only through unheaded nodes. Attributing by genesis
 // instead let every document that shares a genesis (a republish carries its target's
@@ -655,36 +699,36 @@ var qCitationCommentExists = dqb.Str(`
 // tombstone checks and the Ref blob's codec/multihash/author/visibility lookups run per
 // source, not per link row) and only then joined back to the per-link rows. `changes`
 // is MATERIALIZED on purpose too: it is the plain per-link set without any view join
-// (a LEFT JOIN on the public_blobs view inside a materialized CTE made SQLite 3.45
+// (a LEFT JOIN on the old public blobs view inside a materialized CTE made SQLite 3.45
 // materialize the whole view and scan it per row), and the visibility filter lives in
-// visible_changes so that :filterPrivate keeps its position in the positional bind order
-// (:target, :filterPrivate, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
+// visible_changes so that :readable_areas keeps its position in the positional bind order
+// (:target, :readable_areas, :blob_id, :link_id, :page_size). Measured on a 6.5 GB desktop
 // database under the vendored SQLite 3.45 with cached prepared statements: 195ms ->
 // 2.1ms on the heaviest target, 2.3ms -> 1.9ms on a document with 142 self-links,
 // faster on every other target tried.
-const qListCitationsTpl = `
+var qListCitationsTpl = `
 WITH RECURSIVE
-redirected AS MATERIALIZED (
-  SELECT
-    da.resource AS resource,
-    da.value AS redirect_iri
-  FROM document_attributes da
-  JOIN document_attribute_keys dak ON dak.id = da.key AND dak.key = '$db.redirect'
-  WHERE da.kind = 's'
-  AND da.value IS NOT NULL
-),
 redirect_ancestors(resource, iri, depth) AS (
   SELECT r.id, r.iri, 0
   FROM resources r
   WHERE r.id = :target
-  AND r.id NOT IN (SELECT resource FROM redirected)
+  AND NOT EXISTS (
+    SELECT 1 FROM document_attributes da
+    WHERE da.resource = r.id
+    AND da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
+    AND da.value IS NOT NULL
+  )
 
   UNION ALL
 
-  SELECT rd.resource, r.iri, ra.depth + 1
+  SELECT da.resource, r.iri, ra.depth + 1
   FROM redirect_ancestors ra
-  JOIN redirected rd ON rd.redirect_iri = ra.iri
-  JOIN resources r ON r.id = rd.resource
+  CROSS JOIN document_attributes da INDEXED BY document_attributes_by_key
+    ON da.key = (SELECT id FROM document_attribute_keys WHERE key = '$db.redirect')
+    AND da.kind = 's'
+    AND da.value = ra.iri
+  CROSS JOIN resources r ON r.id = da.resource
   WHERE r.iri != ra.iri
   AND ra.depth < 16
 ),
@@ -700,14 +744,13 @@ changes AS MATERIALIZED (
     resource_links.type AS type
   FROM resource_links
   JOIN structural_blobs ON structural_blobs.id = resource_links.source
-  WHERE resource_links.target = :target
+  WHERE resource_links.target IN (SELECT :target UNION SELECT resource FROM redirect_ancestors)
   AND structural_blobs.type = 'Change'
 ),
 visible_changes AS (
   SELECT changes.*
   FROM changes
-  LEFT JOIN public_blobs pb3 ON pb3.id = changes.id
-  WHERE (:filterPrivate = 0 OR pb3.id IS NOT NULL)
+  WHERE ` + sqlaccess.BlobReadable("changes.id", ":readable_areas") + `
 ),
 owners(change_id, node, depth) AS (
   SELECT DISTINCT id, id, 0 FROM changes
@@ -756,12 +799,11 @@ live_sources AS MATERIALIZED (
   JOIN structural_blobs sb ON sb.id = r.ref_blob
   JOIN blobs INDEXED BY blobs_metadata ON blobs.id = r.ref_blob
   JOIN public_keys ON public_keys.id = sb.author
-  LEFT JOIN public_blobs pb2 ON pb2.id = r.ref_blob
   CROSS JOIN document_generations dg
     ON dg.resource = r.resource
     AND dg.generation = (SELECT MAX(g2.generation) FROM document_generations g2 WHERE g2.resource = r.resource)
   WHERE dg.is_deleted = 0
-  AND (:filterPrivate = 0 OR pb2.id IS NOT NULL)
+  AND ` + sqlaccess.BlobReadable("r.ref_blob", ":readable_areas") + `
   AND NOT EXISTS (
     SELECT 1 FROM document_attributes da
     WHERE da.resource = r.resource
@@ -799,10 +841,9 @@ CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
 LEFT JOIN resources src ON src.id = structural_blobs.resource
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
-LEFT JOIN public_blobs pb ON pb.id = blobs.id
 WHERE (blobs.id %s :blob_id OR (blobs.id = :blob_id AND resource_links.id %s :link_id))
 AND structural_blobs.type IN ('Comment')
-AND (:filterPrivate = 0 OR pb.id IS NOT NULL)
+AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 GROUP BY source_iri, link_id, target_version, target_fragment
 
 UNION ALL

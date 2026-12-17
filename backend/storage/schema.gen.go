@@ -6,6 +6,24 @@ import (
 	"seed/backend/util/sqlitegen"
 )
 
+// Table areas.
+const (
+	Areas      sqlitegen.Table  = "areas"
+	AreasID    sqlitegen.Column = "areas.id"
+	AreasKind  sqlitegen.Column = "areas.kind"
+	AreasNode  sqlitegen.Column = "areas.node"
+	AreasSpace sqlitegen.Column = "areas.space"
+)
+
+// Table areas. Plain strings.
+const (
+	T_Areas      = "areas"
+	C_AreasID    = "areas.id"
+	C_AreasKind  = "areas.kind"
+	C_AreasNode  = "areas.node"
+	C_AreasSpace = "areas.space"
+)
+
 // Table blob_links.
 const (
 	BlobLinks       sqlitegen.Table  = "blob_links"
@@ -42,18 +60,26 @@ const (
 	C_BlobLinksWithTypesTargetType = "blob_links_with_types.target_type"
 )
 
-// Table blob_visibility.
+// Table blob_placements.
 const (
-	BlobVisibility      sqlitegen.Table  = "blob_visibility"
-	BlobVisibilityID    sqlitegen.Column = "blob_visibility.id"
-	BlobVisibilitySpace sqlitegen.Column = "blob_visibility.space"
+	BlobPlacements       sqlitegen.Table  = "blob_placements"
+	BlobPlacementsArea   sqlitegen.Column = "blob_placements.area"
+	BlobPlacementsBlob   sqlitegen.Column = "blob_placements.blob"
+	BlobPlacementsLive   sqlitegen.Column = "blob_placements.live"
+	BlobPlacementsOrigin sqlitegen.Column = "blob_placements.origin"
+	BlobPlacementsPeer   sqlitegen.Column = "blob_placements.peer"
+	BlobPlacementsTs     sqlitegen.Column = "blob_placements.ts"
 )
 
-// Table blob_visibility. Plain strings.
+// Table blob_placements. Plain strings.
 const (
-	T_BlobVisibility      = "blob_visibility"
-	C_BlobVisibilityID    = "blob_visibility.id"
-	C_BlobVisibilitySpace = "blob_visibility.space"
+	T_BlobPlacements       = "blob_placements"
+	C_BlobPlacementsArea   = "blob_placements.area"
+	C_BlobPlacementsBlob   = "blob_placements.blob"
+	C_BlobPlacementsLive   = "blob_placements.live"
+	C_BlobPlacementsOrigin = "blob_placements.origin"
+	C_BlobPlacementsPeer   = "blob_placements.peer"
+	C_BlobPlacementsTs     = "blob_placements.ts"
 )
 
 // Table blob_visibility_rules.
@@ -191,8 +217,6 @@ const (
 	DocumentGenerationsLastChangeTime       sqlitegen.Column = "document_generations.last_change_time"
 	DocumentGenerationsLastTombstoneRefTime sqlitegen.Column = "document_generations.last_tombstone_ref_time"
 	DocumentGenerationsResource             sqlitegen.Column = "document_generations.resource"
-	DocumentGenerationsVisibility           sqlitegen.Column = "document_generations.visibility"
-	DocumentGenerationsVisibilityTimestamp  sqlitegen.Column = "document_generations.visibility_timestamp"
 )
 
 // Table document_generations. Plain strings.
@@ -210,30 +234,6 @@ const (
 	C_DocumentGenerationsLastChangeTime       = "document_generations.last_change_time"
 	C_DocumentGenerationsLastTombstoneRefTime = "document_generations.last_tombstone_ref_time"
 	C_DocumentGenerationsResource             = "document_generations.resource"
-	C_DocumentGenerationsVisibility           = "document_generations.visibility"
-	C_DocumentGenerationsVisibilityTimestamp  = "document_generations.visibility_timestamp"
-)
-
-// Table domains.
-const (
-	Domains            sqlitegen.Table  = "domains"
-	DomainsDomain      sqlitegen.Column = "domains.domain"
-	DomainsLastCheck   sqlitegen.Column = "domains.last_check"
-	DomainsLastConfig  sqlitegen.Column = "domains.last_config"
-	DomainsLastError   sqlitegen.Column = "domains.last_error"
-	DomainsLastStatus  sqlitegen.Column = "domains.last_status"
-	DomainsLastSuccess sqlitegen.Column = "domains.last_success"
-)
-
-// Table domains. Plain strings.
-const (
-	T_Domains            = "domains"
-	C_DomainsDomain      = "domains.domain"
-	C_DomainsLastCheck   = "domains.last_check"
-	C_DomainsLastConfig  = "domains.last_config"
-	C_DomainsLastError   = "domains.last_error"
-	C_DomainsLastStatus  = "domains.last_status"
-	C_DomainsLastSuccess = "domains.last_success"
 )
 
 // Table embeddings.
@@ -564,6 +564,20 @@ const (
 	C_KVValue = "kv.value"
 )
 
+// Table open_placements.
+const (
+	OpenPlacements     sqlitegen.Table  = "open_placements"
+	OpenPlacementsArea sqlitegen.Column = "open_placements.area"
+	OpenPlacementsBlob sqlitegen.Column = "open_placements.blob"
+)
+
+// Table open_placements. Plain strings.
+const (
+	T_OpenPlacements     = "open_placements"
+	C_OpenPlacementsArea = "open_placements.area"
+	C_OpenPlacementsBlob = "open_placements.blob"
+)
+
 // Table peers.
 const (
 	Peers                    sqlitegen.Table  = "peers"
@@ -586,18 +600,6 @@ const (
 	C_PeersUpdatedAt           = "peers.updated_at"
 )
 
-// Table public_blobs.
-const (
-	PublicBlobs   sqlitegen.Table  = "public_blobs"
-	PublicBlobsID sqlitegen.Column = "public_blobs.id"
-)
-
-// Table public_blobs. Plain strings.
-const (
-	T_PublicBlobs   = "public_blobs"
-	C_PublicBlobsID = "public_blobs.id"
-)
-
 // Table public_keys.
 const (
 	PublicKeys          sqlitegen.Table  = "public_keys"
@@ -610,40 +612,6 @@ const (
 	T_PublicKeys          = "public_keys"
 	C_PublicKeysID        = "public_keys.id"
 	C_PublicKeysPrincipal = "public_keys.principal"
-)
-
-// Table rbsr_item.
-const (
-	RbsrItem      sqlitegen.Table  = "rbsr_item"
-	RbsrItemBlob  sqlitegen.Column = "rbsr_item.blob"
-	RbsrItemScope sqlitegen.Column = "rbsr_item.scope"
-)
-
-// Table rbsr_item. Plain strings.
-const (
-	T_RbsrItem      = "rbsr_item"
-	C_RbsrItemBlob  = "rbsr_item.blob"
-	C_RbsrItemScope = "rbsr_item.scope"
-)
-
-// Table rbsr_scope.
-const (
-	RbsrScope             sqlitegen.Table  = "rbsr_scope"
-	RbsrScopeID           sqlitegen.Column = "rbsr_scope.id"
-	RbsrScopeIRI          sqlitegen.Column = "rbsr_scope.iri"
-	RbsrScopeKind         sqlitegen.Column = "rbsr_scope.kind"
-	RbsrScopeLastAccess   sqlitegen.Column = "rbsr_scope.last_access"
-	RbsrScopeMaterialized sqlitegen.Column = "rbsr_scope.materialized"
-)
-
-// Table rbsr_scope. Plain strings.
-const (
-	T_RbsrScope             = "rbsr_scope"
-	C_RbsrScopeID           = "rbsr_scope.id"
-	C_RbsrScopeIRI          = "rbsr_scope.iri"
-	C_RbsrScopeKind         = "rbsr_scope.kind"
-	C_RbsrScopeLastAccess   = "rbsr_scope.last_access"
-	C_RbsrScopeMaterialized = "rbsr_scope.materialized"
 )
 
 // Table resource_links.
@@ -688,6 +656,28 @@ const (
 	C_ResourcesOwner       = "resources.owner"
 )
 
+// Table site_configs.
+const (
+	SiteConfigs            sqlitegen.Table  = "site_configs"
+	SiteConfigsLastCheck   sqlitegen.Column = "site_configs.last_check"
+	SiteConfigsLastConfig  sqlitegen.Column = "site_configs.last_config"
+	SiteConfigsLastError   sqlitegen.Column = "site_configs.last_error"
+	SiteConfigsLastStatus  sqlitegen.Column = "site_configs.last_status"
+	SiteConfigsLastSuccess sqlitegen.Column = "site_configs.last_success"
+	SiteConfigsSiteURL     sqlitegen.Column = "site_configs.site_url"
+)
+
+// Table site_configs. Plain strings.
+const (
+	T_SiteConfigs            = "site_configs"
+	C_SiteConfigsLastCheck   = "site_configs.last_check"
+	C_SiteConfigsLastConfig  = "site_configs.last_config"
+	C_SiteConfigsLastError   = "site_configs.last_error"
+	C_SiteConfigsLastStatus  = "site_configs.last_status"
+	C_SiteConfigsLastSuccess = "site_configs.last_success"
+	C_SiteConfigsSiteURL     = "site_configs.site_url"
+)
+
 // Table spaces.
 const (
 	Spaces                sqlitegen.Table  = "spaces"
@@ -696,6 +686,10 @@ const (
 	SpacesLastChangeTime  sqlitegen.Column = "spaces.last_change_time"
 	SpacesLastComment     sqlitegen.Column = "spaces.last_comment"
 	SpacesLastCommentTime sqlitegen.Column = "spaces.last_comment_time"
+	SpacesPrivate         sqlitegen.Column = "spaces.private"
+	SpacesSiteURL         sqlitegen.Column = "spaces.site_url"
+	SpacesSiteURLProfile  sqlitegen.Column = "spaces.site_url_profile"
+	SpacesSiteURLTs       sqlitegen.Column = "spaces.site_url_ts"
 )
 
 // Table spaces. Plain strings.
@@ -706,6 +700,10 @@ const (
 	C_SpacesLastChangeTime  = "spaces.last_change_time"
 	C_SpacesLastComment     = "spaces.last_comment"
 	C_SpacesLastCommentTime = "spaces.last_comment_time"
+	C_SpacesPrivate         = "spaces.private"
+	C_SpacesSiteURL         = "spaces.site_url"
+	C_SpacesSiteURLProfile  = "spaces.site_url_profile"
+	C_SpacesSiteURLTs       = "spaces.site_url_ts"
 )
 
 // Table sqlite_sequence.
@@ -720,6 +718,20 @@ const (
 	T_SQLiteSequence     = "sqlite_sequence"
 	C_SQLiteSequenceName = "sqlite_sequence.name"
 	C_SQLiteSequenceSeq  = "sqlite_sequence.seq"
+)
+
+// Table stash_waits.
+const (
+	StashWaits     sqlitegen.Table  = "stash_waits"
+	StashWaitsBlob sqlitegen.Column = "stash_waits.blob"
+	StashWaitsKey  sqlitegen.Column = "stash_waits.key"
+)
+
+// Table stash_waits. Plain strings.
+const (
+	T_StashWaits     = "stash_waits"
+	C_StashWaitsBlob = "stash_waits.blob"
+	C_StashWaitsKey  = "stash_waits.key"
 )
 
 // Table stashed_blobs.
@@ -780,6 +792,44 @@ const (
 	C_SubscriptionsIsRecursive = "subscriptions.is_recursive"
 )
 
+// Table sync_indexes.
+const (
+	SyncIndexes      sqlitegen.Table  = "sync_indexes"
+	SyncIndexesArea  sqlitegen.Column = "sync_indexes.area"
+	SyncIndexesCount sqlitegen.Column = "sync_indexes.count"
+	SyncIndexesID    sqlitegen.Column = "sync_indexes.id"
+	SyncIndexesKey   sqlitegen.Column = "sync_indexes.key"
+	SyncIndexesSum   sqlitegen.Column = "sync_indexes.sum"
+)
+
+// Table sync_indexes. Plain strings.
+const (
+	T_SyncIndexes      = "sync_indexes"
+	C_SyncIndexesArea  = "sync_indexes.area"
+	C_SyncIndexesCount = "sync_indexes.count"
+	C_SyncIndexesID    = "sync_indexes.id"
+	C_SyncIndexesKey   = "sync_indexes.key"
+	C_SyncIndexesSum   = "sync_indexes.sum"
+)
+
+// Table sync_items.
+const (
+	SyncItems     sqlitegen.Table  = "sync_items"
+	SyncItemsBlob sqlitegen.Column = "sync_items.blob"
+	SyncItemsHash sqlitegen.Column = "sync_items.hash"
+	SyncItemsIdx  sqlitegen.Column = "sync_items.idx"
+	SyncItemsTail sqlitegen.Column = "sync_items.tail"
+)
+
+// Table sync_items. Plain strings.
+const (
+	T_SyncItems     = "sync_items"
+	C_SyncItemsBlob = "sync_items.blob"
+	C_SyncItemsHash = "sync_items.hash"
+	C_SyncItemsIdx  = "sync_items.idx"
+	C_SyncItemsTail = "sync_items.tail"
+)
+
 // Table unread_resources.
 const (
 	UnreadResources    sqlitegen.Table  = "unread_resources"
@@ -821,6 +871,10 @@ const (
 // Schema describes SQLite columns.
 var Schema = sqlitegen.Schema{
 	Columns: map[sqlitegen.Column]sqlitegen.ColumnInfo{
+		AreasID:                                 {Table: Areas, SQLType: "INTEGER"},
+		AreasKind:                               {Table: Areas, SQLType: "TEXT"},
+		AreasNode:                               {Table: Areas, SQLType: "TEXT"},
+		AreasSpace:                              {Table: Areas, SQLType: "INTEGER"},
 		BlobLinksSource:                         {Table: BlobLinks, SQLType: "INTEGER"},
 		BlobLinksTarget:                         {Table: BlobLinks, SQLType: "INTEGER"},
 		BlobLinksType:                           {Table: BlobLinks, SQLType: "TEXT"},
@@ -829,8 +883,12 @@ var Schema = sqlitegen.Schema{
 		BlobLinksWithTypesSourceType:            {Table: BlobLinksWithTypes, SQLType: ""},
 		BlobLinksWithTypesTarget:                {Table: BlobLinksWithTypes, SQLType: "INTEGER"},
 		BlobLinksWithTypesTargetType:            {Table: BlobLinksWithTypes, SQLType: ""},
-		BlobVisibilityID:                        {Table: BlobVisibility, SQLType: "INTEGER"},
-		BlobVisibilitySpace:                     {Table: BlobVisibility, SQLType: "INTEGER"},
+		BlobPlacementsArea:                      {Table: BlobPlacements, SQLType: "INTEGER"},
+		BlobPlacementsBlob:                      {Table: BlobPlacements, SQLType: "INTEGER"},
+		BlobPlacementsLive:                      {Table: BlobPlacements, SQLType: "INTEGER"},
+		BlobPlacementsOrigin:                    {Table: BlobPlacements, SQLType: "TEXT"},
+		BlobPlacementsPeer:                      {Table: BlobPlacements, SQLType: "TEXT"},
+		BlobPlacementsTs:                        {Table: BlobPlacements, SQLType: "INTEGER"},
 		BlobVisibilityRulesLinkType:             {Table: BlobVisibilityRules, SQLType: "TEXT"},
 		BlobVisibilityRulesSourceType:           {Table: BlobVisibilityRules, SQLType: "TEXT"},
 		BlobVisibilityRulesTargetType:           {Table: BlobVisibilityRules, SQLType: "TEXT"},
@@ -873,14 +931,6 @@ var Schema = sqlitegen.Schema{
 		DocumentGenerationsLastChangeTime:       {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsLastTombstoneRefTime: {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsResource:             {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DocumentGenerationsVisibility:           {Table: DocumentGenerations, SQLType: "TEXT"},
-		DocumentGenerationsVisibilityTimestamp:  {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DomainsDomain:                           {Table: Domains, SQLType: "TEXT"},
-		DomainsLastCheck:                        {Table: Domains, SQLType: "INTEGER"},
-		DomainsLastConfig:                       {Table: Domains, SQLType: "JSON"},
-		DomainsLastError:                        {Table: Domains, SQLType: "TEXT"},
-		DomainsLastStatus:                       {Table: Domains, SQLType: "TEXT"},
-		DomainsLastSuccess:                      {Table: Domains, SQLType: "INTEGER"},
 		EmbeddingsDistance:                      {Table: Embeddings, SQLType: ""},
 		EmbeddingsFtsID:                         {Table: Embeddings, SQLType: ""},
 		EmbeddingsK:                             {Table: Embeddings, SQLType: ""},
@@ -945,22 +995,16 @@ var Schema = sqlitegen.Schema{
 		KeylineRevocationsTarget:                {Table: KeylineRevocations, SQLType: "TEXT"},
 		KVKey:                                   {Table: KV, SQLType: "TEXT"},
 		KVValue:                                 {Table: KV, SQLType: "TEXT"},
+		OpenPlacementsArea:                      {Table: OpenPlacements, SQLType: "INTEGER"},
+		OpenPlacementsBlob:                      {Table: OpenPlacements, SQLType: "INTEGER"},
 		PeersAddresses:                          {Table: Peers, SQLType: "TEXT"},
 		PeersCreatedAt:                          {Table: Peers, SQLType: "INTEGER"},
 		PeersExplicitlyConnected:                {Table: Peers, SQLType: "BOOLEAN"},
 		PeersID:                                 {Table: Peers, SQLType: "INTEGER"},
 		PeersPid:                                {Table: Peers, SQLType: "TEXT"},
 		PeersUpdatedAt:                          {Table: Peers, SQLType: "INTEGER"},
-		PublicBlobsID:                           {Table: PublicBlobs, SQLType: "INTEGER"},
 		PublicKeysID:                            {Table: PublicKeys, SQLType: "INTEGER"},
 		PublicKeysPrincipal:                     {Table: PublicKeys, SQLType: "BLOB"},
-		RbsrItemBlob:                            {Table: RbsrItem, SQLType: "INTEGER"},
-		RbsrItemScope:                           {Table: RbsrItem, SQLType: "INTEGER"},
-		RbsrScopeID:                             {Table: RbsrScope, SQLType: "INTEGER"},
-		RbsrScopeIRI:                            {Table: RbsrScope, SQLType: "TEXT"},
-		RbsrScopeKind:                           {Table: RbsrScope, SQLType: "INTEGER"},
-		RbsrScopeLastAccess:                     {Table: RbsrScope, SQLType: "INTEGER"},
-		RbsrScopeMaterialized:                   {Table: RbsrScope, SQLType: "INTEGER"},
 		ResourceLinksExtraAttrs:                 {Table: ResourceLinks, SQLType: "JSONB"},
 		ResourceLinksID:                         {Table: ResourceLinks, SQLType: "INTEGER"},
 		ResourceLinksIsPinned:                   {Table: ResourceLinks, SQLType: "INTEGER"},
@@ -972,13 +1016,25 @@ var Schema = sqlitegen.Schema{
 		ResourcesID:                             {Table: Resources, SQLType: "INTEGER"},
 		ResourcesIRI:                            {Table: Resources, SQLType: "TEXT"},
 		ResourcesOwner:                          {Table: Resources, SQLType: "INTEGER"},
+		SiteConfigsLastCheck:                    {Table: SiteConfigs, SQLType: "INTEGER"},
+		SiteConfigsLastConfig:                   {Table: SiteConfigs, SQLType: "JSON"},
+		SiteConfigsLastError:                    {Table: SiteConfigs, SQLType: "TEXT"},
+		SiteConfigsLastStatus:                   {Table: SiteConfigs, SQLType: "TEXT"},
+		SiteConfigsLastSuccess:                  {Table: SiteConfigs, SQLType: "INTEGER"},
+		SiteConfigsSiteURL:                      {Table: SiteConfigs, SQLType: "TEXT"},
 		SpacesCommentCount:                      {Table: Spaces, SQLType: "INTEGER"},
 		SpacesID:                                {Table: Spaces, SQLType: "TEXT"},
 		SpacesLastChangeTime:                    {Table: Spaces, SQLType: "INTEGER"},
 		SpacesLastComment:                       {Table: Spaces, SQLType: "INTEGER"},
 		SpacesLastCommentTime:                   {Table: Spaces, SQLType: "INTEGER"},
+		SpacesPrivate:                           {Table: Spaces, SQLType: "INTEGER"},
+		SpacesSiteURL:                           {Table: Spaces, SQLType: "TEXT"},
+		SpacesSiteURLProfile:                    {Table: Spaces, SQLType: "TEXT"},
+		SpacesSiteURLTs:                         {Table: Spaces, SQLType: "INTEGER"},
 		SQLiteSequenceName:                      {Table: SQLiteSequence, SQLType: ""},
 		SQLiteSequenceSeq:                       {Table: SQLiteSequence, SQLType: ""},
+		StashWaitsBlob:                          {Table: StashWaits, SQLType: "INTEGER"},
+		StashWaitsKey:                           {Table: StashWaits, SQLType: "TEXT"},
 		StashedBlobsExtraAttrs:                  {Table: StashedBlobs, SQLType: "JSON"},
 		StashedBlobsID:                          {Table: StashedBlobs, SQLType: "INTEGER"},
 		StashedBlobsReason:                      {Table: StashedBlobs, SQLType: "TEXT"},
@@ -993,6 +1049,15 @@ var Schema = sqlitegen.Schema{
 		SubscriptionsInsertTime:                 {Table: Subscriptions, SQLType: "INTEGER"},
 		SubscriptionsIRI:                        {Table: Subscriptions, SQLType: "TEXT"},
 		SubscriptionsIsRecursive:                {Table: Subscriptions, SQLType: "BOOLEAN"},
+		SyncIndexesArea:                         {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesCount:                        {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesID:                           {Table: SyncIndexes, SQLType: "INTEGER"},
+		SyncIndexesKey:                          {Table: SyncIndexes, SQLType: "BLOB"},
+		SyncIndexesSum:                          {Table: SyncIndexes, SQLType: "BLOB"},
+		SyncItemsBlob:                           {Table: SyncItems, SQLType: "INTEGER"},
+		SyncItemsHash:                           {Table: SyncItems, SQLType: "BLOB"},
+		SyncItemsIdx:                            {Table: SyncItems, SQLType: "INTEGER"},
+		SyncItemsTail:                           {Table: SyncItems, SQLType: "BLOB"},
 		UnreadResourcesIRI:                      {Table: UnreadResources, SQLType: "TEXT"},
 		WalletsAccount:                          {Table: Wallets, SQLType: "INTEGER"},
 		WalletsAddress:                          {Table: Wallets, SQLType: "TEXT"},

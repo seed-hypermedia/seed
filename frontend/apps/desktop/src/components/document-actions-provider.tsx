@@ -1,8 +1,7 @@
 import {useAppContext} from '@/app-context'
 import {useDeleteDialog} from '@/components/delete-dialog'
 import {DocumentDestinationDialog} from '@/components/document-destination-dialog'
-import {useBookmarks} from '@/models/bookmarks'
-import {useAcknowledgePin, useAllPins, usePinDocument, useReorderPins, useUnpinDocument} from '@/models/pins'
+import {usePinActions} from '@/models/pins'
 import {useMyAccountIds} from '@/models/daemon'
 import {useAccountDraftList} from '@/models/documents'
 import {useSelectedAccountWritableDocuments} from '@/models/access-control'
@@ -22,7 +21,6 @@ import type {DocumentCardActionOrigin} from '@shm/shared/utils/document-actions'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
 import {SizableText} from '@shm/ui/text'
 import {useAppDialog} from '@shm/ui/universal-dialog'
-import {useMutation} from '@tanstack/react-query'
 import {nanoid} from 'nanoid'
 import {PropsWithChildren, useCallback, useMemo} from 'react'
 import {ResourceVisibility} from '@shm/shared/client/.generated/documents/v3alpha/documents_pb'
@@ -33,15 +31,10 @@ import {toast} from 'sonner'
 export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
   const selectedAccountId = useSelectedAccountId()
   const myAccountIds = useMyAccountIds()
-  const bookmarks = useBookmarks()
+  const {pins, isPinned, togglePin: onPinToggle, unpinItem: onUnpinItem, reorderPins: onReorderPins} = usePinActions()
   const navigate = useNavigate()
   const currentRoute = useNavRoute()
   const {exportDocument, openDirectory} = useAppContext()
-  const pins = useAllPins()
-  const pinDocument = usePinDocument()
-  const unpinDocument = useUnpinDocument()
-  const reorderPins = useReorderPins()
-  const acknowledgePin = useAcknowledgePin()
   const {onCopyReference} = useUniversalAppContext()
   const universalClient = useUniversalClient()
   const drafts = useAccountDraftList(selectedAccountId ?? undefined)
@@ -49,24 +42,6 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
 
   const destinationDialog = useAppDialog(DocumentDestinationDialog, {className: 'w-full max-w-2xl'})
   const deleteDialog = useDeleteDialog()
-
-  const setBookmark = useMutation({
-    mutationFn: (input: {
-      url: string
-      isBookmark: boolean
-      metadata?: {title: string; commentId: string; targetUrl: string; authorAccountId: string}
-    }) => client.bookmarks.setBookmark.mutate(input),
-    onSuccess: () => {
-      invalidateQueries([queryKeys.BOOKMARKS])
-    },
-  })
-
-  const isBookmarked = useCallback(
-    (id: UnpackedHypermediaId) => {
-      return bookmarks?.some((bookmark) => bookmark.url === id.id) ?? false
-    },
-    [bookmarks],
-  )
 
   const canWriteDocument = useCallback(
     (id: UnpackedHypermediaId) => {
@@ -78,54 +53,6 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
       )
     },
     [selectedAccountId, writableDocuments],
-  )
-
-  const onBookmarkToggle = useCallback(
-    (
-      id: UnpackedHypermediaId,
-      metadata?: {title: string; commentId: string; targetUrl: string; authorAccountId: string},
-    ) => {
-      const bookmarked = bookmarks?.some((bookmark) => bookmark.url === id.id) ?? false
-      setBookmark.mutate({url: id.id, isBookmark: !bookmarked, metadata})
-    },
-    [bookmarks, setBookmark],
-  )
-
-  const getPinsForSite = useCallback((siteUid: string) => pins.filter((pin) => pin.siteUid === siteUid), [pins])
-
-  const isPinned = useCallback(
-    (id: UnpackedHypermediaId) => {
-      return pins.some((pin) => pin.siteUid === id.uid && pathMatches(pin.path, id.path))
-    },
-    [pins],
-  )
-
-  const onPinDocument = useCallback(
-    (id: UnpackedHypermediaId, title: string, seenVersion: string | null) => {
-      pinDocument.mutate({id, title, seenVersion})
-    },
-    [pinDocument],
-  )
-
-  const onUnpinDocument = useCallback(
-    (id: UnpackedHypermediaId) => {
-      unpinDocument.mutate(id)
-    },
-    [unpinDocument],
-  )
-
-  const onMovePin = useCallback(
-    (siteUid: string, fromIndex: number, toIndex: number) => {
-      reorderPins.mutate({siteUid, fromIndex, toIndex})
-    },
-    [reorderPins],
-  )
-
-  const onAcknowledgePin = useCallback(
-    (id: UnpackedHypermediaId, seenVersion: string | null, title?: string) => {
-      acknowledgePin.mutate({id, seenVersion, title})
-    },
-    [acknowledgePin],
   )
 
   const onEditDocument = useCallback(
@@ -142,7 +69,7 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
         metadata: {},
         content: [],
         deps: id.version ? [id.version] : [],
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
       })
       navigate({key: 'document', id, panel: null})
     },
@@ -317,7 +244,8 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
           baseVersion: latestDocument.version,
           changes,
           capability,
-          visibility: ResourceVisibility.UNSPECIFIED,
+          // A restore is an edit: the Ref keeps the document in its area, so a private one stays private.
+          visibility: ResourceVisibility[latestDocument.visibility],
           genesis: latestDocument.genesis,
           generation: getRestoreVersionGeneration(latestDocument),
         })
@@ -349,14 +277,11 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
       selectedAccountUid: selectedAccountId ?? undefined,
       myAccountIds: myAccountIds.data,
       canWriteDocument,
-      isBookmarked,
-      onBookmarkToggle,
-      getPinsForSite,
+      pins,
       isPinned,
-      pinDocument: onPinDocument,
-      unpinDocument: onUnpinDocument,
-      movePin: onMovePin,
-      acknowledgePin: onAcknowledgePin,
+      onPinToggle,
+      onUnpinItem,
+      onReorderPins,
       onEditDocument,
       onMoveDocument,
       onDeleteDocument,
@@ -372,14 +297,11 @@ export function DesktopDocumentActionsProvider({children}: PropsWithChildren) {
       selectedAccountId,
       myAccountIds.data,
       canWriteDocument,
-      isBookmarked,
-      onBookmarkToggle,
-      getPinsForSite,
+      pins,
       isPinned,
-      onPinDocument,
-      onUnpinDocument,
-      onMovePin,
-      onAcknowledgePin,
+      onPinToggle,
+      onUnpinItem,
+      onReorderPins,
       onEditDocument,
       onMoveDocument,
       onDeleteDocument,

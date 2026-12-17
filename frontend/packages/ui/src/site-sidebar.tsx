@@ -27,6 +27,7 @@ import {CreateSpaceCallToAction, useOpenCreateSpace, useOwnSpaceMissing} from '.
 import {focusExploreSearch} from './explore-search-focus'
 import {HMIcon} from './hm-icon'
 import {SiteFileBrowser, type SiteFileBrowserProps} from './site-file-browser'
+import {SpacePrivateBadge} from './space-private-badge'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {cn} from './utils'
 
@@ -122,6 +123,7 @@ export function SiteSidebar({
       >
         <HMIcon id={hmId(uid)} name={metadata?.name} icon={metadata?.icon} size={isOwn ? 40 : 24} />
         <span className="min-w-0 flex-1 truncate">{getSpaceName(metadata)}</span>
+        <SpacePrivateBadge uid={uid} size="sm" />
         {unreadCount > 0 && (
           <>
             <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-red-500" />
@@ -176,7 +178,7 @@ export function SiteSidebar({
                     <HMIcon id={siteId} name={currentHomeMetadata?.name} icon={currentHomeMetadata?.icon} size={36} />
                   )}
                   <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-                    <span className="w-full truncate text-sm font-semibold">
+                    <span className="w-full min-w-0 truncate text-sm font-semibold">
                       {showingMissingOwnSpace ? 'Select a space' : getSpaceName(currentHomeMetadata)}
                     </span>
                     {directory.data && !showingMissingOwnSpace && (
@@ -185,6 +187,7 @@ export function SiteSidebar({
                       </span>
                     )}
                   </span>
+                  {showingMissingOwnSpace ? null : <SpacePrivateBadge uid={siteId.uid} size="sm" />}
                   <ChevronsUpDown className="text-muted-foreground size-4 shrink-0" />
                 </Button>
               </DropdownMenuTrigger>

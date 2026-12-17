@@ -10,7 +10,7 @@ import {
 
 describe('canCreateChildDocuments', () => {
   it('allows child creation for public documents without a private draft', () => {
-    expect(canCreateChildDocuments('PUBLIC')).toBe(true)
+    expect(canCreateChildDocuments('DEFAULT')).toBe(true)
   })
 
   it('blocks child creation for private published documents', () => {
@@ -18,7 +18,7 @@ describe('canCreateChildDocuments', () => {
   })
 
   it('blocks child creation when the local draft is private', () => {
-    expect(canCreateChildDocuments('PUBLIC', 'PRIVATE')).toBe(false)
+    expect(canCreateChildDocuments('DEFAULT', 'PRIVATE')).toBe(false)
   })
 })
 
@@ -36,7 +36,7 @@ describe('prepareHMDocument', () => {
         account: 'test-account',
         authors: ['author1'],
         genesis: 'genesis-id',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         createTime: '2024-01-01T00:00:00Z',
         updateTime: '2024-01-01T00:00:00Z',
       }),
@@ -155,7 +155,7 @@ describe('prepareHMComment', () => {
         author: 'test-author',
         targetAccount: 'target-account',
         targetVersion: 'target-version',
-        visibility: 'PUBLIC',
+        visibility: 'DEFAULT',
         createTime: '2024-01-01T00:00:00Z',
         updateTime: '2024-01-01T00:00:00Z',
       }),
@@ -211,7 +211,7 @@ describe('prepareHMDocument cache', () => {
       account: 'acct',
       authors: ['acct'],
       genesis: 'g',
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
       createTime: '2024-01-01T00:00:00Z',
       updateTime: '2024-01-01T00:00:00Z',
     }))

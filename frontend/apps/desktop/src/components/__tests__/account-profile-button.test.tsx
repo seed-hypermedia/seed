@@ -46,9 +46,6 @@ vi.mock('@shm/ui/account-avatar', () => ({AccountAvatar: () => null}))
 vi.mock('@/models/drafts', () => ({}))
 vi.mock('@/models/notification-inbox', () => ({}))
 vi.mock('@shm/ui/agents/models', () => ({}))
-vi.mock('../bookmarking', () => ({}))
-const bookmarksPanel = vi.hoisted(() => ({isOpen: false, open: vi.fn(), close: vi.fn()}))
-vi.mock('../bookmarks-panel', () => ({useBookmarksPanel: () => bookmarksPanel}))
 vi.mock('../create-space-dialog', () => ({useCreateSpaceDialog: () => ({open: () => {}})}))
 vi.mock('@shm/shared/models/capabilities', () => ({
   useSelectedAccountCapability: () => null,
@@ -66,7 +63,8 @@ vi.mock('../shape-home-account-tag', () => ({
   ShapeHomeAccountTag: () => <span data-testid="shape-home-tag">Shape Home</span>,
 }))
 
-import {AccountProfileButton, BookmarksButton} from '../titlebar-common'
+import {readFileSync} from 'node:fs'
+import {AccountProfileButton} from '../titlebar-common'
 
 let container: HTMLDivElement
 let root: Root
@@ -82,9 +80,6 @@ beforeEach(() => {
   ;(globalThis as any).CSS ??= {escape: (value: string) => value}
   accountFixture.names = {}
   shapeHome.uids = []
-  bookmarksPanel.isOpen = false
-  vi.mocked(bookmarksPanel.open).mockClear()
-  vi.mocked(bookmarksPanel.close).mockClear()
   ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
   container = document.createElement('div')
   document.body.append(container)
@@ -275,11 +270,11 @@ describe('titlebar account switching', () => {
     expect(state.get().selectedIdentity).toBe('account-1')
   })
 
-  it('opens the new account home when switching from another site', () => {
+  it('keeps the current document when switching account', () => {
     const state = renderAccountMenu()
     selectAccount('account-2')
     expect(state.get().selectedIdentity).toBe('account-2')
-    expect(state.get().routes[state.get().routeIndex]).toEqual({key: 'document', id: hmId('account-2')})
+    expect(state.get().routes).toEqual([{key: 'document', id: hmId('site-1')}])
   })
 
   function finishExitAnimations() {
@@ -360,32 +355,12 @@ describe('titlebar account switching', () => {
   })
 })
 
-describe('space header bookmarks button', () => {
-  function renderBookmarksButton() {
-    act(() =>
-      root.render(
-        <TooltipProvider>
-          <BookmarksButton />
-        </TooltipProvider>,
-      ),
-    )
-    return container.querySelector<HTMLButtonElement>('[aria-label="Bookmarks"]')!
-  }
-
-  it('opens the panel when closed', () => {
-    const button = renderBookmarksButton()
-    expect(button.getAttribute('aria-pressed')).toBe('false')
-    act(() => button.click())
-    expect(bookmarksPanel.open).toHaveBeenCalledTimes(1)
-    expect(bookmarksPanel.close).not.toHaveBeenCalled()
-  })
-
-  it('closes the panel when already open', () => {
-    bookmarksPanel.isOpen = true
-    const button = renderBookmarksButton()
-    expect(button.getAttribute('aria-pressed')).toBe('true')
-    act(() => button.click())
-    expect(bookmarksPanel.close).toHaveBeenCalledTimes(1)
-    expect(bookmarksPanel.open).not.toHaveBeenCalled()
+describe('space header tools', () => {
+  it('does not include the removed global bookmarks button', () => {
+    const source = readFileSync('src/components/titlebar-common.tsx', 'utf8')
+    const tools = source.match(/export function SpaceHeaderTools\(\) \{[\s\S]*?\n\}/)?.[0] || ''
+    expect(tools).toContain('<AssistantChatButton />')
+    expect(tools).toContain('<NotificationButton />')
+    expect(tools).not.toContain('<BookmarksButton />')
   })
 })

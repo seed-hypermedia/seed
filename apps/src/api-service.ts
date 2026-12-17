@@ -1,3 +1,4 @@
+import {executePublication} from '@seed-hypermedia/client/publication'
 import * as publicationAssets from '@/publication-assets'
 import {envVar} from '@/config'
 import type {Database} from 'bun:sqlite'
@@ -81,6 +82,7 @@ import {
 import {runWorkflowInWorker} from '@/workflow-worker-host'
 import {executeWebRead, executeWebSearch, type WebToolsConfig} from '@/web-tools'
 import * as blobs from '@shm/shared/blobs'
+import * as profiles from '@seed-hypermedia/client/profile'
 import {extractViewTermFromUrl, hmId} from '@shm/shared/utils/entity-id-url'
 import {
   blocksToMarkdown,
@@ -132,6 +134,8 @@ import {
   describeContentChange,
   markdownUpdateTree,
   MarkdownResolvedRangeError,
+  parentPlacementBlobs,
+  planParentPlacement,
 } from '@seed-hypermedia/client'
 import {collectMermaidBlocks} from '@seed-hypermedia/client/mermaid-validation'
 import {appEmbedBlobs, findListingApp, missingCardBlobs, resolveAppParent, withHostLock} from '@/app-children'
@@ -142,6 +146,7 @@ import {
   HM_PAGE_TYPE,
   HM_TOOL_TYPE,
   HM_TRIGGER_TYPE,
+  createDocumentUpdateBlobs,
   parentDocumentId,
   replaceContentOps,
   triggerDocumentOps,
@@ -152,9 +157,15 @@ import {withTimeout} from '@/poll-loop'
 import {describeMissingDocument, discoverMissingDocument} from '@/document-discovery'
 import {pokeSpaceSync, resolveCapabilitySynced} from '@/space-sync'
 import {loadMermaidParser} from './mermaid-parser'
-import type {CollectedBlob, ContentChange, DocumentOperation, DomainResolverFn} from '@seed-hypermedia/client'
+import type {
+  CollectedBlob,
+  ContentChange,
+  DocumentOperation,
+  DomainResolverFn,
+  ParentPlacementPlan,
+} from '@seed-hypermedia/client'
 import {mentionMarkdown, plainMentionsError, prepareCommentMentions} from './comment-mentions'
-import {HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
+import {blobVisibility, HMBlockNodeSchema} from '@seed-hypermedia/client/hm-types'
 import type {
   HMSigner,
   HMBlockNode,
@@ -2980,7 +2991,7 @@ export class Service {
     let iconUrl = typeof metadata.icon === 'string' ? metadata.icon : undefined
     if (icon) {
       try {
-        iconUrl = await publishIconToIpfs(this.#hmServerUrl, icon)
+        iconUrl = await publishIconToIpfs(this.#hmServerUrl, accountIdFromKey, icon)
       } catch (error) {
         throw new APIError(502, `Failed to publish agent account icon to ${this.#hmServerUrl}: ${errorMessage(error)}`)
       }
@@ -4736,7 +4747,8 @@ export class Service {
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(stateDir, filePath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes)
+    // The owner uploads it to use in their documents, so it goes where those go by default.
+    const {cid, url} = await publishBytesToIpfs(this.#hmServerUrl, bytes, {space: accountId, area: 'default'})
     return {
       _: 'UploadAgentMemoryFileToIpfsResponse',
       agentId,
@@ -12362,14 +12374,20 @@ type SessionTriggerRow = {
   prompt: string
 }
 
+/**
+ * Publishes a Profile for the signing identity with a new name and, when given, a new avatar.
+ * The new Profile replaces the current one, so it carries over every other field of it.
+ */
 async function publishSigningIdentityProfile(
   hmServerUrl: string,
   keyPair: blobs.NobleKeyPair,
   name: string,
   avatar?: string,
 ): Promise<void> {
-  const profile = await blobs.createProfile(keyPair, {name, avatar}, Date.now())
-  await createSeedClient(hmServerUrl).publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
+  const client = createSeedClient(hmServerUrl)
+  const previous = await profiles.loadProfile(client, blobs.principalToString(keyPair.principal))
+  const profile = await blobs.updateProfile(keyPair, previous, {name, ...(avatar ? {avatar} : {})}, Date.now())
+  await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
 }
 
 /** Reads a published blob's raw bytes from the IPFS gateway; null when the gateway does not have it. */
@@ -12519,16 +12537,24 @@ async function readIpfsObject(
   }
 }
 
-async function publishBytesToIpfs(hmServerUrl: string, data: Uint8Array): Promise<{cid: string; url: string}> {
+async function publishBytesToIpfs(
+  hmServerUrl: string,
+  data: Uint8Array,
+  area: IpfsPublishArea,
+): Promise<{cid: string; url: string}> {
   const chunked = await fileToIpfsBlobs(data)
   const client = createSeedClient(hmServerUrl)
-  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch})
+  for (const batch of batchBlobsForPublish(chunked.blobs)) await client.publish({blobs: batch, ...area})
   return {cid: chunked.cid, url: `ipfs://${chunked.cid}`}
 }
 
-/** Publishes avatar bytes as UnixFS and returns their `ipfs://` URI. */
-async function publishIconToIpfs(hmServerUrl: string, icon: api.SigningIdentityIcon): Promise<string> {
-  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data))
+/** Publishes avatar bytes as UnixFS into the account's public area, beside its Profile, and returns their `ipfs://` URI. */
+async function publishIconToIpfs(
+  hmServerUrl: string,
+  accountId: string,
+  icon: api.SigningIdentityIcon,
+): Promise<string> {
+  const {url} = await publishBytesToIpfs(hmServerUrl, new Uint8Array(icon.data), {space: accountId, area: 'public'})
   return url
 }
 
@@ -17199,7 +17225,7 @@ const RETIRED_WRITE_OPTION_HINTS: Record<string, string> = {
 
 const HM_WRITE_BASE_OPTION_KEYS = ['action', 'signer', 'input', 'allowMissingLinks'] as const
 const HM_WRITE_ACTION_OPTION_KEYS: Record<string, readonly string[]> = {
-  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force'],
+  document: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'parent'],
   update: ['name', 'metadata', 'page', 'pageTarget', 'pageData', 'tool', 'trigger', 'force', 'edits'],
   comment: ['target', 'replyTo', 'allowPlainMentions'],
   move: ['toPath'],
@@ -17314,8 +17340,49 @@ const TOOLS_ARE_RESOURCES =
 const HM_WRITE_OPTIONS_HINT = 'Extra command fields belong in options.input, never as loose option keys.'
 
 /** Options of a `write ipfs://` that publishes an object given as content (see writeIpfsObject). */
-const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force', 'signer'] as const
-const IPFS_WRITE_OPTION_KEYS = ['fromPath', 'fromAttachment', ...IPFS_OBJECT_OPTION_KEYS] as const
+const IPFS_OBJECT_OPTION_KEYS = ['schema', 'sign', 'type', 'link', 'force'] as const
+const IPFS_WRITE_OPTION_KEYS = [
+  'fromPath',
+  'fromAttachment',
+  'space',
+  'area',
+  'signer',
+  ...IPFS_OBJECT_OPTION_KEYS,
+] as const
+
+/** The area of a space an `ipfs://` publish goes into. */
+type IpfsPublishArea = {space: string; area: 'public' | 'default' | 'private'}
+
+const IPFS_AREA_KINDS = ['public', 'default', 'private'] as const
+
+/**
+ * Where a `write ipfs://` stores its blobs, which decides who reads them: `options.space` (by
+ * default the signer's account, or the owner's when the agent has no identity) and `options.area` (by default `default`, where documents go by
+ * default, so a document of that space that links the blob makes it readable with the document).
+ */
+async function ipfsPublishArea(
+  context: AgentServicePiToolContext,
+  options: Record<string, unknown>,
+): Promise<IpfsPublishArea> {
+  if (options.space !== undefined && (typeof options.space !== 'string' || !options.space)) {
+    throw new APIError(400, 'write ipfs:// options.space must be an account ID')
+  }
+  const area = options.area ?? 'default'
+  if (typeof area !== 'string' || !(IPFS_AREA_KINDS as readonly string[]).includes(area)) {
+    throw new APIError(400, `write ipfs:// options.area must be one of ${IPFS_AREA_KINDS.join(', ')}`)
+  }
+  if (typeof options.space === 'string') return {space: options.space, area: area as IpfsPublishArea['area']}
+  const selector = isRecord(options.signer) ? (options.signer as {profileName?: string; publicKey?: string}) : undefined
+  // A file needs no signer: an agent without identities publishes into its owner's account.
+  if (!selector) {
+    const allowed =
+      context.definition.signingKeys || (context.definition.signingKey ? [context.definition.signingKey] : [])
+    const identities = await listWriteSigningIdentities(context.db, context.accountId, allowed)
+    if (identities.length === 0) return {space: context.accountId, area: area as IpfsPublishArea['area']}
+  }
+  const signer = await resolveWriteSigner(context, selector)
+  return {space: signer.publicKey, area: area as IpfsPublishArea['area']}
+}
 
 /**
  * Publishes a JSON object as a content-addressed DAG-CBOR blob — the typed-blob half of the
@@ -17436,7 +17503,7 @@ async function writeIpfsObject(
         dryRun: true,
       }
     }
-    await client.publish({blobs: [{cid: signed.cid, data: signed.data}]})
+    await client.publish({blobs: [{cid: signed.cid, data: signed.data}], ...(await ipfsPublishArea(context, options))})
     return {
       summary: `Signed as ${signer.profileName} and published ${what}${
         violations.length ? ` with ${violations.length} schema warning${violations.length === 1 ? '' : 's'}` : ''
@@ -17467,7 +17534,7 @@ async function writeIpfsObject(
   }
   if (dryRun)
     return {summary: `Would publish ipfs://${cid}; nothing was published.`, ...base, value: published, dryRun: true}
-  await client.publish({blobs: [{cid, data}]})
+  await client.publish({blobs: [{cid, data}], ...(await ipfsPublishArea(context, options))})
   return {
     summary: `Published object ipfs://${cid}${
       schemaRef
@@ -17618,7 +17685,7 @@ export async function executeWriteVerb(
       const {info, data} = withAttachmentErrors(() =>
         sessionAttachments.readSessionAttachment(context.stateDir, context.sessionId, fromAttachment),
       )
-      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data)
+      const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, data, await ipfsPublishArea(context, options))
       return {
         summary: `Published attachment ${info.name} to IPFS as ${url}.`,
         id: info.id,
@@ -17638,7 +17705,7 @@ export async function executeWriteVerb(
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(context.stateDir, fromPath))
     const bytes =
       file.encoding === 'binary' ? file.data ?? new Uint8Array() : new TextEncoder().encode(file.content ?? '')
-    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes)
+    const {cid, url} = await publishBytesToIpfs(context.hmServerUrl, bytes, await ipfsPublishArea(context, options))
     return {
       summary: `Uploaded ~/memory/${file.path} to IPFS as ${url}.`,
       path: file.path,
@@ -17840,6 +17907,7 @@ export async function executeWriteVerb(
                 ...(typeof options.name === 'string' ? {name: options.name} : {}),
                 ...(metadata ? {metadata} : {}),
                 ...(content !== undefined ? {content, format: 'markdown'} : {}),
+                ...(options.parent !== undefined ? {parent: options.parent} : {}),
               }),
               pageFolder?.blobs ?? toolFolder?.blobs ?? triggerFields?.blobs,
             ),
@@ -18752,12 +18820,20 @@ async function writeProfileUpdate(
   signer: ResolvedAgentSigner,
   request: ReturnType<typeof normalizeWriteToolRequest>,
 ): Promise<Record<string, unknown>> {
-  const name = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES) || signer.profileName
+  const givenName = normalizeOptionalBoundedString(request.input.name, 'Profile name', MAX_NAME_BYTES)
   const description = normalizeOptionalBoundedString(request.input.description, 'Profile description', MAX_PROMPT_BYTES)
   const avatar = normalizeOptionalBoundedString(request.input.icon ?? request.input.avatar, 'Profile avatar', 2048)
+  // The new Profile replaces the current one, so it carries over every field not given here.
+  const previous = await profiles.loadProfile(client, signer.publicKey)
+  const name = givenName || previous?.name || signer.profileName
   if (request.dryRun)
     return writeToolResult(request.command, signer, {profile: {name, publicKey: signer.publicKey}, dryRun: true})
-  const profile = await blobs.createProfile(signer.keyPair, {name, description, avatar}, Date.now())
+  const profile = await blobs.updateProfile(
+    signer.keyPair,
+    previous,
+    {name, ...(description ? {description} : {}), ...(avatar ? {avatar} : {})},
+    Date.now(),
+  )
   const published = await client.publish({blobs: [{cid: profile.cid.toString(), data: profile.data}]})
   const now = Date.now()
   const row = stmt<{metadata_cbor: Uint8Array | null}, [string, string]>(
@@ -18900,7 +18976,7 @@ async function writeCommentCreate(
     ? parentComment.threadRootVersion || parentComment.version || undefined
     : undefined
   const docVersion = parentComment?.targetVersion || resource.document.version
-  const visibility = (parentComment?.visibility || resource.document.visibility) === 'PRIVATE' ? 'Private' : ''
+  const visibility = blobVisibility(parentComment?.visibility || resource.document.visibility)
   if (request.dryRun)
     return writeToolResult(request.command, signer, {
       target: packHmId(id),
@@ -18967,7 +19043,7 @@ async function writeCommentUpdate(
         content: blocks,
         replyParentVersion: existing.replyParentVersion || null,
         rootReplyCommentVersion: existing.threadRootVersion || null,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -18990,7 +19066,7 @@ async function writeCommentDelete(
         targetAccount: existing.targetAccount,
         targetPath: existing.targetPath || '',
         targetVersion: existing.targetVersion,
-        visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+        visibility: blobVisibility(existing.visibility),
       },
       signer.signer,
     ),
@@ -19160,6 +19236,23 @@ async function publishDocumentCreate(
     !metadata.tool
   )
     throw new APIError(400, APP_TRIGGER_NEEDS_TOOL)
+  // Every other new document is placed too: the document that should show it gets a Card of it in
+  // the same publish. That is the parent its author names, or else its path parent. An author who
+  // wants a document that no parent shows says so with `options.parent: false`.
+  const unplaced = request.input.parent === false
+  if (app && request.input.parent !== undefined)
+    throw new APIError(
+      400,
+      `A tool, page, trigger or app written under ${app.id.id} is listed there for you. Drop options.parent.`,
+    )
+  const placement =
+    app || !childId || unplaced ? null : await resolveDocumentPlacement(client, signer, childId, request.input.parent)
+  const placedIn = placement?.plan.status === 'place' ? placement.plan : null
+  const placementReport = unplaced
+    ? {placement: UNPLACED_ON_REQUEST}
+    : placement
+      ? documentPlacementReport(placement.plan, request.dryRun)
+      : {}
   request.missingLinks.push(
     ...(await assertHmContentLinks(client, parsed.blocks, {
       allowMissing: request.input.allowMissingLinks,
@@ -19188,6 +19281,7 @@ async function publishDocumentCreate(
       metadata,
       blockCount: parsed.blocks.length,
       ...(app ? {app: app.id.id} : {}),
+      ...placementReport,
       ...(assets.length ? {assetVerification: {status: 'preflight', assets}} : {}),
       ...typed,
       ...defaultsReport,
@@ -19201,28 +19295,145 @@ async function publishDocumentCreate(
   // The child and its card on the app publish together; the card is computed from the app as it is
   // inside the app's lock, so parallel writes under one app each keep their card.
   const publishWithCard = async () => {
-    const appBlobs =
-      app && childId
-        ? await missingCardBlobs({
-            client,
-            signer: signer.signer,
-            childId,
-            type: metadata.type,
-            capability: appCapability,
-          })
-        : null
-    return client.publish({blobs: [...created.blobs, ...extraBlobs, ...(appBlobs ?? [])]})
+    let blobs: Parameters<typeof client.publish>[0]['blobs'] = []
+    const outcome = await executePublication({
+      profile: 'strict',
+      prepare: async () => {
+        const appBlobs =
+          app && childId
+            ? await missingCardBlobs({
+                client,
+                signer: signer.signer,
+                childId,
+                type: metadata.type,
+                capability: appCapability,
+              })
+            : null
+        // The parent is read again inside its lock: another child may have been placed since the check.
+        const fresh =
+          placedIn && childId ? await planParentPlacement({client, childId, parentId: placedIn.parentId}) : null
+        const parentBlobs =
+          fresh?.status === 'place' && childId
+            ? await parentPlacementBlobs({
+                client,
+                signer: signer.signer,
+                parentId: fresh.parentId,
+                parentDocument: fresh.parentDocument,
+                childId,
+                childVersion: created.version,
+                capability: placement?.capability,
+              })
+            : null
+        blobs = [...created.blobs, ...extraBlobs, ...(appBlobs ?? []), ...(parentBlobs ?? [])]
+      },
+      publish: () => client.publish({blobs}),
+    })
+    if (outcome.status !== 'published') throw outcome.error
+    return outcome.receipt
   }
-  const published = app ? await withHostLock(app.id.id, publishWithCard) : await publishWithCard()
+  const lockId = app?.id.id ?? placedIn?.parentId.id
+  const published = lockId ? await withHostLock(lockId, publishWithCard) : await publishWithCard()
   return writeToolResult(request.command, signer, {
     id: `hm://${account}${path}`,
     version: created.version,
     cids: published.cids,
     ...(app ? {app: app.id.id, listedInApp: true} : {}),
+    ...placementReport,
     ...typed,
     ...defaultsReport,
     ...(await readBackDocumentAssets(client, `hm://${account}${path}`, created.version, assets)),
   })
+}
+
+/** What a create result says when its author asked for no place (`options.parent: false`). */
+const UNPLACED_ON_REQUEST =
+  'Not placed, as options.parent: false asked: no document shows this one, so it is in no navigation and is reached only by its address, a link or search. Add a Card of it to a document when it should be found.'
+
+/** Where a new document is placed, and the capability that lets the signer add its Card there. */
+type DocumentPlacement = {plan: ParentPlacementPlan; capability?: string}
+
+/**
+ * Decides where a new document is placed: the document that will show a Card of it. That is
+ * `parent` (the write's `options.parent`) when the author names one, and the path parent
+ * otherwise. A path parent that already shows its children (it links this one, lists its children
+ * with a Query, is a Collection, or is an app or agent) needs no Card.
+ *
+ * A document is not created unplaced by accident: when a Card is needed and the signer cannot
+ * write the parent, the create is refused before anything is published. The caller skips this
+ * altogether for `options.parent: false`, the author's explicit choice of no place.
+ */
+async function resolveDocumentPlacement(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  childId: UnpackedHypermediaId,
+  parent: unknown,
+): Promise<DocumentPlacement> {
+  let chosen: UnpackedHypermediaId | null = null
+  if (parent !== undefined) {
+    const target = normalizeBoundedString(parent, 'options.parent', 2048)
+    chosen = (await resolveIdWithClient(target, {serverUrl: client.baseUrl})).id
+    if (chosen.uid === childId.uid && (chosen.path ?? []).join('/') === (childId.path ?? []).join('/'))
+      throw new APIError(400, 'options.parent names the document being created. Name the document that should show it.')
+  }
+  const plan = await planParentPlacement({client, childId, parentId: chosen})
+  if (plan.status === 'missing' && chosen)
+    throw new APIError(
+      400,
+      `options.parent ${packHmId(
+        chosen,
+      )} is not a published document. Name an existing document that should show the new one, or drop options.parent to place it in its path parent.`,
+    )
+  if (plan.status !== 'place') return {plan}
+  const parentUrl = packHmId(plan.parentId)
+  const capability = await requireWriteCapability(
+    client,
+    plan.parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(plan.parentId.path),
+  ).catch((error) => {
+    if (error instanceof APIError && error.status === 403)
+      throw new APIError(
+        403,
+        `Nothing was published. A new document is placed in a parent, which gets a Card of it, and ${
+          chosen ? 'options.parent' : 'the path parent'
+        } ${parentUrl} cannot be written by this signer. ${
+          chosen ? 'Name' : 'Pass options.parent to name'
+        } a document this signer can write that should show the new document, or get write access to ${parentUrl}. Pass options.parent: false only when the document is meant to be shown by no parent. (${
+          error.message
+        })`,
+      )
+    throw error
+  })
+  return {plan, capability}
+}
+
+/** What a create result says about the new document's place (see `hm://hyper.media/agent/write`). */
+function documentPlacementReport(plan: ParentPlacementPlan, dryRun: boolean): Record<string, unknown> {
+  if (plan.status === 'none') return {}
+  const parent = packHmId(plan.parentId)
+  switch (plan.status) {
+    case 'place':
+      return {
+        placedIn: parent,
+        placement: `A Card of this document ${
+          dryRun ? 'would be' : 'was'
+        } added at the end of ${parent}. Move the Card with an update of that document (options.edits) when it belongs elsewhere in it.`,
+      }
+    case 'listed':
+      return {placedIn: parent, placement: `${parent} already links this document.`}
+    case 'query':
+      return {placedIn: parent, placement: `${parent} lists its children with a Query block.`}
+    case 'collection':
+      return {placedIn: parent, placement: `${parent} is a Collection, which lists its records through its Query.`}
+    case 'host':
+      return {
+        placement: `Not placed: ${parent} is an app or an agent, which lists only its tools, pages, triggers and apps. No document shows this one. Pass options.parent on create to place a document like this, or add a Card of it to a document that should show it.`,
+      }
+    case 'missing':
+      return {
+        placement: `Not placed: the space has no home document at ${parent} to show it. Create the home document, then add a Card of this document to it.`,
+      }
+  }
 }
 
 /** Metadata keys that hold a schema reference, and so may be given the schema itself. */
@@ -19955,8 +20166,15 @@ async function writeDocumentDelete(
   const appCapability = app
     ? await requireWriteCapability(client, id.uid, signer.publicKey, hmIdPathToEntityQueryPath(app.id.path))
     : undefined
+  // Any other deleted document leaves its path parent's Cards, when this signer can write the parent.
+  const parentCard = app ? null : await deletedDocumentParentCard(client, signer, id)
   if (request.dryRun)
-    return writeToolResult(request.command, signer, {id: packHmId(id), ...(app ? {app: app.id.id} : {}), dryRun: true})
+    return writeToolResult(request.command, signer, {
+      id: packHmId(id),
+      ...(app ? {app: app.id.id} : {}),
+      ...(parentCard ? {removedFromParent: parentCard.parentId.id} : {}),
+      dryRun: true,
+    })
   const refInput = await createTombstoneRef(
     {
       space: id.uid,
@@ -19977,12 +20195,56 @@ async function writeDocumentDelete(
         capability: appCapability,
       })
     : null
-  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? [])]})
+  const parentUpdate = parentCard
+    ? await createDocumentUpdateBlobs({
+        client,
+        signer: signer.signer,
+        id: parentCard.parentId,
+        ops: parentCard.ops,
+        capability: parentCard.capability,
+      })
+    : null
+  const parentBlobs = parentUpdate?.changed ? parentUpdate.blobs : []
+  const published = await client.publish({blobs: [...refInput.blobs, ...(appBlobs ?? []), ...parentBlobs]})
   return writeToolResult(request.command, signer, {
     id: packHmId(id),
     cids: published.cids,
     ...(appBlobs ? {app: app!.id.id, removedFromApp: true} : {}),
+    ...(parentBlobs.length ? {removedFromParent: parentCard!.parentId.id} : {}),
   })
+}
+
+/**
+ * The change that takes a deleted document's Cards out of its path parent: the top-level Card
+ * embeds that point at it. Null when the parent has none, or this signer cannot write the parent
+ * (the delete still goes ahead, and the parent keeps a Card of a deleted document).
+ */
+async function deletedDocumentParentCard(
+  client: ReturnType<typeof createSeedClient>,
+  signer: ResolvedAgentSigner,
+  id: UnpackedHypermediaId,
+): Promise<{parentId: UnpackedHypermediaId; ops: DocumentOperation[]; capability?: string} | null> {
+  const parentId = parentDocumentId(id)
+  if (!parentId) return null
+  const parent = await client.request('Resource', parentId).catch(() => null)
+  if (parent?.type !== 'document') return null
+  const target = packHmId({...id, version: null, latest: null, blockRef: null, blockRange: null})
+  const content = parent.document.content ?? []
+  const remaining = content.filter((node) => {
+    const block = node.block as {type?: string; link?: string; attributes?: {view?: unknown}}
+    if (block.type !== 'Embed' || !block.link || block.attributes?.view !== 'Card') return true
+    const link = unpackHmId(block.link)
+    return !link || packHmId({...link, version: null, latest: null, blockRef: null, blockRange: null}) !== target
+  })
+  if (remaining.length === content.length) return null
+  const capability = await resolveCapabilitySynced(
+    client,
+    parentId.uid,
+    signer.publicKey,
+    hmIdPathToEntityQueryPath(parentId.path),
+  ).catch(() => undefined)
+  if (parentId.uid !== signer.publicKey && !capability) return null
+  return {parentId, ops: replaceContentOps(content, remaining), capability}
 }
 
 async function writeDocumentRef(

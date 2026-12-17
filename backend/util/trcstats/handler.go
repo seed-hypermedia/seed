@@ -102,14 +102,14 @@ type row struct {
 	finishedCount int
 }
 
-func (r row) Href() string     { return "?category=" + url.QueryEscape(r.Category) }
-func (r row) P10Str() string   { return formatDuration(r.P10) }
-func (r row) P50Str() string   { return formatDuration(r.P50) }
-func (r row) P90Str() string   { return formatDuration(r.P90) }
-func (r row) P99Str() string   { return formatDuration(r.P99) }
-func (r row) P50Class() string { return warnClass(r.finishedCount > 0 && r.P50 > warnP50) }
-func (r row) P90Class() string { return warnClass(r.finishedCount > 0 && r.P90 > warnP90) }
-func (r row) P99Class() string { return warnClass(r.finishedCount > 0 && r.P99 > warnP99) }
+func (r row) Href() string      { return "?category=" + url.QueryEscape(r.Category) }
+func (r row) P10Str() string    { return formatDuration(r.P10) }
+func (r row) P50Str() string    { return formatDuration(r.P50) }
+func (r row) P90Str() string    { return formatDuration(r.P90) }
+func (r row) P99Str() string    { return formatDuration(r.P99) }
+func (r row) P50Class() string  { return warnClass(r.finishedCount > 0 && r.P50 > warnP50) }
+func (r row) P90Class() string  { return warnClass(r.finishedCount > 0 && r.P90 > warnP90) }
+func (r row) P99Class() string  { return warnClass(r.finishedCount > 0 && r.P99 > warnP99) }
 func (r row) HasFinished() bool { return r.finishedCount > 0 }
 
 func warnClass(warn bool) string {

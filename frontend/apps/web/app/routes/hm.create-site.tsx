@@ -18,8 +18,9 @@ import {toast} from '@shm/ui/toast'
 import {Home as HomeIcon, Info, MessageSquare, PanelLeft, Users, Waypoints} from 'lucide-react'
 import {useEffect, useState} from 'react'
 
-const uploadSiteCover = makeWebFileUpload(webUniversalClient, COVER_IMAGE_POLICY)
-const uploadSiteIcon = makeWebFileUpload(webUniversalClient, AVATAR_IMAGE_POLICY)
+// The home document lives in the space's default area, and so do its images.
+const homeArea = (accountUid: string | null) => () =>
+  accountUid ? {space: accountUid, area: 'default' as const} : null
 
 /**
  * Track the visual viewport height and size the panel to it for mobile form.
@@ -138,9 +139,15 @@ export default function CreateSiteRoute() {
       // Upload cover/logo to IPFS and reference the resulting CIDs
       // in the metadata, mirroring the web draft image flow.
       const [coverCid, logoCid, faviconCid] = await Promise.all([
-        state.cover ? uploadSiteCover(state.cover) : Promise.resolve(undefined),
-        state.logo ? uploadSiteIcon(state.logo) : Promise.resolve(undefined),
-        state.favicon ? uploadSiteIcon(state.favicon) : Promise.resolve(undefined),
+        state.cover
+          ? makeWebFileUpload(webUniversalClient, COVER_IMAGE_POLICY, homeArea(accountUid))(state.cover)
+          : Promise.resolve(undefined),
+        state.logo
+          ? makeWebFileUpload(webUniversalClient, AVATAR_IMAGE_POLICY, homeArea(accountUid))(state.logo)
+          : Promise.resolve(undefined),
+        state.favicon
+          ? makeWebFileUpload(webUniversalClient, AVATAR_IMAGE_POLICY, homeArea(accountUid))(state.favicon)
+          : Promise.resolve(undefined),
       ])
       const metadata = createSpaceMetadata(state, {coverCid, logoCid, faviconCid})
       const {webPath} = await createSpaceHomeDraft(metadata, accountUid)

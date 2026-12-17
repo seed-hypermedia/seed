@@ -1,3 +1,4 @@
+import {publishInUploadArea} from '@shm/shared/upload-area'
 import {createSeedClient} from '@seed-hypermedia/client'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
@@ -40,7 +41,7 @@ export const desktopUniversalClient: UniversalClient = {
   deleteRecent: deleteRecent,
 
   request: seedClient.request as UniversalClient['request'],
-  publish: seedClient.publish,
+  publish: publishInUploadArea(seedClient.publish),
   queryDocuments: (request, options) => grpcClient.documents.queryDocuments(request, options),
   listAccounts: (request, options) => grpcClient.documents.listAccounts(request, options),
   listAccountActivityOrder: () => trpcClient.sync.accountActivityOrder.query(),

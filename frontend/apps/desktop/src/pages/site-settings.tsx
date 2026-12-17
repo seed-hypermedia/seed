@@ -108,7 +108,7 @@ export default function SiteSettings() {
                         siteId={route.id}
                         metadata={document.metadata}
                         updateHome={updateHome}
-                        uploadImage={fileUpload}
+                        uploadImage={(file, policy) => fileUpload(file, policy, {space: route.id.uid, area: 'default'})}
                         onDirtyChange={setIsDirty}
                       />
                     )}

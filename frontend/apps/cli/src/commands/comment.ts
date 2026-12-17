@@ -5,7 +5,12 @@
 import type {Command} from 'commander'
 import {readFileSync} from 'fs'
 import {commentRecordIdFromBlob, createComment, deleteComment, updateComment} from '@seed-hypermedia/client'
-import type {HMBlockNode, HMComment, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import {
+  blobVisibility,
+  type HMBlockNode,
+  type HMComment,
+  type UnpackedHypermediaId,
+} from '@seed-hypermedia/client/hm-types'
 import {unpackHmId, packHmId} from '@shm/shared/utils/entity-id-url'
 import {getClient, getOutputFormat, isPretty} from '../index'
 import {formatOutput, printError, printSuccess} from '../output'
@@ -140,7 +145,7 @@ export function registerCommentCommands(program: Command) {
             blobs: [],
             replyCommentVersion: reply?.replyCommentVersion,
             rootReplyCommentVersion: reply?.rootReplyCommentVersion,
-            visibility: doc.visibility === 'PRIVATE' ? 'Private' : '',
+            visibility: blobVisibility(doc.visibility),
           },
           signer,
         )
@@ -196,7 +201,7 @@ export function registerCommentCommands(program: Command) {
               content: updatedContent,
               replyParentVersion: existing.replyParentVersion || null,
               rootReplyCommentVersion: existing.threadRootVersion || null,
-              visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+              visibility: blobVisibility(existing.visibility),
             },
             signer,
           ),
@@ -235,7 +240,7 @@ export function registerCommentCommands(program: Command) {
               targetAccount: existing.targetAccount,
               targetPath: existing.targetPath || '',
               targetVersion: existing.targetVersion,
-              visibility: existing.visibility === 'PRIVATE' ? 'Private' : '',
+              visibility: blobVisibility(existing.visibility),
             },
             signer,
           ),

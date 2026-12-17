@@ -66,7 +66,7 @@ The app names each collection in `metadata.publicConfig`, for example `{"article
 
 # Apps and agents
 
-An [agent](./agent.md) is a document too, typed `hm://hyper.media/agent`. It hosts children the same way an app does. A tool, page or trigger written directly under an agent's document is listed there by a card embed, and the same code reads the list. Three things differ:
+An [agent](./agent.md) is a document too, typed `hm://hyper.media/agent`. It hosts children the same way an app does. A tool, page or trigger written directly under an agent's document is listed there by a card embed, and the same code reads the list. Four things differ:
 
 - An agent's tools need no run step. They run on the server the agent runs on.
 - An agent's trigger can start a session with the agent instead of calling a tool. An app's trigger must call a tool.

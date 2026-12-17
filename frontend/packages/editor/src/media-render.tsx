@@ -1,4 +1,5 @@
-import {DAEMON_FILE_UPLOAD_URL, MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {MAX_FILE_SIZE_B, MAX_FILE_SIZE_MB} from '@shm/shared/constants'
+import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {Input} from '@shm/ui/components/input'
@@ -346,7 +347,7 @@ function MediaForm({
         const formData = new FormData()
         // @ts-ignore
         formData.append('file', files[0])
-        const response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+        const response = await fetch(daemonFileUploadUrl(), {
           method: 'POST',
           body: formData,
         })

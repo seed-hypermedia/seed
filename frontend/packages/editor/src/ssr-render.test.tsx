@@ -220,7 +220,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'Table Note'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     const queryClient = new QueryClient()
     const input = getQueryBlockInput(hmBlockToEditorBlock(hmBlock as any).props as any)
@@ -290,7 +290,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'Team Talks'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     queryClient.setQueryData(queryQueryBlock({request: async () => null} as any, input as any).queryKey, {
       queryTargetName: 'Home',
@@ -354,7 +354,7 @@ describe('renderDocumentToHTML', () => {
       },
       generationInfo: {genesis: 'g', generation: 1n},
       metadata: {name: 'A Note'},
-      visibility: 'PUBLIC',
+      visibility: 'DEFAULT',
     }
     const queryClient = new QueryClient()
     const input = getQueryBlockInput(hmBlockToEditorBlock(hmBlock as any).props as any)

@@ -46,7 +46,7 @@ const client = {
         ? {
             type: 'document',
             id: hmId(SPACE, {path: input.path}),
-            document: {metadata: page, authors: [], genesis: 'g', visibility: 'PUBLIC'},
+            document: {metadata: page, authors: [], genesis: 'g', visibility: 'DEFAULT'},
           }
         : {type: 'not-found', id: input}
     }

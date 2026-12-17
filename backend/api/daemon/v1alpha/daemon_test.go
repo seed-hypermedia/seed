@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
 	taskmanager "seed/backend/daemon/taskmanager"
@@ -28,6 +29,7 @@ import (
 	"time"
 
 	blocks "github.com/ipfs/go-block-format"
+	"github.com/ipfs/go-cid"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/stretchr/testify/require"
@@ -66,6 +68,24 @@ func testVaultRemoteAuthKey(t *testing.T) string {
 type vaultConnectResponse struct {
 	Success   bool `json:"success"`
 	Connected bool `json:"connected"`
+}
+
+func TestDomainRPCsKeepBareHTTPSHosts(t *testing.T) {
+	srv := newTestServer(t, "alice")
+	ctx := t.Context()
+	require.NoError(t, srv.domains.PutDomain(ctx, "https://site.example"))
+	require.NoError(t, srv.domains.PutDomain(ctx, "http://site.example:8080"))
+	info, err := srv.GetDomain(ctx, &daemon.GetDomainRequest{Domain: "site.example"})
+	require.NoError(t, err)
+	require.Equal(t, "site.example", info.Domain)
+	_, err = srv.RemoveDomain(ctx, &daemon.RemoveDomainRequest{Domain: info.Domain})
+	require.NoError(t, err)
+	_, err = srv.GetDomain(ctx, &daemon.GetDomainRequest{Domain: "site.example"})
+	require.Equal(t, codes.NotFound, status.Code(err))
+	list, err := srv.ListDomains(ctx, &daemon.ListDomainsRequest{})
+	require.NoError(t, err)
+	require.Len(t, list.Domains, 1)
+	require.Equal(t, "http://site.example:8080", list.Domains[0].Domain)
 }
 
 func TestGenMnemonic(t *testing.T) {
@@ -170,8 +190,9 @@ func TestGetStatusRemote(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	resp, err := srv.GetVaultStatus(t.Context(), &daemon.GetVaultStatusRequest{})
 	require.NoError(t, err)
@@ -216,8 +237,9 @@ func TestDisconnect(t *testing.T) {
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	_, err = srv.DisconnectVault(t.Context(), &daemon.DisconnectVaultRequest{})
 	require.NoError(t, err)
@@ -306,13 +328,15 @@ func TestStoreBlobsUnavailableDuringReindex(t *testing.T) {
 
 	_, err := srv.StoreBlobs(t.Context(), &daemon.StoreBlobsRequest{
 		Blobs: []*daemon.Blob{{Data: []byte("hello")}},
+		Space: coretest.NewTester("alice").Account.Principal().String(),
+		Area:  string(blob.AreaDefault),
 	})
 	require.Error(t, err)
 
 	stat, ok := status.FromError(err)
 	require.True(t, ok)
 	require.Equal(t, codes.Unavailable, stat.Code())
-	require.Equal(t, 0, fake.putManyCalls)
+	require.Equal(t, 0, fake.placeCalls)
 }
 
 func TestRegister(t *testing.T) {
@@ -699,8 +723,9 @@ func newTestServer(t *testing.T, name string, opts ...vault.RemoteOption) *Serve
 	tMgr := taskmanager.NewTaskManager()
 	idx, err := blob.OpenIndex(t.Context(), store.DB(), zap.NewNop())
 	require.NoError(t, err)
+	idx.PlaceOnPutForTests()
 
-	return NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	return NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 }
 
 func newConnectedTestVault(t *testing.T, dataDir string, localKey []byte, kp *core.KeyPair) (*vault.Vault, string) {
@@ -834,18 +859,26 @@ func performVaultConnectRequest(t *testing.T, srv *Server, method string, body s
 }
 
 type fakeBlobIndex struct {
-	mu           sync.Mutex
-	reindexInfo  blob.ReindexInfo
-	reindexFn    func(context.Context) error
-	putManyErr   error
-	putManyCalls int
+	mu          sync.Mutex
+	reindexInfo blob.ReindexInfo
+	reindexFn   func(context.Context) error
+	placeErr    error
+	placeCalls  int
 }
 
-func (f *fakeBlobIndex) PutMany(context.Context, []blocks.Block) error {
+func (f *fakeBlobIndex) Place(context.Context, blob.Send, []blocks.Block) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.putManyCalls++
-	return f.putManyErr
+	f.placeCalls++
+	return f.placeErr
+}
+
+func (f *fakeBlobIndex) HeldFiles(context.Context, []cid.Cid) ([]blocks.Block, error) {
+	return nil, nil
+}
+
+func (f *fakeBlobIndex) CheckLocalRefs(context.Context, []blocks.Block) error {
+	return nil
 }
 
 func (f *fakeBlobIndex) Reindex(ctx context.Context) error {

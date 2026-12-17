@@ -1,84 +1,83 @@
 ---
 name: Privacy
-summary: A document or comment can be marked private, and this page explains who then receives its data, who may read it, and who can create private content.
+summary: A space can be private, and a document or comment can be marked private; this page explains the areas a space keeps its blobs in, who reads each, and who receives what.
 ---
-Most Hypermedia content is public. It is signed, named by its hash, and free to copy. Some content should stay private, so the protocol lets you mark a [document](./documents.md) or a [comment](./comments.md) as private. Nodes then hand its [blobs](./blobs.md) only to peers and readers who can prove they belong to the [space](./spaces.md).
+Most Hypermedia content is public. It is signed, named by its hash, and free to copy. Some content should stay private, so every [space](./spaces.md) keeps its [blobs](./blobs.md) in three **areas**, and nodes hand out an area's blobs only to those who read it. A whole space can be private, and so can a single [document](./documents.md) or [comment](./comments.md) in a public space.
 
-This page describes what the [daemon](../software/daemon.md) does. The [Seed desktop](../software/desktop.md) and [web](../software/web.md) apps cannot create a private document. A client that signs its own Refs can. <!-- id:JW-UMOhs -->
+This page describes what the [daemon](../software/daemon.md) does. The [Seed desktop](../software/desktop.md) app can create a private space. Neither app can create a private document; a client that signs its own Refs can. <!-- id:JW-UMOhs -->
 
 # How it works <!-- id:HEitzGwI -->
 
-## Two visibility values <!-- id:5MBdl3xt -->
-
-[Visibility](../visibility.md) is a string with two values: the empty string, which means public, and `Private`. Two kinds of blob carry it: [Ref](../ref.md) and [comment](../comment.md). These are the two kinds that place content somewhere. [Changes](../change.md) carry no visibility of their own, and [files](./files.md) do not either. <!-- id:PKEL938x -->
-
-## Per blob, per space <!-- id:8z1idPs0 -->
-
-The daemon keeps a table that says in which spaces each blob is visible. A public blob has one "everyone" row. A private blob has one row for each space that may see it. A blob with no visibility of its own takes it from whatever links to it:
-
-- A Change takes it from the Change or Ref that depends on it.
-- A file blob takes it from anything that links to it.
-- A data object takes it from anything that links to it too. A data object is [DAG-CBOR](../schema/dag-cbor.md) that carries no signer and no signature, such as a [schema](../schema.md) that a document names in its attributes. A signed blob of a type the daemon does not know is not a data object, and takes no visibility from a link. A data object passes its visibility on to the files and data objects it links to, but never to a Change.
-
-The order in which blobs arrive does not matter. A blob gets no visibility while the daemon doesn't hold it. When it arrives, it takes its visibility from the blobs that already link to it. Other links, such as an embed pinned to a document version, never change a Change's visibility. One public record wins: if any public Ref leads to a Change, that Change is public for everyone. <!-- id:WDS8_NWk -->
+## Three areas per space
 
 <!-- id:BMJ0IJ8B -->
-| Blob <!-- col:sXtenxBO --> | Visibility <!-- col:AM-xyQOk --> <!-- id:SSO2_ONf --> |
+| Area <!-- col:sXtenxBO --> | Who reads it <!-- col:AM-xyQOk --> <!-- id:SSO2_ONf --> |
 | --- | --- |
-| Change | none of its own. It becomes public when a public Ref leads to it. If only a private Ref leads to it, it is visible in that Ref's space <!-- id:HnhJ5VLw --> |
-| Ref | explicit; a private Ref is visible in its own space and must use a single-segment path such as `/feedback-123` <!-- id:cHJX3lm1 --> |
-| Comment | explicit; a private comment is visible to the commenter's space and the target's space; the daemon's `CreateComment` inherits the target document's visibility <!-- id:610WwsNn --> |
-| [Capability](../capability.md), [Contact](./contacts.md), [Profile](../profile.md) | always public <!-- id:lRWlJCNm --> |
-| DagPB and raw file blobs | inherited from whatever links to them <!-- id:VUqrUser --> |
+| `public` | everyone, always. It holds the space's [profiles](../profile.md), its AGENT [capabilities](../capability.md) and its account's [contacts](./contacts.md). |
+| `default` | everyone while the space is public. The private members and the site server once it is private. It holds the space's documents, comments and writer capabilities. |
+| `private` | the private members and the site server. It holds the space's private documents and comments. |
 
-Visibility sits on the Ref. So the same Changes can be private work in progress first, and become public later through a new public Ref. <!-- id:1IFBixEk -->
+The **private members** of a space are its own key and every account named by a WRITER capability for the whole space. A capability for a path writes there but makes no private member. AGENT keys, such as web [session keys](../build/sign-in.md), are never private members. They are a different set from the members who joined a site with a contact. There are no reader-only private members and no revocations, so adding one is permanent. The **site server** is the one the space's `siteUrl` names. It reads every area but writes nothing.
+
+A space is private once any of its profiles says `private: true`, and then it stays private. A space with no profile is public. [Profile](../profile.md) describes both settings.
+
+## Placements
+
+Each blob a node holds is **placed** in one or more areas. A placement says where a blob is, never who reads it. Blobs get placed by whoever sends them: the app that publishes them names the area, and a peer that syncs them names the area they came from. A blob placed nowhere is held but served to nobody.
+
+The blobs that say something about a space, called **claims**, are placed where they name, whatever area they're sent with:
+  - A [Ref](../ref.md) with [visibility](../visibility.md) `Private` goes in its space's private area, and any other Ref in the default area. A send that names another area fails.
+  - A comment goes in the area of the document it's on, or the private area when it is private.
+  - A WRITER capability goes in its space's default area, with a copy in the private area of the account it names, so that account's other devices find the spaces it belongs to. That copy grants nothing there.
+  - Profiles, AGENT capabilities and contacts go in a public area. They are public wherever they're placed.
+
+[Changes](../change.md) and [files](./files.md) name no area. They go where the send that carries them puts them. When the app publishes a Ref, the daemon also places the Ref's whole history in the Ref's area, with the files of that space it already holds.
+
+A blob is **live** in an area when a claim placed there reaches it through links, with every step placed in that same area. A Ref waits until its whole history is placed in its area. So the same Changes can sit in the private area as a private draft, and later in the default area through a public Ref.
+
+A document is in an area through its applied Refs. It is private once any of them sits in the private area, and stays private, whatever later Refs say: nothing un-places a Ref. Otherwise it is in the default area once any of them sits there, and in the public area when all of them do. The API reports this as the document's `visibility`: `DEFAULT`, `PRIVATE` or `PUBLIC`, and the same for comments. A document in a private space's default area is not a private document. It can have children that aren't private, and comments on it go in the default area. Only private members and the site server read it, because they alone read the area. The daemon refuses anyone else any document with an applied Ref in an area not everyone reads.
 
 ## Private documents cannot be created in the app <!-- id:0nwqhatV -->
 
-The daemon's `PrepareChange` RPC refuses a private change unless the document is already private. It returns a failed-precondition error that says private document creation is disabled. The Seed desktop and web apps have no Private option. Two more rules apply:
+The daemon's `PrepareChange` RPC refuses a private change unless the document is already private. It returns a failed-precondition error that says private document creation is disabled. The Seed desktop and web apps have no Private option for a document. Two more rules apply:
 
 - A [home document](./spaces.md) can never be private.
 - A private path must be a single segment.
 
-Private documents that exist keep working. Only that RPC refuses. The indexer does not. So a client that builds and signs its own Changes and a private Ref can publish a new private document, and every node indexes it. <!-- id:Z61_7G3f -->
+Private documents that exist keep working. Only that RPC refuses. So a client that builds and signs its own Changes and a private Ref can publish a new private document, and every node indexes it. <!-- id:Z61_7G3f -->
 
-The daemon's own `CreateRef` RPC publishes version Refs and tombstone Refs as public, whatever the document's visibility is. A client that publishes private documents signs its Refs itself. <!-- id:EpU3LQMr -->
+The daemon's own `CreateRef` RPC writes version Refs and tombstone Refs in the area the document is already in: private for a private document, so a Ref never makes one public. <!-- id:EpU3LQMr -->
 
 ## Who may read private content over HTTP <!-- id:WVM-iNfP -->
 
-The daemon filters by visibility only in server mode (`-server-mode` or `SEED_SERVER_MODE=true`). Hosted [sites](./sites.md) and gateways run in server mode. In default mode the daemon accepts only callers on the same computer and trusts them, so they can read every blob. [Integrity](./integrity.md) describes both modes. <!-- id:ofQB_uNE -->
+The daemon filters by area only in server mode (`-server-mode` or `SEED_SERVER_MODE=true`). Hosted [sites](./sites.md) and gateways run in server mode. In default mode the daemon accepts only callers on the same computer and trusts them, so they can read every blob. [Integrity](./integrity.md) describes both modes. <!-- id:ofQB_uNE -->
 
-On a server-mode node, a request for private content must carry a bearer token that the daemon issued (see [Identity](./identity.md)). The daemon serves private content when the token's [principal](../principal.md), the key it names: <!-- id:cckJb-G0 -->
-  - is the space owner, or <!-- id:GntVQvhc -->
-  - holds a [WRITER or AGENT](./permissions.md) [capability](../capability.md) scoped to the **root** of the space, or <!-- id:rwwGSEZV -->
-  - is an AGENT of a key that holds such a root grant. <!-- id:GVNNcPsq -->
+On a server-mode node, anything live in an area everyone reads is open. Anything else needs a bearer token that the daemon issued (see [Identity](./identity.md)), and the daemon serves it only when the token's [principal](../principal.md) reads the area. That is a private member's key. AGENT keys read nothing beyond the open areas, and the [Seed web app](../software/web.md) signs with session keys, so it has no access to private documents, nor to a private space's default area. <!-- id:cckJb-G0 -->
 
-A WRITER whose grant covers only a sub-path can write there, but cannot read private content there. The read rule is simply written that way. In server mode, even the owner's own daemon refuses its own private document to an HTTP request with no token. The [Seed web app](../software/web.md) passes the visitor's cookie to the daemon as that bearer token on every call. <!-- id:XdSIhVyZ -->
+Search, mentions, citations, comment listings and the activity feed apply the same rule to each item they return. This is late-binding security trimming, also called ACL-aware search. The index holds no access data. Each query checks every candidate against the areas the caller reads at that moment. So one response can mix open items with private items from every space the caller is a private member of. A new capability, a revoked one, or a space turned private takes effect on the next query, with no reindexing. Each query trims before it takes its page or its nearest matches, so private items never leave a page short.
 
 ## How peers are gated <!-- id:COGK2cRq -->
 
-Delivery between peers has its own rules. They do not depend on server mode. There are two layers. <!-- id:mgaHufcC -->
-  - **Peer authentication.** A [peer](./network.md) proves it holds an account by signing a short-lived capability. The capability names the account and the server's peer, and must be less than one minute old. The server keeps that proof in memory for the connection. <!-- id:tDVMmEf5 -->
-  - **Authorization.** A server gives a private blob to a peer only if one of these is true: the peer is on the allow list of a push that is in progress; the peer proved it is the space owner; the peer is the server the space names in its home document's `siteUrl` (the daemon fetches that site's `/hm/api/config` and compares the peer ID); or the peer proved it is an account that holds a **WRITER** capability for the space, at any path. <!-- id:VG44C2tX -->
+A [peer](./network.md) proves it holds an account by signing a short-lived capability with the account key. The capability names the account and the server's peer, and must be less than one minute old. The server keeps that proof in memory for the connection. Peers introduce themselves only with account keys. <!-- id:tDVMmEf5 -->
 
-The same filter applies when two peers compare what they hold. The server works out which spaces the peer may see, and computes its summaries over that filtered view only. So a peer with no access never learns that hidden blobs exist. A plain blob listing never lists private blobs. A daemon that holds a WRITER grant for a space proves its account by itself before it syncs with that space's site. <!-- id:JDJJ5Hwi -->
+A peer speaks for the site server only if its peer ID matches the one this node got itself by looking up the space's current `siteUrl`, whichever side opened the connection. So a missing or stale lookup withholds data and never leaks it. A new `siteUrl` replaces the old server's access, and nothing needs revoking. <!-- id:VG44C2tX -->
 
-Two facts matter here.
+Sync goes area by area. A node serves an area to a peer that reads it: anyone for an open area, a private member or the site server for the others. It answers `DENIED` to a summary of an area the peer doesn't read, so a peer with no access never learns that the area holds anything. Every `Fetch` checks the area again, and gives only blobs live in it. A `Put` reports the blobs it still lacks only from what is placed in the area put into, so it tells nothing about other areas. A node accepts a push into an area that isn't open only from a private member, and pushes such an area only to the space's site server. <!-- id:JDJJ5Hwi -->
 
-- AGENT keys count for HTTP reads but not for peer sync. An AGENT alone gets nothing private over the network. A WRITER on a single page gives that peer the private blobs of the whole space.
-- The `siteUrl` server is trusted because the home document says so. A space owner who points `siteUrl` at a hostile host gives that host the space's private blobs. This is by design: a private document needs a server. [Integrity](./integrity.md) lists this among the trusted parts. <!-- id:zESXNcTP -->
+The site server is trusted because the space's profile says so. A space owner who points `siteUrl` at a hostile host gives that host the space's private blobs. This is by design: a private space needs a server. [Integrity](./integrity.md) lists this among the trusted parts. <!-- id:zESXNcTP -->
 
 ## No encryption <!-- id:_s1H1M1S -->
 
 Private means that nodes control who receives the data. Nothing is encrypted. Any node that holds the blobs holds them as plain data, and a node's owner can read its own store. You also cannot take visibility back. What a peer has received stays there. <!-- id:iYCX4sLd -->
 
-Private documents have no read-only grants, no access by link and no invitations. The children of a private document do not become private with it. Without encryption, reading and syncing are the same permission.
+Private spaces and documents have no read-only grants, no access by link and no invitations. The children of a private document do not become private with it. Without encryption, reading and syncing are the same permission.
 
 # Working with private content <!-- id:RZqSX_dT -->
 
-- In the [SDK](../build/sdk.md), `createVersionRef` and the other Ref builders accept a `visibility` option, and `createComment` does too, so a client can publish private Refs and comments itself. `PrepareDocumentChange` accepts `visibility`. To read private content from a site, send the `Authorization: Bearer` header you get from `POST /hm/api/auth`. <!-- id:6AP7MyE- -->
-- The [Seed API](../build/web-api.md) on a site returns private resources only to a request that carries the auth cookie or a bearer header, and whose principal passes the root-grant rule above. For any other request, listings leave them out and `Resource` reports them as not found. `GET /hm/api/file` and the image routes pass the same cookie to the daemon. <!-- id:KpChfFoG -->
+- In the [SDK](../build/sdk.md), `createVersionRef` and the other Ref builders accept a `visibility` option, and `createComment` does too, so a client can publish private Refs and comments itself. `PrepareDocumentChange` accepts `visibility`. `createProfile` accepts `private` and `siteUrl`. `PublishBlobs` takes the `space` and `area` that blobs naming no area of their own, such as files, go into. To read private content from a site, send the `Authorization: Bearer` header you get from `POST /hm/api/auth`. <!-- id:6AP7MyE- -->
+- The [Seed API](../build/web-api.md) on a site returns private resources only to a request that carries the auth cookie or a bearer header, and whose principal reads the area, as above. For any other request, listings leave them out and `Resource` reports them as not found. `GET /hm/api/file` and the image routes pass the same cookie to the daemon. <!-- id:KpChfFoG -->
 - The [CLI](../build/cli.md) has no flag for private visibility and sends no bearer token, so it cannot read or publish private documents. A comment it writes on a private document is private, like its target.
+- The Seed desktop app asks Public or Private when you create a space. It shows no join button for a private space, because joining writes a public contact that would name the space. The desktop and web apps show a Private label next to a private space's name: in its header, in the sidebar's space selector and in Explore.
 - [Seed Agents](../agent.md) publish documents as public. A comment written by an agent takes the visibility of what it replies to. The runtime sends no bearer token, so an agent cannot read private documents through a site.
 
 # See also <!-- id:ZEH1bUk9 -->

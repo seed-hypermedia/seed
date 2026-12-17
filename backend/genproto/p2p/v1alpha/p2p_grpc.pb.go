@@ -21,7 +21,6 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	P2P_ListBlobs_FullMethodName      = "/com.seed.p2p.v1alpha.P2P/ListBlobs"
 	P2P_ListPeers_FullMethodName      = "/com.seed.p2p.v1alpha.P2P/ListPeers"
-	P2P_ListSpaces_FullMethodName     = "/com.seed.p2p.v1alpha.P2P/ListSpaces"
 	P2P_RequestInvoice_FullMethodName = "/com.seed.p2p.v1alpha.P2P/RequestInvoice"
 	P2P_Authenticate_FullMethodName   = "/com.seed.p2p.v1alpha.P2P/Authenticate"
 )
@@ -41,8 +40,6 @@ type P2PClient interface {
 	ListBlobs(ctx context.Context, in *ListBlobsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Blob], error)
 	// Lists other peers that are known by the peer.
 	ListPeers(ctx context.Context, in *ListPeersRequest, opts ...grpc.CallOption) (*ListPeersResponse, error)
-	// Lists spaces that this peer can provide information about.
-	ListSpaces(ctx context.Context, in *ListSpacesRequest, opts ...grpc.CallOption) (*ListSpacesResponse, error)
 	// Request a peer to issue a lightning BOLT-11 invoice
 	RequestInvoice(ctx context.Context, in *RequestInvoiceRequest, opts ...grpc.CallOption) (*RequestInvoiceResponse, error)
 	// Lets a peer to authenticate itself with an account key.
@@ -86,16 +83,6 @@ func (c *p2PClient) ListPeers(ctx context.Context, in *ListPeersRequest, opts ..
 	return out, nil
 }
 
-func (c *p2PClient) ListSpaces(ctx context.Context, in *ListSpacesRequest, opts ...grpc.CallOption) (*ListSpacesResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ListSpacesResponse)
-	err := c.cc.Invoke(ctx, P2P_ListSpaces_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *p2PClient) RequestInvoice(ctx context.Context, in *RequestInvoiceRequest, opts ...grpc.CallOption) (*RequestInvoiceResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RequestInvoiceResponse)
@@ -131,8 +118,6 @@ type P2PServer interface {
 	ListBlobs(*ListBlobsRequest, grpc.ServerStreamingServer[Blob]) error
 	// Lists other peers that are known by the peer.
 	ListPeers(context.Context, *ListPeersRequest) (*ListPeersResponse, error)
-	// Lists spaces that this peer can provide information about.
-	ListSpaces(context.Context, *ListSpacesRequest) (*ListSpacesResponse, error)
 	// Request a peer to issue a lightning BOLT-11 invoice
 	RequestInvoice(context.Context, *RequestInvoiceRequest) (*RequestInvoiceResponse, error)
 	// Lets a peer to authenticate itself with an account key.
@@ -151,9 +136,6 @@ func (UnimplementedP2PServer) ListBlobs(*ListBlobsRequest, grpc.ServerStreamingS
 }
 func (UnimplementedP2PServer) ListPeers(context.Context, *ListPeersRequest) (*ListPeersResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListPeers not implemented")
-}
-func (UnimplementedP2PServer) ListSpaces(context.Context, *ListSpacesRequest) (*ListSpacesResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListSpaces not implemented")
 }
 func (UnimplementedP2PServer) RequestInvoice(context.Context, *RequestInvoiceRequest) (*RequestInvoiceResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RequestInvoice not implemented")
@@ -210,24 +192,6 @@ func _P2P_ListPeers_Handler(srv interface{}, ctx context.Context, dec func(inter
 	return interceptor(ctx, in, info, handler)
 }
 
-func _P2P_ListSpaces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListSpacesRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(P2PServer).ListSpaces(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: P2P_ListSpaces_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(P2PServer).ListSpaces(ctx, req.(*ListSpacesRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _P2P_RequestInvoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RequestInvoiceRequest)
 	if err := dec(in); err != nil {
@@ -274,10 +238,6 @@ var P2P_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPeers",
 			Handler:    _P2P_ListPeers_Handler,
-		},
-		{
-			MethodName: "ListSpaces",
-			Handler:    _P2P_ListSpaces_Handler,
 		},
 		{
 			MethodName: "RequestInvoice",

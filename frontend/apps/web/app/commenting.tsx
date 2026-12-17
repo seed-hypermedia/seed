@@ -235,7 +235,7 @@ export default function WebCommenting({
           replyParentId: replyCommentId || undefined,
           threadRootVersion: rootReplyCommentVersion || undefined,
           quoting,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
         })
         const rollback = applyOptimisticComment(queryClient, docId, optimisticComment, authorMetadata, quoting)
         return {
@@ -818,11 +818,16 @@ export function WebInlineEditBox({comment, onSave, onCancel, isSaving}: InlineEd
     ) => {
       const {blockNodes, blobs} = await getContent(prepareAttachments)
       if (blobs.length) {
-        await client.publish({blobs: blobs.map((blob) => ({cid: blob.cid, data: blob.data}))})
+        // Attachments go into the comment's own area.
+        await client.publish({
+          space: comment.targetAccount,
+          area: comment.visibility === 'PRIVATE' ? 'private' : 'default',
+          blobs: blobs.map((blob) => ({cid: blob.cid, data: blob.data})),
+        })
       }
       onSave(blockNodes)
     },
-    [client, onSave],
+    [client, onSave, comment.targetAccount, comment.visibility],
   )
 
   return (

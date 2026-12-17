@@ -243,13 +243,13 @@ export function useWebCreateDocumentMenuItem({
           key: 'new-document',
           label: 'Document',
           icon: <FilePlus2 className="size-4" />,
-          onClick: () => createDraft('PUBLIC'),
+          onClick: () => createDraft('DEFAULT'),
         },
         {
           key: 'new-collection',
           label: 'Collection',
           icon: <Grid3X3 className="size-4" />,
-          onClick: () => createDraft('PUBLIC', true),
+          onClick: () => createDraft('DEFAULT', true),
         },
         ...(createAgent.open
           ? [
@@ -409,7 +409,6 @@ function WebActorCreateButton({
     parentIsCollection,
     canEditParent,
   })
-  const createAgent = useWebCreateAgentAtLocation(destination, signingAccountId, !locationId.path?.length)
   const actor = useActorRef(documentCreationMachine, {
     input: {
       currentId: locationId,
@@ -452,7 +451,7 @@ function WebActorCreateButton({
           client,
           locationId: request.destination,
           signingAccountId,
-          visibility: 'PUBLIC',
+          visibility: 'DEFAULT',
           metadata: {...seed?.metadata, ...request.metadata},
           content: seed ? editorBlocksToHMBlockNodes([createDefaultCollectionQueryBlock(nanoid(8))]) : undefined,
           capabilityCid,
@@ -485,13 +484,11 @@ function WebActorCreateButton({
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
-        onCreateAgent={createAgent.open}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type === 'import') inputRef.current?.click()
         }}
       />
-      {createAgent.content}
       <input
         ref={inputRef}
         type="file"

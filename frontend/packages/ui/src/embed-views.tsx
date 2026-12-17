@@ -27,7 +27,7 @@ import {CommentContentContext} from '@shm/shared/readonly-viewer-context'
 import {useAccount, useResolvedHmId, useResource, useResources} from '@shm/shared/models/entity'
 import type {DocumentPanelRoute} from '@shm/shared/routes'
 import {isHmDescendantOf} from '@shm/shared/utils/breadcrumbs'
-import {hmId} from '@shm/shared/utils/entity-id-url'
+import {getEmbedResourceId, hmId} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {AlertCircle, FileSymlink as FileSymlinkIcon, FileText as FileTextIcon, Globe} from 'lucide-react'
@@ -41,6 +41,7 @@ import {DocumentCard} from './newspaper'
 import {useSpaceSettings} from './space-settings'
 import {Spinner} from './spinner'
 import {SizableText} from './text'
+import {DocumentPrivacyLock} from './space-private-badge'
 import {Tooltip} from './tooltip'
 
 /** Props shared by embed block renderers. */
@@ -312,6 +313,7 @@ function HmLinkEmbed({
         ) : (
           <span className={linkViewTextClass}>{title}</span>
         )}
+        <DocumentPrivacyLock uid={id.uid} visibility={document?.visibility} />
       </div>
     </EmbedWrapper>
   )
@@ -400,14 +402,7 @@ export function BlockEmbedContent({
   // Memoize on `block.link` so `id` (and `id.blockRange`) keep a stable reference
   // across re-renders so the shared content presentation has a stable source.
   const resolved = useResolvedHmId(block.link)
-  const id = useMemo(() => {
-    const rawId = resolved.id
-    // When the link targets a specific codepoint range we MUST resolve against
-    // the pinned version, otherwise later edits to the source doc shift the
-    // range and the highlight lands on different text. Force `latest:false`
-    // whenever blockRange is present, even on legacy links that still carry `&l`.
-    return rawId && rawId.blockRange && rawId.version ? {...rawId, latest: false} : rawId
-  }, [resolved.id])
+  const id = useMemo(() => getEmbedResourceId(resolved.id), [resolved.id])
   // Embeds inside a comment collapse to a one-line quote, so while one loads reserve that box
   // instead of a spinner; otherwise the comment (or the composer) grows when the quote arrives.
   const showCollapsedQuotePlaceholder = inComment
@@ -547,6 +542,7 @@ export function BlockEmbedContent({
       openOnClick={openOnClick}
       rootChildrenType={document.metadata?.childrenType}
       title={getDocumentTitle(document)}
+      privacyLock={<DocumentPrivacyLock uid={id.uid} visibility={document.visibility} />}
     />
   ) : (
     <ErrorBlock message="Could not load embed" />

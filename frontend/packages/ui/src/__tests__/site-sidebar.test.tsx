@@ -15,6 +15,7 @@ const viewer = vi.hoisted(() => ({
   desktop: false,
   joined: ['joined', 'joined', 'older', 'missing'],
   hasSpace: true,
+  privateSpaces: [] as string[],
 }))
 vi.mock('@shm/shared/constants', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -29,7 +30,9 @@ vi.mock('@shm/shared/models/entity', () => ({
     data: id ? {type: id.uid === viewer.uid && !viewer.hasSpace ? 'not-found' : 'document'} : undefined,
     isFetching: false,
   }),
-  useAccount: (uid: string) => ({data: {metadata: {name: uid}}}),
+  useAccount: (uid: string) => ({
+    data: {metadata: {name: uid}, ...(viewer.privateSpaces.includes(uid) ? {isPrivate: true} : {})},
+  }),
   useAccounts: (uids: string[]) => uids.map((uid) => ({data: {metadata: {name: uid}}})),
   useResources: (ids: any[]) =>
     ids.map((id) => ({
@@ -68,6 +71,7 @@ beforeEach(() => {
   viewer.desktop = false
   viewer.joined = ['joined', 'joined', 'older', 'missing']
   viewer.hasSpace = true
+  viewer.privateSpaces = []
   createSpace = vi.fn<() => void>()
   container = document.createElement('div')
   document.body.append(container)
@@ -160,6 +164,14 @@ describe('site selector', () => {
     act(() => options.find((option) => option.textContent === 'joined')!.click())
     expect(container.querySelector('main')?.textContent).toBe('joined home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('joined')
+  })
+
+  it('labels private spaces as Private in the selector and its list', () => {
+    viewer.privateSpaces = ['current', 'older']
+    openSelector()
+    expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('currentPrivate')
+    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    expect(options.map((option) => option.textContent)).toEqual(['own', 'joined', 'olderPrivate', 'missing'])
   })
 
   it('keeps the own space first, sorts joined spaces by latest activity, and keeps missing sites last', async () => {

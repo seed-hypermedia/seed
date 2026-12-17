@@ -5,11 +5,13 @@ import {UIAvatar} from './avatar'
 import {useImageUrl} from './get-file-url'
 import {useHighlighter} from './highlight-context'
 import {HMIcon} from './hm-icon'
+import {SpacePrivateBadge} from './space-private-badge'
 import {cn} from './utils'
 
 export function SiteLogo({id, metadata}: {id: UnpackedHypermediaId; metadata?: HMMetadata | null}) {
   const imageUrl = useImageUrl()
   const highlighter = useHighlighter()
+  const privateBadge = <SpacePrivateBadge uid={id.uid} />
   const homeLinkProps = useRouteLink({
     key: 'document',
     id: {
@@ -20,7 +22,11 @@ export function SiteLogo({id, metadata}: {id: UnpackedHypermediaId; metadata?: H
   })
   if (metadata?.seedExperimentalLogo) {
     return (
-      <div className={cn('flex flex-1 items-center justify-center')} style={{height: '60px'}} {...highlighter(id)}>
+      <div
+        className={cn('flex flex-1 items-center justify-center gap-2')}
+        style={{height: '60px'}}
+        {...highlighter(id)}
+      >
         <a {...homeLinkProps} data-resourceid={id.id} className="flex h-full items-center justify-center">
           <img
             alt={metadata?.name || 'Space logo'}
@@ -29,6 +35,7 @@ export function SiteLogo({id, metadata}: {id: UnpackedHypermediaId; metadata?: H
             style={{objectFit: 'contain', height: '100%'}}
           />
         </a>
+        {privateBadge}
       </div>
     )
   }
@@ -47,6 +54,7 @@ export function SiteLogo({id, metadata}: {id: UnpackedHypermediaId; metadata?: H
       >
         {metadata?.name}
       </p>
+      {privateBadge}
     </a>
   )
 }

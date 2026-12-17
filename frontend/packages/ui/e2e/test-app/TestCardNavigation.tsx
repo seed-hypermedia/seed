@@ -7,6 +7,7 @@ import {hmId, latestId} from '@shm/shared/utils/entity-id-url'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {useState} from 'react'
 import {SiteFileBrowser} from '../../src/site-file-browser'
+import {TooltipProvider} from '../../src/tooltip'
 import '../../src/theme.css'
 import './sidebar.css'
 
@@ -34,7 +35,7 @@ function info(id: UnpackedHypermediaId, name: string, navigationCards: string[] 
     generationInfo: {genesis: 'fixture-genesis', generation: 1n},
     activitySummary: {latestChangeTime: '', latestCommentId: '', commentCount: 0, isUnread: false},
     navigationCards,
-    visibility: 'PUBLIC',
+    visibility: 'DEFAULT',
     ...extra,
   })
 }
@@ -53,12 +54,10 @@ function createFixture() {
   const queryRequests: string[] = []
   const client = {
     async request(key: string, request: unknown) {
-      if (key === 'DocumentInfo') {
-        const input = request as UnpackedHypermediaId
-        requests.push(`${key} ${input.id}`)
-        const found = pages.get(latestId(input).id)
-        if (!found) throw new Error(`Not found: ${input.id}`)
-        return found
+      if (key === 'BatchDocumentInfo') {
+        const {ids} = request as {ids: UnpackedHypermediaId[]}
+        requests.push(`${key} ${ids.map((id) => id.id).join(' ')}`)
+        return ids.map((id) => pages.get(id.id) ?? null)
       }
       if (key === 'Query') {
         const {mode, path} = (request as {includes: [{mode: 'Children' | 'AllDescendants'; path: string}]}).includes[0]
@@ -119,7 +118,7 @@ export function TestCardNavigation() {
                   metadata: {name: 'Working draft'},
                   locationId: hidden,
                   editId: hmId(home.uid, {path: ['hidden', '-new-draft']}),
-                  visibility: 'PUBLIC',
+                  visibility: 'DEFAULT',
                 } as never,
               ],
               isLoading: false,
@@ -128,13 +127,15 @@ export function TestCardNavigation() {
         >
           <div className="sidebar-fixture">
             <aside aria-label="Document navigation" className="bg-background border-border border-r">
-              <SiteFileBrowser
-                siteId={home}
-                activeDocumentId={active}
-                showHeader
-                searchVisible={searchVisible}
-                onSearchVisibleChange={setSearchVisible}
-              />
+              <TooltipProvider>
+                <SiteFileBrowser
+                  siteId={home}
+                  activeDocumentId={active}
+                  showHeader
+                  searchVisible={searchVisible}
+                  onSearchVisibleChange={setSearchVisible}
+                />
+              </TooltipProvider>
             </aside>
             <main>
               <p className="fixture-eyebrow">FIELD NOTES</p>

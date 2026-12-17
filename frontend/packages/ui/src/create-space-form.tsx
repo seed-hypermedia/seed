@@ -1,5 +1,5 @@
 import {hmId} from '@shm/shared'
-import {ArrowLeft, Plus, Settings} from 'lucide-react'
+import {ArrowLeft, Globe, Lock, Plus, Settings} from 'lucide-react'
 import {useEffect, useState, type ReactNode} from 'react'
 import {Button} from './button'
 import {Badge} from './components/badge'
@@ -37,6 +37,8 @@ export type CreateSpaceFormState = {
   showOutline: boolean
   showDocumentBrowser: boolean
   showCollectionControls: boolean
+  // Who reads the space. A private space stays private for good.
+  access: 'public' | 'private'
 }
 
 export const defaultCreateSpaceFormState: CreateSpaceFormState = {
@@ -51,26 +53,32 @@ export const defaultCreateSpaceFormState: CreateSpaceFormState = {
   showOutline: true,
   showDocumentBrowser: true,
   showCollectionControls: true,
+  access: 'public',
 }
 
 type StepProps = {
   state: CreateSpaceFormState
   update: (values: Partial<CreateSpaceFormState>) => void
+  allowPrivate?: boolean
 }
 
 /**
  * Create a space panel. Collects a CreateSpaceFormState and passes it to
  * onComplete callback. `accountUid` is the identity the space will belong to,
- * when one is already signed in; the header preview shows its icon.
+ * when one is already signed in; the header preview shows its icon. With
+ * allowPrivate, the first step also asks whether the space is public or
+ * private; only apps that can read private data offer it.
  */
 export function CreateSpaceForm({
   onComplete,
   initialState,
   accountUid,
+  allowPrivate = false,
 }: {
   onComplete: (state: CreateSpaceFormState) => void
   initialState?: Partial<CreateSpaceFormState>
   accountUid?: string | null
+  allowPrivate?: boolean
 }) {
   const [step, setStep] = useState(0)
   const [state, setState] = useState<CreateSpaceFormState>({
@@ -110,7 +118,7 @@ export function CreateSpaceForm({
       </div>
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-5 p-4">
-          {step === 0 ? <NameStep state={state} update={update} /> : null}
+          {step === 0 ? <NameStep state={state} update={update} allowPrivate={allowPrivate} /> : null}
           {step === 1 ? <IdentityStep state={state} update={update} accountUid={accountUid} /> : null}
           {step === 2 ? <CollaborationDisplayStep state={state} update={update} /> : null}
         </div>
@@ -142,10 +150,17 @@ function StepHeader({title, description}: {title: string; description: ReactNode
   )
 }
 
-function NameStep({state, update}: StepProps) {
+function NameStep({state, update, allowPrivate}: StepProps) {
   return (
     <>
-      <StepHeader title="Create your space" description="Give it a name. You can change it later in space settings." />
+      <StepHeader
+        title="Create your space"
+        description={
+          allowPrivate
+            ? 'Give it a name and choose who can access it.'
+            : 'Give it a name. You can change it later in space settings.'
+        }
+      />
       <div className="flex flex-col gap-1">
         <div className="flex items-baseline justify-between">
           <Label htmlFor="space-name">Space name</Label>
@@ -160,7 +175,90 @@ function NameStep({state, update}: StepProps) {
           onChange={(e) => update({name: e.target.value})}
         />
       </div>
+      {allowPrivate ? <AccessChoice value={state.access} onChange={(access) => update({access})} /> : null}
     </>
+  )
+}
+
+function AccessChoice({
+  value,
+  onChange,
+}: {
+  value: CreateSpaceFormState['access']
+  onChange: (access: CreateSpaceFormState['access']) => void
+}) {
+  return (
+    <div className="flex flex-col gap-3" role="radiogroup" aria-label="Choose privacy">
+      <div className="flex flex-col gap-1">
+        <Label>Choose privacy</Label>
+        <SizableText size="sm" className="text-muted-foreground">
+          A private space stays private: it can't be made public later.
+        </SizableText>
+      </div>
+      <AccessOption
+        selected={value === 'public'}
+        onSelect={() => onChange('public')}
+        icon={<Globe className="size-4" />}
+        title="Public"
+        description="Everyone can find and access this space with the link."
+      />
+      <AccessOption
+        selected={value === 'private'}
+        onSelect={() => onChange('private')}
+        icon={<Lock className="size-4" />}
+        title="Private"
+        description="Only members you invite can see and access this space and its documents."
+      />
+    </div>
+  )
+}
+
+function AccessOption({
+  selected,
+  onSelect,
+  icon,
+  title,
+  description,
+}: {
+  selected: boolean
+  onSelect: () => void
+  icon: ReactNode
+  title: string
+  description: string
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+        selected ? 'border-primary bg-primary/10' : 'border-border hover:bg-muted'
+      }`}
+    >
+      <div
+        className={`flex size-8 shrink-0 items-center justify-center rounded-full ${
+          selected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+        }`}
+      >
+        {icon}
+      </div>
+      <div className="flex flex-1 flex-col gap-1">
+        <SizableText size="md" weight="bold">
+          {title}
+        </SizableText>
+        <SizableText size="sm" className="text-muted-foreground">
+          {description}
+        </SizableText>
+      </div>
+      <div
+        className={`mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border ${
+          selected ? 'border-primary' : 'border-muted-foreground'
+        }`}
+      >
+        {selected ? <div className="bg-primary size-2 rounded-full" /> : null}
+      </div>
+    </button>
   )
 }
 

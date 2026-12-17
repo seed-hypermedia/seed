@@ -1,7 +1,7 @@
 {
   "scripts": {
     "dev": "bun run deploy.ts",
-    "build": "bun build deploy.ts --outfile dist/deploy.js --target bun",
+    "build": "bun run scripts/build.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },

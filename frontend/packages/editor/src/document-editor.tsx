@@ -139,7 +139,16 @@ function removeDeletedDocumentEmbedsFromEditorBlocks(
 
 // Home is where members land, so its empty editor names the kinds of content it can hold.
 const HOME_EDITOR_PLACEHOLDER = 'Write, or press + / type / to add images, videos, a document or an embed'
-const homeEditorStyle = {'--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER)} as CSSProperties
+// Tip shown next to the inline + insert button on a focused empty block (see Block.module.css).
+const INSERT_TIP = 'Write, press + or type / to insert, @ to mention, or paste a link'
+const homeEditorStyle = {
+  '--hm-editor-placeholder': JSON.stringify(HOME_EDITOR_PLACEHOLDER),
+  '--hm-editor-insert-tip': JSON.stringify(HOME_EDITOR_PLACEHOLDER),
+} as CSSProperties
+const documentEditorStyle = {
+  '--hm-editor-placeholder': JSON.stringify(INSERT_TIP),
+  '--hm-editor-insert-tip': JSON.stringify(INSERT_TIP),
+} as CSSProperties
 
 export function DocumentEditor({
   blocks,
@@ -727,7 +736,7 @@ export function DocumentEditor({
         <BlockNoteView
           editor={editor}
           className="hm-prose draft-editor"
-          style={isHome ? homeEditorStyle : undefined}
+          style={isHome ? homeEditorStyle : documentEditorStyle}
           data-highlight-resource={resourceId.id}
           data-publish-shortcut="allow"
         >

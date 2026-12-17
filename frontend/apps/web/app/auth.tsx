@@ -253,7 +253,10 @@ export async function updateProfile({
   }
   if (updates.icon && typeof updates.icon !== 'string') {
     const iconBlock = await encodeBlock(await updates.icon.arrayBuffer(), rawCodec)
+    // The home document lives in the space's default area, and so does its icon.
     await seedClient.publish({
+      space: document.account,
+      area: 'default',
       blobs: [{data: iconBlock.bytes, cid: iconBlock.cid.toString()}],
     })
     changes.push({op: {case: 'setMetadata', value: {key: 'icon', value: iconBlock.cid.toString()}}})

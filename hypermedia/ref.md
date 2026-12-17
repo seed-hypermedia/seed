@@ -27,7 +27,7 @@ A Ref adds these fields to the signed [blob](./blob.md) envelope:
 | `heads` | the version this Ref asserts. Empty for a tombstone or a redirect. <!-- id:r69jLlUd --> |
 | `redirect` | `{space?, path?, republish?}`: where readers should go instead. <!-- id:6mMcULge --> |
 | `generation` | a number that orders successive lives of the address; see below. <!-- id:WF1b-MBl --> |
-| `visibility` | empty for public, `"Private"` for private; see [Privacy](./protocol/privacy.md). <!-- id:ZlYPwFPW --> |
+| `visibility` | the area the Ref is in: empty (left out) for the default area, `"Private"` for the private area, `"Public"` for the public area; see [Privacy](./protocol/privacy.md). <!-- id:ZlYPwFPW --> |
 | `capability` | informational [CID](./cid.md) of the grant the signer relied on. The daemon never sets it and ignores it for authorisation. Publish the [Capability](./capability.md) blob itself instead. <!-- id:VTYN6xJ7 --> |
 
 `space` is omitted when the signer owns the space. Any other signer must hold a [capability](./capability.md) for the path. Without one, the daemon sets the Ref aside and it has no effect. `generation` orders the lives of an address: the highest generation wins. A private Ref must have a path of one segment. [Documents](./protocol/documents.md) explains branching, deleting, moving, republishing and generations. <!-- id:CNUyMAhI -->

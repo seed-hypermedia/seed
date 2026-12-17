@@ -10,7 +10,6 @@ import (
 	"seed/backend/core"
 	documents "seed/backend/genproto/documents/v3alpha"
 	"seed/backend/ipfs"
-	"seed/backend/storage"
 	"seed/backend/util/dqb"
 	"seed/backend/util/maybe"
 	"seed/backend/util/must"
@@ -28,7 +27,6 @@ import (
 
 	"github.com/ipfs/go-cid"
 	cbornode "github.com/ipfs/go-ipld-cbor"
-	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/multiformats/go-multicodec"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
@@ -119,8 +117,6 @@ type Index struct {
 
 	// Allowlist for temporary blob access during push operations.
 	// Maps peer ID -> request ID -> set of CIDs.
-	allowlistMu      sync.RWMutex
-	allowlistEntries map[peer.ID]map[string]map[cid.Cid]struct{}
 
 	reindexing struct {
 		blobsTotal   atomic.Int64
@@ -128,189 +124,21 @@ type Index struct {
 		state        atomic.Int32
 	}
 
-	// indexedHook, if set, is applied asynchronously with the ids of freshly
-	// indexed blobs, shortly after their indexing transaction commits. The
-	// syncing service registers it to keep the maintained RBSR index current.
-	// Set once at startup; guarded by hookMu for race-safety against
-	// concurrent indexing.
-	hookMu      sync.RWMutex
-	indexedHook func(*sqlite.Conn, []int64) error
+	// placeOnPut makes Put place claims and what they link, the way the
+	// upgrade does. See PlaceOnPutForTests.
+	placeOnPut atomic.Bool
 
-	// Queue feeding the indexed-hook worker. Blob ids land here after their
-	// indexing transaction commits; a single background goroutine drains them
-	// into short standalone write transactions, so the hook's maintenance work
-	// (recursive CTEs, closure fixpoints) never extends foreground writes like
-	// comment posts or sync batches. hookCond (on hookQueueMu) signals drain
-	// completion for WaitIndexedHook.
-	hookQueueMu  sync.Mutex
-	hookCond     *sync.Cond
-	hookQueue    []int64
-	hookInFlight bool
-	hookNotify   chan struct{}
-	hookWorkerOn sync.Once
+	// deriveMu guards deriveDocFields.
+	deriveMu sync.RWMutex
 
 	// deriveDocFields computes a document's derived fields (fallback cover
 	// image, collection flag) from its full change history. It's implemented by
 	// a higher layer (the documents API, which owns docmodel) and injected via
 	// SetDeriveDocFields to avoid an import cycle. May be nil, in which case
-	// the derivation is skipped. Guarded by hookMu: the daemon wires it before
+	// the derivation is skipped. Guarded by deriveMu: the daemon wires it before
 	// the migration-triggered backfill reindex starts, but the documents server
 	// also (re)sets it later while indexing may already be running.
 	deriveDocFields DeriveDocFields
-}
-
-// indexedHookBatchSize caps how many blob ids a single hook transaction
-// processes. Mirrors PutMany's batch size, which is the profile the hook's
-// queries are tuned for, and keeps each writer hold short.
-const indexedHookBatchSize = 100
-
-// SetIndexedHook registers a callback applied asynchronously with the ids of
-// freshly indexed blobs, shortly after the transaction that indexed them
-// commits. Pass nil to clear. Intended to be set once during startup before
-// heavy indexing begins.
-//
-// The hook maintains derived state only (the RBSR index), so it runs off the
-// foreground write path on purpose: a slow or failing hook must never delay or
-// roll back the blobs themselves. Failed chunks are retried, and a chunk that
-// keeps failing demotes the materialized scopes so they rebuild lazily from
-// the ground truth — see applyIndexedHook.
-func (idx *Index) SetIndexedHook(fn func(*sqlite.Conn, []int64) error) {
-	idx.hookMu.Lock()
-	idx.indexedHook = fn
-	idx.hookMu.Unlock()
-}
-
-// enqueueIndexedHook hands freshly indexed blob ids to the hook worker.
-// Called after the indexing transaction has committed, so the worker can never
-// observe uncommitted blobs. No-op when no hook is registered.
-func (idx *Index) enqueueIndexedHook(ids []int64) {
-	if len(ids) == 0 {
-		return
-	}
-	idx.hookMu.RLock()
-	registered := idx.indexedHook != nil
-	idx.hookMu.RUnlock()
-	if !registered {
-		return
-	}
-
-	idx.hookWorkerOn.Do(func() { go idx.indexedHookWorker() })
-
-	idx.hookQueueMu.Lock()
-	idx.hookQueue = append(idx.hookQueue, ids...)
-	idx.hookQueueMu.Unlock()
-
-	select {
-	case idx.hookNotify <- struct{}{}:
-	default:
-	}
-}
-
-// indexedHookWorker drains the hook queue for the lifetime of the pool.
-// Exits when the underlying database pool is closed.
-func (idx *Index) indexedHookWorker() {
-	for {
-		select {
-		case <-idx.db.Closed():
-			return
-		case <-idx.hookNotify:
-		}
-
-		for {
-			idx.hookQueueMu.Lock()
-			batch := idx.hookQueue
-			idx.hookQueue = nil
-			idx.hookInFlight = len(batch) > 0
-			if len(batch) == 0 {
-				idx.hookCond.Broadcast()
-				idx.hookQueueMu.Unlock()
-				break
-			}
-			idx.hookQueueMu.Unlock()
-
-			idx.applyIndexedHook(batch)
-		}
-	}
-}
-
-// indexedHookMaxAttempts bounds the synchronous retries of one failed hook
-// chunk. Hook writes are idempotent (INSERT OR IGNORE, per-scope repairs), so
-// a retry is safe; failures are expected to be transient (writer contention,
-// disk pressure), so a couple of attempts recover most of them.
-const indexedHookMaxAttempts = 3
-
-// applyIndexedHook runs the registered hook over ids in chunked standalone
-// write transactions. A failed chunk is retried a few times; a chunk that
-// still fails cannot simply be dropped — rbsr_item is persistent, so a lost
-// chunk would be a permanent hole in every already-materialized scope's
-// advertised set (the sweep only heals warm scopes, on a slow rotation). The
-// fallback demotes every materialized scope so each lazily re-materializes
-// from the ground truth on its next serve.
-func (idx *Index) applyIndexedHook(ids []int64) {
-	idx.hookMu.RLock()
-	fn := idx.indexedHook
-	idx.hookMu.RUnlock()
-	if fn == nil {
-		return
-	}
-
-	for chunk := range slices.Chunk(ids, indexedHookBatchSize) {
-		var err error
-		for attempt := 1; attempt <= indexedHookMaxAttempts; attempt++ {
-			err = idx.db.WithTx(context.Background(), func(conn *sqlite.Conn) error {
-				return fn(conn, chunk)
-			})
-			if err == nil {
-				break
-			}
-			if errors.Is(err, sqlitex.ErrPoolClosed) {
-				return
-			}
-			// Retries stay synchronous so hookInFlight remains true and
-			// WaitIndexedHook keeps its "caught up" meaning for tests.
-			time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
-		}
-		if err != nil {
-			idx.log.Error("IndexedHookFailed", zap.Int64s("blobs", chunk), zap.Error(err))
-			// Plain SQL rather than a syncing-package helper: blob must not
-			// import syncing. rbsr_scope is part of the shared schema; the
-			// serve path (see rbsr_index.go) treats materialized = 0 as cold
-			// and rebuilds the scope from collectBlobs.
-			if merr := idx.db.WithTx(context.Background(), func(conn *sqlite.Conn) error {
-				if err := sqlitex.Exec(conn, `UPDATE rbsr_scope SET materialized = 0 WHERE materialized = 1;`, nil); err != nil {
-					return err
-				}
-
-				storage.RecordScopesMarkedStale(storage.ScopesStaleHookFailed, conn.Changes())
-
-				return nil
-			}); merr != nil && !errors.Is(merr, sqlitex.ErrPoolClosed) {
-				idx.log.Error("IndexedHookStaleMarkFailed", zap.Error(merr))
-			}
-		}
-	}
-}
-
-// WaitIndexedHook blocks until every blob id enqueued for the indexed hook so
-// far has been applied, or ctx is done. Intended for tests that need the
-// asynchronous RBSR maintenance to have caught up with recent Puts.
-func (idx *Index) WaitIndexedHook(ctx context.Context) error {
-	stop := context.AfterFunc(ctx, func() {
-		idx.hookQueueMu.Lock()
-		idx.hookCond.Broadcast()
-		idx.hookQueueMu.Unlock()
-	})
-	defer stop()
-
-	idx.hookQueueMu.Lock()
-	defer idx.hookQueueMu.Unlock()
-	for len(idx.hookQueue) > 0 || idx.hookInFlight {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		idx.hookCond.Wait()
-	}
-	return nil
 }
 
 // DerivedDocFields are the document-level facts the indexer computes by
@@ -341,16 +169,16 @@ type DeriveDocFields func(iri IRI, changes []ChangeRecord) (DerivedDocFields, er
 // indexing. Setting it again later is safe while indexing runs.
 // See DeriveDocFields, FirstImageInContentAttr and IsCollectionAttr.
 func (idx *Index) SetDeriveDocFields(fn DeriveDocFields) {
-	idx.hookMu.Lock()
+	idx.deriveMu.Lock()
 	idx.deriveDocFields = fn
-	idx.hookMu.Unlock()
+	idx.deriveMu.Unlock()
 }
 
 // docFieldsDeriver returns the installed deriver (nil if none), race-safe
 // against a concurrent SetDeriveDocFields.
 func (idx *Index) docFieldsDeriver() DeriveDocFields {
-	idx.hookMu.RLock()
-	defer idx.hookMu.RUnlock()
+	idx.deriveMu.RLock()
+	defer idx.deriveMu.RUnlock()
 	return idx.deriveDocFields
 }
 
@@ -388,10 +216,7 @@ func newIndex(db *sqlitex.Pool, log *zap.Logger) *Index {
 		peerAuth:         newPeerAuthStore(),
 		sitePeerResolver: resolver,
 		Domains:          domains,
-		allowlistEntries: make(map[peer.ID]map[string]map[cid.Cid]struct{}),
-		hookNotify:       make(chan struct{}, 1),
 	}
-	idx.hookCond = sync.NewCond(&idx.hookQueueMu)
 	return idx
 }
 
@@ -427,7 +252,7 @@ type indexOpts struct {
 	FromNetwork bool
 
 	// Kinds, if non-nil, accumulates one sample per indexed blob for the
-	// per-site write breakdown. Threaded like hookIDs and for the same reason:
+	// per-site write breakdown. Threaded through the indexing calls because
 	// the caller flushes it only after the transaction commits, so a rolled-back
 	// batch contributes nothing. May be nil (no accounting).
 	Kinds *[]syncperf.KindSample
@@ -435,16 +260,11 @@ type indexOpts struct {
 
 // indexBlob runs the per-blob indexers, recording the blob's deferred effects
 // in wc. See indexBatch.
-func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []byte, bs *blockStore, log *zap.Logger, wc *indexBatch, hookIDs *[]int64) (err error) {
+func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []byte, bs *blockStore, log *zap.Logger, wc *indexBatch) (err error) {
 	// A stashed blob rolls back its savepoint, which also undoes the blobs its
 	// unstash cascade indexed, so what they left in memory goes too: their
 	// effects, hook entries and write samples. See indexBatch.rollback.
 	mark := wc.mark()
-
-	hookMark := 0
-	if hookIDs != nil {
-		hookMark = len(*hookIDs)
-	}
 
 	kindsMark := 0
 	if opts.Kinds != nil {
@@ -479,10 +299,6 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 			wc.rollback(mark)
 
-			if hookIDs != nil {
-				*hookIDs = (*hookIDs)[:hookMark]
-			}
-
 			if opts.Kinds != nil {
 				*opts.Kinds = (*opts.Kinds)[:kindsMark]
 			}
@@ -497,11 +313,20 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 			// Rolling back restored any stash row the blob had before this
 			// attempt, which Unstash deleted. Only the latest reason stands.
-			if err = sqlitex.Exec(conn, qUnstashBlob(), nil, id); err != nil {
+			if err = unstashBlob(conn, id); err != nil {
 				return
 			}
 
-			err = sqlitex.Exec(conn, qStashBlob(), nil, id, serr.Reason, extraJSON)
+			if err = sqlitex.Exec(conn, qStashBlob(), nil, id, serr.Reason, extraJSON); err != nil {
+				return
+			}
+
+			for _, key := range serr.Metadata.waitKeys() {
+				if err = sqlitex.Exec(conn, qStashWait(), nil, key, id); err != nil {
+					return
+				}
+			}
+
 			return
 		}
 
@@ -516,7 +341,6 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 	ictx.blobSize = len(data)
 	ictx.kinds = opts.Kinds
 	ictx.batch = wc
-	ictx.hookIDs = hookIDs
 	if err := ictx.Unstash(); err != nil {
 		return err
 	}
@@ -533,16 +357,19 @@ func indexBlob(opts indexOpts, conn *sqlite.Conn, id int64, c cid.Cid, data []by
 
 	codec, _ := ipfs.DecodeCID(c)
 	if bt := routeBlob(multicodec.Code(codec), data); bt != "" {
+		// A claim applies only once it's placed in its own area.
+		if err := ictx.checkClaimPlacement(c, data); err != nil {
+			return err
+		}
+
 		if err := indexers[bt](ictx, id, c, data); err != nil {
 			return err
 		}
-	}
 
-	// The blob is now indexed (a stash error would have returned above). Record it
-	// so the indexed hook sees it — including blobs re-indexed by the unstash
-	// cascade, which reach here through their own nested indexBlob call.
-	if hookIDs != nil {
-		*hookIDs = append(*hookIDs, id)
+		// An applied claim serves what it reaches in its area.
+		if ictx.claimAreaID != 0 {
+			wc.liveSeeds = append(wc.liveSeeds, liveSeed{area: ictx.claimAreaID, blob: id})
+		}
 	}
 
 	wc.indexed = append(wc.indexed, id)
@@ -577,11 +404,15 @@ func (idx *Index) CanEditResource(ctx context.Context, resource IRI, author core
 	return res.ResourcesOwner == dbAuthor, nil
 }
 
+// ChangeRecord is a Change of a document, with what the index knows of the
+// document's generation it belongs to.
 type ChangeRecord struct {
 	CID        cid.Cid
 	Data       *Change
 	Generation int64
 	Visibility Visibility
+	// Closed is true when not everyone may read the document. See documentAccess.
+	Closed bool
 }
 
 // DocumentState is the part of a document's current state that the index can
@@ -590,6 +421,8 @@ type DocumentState struct {
 	Heads      []cid.Cid
 	Generation int64
 	Visibility Visibility
+	// Closed is true when not everyone may read the document. See documentAccess.
+	Closed bool
 }
 
 // ResolveLatest resolves the heads and visibility of a resource's latest
@@ -614,16 +447,23 @@ func (idx *Index) ResolveLatest(ctx context.Context, resource IRI) (DocumentStat
 
 	dg, found, err := idx.resolveLatestGeneration(conn, resource)
 	if err != nil {
-		return DocumentState{Generation: dg.Generation, Visibility: dg.Visibility}, err
+		vis, closed, verr := documentAccess(conn, dg.ResourceID)
+		return DocumentState{Generation: dg.Generation, Visibility: vis, Closed: closed}, errors.Join(err, verr)
 	}
 
 	if !found || len(dg.Heads) == 0 {
 		return DocumentState{}, status.Errorf(codes.NotFound, "document not found: %s", resource)
 	}
 
+	vis, closed, err := documentAccess(conn, dg.ResourceID)
+	if err != nil {
+		return DocumentState{}, err
+	}
+
 	out := DocumentState{
 		Generation: dg.Generation,
-		Visibility: dg.Visibility,
+		Visibility: vis,
+		Closed:     closed,
 		Heads:      make([]cid.Cid, 0, len(dg.Heads)),
 	}
 
@@ -659,8 +499,6 @@ func (idx *Index) resolveLatestGeneration(conn *sqlite.Conn, resource IRI) (dg d
 		"dg.changes",
 		"dg.change_count",
 		"dg.authors",
-		"dg.visibility",
-		"dg.visibility_timestamp",
 	).
 		From("document_generations dg", "resources r").
 		Where("r.id = dg.resource").
@@ -747,6 +585,12 @@ func (idx *Index) iterChangesLatest(ctx context.Context, resource IRI) (it iter.
 			return
 		}
 
+		vis, closed, err := documentAccess(conn, dg.ResourceID)
+		if err != nil {
+			outErr = err
+			return
+		}
+
 		// Convert the roaring bitmap to an array of change IDs.
 		var changeIDs []int64
 		if dg.Changes != nil {
@@ -794,7 +638,8 @@ func (idx *Index) iterChangesLatest(ctx context.Context, resource IRI) (it iter.
 				CID:        chcid,
 				Data:       ch,
 				Generation: dg.Generation,
-				Visibility: dg.Visibility,
+				Visibility: vis,
+				Closed:     closed,
 			}
 
 			if !yield(rec) {
@@ -858,6 +703,12 @@ func (idx *Index) IterChanges(ctx context.Context, resource IRI, heads []cid.Cid
 			return
 		}
 
+		vis, closed, err := documentAccess(conn, dg.ResourceID)
+		if err != nil {
+			outErr = err
+			return
+		}
+
 		// Now we need to get the subset of changes that are reachable from our heads.
 		graph, err := idx.resolveHeads(conn, headIDs)
 		if err != nil {
@@ -906,7 +757,8 @@ func (idx *Index) IterChanges(ctx context.Context, resource IRI, heads []cid.Cid
 				CID:        chcid,
 				Data:       ch,
 				Generation: dg.Generation,
-				Visibility: dg.Visibility,
+				Visibility: vis,
+				Closed:     closed,
 			}
 
 			if !yield(rec) {
@@ -944,10 +796,16 @@ func (idx *Index) ResolveVersion(ctx context.Context, resource IRI, heads []cid.
 		return DocumentState{}, status.Errorf(codes.NotFound, "document not found: %s", resource)
 	}
 
+	vis, closed, err := documentAccess(conn, dg.ResourceID)
+	if err != nil {
+		return DocumentState{}, err
+	}
+
 	return DocumentState{
 		Heads:      heads,
 		Generation: dg.Generation,
-		Visibility: dg.Visibility,
+		Visibility: vis,
+		Closed:     closed,
 	}, nil
 }
 
@@ -1008,8 +866,6 @@ func resolveVersionGeneration(conn *sqlite.Conn, resource IRI, heads []cid.Cid) 
 		"dg.changes",
 		"dg.change_count",
 		"dg.authors",
-		"dg.visibility",
-		"dg.visibility_timestamp",
 	).
 		From("document_generations dg", "resources r").
 		Where("r.id = dg.resource").
@@ -1616,13 +1472,10 @@ type indexingCtx struct {
 	// it, so it is never nil while indexing. See indexBatch.
 	batch *indexBatch
 
-	// hookIDs, if non-nil, accumulates the ids of every blob indexed in this
-	// transaction — including ones re-indexed by the unstash cascade
-	// (reindexStashedBlobs) — so the caller can pass the full set to the indexed
-	// hook. Without this, a late dependency that unstashes older Refs/Changes
-	// updates the legacy tables but not the maintained RBSR index. Shared across
-	// the cascade via the threaded pointer. May be nil (no accumulation).
-	hookIDs *[]int64
+	// claimArea is the area the claim being indexed applies in, once
+	// checkClaimPlacement has found it placed there. Zero for assets.
+	claimArea   Area
+	claimAreaID int64
 }
 
 func newCtx(conn *sqlite.Conn, id int64, bs *blockStore, log *zap.Logger) *indexingCtx {
@@ -1663,9 +1516,12 @@ const (
 )
 
 type stashMetadata struct {
-	MissingBlobs  []cid.Cid        `json:"missingBlobs,omitempty"`
-	DeniedSigners []core.Principal `json:"deniedSigners,omitempty"`
-	Details       string           `json:"details,omitempty"`
+	MissingBlobs []cid.Cid `json:"missingBlobs,omitempty"`
+	// MissingPlacements are blobs that must be placed in an area first,
+	// as placementKey names them.
+	MissingPlacements []string         `json:"missingPlacements,omitempty"`
+	DeniedSigners     []core.Principal `json:"deniedSigners,omitempty"`
+	Details           string           `json:"details,omitempty"`
 }
 
 type stashError struct {
@@ -1677,12 +1533,47 @@ func (se stashError) Error() string {
 	return fmt.Sprintf("stash error: %s: %+v", se.Reason, se.Metadata)
 }
 
+// waitKeys are the keys that wake a blob stashed with this metadata: the CIDs
+// of the blobs it misses, the placements it waits for, and the principals of
+// the signers it lacks authority for. See reindexStashedBlobs.
+func (m stashMetadata) waitKeys() []string {
+	keys := make([]string, 0, len(m.MissingBlobs)+len(m.MissingPlacements)+len(m.DeniedSigners))
+
+	for _, c := range m.MissingBlobs {
+		keys = append(keys, c.String())
+	}
+
+	keys = append(keys, m.MissingPlacements...)
+
+	for _, p := range m.DeniedSigners {
+		keys = append(keys, p.String())
+	}
+
+	return keys
+}
+
 func (idx *indexingCtx) Unstash() error {
-	return sqlitex.Exec(idx.conn, qUnstashBlob(), nil, idx.blobID)
+	return unstashBlob(idx.conn, idx.blobID)
+}
+
+func unstashBlob(conn *sqlite.Conn, id int64) error {
+	if err := sqlitex.Exec(conn, qUnstashBlob(), nil, id); err != nil {
+		return err
+	}
+
+	return sqlitex.Exec(conn, qUnstashWaits(), nil, id)
 }
 
 var qUnstashBlob = dqb.Str(`
 	DELETE FROM stashed_blobs WHERE id = ?;
+`)
+
+var qUnstashWaits = dqb.Str(`
+	DELETE FROM stash_waits WHERE blob = ?;
+`)
+
+var qStashWait = dqb.Str(`
+	INSERT OR IGNORE INTO stash_waits (key, blob) VALUES (?, ?);
 `)
 
 var qStashBlob = dqb.Str(`
@@ -1810,29 +1701,6 @@ func (idx *indexingCtx) SaveBlob(sb structuralBlob) error {
 		if err := dbResourceLinksInsert(idx.conn, idx.blobID, tgt, link.Type, link.IsPinned, meta); err != nil {
 			return fmt.Errorf("failed to insert resource link: %w", err)
 		}
-	}
-
-	// Record blob visibility.
-	switch {
-	case sb.Visibility == VisibilityPublic:
-		if err := recordBlobVisibility(idx.conn, idx.blobID, 0); err != nil {
-			return fmt.Errorf("failed to record blob visibility: %w", err)
-		}
-	case sb.Visibility == VisibilityPrivate && len(sb.VisibilitySpaces) == 0:
-		// Private visibility blobs with no authorized spaces mean that visibility is not recorded but inherited.
-	case sb.Visibility == VisibilityPrivate && len(sb.VisibilitySpaces) > 0:
-		// Record visibility for each space this blob is owned by.
-		for _, space := range sb.VisibilitySpaces {
-			kid, err := idx.ensurePubKey(space)
-			if err != nil {
-				return fmt.Errorf("failed to ensure space public key: %w", err)
-			}
-			if err := recordBlobVisibility(idx.conn, idx.blobID, kid); err != nil {
-				return fmt.Errorf("failed to record blob visibility: %w", err)
-			}
-		}
-	default:
-		panic("BUG: unreachable")
 	}
 
 	return nil
@@ -2347,7 +2215,7 @@ var qLookupRecordID = dqb.Str(`
 	LIMIT 1
 `)
 
-func reindexStashedBlobs(opts indexOpts, conn *sqlite.Conn, reason stashReason, match string, bs *blockStore, log *zap.Logger, wc *indexBatch, hookIDs *[]int64) (err error) {
+func reindexStashedBlobs(opts indexOpts, conn *sqlite.Conn, reason stashReason, match string, bs *blockStore, log *zap.Logger, wc *indexBatch) (err error) {
 	rows, discard, check := sqlitex.Query(conn, qLoadStashedBlobs(), reason, match).All()
 	defer discard(&err)
 
@@ -2386,7 +2254,7 @@ func reindexStashedBlobs(opts indexOpts, conn *sqlite.Conn, reason stashReason, 
 		}
 
 		funcs = append(funcs, func() error {
-			return indexBlob(childOpts, conn, id, c, data, bs, log, wc, hookIDs)
+			return indexBlob(childOpts, conn, id, c, data, bs, log, wc)
 		})
 	}
 
@@ -2404,21 +2272,31 @@ func reindexStashedBlobs(opts indexOpts, conn *sqlite.Conn, reason stashReason, 
 	return nil
 }
 
+// The blobs stashed for the reason ?1 that wait for the key ?2. A CID also
+// wakes the blobs that wait for its placement in any area (CID@area). Every
+// Change and Comment indexed asks this, so it looks the key up in stash_waits:
+// searching the stash's JSON made a reindex of data that arrived out of order
+// read the whole stash once per Change.
 var qLoadStashedBlobs = dqb.Str(`
+	WITH woken (id) AS (
+		SELECT blob FROM stash_waits WHERE key = ?2
+		UNION
+		SELECT blob FROM stash_waits WHERE key >= ?2 || '@' AND key < ?2 || 'A'
+	)
 	SELECT
 		blobs.id,
 		blobs.codec,
 		blobs.multihash,
 		blobs.data,
 		blobs.size
-	FROM blobs WHERE id IN (
-		SELECT id FROM stashed_blobs
-		WHERE reason = :reason
-		AND instr(extra_attrs, :match) > 0
-	)
+	FROM woken w
+	CROSS JOIN blobs ON blobs.id = w.id
+	WHERE EXISTS (SELECT 1 FROM stashed_blobs sb WHERE sb.id = w.id AND sb.reason = ?1)
+	ORDER BY blobs.id
 `)
 
-// GetSiteURL returns the siteURL metadata from the home document of a space.
+// GetSiteURL returns the siteUrl of a space: the newest Profile's, or the home
+// document's until a Profile names one.
 // When a valid siteURL is found, it is automatically tracked in the domain store.
 func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string, error) {
 	conn, release, err := idx.db.ReadConn(ctx)
@@ -2427,7 +2305,7 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 	}
 
 	homeIRI := "hm://" + space.String()
-	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), homeIRI)
+	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), homeIRI, space.String())
 	release() // Release before TrackSiteURL to avoid nested pool acquisition deadlock.
 	if err != nil {
 		return "", err
@@ -2441,54 +2319,40 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 	return siteURL, nil
 }
 
+// Once any Profile of the space names a siteUrl, only Profiles count. Until
+// then, the home document's siteUrl does.
 var qGetSiteURL = dqb.Str(`
-	SELECT site_url
+	SELECT COALESCE((SELECT site_url FROM spaces WHERE id = ?2 AND site_url IS NOT NULL), (SELECT site_url
 	FROM (
 		SELECT
 			COALESCE((SELECT value FROM document_attributes da WHERE da.resource = dg.resource AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl') AND da.kind = 's'), '') AS site_url,
 			dg.is_deleted AS is_deleted
 		FROM document_generations dg
 		JOIN resources r ON r.id = dg.resource
-		WHERE r.iri = :iri
+		WHERE r.iri = ?1
 		ORDER BY dg.generation DESC
 		LIMIT 1
 	)
-	WHERE is_deleted = 0
+	WHERE is_deleted = 0), '')
 `)
 
-// GetDocumentVisibility returns the visibility of a document from the latest generation's metadata.
-// Returns VisibilityPublic if the document is not found or has no explicit visibility.
+// GetDocumentVisibility reports whether a document is private on this node.
+// It's VisibilityPrivate once any applied Ref of the document sits in a
+// private area, and VisibilityDefault otherwise, including when the document
+// isn't found. A document of a private space isn't private by that alone.
 func (idx *Index) GetDocumentVisibility(ctx context.Context, space core.Principal, path string) (Visibility, error) {
-	conn, release, err := idx.db.ReadConn(ctx)
-	if err != nil {
-		return VisibilityPublic, err
-	}
-	defer release()
-
 	iri, err := NewIRI(space, path)
 	if err != nil {
-		return VisibilityPublic, err
+		return VisibilityDefault, err
 	}
 
-	vis, err := sqlitex.QueryOne[string](conn, qGetDocumentVisibility(), iri)
-	if err != nil {
-		return VisibilityPublic, err
-	}
+	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (Visibility, error) {
+		rid, err := sqlitex.QueryOne[int64](conn, `SELECT COALESCE((SELECT id FROM resources WHERE iri = ?1), 0)`, string(iri))
+		if err != nil || rid == 0 {
+			return VisibilityDefault, err
+		}
 
-	return Visibility(vis), nil
+		vis, _, err := documentAccess(conn, rid)
+		return vis, err
+	})
 }
-
-var qGetDocumentVisibility = dqb.Str(`
-	SELECT visibility
-	FROM (
-		SELECT
-			COALESCE(dg.visibility, '') AS visibility,
-			dg.is_deleted AS is_deleted
-		FROM document_generations dg
-		JOIN resources r ON r.id = dg.resource
-		WHERE r.iri = :iri
-		ORDER BY dg.generation DESC
-		LIMIT 1
-	)
-	WHERE is_deleted = 0
-`)

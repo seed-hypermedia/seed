@@ -1,13 +1,22 @@
-import {DAEMON_FILE_UPLOAD_URL} from '@shm/shared/constants'
+import type {HMArea} from '@seed-hypermedia/client/areas'
+import {daemonFileUploadUrl, getUploadArea} from '@shm/shared/upload-area'
 import {CONTENT_IMAGE_POLICY, processImageIfSupported, type ImageProcessingPolicy} from '@shm/ui/image-processing'
 
-export async function fileUpload(file: File, imagePolicy: ImageProcessingPolicy = CONTENT_IMAGE_POLICY) {
+/**
+ * Uploads a file into an area: the one given, or the one the screen editing a
+ * document set.
+ */
+export async function fileUpload(
+  file: File,
+  imagePolicy: ImageProcessingPolicy = CONTENT_IMAGE_POLICY,
+  area: HMArea | null = getUploadArea(),
+) {
   const uploadFile = await processImageIfSupported(file, imagePolicy)
   const formData = new FormData()
   formData.append('file', uploadFile)
   let response: Response
   try {
-    response = await fetch(DAEMON_FILE_UPLOAD_URL, {
+    response = await fetch(daemonFileUploadUrl(area), {
       method: 'POST',
       body: formData,
     })

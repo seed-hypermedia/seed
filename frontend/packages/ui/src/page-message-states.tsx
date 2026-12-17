@@ -129,6 +129,20 @@ export function PageDeleted({entityType = 'document'}: {entityType?: 'document' 
 /**
  * Shown when a document is private and the current user doesn't have access.
  */
+/** Shown for a private space the viewer can't read. */
+export function PagePrivateSpace() {
+  return (
+    <PageMessageBox
+      title="This space is private"
+      message="You don't have access to this space. Ask the owner to invite you."
+    >
+      <div className="bg-muted flex size-16 items-center justify-center rounded-full">
+        <Lock className="size-6" />
+      </div>
+    </PageMessageBox>
+  )
+}
+
 export function PagePrivate() {
   return (
     <PageMessageBox title="Private Document" message="This document is private. You don't have permission to view it.">

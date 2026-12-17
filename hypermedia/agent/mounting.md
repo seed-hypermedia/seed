@@ -31,7 +31,7 @@ A document can name a local server or a hosted one. A server on localhost or a p
 
 # Creating an agent
 
-You create an agent the way you create a document. Pick **Agent** from the **New** menu of a [home document](../protocol/spaces.md), or from the plus button beside Home in the file browser. This is the only way an agent is created: the server refuses to create one that has no document. Agents are always children of the home document, so no other document offers the entry.
+Pick **Agent** from the plus button beside Home in the file browser. This creates the agent as a child of the [home document](../protocol/spaces.md). The document toolbar's **New** menu does not offer Agent. The server refuses to create an agent that has no document, and agents are always children of the home document.
 
 The dialog asks for a name, a model, and what the agent may write. It shows the server the agent will run on (**Runs on**) with a **Change** link. The server is chosen in this order:
 

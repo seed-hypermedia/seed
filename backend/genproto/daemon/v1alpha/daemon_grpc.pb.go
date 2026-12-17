@@ -26,6 +26,7 @@ const (
 	Daemon_ExportKey_FullMethodName                  = "/com.seed.daemon.v1alpha.Daemon/ExportKey"
 	Daemon_GetInfo_FullMethodName                    = "/com.seed.daemon.v1alpha.Daemon/GetInfo"
 	Daemon_Authenticate_FullMethodName               = "/com.seed.daemon.v1alpha.Daemon/Authenticate"
+	Daemon_AuthenticateToSite_FullMethodName         = "/com.seed.daemon.v1alpha.Daemon/AuthenticateToSite"
 	Daemon_GetVaultStatus_FullMethodName             = "/com.seed.daemon.v1alpha.Daemon/GetVaultStatus"
 	Daemon_StartVaultConnection_FullMethodName       = "/com.seed.daemon.v1alpha.Daemon/StartVaultConnection"
 	Daemon_DisconnectVault_FullMethodName            = "/com.seed.daemon.v1alpha.Daemon/DisconnectVault"
@@ -74,6 +75,8 @@ type DaemonClient interface {
 	GetInfo(ctx context.Context, in *GetInfoRequest, opts ...grpc.CallOption) (*Info, error)
 	// Authenticates a caller key and returns a daemon bearer token.
 	Authenticate(ctx context.Context, in *AuthenticateRequest, opts ...grpc.CallOption) (*AuthenticateResponse, error)
+	// Introduces a local account to a site peer. Discovery fetches grants and content separately.
+	AuthenticateToSite(ctx context.Context, in *AuthenticateToSiteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// Gets the current local-vault backend and sync status.
 	GetVaultStatus(ctx context.Context, in *GetVaultStatusRequest, opts ...grpc.CallOption) (*GetVaultStatusResponse, error)
 	// Starts a browser-mediated remote vault connection flow.
@@ -194,6 +197,16 @@ func (c *daemonClient) Authenticate(ctx context.Context, in *AuthenticateRequest
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AuthenticateResponse)
 	err := c.cc.Invoke(ctx, Daemon_Authenticate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *daemonClient) AuthenticateToSite(ctx context.Context, in *AuthenticateToSiteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, Daemon_AuthenticateToSite_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -471,6 +484,8 @@ type DaemonServer interface {
 	GetInfo(context.Context, *GetInfoRequest) (*Info, error)
 	// Authenticates a caller key and returns a daemon bearer token.
 	Authenticate(context.Context, *AuthenticateRequest) (*AuthenticateResponse, error)
+	// Introduces a local account to a site peer. Discovery fetches grants and content separately.
+	AuthenticateToSite(context.Context, *AuthenticateToSiteRequest) (*emptypb.Empty, error)
 	// Gets the current local-vault backend and sync status.
 	GetVaultStatus(context.Context, *GetVaultStatusRequest) (*GetVaultStatusResponse, error)
 	// Starts a browser-mediated remote vault connection flow.
@@ -553,6 +568,9 @@ func (UnimplementedDaemonServer) GetInfo(context.Context, *GetInfoRequest) (*Inf
 }
 func (UnimplementedDaemonServer) Authenticate(context.Context, *AuthenticateRequest) (*AuthenticateResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Authenticate not implemented")
+}
+func (UnimplementedDaemonServer) AuthenticateToSite(context.Context, *AuthenticateToSiteRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method AuthenticateToSite not implemented")
 }
 func (UnimplementedDaemonServer) GetVaultStatus(context.Context, *GetVaultStatusRequest) (*GetVaultStatusResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetVaultStatus not implemented")
@@ -753,6 +771,24 @@ func _Daemon_Authenticate_Handler(srv interface{}, ctx context.Context, dec func
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DaemonServer).Authenticate(ctx, req.(*AuthenticateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Daemon_AuthenticateToSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AuthenticateToSiteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DaemonServer).AuthenticateToSite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Daemon_AuthenticateToSite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DaemonServer).AuthenticateToSite(ctx, req.(*AuthenticateToSiteRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1237,6 +1273,10 @@ var Daemon_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Authenticate",
 			Handler:    _Daemon_Authenticate_Handler,
+		},
+		{
+			MethodName: "AuthenticateToSite",
+			Handler:    _Daemon_AuthenticateToSite_Handler,
 		},
 		{
 			MethodName: "GetVaultStatus",

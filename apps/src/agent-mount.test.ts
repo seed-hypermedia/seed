@@ -85,7 +85,7 @@ describe('mounted agent names', () => {
             document: {
               authors: ['owner'],
               genesis: 'genesis',
-              visibility: 'PUBLIC',
+              visibility: 'DEFAULT',
               metadata: {type: 'hm://hyper.media/agent', agentServerUrl: 'http://localhost:3051', name: names[key]},
             },
           }),
@@ -141,7 +141,7 @@ describe('mount document authorization', () => {
               : {
                   type: 'document',
                   id: unpackHmId(documentId),
-                  document: {authors: ['owner'], genesis: 'genesis', visibility: 'PUBLIC', metadata, content},
+                  document: {authors: ['owner'], genesis: 'genesis', visibility: 'DEFAULT', metadata, content},
                 },
           ),
         ),

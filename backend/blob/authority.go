@@ -160,7 +160,7 @@ func projectAuthorityCapability(conn *sqlite.Conn, batch *indexBatch, blobID int
 // acting for them. Applying a capability already updated the stored edges
 // that answer authority checks. Retried blobs may index more capabilities, so
 // it repeats until nothing is pending.
-func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *blockStore, log *zap.Logger, hookIDs *[]int64) error {
+func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *blockStore, log *zap.Logger) error {
 	ctx := context.Background()
 	tx := keylinesqlite.Tx{Conn: conn}
 
@@ -184,7 +184,7 @@ func (b *indexBatch) flushAuthority(opts indexOpts, conn *sqlite.Conn, bs *block
 		}
 
 		for _, signer := range slices.Sorted(maps.Keys(signers)) {
-			if err := reindexStashedBlobs(opts, conn, stashReasonPermissionDenied, signer, bs, log, b, hookIDs); err != nil {
+			if err := reindexStashedBlobs(opts, conn, stashReasonPermissionDenied, signer, bs, log, b); err != nil {
 				return err
 			}
 		}

@@ -47,7 +47,7 @@ A provider whose sign-in expired shows a button to sign in again. `ollama` and `
 
 ## Creating an agent <!-- id:TIo5XyXG -->
 
-**Agent** in a home document's **New** menu opens the Create Agent dialog. It asks for a name, a model from the provider's list, and what the agent may write, and it shows the server. When the server has no provider yet, the dialog asks for one first. [Agents are documents](./mounting.md) describes what creating an agent does.
+The plus button beside Home in the file browser offers **Agent**, which opens the Create Agent dialog. It asks for a name, a model from the provider's list, and what the agent may write, and it shows the server. When the server has no provider yet, the dialog asks for one first. [Agents are documents](./mounting.md) describes what creating an agent does.
 
 # The agent page <!-- id:Sx4cd-1l -->
 

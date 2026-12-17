@@ -22,7 +22,7 @@ const document = {
   version: 'bafy-v1',
   authors: ['z6Mk'],
   genesis: 'bafy-g',
-  visibility: 'PUBLIC',
+  visibility: 'DEFAULT',
   createTime: '2024-01-01T00:00:00Z',
   updateTime: '2024-01-02T00:00:00Z',
   metadata: {name: 'A note'},
