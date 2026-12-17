@@ -41,6 +41,7 @@ import {AppErrorPage, RootAppError} from '../components/app-error'
 import {AutoUpdater} from '../components/auto-updater'
 import {useCreateSpaceDialog} from '../components/create-space-dialog'
 import {DesktopDraftBreadcrumbProvider} from '../components/desktop-draft-breadcrumb-provider'
+import {DesktopPrivateSpace} from '../components/desktop-private-space'
 import {DesktopNotificationInbox} from '../components/desktop-notification-inbox'
 import Footer from '../components/footer'
 import {HypermediaHighlight} from '../components/hypermedia-highlight'
@@ -282,7 +283,7 @@ export default function Main({className}: {className?: string}) {
           <ActivityPanelProvider>
             <SidebarContextProvider>
               <DesktopDraftBreadcrumbProvider>
-                <CreateSpaceProvider open={createSpaceDialog.open}>
+                <CreateSpaceProvider open={createSpaceDialog.open} privateSpace={DesktopPrivateSpace}>
                   {titlebar}
                   <PanelContent assistant={accessoryAssistant}>
                     {sidebar}

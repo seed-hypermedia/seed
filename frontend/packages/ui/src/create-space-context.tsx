@@ -3,7 +3,7 @@ import {hmId} from '@shm/shared'
 import {useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {useAccount, useResource, useSelectedAccountId} from '@shm/shared/models/entity'
 import {Plus} from 'lucide-react'
-import {createContext, useContext, type ReactNode} from 'react'
+import {createContext, useContext, type ComponentType, type ReactNode} from 'react'
 import {Button} from './button'
 import {PageMessageBox, PageNotFound, PagePrivateSpace} from './page-message-states'
 
@@ -12,10 +12,24 @@ export const SPACE_EXISTS_BODY =
   'Each account can only have one space. You can go to your existing space, or sign in with a different account to create a new one.'
 
 const CreateSpaceContext = createContext<(() => void) | null>(null)
+type PrivateSpacePage = ComponentType<{docId: UnpackedHypermediaId; siteUrl?: string}>
+const PrivateSpaceContext = createContext<PrivateSpacePage>(PagePrivateSpace)
 
-/** Lets shared UI launch the platform's "Create a space" flow. */
-export function CreateSpaceProvider({open, children}: {open: () => void; children: ReactNode}) {
-  return <CreateSpaceContext.Provider value={open}>{children}</CreateSpaceContext.Provider>
+/** Provides platform-specific actions for missing spaces. */
+export function CreateSpaceProvider({
+  open,
+  privateSpace = PagePrivateSpace,
+  children,
+}: {
+  open: () => void
+  privateSpace?: PrivateSpacePage
+  children: ReactNode
+}) {
+  return (
+    <CreateSpaceContext.Provider value={open}>
+      <PrivateSpaceContext.Provider value={privateSpace}>{children}</PrivateSpaceContext.Provider>
+    </CreateSpaceContext.Provider>
+  )
 }
 
 /** Opener for the platform's "Create a space" flow, or null where none is mounted. */
@@ -71,8 +85,10 @@ export function PageNotFoundOrCreateSpace({
   // A private space's Profile is public, so anyone can tell it's private
   // even when they can't read a thing in it.
   const space = useAccount(docId.uid)
+  const PrivateSpace = useContext(PrivateSpaceContext)
   if (space.data?.isPrivate && !searching) {
-    return <PagePrivateSpace />
+    const siteUrl = space.data.metadata?.siteUrl
+    return <PrivateSpace key={`${docId.id}:${docId.version}:${siteUrl}`} docId={docId} siteUrl={siteUrl} />
   }
   if (!openCreateSpace || !ownSpaceMissing || docId.uid !== accountUid || docId.path?.length) {
     return <PageNotFound searching={searching} />

@@ -1076,7 +1076,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	// Our fingerprints describe what we hold, so a closed area goes only to
 	// peers that read it.
 	mayPull := func(ctx context.Context, a blob.Area) (bool, error) {
-		open, pull, err := s.shouldPull(ctx, a, auth)
+		open, pull, err := s.shouldPull(ctx, pid, a, auth)
 		if err != nil || !pull || open {
 			return pull, err
 		}
@@ -1301,18 +1301,8 @@ func syncTrigger(ctx context.Context) string {
 	}
 }
 
-// memberKeys returns the keys this node holds of private members of the
-// spaces.
-func (s *Service) memberKeys(ctx context.Context, spaces map[core.PrincipalUnsafeString]core.Principal) ([]*core.KeyPair, error) {
-	if s.keyStore == nil {
-		return nil, nil
-	}
-
-	keys, err := s.keyStore.ListKeyPairs(ctx)
-	if err != nil {
-		return nil, err
-	}
-
+// memberKeys selects each local key that belongs to at least one requested space.
+func (s *Service) memberKeys(ctx context.Context, keys []core.NamedKeyPair, spaces ...core.Principal) ([]*core.KeyPair, error) {
 	var out []*core.KeyPair
 
 	for _, kp := range keys {

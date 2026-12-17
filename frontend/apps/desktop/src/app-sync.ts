@@ -202,13 +202,6 @@ const [writeAggregatedDiscovery, aggregatedDiscoveryStream] = writeableStateStre
 // Resource fetcher for checking tombstone/redirect status
 const fetchResource = createResourceFetcher(grpcClient)
 
-function resourceStatus(resource: HMResource): 'ok' | 'tombstone' | 'redirect' | 'not-found' {
-  if (resource.type === 'tombstone') return 'tombstone'
-  if (resource.type === 'redirect') return 'redirect'
-  if (resource.type === 'not-found') return 'not-found'
-  return 'ok'
-}
-
 // ============ Redirect Targets ============
 
 /** Records the addresses a redirecting subscription leads to, replacing what it led to before. */
@@ -745,6 +738,7 @@ export async function discoverDocument(
   recursive?: boolean,
   onProgress?: (progress: DiscoveryProgress) => void,
   scope: DiscoveryScope = 'all',
+  refresh = false,
 ) {
   const discoverRequest = {
     id: discoveryUrl({
@@ -768,7 +762,10 @@ export async function discoverDocument(
 
   return await tryUntilSuccess(
     async () => {
-      const discoverResp = await grpcClient.entities.discoverEntity(discoverRequest)
+      // Restart once. Later polls must let that run finish.
+      const request = refresh ? {...discoverRequest, refresh: true} : discoverRequest
+      refresh = false
+      const discoverResp = await grpcClient.entities.discoverEntity(request)
       const progress = discoverResp.progress
       if (DISCOVERY_VERBOSE || discoverResp.lastError) {
         discoveryLog('discoverEntity response', {
@@ -805,14 +802,11 @@ export async function discoverDocument(
   )
 }
 
-type DiscoveryResult = {
-  version?: string
-  isTombstone?: boolean
-  isRedirect?: boolean
-  isNotFound?: boolean
-}
-
-async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult | null> {
+async function runDiscovery(
+  sub: ResourceSubscription,
+  version?: string | null,
+  refresh = false,
+): Promise<HMResource['type']> {
   const {id, recursive, scope} = sub
   const subscriptionKey = getSubscriptionKey(sub)
   const discoveryStream = getOrCreateDiscoveryStream(id.id)
@@ -826,7 +820,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
       return await discoverDocument(
         target.uid,
         target.path,
-        undefined,
+        target.id === id.id ? version : undefined,
         recursive,
         (progress) => {
           // Don't overwrite settled state (not-found/tombstone) with discovering
@@ -842,6 +836,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
           })
         },
         scope,
+        refresh && target.id === id.id,
       )
     } catch (e) {
       // Discovery failed (timeout, network error, etc.)
@@ -895,7 +890,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
     }
   }
 
-  const status = resourceStatus(resource)
+  const status = resource.type
   discoveryLog('resource status after discovery', {
     id: id.id,
     status,
@@ -907,6 +902,10 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
   const currentState = discoveryStream.stream.get()
   const {isNotFound, isTombstone, isDiscovering} = currentState ?? {}
 
+  // A transient lookup error doesn't supersede the settled not-found page
+  // and its sign-in or retry actions.
+  if (status === 'error' && isNotFound) return status
+
   if (status === 'tombstone') {
     // Resource is deleted - update stream
     discoveryStream.write({
@@ -916,13 +915,13 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
       entityId: id.id,
       recursive: getEffectiveRecursive(),
     })
-    return {isTombstone: true}
+    return status
   }
 
   if (status === 'redirect') {
     // A redirect chain that never ends at a resource (a cycle, or too long) - clear stream
     discoveryStream.write(null)
-    return {isRedirect: true}
+    return status
   }
 
   if (status === 'not-found') {
@@ -934,7 +933,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
       entityId: id.id,
       recursive: getEffectiveRecursive(),
     })
-    return {isNotFound: true}
+    return status
   }
 
   // Resource exists - clear stream
@@ -942,7 +941,7 @@ async function runDiscovery(sub: ResourceSubscription): Promise<DiscoveryResult 
     discoveryStream.write(null)
   }
 
-  return discoveryResult
+  return status
 }
 
 // ============ Resource Subscriptions ============
@@ -1024,13 +1023,12 @@ function createSubscription(sub: ResourceSubscription): SubscriptionState {
 
         // For settled resources (tombstone/redirect/not-found), use slower polling
         // (the stream state is already set by runDiscovery)
-        if (result?.isTombstone || result?.isRedirect || result?.isNotFound) {
+        if (result === 'tombstone' || result === 'redirect' || result === 'not-found') {
           discoveryTimer = setTimeout(discoveryLoop, getAdaptiveInterval(DELETED_POLL_INTERVAL_MS))
           return
         }
 
-        // Normal resource - clear discovering state
-        discoveryStream.write(null)
+        // runDiscovery owns the stream, including the last settled state on error.
         updateAggregatedDiscoveryState()
         discoveryTimer = setTimeout(discoveryLoop, getDiscoveryPollInterval())
       })
@@ -1154,6 +1152,15 @@ const unpackedHmIdSchema = z.object({
 export const syncApi = t.router({
   // Every space the node knows, most recently active first, read once for all windows.
   accountActivityOrder: t.procedure.query(() => readAccountActivityOrder()),
+
+  // A newly authenticated reader needn't wait for the slower not-found poll.
+  rediscover: t.procedure.input(unpackedHmIdSchema).mutation(async ({input}) => {
+    const id = input as UnpackedHypermediaId
+    const result = await runDiscovery({id, recursive: true}, id.latest ? undefined : id.version, true)
+    // Membership may have changed without a new document activity event.
+    if (result !== 'error') invalidateResource(id.id)
+    return result === 'document' || result === 'comment'
+  }),
 
   // Subscribe to a resource - starts discovery and activity polling
   subscribe: t.procedure

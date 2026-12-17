@@ -2,12 +2,12 @@ package daemon
 
 import (
 	context "context"
-	"net/url"
 	"seed/backend/blob"
 	daemon "seed/backend/genproto/daemon/v1alpha"
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -15,18 +15,31 @@ import (
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// The domain RPCs accept bare HTTPS hosts. The cache always uses full URLs.
+func domainURL(domain string) (string, error) {
+	if !strings.Contains(domain, "://") {
+		domain = "https://" + domain
+	}
+	site, err := blob.ParseSiteURL(domain)
+	if err != nil {
+		return "", status.Error(codes.InvalidArgument, "expected a domain or HTTP(S) site URL")
+	}
+	return site, nil
+}
+
 // GetDomain returns cached information about a tracked domain.
 func (srv *Server) GetDomain(ctx context.Context, req *daemon.GetDomainRequest) (*daemon.DomainInfo, error) {
-	if req.Domain == "" {
-		return nil, status.Error(codes.InvalidArgument, "domain is required")
+	domain, err := domainURL(req.Domain)
+	if err != nil {
+		return nil, err
 	}
 
-	entry, err := srv.domains.GetDomain(ctx, req.Domain)
+	entry, err := srv.domains.GetDomain(ctx, domain)
 	if err == nil {
 		if entry.LastConfig != nil && entry.LastConfig.RegisteredAccountUID != "" {
 			return domainEntryToProto(entry), nil
 		}
-		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, req.Domain)
+		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, domain)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
@@ -36,7 +49,7 @@ func (srv *Server) GetDomain(ctx context.Context, req *daemon.GetDomainRequest) 
 		return domainEntryToProto(entry), nil
 	}
 
-	entry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, req.Domain)
+	entry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, domain)
 	if lookupErr != nil {
 		return nil, lookupErr
 	}
@@ -65,16 +78,17 @@ func (srv *Server) ListDomains(ctx context.Context, _ *daemon.ListDomainsRequest
 
 // AddDomain adds a domain to be tracked and triggers an initial check.
 func (srv *Server) AddDomain(ctx context.Context, req *daemon.AddDomainRequest) (*daemon.DomainInfo, error) {
-	if req.Domain == "" {
-		return nil, status.Error(codes.InvalidArgument, "domain is required")
+	domain, err := domainURL(req.Domain)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := srv.domains.PutDomain(ctx, req.Domain); err != nil {
+	if err := srv.domains.PutDomain(ctx, domain); err != nil {
 		return nil, err
 	}
 
 	// Trigger an initial check.
-	entry, err := srv.domains.CheckDomain(ctx, req.Domain)
+	entry, err := srv.domains.CheckDomain(ctx, domain)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +98,12 @@ func (srv *Server) AddDomain(ctx context.Context, req *daemon.AddDomainRequest) 
 
 // RemoveDomain stops tracking a domain.
 func (srv *Server) RemoveDomain(ctx context.Context, req *daemon.RemoveDomainRequest) (*emptypb.Empty, error) {
-	if req.Domain == "" {
-		return nil, status.Error(codes.InvalidArgument, "domain is required")
+	domain, err := domainURL(req.Domain)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := srv.domains.RemoveDomain(ctx, req.Domain); err != nil {
+	if err := srv.domains.RemoveDomain(ctx, domain); err != nil {
 		return nil, err
 	}
 
@@ -97,13 +112,14 @@ func (srv *Server) RemoveDomain(ctx context.Context, req *daemon.RemoveDomainReq
 
 // CheckDomain forces a re-check of a domain's /hm/api/config endpoint.
 func (srv *Server) CheckDomain(ctx context.Context, req *daemon.CheckDomainRequest) (*daemon.DomainInfo, error) {
-	if req.Domain == "" {
-		return nil, status.Error(codes.InvalidArgument, "domain is required")
+	domain, err := domainURL(req.Domain)
+	if err != nil {
+		return nil, err
 	}
 
-	entry, err := srv.domains.CheckDomain(ctx, req.Domain)
+	entry, err := srv.domains.CheckDomain(ctx, domain)
 	if err != nil {
-		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, req.Domain)
+		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, domain)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
@@ -113,7 +129,7 @@ func (srv *Server) CheckDomain(ctx context.Context, req *daemon.CheckDomainReque
 		return nil, err
 	}
 	if entry.LastConfig == nil || entry.LastConfig.RegisteredAccountUID == "" {
-		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, req.Domain)
+		fallbackEntry, ok, lookupErr := srv.lookupLocalDomainAccount(ctx, domain)
 		if lookupErr != nil {
 			return nil, lookupErr
 		}
@@ -135,8 +151,8 @@ func (srv *Server) lookupLocalDomainAccount(ctx context.Context, domain string) 
 			if siteURL == "" {
 				return nil
 			}
-			parsed, err := url.Parse(siteURL)
-			if err != nil || parsed.Hostname() != domain {
+			key, err := blob.ParseSiteURL(siteURL)
+			if err != nil || key != domain {
 				return nil
 			}
 			entry.LastStatus = "success"
@@ -168,7 +184,7 @@ var qLookupLocalDomainAccount = dqb.Str(`
 
 func domainEntryToProto(e blob.DomainEntry) *daemon.DomainInfo {
 	info := &daemon.DomainInfo{
-		Domain:    e.Domain,
+		Domain:    strings.TrimPrefix(e.Domain, "https://"),
 		Status:    e.LastStatus,
 		LastError: e.LastError,
 	}

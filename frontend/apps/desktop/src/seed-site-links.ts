@@ -7,12 +7,12 @@ type DomainResolution = Awaited<ReturnType<DomainResolverFn>>
 
 const siteHostLookups = new Map<string, Promise<DomainResolution>>()
 
-/** Returns the hostname of an http/https URL, or null for any other scheme or invalid URL. */
-function webHostname(url: string): string | null {
+/** The daemon domain API treats bare hosts as HTTPS. */
+function siteDomainKey(url: string): string | null {
   try {
     const parsed = new URL(url)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
-    return parsed.hostname || null
+    return parsed.protocol === 'https:' ? parsed.host : parsed.origin
   } catch {
     return null
   }
@@ -38,14 +38,14 @@ function lookupSiteHost(hostname: string): Promise<DomainResolution> {
 /** Starts the local site lookup for each web link's host, so a later click resolves without waiting. */
 export function prefetchSeedSiteLinks(urls: string[]): void {
   for (const url of urls) {
-    const host = webHostname(url)
+    const host = siteDomainKey(url)
     if (host) lookupSiteHost(host)
   }
 }
 
 /** Native route for a link to a Seed site known locally, or null. */
 export async function resolveSeedSiteLinkRoute(url: string): Promise<NavRoute | null> {
-  const host = webHostname(url)
+  const host = siteDomainKey(url)
   if (!host) return null
   const site = await lookupSiteHost(host)
   if (!site) {

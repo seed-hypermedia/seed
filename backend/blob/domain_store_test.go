@@ -49,16 +49,43 @@ func TestDomainStoreSavesGatewayFlagFromConfig(t *testing.T) {
 		require.NoError(t, ds.Close())
 	})
 
-	entry, err := ds.CheckDomain(context.Background(), "127.0.0.1")
+	entry, err := ds.CheckDomain(context.Background(), "https://127.0.0.1")
 	require.NoError(t, err)
 	require.Equal(t, "success", entry.LastStatus)
 	require.NotNil(t, entry.LastConfig)
 	require.True(t, entry.LastConfig.IsGateway)
 
-	cached, err := ds.GetDomain(context.Background(), "127.0.0.1")
+	cached, err := ds.GetDomain(context.Background(), "https://127.0.0.1")
 	require.NoError(t, err)
 	require.NotNil(t, cached.LastConfig)
 	require.True(t, cached.LastConfig.IsGateway)
+
+	_, ok = ds.LookupCachedConfig(t.Context(), "https://127.0.0.1/")
+	require.True(t, ok)
+	for _, endpoint := range []string{"http://127.0.0.1", server.URL, "https://127.0.0.1/site"} {
+		_, ok := ds.LookupCachedConfig(t.Context(), endpoint)
+		require.False(t, ok, endpoint)
+	}
+}
+
+func TestDomainStoreTracksHTTPPort(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/hm/api/config" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"registeredAccountUid":"alice"}`))
+	}))
+	defer server.Close()
+	ds := NewDomainStore(storage.MakeTestMemoryDB(t), newSitePeerResolver(1, time.Minute), zap.NewNop())
+	defer ds.Close()
+	ds.TrackSiteURL(t.Context(), server.URL+"/")
+	require.Eventually(t, func() bool {
+		cfg, ok := ds.LookupCachedConfig(t.Context(), server.URL)
+		return ok && cfg.RegisteredAccountUID == "alice"
+	}, 2*time.Second, 10*time.Millisecond)
+	_, ok := ds.LookupCachedConfig(t.Context(), "https://"+server.Listener.Addr().String())
+	require.False(t, ok)
 }
 
 func TestDomainStoreCloseCancelsBackgroundChecks(t *testing.T) {

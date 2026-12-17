@@ -459,7 +459,8 @@ type Index interface {
 	PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error)
 	GetSiteURL(ctx context.Context, space core.Principal) (string, error)
 	ResolveSiteURL(ctx context.Context, siteURL string) (peer.AddrInfo, error)
-	GetSpacesByAccount(ctx context.Context, accounts []core.Principal) (map[core.PrincipalUnsafeString][]core.Principal, error)
+	BeginSiteSignIn(peer.ID) func()
+	SignedInToSite(peer.ID) bool
 }
 
 type protocolChecker struct {
@@ -689,30 +690,15 @@ func (s *Service) listSubscriptionsFromDB(ctx context.Context) ([]Subscription, 
 
 // TouchHotTask returns an existing task or creates a new ephemeral one.
 // If a subscription task already exists, it wakes it up and returns its info.
-//
-// blobTypes is an optional allowlist of structural blob types to discover
-// (e.g. ["Profile", "Ref", "Change"]); nil/empty disables filtering.
-// recursive and depthOne are mutually exclusive: recursive walks the entire
-// subtree below iri, depthOne only its direct children. Tasks with different
-// recursion or blobTypes settings are tracked independently, so each is part
-// of the task identity.
-func (s *Service) TouchHotTask(iri blob.IRI, version blob.Version, recursive bool, depthOne bool, blobTypes []string) TaskInfo {
+func (s *Service) TouchHotTask(key DiscoveryKey, refresh bool) TaskInfo {
 	// A user is looking at this resource right now: arm one forced exhaustive
 	// wave so content the narrowed steady-state can no longer reach (an
 	// under-advertising authority, a holder outside the authority set) is
 	// recovered on demand instead of waiting out the periodic probe.
 	// noteUserInterest self-rate-limits, so the heartbeat re-touching the task
 	// every few seconds is safe.
-	s.noteUserInterest(iri, time.Now())
-
-	key := DiscoveryKey{
-		IRI:       iri,
-		Version:   version,
-		Recursive: recursive,
-		DepthOne:  depthOne,
-		BlobTypes: BlobTypesString(blobTypes),
-	}
-	return s.scheduler.scheduleTask(key, time.Now(), schedOpts{isHot: true})
+	s.noteUserInterest(key.IRI, time.Now())
+	return s.scheduler.scheduleTask(key, time.Now(), schedOpts{isHot: true, refresh: refresh})
 }
 
 // SyncResult is a summary of one Sync loop iteration.
@@ -1281,16 +1267,18 @@ func (s *Service) syncWithManyPeers(ctx context.Context, subsMap subscriptionMap
 	return res
 }
 
-// shouldPull reports whether this node should pull an area, and whether
-// everyone reads it. Everyone pulls open areas. Only private members pull the others,
-// and the space's server, which is the one asking for them on their behalf.
-func (s *Service) shouldPull(ctx context.Context, a blob.Area, auth *authInfo) (open, pull bool, err error) {
+// explicitRefreshKey marks a requested rediscovery, never a timed hot rerun.
+type explicitRefreshKey struct{}
+
+// Only an explicit refresh can bootstrap membership from a peer the user
+// signed in to. The requester still checks that peer's readership separately.
+func (s *Service) shouldPull(ctx context.Context, pid peer.ID, a blob.Area, auth *authInfo) (open, pull bool, err error) {
 	open, err = s.index.IsOpen(ctx, a)
 	if err != nil || open {
 		return open, open, err
 	}
 
-	if auth != nil && auth.serving[a.Space.UnsafeString()] {
+	if (auth != nil && auth.serving[a.Space.UnsafeString()]) || (ctx.Value(explicitRefreshKey{}) == true && s.index.SignedInToSite(pid)) {
 		return false, true, nil
 	}
 
@@ -1549,7 +1537,7 @@ func (s *Service) computeAuthInfo(ctx context.Context, eids map[string]entitySco
 	if s.host != nil {
 		self = s.host.ID()
 	}
-	hosts := make(map[core.PrincipalUnsafeString]peer.ID, len(spaces))
+	hosts := make(map[peer.ID][]core.Principal)
 	for key, space := range spaces {
 		siteURL, err := s.index.GetSiteURL(ctx, space)
 		if err != nil || siteURL == "" {
@@ -1572,56 +1560,20 @@ func (s *Service) computeAuthInfo(ctx context.Context, eids map[string]entitySco
 		}
 
 		info.addrInfos[addrInfo.ID] = addrInfo
-		hosts[key] = addrInfo.ID
+		hosts[addrInfo.ID] = append(hosts[addrInfo.ID], space)
 	}
 
-	if len(hosts) == 0 {
+	if len(hosts) == 0 || s.keyStore == nil {
 		return info
 	}
-
-	// Which of those hosts can we authenticate with? This part needs keys, and
-	// its absence must not cost us the hosts resolved above.
-	if s.keyStore == nil {
-		return info
-	}
-
-	keyPairs, err := s.keyStore.ListKeyPairs(ctx)
-	if err != nil || len(keyPairs) == 0 {
-		return info
-	}
-
-	localAccounts := make([]core.Principal, 0, len(keyPairs))
-	for _, kp := range keyPairs {
-		if kp.KeyPair == nil {
-			continue
-		}
-		localAccounts = append(localAccounts, kp.Principal())
-	}
-	if len(localAccounts) == 0 {
-		return info
-	}
-
-	spacesByAccount, err := s.index.GetSpacesByAccount(ctx, localAccounts)
+	local, err := s.keyStore.ListKeyPairs(ctx)
 	if err != nil {
 		return info
 	}
-
-	for key, space := range spaces {
-		host, ok := hosts[key]
-		if !ok {
-			continue
-		}
-		for _, kp := range keyPairs {
-			if kp.KeyPair == nil {
-				continue
-			}
-			for _, authSpace := range spacesByAccount[kp.Principal().UnsafeString()] {
-				if authSpace.Equal(space) {
-					// This key has access to the space. Add to peerKeys.
-					info.peerKeys[host] = append(info.peerKeys[host], kp.KeyPair)
-					break
-				}
-			}
+	// As on push, a path-specific writer must not identify itself automatically.
+	for host, hosted := range hosts {
+		if keys, err := s.memberKeys(ctx, local, hosted...); err == nil && len(keys) > 0 {
+			info.peerKeys[host] = keys
 		}
 	}
 

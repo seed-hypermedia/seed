@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core/coretest"
 	taskmanager "seed/backend/daemon/taskmanager"
 	daemon "seed/backend/genproto/daemon/v1alpha"
@@ -53,7 +54,7 @@ func TestStoreBlobsAckMustBeDurable(t *testing.T) {
 	require.NoError(t, err)
 	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	// The prod trigger: an earlier request is canceled mid-transaction, so
 	// WithTx's plain ROLLBACK is interrupted. Before the fix this leaked the

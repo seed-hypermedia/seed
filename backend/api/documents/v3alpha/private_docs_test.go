@@ -726,9 +726,14 @@ func TestPrivateSpaceDocumentsAreClosedButNotPrivate(t *testing.T) {
 	account := alice.me.Account.PublicKey.String()
 	owner := blob.WithAuthenticatedCaller(ctx, alice.me.Account.Principal())
 
-	profile, err := blob.NewProfile(alice.me.Account, "Alice", "", "", blob.ProfileSettings{Private: true}, cclock.New().MustNow())
+	const site = "https://alice.example.org/"
+	profile, err := blob.NewProfile(alice.me.Account, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: site}, cclock.New().MustNow())
 	require.NoError(t, err)
 	require.NoError(t, alice.idx.PlaceLocal(ctx, profile))
+	public, err := alice.GetAccount(ctx, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.True(t, public.IsPrivate)
+	require.Equal(t, site, public.Metadata.AsMap()["siteUrl"], "an invitee has only the public Profile")
 
 	for _, path := range []string{"", "/notes"} {
 		_, err := alice.PublishDocumentChangeForTest(owner, &apitest.DocumentChangeRequest{
@@ -741,6 +746,15 @@ func TestPrivateSpaceDocumentsAreClosedButNotPrivate(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+
+	public, err = alice.GetAccount(ctx, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.Nil(t, public.HomeDocumentInfo)
+	require.Nil(t, public.ActivitySummary)
+	require.Equal(t, map[string]any{"siteUrl": site}, public.Metadata.AsMap())
+	member, err := alice.GetAccount(owner, &documents.GetAccountRequest{Id: account})
+	require.NoError(t, err)
+	require.NotNil(t, member.HomeDocumentInfo)
 
 	doc, err := alice.GetDocument(owner, &documents.GetDocumentRequest{Account: account, Path: "/notes"})
 	require.NoError(t, err)

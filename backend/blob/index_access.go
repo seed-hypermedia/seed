@@ -4,9 +4,6 @@ import (
 	"context"
 	"seed/backend/core"
 	"seed/backend/keyline"
-	"seed/backend/util/dqb"
-	"seed/backend/util/sqlite"
-	"seed/backend/util/sqlite/sqlitex"
 	"time"
 
 	"github.com/ipfs/go-cid"
@@ -104,66 +101,29 @@ func (idx *Index) PeerIsPrivateMember(ctx context.Context, pid peer.ID, space co
 	return false, nil
 }
 
-// GetSpacesByAccount returns the spaces each account can access.
-// This includes each account's own space plus any spaces where the account has
-// been granted access via WRITER capabilities.
-func (idx *Index) GetSpacesByAccount(ctx context.Context, accounts []core.Principal) (map[core.PrincipalUnsafeString][]core.Principal, error) {
-	spacesByAccount := make(map[core.PrincipalUnsafeString][]core.Principal, len(accounts))
-	if len(accounts) == 0 {
-		return spacesByAccount, nil
+// BeginSiteSignIn returns a callback to run on successful explicit authentication.
+// ClearPeer detaches the flag, so a late reply cannot revive a disconnected session.
+func (idx *Index) BeginSiteSignIn(pid peer.ID) func() {
+	auth := idx.peerAuth
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	confirmed := auth.siteSignIns[pid]
+	if confirmed == nil {
+		confirmed = new(bool)
+		auth.siteSignIns[pid] = confirmed
 	}
-
-	// Start with the accounts themselves; users can always access their own space.
-	for _, account := range accounts {
-		spacesByAccount[account.UnsafeString()] = append(spacesByAccount[account.UnsafeString()], account)
+	return func() {
+		auth.mu.Lock()
+		*confirmed = true
+		auth.mu.Unlock()
 	}
-
-	err := idx.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		for _, account := range accounts {
-			del, err := DbPublicKeysLookupID(conn, account)
-			if err != nil {
-				return err
-			}
-			// We've never seen this key, so nothing can be delegated to it.
-			if del == 0 {
-				continue
-			}
-
-			key := account.UnsafeString()
-			if err := sqlitex.Exec(conn, qWriterSpacesByDelegate(), func(stmt *sqlite.Stmt) error {
-				if space := core.Principal(stmt.ColumnBytes(0)); len(space) > 0 {
-					spacesByAccount[key] = append(spacesByAccount[key], space)
-				}
-				return nil
-			}, del); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	return spacesByAccount, nil
 }
 
-// qWriterSpacesByDelegate lists the spaces that granted a WRITER capability to
-// the given delegate. The space is the signer of the capability, and 'del' in
-// extra_attrs holds the delegate's public_keys.id (integer), not the principal.
-//
-// The delegate must be compared to a bound value: that is the only shape where
-// SQLite seeks the capabilities_by_delegate expression index. Comparing it to a
-// joined column, a subquery or an IN list scans every capability on the node
-// instead, and this query runs on every inbound reconcile round.
-var qWriterSpacesByDelegate = dqb.Str(`
-	SELECT DISTINCT pk.principal
-	FROM structural_blobs sb INDEXED BY capabilities_by_delegate
-	JOIN public_keys pk ON pk.id = sb.author
-	JOIN public_keys delegate ON delegate.id = sb.extra_attrs->>'del'
-	JOIN resources r ON r.id = sb.resource
-	WHERE sb.type = 'Capability'
-	AND sb.extra_attrs->>'del' = :del
-	AND sb.extra_attrs->>'role' = 'WRITER'
-	AND ` + sqlAuthorityCanWrite(sqlAuthorityNode("r.iri"), sqlKeyNode("delegate.principal")) + `;
-`)
+// SignedInToSite reports whether the user signed in on this peer connection.
+func (idx *Index) SignedInToSite(pid peer.ID) bool {
+	auth := idx.peerAuth
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	confirmed := auth.siteSignIns[pid]
+	return confirmed != nil && *confirmed
+}

@@ -160,7 +160,14 @@ func (s *Service) isSpaceServer(ctx context.Context, space core.Principal, pid p
 // authenticateMembers authenticates with the peer as every private member
 // of the space whose key this node holds.
 func (s *Service) authenticateMembers(ctx context.Context, space core.Principal, info peer.AddrInfo) error {
-	keys, err := s.memberKeys(ctx, map[core.PrincipalUnsafeString]core.Principal{space.UnsafeString(): space})
+	if s.keyStore == nil {
+		return nil
+	}
+	local, err := s.keyStore.ListKeyPairs(ctx)
+	if err != nil {
+		return err
+	}
+	keys, err := s.memberKeys(ctx, local, space)
 	if err != nil {
 		return err
 	}

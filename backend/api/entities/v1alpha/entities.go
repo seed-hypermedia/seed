@@ -47,10 +47,8 @@ import (
 type Discoverer interface {
 	// TouchHotTask returns or creates a discovery task for the given parameters.
 	// The task is ephemeral (evicts when not called) unless a subscription exists for the same IRI.
-	// blobTypes is an optional structural-blob-type allowlist (e.g. ["Profile","Ref","Change"]);
-	// nil/empty disables the filter so all blob types are discovered (default behavior).
-	// depthOne, when true, limits recursion to direct children of iri (mutually exclusive with recursive).
-	TouchHotTask(iri blob.IRI, version blob.Version, recursive bool, depthOne bool, blobTypes []string) syncing.TaskInfo
+	// Refresh discards a stale result or restarts an in-flight search.
+	TouchHotTask(key syncing.DiscoveryKey, refresh bool) syncing.TaskInfo
 }
 
 // Server implements Entities API.
@@ -156,10 +154,11 @@ func (srv *Server) DiscoverEntity(_ context.Context, in *entpb.DiscoverEntityReq
 		return nil, status.Errorf(codes.InvalidArgument, "invalid version %q: %v", in.Version, err)
 	}
 
-	v := blob.Version(in.Version)
-
 	// Delegate to syncing service for task management.
-	info := srv.disc.TouchHotTask(iri, v, recursive, depthOne, blobTypes)
+	info := srv.disc.TouchHotTask(syncing.DiscoveryKey{
+		IRI: iri, Version: blob.Version(in.Version), Recursive: recursive,
+		DepthOne: depthOne, BlobTypes: syncing.BlobTypesString(blobTypes),
+	}, in.Refresh)
 
 	resp := &entpb.DiscoverEntityResponse{
 		Version:  info.Result.String(),

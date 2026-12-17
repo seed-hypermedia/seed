@@ -77,7 +77,6 @@ func TestComputeAuthInfoUsesListKeyPairs(t *testing.T) {
 	require.Equal(t, 1, store.listKeyPairsCalls)
 	require.Zero(t, store.listKeysCalls)
 	require.Zero(t, store.getKeyCalls)
-	require.Equal(t, 1, index.getSpacesByAccountCalls)
 	require.Len(t, info.peerKeys, 1)
 	require.Contains(t, info.peerKeys, peer.ID("peer-1"))
 	require.Len(t, info.peerKeys[peer.ID("peer-1")], 1)
@@ -242,6 +241,14 @@ func TestPullAsksAboutClosedAreasOnlyPeersThatReadThem(t *testing.T) {
 	require.Positive(t, rows[0].FileLookups)
 	require.Positive(t, rows[0].Total)
 	require.False(t, rows[0].Failed)
+
+	svc.keyStore = nil
+	clear(client.asked)
+	for _, pid := range []peer.ID{stranger, member} {
+		require.NoError(t, svc.syncWithPeer(contextWithHotDiscovery(t.Context()), pid, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+	}
+	require.NotContains(t, client.asked[stranger], blob.AreaPrivate)
+	require.NotContains(t, client.asked[member], blob.AreaPrivate, "an active search alone is not consent")
 }
 
 // recordingSyncingClient records which areas each peer is asked about, and
@@ -354,10 +361,9 @@ func (f *fakeAuthKeyStore) ListKeyPairs(context.Context) ([]core.NamedKeyPair, e
 }
 
 type fakeAuthIndex struct {
-	getSpacesByAccountCalls int
-	siteURLs                map[string]string
-	addrInfos               map[string]peer.AddrInfo
-	authorizedSpaces        map[string][]core.Principal
+	siteURLs         map[string]string
+	addrInfos        map[string]peer.AddrInfo
+	authorizedSpaces map[string][]core.Principal
 }
 
 func (f *fakeAuthIndex) Place(context.Context, blob.Send, []blocks.Block) error {
@@ -376,8 +382,13 @@ func (f *fakeAuthIndex) CanRead(context.Context, blob.Area, ...keyline.Node) (bo
 	panic("unexpected CanRead call")
 }
 
-func (f *fakeAuthIndex) IsPrivateMember(context.Context, core.Principal, core.Principal) (bool, error) {
-	panic("unexpected IsPrivateMember call")
+func (f *fakeAuthIndex) IsPrivateMember(_ context.Context, space, key core.Principal) (bool, error) {
+	for _, granted := range f.authorizedSpaces[key.String()] {
+		if space.Equal(granted) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (f *fakeAuthIndex) PeerCanRead(context.Context, peer.ID, blob.Area) (bool, error) {
@@ -396,14 +407,11 @@ func (f *fakeAuthIndex) ResolveSiteURL(_ context.Context, siteURL string) (peer.
 	return addrInfo, nil
 }
 
-func (f *fakeAuthIndex) GetSpacesByAccount(_ context.Context, accounts []core.Principal) (map[core.PrincipalUnsafeString][]core.Principal, error) {
-	f.getSpacesByAccountCalls++
-	out := make(map[core.PrincipalUnsafeString][]core.Principal, len(accounts))
-	for _, account := range accounts {
-		out[account.UnsafeString()] = f.authorizedSpaces[account.String()]
-	}
-	return out, nil
+func (f *fakeAuthIndex) BeginSiteSignIn(peer.ID) func() {
+	panic("unexpected explicit sign-in")
 }
+
+func (f *fakeAuthIndex) SignedInToSite(peer.ID) bool { return false }
 
 func (f *fakeAuthIndex) FindProvidersAsync(context.Context, cid.Cid, int) <-chan peer.AddrInfo {
 	panic("unexpected FindProvidersAsync call")

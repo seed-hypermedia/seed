@@ -62,6 +62,32 @@ type migration struct {
 //
 // In case of even the most minor doubts, consult with the team before adding a new migration, and submit the code to review if needed.
 var migrations = []migration{
+	// Bare hosts were polled over HTTPS. If both forms exist, the latest
+	// check may have failed, so keep the latest successful config separately.
+	{Version: "2026-12-17.150840", Run: func(_ *Store, conn *sqlite.Conn) error {
+		done, err := sqlitex.QueryOne[int64](conn, "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'site_configs'")
+		if err != nil || done != 0 {
+			return err
+		}
+		return sqlitex.ExecScript(conn, `
+			UPDATE OR IGNORE domains SET domain = 'https://' || domain WHERE instr(domain, '://') = 0;
+
+			-- Only colliding bare hosts remain.
+			UPDATE domains AS site SET last_check = old.last_check, last_status = old.last_status, last_error = old.last_error
+			FROM domains AS old
+			WHERE instr(old.domain, '://') = 0 AND site.domain = 'https://' || old.domain
+			  AND old.last_check > coalesce(site.last_check, -1);
+
+			UPDATE domains AS site SET last_success = old.last_success, last_config = old.last_config
+			FROM domains AS old
+			WHERE instr(old.domain, '://') = 0 AND site.domain = 'https://' || old.domain
+			  AND old.last_success > coalesce(site.last_success, -1);
+
+			DELETE FROM domains WHERE instr(domain, '://') = 0;
+			ALTER TABLE domains RENAME TO site_configs;
+			ALTER TABLE site_configs RENAME COLUMN domain TO site_url;
+		`)
+	}},
 	// Stashed blobs are woken through what they wait for, instead of by
 	// searching the JSON of every stashed blob each time a Change, a Comment,
 	// a placement or a signer's authority arrives. Indexing works the same, so

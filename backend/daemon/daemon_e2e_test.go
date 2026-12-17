@@ -32,6 +32,7 @@ import (
 	"seed/backend/hmnet/syncing"
 	"seed/backend/ipfs"
 	"seed/backend/testutil"
+	"seed/backend/util/cclock"
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -4147,6 +4148,59 @@ func TestPrivateDocumentExplicitPublicUpdateIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, gotDocument.Visibility)
 	require.Equal(t, createdDoc.Version, gotDocument.Version, "the refused edit must not apply")
+}
+
+func TestPrivateSpaceInvitation(t *testing.T) {
+	ctx := t.Context()
+	cfg := makeTestConfig(t)
+	cfg.Base.ServerMode = true
+	site := makeTestApp(t, "alice", cfg, true)
+	desktop := makeTestApp(t, "bob", makeTestConfig(t), true)
+	owner := coretest.NewTester("alice").Account
+	member := coretest.NewTester("bob").Account.Principal()
+	space := owner.Principal()
+	url := fmt.Sprintf("http://127.0.0.1:%d", site.HTTPListener.Addr().(*net.TCPAddr).Port)
+	clock := cclock.New()
+	profile := must.Do2(blob.NewProfile(owner, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: url}, clock.MustNow()))
+	require.NoError(t, site.Index.PlaceLocal(ctx, profile))
+	grant := must.Do2(blob.NewCapability(owner, member, space, "", blob.RoleWriter, "", clock.MustNow()))
+	require.NoError(t, site.Index.PlaceLocal(ctx, grant))
+	doc, err := createTestDocumentChange(ctx, t, site, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main", Account: space.String(), Path: "/notes",
+		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Members only"},
+		}}},
+	})
+	require.NoError(t, err)
+
+	// Ordinary discovery gets the public Profile, but no document or grant.
+	require.NoError(t, desktop.Net.ForceConnect(ctx, site.Net.AddrInfo()))
+	pullDocument(t, desktop, doc.Account, doc.Path, "")
+	require.False(t, must.Do2(desktop.Index.IsPrivateMember(ctx, space, member)))
+	_, err = desktop.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{Account: doc.Account, Path: doc.Path})
+	require.Equal(t, codes.NotFound, status.Code(err))
+	account, err := desktop.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{Id: doc.Account})
+	require.NoError(t, err)
+	require.True(t, account.IsPrivate)
+	require.Nil(t, account.HomeDocumentInfo)
+	in := &daemon.AuthenticateToSiteRequest{
+		Account: member.String(), SiteUrl: account.Metadata.Fields["siteUrl"].GetStringValue(),
+	}
+	_, err = site.RPC.Daemon.AuthenticateToSite(ctx, in)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = desktop.RPC.Daemon.AuthenticateToSite(ctx, in)
+	require.NoError(t, err)
+	// Match the desktop's first refresh and subsequent polls of a versioned link.
+	req := &entities.DiscoverEntityRequest{Id: "hm://" + doc.Account + doc.Path + "/**", Version: doc.Version, Refresh: true}
+	require.Eventually(t, func() bool {
+		resp, err := desktop.RPC.Entities.DiscoverEntity(ctx, req)
+		req.Refresh = false
+		return err == nil && resp.Version == doc.Version
+	}, 8*time.Second, 100*time.Millisecond)
+	require.True(t, must.Do2(desktop.Index.IsPrivateMember(ctx, space, member)))
+	got, err := desktop.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{Account: doc.Account, Path: doc.Path})
+	require.NoError(t, err)
+	require.Equal(t, doc.Version, got.Version)
 }
 
 func TestPrivateDocumentsSync(t *testing.T) {

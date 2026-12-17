@@ -4,6 +4,14 @@ import {accountMetadataFromAccount} from '../account-metadata'
 import {getProfileName, getSpaceName} from '../content'
 
 describe('accountMetadataFromAccount', () => {
+  test('uses the account server even when the home document names an older one', () => {
+    const result = accountMetadataFromAccount({
+      metadata: Struct.fromJson({siteUrl: 'https://new.example.org/'}),
+      homeDocumentInfo: {metadata: Struct.fromJson({siteUrl: 'https://old.example.org/'})},
+    })
+    expect(result.siteUrl).toBe('https://new.example.org/')
+  })
+
   test('prefers profile fields over home metadata fields', () => {
     const metadata = Struct.fromJson({
       name: 'Home Name',

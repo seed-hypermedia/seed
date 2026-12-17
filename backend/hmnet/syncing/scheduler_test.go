@@ -25,7 +25,8 @@ type mockDiscoverer struct {
 	mu           sync.Mutex
 	calls        map[blob.IRI]int
 	hotCtx       map[blob.IRI]bool // If non-nil, records whether each run's context was tagged hot.
-	blockCh      chan struct{}     // If non-nil, DiscoverObjectWithProgress returns only after this channel is closed.
+	refreshCtx   map[blob.IRI]bool
+	blockCh      chan struct{} // If non-nil, DiscoverObjectWithProgress returns only after this channel is closed.
 	onDiscoverFn func(blob.IRI)
 	interval     time.Duration
 }
@@ -35,6 +36,9 @@ func (m *mockDiscoverer) DiscoverObjectWithProgress(ctx context.Context, entityI
 	m.calls[entityID]++
 	if m.hotCtx != nil {
 		m.hotCtx[entityID] = isHotDiscovery(ctx)
+	}
+	if m.refreshCtx != nil {
+		m.refreshCtx[entityID] = ctx.Value(explicitRefreshKey{}) == true
 	}
 	onDiscover := m.onDiscoverFn
 	m.mu.Unlock()
@@ -78,6 +82,49 @@ func TestScheduler_Basic(t *testing.T) {
 		defer disc.mu.Unlock()
 		return disc.calls[iri] > 0
 	}, 1*time.Second, 10*time.Millisecond)
+}
+
+func TestScheduler_SignInRestartsActiveDiscovery(t *testing.T) {
+	started := make(chan blob.IRI, 2)
+	disc := &mockDiscoverer{
+		calls: make(map[blob.IRI]int), blockCh: make(chan struct{}),
+		onDiscoverFn: func(iri blob.IRI) { started <- iri },
+	}
+	s := newScheduler(disc, testConfig(time.Minute, 1))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = s.run(ctx) }()
+	key := DiscoveryKey{IRI: "hm://alice/notes"}
+	s.scheduleTask(key, time.Now(), schedOpts{isHot: true})
+	for run := range 2 {
+		select {
+		case iri := <-started:
+			require.Equal(t, key.IRI, iri)
+		case <-time.After(2 * time.Second):
+			t.Fatal("waiting for discovery")
+		}
+		if run == 0 {
+			s.scheduleTask(key, time.Now(), schedOpts{isHot: true, refresh: true})
+		}
+	}
+}
+
+func TestScheduler_RefreshDoesNotCarryOverToHotSubscription(t *testing.T) {
+	disc := &mockDiscoverer{calls: make(map[blob.IRI]int), hotCtx: make(map[blob.IRI]bool), refreshCtx: make(map[blob.IRI]bool)}
+	s := newScheduler(disc, testConfig(time.Minute, 1))
+	key := DiscoveryKey{IRI: "hm://alice/notes"}
+	s.scheduleTask(key, time.Now(), schedOpts{isHot: true, forceSubscription: true, refresh: true})
+	for run := range 2 {
+		s.mu.Lock()
+		// Bring the scheduled cooldown forward without another client request.
+		s.tasks[key].nextRunTime = time.Now()
+		s.dispatchReadyTasks(t.Context())
+		s.mu.Unlock()
+		require.NoError(t, s.workers.Wait())
+		require.Equal(t, run+1, disc.calls[key.IRI])
+		require.True(t, disc.hotCtx[key.IRI])
+		require.Equal(t, run == 0, disc.refreshCtx[key.IRI])
+	}
 }
 
 func TestScheduler_RefreshesSubscription(t *testing.T) {
