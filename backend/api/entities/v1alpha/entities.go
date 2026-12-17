@@ -2404,6 +2404,8 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			return status.Errorf(codes.NotFound, "entity '%s' is not found", in.Id)
 		}
 
+		var commentBlobIDs []int64
+		var commentPositions []int
 		var lastCursor mentionsCursor
 
 		var count int32
@@ -2441,6 +2443,8 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			}
 
 			if blobType == "Comment" {
+				commentBlobIDs = append(commentBlobIDs, lastCursor.BlobID)
+				commentPositions = append(commentPositions, len(resp.Mentions))
 				ts = tsid.Timestamp()
 				sourceDoc = source
 				source = "hm://" + author + "/" + tsid.String()
@@ -2470,6 +2474,17 @@ func (srv *Server) ListEntityMentions(ctx context.Context, in *entpb.ListEntityM
 			return nil
 		}, eid, readable, cursor.BlobID, in.PageSize); err != nil {
 			return err
+		}
+
+		sources, err := blob.ResolveCommentSources(conn, commentBlobIDs, readable)
+		if err != nil {
+			return fmt.Errorf("failed to resolve comment source documents: %w", err)
+		}
+
+		for i, id := range commentBlobIDs {
+			if source, ok := sources[id]; ok {
+				resp.Mentions[commentPositions[i]].SourceDocument = source
+			}
 		}
 
 		return nil
@@ -2520,6 +2535,11 @@ var qEntitiesLookupID = dqb.Str(`
 	LIMIT 1
 `)
 
+// The Comment branch of the query reports source_iri as the document the comment was
+// written against (structural_blobs.resource), not the requested target, so that a
+// comment on another document that links to the target is attributed to that other
+// document. ResolveCommentSources then finds a current location of that same
+// document identity, without treating unrelated redirects as document moves.
 var qListMentionsTpl = `
 WITH RECURSIVE
 latest_document_generations AS (
@@ -2574,7 +2594,7 @@ AND structural_blobs.type IN ('Change')
 AND ` + sqlaccess.BlobReadable("blobs.id", ":readable_areas") + `
 )
 SELECT
-    (SELECT iri FROM redirect_ancestors WHERE depth = 0) AS source_iri,
+    source_resources.iri AS source_iri,
     blobs.codec,
     blobs.multihash,
 	public_keys.principal AS author,
@@ -2593,6 +2613,7 @@ SELECT
 FROM redirect_ancestors ra
 CROSS JOIN resource_links ON resource_links.target = ra.resource
 CROSS JOIN structural_blobs ON structural_blobs.id = resource_links.source
+JOIN resources AS source_resources ON source_resources.id = structural_blobs.resource
 JOIN blobs INDEXED BY blobs_metadata ON blobs.id = structural_blobs.id
 JOIN public_keys ON public_keys.id = COALESCE(structural_blobs.extra_attrs->>'account', structural_blobs.author)
 WHERE blobs.id %s :blob_id
