@@ -26,6 +26,7 @@ type mockDiscoverer struct {
 	calls        map[blob.IRI]int
 	hotCtx       map[blob.IRI]bool // If non-nil, records whether each run's context was tagged hot.
 	blockCh      chan struct{}     // If non-nil, DiscoverObjectWithProgress returns only after this channel is closed.
+	resolveAs    blob.Version      // If set, the run reports this version as resolved before it blocks.
 	onDiscoverFn func(blob.IRI)
 	interval     time.Duration
 }
@@ -41,6 +42,10 @@ func (m *mockDiscoverer) DiscoverObjectWithProgress(ctx context.Context, entityI
 
 	if onDiscover != nil {
 		onDiscover(entityID)
+	}
+
+	if m.resolveAs != "" {
+		prog.setResolved(m.resolveAs)
 	}
 
 	if m.blockCh != nil {
@@ -169,6 +174,38 @@ func TestScheduler_ExtendOnDemandWhileRunning(t *testing.T) {
 
 	// Should have exactly 1 call - no immediate re-run from extendOnDemand.
 	require.Equal(t, 1, calls, "extendOnDemand must not trigger immediate re-run")
+}
+
+// TestScheduler_ReportsResolvedVersionWhileRunning checks that a caller sees the
+// version as soon as the resource resolves locally, while the run is still
+// working through the rest of its peers.
+func TestScheduler_ReportsResolvedVersionWhileRunning(t *testing.T) {
+	blockCh := make(chan struct{})
+	disc := &mockDiscoverer{
+		calls:     make(map[blob.IRI]int),
+		blockCh:   blockCh,
+		resolveAs: "early",
+		interval:  time.Hour,
+	}
+	s := newScheduler(disc, testConfig(disc.interval, 2))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	go func() { _ = s.run(ctx) }()
+
+	key := DiscoveryKey{IRI: "hm://alice/slow-peers"}
+
+	require.Eventually(t, func() bool {
+		info := s.scheduleTask(key, time.Now(), schedOpts{isHot: true})
+		return info.State == TaskStateInProgress && info.Result == "early"
+	}, time.Second, 10*time.Millisecond, "a running task must report the version it already resolved")
+
+	close(blockCh)
+
+	require.Eventually(t, func() bool {
+		info := s.scheduleTask(key, time.Now(), schedOpts{isHot: true})
+		return info.State == TaskStateCompleted && info.Result == "v1"
+	}, time.Second, 10*time.Millisecond, "the finished run's own result must replace the early one")
 }
 
 // TestScheduler_WakesOnNewTask tests that the scheduler wakes up when a new task

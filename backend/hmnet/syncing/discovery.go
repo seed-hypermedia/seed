@@ -55,6 +55,26 @@ type Progress struct {
 	MaxReconciledWants atomic.Int32
 	EmptyPeers         atomic.Int32
 	ReconciledPeers    atomic.Int32
+
+	// resolved is the version the resource first resolved to locally during
+	// this run. It is set as soon as the resource is readable, which is usually
+	// long before the run ends: the run goes on to fetch comments and media and
+	// to ask the remaining peers.
+	resolved atomic.Pointer[blob.Version]
+}
+
+// Resolved returns the version the resource resolved to locally during this
+// run, or an empty version if it has not resolved yet.
+func (p *Progress) Resolved() blob.Version {
+	if v := p.resolved.Load(); v != nil {
+		return *v
+	}
+
+	return ""
+}
+
+func (p *Progress) setResolved(v blob.Version) {
+	p.resolved.CompareAndSwap(nil, &v)
 }
 
 // recordReconcile folds one peer's reconciled want-count into the diagnostic
@@ -169,33 +189,62 @@ func (s *Service) DiscoverObjectWithProgress(ctx context.Context, entityID blob.
 		}
 	}
 
-	// Observability: the phase-boundary checks below only sample GetResource at
-	// coarse points (P0/P1/P2 ends, which include the straggler idle grace). Poll
-	// it directly so the log records when the resource first becomes renderable —
-	// the user-facing latency we care about — regardless of which phase delivered
-	// the closure. Cheap read; stops on first success, ctx end, function return,
-	// or a 60s cap. Recursive (subscription) discoveries only.
-	if recursive && s.resources != nil {
+	// Tell the caller the moment the resource becomes readable, not when the
+	// run ends. The run only returns after every pass over every peer tier,
+	// which for a user-triggered (exhaustive) wave includes dials to peers
+	// that never answer. Measured on a desktop daemon: a document that was
+	// already local, with nothing to download, reported its version after
+	// 7.3 s. The scheduler serves prog.Resolved() while the run is in flight.
+	//
+	// A pinned version is reported the moment it is local: the caller named
+	// what it wants. Without a version the caller wants the latest, which no
+	// amount of waiting can prove in an open network; a peer that never answers
+	// tells us nothing either way. So "latest" is reported once at least one
+	// peer has fully reconciled with us. Tiers run in order, so that first peer
+	// is the space's own server or a gateway whenever one is known, which is
+	// where publishers push. Anything newer that a slower peer delivers later
+	// is indexed by the same run and reaches readers as a normal update.
+	//
+	// Polling is a cheap local read. It stops on the first success, when the
+	// function returns, or after 60 s.
+	if s.resources != nil {
 		pollerDone := make(chan struct{})
 		defer close(pollerDone)
 		go func() {
-			tick := time.NewTicker(250 * time.Millisecond)
-			defer tick.Stop()
-			limit := time.NewTimer(60 * time.Second)
-			defer limit.Stop()
+			const (
+				every = 250 * time.Millisecond
+				limit = 60 * time.Second
+			)
+
+			timer := time.NewTimer(0)
+			defer timer.Stop()
 			for {
 				select {
 				case <-pollerDone:
 					return
 				case <-ctx.Done():
 					return
-				case <-limit.C:
-					return
-				case <-tick.C:
-					if _, gerr := s.resources.GetResource(ctx, &docspb.GetResourceRequest{Iri: string(entityID)}); gerr == nil {
+				case <-timer.C:
+				}
+
+				if version != "" || prog.PeersSyncedOK.Load() > 0 {
+					res, gerr := s.resources.GetResource(ctx, &docspb.GetResourceRequest{Iri: iri})
+					if gerr == nil && (version == "" || res.Version == vstr) {
+						prog.setResolved(blob.Version(res.Version))
+						s.log.Debug("DiscoveryResourceResolved",
+							zap.String("iri", iri),
+							zap.Duration("took", time.Since(discoverStart)),
+						)
+
 						return
 					}
 				}
+
+				if time.Since(discoverStart) >= limit {
+					return
+				}
+
+				timer.Reset(every)
 			}
 		}()
 	}
