@@ -7,14 +7,14 @@ import {useUnreadNotificationsBySpace} from '@/models/notification-inbox'
 import {useSelectedAccountId} from '@/selected-account'
 import {useNavigate} from '@/utils/useNavigate'
 import {defaultJoinedSiteUid, hmId} from '@shm/shared'
-import {getRouteSpaceUid} from '@shm/shared/routes'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {useOwnSpaceMissing} from '@shm/ui/create-space-context'
 import {SiteSidebar, SiteSidebarDocuments} from '@shm/ui/site-sidebar'
 import {useSiteSidebar} from '@shm/ui/site-sidebar-context'
-import {useEffect, useState} from 'react'
+import {useEffect} from 'react'
 import {useCreateDocumentMenuItem} from './create-doc-button'
 import {DesktopDocumentActionsProvider} from './document-actions-provider'
+import {useSidebarSpaceUid} from '@/models/sidebar-space'
 import {GenericSidebarContainer} from './sidebar-base'
 import {ExploreButton} from './titlebar-common'
 
@@ -30,24 +30,7 @@ export function AppSidebar() {
       .then(() => invalidateQueries([queryKeys.SUBSCRIPTIONS]))
       .catch((error) => console.error('Failed to subscribe to default joined site', error))
   }, [selectedAccountId])
-  const routeSite = getRouteSpaceUid(route)
-  const [lastSite, setLastSite] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem('seed.sidebar.last-site')
-    } catch {
-      return null
-    }
-  })
-  useEffect(() => {
-    if (!routeSite) return
-    setLastSite(routeSite)
-    try {
-      localStorage.setItem('seed.sidebar.last-site', routeSite)
-    } catch {
-      /* Session navigation still works. */
-    }
-  }, [routeSite])
-  const sidebarSpaceUid = routeSite || lastSite || selectedAccountId || null
+  const sidebarSpaceUid = useSidebarSpaceUid()
   const siteId = hmId(sidebarSpaceUid || defaultJoinedSiteUid)
   // A space that doesn't exist yet is not somewhere a new window can open.
   const ownSpaceMissing = useOwnSpaceMissing()

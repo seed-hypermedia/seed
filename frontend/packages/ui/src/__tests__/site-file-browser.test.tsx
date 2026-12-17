@@ -3,6 +3,7 @@ import type {HMDocumentInfo, HMResourceTombstone} from '@seed-hypermedia/client/
 import {hmId} from '@shm/shared'
 import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
 import {latestId} from '@shm/shared/utils/entity-id-url'
+import {pinItemsFromStored, pinKeyFromUrl, type PinItem} from '@shm/shared/models/pins'
 import {UniversalAppContext} from '@shm/shared/routing'
 import {PendingDocumentHighlightContext} from '@shm/shared/pending-document-highlight'
 import {useContext, type ReactNode} from 'react'
@@ -16,12 +17,28 @@ import {TooltipProvider} from '../tooltip'
 const useDirectoryMock = vi.hoisted(() => vi.fn())
 const useDraftsMock = vi.hoisted(() => vi.fn())
 const useNavigationDocumentInfosMock = vi.hoisted(() => vi.fn())
+const useResourcesMock = vi.hoisted(() => vi.fn(() => []))
+const useAccountsMock = vi.hoisted(() => vi.fn(() => []))
 const useNavRouteOrNullMock = vi.hoisted(() => vi.fn(() => null))
+const dndState = vi.hoisted(() => ({draggables: [] as any[], dropTargets: [] as any[]}))
 /** Domain-based IDs and the account IDs they resolve to. */
 const domains = vi.hoisted(() => new Map<string, ReturnType<typeof hmId>>())
+vi.mock('@atlaskit/pragmatic-drag-and-drop/element/adapter', () => ({
+  draggable: vi.fn((config: any) => {
+    dndState.draggables.push(config)
+    return () => dndState.draggables.splice(dndState.draggables.indexOf(config), 1)
+  }),
+  dropTargetForElements: vi.fn((config: any) => {
+    dndState.dropTargets.push(config)
+    return () => dndState.dropTargets.splice(dndState.dropTargets.indexOf(config), 1)
+  }),
+}))
+
 vi.mock('@shm/shared/models/entity', () => ({
   useDirectory: useDirectoryMock,
   useNavigationDocumentInfos: useNavigationDocumentInfosMock,
+  useResources: useResourcesMock,
+  useAccounts: useAccountsMock,
 }))
 vi.mock('@shm/shared/draft-breadcrumb-context', async () => ({
   ...(await vi.importActual<typeof import('@shm/shared/draft-breadcrumb-context')>(
@@ -138,6 +155,12 @@ beforeEach(() => {
       return {id: id ? latestId(id) : null, info: id ? infos.get(id.id) ?? null : null, retry: refetchInfo}
     }),
   }))
+  ;(useResourcesMock as any).mockImplementation((ids: unknown[]) => ids.map(() => ({data: null, isLoading: false})))
+  ;(useAccountsMock as any).mockImplementation((ids: unknown[]) =>
+    ids.map((id) => ({data: id ? {metadata: {name: `Author ${id}`}} : null, isLoading: false})),
+  )
+  dndState.draggables = []
+  dndState.dropTargets = []
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -723,48 +746,286 @@ describe('SiteFileBrowser', () => {
   })
 })
 
-// Pinning was removed; the sidebar keeps bookmarks and other row actions only.
-// This test renders SiteFileBrowser with a DocumentActionsProvider value that
-// still exposes the legacy pin actions, so it would have rendered a Pin button
-// and a Pinned section before the removal. After the removal the components
-// no longer read those actions, so neither element appears.
-describe('sidebar without pins', () => {
-  function renderWithLegacyPinActions() {
-    const guide = makeDoc(['guide'], 'Guide')
-    guide.version = 'v1'
-    setDirectory({directory: [guide], drafts: []})
-    setCards('hm://site', [guide.id.id])
-    const actions = {
-      onBookmarkToggle: vi.fn(),
-      isBookmarked: () => false,
-      pinDocument: vi.fn(),
-      unpinDocument: vi.fn(),
-      isPinned: () => false,
-      getPinsForSite: () => [
-        {siteUid: 'site', path: ['guide'], title: 'Saved guide', seenVersion: 'v1', createdAt: '2026-01-01'},
-      ],
-    } as unknown as DocumentActionsContextValue
+function makePinItem(url: string, order = 0, spaceUid = 'site', comment?: unknown): PinItem {
+  const record: any = {
+    key: pinKeyFromUrl(url)!,
+    url,
+    spaceUid,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    order,
+    ...(comment ? {comment} : {}),
+  }
+  const [item] = pinItemsFromStored([record])
+  if (!item) throw new Error(`Invalid pin fixture ${url}`)
+  return item
+}
+
+function renderWithPinActions(
+  pins: PinItem[],
+  overrides: Partial<DocumentActionsContextValue> = {},
+  activeDocumentId: ReturnType<typeof hmId> | null = null,
+) {
+  const actions = {
+    pins,
+    isPinned: () => false,
+    onPinToggle: vi.fn(),
+    onUnpinItem: vi.fn(),
+    onReorderPins: vi.fn(),
+    ...overrides,
+  } as DocumentActionsContextValue
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <Routing>
+          <PendingDocumentHighlightContext.Provider value={null}>
+            <DocumentActionsProvider {...actions}>
+              <SiteFileBrowser siteId={hmId('site')} activeDocumentId={activeDocumentId} />
+            </DocumentActionsProvider>
+          </PendingDocumentHighlightContext.Provider>
+        </Routing>
+      </TooltipProvider>,
+    ),
+  )
+  return actions
+}
+
+describe('sidebar pins', () => {
+  it('renders no pin affordances when the platform supplies no pin actions', () => {
     act(() =>
       root.render(
         <TooltipProvider>
           <Routing>
-            <DocumentActionsProvider {...actions}>
+            <PendingDocumentHighlightContext.Provider value={null}>
               <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} />
+            </PendingDocumentHighlightContext.Provider>
+          </Routing>
+        </TooltipProvider>,
+      ),
+    )
+
+    expect(container.querySelector('[aria-label="Pinned items"]')).toBeNull()
+    expect(container.querySelector('button[aria-label^="Pin "]')).toBeNull()
+  })
+
+  it('renders the pinned section before Library and Home in manual order', () => {
+    renderWithPinActions([
+      makePinItem('hm://site/zebra/:comments', 0),
+      makePinItem('hm://site/alpha', 1),
+      makePinItem('hm://other-space/not-in-sidebar', 0, 'other-space'),
+    ])
+
+    const section = container.querySelector('[aria-label="Pinned items"]')
+    expect(section).not.toBeNull()
+    const pinLinks = Array.from(section!.querySelectorAll('a')).map((link) => link.textContent)
+    expect(pinLinks).toEqual(['zebra', 'alpha'])
+    expect(container.textContent!.indexOf('Pinned')).toBeLessThan(container.textContent!.indexOf('Library'))
+    expect(container.textContent!.indexOf('Pinned')).toBeLessThan(container.textContent!.indexOf('Home'))
+  })
+
+  it('resolves live document titles and marks private pins', () => {
+    const guide = hmId('site', {path: ['guide']})
+    ;(useResourcesMock as any).mockImplementation((ids: unknown[]) =>
+      ids.map(() => ({
+        data: {
+          type: 'document',
+          id: guide,
+          document: {metadata: {name: 'Live Guide'}, visibility: 'PRIVATE'},
+        },
+        isLoading: false,
+      })),
+    )
+    renderWithPinActions([makePinItem('hm://site/guide', 0)])
+
+    const row = container.querySelector('[aria-label="Pinned items"] a')!
+    expect(row.textContent).toContain('Live Guide')
+    expect(row.textContent).not.toContain('Untitled')
+    expect(row.querySelector('[aria-label="Private"]')).not.toBeNull()
+  })
+
+  it('navigates a pin to its exact view route', () => {
+    renderWithPinActions([makePinItem('hm://site/guide/:comments?v=bafy1&l', 0)])
+    const link = container.querySelector<HTMLAnchorElement>('[aria-label="Pinned items"] a')!
+    act(() => link.click())
+    expect(openRoute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: 'comments',
+        id: expect.objectContaining({uid: 'site', path: ['guide'], version: 'bafy1', latest: true}),
+      }),
+      undefined,
+    )
+  })
+
+  it('hides the pinned section when the current space has no pins', () => {
+    renderWithPinActions([makePinItem('hm://other-space/doc', 0, 'other-space')])
+
+    expect(container.querySelector('[aria-label="Pinned items"]')).toBeNull()
+  })
+
+  it('collapses and expands the pinned section locally', () => {
+    renderWithPinActions([makePinItem('hm://site/guide', 0)])
+
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse pinned items"]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(container.querySelector('[aria-label="Pinned items"] a')).not.toBeNull()
+    act(() => toggle.click())
+    expect(container.querySelector('[aria-label="Pinned items"] a')).toBeNull()
+    const expand = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')!
+    expect(expand.getAttribute('aria-expanded')).toBe('false')
+    act(() => expand.click())
+    expect(container.querySelector('[aria-label="Pinned items"] a')).not.toBeNull()
+  })
+
+  it('renders comment and profile pins with their distinct navigation targets', () => {
+    renderWithPinActions([
+      makePinItem('hm://alice/comment-1', 0, 'site', {
+        id: 'alice/comment-1',
+        title: 'A saved comment',
+        targetUrl: 'hm://site/guide',
+        authorAccountId: 'alice',
+      }),
+      makePinItem('hm://alice/:profile', 1, 'site'),
+    ])
+
+    const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('[aria-label="Pinned items"] a'))
+    expect(links[0]!.textContent).toContain('A saved comment')
+    expect(links[0]!.querySelector('[data-jdenticon-value="hm://alice"]')).not.toBeNull()
+    expect(links[1]!.textContent).toContain('alice')
+    act(() => links[0]!.click())
+    expect(openRoute).toHaveBeenCalledWith(
+      expect.objectContaining({key: 'comments', openComment: 'alice/comment-1'}),
+      undefined,
+    )
+    act(() => links[1]!.click())
+    expect(openRoute).toHaveBeenCalledWith(
+      expect.objectContaining({key: 'profile', id: expect.objectContaining({uid: 'alice'}), tab: 'profile'}),
+      undefined,
+    )
+  })
+
+  it('marks a plain document pin active for the same document regardless of version context', () => {
+    renderWithPinActions([makePinItem('hm://site/guide?v=v-guide&l', 0)], {}, hmId('site', {path: ['guide']}))
+
+    expect(container.querySelector('[aria-label="Pinned items"] a')?.getAttribute('aria-current')).toBe('page')
+  })
+
+  it('unpins a row from its hover control', () => {
+    const pin = makePinItem('hm://site/guide', 0)
+    const actions = renderWithPinActions([pin])
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Unpin guide"]')!
+    act(() => button.click())
+    expect(actions.onUnpinItem).toHaveBeenCalledWith(pin)
+  })
+
+  it('reorders pins by dropping one row after another', () => {
+    const actions = renderWithPinActions([makePinItem('hm://site/first', 0), makePinItem('hm://site/second', 1)])
+    const secondRow = container.querySelector('[data-pin-key="hm://site/second"]')!
+    const secondDropTarget = dndState.dropTargets[1]
+
+    expect(secondDropTarget).toBeTruthy()
+    act(() => {
+      secondDropTarget.onDrop({
+        source: {data: {type: 'sidebar-pin', pinKey: 'hm://site/first'}},
+        self: {data: {edge: 'after'}},
+        location: {current: {dropTargets: [{element: secondRow}]}},
+      })
+    })
+
+    expect(actions.onReorderPins).toHaveBeenCalledWith({spaceUid: 'site', fromIndex: 0, toIndex: 1})
+  })
+
+  it('reorders pins with Alt plus arrow keys and announces the move', () => {
+    const actions = renderWithPinActions([makePinItem('hm://site/first', 0), makePinItem('hm://site/second', 1)])
+    const handle = container.querySelector<HTMLButtonElement>('button[aria-label="Reorder first"]')!
+    act(() => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', altKey: true, bubbles: true}))
+    })
+    expect(actions.onReorderPins).toHaveBeenCalledWith({spaceUid: 'site', fromIndex: 0, toIndex: 1})
+    expect(container.textContent).toContain('Moved first to position 2 of 2')
+  })
+
+  it('hides the pinned section while document filtering is active', () => {
+    const guide = makeDoc(['guide'], 'Guide')
+    setDirectory({directory: [guide], drafts: []})
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <Routing>
+            <DocumentActionsProvider
+              pins={[makePinItem('hm://site/guide', 0)]}
+              isPinned={() => false}
+              onPinToggle={vi.fn()}
+              onUnpinItem={vi.fn()}
+              onReorderPins={vi.fn()}
+            >
+              <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} searchVisible />
             </DocumentActionsProvider>
           </Routing>
         </TooltipProvider>,
       ),
     )
-  }
+    expect(container.querySelector('[aria-label="Pinned items"]')).not.toBeNull()
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Filter documents"]')!
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setValue?.call(input, 'guide')
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    expect(container.querySelector('[aria-label="Pinned items"]')).toBeNull()
+  })
 
-  it('renders no Pin control and no Pinned section even when legacy pin actions are provided', () => {
-    renderWithLegacyPinActions()
+  it('pins navigation rows, including cross-space links, through the desktop pin action', () => {
+    makeDoc(['guide'], 'Guide')
+    const external = makeDoc(['research'], 'Research', 'DEFAULT', {space: 'other-space'})
+    external.version = 'v-research'
+    setCards('hm://site', ['hm://site/guide', external.id.id])
+    const actions = renderWithPinActions([])
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Pin "]'))
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Pin Guide', 'Pin Research'])
+    act(() => buttons[1]!.click())
+    expect(actions.onPinToggle).toHaveBeenCalledWith('hm://other-space/research?v=v-research&l', {title: 'Research'})
+  })
+
+  it('pins matching search-result rows', () => {
+    const guide = makeDoc(['guide'], 'Guide')
+    guide.version = 'v-guide'
+    setDirectory({directory: [guide], drafts: []})
+    const actions = renderWithPinActions([])
+    act(() =>
+      root.render(
+        <TooltipProvider>
+          <Routing>
+            <DocumentActionsProvider
+              pins={[]}
+              isPinned={() => false}
+              onPinToggle={actions.onPinToggle}
+              onUnpinItem={vi.fn()}
+              onReorderPins={vi.fn()}
+            >
+              <SiteFileBrowser siteId={hmId('site')} activeDocumentId={null} searchVisible />
+            </DocumentActionsProvider>
+          </Routing>
+        </TooltipProvider>,
+      ),
+    )
+    const input = container.querySelector<HTMLInputElement>('[aria-label="Filter documents"]')!
+    act(() => {
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      setValue?.call(input, 'guide')
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    })
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Pin Guide"]')!
+    act(() => button.click())
+    expect(actions.onPinToggle).toHaveBeenCalledWith('hm://site/guide?v=v-guide&l', {title: 'Guide'})
+  })
+
+  it('renders no pinned section or row pin controls when the platform does not supply pin actions', () => {
+    const guide = makeDoc(['guide'], 'Guide')
+    guide.version = 'v1'
+    setCards('hm://site', [guide.id.id])
+    render()
     expect(container.textContent).toContain('Guide')
-    expect(container.querySelector('[aria-label="Pinned documents"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Pinned items"]')).toBeNull()
     expect(container.querySelector('[aria-label^="Pin "]')).toBeNull()
     expect(container.querySelector('[aria-label^="Unpin "]')).toBeNull()
-    // The Library and Home entries the sidebar always renders are still present.
-    expect(Array.from(container.querySelectorAll('a')).some((a) => a.textContent?.includes('Library'))).toBe(true)
-    expect(Array.from(container.querySelectorAll('a')).some((a) => a.textContent?.trim() === 'Home')).toBe(true)
   })
 })

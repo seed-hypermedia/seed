@@ -138,7 +138,7 @@ function isTriggeredSession(session: SessionInfo): boolean {
  * an agent is a document, made from the New menu of a space's home document.
  *
  * Shared between desktop and web: on both it lives in the side panel beside the page, which it
- * shares with Activity (on desktop also Bookmarks), toggled from the space or site header.
+ * shares with Activity, toggled from the space or site header.
  * Everything host-specific — signing, navigation, the account, the rich editor — comes through the
  * agents platform seam.
  */

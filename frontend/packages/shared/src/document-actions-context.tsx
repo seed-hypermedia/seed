@@ -1,6 +1,13 @@
 import {createContext, PropsWithChildren, useContext, useMemo} from 'react'
 import {HMDocument, HMListedDraft, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
+import type {PinComment, PinItem} from './models/pins'
 import type {DocumentCardActionOrigin} from './utils/document-actions'
+
+export type PinActionOptions = {
+  title?: string
+  comment?: PinComment
+  currentSpaceUid?: string | null
+}
 
 export type DocumentActionsContextValue = {
   // Account info — card checks ownership/capabilities itself
@@ -8,12 +15,12 @@ export type DocumentActionsContextValue = {
   myAccountIds?: string[]
   canWriteDocument?: (id: UnpackedHypermediaId) => boolean
 
-  // Bookmark
-  isBookmarked?: (id: UnpackedHypermediaId) => boolean
-  onBookmarkToggle?: (
-    id: UnpackedHypermediaId,
-    metadata?: {title: string; commentId: string; targetUrl: string; authorAccountId: string},
-  ) => void
+  // Pins (desktop supplies these; web intentionally leaves them undefined)
+  pins?: PinItem[]
+  isPinned?: (url: string, options?: PinActionOptions) => boolean
+  onPinToggle?: (url: string, options?: PinActionOptions) => void
+  onUnpinItem?: (pin: PinItem) => void
+  onReorderPins?: (input: {spaceUid: string; fromIndex: number; toIndex: number}) => void
 
   // Document actions — dialogs hoisted to provider
   onEditDocument?: (id: UnpackedHypermediaId, existingDraftId?: string) => void
@@ -39,8 +46,11 @@ export function DocumentActionsProvider({children, ...value}: PropsWithChildren<
       value.selectedAccountUid,
       value.myAccountIds,
       value.canWriteDocument,
-      value.isBookmarked,
-      value.onBookmarkToggle,
+      value.pins,
+      value.isPinned,
+      value.onPinToggle,
+      value.onUnpinItem,
+      value.onReorderPins,
       value.onEditDocument,
       value.onMoveDocument,
       value.onDeleteDocument,

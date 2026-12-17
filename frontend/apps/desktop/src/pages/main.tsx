@@ -2,7 +2,6 @@ import {useAppContext, useListen} from '@/app-context'
 import {ActivityPanelOutlet, ActivityPanelProvider} from '@shm/ui/activity-panel-layout'
 import {getNavigationResourceKey, NavigationRouteBoundary} from '../utils/navigation-route-boundary'
 
-import {BookmarksPanel, BookmarksPanelProvider, useBookmarksPanel} from '@/components/bookmarks-panel'
 import {CloseButton} from '@/components/window-controls'
 import appError from '@/errors'
 import {ipc} from '@/ipc'
@@ -121,7 +120,7 @@ type AccessoryAssistant = {
   onClose: () => void
 }
 
-/** Renders the main desktop app window; Agents, Bookmarks and Activity share one side panel. */
+/** Renders the main desktop app window; Agents and Activity share one side panel. */
 export default function Main({className}: {className?: string}) {
   const navR = useNavRoute()
   const navigate = useNavigate()
@@ -281,56 +280,54 @@ export default function Main({className}: {className?: string}) {
       <div className="min-h-0 flex-1">
         <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto]">
           <ActivityPanelProvider>
-            <BookmarksPanelProvider>
-              <SidebarContextProvider>
-                <DesktopDraftBreadcrumbProvider>
-                  <CreateSpaceProvider open={createSpaceDialog.open}>
-                    {titlebar}
-                    <PanelContent assistant={accessoryAssistant}>
-                      {sidebar}
-                      <Panel id="page">
-                        <div className="flex h-full min-h-0 flex-col">
-                          <div className="min-h-0 flex-1">
-                            <ErrorBoundary
-                              resetKeys={[routeKey]}
-                              FallbackComponent={RootAppError}
-                              onReset={() => {
-                                window.location.reload()
-                              }}
-                            >
-                              {/* Route-scoped suspense: a page chunk still loading shows its own placeholder
+            <SidebarContextProvider>
+              <DesktopDraftBreadcrumbProvider>
+                <CreateSpaceProvider open={createSpaceDialog.open}>
+                  {titlebar}
+                  <PanelContent assistant={accessoryAssistant}>
+                    {sidebar}
+                    <Panel id="page">
+                      <div className="flex h-full min-h-0 flex-col">
+                        <div className="min-h-0 flex-1">
+                          <ErrorBoundary
+                            resetKeys={[routeKey]}
+                            FallbackComponent={RootAppError}
+                            onReset={() => {
+                              window.location.reload()
+                            }}
+                          >
+                            {/* Route-scoped suspense: a page chunk still loading shows its own placeholder
                         inside the panel. Without this, the lazy import suspends all the way to the
                         root boundary and the whole window — chrome included — becomes a spinner. */}
-                              <Suspense fallback={<Fallback />}>
-                                {(browserMounted || navR.key === 'web') && <WebBrowser />}
-                              </Suspense>
-                              {navR.key !== 'web' && (
-                                <NavigationRouteBoundary routeKey={resourceKey} fallback={<Fallback />}>
-                                  <AssistantPanelToggleContext.Provider value={assistantPanelToggle}>
-                                    <NotificationInboxProvider value={DesktopNotificationInbox}>
-                                      <PageComponent />
-                                    </NotificationInboxProvider>
-                                  </AssistantPanelToggleContext.Provider>
-                                </NavigationRouteBoundary>
-                              )}
-                            </ErrorBoundary>
-                          </div>
+                            <Suspense fallback={<Fallback />}>
+                              {(browserMounted || navR.key === 'web') && <WebBrowser />}
+                            </Suspense>
+                            {navR.key !== 'web' && (
+                              <NavigationRouteBoundary routeKey={resourceKey} fallback={<Fallback />}>
+                                <AssistantPanelToggleContext.Provider value={assistantPanelToggle}>
+                                  <NotificationInboxProvider value={DesktopNotificationInbox}>
+                                    <PageComponent />
+                                  </NotificationInboxProvider>
+                                </AssistantPanelToggleContext.Provider>
+                              </NavigationRouteBoundary>
+                            )}
+                          </ErrorBoundary>
                         </div>
-                      </Panel>
-                      <DesktopAccessoryPanel assistant={accessoryAssistant} />
-                    </PanelContent>
-                  </CreateSpaceProvider>
-                </DesktopDraftBreadcrumbProvider>
-                {createSpaceDialog.content}
+                      </div>
+                    </Panel>
+                    <DesktopAccessoryPanel assistant={accessoryAssistant} />
+                  </PanelContent>
+                </CreateSpaceProvider>
+              </DesktopDraftBreadcrumbProvider>
+              {createSpaceDialog.content}
 
-                <Footer />
+              <Footer />
 
-                <AutoUpdater />
-                <ShapeHomeAnnouncementDialog />
-                <ConfirmConnectionDialog />
-                <HypermediaHighlight />
-              </SidebarContextProvider>
-            </BookmarksPanelProvider>
+              <AutoUpdater />
+              <ShapeHomeAnnouncementDialog />
+              <ConfirmConnectionDialog />
+              <HypermediaHighlight />
+            </SidebarContextProvider>
           </ActivityPanelProvider>
         </div>
       </div>
@@ -340,12 +337,11 @@ export default function Main({className}: {className?: string}) {
 
 function DesktopAccessoryPanel({assistant}: {assistant: AccessoryAssistant}) {
   const saved = useSavedPanelLayout('desktop-accessory', ['page', 'bookmarks'])
-  const bookmarks = useBookmarksPanel()
   const route = useNavRoute()
   const navigate = useNavigate()
   const replaceNavigate = useNavigate('replace')
   const activityOpen = getRoutePanel(route)?.key === 'feed'
-  // Agents, Bookmarks and Activity share one slot: whichever opens last closes the others.
+  // Agents and Activity share one slot: whichever opens last closes the other.
   const active = useSidePanelSlot([
     [
       'activity',
@@ -356,12 +352,10 @@ function DesktopAccessoryPanel({assistant}: {assistant: AccessoryAssistant}) {
         },
       },
     ],
-    ['bookmarks', {open: bookmarks.isOpen, close: bookmarks.close}],
     ['assistant', {open: assistant.open, close: assistant.onClose}],
   ])
   const close = () => {
     if (activityOpen && 'panel' in route) navigate({...route, panel: null})
-    else if (bookmarks.isOpen) bookmarks.close()
     else assistant.onClose()
   }
   return (
@@ -380,9 +374,7 @@ function DesktopAccessoryPanel({assistant}: {assistant: AccessoryAssistant}) {
           active={active}
           panels={{
             activity: {render: () => <ActivityPanelOutlet />},
-            bookmarks: {render: () => <BookmarksPanel />},
-            // The assistant stays mounted once opened so its chat survives switching to
-            // Bookmarks or Activity.
+            // The assistant stays mounted once opened so its chat survives switching to Activity.
             assistant: {
               keepMounted: true,
               render: () =>
@@ -445,7 +437,6 @@ function ConfirmConnectionDialog() {
 function PanelContent({children, assistant}: {children: ReactNode; assistant: AccessoryAssistant}) {
   const saved = useSavedPanelLayout('desktop-accessory', ['page', 'bookmarks'])
   const ctx = useSidebarContext()
-  const bookmarksPanel = useBookmarksPanel()
   const route = useNavRoute()
   const navigate = useNavigate()
   const activityOpen = getRoutePanel(route)?.key === 'feed'
@@ -482,7 +473,6 @@ function PanelContent({children, assistant}: {children: ReactNode; assistant: Ac
         )
         if (layout.bookmarks === 0) {
           if (activityOpen && 'panel' in route) navigate({...route, panel: null})
-          else if (bookmarksPanel.isOpen) bookmarksPanel.close()
           else if (assistant.open) assistant.onClose()
         }
         const width = (meta.requestedLayout ?? layout).sidebar
