@@ -35,6 +35,7 @@ import {readAccountActivityOrder} from './app-account-activity'
 import {isAnyWindowFocused, onAppFocusChange} from './app-focus'
 import {appInvalidateQueries, getInvalidationTargetWindowCount} from './app-invalidation'
 import {t} from './app-trpc'
+import {perfDebugHooks} from './perf-debug-hooks'
 
 // ============ Profile instrumentation ============
 
@@ -234,7 +235,11 @@ function clearRedirectTargets(subscriptionKey: string) {
 
 function getOrCreateDiscoveryStream(entityId: string) {
   if (!state.discoveryStreams.has(entityId)) {
-    const [write, stream] = writeableStateStream<DiscoveryState | null>(null)
+    const [writeState, stream] = writeableStateStream<DiscoveryState | null>(null)
+    const write: typeof writeState = (value) => {
+      perfDebugHooks.onDiscoveryWrite?.(entityId)
+      return writeState(value)
+    }
     state.discoveryStreams.set(entityId, {write, stream})
   }
   return state.discoveryStreams.get(entityId)!
@@ -272,6 +277,7 @@ function updateAggregatedDiscoveryState() {
     }
   })
 
+  perfDebugHooks.onDiscoveryWrite?.('aggregated')
   writeAggregatedDiscovery({
     activeCount,
     tombstoneCount,

@@ -18,6 +18,7 @@ import (
 	"seed/backend/util/dqb"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
+	"seed/backend/util/syncperf"
 
 	blocks "github.com/ipfs/go-block-format"
 	"github.com/ipfs/go-cid"
@@ -158,6 +159,10 @@ type requester struct {
 	// Writes that arrive during the sync can close an area or change its
 	// server, so every round asks again before sending anything about it.
 	mayPull func(context.Context, blob.Area) (bool, error)
+
+	// perf describes this sync for a performance capture. It is nil unless
+	// one is being taken.
+	perf *syncperf.PeerSync
 }
 
 // allowedRanges keeps the ranges in areas this node still pulls from the peer.
@@ -206,6 +211,10 @@ func (rq *requester) reconcile(ctx context.Context, ranges []syncRange) error {
 	for round := 0; len(pending) > 0; round++ {
 		if round >= maxReconcileRounds {
 			return fmt.Errorf("too many rounds of reconciliation")
+		}
+
+		if rq.perf != nil {
+			rq.perf.Rounds++
 		}
 
 		var err error
@@ -959,6 +968,25 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		MSyncOutcomeTotal.WithLabelValues(classifySyncOutcome(lastPhase, err)).Inc()
 	}()
 
+	// Only while a performance capture is being taken. Otherwise this one
+	// check is all that it costs.
+	var perf *syncperf.PeerSync
+
+	if sqlitex.PerfDebugActive() {
+		perf = &syncperf.PeerSync{
+			Start:   time.Now(),
+			Peer:    pid.String(),
+			Space:   commonSpace(eids),
+			Trigger: syncTrigger(ctx),
+			Scopes:  len(eids),
+		}
+
+		defer func() {
+			perf.Phase, perf.Total, perf.Failed = lastPhase, time.Since(perf.Start), err != nil
+			syncperf.RecordPeerSync(*perf)
+		}()
+	}
+
 	// Can't sync with self.
 	if s.host.Network().LocalPeer() == pid {
 		return fmt.Errorf("can't sync with self")
@@ -1056,6 +1084,18 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		return s.index.PeerCanRead(ctx, pid, a)
 	}
 
+	if perf != nil {
+		ask := mayPull
+		mayPull = func(ctx context.Context, a blob.Area) (bool, error) {
+			start := time.Now()
+			ok, err := ask(ctx, a)
+			perf.AccessChecks++
+			perf.AccessTime += time.Since(start)
+
+			return ok, err
+		}
+	}
+
 	pullable := func(a blob.Area) (bool, error) {
 		key := string(a.Node())
 		if ok, found := pulled[key]; found {
@@ -1109,6 +1149,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 		log:     s.log.With(zap.String("peer", pid.String())),
 		done:    make(map[string]bool),
 		mayPull: mayPull,
+		perf:    perf,
 
 		fetchedWhole: make(map[string]bool),
 	}
@@ -1137,6 +1178,10 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 
 	lastPhase = "reconcile_rpc"
 	reconcileStart := time.Now()
+
+	if perf != nil {
+		perf.Areas, perf.Ranges = len(areas), len(ranges)
+	}
 
 	synced := ranges
 	if err := rq.reconcile(ctx, ranges); err != nil {
@@ -1224,9 +1269,17 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			continue
 		}
 
+		if perf != nil {
+			perf.FileLookups++
+		}
+
 		if err := rq.fetchFiles(ctx, a, synced, !skipBulk); err != nil {
 			return err
 		}
+	}
+
+	if perf != nil {
+		perf.FileTime, perf.Missing = time.Since(fileStart), rq.wants
 	}
 
 	MSyncPeerPhaseSeconds.WithLabelValues("file_fetch").Observe(time.Since(fileStart).Seconds())
@@ -1234,6 +1287,18 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	prog.recordReconcile(rq.wants)
 
 	return nil
+}
+
+// syncTrigger names the kind of discovery ctx belongs to.
+func syncTrigger(ctx context.Context) string {
+	switch {
+	case isExhaustiveWave(ctx):
+		return "exhaustive"
+	case isHotDiscovery(ctx):
+		return "on screen"
+	default:
+		return "background"
+	}
 }
 
 // memberKeys returns the keys this node holds of private members of the

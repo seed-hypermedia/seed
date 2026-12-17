@@ -18,6 +18,8 @@ import (
 	"seed/backend/keyline"
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
+	"seed/backend/util/sqlite/sqlitex"
+	"seed/backend/util/syncperf"
 
 	"github.com/ipfs/boxo/ipld/merkledag"
 	blocks "github.com/ipfs/go-block-format"
@@ -218,6 +220,28 @@ func TestPullAsksAboutClosedAreasOnlyPeersThatReadThem(t *testing.T) {
 	require.NotEmpty(t, client.asked[stranger], "the stranger is still asked about the open areas")
 	require.NotContains(t, client.asked[stranger], blob.AreaPrivate, "a stranger must learn nothing about the private area")
 	require.Contains(t, client.asked[member], blob.AreaPrivate, "a peer speaking for a member is asked about the private area")
+
+	rows, _ := syncperf.TakePeerSyncs()
+	require.Empty(t, rows, "syncs are described only while a performance capture is taken")
+
+	// Any scope is slow enough now, and starts one.
+	sqlitex.SetPerfDebugThreshold(1)
+	t.Cleanup(func() { sqlitex.SetPerfDebugThreshold(0) })
+	require.NoError(t, svc.syncWithPeer(t.Context(), member, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+	require.True(t, sqlitex.PerfDebugActive())
+	require.NoError(t, svc.syncWithPeer(t.Context(), member, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+
+	rows, dropped := syncperf.TakePeerSyncs()
+	require.Len(t, rows, 1)
+	require.Zero(t, dropped)
+	require.Equal(t, member.String(), rows[0].Peer)
+	require.Equal(t, alice.Account.Principal().String(), rows[0].Space)
+	require.Equal(t, "background", rows[0].Trigger)
+	require.Positive(t, rows[0].AccessChecks)
+	require.Positive(t, rows[0].Rounds)
+	require.Positive(t, rows[0].FileLookups)
+	require.Positive(t, rows[0].Total)
+	require.False(t, rows[0].Failed)
 }
 
 // recordingSyncingClient records which areas each peer is asked about, and

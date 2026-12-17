@@ -27,6 +27,7 @@ import {grpcClient} from './grpc-client'
 import {ipc} from './ipc'
 import Main from './pages/main'
 import type {AppInfoType} from './preload'
+import type {ProbeStep} from './perf-debug/window-probe'
 import './root.css'
 import './tailwind.css'
 
@@ -178,6 +179,10 @@ function useDarkMode(): boolean {
 // Register the desktop QueryClient so shared invalidateQueries() works
 registerQueryClient(queryClient)
 
+// Answers the recorder in perf-debug/ when the app has become slow. Nothing of it is loaded before that.
+window.perfDebugProbe = async (step, watchMs) =>
+  (await import('./perf-debug/window-probe')).probeWindow(step, queryClient, watchMs)
+
 // Register the desktop adapter for the shared Agents UI, before any agents page renders
 registerDesktopAgentsPlatform()
 // Custom HTML pages on desktop: the main process serves the HTML folder under its own scheme.
@@ -229,6 +234,7 @@ onQueryCacheError((error, query) => {
 // Add window interface extension
 declare global {
   interface Window {
+    perfDebugProbe?: (step: ProbeStep, watchMs?: number) => Promise<unknown>
     appWindowEvents?: {
       subscribe: (handler: (event: AppWindowEvent) => void) => () => void
     }
