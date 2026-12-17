@@ -20,6 +20,7 @@ export interface PlaceholderOptions {
   isFilterClass: string
   hasAnchorClass: string
   emptyGridCellClass: string
+  currentEmptyBlockClass: string
   placeholder:
     | ((PlaceholderProps: {editor: Editor; node: ProsemirrorNode; pos: number; hasAnchor: boolean}) => string)
     | string
@@ -39,6 +40,7 @@ export const Placeholder = Extension.create<PlaceholderOptions>({
       isFilterClass: 'is-filter',
       hasAnchorClass: 'has-anchor',
       emptyGridCellClass: 'is-empty-grid-cell',
+      currentEmptyBlockClass: 'is-current-empty-block',
       placeholder: 'Write something …',
       showOnlyWhenEditable: true,
       showOnlyCurrent: true,
@@ -91,8 +93,25 @@ export const Placeholder = Extension.create<PlaceholderOptions>({
                 hasAnchor && isEmpty && menuState?.triggerCharacter === '' && menuState?.active
               const showsFirstBlockPlaceholder = isEmpty && isFirstTopLevelBlockContent
               const showsGridCellPlaceholder = isEmpty && node.type.name === 'paragraph' && isGridCellContent(doc, pos)
+              // The tip next to the inline + button: the cursor's own empty
+              // paragraph, when it isn't already covered by another placeholder
+              // (first block, slash filter, grid cell) and isn't inside a table
+              // cell (mirrors InlineAddBlockButton's table exclusion).
+              const showsCurrentBlockPlaceholder =
+                hasAnchor &&
+                isEmpty &&
+                node.type.name === 'paragraph' &&
+                !showsFilterPlaceholder &&
+                !isGridCellContent(doc, pos) &&
+                !isInTableCell(doc, pos) &&
+                !isFirstTopLevelBlockContent
 
-              if (showsFirstBlockPlaceholder || showsFilterPlaceholder || showsGridCellPlaceholder) {
+              if (
+                showsFirstBlockPlaceholder ||
+                showsFilterPlaceholder ||
+                showsGridCellPlaceholder ||
+                showsCurrentBlockPlaceholder
+              ) {
                 const classes: string[] = []
 
                 if (showsGridCellPlaceholder) {
@@ -106,6 +125,10 @@ export const Placeholder = Extension.create<PlaceholderOptions>({
                   if (this.editor.isEmpty) {
                     classes.push(this.options.emptyEditorClass)
                   }
+                }
+
+                if (showsCurrentBlockPlaceholder) {
+                  classes.push(this.options.currentEmptyBlockClass)
                 }
 
                 if (hasAnchor) {
@@ -167,4 +190,16 @@ function isGridCellContent(doc: ProsemirrorNode, pos: number) {
   if ($pos.depth < 1 || $pos.parent.type.name !== 'blockNode') return false
   const group = $pos.node($pos.depth - 1)
   return group.type.name === 'blockChildren' && group.attrs.listType === 'Grid'
+}
+
+/** Whether the block content node at `pos` is inside a table cell or header. */
+function isInTableCell(doc: ProsemirrorNode, pos: number) {
+  const $pos = doc.resolve(pos)
+  for (let d = $pos.depth; d > 0; d--) {
+    const ancestor = $pos.node(d)
+    if (ancestor.type.name === 'tableCell' || ancestor.type.name === 'tableHeader') {
+      return true
+    }
+  }
+  return false
 }
