@@ -26,7 +26,6 @@ export type DocumentMetadataAffordanceButtonsProps = {
 
 export type EditableDocumentMetadataFieldsProps = {
   name: string
-  /** Home title. When unset on a published home, the space name readers see is shown instead. */
   intro?: string
   summary: string
   metadata?: Pick<HMMetadata, 'icon' | 'cover' | 'summary'> | null
@@ -37,7 +36,7 @@ export type EditableDocumentMetadataFieldsProps = {
   titleClassName?: string
   summaryClassName?: string
   isHomeDocument?: boolean
-  /** Keep an empty summary editable, and the introduction empty, until the home's first publication. */
+  /** Keep an empty summary editable until the home's first publication. */
   showEmptySummary?: boolean
   focusTitleOnMount?: boolean
   onCancelEdit?: () => void
@@ -262,7 +261,7 @@ export function EditableDocumentMetadataFields({
   const [hovered, setHovered] = useState(false)
   const [summaryFocused, setSummaryFocused] = useState(false)
   const summaryText = summary ?? ''
-  const titleText = isHomeDocument ? intro ?? (showEmptySummary ? '' : name) : name
+  const titleText = isHomeDocument ? intro ?? '' : name
   const titleCounterId = useId()
   const summaryCounterId = useId()
   const showSummaryInput = showEmptySummary || !!summaryText || summaryRequested || summaryFocused
