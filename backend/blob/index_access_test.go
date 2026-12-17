@@ -5,6 +5,8 @@ import (
 	"seed/backend/storage"
 	"seed/backend/util/cclock"
 	"seed/backend/util/must"
+	"seed/backend/util/sqlite"
+	"seed/backend/util/sqlite/sqlitex"
 	"testing"
 	"time"
 
@@ -45,6 +47,40 @@ func TestPeerCanReadAreaNothingIsPlacedInYet(t *testing.T) {
 	private := Area{Space: alice.Account.Principal(), Kind: AreaPrivate}
 	require.True(t, must.Do2(idx.PeerCanRead(t.Context(), member, private)), "a peer speaking for the owner reads the empty private area")
 	require.False(t, must.Do2(idx.PeerCanRead(t.Context(), stranger, private)), "a stranger doesn't")
+}
+
+// CanRead answers for a public area without asking the database, so what the
+// database would say must always be yes: for a space this node knows nothing
+// of, for a public space, and for one whose Profile made it private.
+func TestPublicAreaIsAlwaysOpen(t *testing.T) {
+	alice := coretest.NewTester("alice").Account
+	clock := cclock.New()
+
+	db := storage.MakeTestDB(t)
+	idx, err := OpenIndex(t.Context(), db, zap.NewNop())
+	require.NoError(t, err)
+
+	public := Area{Space: alice.Principal(), Kind: AreaPublic}
+	closed := Area{Space: alice.Principal(), Kind: AreaDefault}
+
+	stored := func(a Area) bool {
+		return must.Do2(sqlitex.Read(t.Context(), db, func(conn *sqlite.Conn) (bool, error) {
+			return canRead(conn, a)
+		}))
+	}
+
+	require.True(t, stored(public), "unknown space")
+
+	for _, private := range []bool{false, true} {
+		profile, err := NewProfile(alice, "Alice", "", "", ProfileSettings{Private: private}, clock.MustNow())
+		require.NoError(t, err)
+		require.NoError(t, idx.Place(t.Context(), Send{Area: public, Origin: OriginLocal}, []blocks.Block{profile}))
+
+		require.True(t, stored(public), "private: %v", private)
+		require.True(t, must.Do2(idx.IsOpen(t.Context(), public)), "private: %v", private)
+		require.Equal(t, !private, stored(closed), "the Profile must decide the default area")
+		require.Equal(t, !private, must.Do2(idx.IsOpen(t.Context(), closed)))
+	}
 }
 
 // TestCanPeerAccessCIDServesOnlyOpenPlacements checks what bitswap gives out:

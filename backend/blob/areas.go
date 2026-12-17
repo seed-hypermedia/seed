@@ -302,7 +302,16 @@ var qSpaceKnown = dqb.Str(`
 `)
 
 // CanRead reports whether any of the principals, or everyone, reads the area.
+//
+// Everyone always reads a public area: applySpaceReaders says so whatever the
+// space's Profiles say, and so does canRead for a space this node knows
+// nothing of. So that answer needs no database. Syncing asks it about every
+// account that signed something in a space, many times a second.
 func (idx *Index) CanRead(ctx context.Context, a Area, principals ...keyline.Node) (bool, error) {
+	if a.Kind == AreaPublic {
+		return true, nil
+	}
+
 	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
 		return canRead(conn, a, principals...)
 	})

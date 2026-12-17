@@ -466,6 +466,69 @@ func TestPullStopsAskingAboutAreasThatClose(t *testing.T) {
 	require.Equal(t, 1, peerClient.defaultChecks, "after the area closed, the peer must not be asked about it again")
 }
 
+// A sync follows everyone who signed something in the space, so what it does
+// per person runs thousands of times a second on a node with many spaces.
+// When nothing is new, more people must not mean more reads.
+func TestSyncReadsDontGrowWithSigners(t *testing.T) {
+	readsWith := func(signers int) uint64 {
+		alice := coretest.NewTester("alice").Account
+		self := coretest.NewTester("bob").Device.PeerID()
+		peerID := coretest.NewTester("carol").Device.PeerID()
+		clock := cclock.New()
+
+		db := storage.MakeTestDB(t)
+		idx, err := blob.OpenIndex(t.Context(), db, zap.NewNop())
+		require.NoError(t, err)
+		idx.PlaceOnPutForTests()
+
+		change, err := blob.NewChange(alice, cid.Undef, nil, 0, blob.ChangeBody{}, clock.MustNow())
+		require.NoError(t, err)
+		ref, err := blob.NewRef(alice, 0, change.CID, alice.Principal(), "", []cid.Cid{change.CID}, clock.MustNow(), blob.VisibilityDefault)
+		require.NoError(t, err)
+
+		blks := []blocks.Block{change, ref}
+
+		for range signers {
+			kp, err := core.GenerateKeyPair(core.Ed25519, rand.Reader)
+			require.NoError(t, err)
+
+			profile, err := blob.NewProfile(kp, "Someone", "", "", blob.ProfileSettings{}, clock.MustNow())
+			require.NoError(t, err)
+			comment, err := blob.NewComment(kp, "", kp.Principal(), alice.Principal(), "", []cid.Cid{change.CID}, cid.Undef, cid.Undef,
+				[]blob.CommentBlock{{Block: blob.Block{Type: "paragraph", Text: "hi"}}}, blob.VisibilityDefault, clock.MustNow())
+			require.NoError(t, err)
+
+			blks = append(blks, profile, comment)
+		}
+
+		require.NoError(t, idx.PutMany(t.Context(), blks))
+
+		client := &recordingSyncingClient{asked: make(map[peer.ID][]blob.AreaKind)}
+		svc := &Service{
+			cfg:         config.Syncing{TimeoutPerPeer: time.Minute},
+			log:         zap.NewNop(),
+			db:          db,
+			index:       idx,
+			host:        &fakeSelfHost{id: self},
+			peerBackoff: newPeerBackoff(),
+			rbsrClient: func(_ context.Context, pid peer.ID, _ ...multiaddr.Multiaddr) (p2p.SyncingClient, error) {
+				return client.forPeer(pid), nil
+			},
+		}
+
+		before := sqlitex.ReadsForTests()
+		eids := map[string]entityScope{"hm://" + alice.Principal().String(): {Recursive: true}}
+		require.NoError(t, svc.syncWithPeer(t.Context(), peerID, eids, &Progress{}, nil, nil, &sync.Map{}, nil))
+
+		require.Greater(t, len(client.asked[peerID]), signers, "the sync must have followed every signer")
+
+		return sqlitex.ReadsForTests() - before
+	}
+
+	few, many := readsWith(2), readsWith(60)
+	require.Equal(t, few, many, "a sync that finds nothing new must not read more because more people signed")
+}
+
 // closingPeerClient answers a sync as a peer whose public area holds a
 // Profile, and whose default area never matches the requester's.
 type closingPeerClient struct {

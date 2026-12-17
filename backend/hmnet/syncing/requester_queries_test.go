@@ -232,30 +232,37 @@ func TestFileWantsListWhatTheAreaLacks(t *testing.T) {
 
 	rq := &requester{s: &Service{db: db}}
 
-	wants, err := rq.fileWants(t.Context(), area, []syncRange{indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a"))})
+	synced := []syncRange{
+		indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a")),
+		indexRange(other, blob.SyncIndexKey(blob.IndexDoc, "/a")),
+	}
+
+	wants, err := rq.fileWants(t.Context(), synced)
 	require.NoError(t, err)
 
 	raw := func(c cid.Cid) cid.Cid { return cid.NewCidV1(cid.Raw, c.Hash()) }
 	root := cid.NewCidV1(cid.DagProtobuf, file.Cid().Hash())
 
+	require.Len(t, wants, 1, "the other area lacks nothing, so it's left out")
+	require.Equal(t, area, wants[0].area)
 	require.ElementsMatch(t, []fileWant{
 		{root: root, block: raw(elsewhere.Cid())},
 		{root: root, block: raw(lacking.Cid())},
 		{root: raw(image.Cid()), block: raw(image.Cid())},
-	}, wants)
+	}, wants[0].wants)
 
 	// Once the area holds them all, the range lacks nothing, until a new write
 	// in it links a file the node lacks.
 	require.NoError(t, idx.Place(t.Context(), send, []blocks.Block{elsewhere, lacking, image}))
 
-	wants, err = rq.fileWants(t.Context(), area, []syncRange{indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a"))})
+	wants, err = rq.fileWants(t.Context(), synced)
 	require.NoError(t, err)
 	require.Empty(t, wants)
 
 	added := merkledag.NewRawNode([]byte("a new image"))
 	require.NoError(t, idx.Place(t.Context(), send, document("/a", added.Cid())))
 
-	wants, err = rq.fileWants(t.Context(), area, []syncRange{indexRange(area, blob.SyncIndexKey(blob.IndexDoc, "/a"))})
+	wants, err = rq.fileWants(t.Context(), synced)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []fileWant{{root: raw(added.Cid()), block: raw(added.Cid())}}, wants)
+	require.Equal(t, []areaWants{{area: area, wants: []fileWant{{root: raw(added.Cid()), block: raw(added.Cid())}}}}, wants)
 }

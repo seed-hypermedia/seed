@@ -6032,7 +6032,8 @@ func TestServerModeGetRemoteLinkedFile(t *testing.T) {
 	// Alice introduces herself to Bob with her account key, so Bob knows her
 	// peer reads her private area and may ask it for the secret file.
 	{
-		client, err := alice.Net.Client(ctx, bob.Net.AddrInfo().ID)
+		// Bob dialed Alice, so she may not have learned his addresses yet.
+		client, err := alice.Net.Client(ctx, bob.Net.AddrInfo().ID, bob.Net.AddrInfo().Addrs...)
 		require.NoError(t, err)
 		require.NoError(t, syncing.Authenticate(ctx, client, alice.Net.AddrInfo().ID, bob.Net.AddrInfo().ID, aliceKey))
 	}

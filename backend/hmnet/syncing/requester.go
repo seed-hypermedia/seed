@@ -797,50 +797,86 @@ type fileWant struct {
 // maxFileWants bounds the file blocks one sync looks for in an area.
 const maxFileWants = 10_000
 
-// fileWants lists the file blocks this node lacks under the roots that the
-// writes synced in the area link to.
-func (rq *requester) fileWants(ctx context.Context, a blob.Area, synced []syncRange) ([]fileWant, error) {
-	var out []fileWant
+// areaWants is the file blocks this node lacks in an area.
+type areaWants struct {
+	area  blob.Area
+	wants []fileWant
+}
 
-	err := rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
-		id, err := areaID(conn, a)
-		if err != nil || id == 0 {
-			return err
+// fileWants lists, for each area, the file blocks this node lacks under the
+// roots that the writes synced there link to. Areas that lack none are left
+// out. A sync covers an area for every account that signed something in the
+// space, so it looks in all of them in one read.
+func (rq *requester) fileWants(ctx context.Context, synced []syncRange) ([]areaWants, error) {
+	var (
+		areas  []blob.Area
+		ranges = make(map[string][]syncRange)
+	)
+
+	for _, r := range synced {
+		node := string(r.area.Node())
+		if _, ok := ranges[node]; !ok {
+			areas = append(areas, r.area)
 		}
 
-		for _, r := range synced {
-			if !r.area.Equal(a) {
-				continue
-			}
+		ranges[node] = append(ranges[node], r)
+	}
 
-			sum, err := indexesSum(conn, id, r)
+	var out []areaWants
+
+	err := rq.s.db.WithSave(ctx, func(conn *sqlite.Conn) error {
+		for _, a := range areas {
+			wants, err := rq.areaFileWants(conn, a, ranges[string(a.Node())])
 			if err != nil {
 				return err
 			}
 
-			if rq.s.memo.lacksNoFiles(r, sum) {
-				continue
+			if len(wants) > 0 {
+				out = append(out, areaWants{area: a, wants: wants})
 			}
-
-			before := len(out)
-
-			if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
-				out = append(out, fileWant{
-					root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
-					block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
-				})
-				return nil
-			}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
-				return err
-			}
-
-			rq.s.memo.setFiles(r, sum, len(out) == before)
 		}
 
 		return nil
 	})
 
 	return out, err
+}
+
+// areaFileWants is fileWants for the ranges synced in one area.
+func (rq *requester) areaFileWants(conn *sqlite.Conn, a blob.Area, synced []syncRange) ([]fileWant, error) {
+	id, err := areaID(conn, a)
+	if err != nil || id == 0 {
+		return nil, err
+	}
+
+	var out []fileWant
+
+	for _, r := range synced {
+		sum, err := indexesSum(conn, id, r)
+		if err != nil {
+			return nil, err
+		}
+
+		if rq.s.memo.lacksNoFiles(r, sum) {
+			continue
+		}
+
+		before := len(out)
+
+		if err := sqlitex.Exec(conn, qFileWants(), func(stmt *sqlite.Stmt) error {
+			out = append(out, fileWant{
+				root:  cid.NewCidV1(uint64(stmt.ColumnInt64(0)), bytes.Clone(stmt.ColumnBytes(1))), //nolint:gosec
+				block: cid.NewCidV1(uint64(stmt.ColumnInt64(2)), bytes.Clone(stmt.ColumnBytes(3))), //nolint:gosec
+			})
+			return nil
+		}, id, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end), maxFileWants); err != nil {
+			return nil, err
+		}
+
+		rq.s.memo.setFiles(r, sum, len(out) == before)
+	}
+
+	return out, nil
 }
 
 // The file roots (Raw or DagPB) that writes in the indexes of the area ?1 from
@@ -881,16 +917,11 @@ var qFileWants = dqb.Str(`
 	LIMIT ?4
 `)
 
-// fetchFiles fetches the file blocks this node lacks under the roots synced
-// writes link to, by how the writes show them: covers, icons and avatars
-// first, then inline images, then the rest. The rest waits when bulk is
-// false, or when another sync holds the bulk media slot.
-func (rq *requester) fetchFiles(ctx context.Context, a blob.Area, synced []syncRange, bulk bool) error {
-	wants, err := rq.fileWants(ctx, a, synced)
-	if err != nil || len(wants) == 0 {
-		return err
-	}
-
+// fetchFiles fetches the file blocks fileWants found missing in an area, by
+// how the writes show them: covers, icons and avatars first, then inline
+// images, then the rest. The rest waits when bulk is false, or when another
+// sync holds the bulk media slot.
+func (rq *requester) fetchFiles(ctx context.Context, a blob.Area, wants []fileWant, bulk bool) error {
 	roots := make([]cid.Cid, 0, len(wants))
 	for _, w := range wants {
 		roots = append(roots, w.root)
@@ -1253,14 +1284,18 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 	lastPhase = "file_fetch"
 	fileStart := time.Now()
 
-	fileAreas := make(map[string]blob.Area)
-	for _, r := range synced {
-		fileAreas[string(r.area.Node())] = r.area
+	if perf != nil {
+		perf.FileLookups++
 	}
 
-	for _, a := range fileAreas {
+	lacking, err := rq.fileWants(ctx, synced)
+	if err != nil {
+		return err
+	}
+
+	for _, l := range lacking {
 		// Asking for a file says a claim here links it.
-		ok, err := mayPull(ctx, a)
+		ok, err := mayPull(ctx, l.area)
 		if err != nil {
 			return err
 		}
@@ -1269,11 +1304,7 @@ func (s *Service) syncWithPeer(ctx context.Context, pid peer.ID, eids map[string
 			continue
 		}
 
-		if perf != nil {
-			perf.FileLookups++
-		}
-
-		if err := rq.fetchFiles(ctx, a, synced, !skipBulk); err != nil {
+		if err := rq.fetchFiles(ctx, l.area, l.wants, !skipBulk); err != nil {
 			return err
 		}
 	}
