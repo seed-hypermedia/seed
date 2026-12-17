@@ -638,13 +638,14 @@ func (m *rangeMemo) setFiles(r syncRange, sum itemSum, complete bool) {
 func indexesSum(conn *sqlite.Conn, area int64, r syncRange) (itemSum, error) {
 	var out itemSum
 
-	err := sqlitex.Exec(conn, qIndexes(), func(stmt *sqlite.Stmt) error {
+	q, args := indexesQuery(area, r.start, r.end)
+	err := sqlitex.Exec(conn, q, func(stmt *sqlite.Stmt) error {
 		s := itemSum{count: stmt.ColumnInt64(3)}
 		copy(s.sum[:], stmt.ColumnBytes(2))
 		out.add(s)
 
 		return nil
-	}, area, nilIfEmpty(indexPrefix(r.start)), nilIfEmpty(r.end))
+	}, args...)
 
 	return out, err
 }

@@ -48,6 +48,16 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 		return sb.String()
 	}
 
+	t.Run("stored sums seek by area and key", func(t *testing.T) {
+		a, b := blob.SyncIndexKey(blob.IndexDoc, "/a"), blob.SyncIndexKey(blob.IndexDoc, "/b")
+		q, _ := indexesQuery(1, a, b)
+		require.Contains(t, plan(t, q), "(area=? AND key>? AND key<?)")
+		q, _ = indexesQuery(1, a, nil)
+		require.Contains(t, plan(t, q), "(area=? AND key>?)")
+		q, _ = indexesQuery(1, nil, b)
+		require.Contains(t, plan(t, q), "(area=? AND key<?)")
+	})
+
 	t.Run("file wants start from the walk", func(t *testing.T) {
 		got := plan(t, qFileWants())
 
@@ -101,6 +111,71 @@ func TestRangeQueriesReadOnlyTheRange(t *testing.T) {
 		require.NotContains(t, got, "blob_placements_by_area",
 			"going through every placement in the area puts the whole area on every follow-up round\nplan:\n%s", got)
 	})
+}
+
+func TestIndexRangeBounds(t *testing.T) {
+	t.Parallel()
+
+	db := storage.MakeTestDB(t)
+	a := blob.SyncIndexKey(blob.IndexDoc, "/a")
+	child := blob.SyncIndexKey(blob.IndexDoc, "/a/b")
+	b := blob.SyncIndexKey(blob.IndexDoc, "/b")
+	prefix := a[:len(a)-1]
+
+	require.NoError(t, db.WithTx(t.Context(), func(conn *sqlite.Conn) error {
+		require.NoError(t, sqlitex.ExecScript(conn, `
+			INSERT INTO public_keys VALUES (1, x'01');
+			INSERT INTO areas VALUES (1, 'a', 1, 'default'), (2, 'b', 1, 'public');
+			INSERT INTO blobs (id, multihash, codec) VALUES (1, x'01', 85), (2, x'02', 85);
+		`))
+		// Distinct bits identify the items included in each sum.
+		for i, row := range []struct {
+			area  int
+			key   []byte
+			sum   byte
+			count int
+		}{
+			{1, a, 3, 2},
+			{1, child, 4, 1},
+			{1, b, 8, 1},
+			{2, a, 16, 1},
+		} {
+			sum := [32]byte{row.sum}
+			require.NoError(t, sqlitex.Exec(conn, `INSERT INTO sync_indexes (id, area, key, sum, count) VALUES (?, ?, ?, ?, ?)`,
+				nil, i+1, row.area, row.key, sum[:], row.count))
+		}
+
+		for _, tail := range []byte{1, 2} {
+			hash := [32]byte{tail}
+			require.NoError(t, sqlitex.Exec(conn, `INSERT INTO sync_items (idx, tail, blob, hash) VALUES (1, ?, ?, ?)`, nil, []byte{tail}, int(tail), hash[:]))
+		}
+
+		for _, tc := range []struct {
+			name             string
+			start, end       []byte
+			sum, memo        byte
+			count, memoCount int64
+		}{
+			{"all", nil, nil, 15, 15, 4, 4},
+			{"before", []byte{}, child, 3, 3, 2, 2},
+			{"from", child, []byte{}, 12, 12, 2, 2},
+			{"exact", a, prefixEnd(a), 3, 3, 2, 2},
+			{"prefix", prefix, prefixEnd(prefix), 7, 7, 3, 3},
+			{"inside", append(a, 1), append(a, 2), 1, 3, 1, 2},
+			{"empty", b, b, 0, 0, 0, 0},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := sumRange(conn, 1, tc.start, tc.end)
+				require.NoError(t, err)
+				require.Equal(t, itemSum{sum: [32]byte{tc.sum}, count: tc.count}, got)
+				memo, err := indexesSum(conn, 1, syncRange{start: tc.start, end: tc.end})
+				require.NoError(t, err)
+				require.Equal(t, itemSum{sum: [32]byte{tc.memo}, count: tc.memoCount}, memo)
+			})
+		}
+
+		return nil
+	}))
 }
 
 // A follow-up asks about the keys that signed the writes of a range, and
