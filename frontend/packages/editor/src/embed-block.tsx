@@ -127,7 +127,7 @@ function DraftEmbedPlaceholder({
   // editor's handleClickOn does that); clicking an already-selected card opens
   // the draft. Captured at mousedown, before the click changes the selection.
   const wasSelectedAtMouseDown = useRef(false)
-  const summary = metadata?.summary || 'Add some details here'
+  const summary = metadata?.summary
   const draftUid = (draft as any)?.editUid ?? draft?.locationUid
   const isCollection =
     !!draft?.isCollection ||
@@ -222,12 +222,17 @@ function DraftEmbedPlaceholder({
         // a click on an already-selected card opens the draft.
         if (wasSelectedAtMouseDown.current) void handleOpen()
       }}
-      className={cn('my-2', documentCardContainerClassName())}
+      className={cn(
+        documentCardContainerClassName(),
+        'hover:border-brand-8 my-2 rounded-xl shadow-sm hover:bg-white dark:hover:bg-black',
+      )}
     >
       <DocumentCardShell
         interactive
+        compact
         thumbnail={
           <DocumentCardThumbnail
+            compact
             coverImage={metadata?.cover}
             iconImage={metadata?.icon}
             kind={isCollection ? 'collection' : 'document'}
@@ -264,13 +269,15 @@ function DraftEmbedPlaceholder({
             readOnly={!draftActions?.onUpdateDraftName}
             placeholder={isCollection ? 'Untitled collection' : 'Untitled document'}
             className={cn(
-              'text-foreground placeholder:text-muted-foreground/80 block w-full truncate border-none bg-transparent font-sans text-lg leading-tight! font-bold outline-none',
+              'text-foreground placeholder:text-muted-foreground/80 block w-full truncate border-none bg-transparent font-sans text-base leading-tight! font-bold outline-none',
               !title && 'text-muted-foreground/80',
             )}
           />
         }
-        summary={<p className="text-muted-foreground mt-2 line-clamp-2 font-sans text-sm">{summary}</p>}
-        badges={<DraftBadge />}
+        summary={
+          summary ? <p className="text-muted-foreground mt-1 line-clamp-1 font-sans text-sm">{summary}</p> : null
+        }
+        badges={<DraftBadge className="mt-1" />}
         actions={
           // Stop clicks on the menu from bubbling to the card's open-draft handler.
           <div onClick={(e) => e.stopPropagation()}>

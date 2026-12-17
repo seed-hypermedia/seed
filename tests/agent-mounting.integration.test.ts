@@ -49,7 +49,7 @@ beforeAll(async () => {
     daemonGrpcPort: 59412,
     daemonP2pPort: 59413,
     skipBuild: process.env.SKIP_BUILD === 'true',
-    // The web app's default app environment, which the New menu's Create Agent dialog targets.
+    // The web app's default app environment, which the sidebar's Create Agent dialog targets.
     agentServerUrl: localServerUrl,
   })
   agentDataDir = mkdtempSync(path.join(tmpdir(), 'seed-agent-mount-'))
@@ -299,16 +299,18 @@ describe('agent mounting', () => {
       }),
     ).rejects.toThrow('created as a document')
     await page.setViewportSize({width: 1440, height: 1000})
-    // New agents are created from the home document's New menu, as children of home, at a path
-    // derived from the agent's name. The server sees one CreateAgent action with that document ID.
-    // Under any other document the New menu has no Agent entry.
-    await page.goto(`${env!.web.baseUrl}/team`)
-    await page.getByRole('button', {name: 'Choose what to create', exact: true}).click()
-    expect(await page.getByRole('menuitem', {name: 'Document', exact: true}).count()).toBe(1)
-    expect(await page.getByRole('menuitem', {name: 'Agent', exact: true}).count()).toBe(0)
-    await page.keyboard.press('Escape')
-    await page.goto(env!.web.baseUrl)
-    await page.getByRole('button', {name: 'Choose what to create', exact: true}).click()
+    // The document toolbar offers document creation, with no Agent entry on home or its children.
+    for (const url of [`${env!.web.baseUrl}/team`, env!.web.baseUrl]) {
+      await page.goto(url)
+      await page.getByRole('button', {name: 'New', exact: true}).click()
+      expect(await page.getByRole('menuitem', {name: 'Document', exact: true}).count()).toBe(1)
+      expect(await page.getByRole('menuitem', {name: 'Agent', exact: true}).count()).toBe(0)
+      await page.keyboard.press('Escape')
+    }
+    // The sidebar still creates agents as children of home, at a path derived from their name.
+    // The server sees one CreateAgent action with that document ID.
+    await page.getByRole('button', {name: 'Open sidebar', exact: true}).click()
+    await page.getByRole('button', {name: 'Create root document', exact: true}).click()
     await page.getByRole('menuitem', {name: 'Agent', exact: true}).click()
     await dialog.getByLabel('Name', {exact: true}).fill('New local helper')
     expect(await dialog.getByRole('button', {name: 'Choose location', exact: true}).count()).toBe(0)

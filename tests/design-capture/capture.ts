@@ -1221,7 +1221,7 @@ async function captureDesktop(manifest: CaptureManifest, options: Options, env?:
         theme,
         async (viewPage) => {
           await openDesktopArticle(viewPage)
-          await viewPage.getByRole('button', {name: 'Choose what to create', exact: true}).click()
+          await viewPage.getByRole('button', {name: 'New', exact: true}).click()
           await viewPage.getByRole('menuitem', {name: 'Document', exact: true}).click()
           const editor = viewPage.locator('[contenteditable="true"]').last()
           await editor.waitFor({state: 'visible', timeout: 15000})

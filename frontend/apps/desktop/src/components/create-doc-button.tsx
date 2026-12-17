@@ -318,9 +318,6 @@ function DesktopActorButton({
   })
   const createDraft = useCreateDraft()
   const draftActions = useDraftActions()
-  const createAgent = useCreateAgentAtLocation(destination, !locationId.path?.length)
-  const createApp = useAppDialog(CreateAppDialog)
-  const createTool = useAppDialog(CreateToolDialog)
   const importStarted = useRef(false)
   const importing = useImporting(destination, schema, onImportFinished)
   const importDialog = useImportDialog(() => {
@@ -385,7 +382,7 @@ function DesktopActorButton({
     actor.send({type: 'retry.requested'})
   }, [actor, snapshot.context.error, snapshot.value])
 
-  // Cmd/Ctrl+Shift+N does what the primary "New" button does, with the same contextual gating.
+  // Cmd/Ctrl+Shift+N creates a document with the same contextual gating as the menu action.
   useEffect(() => {
     if (!isReady) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -405,9 +402,6 @@ function DesktopActorButton({
         disabled={!isReady || unpublished}
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
-        onCreateAgent={createAgent.open}
-        onCreateApp={() => createApp.open({location: destination})}
-        onCreateTool={() => createTool.open({location: destination})}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type !== 'import') return
@@ -441,14 +435,11 @@ function DesktopActorButton({
       />
       {importDialog.content}
       {importing.content}
-      {createAgent.content}
-      {createApp.content}
-      {createTool.content}
     </>
   )
 }
 
-/** Actor-backed document creation split button for the desktop document toolbar. */
+/** Actor-backed document creation dropdown for the desktop document toolbar. */
 export function DesktopDocumentCreateButton({
   locationId,
   canCreateInline,
@@ -568,7 +559,7 @@ export function DesktopDocumentCreateButton({
 
 /**
  * The New button in an app or agent (or on one of its tools or triggers): it makes tools and
- * triggers (agents build pages). `first` is what New makes on a click; the menu lists both.
+ * triggers (agents build pages). `first` determines which option appears first in the menu.
  */
 function NewHostChildButton({host, first}: {host: AppRef; first: 'tool' | 'trigger'}) {
   const createTool = useAppDialog(CreateToolDialog)
@@ -576,12 +567,14 @@ function NewHostChildButton({host, first}: {host: AppRef; first: 'tool' | 'trigg
   const tool = {
     key: 'new-tool',
     label: 'Tool',
+    description: 'An action an agent can run',
     icon: <Wrench className="size-4" />,
     onSelect: () => createTool.open({app: host}),
   }
   const trigger = {
     key: 'new-trigger',
     label: 'Trigger',
+    description: 'Run an agent when an event occurs',
     icon: <Zap className="size-4" />,
     onSelect: () => createTrigger.open({host}),
   }
