@@ -37,6 +37,8 @@ export const AGENT_TEXT_PATTERNS = [
 
 /** Packages whose `test` script is not a run-once unit suite; maps package dir → script name. */
 const TEST_SCRIPT_OVERRIDE = {
+  // The CLI's `test` starts a daemon for its fixture suite.
+  'frontend/apps/cli': 'test:unit',
   // desktop's `test` also runs package tests and Playwright e2e; test:unit is vitest run.
   'frontend/apps/desktop': 'test:unit',
 }

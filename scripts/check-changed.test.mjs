@@ -319,7 +319,9 @@ test('scripts/docs-coupling.json: docs exist and code globs match tracked files'
 
 test('publication policy changes check platform consumers as well as the client', () => {
   const steps = planChecks(['frontend/packages/client/src/document-placement.ts'], {base: BASE})
+  assert.equal(testStepFor('frontend/apps/cli').cmd, 'pnpm --filter @seed-hypermedia/cli run test:unit')
   for (const name of [
+    'test @seed-hypermedia/cli',
     'test @seed-hypermedia/client',
     'test @shm/shared',
     'test @shm/desktop',
