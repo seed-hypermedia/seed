@@ -29,7 +29,7 @@ The daemon has no "site mode" and no site-registration RPC. It does not know it 
 
 Every space has a [home document](./spaces.md) at the empty path. `hm://<account>` is its URL. Its `name` and `icon` become the site's title and favicon. When a space is registered with a site, the Seed app writes the site's origin into the space's [profile](../profile.md) as `siteUrl` (for example `https://example.com`). The profile is always public, so even readers outside a [private](./privacy.md) space learn where to sign in. The newest profile that names a site decides. Omitting the address leaves the site unchanged. <!-- id:C8gsd858 -->
 
-Earlier apps wrote `siteUrl` into the home document's [metadata](../metadata.md) instead. Nodes still use that value for a public space whose profiles have never named a site. For a private space registered with an older app, the owner can enter the existing server address again in Space settings → Web Domain. The app checks the registration and signs the address with the space's key.
+Earlier apps wrote `siteUrl` into the home document's [metadata](../metadata.md) instead. Nodes still use that value for a public space whose profiles have never named a site. For a private space registered with an older app, the owner can enter the existing server address again in Space settings → URL address. The app checks the registration and signs the address with the space's key.
 
 That one field does a lot. Every node that reads the profile learns where the space lives on the web. The daemon finds the space's **site peer** by fetching `https://<siteUrl>/hm/api/config`. Then the daemon does four things with that peer:
 

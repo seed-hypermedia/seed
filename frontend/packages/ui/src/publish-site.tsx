@@ -4,6 +4,7 @@ import {Button} from './button'
 import {Input} from './components/input'
 import {Label} from './components/label'
 import {DialogDescription, DialogFooter, DialogHeader, DialogTitle} from './components/dialog'
+import {Table, TableBody, TableCell, TableHead, TableHeader, TableRow} from './components/table'
 import {type IconComponent, PasteSetupUrl, SeedHost, SelfHost, UploadCloud} from './icons'
 import {SizableText, Text} from './text'
 import {useUniversalAppContext, hostnameStripProtocol, hmId, type DocumentRoute} from '@shm/shared'
@@ -15,17 +16,73 @@ import {CongratsGraphic, WebPublishedGraphic} from './publish-graphics'
 /** Compact publishing dialog dimensions shared by desktop and web. */
 export const publishDialogClassName = 'w-full max-w-md max-h-[calc(100dvh-4rem)]'
 
-/** DNS instructions shared by the browser setup page and desktop publishing flow. */
+/** Second-level names that registries sell under, so `example.co.uk` is a root domain and not a subdomain. */
+const REGISTRY_LABELS = ['ac', 'co', 'com', 'edu', 'gov', 'net', 'or', 'org']
+
+/**
+ * The DNS record that points a domain at its hosting address. A root domain cannot hold a CNAME. Telling the
+ * two apart by name is a best guess, so whoever shows this must also say which type belongs to which.
+ */
+export function getDomainRecord(hostname: string, siteUrl: string) {
+  const labels = hostname.split('.')
+  const hasRegistryLabel = labels.length > 2 && labels.at(-1)!.length === 2 && REGISTRY_LABELS.includes(labels.at(-2)!)
+  const name = labels.slice(0, hasRegistryLabel ? -3 : -2).join('.')
+  return {
+    type: name ? 'CNAME' : 'ALIAS',
+    name: name || '@',
+    value: hostnameStripProtocol(siteUrl).replace(/\/$/, ''),
+  }
+}
+
+/** DNS instructions shared by the browser setup page, the settings tab and the desktop publishing flow. */
 export function DNSInstructions({hostname, siteUrl}: {hostname: string; siteUrl: string}) {
-  const target = hostnameStripProtocol(siteUrl).replace(/\/$/, '')
+  const record = getDomainRecord(hostname, siteUrl)
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">
-        At your DNS provider, point <strong>{hostname}</strong> to <strong>{target}</strong>. Use a CNAME for a
-        subdomain, or your provider’s ALIAS/ANAME option for a root domain.
+        At your DNS provider, add this record for <strong>{hostname}</strong>:
+      </p>
+      <div className="border-border overflow-hidden rounded-md border">
+        <Table>
+          <TableHeader className="bg-muted">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-3">Type</TableHead>
+              <TableHead className="px-3">Name</TableHead>
+              <TableHead className="w-full px-3">Value</TableHead>
+              <TableHead>
+                <span className="sr-only">Copy</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow className="hover:bg-transparent">
+              <TableCell className="px-3 font-medium">{record.type}</TableCell>
+              <TableCell className="px-3 whitespace-nowrap">{record.name}</TableCell>
+              <TableCell className="px-3 break-all">{record.value}</TableCell>
+              <TableCell>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Copy record value"
+                  onClick={() => {
+                    copyTextToClipboard(record.value).then(
+                      () => toast(`Copied ${record.value}`),
+                      () => toast.error('Could not copy the record value'),
+                    )
+                  }}
+                >
+                  <Copy className="size-4" />
+                </Button>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+      <p className="text-muted-foreground text-sm">
+        Use a CNAME for a subdomain, or your provider’s ALIAS/ANAME option for a root domain.
       </p>
       <p className="text-muted-foreground text-sm">
-        DNS propagation depends on your provider. You can return to Web Domain in Space Settings to check progress and
+        DNS propagation depends on your provider. You can return to URL address in Space Settings to check progress and
         finish setup.
       </p>
     </div>
@@ -363,12 +420,14 @@ export const setupGuideRoute: DocumentRoute = {
   id: hmId('z6Mko5npVz4Bx9Rf4vkRUf2swvb568SDbhLwStaha3HzgrLS', {path: ['resources', 'self-host-seed']}),
 }
 
+export type PublishSiteStep = 'seed-host-subdomain' | 'custom-domain' | 'seed-host-custom-domain'
+
 /** Platform adapters keep networking and authentication outside the common publishing workflow. */
 export type PublishSiteFlowProps = {
   hostDomain: string
   documentTitle?: string
   isPrivate?: boolean
-  initialStep?: 'seed-host-custom-domain' | 'seed-host-subdomain'
+  initialStep?: PublishSiteStep
   onClose: () => void
   onOpenSetupGuide: () => void
   onRegister: (url: string) => Promise<string>
@@ -393,7 +452,9 @@ export function PublishSiteFlow({
       ? 'seed-custom'
       : initialStep === 'seed-host-subdomain'
         ? 'seed-free'
-        : 'domain',
+        : initialStep === 'custom-domain'
+          ? 'hosting'
+          : 'domain',
   )
   const [setupUrl, setSetupUrl] = useState('')
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null)
@@ -406,6 +467,9 @@ export function PublishSiteFlow({
     return () => setDialogCloseProtection?.({preventClose: false, showCloseButton: true})
   }, [busy, setDialogCloseProtection])
 
+  // The caller already offered the domain choice, so going back from the first step returns to the caller.
+  const backToDomainChoice = () =>
+    initialStep === 'seed-host-subdomain' || initialStep === 'custom-domain' ? onClose() : setMode('domain')
   function goBack() {
     if (!inFlight.current) setMode('hosting')
   }
@@ -437,7 +501,7 @@ export function PublishSiteFlow({
   if (mode === 'seed-free' || mode === 'seed-custom') {
     return renderHosting({
       customDomain: mode === 'seed-custom',
-      onBack: () => setMode(mode === 'seed-free' ? 'domain' : 'hosting'),
+      onBack: () => (mode === 'seed-free' ? backToDomainChoice() : setMode('hosting')),
       onClose,
     })
   }
@@ -520,7 +584,7 @@ export function PublishSiteFlow({
   if (mode === 'hosting')
     return (
       <PublishHostingChoice
-        onBack={() => setMode('domain')}
+        onBack={backToDomainChoice}
         onSeedHosting={() => setMode('seed-custom')}
         onSelfHost={() => setMode('self-host')}
         onSetupUrl={() => setMode('setup-url')}
