@@ -109,6 +109,7 @@ describe('/api gate under SEED_REQUIRE_SIGN_IN', () => {
       expect.anything(),
       expect.anything(),
       expect.any(Function),
+      {signal: expect.any(AbortSignal)},
     )
   })
 
