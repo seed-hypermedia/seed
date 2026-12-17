@@ -2,10 +2,11 @@ import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
 import {findDraftForPath, useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {usePendingDocumentHighlight} from '@shm/shared/pending-document-highlight'
+import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {useDirectory, useNavigationDocumentInfos} from '@shm/shared/models/entity'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
-import {latestId} from '@shm/shared/utils/entity-id-url'
+import {latestId, pinUrlForResource} from '@shm/shared/utils/entity-id-url'
 import {filterDocumentsByTitle, listSpaceDocuments} from '@shm/shared/utils/all-documents-tree'
 import {getIndexedCardNavigationTargets} from '@shm/shared/utils/card-navigation'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
@@ -19,6 +20,7 @@ import {
   Home,
   Layers,
   Link2,
+  Pin,
   Lock,
   Plus,
   Search,
@@ -31,6 +33,7 @@ import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
 import {Input} from './components/input'
 import {ScrollArea} from './components/scroll-area'
+import {SitePinnedItems} from './site-pinned-items'
 import type {MenuItemType} from './options-dropdown'
 import {Spinner} from './spinner'
 import {Tooltip} from './tooltip'
@@ -69,6 +72,29 @@ function DocumentLink({
 }: ComponentProps<'a'> & {documentId: UnpackedHypermediaId; onAfterNavigate?: () => void}) {
   const {href, onClick} = useRouteLink({key: 'document', id: documentId}, {onClick: onAfterNavigate})
   return <a {...props} href={href} onClick={onClick} />
+}
+
+function SidebarPinButton({id, title, version}: {id: UnpackedHypermediaId; title: string; version?: string | null}) {
+  const actions = useDocumentActions()
+  if (!actions.onPinToggle) return null
+  const pinUrl = pinUrlForResource(id, version)
+  const pinned = actions.isPinned?.(pinUrl) ?? false
+  return (
+    <Tooltip content={pinned ? 'Unpin' : 'Pin'}>
+      <Button
+        variant="ghost"
+        size="iconSm"
+        aria-label={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
+        className="text-icon shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+        onClick={(event) => {
+          event.stopPropagation()
+          actions.onPinToggle?.(pinUrl, {title})
+        }}
+      >
+        <Pin className={cn('size-3.5', pinned && 'fill-current')} />
+      </Button>
+    </Tooltip>
+  )
 }
 
 /** Renders published Card navigation, with directory search and unpublished drafts. */
@@ -231,6 +257,14 @@ export function SiteFileBrowser({
 
       <ScrollArea className="scroll-area-full-height min-h-0 flex-1" viewportClassName="[&>div]:!block">
         <div className="px-2 pb-4">
+          {!searching && (
+            <SitePinnedItems
+              key={siteId.uid}
+              siteId={siteId}
+              activeDocumentId={activeDocumentId}
+              onAfterNavigate={onAfterNavigate}
+            />
+          )}
           <div
             className={cn(
               'flex min-w-0 items-center rounded-md',
@@ -301,6 +335,9 @@ export function SiteFileBrowser({
                         )}
                         <span className="truncate">{titleOf(doc)}</span>
                       </DocumentLink>
+                      {!unpublishedDraftIds.has(doc.id.id) && (
+                        <SidebarPinButton id={navigationId} title={titleOf(doc)} version={doc.version} />
+                      )}
                     </div>
                   )
                 })}
@@ -586,6 +623,7 @@ function CardNavigationEntry({
             </Tooltip>
           ) : null}
         </DocumentLink>
+        {info && <SidebarPinButton id={navigationId} title={title} version={info.version} />}
       </div>
       {expanded && hasChildren ? (
         <div role="group" className="pl-4">

@@ -1087,21 +1087,47 @@ export function routeToHmUrl(route: NavRoute): string | null {
   return null
 }
 
-/** Build a bookmark URL from a NavRoute, keeping only baseId + view term. */
-export function bookmarkUrlFromRoute(route: NavRoute): string | null {
+function appendPathSuffixBeforeQuery(url: string, suffix: string): string {
+  const hashStart = url.indexOf('#')
+  const beforeHash = hashStart === -1 ? url : url.slice(0, hashStart)
+  const hash = hashStart === -1 ? '' : url.slice(hashStart)
+  const queryStart = beforeHash.indexOf('?')
+  if (queryStart === -1) return `${beforeHash}${suffix}${hash}`
+  return `${beforeHash.slice(0, queryStart)}${suffix}${beforeHash.slice(queryStart)}${hash}`
+}
+
+function appendQueryString(url: string, query: string): string {
+  if (!query) return url
+  const [base, fragment] = url.split('#')
+  return `${base}${base!.includes('?') ? '&' : '?'}${query}${fragment ? `#${fragment}` : ''}`
+}
+
+/** Serialize a document resource for pin storage, remembering its known version while opening latest. */
+export function pinUrlForResource(id: UnpackedHypermediaId, version: string | null | undefined = id.version): string {
+  return hmIdToURL({
+    ...id,
+    version: version || null,
+    latest: version ? true : null,
+    blockRef: null,
+    blockRange: null,
+  })
+}
+
+function pinResourceUrl(id: UnpackedHypermediaId): string {
+  return pinUrlForResource(id)
+}
+
+/**
+ * Build a pin URL from a NavRoute. Document resources remember their current version while still opening latest;
+ * route-level view state that belongs to the address is preserved. Inspector pages are diagnostic and not pinnable.
+ */
+export function pinUrlFromRoute(route: NavRoute): string | null {
   route = mountedAgentRoute(route)
-  if (route.key === 'inspect') {
-    return createHmInspectUrl(route)
-  }
-  if (route.key === 'inspect-ipfs') {
-    return createHmInspectIpfsUrl(route)
-  }
+  if (route.key === 'inspect' || route.key === 'inspect-ipfs') return null
   if (route.key === 'document') {
-    return appendAgentViewQuery(
-      packBaseId(route.id.uid, route.id.path) +
-        (agentDocumentViewPath(route) ? `/${agentDocumentViewPath(route)}` : ''),
-      route,
-    )
+    const agentPath = agentDocumentViewPath(route)
+    const url = appendPathSuffixBeforeQuery(pinResourceUrl(route.id), agentPath ? `/${agentPath}` : '')
+    return appendAgentViewQuery(url, route)
   }
   if (
     route.key === 'feed' ||
@@ -1113,16 +1139,25 @@ export function bookmarkUrlFromRoute(route: NavRoute): string | null {
     route.key === 'metadata'
   ) {
     const term = route.key === 'metadata' ? 'attributes' : route.key
-    const attribute = route.key === 'metadata' && route.attribute ? `/${encodeAttributeKey(route.attribute)}` : ''
-    const base = `${packBaseId(route.id.uid, route.id.path)}/:${term}${attribute}`
-    if (route.key === 'all-documents') {
-      const query = allDocumentsQueryString(route)
-      return query ? `${base}${base.includes('?') ? '&' : '?'}${query}` : base
+    let suffix = `/:${term}`
+    if (route.key === 'metadata' && route.attribute) suffix += `/${encodeAttributeKey(route.attribute)}`
+    if (route.key === 'activity') {
+      const filterSlug = activityFilterToSlug(route.filterEventType)
+      if (filterSlug) suffix += `/${filterSlug}`
     }
-    return base
+    if (route.key === 'feed' && route.tab === 'to-you') suffix += '/to-you'
+    if (route.key === 'comments' && route.openComment) suffix += `/${route.openComment}`
+    const url = appendPathSuffixBeforeQuery(pinResourceUrl(route.id), suffix)
+    if (route.key === 'all-documents') return appendQueryString(url, allDocumentsQueryString(route))
+    return url
   }
   if (route.key === 'site-settings') {
-    return `${packBaseId(route.id.uid, route.id.path)}/:settings`
+    const tabPath = route.tab ? `/${route.tab}` : ''
+    const domainPath = route.tab === 'web-domain' && route.domain ? `/${encodeURIComponent(route.domain)}` : ''
+    return appendPathSuffixBeforeQuery(pinResourceUrl(route.id), `/:settings${tabPath}${domainPath}`)
+  }
+  if (route.key === 'schema' && route.id) {
+    return appendPathSuffixBeforeQuery(pinResourceUrl(route.id), '/:schema')
   }
   if (route.key === 'profile') {
     return `${packBaseId(route.id.uid)}/:${route.tab || 'profile'}`

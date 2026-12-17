@@ -41,7 +41,7 @@ import {useReadOnlyViewer} from '@shm/shared/readonly-viewer-context'
 import {getRoutePanel} from '@shm/shared/routes'
 import {useTxString} from '@shm/shared/translation'
 import {useNavigate, useNavRoute} from '@shm/shared/utils/navigation'
-import {Bookmark, Link, MessageSquare, Pencil, Trash2, X} from 'lucide-react'
+import {Link, MessageSquare, Pencil, Pin, Trash2, X} from 'lucide-react'
 import {
   type ComponentProps,
   memo,
@@ -69,8 +69,8 @@ import {useCommentsScroll} from './use-comments-scroll'
 import {useCopyHmLink} from './use-copy-hm-link'
 import {cn} from './utils'
 
-/** Return a normalized 50-character snapshot for a comment bookmark title. */
-export function commentBookmarkTitle(content: HMBlockNode[], resolvedNames?: Readonly<Record<string, string>>): string {
+/** Return a normalized 50-character snapshot for a comment pin title. */
+export function commentPinTitle(content: HMBlockNode[], resolvedNames?: Readonly<Record<string, string>>): string {
   return commentToText({comment: {content}, resolvedNames, lineBreaks: false}).replace(/\s+/g, ' ').trim().slice(0, 50)
 }
 
@@ -710,14 +710,25 @@ export const Comment = memo(function Comment({
   const documentActions = useDocumentActions()
   const {origin: appOrigin} = useUniversalAppContext()
 
-  const bookmarkResolvedNames = useMentionNames(useMemo(() => extractRefs(comment.content), [comment.content]))
+  const commentResolvedNames = useMentionNames(useMemo(() => extractRefs(comment.content), [comment.content]))
 
   const authorHmId = comment.author || authorId ? hmId(authorId || comment.author) : null
   const docId = getCommentTargetId(comment)
   const commentHmId = commentIdToHmId(comment.id)
-  const bookmarkTitle = commentBookmarkTitle(comment.content, bookmarkResolvedNames)
-  const bookmarkAuthorAccountId = comment.author || authorId
-  const isBookmarked = documentActions.isBookmarked?.(commentHmId) ?? false
+  const pinTitle = commentPinTitle(comment.content, commentResolvedNames)
+  const pinAuthorAccountId = comment.author || authorId
+  const pinOptions =
+    docId && pinTitle && pinAuthorAccountId
+      ? {
+          comment: {
+            id: comment.id,
+            title: pinTitle,
+            targetUrl: hmId(docId.uid, {path: docId.path}).id,
+            authorAccountId: pinAuthorAccountId,
+          },
+        }
+      : undefined
+  const isPinned = pinOptions ? documentActions.isPinned?.(commentHmId.id, pinOptions) ?? false : false
   const copyHmLink = useCopyHmLink()
 
   const navigate = useNavigate('replace')
@@ -846,23 +857,16 @@ export const Comment = memo(function Comment({
               </InlineDescriptor>
             )}
             <div className="flex items-center gap-2">
-              {!isEditing && documentActions.onBookmarkToggle && docId && bookmarkTitle && bookmarkAuthorAccountId ? (
-                <Tooltip content={tx(isBookmarked ? 'Remove from Bookmarks' : 'Add to Bookmarks')}>
+              {!isEditing && documentActions.onPinToggle && pinOptions ? (
+                <Tooltip content={tx(isPinned ? 'Unpin' : 'Pin')}>
                   <Button
                     size="xs"
                     variant="ghost"
-                    aria-label={isBookmarked ? 'Remove Comment from Bookmarks' : 'Add Comment to Bookmarks'}
+                    aria-label={isPinned ? 'Unpin Comment' : 'Pin Comment'}
                     className="text-muted-foreground hover-hover:opacity-0 hover-hover:group-hover:opacity-100 transition-opacity duration-200 ease-in-out"
-                    onClick={() =>
-                      documentActions.onBookmarkToggle?.(commentHmId, {
-                        title: bookmarkTitle,
-                        commentId: comment.id,
-                        targetUrl: hmId(docId.uid, {path: docId.path}).id,
-                        authorAccountId: bookmarkAuthorAccountId,
-                      })
-                    }
+                    onClick={() => documentActions.onPinToggle?.(commentHmId.id, pinOptions)}
                   >
-                    <Bookmark className={cn('size-3', isBookmarked && 'fill-current')} />
+                    <Pin className={cn('size-3', isPinned && 'fill-current')} />
                   </Button>
                 </Tooltip>
               ) : null}
