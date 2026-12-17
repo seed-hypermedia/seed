@@ -28,8 +28,8 @@ type PeerSync struct {
 	// area from the peer, and AccessTime how long the answers took.
 	AccessChecks int
 	AccessTime   time.Duration
-	// FileLookups is how many times the sync looked for missing files in
-	// an area, and FileTime how long finding and fetching them took.
+	// FileLookups is how many times the sync read the database to look for
+	// missing files, and FileTime how long finding and fetching them took.
 	FileLookups int
 	FileTime    time.Duration
 	// Missing is how many blobs the peer had that this node lacked.

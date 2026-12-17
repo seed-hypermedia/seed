@@ -255,6 +255,24 @@ type readStats struct {
 	holdMaxMs float64
 }
 
+// ReadsForTests returns how many read transactions the process made so far, for
+// tests that keep the number of them from growing. It counts every pool, so
+// only a test that doesn't run in parallel can compare two values.
+func ReadsForTests() uint64 {
+	tracker.mu.Lock()
+	defer tracker.mu.Unlock()
+
+	var n uint64
+
+	for _, s := range tracker.callers {
+		s.mu.Lock()
+		n += s.read.count
+		s.mu.Unlock()
+	}
+
+	return n
+}
+
 // reservoirCap controls how many recent samples back each per-caller hold
 // percentile. Bumped from 1024 → 8192 because the recent-slow ring covers a
 // much longer time window than the reservoir for callers with rare slow
