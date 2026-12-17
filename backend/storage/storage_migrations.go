@@ -64,7 +64,7 @@ type migration struct {
 var migrations = []migration{
 	// Previously indexed Changes can cite overwritten links or blocks absent
 	// from their pinned revision. Rebuild resource links from signed history.
-	{Version: "2026-12-15.015300", Run: func(_ *Store, conn *sqlite.Conn) error {
+	{Version: "2026-12-17.155428", Run: func(_ *Store, conn *sqlite.Conn) error {
 		return scheduleReindex(conn)
 	}},
 	// Bare hosts were polled over HTTPS. If both forms exist, the latest
