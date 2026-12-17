@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest'
 import {DEFAULT_GATEWAY_URL} from '../../constants'
 import {hypermediaUrlToRoute} from '../url-to-route'
 import {
-  bookmarkUrlFromRoute,
+  pinUrlFromRoute,
   buildCopyLinkUrl,
   createCommentUrl,
   createOSProtocolUrl,
@@ -1018,21 +1018,92 @@ describe('extractViewTermFromUrl', () => {
   })
 })
 
-describe('bookmarkUrlFromRoute', () => {
-  test('preserves profile view terms for profile bookmarks', () => {
-    expect(bookmarkUrlFromRoute({key: 'profile', id: hmId('personUid'), tab: 'profile'})).toBe(
-      'hm://personUid/:profile',
+describe('pinUrlFromRoute', () => {
+  test('stores a known document version with latest-following navigation', () => {
+    expect(pinUrlFromRoute({key: 'document', id: hmId('space', {path: ['doc'], version: 'bafy1'})})).toBe(
+      'hm://space/doc?v=bafy1&l',
     )
   })
 
-  test('preserves account uid for site profile bookmarks', () => {
-    expect(
-      bookmarkUrlFromRoute({key: 'site-profile', id: hmId('siteUid'), accountUid: 'personUid', tab: 'followers'}),
-    ).toBe('hm://siteUid/:followers/personUid')
+  test('keeps document views before version query parameters', () => {
+    expect(pinUrlFromRoute({key: 'comments', id: hmId('space', {path: ['doc'], version: 'bafy1'})})).toBe(
+      'hm://space/doc/:comments?v=bafy1&l',
+    )
   })
 
-  test('preserves the targeted attribute for metadata bookmarks', () => {
-    expect(bookmarkUrlFromRoute({key: 'metadata', id: hmId('docUid'), attribute: 'delivery date'})).toBe(
+  test('omits version parameters when no exact version is known', () => {
+    expect(pinUrlFromRoute({key: 'document', id: hmId('space', {path: ['doc']})})).toBe('hm://space/doc')
+  })
+
+  test('preserves agent memory state after version parameters', () => {
+    expect(
+      pinUrlFromRoute({
+        key: 'document',
+        id: hmId('space', {path: ['agent'], version: 'bafy1'}),
+        agentView: 'memory',
+        agentMemoryPath: 'notes/todo.md',
+      }),
+    ).toBe('hm://space/agent/:memory?v=bafy1&l&file=notes%2Ftodo.md')
+  })
+
+  test('preserves activity filter context', () => {
+    expect(
+      pinUrlFromRoute({key: 'activity', id: hmId('space', {version: 'bafy1'}), filterEventType: ['Comment']}),
+    ).toBe('hm://space/:activity/comments?v=bafy1&l')
+  })
+
+  test('preserves the feed To you tab', () => {
+    expect(pinUrlFromRoute({key: 'feed', id: hmId('space'), tab: 'to-you'})).toBe('hm://space/:feed/to-you')
+  })
+
+  test('preserves all-documents view state', () => {
+    expect(
+      pinUrlFromRoute({
+        key: 'all-documents',
+        id: hmId('space'),
+        view: 'tree',
+        type: 'collections',
+        sort: 'title',
+        order: 'desc',
+        q: 'spec',
+      }),
+    ).toBe('hm://space/:all-documents?view=tree&type=collections&sort=title&order=desc&q=spec')
+  })
+
+  test('preserves site settings tab context', () => {
+    expect(pinUrlFromRoute({key: 'site-settings', id: hmId('space'), tab: 'members'})).toBe(
+      'hm://space/:settings/members',
+    )
+  })
+
+  test('preserves page input parameters', () => {
+    expect(
+      pinUrlFromRoute({
+        key: 'document',
+        id: hmId('space', {path: ['doc'], version: 'bafy1', pageParams: {filter: '"active"'}}),
+      }),
+    ).toBe('hm://space/doc?v=bafy1&l&p.filter=%22active%22')
+  })
+
+  test('does not create pins for inspector routes', () => {
+    expect(pinUrlFromRoute({key: 'inspect', id: hmId('space')})).toBeNull()
+    expect(pinUrlFromRoute({key: 'inspect-ipfs', ipfsPath: 'bafy1'})).toBeNull()
+  })
+})
+
+describe('pinUrlFromRoute profile and metadata compatibility', () => {
+  test('preserves profile view terms for profile pins', () => {
+    expect(pinUrlFromRoute({key: 'profile', id: hmId('personUid'), tab: 'profile'})).toBe('hm://personUid/:profile')
+  })
+
+  test('preserves account uid for site profile pins', () => {
+    expect(pinUrlFromRoute({key: 'site-profile', id: hmId('siteUid'), accountUid: 'personUid', tab: 'followers'})).toBe(
+      'hm://siteUid/:followers/personUid',
+    )
+  })
+
+  test('preserves the targeted attribute for metadata pins', () => {
+    expect(pinUrlFromRoute({key: 'metadata', id: hmId('docUid'), attribute: 'delivery date'})).toBe(
       'hm://docUid/:attributes/delivery%20date',
     )
   })

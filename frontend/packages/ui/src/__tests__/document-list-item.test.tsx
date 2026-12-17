@@ -3,7 +3,7 @@ import React from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import type {HMDocumentInfo} from '@seed-hypermedia/client/hm-types'
-import {DocumentActionsProvider, type DocumentActionsContextValue} from '@shm/shared/document-actions-context'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {UniversalAppProvider} from '@shm/shared/routing'
 import {hmId} from '@shm/shared/utils/entity-id-url'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -88,8 +88,6 @@ function renderDocumentListItem(
     origin?: string | null
     onCopyLink?: () => void
     itemName?: string
-    pinDocument?: DocumentActionsContextValue['pinDocument']
-    pinState?: React.ComponentProps<typeof DocumentListItem>['pinState']
     visibility?: HMDocumentInfo['visibility']
   } = {},
 ) {
@@ -102,13 +100,9 @@ function renderDocumentListItem(
         origin={options.origin}
         universalClient={{request: vi.fn()} as any}
       >
-        <DocumentActionsProvider
-          getDraft={options.getDraft}
-          onCopyLink={options.onCopyLink}
-          pinDocument={options.pinDocument}
-        >
+        <DocumentActionsProvider getDraft={options.getDraft} onCopyLink={options.onCopyLink}>
           <TooltipProvider>
-            <DocumentListItem item={item} pinState={options.pinState} />
+            <DocumentListItem item={item} />
           </TooltipProvider>
         </DocumentActionsProvider>
       </UniversalAppProvider>,
@@ -162,24 +156,6 @@ describe('DocumentListItem privacy', () => {
 
     expect(container.textContent).toContain('Private')
     expect(spaceLock()).toBeNull()
-  })
-})
-
-describe('DocumentListItem pins', () => {
-  it('displays and saves the slug when pinning a document without a title', () => {
-    const pinDocument = vi.fn()
-    renderDocumentListItem({itemName: '', pinDocument})
-
-    expect(container.textContent).not.toContain('Untitled')
-    expect(container.querySelector('span.truncate')?.textContent).toBe('doc')
-    act(() => container.querySelector<HTMLButtonElement>('button')!.click())
-    expect(pinDocument).toHaveBeenCalledWith(makeItem('').id, 'doc', 'version-1')
-  })
-
-  it('preserves the unavailable pin styling with the slug fallback', () => {
-    renderDocumentListItem({itemName: '', pinState: {isPinned: true, isDeleted: true}})
-
-    expect(container.querySelector('.line-through')?.textContent).toBe('doc')
   })
 })
 

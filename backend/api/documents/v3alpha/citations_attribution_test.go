@@ -318,6 +318,109 @@ func TestListCitations_SourceMovedReportsNewPath(t *testing.T) {
 	require.Equal(t, citIRI(kp, "/s3"), got[0].Source, "multi-hop moves resolve to the final address")
 }
 
+// A document that links to A before A moves keeps citing A at its new address: the
+// link is indexed against A's old path, and the move leaves a redirect there. Before
+// the fix only comments followed the redirect chain, so a project embedding an issue
+// disappeared from the issue's connections once the issue was renamed.
+func TestListCitations_TargetMovedKeepsCitationsToOldPath(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+
+	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("b1", "target block")...)...)
+	oldIRI := a.iri()
+	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to A", oldIRI+"#b1")...)
+
+	a.moveTo(t, clock, "/a2")
+	got := refCitations(listCitationsAll(t, srv, a.iri()))
+	require.Len(t, got, 1, "the link to the old path is a citation of the moved document")
+	require.Equal(t, s.iri(), got[0].Source)
+	require.Equal(t, "L1", got[0].SourceContext)
+	require.Equal(t, a.iri(), got[0].Target)
+
+	a.moveTo(t, clock, "/a3")
+	got = refCitations(listCitationsAll(t, srv, a.iri()))
+	require.Len(t, got, 1, "multi-hop moves still collect links to the first address")
+	require.Equal(t, s.iri(), got[0].Source)
+
+	require.Len(t, refCitations(listCitationsAll(t, srv, oldIRI)), 1, "the old path keeps reporting its own links")
+}
+
+// Once another document is published at the address A moved away from, links to that
+// address belong to the new document: the redirect is no longer the latest generation.
+func TestListCitations_TargetOldPathReused(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+
+	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("b1", "target block")...)...)
+	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to A", a.iri()+"#b1")...)
+
+	a.moveTo(t, clock, "/a2")
+	require.Len(t, refCitations(listCitationsAll(t, srv, a.iri())), 1, "the link follows the move while the old path redirects")
+
+	b := createCitDoc(t, srv.idx, kp, "/a", 2, clock, citTitleOp(t, "B"))
+	require.Empty(t, refCitations(listCitationsAll(t, srv, a.iri())), "the moved document must not keep links to a reused path")
+	got := refCitations(listCitationsAll(t, srv, b.iri()))
+	require.Len(t, got, 1)
+	require.Equal(t, s.iri(), got[0].Source)
+}
+
+// A republished copy redirects to the original while staying alive, so a link to the copy
+// is a citation of the original too, as comments on the copy already are. The copy still
+// reports the link made to its own address.
+func TestListCitations_LinkToRepublishedCopyCitesOriginal(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	bob := coretest.NewTester("bob").Account
+	clock := newCitClock()
+
+	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("b1", "target block")...)...)
+	mirror, err := blob.NewRefRedirect(bob, 1, a.genesis, bob.Principal(), "/mirror", blob.RedirectTarget{Space: kp.Principal(), Path: "/a", Republish: true}, clock.next())
+	require.NoError(t, err)
+	require.NoError(t, srv.idx.Put(t.Context(), mirror))
+
+	mirrorIRI := citIRI(bob, "/mirror")
+	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to the copy", mirrorIRI+"#b1")...)
+
+	for _, iri := range []string{a.iri(), mirrorIRI} {
+		got := refCitations(listCitationsAll(t, srv, iri))
+		require.Len(t, got, 1, "citations of %s", iri)
+		require.Equal(t, s.iri(), got[0].Source)
+	}
+}
+
+// A path can redirect to an unrelated document, so a link to it may name a version that is
+// not in the target's history. That link is still a citation, with no block revision, and it
+// must not fail the request.
+func TestListCitations_RedirectFromAnotherDocumentWithVersionedLink(t *testing.T) {
+	t.Parallel()
+
+	srv := newTestDocsAPI(t, "alice")
+	kp := srv.me.Account
+	clock := newCitClock()
+
+	a := createCitDoc(t, srv.idx, kp, "/a", 1, clock, append([]blob.OpMap{citTitleOp(t, "A")}, citBlockOps("a1", "block of A")...)...)
+	b := createCitDoc(t, srv.idx, kp, "/b", 1, clock, append([]blob.OpMap{citTitleOp(t, "B")}, citBlockOps("b1", "block of B")...)...)
+	s := createCitDoc(t, srv.idx, kp, "/s", 1, clock, citLinkOps("L1", "to B", b.iri()+"?v="+b.head.String()+"#b1")...)
+
+	redirect, err := blob.NewRefRedirect(kp, b.generation, b.genesis, kp.Principal(), b.path, blob.RedirectTarget{Space: kp.Principal(), Path: a.path}, clock.next())
+	require.NoError(t, err)
+	require.NoError(t, srv.idx.Put(t.Context(), redirect))
+
+	got := refCitations(listCitationsAll(t, srv, a.iri()))
+	require.Len(t, got, 1)
+	require.Equal(t, s.iri(), got[0].Source)
+	require.Equal(t, b.head.String(), got[0].TargetVersion)
+	require.Empty(t, got[0].TargetBlockRevision, "the version does not belong to the target")
+}
+
 func TestListCitations_SourceDeletedAndRecreated(t *testing.T) {
 	t.Parallel()
 

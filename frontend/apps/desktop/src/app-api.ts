@@ -22,9 +22,8 @@ import {diagnosisApi} from './app-diagnosis'
 import {documentCardCleanupApi, startDocumentCardCleanupCoordinator} from './app-document-card-cleanup'
 import {draftsApi, getListedDraft} from './app-drafts'
 import {experimentsApi} from './app-experiments'
-import {bookmarksApi} from './app-bookmarks'
-import {shapeHomeApi, startShapeHome} from './app-shape-home'
 import {pinsApi} from './app-pins'
+import {shapeHomeApi, startShapeHome} from './app-shape-home'
 import {notificationConfigApi} from './app-notification-config'
 import {notificationReadApi, startNotificationReadBackgroundSync} from './app-notification-read-state'
 import {notificationInboxApi, startNotificationInboxBackgroundIngestor} from './app-notification-inbox'
@@ -323,7 +322,6 @@ export const router = t.router({
         }
       }),
   }),
-  bookmarks: bookmarksApi,
   pins: pinsApi,
   notificationConfig: notificationConfigApi,
   notificationRead: notificationReadApi,

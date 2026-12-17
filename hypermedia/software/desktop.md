@@ -43,7 +43,7 @@ While the daemon starts or reindexes its database, a small loading window shows 
 The app has four settings that matter to a person who builds or runs it.
 
 - **Ports.** A released app and a development app use different daemon and bridge ports, so both can run at the same time. The development values come from `.env.vars`. See the [port table](../software.md).
-- **Local app environment.** The switch under Settings > App environments turns the bundled server on or off. It is on by default. Three checks under it say what the server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked by default. `SEED_NO_APPS_SPAWN` skips it, and `SEED_APPS_SERVER_URL` attaches the app to a server that you name. [The app environment](./app-environment.md) gives the full order.
+- **Local app environment.** The **Local app environment** switch in Settings > General settings turns the bundled server on or off. It is on by default. Three checks under it say what the server runs: **Tools**, **Apps** and **Agents**. Only Tools is checked by default. `SEED_NO_APPS_SPAWN` skips it, and `SEED_APPS_SERVER_URL` attaches the app to a server that you name. [The app environment](./app-environment.md) gives the full order.
 - **Notify service.** The build sets the default with `VITE_NOTIFY_SERVICE_HOST`, and account settings can override it. See [The notify API](../build/notify-api.md).
 - **Integrated web browser.** Off by default. See [The web browser](#the-web-browser).
 
@@ -76,12 +76,6 @@ When such a child is published, the app adds a card for it to the published pare
 Typing `/New document` in the editor creates a child draft from inside the text instead: a draft card appears where you typed, its title is focused, and you stay in the parent. Publishing a parent that still embeds unpublished child drafts leaves their cards — and anything nested under them — in your draft until those children are published. Publishing the child turns the card into an ordinary document card at the same spot in the parent's draft, and the published parent gets the card after its last block. Removing a draft card deletes its child draft when the parent is published or discarded. Discarding a parent that still embeds child drafts asks whether to delete them or keep them. The [web app](./web.md) works the same way.
 
 The editor itself is the shared `@shm/editor` package. [The shared packages](./packages.md) describes its schema, its typography and how embeds are rendered.
-
-# Pinned documents
-
-Pin a published document from its row in the sidebar's space browser. It appears in a compact **Pinned** section above the document tree. Pins belong to the selected space and stay on this device across app restarts; they do not sync between devices.
-
-Open a pin to navigate to the latest version. A divider separates pins from the document tree. Hover a pin to reveal its drag handle and Unpin action. Drag the handle to reorder pins, or focus it and press **Alt + Up/Down**. A line shows where a dragged pin will land. The three-dot menu appears only when **Mark as up to date** is available; unpinning uses the row’s Unpin button. An update indicator means the published version differs from the version saved with the pin; choose **Mark as up to date** to acknowledge it. A document missing from the loaded space listing keeps its saved title and shows an unavailable indicator so you can remove the pin. Filtering the document tree temporarily hides the pinned section.
 
 # Inspecting the raw data <!-- id:D8QcuKZ1 -->
 

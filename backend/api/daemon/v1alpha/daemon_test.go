@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core"
 	"seed/backend/core/coretest"
 	taskmanager "seed/backend/daemon/taskmanager"
@@ -67,6 +68,24 @@ func testVaultRemoteAuthKey(t *testing.T) string {
 type vaultConnectResponse struct {
 	Success   bool `json:"success"`
 	Connected bool `json:"connected"`
+}
+
+func TestDomainRPCsKeepBareHTTPSHosts(t *testing.T) {
+	srv := newTestServer(t, "alice")
+	ctx := t.Context()
+	require.NoError(t, srv.domains.PutDomain(ctx, "https://site.example"))
+	require.NoError(t, srv.domains.PutDomain(ctx, "http://site.example:8080"))
+	info, err := srv.GetDomain(ctx, &daemon.GetDomainRequest{Domain: "site.example"})
+	require.NoError(t, err)
+	require.Equal(t, "site.example", info.Domain)
+	_, err = srv.RemoveDomain(ctx, &daemon.RemoveDomainRequest{Domain: info.Domain})
+	require.NoError(t, err)
+	_, err = srv.GetDomain(ctx, &daemon.GetDomainRequest{Domain: "site.example"})
+	require.Equal(t, codes.NotFound, status.Code(err))
+	list, err := srv.ListDomains(ctx, &daemon.ListDomainsRequest{})
+	require.NoError(t, err)
+	require.Len(t, list.Domains, 1)
+	require.Equal(t, "http://site.example:8080", list.Domains[0].Domain)
 }
 
 func TestGenMnemonic(t *testing.T) {
@@ -173,7 +192,7 @@ func TestGetStatusRemote(t *testing.T) {
 	require.NoError(t, err)
 	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	resp, err := srv.GetVaultStatus(t.Context(), &daemon.GetVaultStatusRequest{})
 	require.NoError(t, err)
@@ -220,7 +239,7 @@ func TestDisconnect(t *testing.T) {
 	require.NoError(t, err)
 	idx.PlaceOnPutForTests()
 
-	srv := NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	srv := NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 
 	_, err = srv.DisconnectVault(t.Context(), &daemon.DisconnectVaultRequest{})
 	require.NoError(t, err)
@@ -706,7 +725,7 @@ func newTestServer(t *testing.T, name string, opts ...vault.RemoteOption) *Serve
 	require.NoError(t, err)
 	idx.PlaceOnPutForTests()
 
-	return NewServer(store, &mockedP2PNode{}, idx, tMgr, zap.NewNop())
+	return NewServer(config.Base{}, store, &mockedP2PNode{}, idx, nil, tMgr, zap.NewNop())
 }
 
 func newConnectedTestVault(t *testing.T, dataDir string, localKey []byte, kp *core.KeyPair) (*vault.Vault, string) {

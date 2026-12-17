@@ -304,7 +304,7 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     {
       id: 'blk-video',
       type: 'video',
-      props: {url: '', name: ''},
+      props: {url: '', displaySrc: '/lightbox-test.mp4', name: 'lightbox-test.mp4'},
       content: [],
       children: [],
     } as any,
@@ -602,6 +602,13 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
           draftCursorPosition={draftCursorPosition}
           isUnpublishedDraft={publishedParam === 'none'}
           isBlockInPublishedVersion={isBlockInPublishedVersion}
+          linkExtensionOptions={
+            {
+              universalClient: mockUniversalClient as any,
+              gwUrl,
+              checkWebUrl: async () => null,
+            } as any
+          }
           onBlockSelect={(blockId: string, opts: any) => {
             blockToolCalls.copyLink.push({blockId, opts})
           }}

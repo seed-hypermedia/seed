@@ -1,4 +1,4 @@
-import {mergeAttributes, Node} from '@tiptap/core'
+import {type Editor, mergeAttributes, Node} from '@tiptap/core'
 import {Fragment, Slice} from 'prosemirror-model'
 import {EditorState, Plugin, PluginKey, TextSelection} from 'prosemirror-state'
 import {Decoration, DecorationSet} from 'prosemirror-view'
@@ -97,26 +97,29 @@ const PastePlugin = new Plugin({
   },
 })
 
-const headingBoxPlugin = new Plugin({
-  key: headingBoxPluginKey,
-  state: {
-    init(_, state) {
-      return getHeadingDecorations(state)
+/** Highlights the section the cursor is in. */
+const createHeadingBoxPlugin = (editor: Editor) =>
+  new Plugin({
+    key: headingBoxPluginKey,
+    state: {
+      init(_, state) {
+        return getHeadingDecorations(state)
+      },
+      apply(tr, decorations, oldState, newState) {
+        // Only recalculate if selection or document changed
+        if (!oldState.selection.eq(newState.selection) || !oldState.doc.eq(newState.doc)) {
+          return getHeadingDecorations(newState)
+        }
+        return decorations
+      },
     },
-    apply(tr, decorations, oldState, newState) {
-      // Only recalculate if selection or document changed
-      if (!oldState.selection.eq(newState.selection) || !oldState.doc.eq(newState.doc)) {
-        return getHeadingDecorations(newState)
-      }
-      return decorations
+    props: {
+      decorations(state) {
+        // A read-only editor still has a cursor, at the start of the document, that the reader never placed.
+        return editor.isEditable ? this.getState(state) : null
+      },
     },
-  },
-  props: {
-    decorations(state) {
-      return this.getState(state)
-    },
-  },
-})
+  })
 
 function getHeadingDecorations(state: EditorState): DecorationSet {
   if (!state.selection.empty) {
@@ -476,7 +479,7 @@ export const BlockNode = Node.create<{
       SelectionPlugin,
       ClickSelectionPlugin,
       PastePlugin,
-      headingBoxPlugin,
+      createHeadingBoxPlugin(this.editor),
       // Replace two short hyphen with a long dash
       new Plugin({
         props: {

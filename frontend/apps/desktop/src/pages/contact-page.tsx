@@ -1,4 +1,4 @@
-import {BookmarkButton} from '@/components/bookmarking'
+import {PinButton} from '@/components/pinning'
 import {useAllAccountsWithContacts, useContactList} from '@/models/contacts'
 import {useSelectedAccount} from '@/selected-account'
 import {useNavigate} from '@/utils/useNavigate'
@@ -131,7 +131,7 @@ function ContactListItem({
         {savedContact?.name ? savedContact.name : getMetadataName(account.metadata)}
       </span>
 
-      <BookmarkButton active={active} hideUntilItemHover id={id} />
+      <PinButton active={active} hideUntilItemHover id={id} />
 
       <ShieldCheck className={cn('size-4', 'text-primary dark:text-brand-5', !savedContact && 'opacity-0')} />
     </Button>

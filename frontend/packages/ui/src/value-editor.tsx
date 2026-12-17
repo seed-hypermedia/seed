@@ -355,6 +355,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && !!target.closest('input,textarea,select,[contenteditable="true"]')
 }
 
+/** True when the event is not the value editor's to handle: another handler (such as the document editor, which can detach the target while handling it) already consumed it, or it targets an editable control. */
+function isHandledElsewhere(e: Event): boolean {
+  return e.defaultPrevented || isEditableTarget(e.target)
+}
+
 /** Registered rows in current DOM order (skips unmounted/collapsed-away rows). */
 function domOrderedRows(
   registry: Map<string, RowInfo>,
@@ -548,7 +553,7 @@ export function ValueEditorProvider({
     }
 
     const onCopy = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       // Don't hijack copying of regular text selections.
       if (document.getSelection()?.toString()) return
       const handlers = getSelectedHandlers()
@@ -558,7 +563,7 @@ export function ValueEditorProvider({
     }
 
     const onPaste = (e: ClipboardEvent) => {
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       const handlers = getSelectedHandlers()
       if (!handlers) return
       const text = e.clipboardData?.getData('text/plain')
@@ -579,7 +584,7 @@ export function ValueEditorProvider({
         }
         return
       }
-      if (isEditableTarget(e.target)) return
+      if (isHandledElsewhere(e)) return
       if (e.key === 'Escape') {
         setMenu(null)
         setSelectedId(null)

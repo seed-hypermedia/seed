@@ -1346,6 +1346,30 @@ describe('CLI Full Integration Tests', () => {
           }
           expect(capResult.exitCode).toBe(0)
 
+          // A new document is placed in its path parent, so the parent has to be published: the
+          // space owner creates /podcasts, and the writer's capability at /podcasts lets it add the Card.
+          const parentDir = mkdtempSync(join(tmpdir(), 'seed-test-'))
+          const parentFile = join(parentDir, 'podcasts.md')
+          writeFileSync(parentFile, 'Podcast episodes.')
+          const parentResult = await runCli(
+            [
+              'document',
+              'create',
+              '--path',
+              'podcasts',
+              '--name',
+              'Podcasts',
+              '-f',
+              parentFile,
+              '--key',
+              FIXTURE_KEY_NAME,
+            ],
+            {server: ctx.webServerUrl},
+          )
+          rmSync(parentDir, {recursive: true, force: true})
+          if (parentResult.exitCode !== 0) console.log('[test] parent create stderr:', parentResult.stderr)
+          expect(parentResult.exitCode).toBe(0)
+
           // Wait for the capability to be indexed.
           await new Promise((r) => setTimeout(r, 2000))
 
@@ -1382,6 +1406,8 @@ describe('CLI Full Integration Tests', () => {
           }
           expect(result.exitCode).toBe(0)
           expect(result.stderr + result.stdout).toContain('Document published')
+          // The Card on /podcasts went out in the same publish, signed with the path-scoped capability.
+          expect(result.stderr + result.stdout).toContain(`Placed in hm://${FIXTURE_ACCOUNT_ID}/podcasts`)
         } finally {
           try {
             await runCli(['key', 'remove', FIXTURE_KEY_NAME, '--force'])
@@ -1393,7 +1419,121 @@ describe('CLI Full Integration Tests', () => {
       TEST_TIMEOUT,
     )
 
+    test(
+      'document create --no-parent publishes the document without a Card in any parent',
+      async () => {
+        const slug = `unplaced-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-test-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Reached only by its address')
+        try {
+          const result = await runCli(
+            [
+              'document',
+              'create',
+              '--path',
+              slug,
+              '--name',
+              'Unplaced',
+              '-f',
+              mdFile,
+              '--no-parent',
+              '--key',
+              TEST_KEY_NAME,
+            ],
+            {server: ctx.webServerUrl},
+          )
+          expect(result.exitCode).toBe(0)
+          const output = result.stderr + result.stdout
+          expect(output).toContain('Document published')
+          expect(output).toContain('Not placed, as --no-parent asked')
+          expect(output).not.toContain('Placed in')
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
     // --- Document Update with file ---
+
+    test(
+      'document create places a Card with the prepared child version and latest',
+      async () => {
+        const parent = `card-version-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-card-version-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Publication Card regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', parent, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+          const childId = `hm://${FIXTURE_ACCOUNT_ID}/${parent}/child`
+          expect((await runCli(['document', 'create', '-p', `${parent}/child`, '-f', mdFile], options)).exitCode).toBe(
+            0,
+          )
+          const read = async (id: string) => {
+            const value = await fetch(`${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(id)}`).then((r) =>
+              r.json(),
+            )
+            return (value.json ?? value).document
+          }
+          const child = await read(childId)
+          const placed = await read(`hm://${FIXTURE_ACCOUNT_ID}/${parent}`)
+          const card = placed.content.find((node: any) => node.block.type === 'Embed').block
+          expect(card.link).toBe(`${childId}?v=${child.version}&l`)
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
+
+    test(
+      'document create --no-parent still enforces trigger location',
+      async () => {
+        const parent = `trigger-location-${Date.now()}`
+        const tmpDir = mkdtempSync(join(tmpdir(), 'seed-trigger-location-'))
+        const mdFile = join(tmpDir, 'content.md')
+        writeFileSync(mdFile, 'Trigger location regression')
+        const options = {
+          server: ctx.webServerUrl,
+          env: {SEED_CLI_MNEMONIC: FIXTURE_ACCOUNT.mnemonic, SEED_CLI_KEYFILE: ''},
+        }
+        try {
+          expect(
+            (await runCli(['document', 'create', '-p', parent, '-f', mdFile, '--no-parent'], options)).exitCode,
+          ).toBe(0)
+          const trigger = await runCli(
+            [
+              'document',
+              'create',
+              '-p',
+              `${parent}/trigger`,
+              '-f',
+              mdFile,
+              '--metadata',
+              '{"type":"hm://hyper.media/trigger"}',
+              '--no-parent',
+            ],
+            options,
+          )
+          expect(trigger.exitCode).not.toBe(0)
+          expect(trigger.stderr).toContain('A trigger must live directly under an app or an agent')
+          const value = await fetch(
+            `${ctx.webServerUrl}/api/Resource?id=${encodeURIComponent(`hm://${FIXTURE_ACCOUNT_ID}/${parent}/trigger`)}`,
+          ).then((r) => r.json())
+          expect((value.json ?? value).type).not.toBe('document')
+        } finally {
+          rmSync(tmpDir, {recursive: true, force: true})
+        }
+      },
+      TEST_TIMEOUT,
+    )
 
     test(
       'document update -f appends content from file',

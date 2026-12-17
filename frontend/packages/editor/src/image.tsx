@@ -8,6 +8,7 @@ import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {defaultProps} from './blocknote/core/extensions/Blocks/api/defaultBlocks'
 import {createReactBlockSpec} from './blocknote/react'
+import {ImageLightboxTrigger, recordMediaDimensions} from './media-lightbox'
 import {MediaContainer} from './media-container'
 import {DisplayComponentProps, MediaRender, MediaType} from './media-render'
 import {HMBlockSchema} from './schema'
@@ -364,6 +365,32 @@ export const ImageDisplay = ({editor, block, assign}: DisplayComponentProps) => 
     editor.setTextCursorPosition(block.id, 'start')
   }
 
+  const canAuthor = editor.renderType !== 'viewer' && (canEdit || editor.isEditable)
+  const supportsImageLightbox =
+    !!imageSrc && !!block.props.url && (editor.renderType === 'viewer' || editor.renderType === 'document')
+  const imageAlt = block.props.name || block.props.alt
+  const renderImage = (ref?: (node: HTMLImageElement | null) => void) => (
+    <img
+      ref={ref}
+      style={{
+        width: `100%`,
+        height: 'auto',
+        maxHeight: `${maxHeight}px`,
+        objectFit: 'contain',
+      }}
+      className={supportsImageLightbox ? 'block' : undefined}
+      src={imageSrc}
+      alt={imageAlt}
+      contentEditable={false}
+      draggable={false}
+      onLoad={(event) => {
+        const {naturalWidth, naturalHeight} = event.currentTarget
+        if (!naturalWidth || !naturalHeight) return
+        recordMediaDimensions(block.props.url || imageSrc, {width: naturalWidth, height: naturalHeight})
+      }}
+    />
+  )
+
   return (
     <MediaContainer
       editor={editor}
@@ -389,20 +416,19 @@ export const ImageDisplay = ({editor, block, assign}: DisplayComponentProps) => 
           <ResizeHandle style={{right: 4}} onMouseDown={(event) => startResize(event, 'right')} />
         </>
       )}
-      {imageSrc && (
-        <img
-          style={{
-            width: `100%`,
-            height: 'auto',
-            maxHeight: `${maxHeight}px`,
-            objectFit: 'contain',
-          }}
-          src={imageSrc}
-          alt={block.props.name || block.props.alt}
-          contentEditable={false}
-          draggable={false}
-        />
-      )}
+      {imageSrc &&
+        (supportsImageLightbox ? (
+          <ImageLightboxTrigger
+            editor={editor}
+            itemId={block.id}
+            interactive={!canAuthor}
+            label={imageAlt ? `Open image in gallery: ${imageAlt}` : 'Open image in gallery'}
+          >
+            {({imageRef}) => renderImage(imageRef)}
+          </ImageLightboxTrigger>
+        ) : (
+          renderImage()
+        ))}
     </MediaContainer>
   )
 }

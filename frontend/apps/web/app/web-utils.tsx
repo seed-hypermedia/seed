@@ -409,7 +409,6 @@ function WebActorCreateButton({
     parentIsCollection,
     canEditParent,
   })
-  const createAgent = useWebCreateAgentAtLocation(destination, signingAccountId, !locationId.path?.length)
   const actor = useActorRef(documentCreationMachine, {
     input: {
       currentId: locationId,
@@ -485,13 +484,11 @@ function WebActorCreateButton({
         showSubdocument={snapshot.can({type: 'create.requested', kind: 'subdocument'})}
         importLabel="Import Markdown File"
         onCreate={(kind) => actor.send({type: 'create.requested', kind})}
-        onCreateAgent={createAgent.open}
         onImport={() => {
           actor.send({type: 'import.requested'})
           if (actor.getSnapshot().output?.type === 'import') inputRef.current?.click()
         }}
       />
-      {createAgent.content}
       <input
         ref={inputRef}
         type="file"

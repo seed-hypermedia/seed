@@ -1,6 +1,7 @@
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {BrowserWindow, WebContents} from 'electron'
 import {dropAccountActivityOrder} from './app-account-activity'
+import {perfDebugHooks} from './perf-debug-hooks'
 
 const QUERY_INVALIDATION_CHANNEL = 'query_invalidation'
 
@@ -45,6 +46,7 @@ export function appInvalidateQueries(queryKey: any, opts?: {except?: WebContents
       `[SyncInvalidation] send key=${keyPrefix} queryKey=${serializedKey} windows=${getInvalidationTargetWindowCount()}`,
     )
   }
+  perfDebugHooks.onInvalidate?.(queryKey)
   // The windows are about to ask for the account order again; what the main process read before is out of date.
   // That includes the window that forwarded the key: it asked before this ran and may have been answered with
   // the old read, so it is told as well.

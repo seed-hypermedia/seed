@@ -227,4 +227,19 @@ describe('heading section selection', () => {
 
     editor._tiptapEditor.destroy()
   })
+
+  it('shows the heading section background only while the editor is editable', () => {
+    const editor = createEditor([{id: 'section', type: 'heading', content: 'Heading'}])
+    const isHighlighted = () => blockElement(editor, 'section').classList.contains('selection-in-section')
+    setTextSelection(editor, getBlockInfo(editor, 'section').blockContent.beforePos + 1)
+    expect(isHighlighted()).toBe(true)
+
+    editor.isEditable = false
+    expect(isHighlighted()).toBe(false)
+
+    editor.isEditable = true
+    expect(isHighlighted()).toBe(true)
+
+    editor._tiptapEditor.destroy()
+  })
 })

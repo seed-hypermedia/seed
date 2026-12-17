@@ -236,28 +236,6 @@ const (
 	C_DocumentGenerationsResource             = "document_generations.resource"
 )
 
-// Table domains.
-const (
-	Domains            sqlitegen.Table  = "domains"
-	DomainsDomain      sqlitegen.Column = "domains.domain"
-	DomainsLastCheck   sqlitegen.Column = "domains.last_check"
-	DomainsLastConfig  sqlitegen.Column = "domains.last_config"
-	DomainsLastError   sqlitegen.Column = "domains.last_error"
-	DomainsLastStatus  sqlitegen.Column = "domains.last_status"
-	DomainsLastSuccess sqlitegen.Column = "domains.last_success"
-)
-
-// Table domains. Plain strings.
-const (
-	T_Domains            = "domains"
-	C_DomainsDomain      = "domains.domain"
-	C_DomainsLastCheck   = "domains.last_check"
-	C_DomainsLastConfig  = "domains.last_config"
-	C_DomainsLastError   = "domains.last_error"
-	C_DomainsLastStatus  = "domains.last_status"
-	C_DomainsLastSuccess = "domains.last_success"
-)
-
 // Table embeddings.
 const (
 	Embeddings                        sqlitegen.Table  = "embeddings"
@@ -678,6 +656,28 @@ const (
 	C_ResourcesOwner       = "resources.owner"
 )
 
+// Table site_configs.
+const (
+	SiteConfigs            sqlitegen.Table  = "site_configs"
+	SiteConfigsLastCheck   sqlitegen.Column = "site_configs.last_check"
+	SiteConfigsLastConfig  sqlitegen.Column = "site_configs.last_config"
+	SiteConfigsLastError   sqlitegen.Column = "site_configs.last_error"
+	SiteConfigsLastStatus  sqlitegen.Column = "site_configs.last_status"
+	SiteConfigsLastSuccess sqlitegen.Column = "site_configs.last_success"
+	SiteConfigsSiteURL     sqlitegen.Column = "site_configs.site_url"
+)
+
+// Table site_configs. Plain strings.
+const (
+	T_SiteConfigs            = "site_configs"
+	C_SiteConfigsLastCheck   = "site_configs.last_check"
+	C_SiteConfigsLastConfig  = "site_configs.last_config"
+	C_SiteConfigsLastError   = "site_configs.last_error"
+	C_SiteConfigsLastStatus  = "site_configs.last_status"
+	C_SiteConfigsLastSuccess = "site_configs.last_success"
+	C_SiteConfigsSiteURL     = "site_configs.site_url"
+)
+
 // Table spaces.
 const (
 	Spaces                sqlitegen.Table  = "spaces"
@@ -931,12 +931,6 @@ var Schema = sqlitegen.Schema{
 		DocumentGenerationsLastChangeTime:       {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsLastTombstoneRefTime: {Table: DocumentGenerations, SQLType: "INTEGER"},
 		DocumentGenerationsResource:             {Table: DocumentGenerations, SQLType: "INTEGER"},
-		DomainsDomain:                           {Table: Domains, SQLType: "TEXT"},
-		DomainsLastCheck:                        {Table: Domains, SQLType: "INTEGER"},
-		DomainsLastConfig:                       {Table: Domains, SQLType: "JSON"},
-		DomainsLastError:                        {Table: Domains, SQLType: "TEXT"},
-		DomainsLastStatus:                       {Table: Domains, SQLType: "TEXT"},
-		DomainsLastSuccess:                      {Table: Domains, SQLType: "INTEGER"},
 		EmbeddingsDistance:                      {Table: Embeddings, SQLType: ""},
 		EmbeddingsFtsID:                         {Table: Embeddings, SQLType: ""},
 		EmbeddingsK:                             {Table: Embeddings, SQLType: ""},
@@ -1022,6 +1016,12 @@ var Schema = sqlitegen.Schema{
 		ResourcesID:                             {Table: Resources, SQLType: "INTEGER"},
 		ResourcesIRI:                            {Table: Resources, SQLType: "TEXT"},
 		ResourcesOwner:                          {Table: Resources, SQLType: "INTEGER"},
+		SiteConfigsLastCheck:                    {Table: SiteConfigs, SQLType: "INTEGER"},
+		SiteConfigsLastConfig:                   {Table: SiteConfigs, SQLType: "JSON"},
+		SiteConfigsLastError:                    {Table: SiteConfigs, SQLType: "TEXT"},
+		SiteConfigsLastStatus:                   {Table: SiteConfigs, SQLType: "TEXT"},
+		SiteConfigsLastSuccess:                  {Table: SiteConfigs, SQLType: "INTEGER"},
+		SiteConfigsSiteURL:                      {Table: SiteConfigs, SQLType: "TEXT"},
 		SpacesCommentCount:                      {Table: Spaces, SQLType: "INTEGER"},
 		SpacesID:                                {Table: Spaces, SQLType: "TEXT"},
 		SpacesLastChangeTime:                    {Table: Spaces, SQLType: "INTEGER"},

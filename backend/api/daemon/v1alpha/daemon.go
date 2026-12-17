@@ -15,9 +15,11 @@ import (
 	"os"
 	"path/filepath"
 	"seed/backend/blob"
+	"seed/backend/config"
 	"seed/backend/core"
 	taskmanager "seed/backend/daemon/taskmanager"
 	daemon "seed/backend/genproto/daemon/v1alpha"
+	"seed/backend/hmnet/syncing"
 	"seed/backend/ipfs"
 	"seed/backend/storage"
 	"seed/backend/storage/vault"
@@ -116,7 +118,11 @@ type Server struct {
 	domains   *blob.DomainStore
 	log       *zap.Logger
 
-	p2p Node
+	p2p        Node
+	serverMode bool
+	// sync is the daemon's shared syncing service in both modes. Tests that
+	// construct the API without a running sync service may leave it nil.
+	sync *syncing.Service
 
 	// Mainly to ensure there's only one registration request at a time.
 	mu sync.Mutex
@@ -136,10 +142,12 @@ type vaultConnectionPoll struct {
 }
 
 // NewServer creates a new Server.
-func NewServer(store *storage.Store, n Node, idx *blob.Index, taskMgr *taskmanager.TaskManager, log *zap.Logger) *Server {
+func NewServer(cfg config.Base, store *storage.Store, n Node, idx *blob.Index, sync *syncing.Service, taskMgr *taskmanager.TaskManager, log *zap.Logger) *Server {
 	return &Server{
-		store:     store,
-		startTime: time.Now(),
+		store:      store,
+		serverMode: cfg.ServerMode,
+		sync:       sync,
+		startTime:  time.Now(),
 		// wallet:        w, // TODO(hm24): Put the wallet back.
 		p2p:     n,
 		blocks:  idx,
@@ -152,6 +160,28 @@ func NewServer(store *storage.Store, n Node, idx *blob.Index, taskMgr *taskmanag
 // RegisterServer registers the server with the gRPC server.
 func (srv *Server) RegisterServer(rpc grpc.ServiceRegistrar) {
 	daemon.RegisterDaemonServer(rpc, srv)
+}
+
+// AuthenticateToSite identifies a local account to the peer the user confirmed.
+func (srv *Server) AuthenticateToSite(ctx context.Context, in *daemon.AuthenticateToSiteRequest) (*emptypb.Empty, error) {
+	if srv.serverMode {
+		return nil, status.Error(codes.PermissionDenied, "site sign-in requires a local daemon")
+	}
+	if srv.sync == nil {
+		return nil, status.Error(codes.FailedPrecondition, "sync service is unavailable")
+	}
+	account, err := core.DecodePrincipal(in.Account)
+	if err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "invalid account: %v", err)
+	}
+	site, err := blob.ParseSiteURL(in.SiteUrl)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "expected an HTTP or HTTPS server URL without credentials, query or fragment")
+	}
+	if err := srv.sync.AuthenticateToSite(ctx, account, site); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
 }
 
 // GenMnemonic returns a set of mnemonic words based on bip39 schema. Word count should be 12 or 15 or 18 or 21 or 24.

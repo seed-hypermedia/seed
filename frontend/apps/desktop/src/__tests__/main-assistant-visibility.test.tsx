@@ -1,4 +1,5 @@
 import React, {Suspense} from 'react'
+import {readFileSync} from 'node:fs'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
@@ -14,8 +15,6 @@ const mockState = vi.hoisted(() => ({
   currentRoute: {key: 'missing'} as any,
   documentMounts: 0,
   documentUnmounts: 0,
-  bookmarksOpen: false,
-  bookmarksClose: vi.fn(),
   navigate: vi.fn(),
 }))
 
@@ -212,12 +211,6 @@ vi.mock('../components/shape-home-announcement', () => ({
   ShapeHomeAnnouncementDialog: () => null,
 }))
 
-vi.mock('@/components/bookmarks-panel', () => ({
-  BookmarksPanelProvider: ({children}: {children: React.ReactNode}) => children,
-  BookmarksPanel: () => null,
-  useBookmarksPanel: () => ({isOpen: mockState.bookmarksOpen, open: () => {}, close: mockState.bookmarksClose}),
-}))
-
 vi.mock('@shm/ui/activity-panel', () => ({
   NotificationInboxProvider: ({children}: {children: React.ReactNode}) => children,
 }))
@@ -363,8 +356,6 @@ describe('Main assistant visibility', () => {
     mockState.currentRoute = {key: 'missing'}
     mockState.documentMounts = 0
     mockState.documentUnmounts = 0
-    mockState.bookmarksOpen = false
-    mockState.bookmarksClose.mockReset()
     mockState.navigate.mockReset()
     ;(window as any).initNavState = {
       assistantOpen: true,
@@ -375,6 +366,14 @@ describe('Main assistant visibility', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     delete (window as any).initNavState
+  })
+
+  it('keeps the legacy accessory sizing key for the remaining Activity and Agents panels', () => {
+    const source = readFileSync('src/pages/main.tsx', 'utf8')
+
+    expect(source).toContain("useSavedPanelLayout('desktop-accessory', ['page', 'bookmarks'])")
+    expect(source).not.toContain('BookmarksPanel')
+    expect(source).not.toContain('useBookmarksPanel')
   })
 
   it('keeps the main panel group stretched to the window height', () => {
@@ -519,61 +518,6 @@ describe('Main assistant visibility', () => {
 
     cleanupRendered(root, container)
     expect(mockState.documentUnmounts).toBe(2)
-  })
-
-  it('closes Bookmarks when Agents opens', async () => {
-    mockState.hasAgents = true
-    mockState.agentsStatus = 'success'
-    mockState.bookmarksOpen = true
-    ;(window as any).initNavState = {
-      assistantOpen: false,
-      assistantSessionId: 'session-1',
-    }
-
-    const {container, root} = renderMain()
-    await flushEffects()
-
-    act(() => {
-      mockState.assistantToggle?.toggle()
-    })
-    await flushEffects()
-
-    expect(mockState.bookmarksClose).toHaveBeenCalled()
-
-    mockState.bookmarksOpen = false
-    act(() => {
-      root.render(renderMainTree())
-    })
-    await flushEffects()
-
-    expect(container.querySelector('[data-testid="assistant-panel"]')).not.toBeNull()
-    expect(mockState.assistantPanelProps?.visible).toBe(true)
-
-    cleanupRendered(root, container)
-  })
-
-  it('closes Agents when Bookmarks opens', async () => {
-    mockState.hasAgents = true
-    mockState.agentsStatus = 'success'
-
-    const {container, root} = renderMain()
-    await flushEffects()
-
-    expect(container.querySelector('[data-testid="assistant-panel"]')).not.toBeNull()
-
-    mockState.bookmarksOpen = true
-    act(() => {
-      root.render(renderMainTree())
-    })
-    await flushEffects()
-
-    expect(mockState.ipcSend).toHaveBeenCalledWith('windowAssistantState', {
-      assistantOpen: false,
-      assistantSessionId: 'session-1',
-    })
-    expect(mockState.assistantToggle?.isOpen).toBe(false)
-
-    cleanupRendered(root, container)
   })
 
   it('closes Agents when Activity opens', async () => {

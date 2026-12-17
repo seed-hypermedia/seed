@@ -85,6 +85,29 @@ function scrollContainerToElement(
   scrollContainer.scrollTo({top: scrollTop, behavior})
 }
 
+function scrollElementToPosition(
+  element: HTMLElement,
+  behavior: ScrollBehavior | undefined,
+  block: ScrollLogicalPosition | undefined,
+) {
+  const scrollContainer = findOverflowContainer(element, true)
+  if (scrollContainer) {
+    scrollContainerToElement(scrollContainer, element, behavior)
+  } else if (block === 'start') {
+    scrollWindowToElement(element, behavior)
+  } else {
+    element.scrollIntoView({behavior, block})
+  }
+}
+
+/** Scrolls to a block shown inside an embed, or to the embed itself while that block is not on the page. */
+export function scrollToEmbeddedBlock(embedBlockId: string, blockId: string) {
+  const embed = findSourceBlock(embedBlockId)
+  if (!embed) return
+  const embedded = Array.from(embed.querySelectorAll<HTMLElement>('[id]')).find((element) => element.id === blockId)
+  scrollElementToPosition(embedded ?? embed, 'smooth', 'start')
+}
+
 const defaultOptions: BlockScrollOptions = {
   block: 'start',
   behavior: 'smooth',
@@ -194,17 +217,7 @@ export function useBlockScroll(blockRef: string | null | undefined, options: Blo
     (blockId: string) => {
       lastScrolledBlockRef.current = blockId
       const element = findSourceBlock(blockId)
-      if (!element) return
-
-      const scrollContainer = findOverflowContainer(element, true)
-
-      if (scrollContainer) {
-        scrollContainerToElement(scrollContainer, element, behavior)
-      } else if (block === 'start') {
-        scrollWindowToElement(element, behavior)
-      } else {
-        element.scrollIntoView({behavior, block})
-      }
+      if (element) scrollElementToPosition(element, behavior, block)
     },
     [behavior, block],
   )

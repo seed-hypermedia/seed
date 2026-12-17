@@ -1,12 +1,12 @@
 import {unpackHmId, type HMDocumentInfo, type UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId, useRouteLink} from '@shm/shared'
-import {useDocumentActions} from '@shm/shared/document-actions-context'
 import {findDraftForPath, useDraftsForAccountSafe} from '@shm/shared/draft-breadcrumb-context'
 import {usePendingDocumentHighlight} from '@shm/shared/pending-document-highlight'
-import {useDirectory, useDocumentInfo, useResolvedHmId} from '@shm/shared/models/entity'
+import {useDocumentActions} from '@shm/shared/document-actions-context'
+import {useDirectory, useNavigationDocumentInfos} from '@shm/shared/models/entity'
 import {MAX_REDIRECT_HOPS} from '@shm/shared/redirects'
 import {isDraftPathSegment} from '@shm/shared/utils/breadcrumbs'
-import {latestId} from '@shm/shared/utils/entity-id-url'
+import {latestId, pinUrlForResource} from '@shm/shared/utils/entity-id-url'
 import {filterDocumentsByTitle, listSpaceDocuments} from '@shm/shared/utils/all-documents-tree'
 import {getIndexedCardNavigationTargets} from '@shm/shared/utils/card-navigation'
 import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
@@ -20,21 +20,21 @@ import {
   Home,
   Layers,
   Link2,
-  Lock,
   Pin,
+  Lock,
   Plus,
   Search,
   Wrench,
   X,
 } from 'lucide-react'
-import {useEffect, useId, useMemo, useRef, useState, type ComponentProps} from 'react'
+import {useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactElement} from 'react'
 import {Button} from './button'
 import {DocumentKindIcon, getDocumentKind} from './document-kind-icon'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from './components/dropdown-menu'
 import {Input} from './components/input'
 import {ScrollArea} from './components/scroll-area'
+import {SitePinnedItems} from './site-pinned-items'
 import type {MenuItemType} from './options-dropdown'
-import {SitePinnedDocuments} from './site-pinned-documents'
 import {Spinner} from './spinner'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -74,20 +74,26 @@ function DocumentLink({
   return <a {...props} href={href} onClick={onClick} />
 }
 
-function SidebarPinButton({id, title, version}: {id: UnpackedHypermediaId; title: string; version?: string}) {
+function SidebarPinButton({id, title, version}: {id: UnpackedHypermediaId; title: string; version?: string | null}) {
   const actions = useDocumentActions()
-  if (!actions.pinDocument) return null
-  const pinned = actions.isPinned?.(id)
+  if (!actions.onPinToggle) return null
+  const pinUrl = pinUrlForResource(id, version)
+  const pinned = actions.isPinned?.(pinUrl) ?? false
   return (
-    <Button
-      variant="ghost"
-      size="iconSm"
-      aria-label={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
-      className="text-icon shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
-      onClick={() => (pinned ? actions.unpinDocument?.(id) : actions.pinDocument?.(id, title, version ?? null))}
-    >
-      <Pin className={cn('size-3.5', pinned && 'fill-current')} />
-    </Button>
+    <Tooltip content={pinned ? 'Unpin' : 'Pin'}>
+      <Button
+        variant="ghost"
+        size="iconSm"
+        aria-label={`${pinned ? 'Unpin' : 'Pin'} ${title}`}
+        className="text-icon shrink-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+        onClick={(event) => {
+          event.stopPropagation()
+          actions.onPinToggle?.(pinUrl, {title})
+        }}
+      >
+        <Pin className={cn('size-3.5', pinned && 'fill-current')} />
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -252,10 +258,9 @@ export function SiteFileBrowser({
       <ScrollArea className="scroll-area-full-height min-h-0 flex-1" viewportClassName="[&>div]:!block">
         <div className="px-2 pb-4">
           {!searching && (
-            <SitePinnedDocuments
+            <SitePinnedItems
               key={siteId.uid}
               siteId={siteId}
-              directory={countDirectory.data}
               activeDocumentId={activeDocumentId}
               onAfterNavigate={onAfterNavigate}
             />
@@ -341,9 +346,9 @@ export function SiteFileBrowser({
           ) : (
             <>
               <div role="tree" aria-label="Space documents">
-                <CardNavigationBranch
+                <CardNavigationGroup
                   key={homeId.id}
-                  id={homeId}
+                  ids={[homeId]}
                   ancestors={[]}
                   homeIsDraft={homeIsDraft}
                   {...navigation}
@@ -407,11 +412,8 @@ type RedirectWalk = {
   republishedAt: UnpackedHypermediaId | null
 }
 
-type CardNavigationBranchProps = CardNavigationProps & {
-  id: UnpackedHypermediaId
+type GroupProps = CardNavigationProps & {
   ancestors: string[]
-  walk?: RedirectWalk
-  /** The document whose Card this row is. The root has none. */
   parent?: UnpackedHypermediaId
   isRootChild?: boolean
   /** Home has a draft. Without published info, that means home was never published. */
@@ -442,66 +444,72 @@ function linkedFrom(parent: UnpackedHypermediaId | undefined, document: Unpacked
   return path ? `This is a link. The document lives at ${path}.` : 'This is a link to the home document.'
 }
 
-/**
- * One navigation row and, once expanded, its Card targets. Navigation follows Cards only; document paths play no part
- * in it. A row reads only the indexer's document info, which carries the title, kind, and navigation Cards, so it never
- * loads a document. A redirect in that info is followed to its target's info, by the same rules as the document
- * resolver: a move opens the target, while a republish keeps its own address and shows the target. Collapsed
- * descendants never mount. Rows read what is already available without subscribing: the app syncs followed spaces on
- * its own, and a Card into another space must not start syncing that space just by rendering its row.
- */
-function CardNavigationBranch(props: CardNavigationBranchProps) {
-  // A Card may name its target by domain (hm://example.com/page). Resolve it to the
-  // account first, as embeds do: document queries need an account ID.
-  const isDomain = props.id.uid.includes('.')
-  const resolved = useResolvedHmId(isDomain ? props.id.id : undefined)
-  if (!isDomain) return <CardNavigationRow {...props} />
-  if (resolved.id) {
-    return <CardNavigationRow {...props} id={latestId(hmId(resolved.id.uid, {path: resolved.id.path}))} />
-  }
-  return (
-    <div role="status" className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs">
-      {resolved.isLoading ? (
-        <>
-          <Spinner />
-          Loading…
-        </>
-      ) : (
-        `Could not resolve ${props.id.id}.`
-      )}
-    </div>
-  )
+/** A slot keeps its original Card key and position, even if multiple Cards converge on one target. */
+type Slot = {key: string; id: UnpackedHypermediaId; walk: RedirectWalk} | {ready: ReactElement | null}
+
+function CardNavigationGroup({ids, ...props}: GroupProps & {ids: UnpackedHypermediaId[]}) {
+  const slots = ids.map((id) => ({key: id.id, id, walk: {visited: [id.id], republishedAt: null}}))
+  return <NavigationFrontier slots={slots} {...props} />
 }
 
-/** Loads a row's document info and, when it is a redirect, hands the row on to the redirect's target. */
-function CardNavigationRow({walk, ...props}: CardNavigationBranchProps) {
-  const info = useDocumentInfo(props.id, {useErrorBoundary: false})
-  const retry = () => void info.refetch()
-  if (info.data?.type === 'tombstone' && props.ancestors.length > 0) return null
-  const document = info.data?.type === 'document' ? info.data : null
-  const redirect = document?.redirectInfo
-  const walked = walk ?? {visited: [props.id.id], republishedAt: null}
-  if (!redirect) {
+/** Walk redirects breadth-first. Keep earlier observers mounted for publish invalidations,
+ * but reveal no rows until even the last redirect (or unavailable slot) has settled. */
+function NavigationFrontier({slots, ...props}: GroupProps & {slots: Slot[]}) {
+  const ids = slots.flatMap((slot) => ('ready' in slot ? [] : [slot.id]))
+  const {rows, isLoading} = useNavigationDocumentInfos(ids)
+  if (isLoading)
     return (
-      <CardNavigationEntry {...props} walk={walked} info={document} isLoading={info.isInitialLoading} onRetry={retry} />
+      <div
+        role="status"
+        aria-label="Loading navigation"
+        className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs"
+      >
+        <Spinner /> Loading…
+      </div>
     )
-  }
-  const target = unpackHmId(redirect.target)
-  const next = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
-  if (!next || walked.visited.includes(next.id) || walked.visited.length > MAX_REDIRECT_HOPS) {
-    // An unreadable, cyclic, or over-long redirect chain has no document to show.
-    return <CardNavigationEntry {...props} walk={walked} info={null} isLoading={false} onRetry={retry} />
-  }
-  return (
-    <CardNavigationBranch
-      {...props}
-      id={next}
-      walk={{
-        visited: [...walked.visited, next.id],
-        republishedAt: walked.republishedAt ?? (redirect.republish ? props.id : null),
-      }}
-    />
-  )
+  let index = 0
+  const next = slots.map((slot): Slot => {
+    if ('ready' in slot) return slot
+    const {id, info, retry} = rows[index++]!
+    if (!id)
+      return {
+        ready: (
+          <div key={slot.key} role="status" className="text-muted-foreground py-2 pl-5 text-xs">
+            Could not resolve {slot.id.id}.
+          </div>
+        ),
+      }
+    const {visited, republishedAt} = slot.walk
+    const walk = id.id === slot.id.id ? slot.walk : {...slot.walk, visited: [...visited, id.id]}
+    if (info?.type === 'tombstone' && props.ancestors.length > 0) return {ready: null}
+    const document = info?.type === 'document' ? info : null
+    const redirect = document?.redirectInfo
+    if (redirect) {
+      const target = unpackHmId(redirect.target)
+      const dest = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
+      if (dest && !walk.visited.includes(dest.id) && visited.length <= MAX_REDIRECT_HOPS) {
+        return {
+          key: slot.key,
+          id: dest,
+          walk: {visited: [...walk.visited, dest.id], republishedAt: republishedAt ?? (redirect.republish ? id : null)},
+        }
+      }
+    }
+    return {
+      ready: (
+        <CardNavigationEntry
+          key={slot.key}
+          {...props}
+          id={id}
+          info={redirect ? null : document}
+          walk={walk}
+          onRetry={retry}
+        />
+      ),
+    }
+  })
+  if (next.some((slot) => !('ready' in slot))) return <NavigationFrontier slots={next} {...props} />
+  return <>{next.map((slot) => 'ready' in slot && slot.ready)}</>
 }
 
 function CardNavigationEntry({
@@ -510,7 +518,6 @@ function CardNavigationEntry({
   walk,
   parent,
   info,
-  isLoading,
   onRetry,
   isRootChild,
   homeIsDraft,
@@ -522,7 +529,6 @@ function CardNavigationEntry({
   parent?: UnpackedHypermediaId
   isRootChild?: boolean
   info: HMDocumentInfo | null
-  isLoading: boolean
   onRetry: () => void
   homeIsDraft?: boolean
 }) {
@@ -543,9 +549,9 @@ function CardNavigationEntry({
   // A moved address can resolve back to an ancestor even when its written link differs.
   if (ancestors.includes(id.id) || ancestors.includes(navigationId.id)) return null
 
-  const title = info?.metadata?.name || navigationId.path?.at(-1) || 'Untitled Document'
+  const title = info ? info.metadata?.name || navigationId.path?.at(-1) || 'Untitled Document' : 'Unavailable page'
   const isActive = !!active && (active.id === navigationId.id || walk.visited.includes(active.id))
-  const unavailable = !isLoading && !info
+  const unavailable = !info
   const hasChildren = children.length > 0
   // `id` is where the document lives, after any move: a moved document is a link when it left its parent.
   const link = info ? linkedFrom(parent, id) : null
@@ -553,15 +559,6 @@ function CardNavigationEntry({
     <>
       {isRoot && unavailable && homeIsDraft ? (
         <p className="text-muted-foreground px-5 py-2 text-xs">Categories you create on Home will appear here.</p>
-      ) : isLoading ? (
-        <div
-          role="status"
-          aria-label={`Loading ${isRoot ? 'navigation' : title}`}
-          className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs"
-        >
-          <Spinner />
-          Loading…
-        </div>
       ) : unavailable ? (
         <div role="status" className="text-muted-foreground py-2 pl-5 text-xs">
           Could not load {isRoot ? 'navigation' : 'page'}.
@@ -570,18 +567,11 @@ function CardNavigationEntry({
           </button>
         </div>
       ) : (
-        children.map((child) => (
-          <CardNavigationBranch
-            key={child.id}
-            id={child}
-            ancestors={branchIds}
-            parent={id}
-            {...props}
-            isRootChild={isRoot}
-          />
-        ))
+        children.length > 0 && (
+          <CardNavigationGroup ids={children} ancestors={branchIds} parent={id} {...props} isRootChild={isRoot} />
+        )
       )}
-      {isRoot && !isLoading && !unavailable && children.length === 0 ? (
+      {isRoot && !unavailable && children.length === 0 ? (
         <p className="text-muted-foreground px-5 py-2 text-xs">No pages in navigation</p>
       ) : null}
     </>
@@ -633,9 +623,7 @@ function CardNavigationEntry({
             </Tooltip>
           ) : null}
         </DocumentLink>
-        {info && navigationId.uid === props.siteUid && (
-          <SidebarPinButton id={navigationId} title={title} version={info.version} />
-        )}
+        {info && <SidebarPinButton id={navigationId} title={title} version={info.version} />}
       </div>
       {expanded && hasChildren ? (
         <div role="group" className="pl-4">

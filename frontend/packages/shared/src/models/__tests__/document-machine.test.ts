@@ -91,7 +91,7 @@ describe('document collection helpers', () => {
     expect(deriveDocumentType([], mockDocumentId)).toBe('document')
     expect(deriveDocumentType([paragraph], mockDocumentId)).toBe('document')
     expect(deriveDocumentType([queryWithIncludes([]), paragraph], mockDocumentId)).toBe('document')
-    expect(deriveDocumentType([queryWithIncludes([{space: '', path: 'doc'}])], mockDocumentId)).toBe('document')
+    expect(deriveDocumentType([queryWithIncludes([{space: '', path: 'doc'}])], mockDocumentId)).toBe('collection')
     expect(deriveDocumentType([queryWithIncludes([{space: mockDocumentId.uid, path: ''}])], mockDocumentId)).toBe(
       'document',
     )

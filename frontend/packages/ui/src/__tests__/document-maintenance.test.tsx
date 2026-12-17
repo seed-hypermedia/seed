@@ -58,6 +58,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 describe('document maintenance recovery', () => {
+  it('shows denied parent writes as attention with an explicit permission status and retry', async () => {
+    const item = documentCleanupItems([
+      {
+        id: 'permission',
+        operation: 'add',
+        target: hmId('alice', {path: ['parent', 'child']}),
+        signingAccountUid: 'bob',
+        state: 'failedNeedsAttention',
+        failureReason: 'permission_denied',
+        lastError: 'Cannot write parent',
+        attempts: 0,
+        maxRetries: 3,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])[0]!
+    expect(item.status).toBe('Write permission required')
+    expect(item.needsAttention).toBe(true)
+    const retry = vi.fn()
+    render([item], {onRetry: retry})
+    await click('Needs attention (1)')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Cannot write parent')
+    await click('Retry')
+    expect(retry).toHaveBeenCalledWith('permission')
+  })
   it('hides completed work but keeps failed and pending actions reachable', () => {
     const base = {
       id: 'job',

@@ -364,9 +364,6 @@ export const draftRouteSchema = z.object({
   isWelcomeDraft: z.boolean().optional(),
   visibility: HMResourceVisibilitySchema.optional(),
 })
-export const bookmarksSchema = z.object({
-  key: z.literal('bookmarks'),
-})
 export const draftsSchema = z.object({
   key: z.literal('drafts'),
 })
@@ -480,7 +477,7 @@ export const draftRebaseRouteSchema = z.object({
 export const libraryRouteSchema = z.object({
   key: z.literal('library'),
   expandedIds: z.array(z.string()).optional(),
-  displayMode: z.enum(['all', 'subscribed', 'bookmarks']).optional(),
+  displayMode: z.enum(['all', 'subscribed']).optional(),
   grouping: z.enum(['site', 'none']).optional(),
 })
 /** An external website displayed in the experimental desktop browser. */
@@ -510,7 +507,6 @@ export const navRouteSchema = z.discriminatedUnion('key', [
   documentRouteSchema,
   draftRouteSchema,
   draftRebaseRouteSchema,
-  bookmarksSchema,
   draftsSchema,
   agentRouteSchema,
   agentSessionRouteSchema,

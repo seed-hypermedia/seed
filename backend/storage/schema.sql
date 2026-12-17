@@ -573,12 +573,12 @@ CREATE TABLE wallets (
 
 CREATE INDEX wallets_by_account ON wallets (account);
 
--- Stores cached domain configurations.
+-- Stores cached site configurations keyed by the full site URL.
 -- The daemon periodically polls the /hm/api/config endpoint
 -- for each tracked domain, caching the results here for offline use,
 -- cross-site link resolution, and notification URL verification.
-CREATE TABLE domains (
-    domain TEXT PRIMARY KEY NOT NULL,
+CREATE TABLE "site_configs" (
+    site_url TEXT PRIMARY KEY NOT NULL,
     -- Unix timestamp of the last HTTP request to /hm/api/config.
     last_check INTEGER,
     -- Status of the last check: "success", "unreachable", "error", or "unknown".
@@ -656,4 +656,3 @@ CREATE VIRTUAL TABLE embeddings USING vec0(
 CREATE TABLE embeddings_index (
     fts_id INTEGER PRIMARY KEY
 );
-

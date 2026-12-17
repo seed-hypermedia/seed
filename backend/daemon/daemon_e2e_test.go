@@ -32,6 +32,7 @@ import (
 	"seed/backend/hmnet/syncing"
 	"seed/backend/ipfs"
 	"seed/backend/testutil"
+	"seed/backend/util/cclock"
 	"seed/backend/util/must"
 	"seed/backend/util/sqlite"
 	"seed/backend/util/sqlite/sqlitex"
@@ -927,6 +928,9 @@ func TestDiscoverHomeDocument(t *testing.T) {
 
 func TestSubscriptions(t *testing.T) {
 	t.Parallel()
+	const syncTimeout = 5 * time.Second
+	const syncPollInterval = 100 * time.Millisecond
+
 	// Test subscription system: verify that nodes only sync documents they explicitly subscribe to,
 	// and that subscriptions propagate updates and enable collaborative features (comments).
 	// Participants: Alice (document author), Bob (subscriber), Carol (discoverer).
@@ -1178,11 +1182,18 @@ func TestSubscriptions(t *testing.T) {
 	require.Error(t, err)
 
 	// After subscription, Bob should now have aliceToyota via syncing.
-	bobGotAliceToyota, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: aliceToyota.Account,
-		Path:    aliceToyota.Path,
-	})
-	require.NoError(t, err)
+	var bobGotAliceToyota *documents.Document
+
+	require.Eventually(t, func() bool {
+		var err error
+
+		bobGotAliceToyota, err = bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
+			Account: aliceToyota.Account,
+			Path:    aliceToyota.Path,
+		})
+
+		return err == nil
+	}, syncTimeout, syncPollInterval, "Bob should receive aliceToyota via subscription")
 	require.Equal(t, aliceToyota.Content, bobGotAliceToyota.Content)
 
 	// Phase 4: Verify non-recursive subscription behavior.
@@ -1239,14 +1250,19 @@ func TestSubscriptions(t *testing.T) {
 	require.Contains(t, subscriptionPaths, "/cars/tesla")
 	require.Contains(t, subscriptionPaths, "/cars")
 
-	time.Sleep(time.Millisecond * 200)
-
 	// Recursive subscription to /cars should allow Bob to receive aliceHonda (/cars/honda).
-	bobGotAliceHonda, err := bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
-		Account: aliceHonda.Account,
-		Path:    aliceHonda.Path,
-	})
-	require.NoError(t, err)
+	var bobGotAliceHonda *documents.Document
+
+	require.Eventually(t, func() bool {
+		var err error
+
+		bobGotAliceHonda, err = bob.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{
+			Account: aliceHonda.Account,
+			Path:    aliceHonda.Path,
+		})
+
+		return err == nil
+	}, syncTimeout, syncPollInterval, "Bob should receive aliceHonda via subscription")
 	require.Equal(t, aliceHonda.Content, bobGotAliceHonda.Content)
 
 	// Verify Bob is connected to Alice before testing update propagation.
@@ -1335,14 +1351,16 @@ func TestSubscriptions(t *testing.T) {
 	require.Equal(t, "", res.Subscriptions[0].Path)
 	require.True(t, res.Subscriptions[0].Recursive)
 
-	time.Sleep(time.Millisecond * 300)
 	// Now Alice should see Bob's comment.
-	comments, err = alice.RPC.DocumentsV3.ListComments(ctx, &documents.ListCommentsRequest{
-		TargetAccount: aliceHondaUpdated.Account,
-		TargetPath:    aliceHondaUpdated.Path,
-	})
-	require.NoError(t, err)
-	require.Len(t, comments.Comments, 1)
+	require.Eventually(t, func() bool {
+		var err error
+
+		comments, err = alice.RPC.DocumentsV3.ListComments(ctx, &documents.ListCommentsRequest{
+			TargetAccount: aliceHondaUpdated.Account,
+			TargetPath:    aliceHondaUpdated.Path,
+		})
+		return err == nil && len(comments.Comments) == 1 && comments.Comments[0].Id == bobComment.Id
+	}, syncTimeout, syncPollInterval, "Alice should receive Bob's comment after subscribing to her own space")
 	require.Equal(t, bobComment.Content, comments.Comments[0].Content)
 
 	// Phase 10: Test comment replies.
@@ -1461,7 +1479,7 @@ func TestSubscriptions(t *testing.T) {
 			Id: carolComment.Id,
 		})
 		return err == nil
-	}, time.Second*1, time.Millisecond*100, "Alice should get Carol's comment")
+	}, syncTimeout, syncPollInterval, "Alice should get Carol's comment")
 
 	// Bob should eventually see all three comments (Bob's, Alice's reply, and Carol's).
 	require.Eventually(t, func() bool {
@@ -4130,6 +4148,59 @@ func TestPrivateDocumentExplicitPublicUpdateIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, documents.ResourceVisibility_RESOURCE_VISIBILITY_PRIVATE, gotDocument.Visibility)
 	require.Equal(t, createdDoc.Version, gotDocument.Version, "the refused edit must not apply")
+}
+
+func TestPrivateSpaceInvitation(t *testing.T) {
+	ctx := t.Context()
+	cfg := makeTestConfig(t)
+	cfg.Base.ServerMode = true
+	site := makeTestApp(t, "alice", cfg, true)
+	desktop := makeTestApp(t, "bob", makeTestConfig(t), true)
+	owner := coretest.NewTester("alice").Account
+	member := coretest.NewTester("bob").Account.Principal()
+	space := owner.Principal()
+	url := fmt.Sprintf("http://127.0.0.1:%d", site.HTTPListener.Addr().(*net.TCPAddr).Port)
+	clock := cclock.New()
+	profile := must.Do2(blob.NewProfile(owner, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: url}, clock.MustNow()))
+	require.NoError(t, site.Index.PlaceLocal(ctx, profile))
+	grant := must.Do2(blob.NewCapability(owner, member, space, "", blob.RoleWriter, "", clock.MustNow()))
+	require.NoError(t, site.Index.PlaceLocal(ctx, grant))
+	doc, err := createTestDocumentChange(ctx, t, site, &apitest.DocumentChangeRequest{
+		SigningKeyName: "main", Account: space.String(), Path: "/notes",
+		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Members only"},
+		}}},
+	})
+	require.NoError(t, err)
+
+	// Ordinary discovery gets the public Profile, but no document or grant.
+	require.NoError(t, desktop.Net.ForceConnect(ctx, site.Net.AddrInfo()))
+	pullDocument(t, desktop, doc.Account, doc.Path, "")
+	require.False(t, must.Do2(desktop.Index.IsPrivateMember(ctx, space, member)))
+	_, err = desktop.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{Account: doc.Account, Path: doc.Path})
+	require.Equal(t, codes.NotFound, status.Code(err))
+	account, err := desktop.RPC.DocumentsV3.GetAccount(ctx, &documents.GetAccountRequest{Id: doc.Account})
+	require.NoError(t, err)
+	require.True(t, account.IsPrivate)
+	require.Nil(t, account.HomeDocumentInfo)
+	in := &daemon.AuthenticateToSiteRequest{
+		Account: member.String(), SiteUrl: account.Metadata.Fields["siteUrl"].GetStringValue(),
+	}
+	_, err = site.RPC.Daemon.AuthenticateToSite(ctx, in)
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+	_, err = desktop.RPC.Daemon.AuthenticateToSite(ctx, in)
+	require.NoError(t, err)
+	// Match the desktop's first refresh and subsequent polls of a versioned link.
+	req := &entities.DiscoverEntityRequest{Id: "hm://" + doc.Account + doc.Path + "/**", Version: doc.Version, Refresh: true}
+	require.Eventually(t, func() bool {
+		resp, err := desktop.RPC.Entities.DiscoverEntity(ctx, req)
+		req.Refresh = false
+		return err == nil && resp.Version == doc.Version
+	}, 8*time.Second, 100*time.Millisecond)
+	require.True(t, must.Do2(desktop.Index.IsPrivateMember(ctx, space, member)))
+	got, err := desktop.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{Account: doc.Account, Path: doc.Path})
+	require.NoError(t, err)
+	require.Equal(t, doc.Version, got.Version)
 }
 
 func TestPrivateDocumentsSync(t *testing.T) {

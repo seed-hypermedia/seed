@@ -346,6 +346,26 @@ describe('findSelfQueryBlock', () => {
   })
 })
 
+describe('implicit and relative self queries', () => {
+  it.each([undefined, [], [{}], [{path: 'parent'}]])('shares self-query recognition for %j', (includes) => {
+    const block = {id: 'q', type: 'Query', attributes: {query: {includes}}}
+    const content = [{block, children: []}] as any
+    expect(hasQueryBlockTargetingSelf(content, 'alice', ['parent'])).toBe(true)
+    expect(findSelfQueryBlock(content, 'alice', ['parent'])).toBe(block)
+    expect(
+      hasSelfQueryBlockInEditorContent([{type: 'query', props: {queryIncludes: JSON.stringify(includes)}}], 'alice', [
+        'parent',
+      ]),
+    ).toBe(true)
+  })
+
+  it('does not treat a relative include of another path as self', () => {
+    const content = [{block: {type: 'Query', attributes: {query: {includes: [{path: 'other'}]}}}}] as any
+    expect(hasQueryBlockTargetingSelf(content, 'alice', ['parent'])).toBe(false)
+    expect(findSelfQueryBlock(content, 'alice', ['parent'])).toBeNull()
+  })
+})
+
 describe('hasSelfQueryBlockInEditorContent', () => {
   function queryBlock(props: {space: string; path: string; mode?: string}, id = 'q1') {
     return {
@@ -399,9 +419,9 @@ describe('hasSelfQueryBlockInEditorContent', () => {
     expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(false)
   })
 
-  it('returns false when query has empty space (unconfigured)', () => {
+  it('treats an empty target as the containing document', () => {
     const blocks = [queryBlock({space: '', path: ''})]
-    expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(false)
+    expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(true)
   })
 
   it('finds query block in nested children', () => {
@@ -430,9 +450,9 @@ describe('hasSelfQueryBlockInEditorContent', () => {
     expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(false)
   })
 
-  it('uses default queryIncludes when missing (treated as empty space, not self)', () => {
+  it('uses an implicit self target when queryIncludes is missing', () => {
     const blocks = [{id: 'q1', type: 'query', props: {}, content: [], children: []}]
-    expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(false)
+    expect(hasSelfQueryBlockInEditorContent(blocks, 'uid1', ['my', 'doc'])).toBe(true)
   })
 
   it('matches when one of multiple includes targets self', () => {

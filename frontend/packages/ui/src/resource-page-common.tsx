@@ -22,9 +22,6 @@ import {
   extractRefs,
   findContentBlock,
   getBlockText,
-  getDraftMentionRefs,
-  getDraftNodesOutline,
-  getNodesOutline,
   getSpaceName,
   hmId,
   NavRoute,
@@ -218,7 +215,13 @@ import {
 import {useDocumentLayout} from './layout'
 import {MergedBadge} from './merged-badge'
 import {MobilePanelSheet} from './mobile-panel-sheet'
-import {DocNavigationItem, DocNavigationWrapper, DocumentOutline, isValidSiteHeaderItem} from './navigation'
+import {
+  DocNavigationItem,
+  DocNavigationWrapper,
+  DocumentOutline,
+  isValidSiteHeaderItem,
+  useNodesOutline,
+} from './navigation'
 import {MenuItemType, OptionsDropdown} from './options-dropdown'
 import {PageLayout} from './page-layout'
 import {PageDeleted, PageDiscovery, PageNotFound, PagePrivate} from './page-message-states'
@@ -2402,15 +2405,29 @@ function DocumentBody({
       const msg = author ? `Draft updated with ${author}'s latest changes.` : `Draft updated to latest version.`
       toast.success(msg)
     },
-    // Conflict path applies a mine-wins merge automatically (publish is never
-    // blocked). The toast informs the user so they can review the other side's
-    // changes if desired. Phase B will surface a per-block picker.
-    onConflictDetected: ({conflictedBlockIds, author}) => {
+    // Conflict path blocks publish until the user picks "Publish anyway" or
+    // "Reload latest" in the publish popover. The toast tells them the remote
+    // author (or their own other window) changed blocks they edited, and points
+    // them to Publish to choose which version to keep.
+    onConflictDetected: ({conflictedBlockIds, author, authorId}) => {
       const blockCount = conflictedBlockIds.length
+      const blockWord = blockCount === 1 ? 'block was' : 'blocks were'
       const blockNoun = blockCount === 1 ? 'block' : 'blocks'
-      const who = author ? `${author}` : 'another author'
-      toast.info(`${who} also edited ${blockCount} ${blockNoun} — your version was kept.`, {duration: 6000})
+      const own = !!signingAccountId && authorId === signingAccountId
+      if (own) {
+        toast.info(
+          `This draft is open in another window, where ${blockCount} ${blockWord} also changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      } else {
+        const who = author ? `${author}` : 'Another author'
+        toast.info(
+          `${who} also edited ${blockCount} ${blockNoun} you changed. Open Publish to choose which version to keep.`,
+          {duration: 6000},
+        )
+      }
     },
+    onResolvedWithLatest: () => toast.success('Draft updated to the latest version.'),
   })
 
   const route = useNavRoute()
@@ -5473,24 +5490,7 @@ function ContentViewWithOutline({
     requiredAttrMetadata,
     draftOverlayAllowed ? ctx.bindingSchemaDrafts?.attributesSchema : undefined,
   )
-  // existingDraftContent may arrive in HMBlockNode[] or
-  // EditorBlock[] shape. Pick the outline builder that matches.
-  const outlineSource = existingDraftContent ?? document.content ?? []
-  const firstOutlineBlock = outlineSource[0] as any
-  const isEditorFormat = firstOutlineBlock != null && 'type' in firstOutlineBlock && !('block' in firstOutlineBlock)
-  const outlineMentionNames = useMentionNames(
-    useMemo(
-      () => (isEditorFormat ? getDraftMentionRefs(outlineSource as any) : extractRefs(outlineSource)),
-      [outlineSource, isEditorFormat],
-    ),
-  )
-  const outline = useMemo(
-    () =>
-      isEditorFormat
-        ? getDraftNodesOutline(outlineSource as any, docId, undefined, outlineMentionNames)
-        : getNodesOutline(outlineSource, docId, undefined, outlineMentionNames),
-    [outlineSource, isEditorFormat, docId, outlineMentionNames],
-  )
+  const outline = useNodesOutline(existingDraftContent ?? document.content, docId)
   const handleFileAttachment = useMemo<DocumentContentProps['handleFileAttachment'] | undefined>(() => {
     if (!fileUpload) return undefined
     return async (file: File) => {
