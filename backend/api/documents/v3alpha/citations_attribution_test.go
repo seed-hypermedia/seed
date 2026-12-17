@@ -771,12 +771,23 @@ func TestListCitations_MovedTargetKeepsExactDocumentLinks(t *testing.T) {
 	require.Equal(t, "Ref", rows[0].SourceType)
 	require.Equal(t, source.iri(), rows[0].Source)
 	require.Equal(t, old, rows[0].Target)
-	// Only comment citations also follow the alias to the new address; their
-	// Target still describes the URL actually present in the citing body.
+	// Both kinds follow the alias when listing the new address. As on main,
+	// document citations report the requested address; comments report the
+	// address written in the body.
 	rows = listCitationsAll(t, srv, target.iri()+"#para")
-	require.Len(t, rows, 1)
-	require.Equal(t, "Comment", rows[0].SourceType)
-	require.Equal(t, old, rows[0].Target)
+	require.Len(t, rows, 2)
+	refs := refCitations(rows)
+	require.Len(t, refs, 1)
+	require.Equal(t, source.iri(), refs[0].Source)
+	require.Equal(t, target.iri(), refs[0].Target)
+	for _, row := range rows {
+		require.Equal(t, "para", row.TargetFragment)
+
+		if row.SourceType != "Ref" {
+			require.Equal(t, "Comment", row.SourceType)
+			require.Equal(t, old, row.Target)
+		}
+	}
 }
 
 func TestListCitations_MovedSourceIsUniqueAcrossPages(t *testing.T) {
