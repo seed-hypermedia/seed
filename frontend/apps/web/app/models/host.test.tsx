@@ -397,6 +397,44 @@ it('cancels a pending domain without publishing an Active response that arrives 
   expect(updatePublication).not.toHaveBeenCalled()
 })
 
+it('stops listing a canceled domain under its site', async () => {
+  loggedIn()
+  const domain = {
+    id: 'domain-id',
+    hostname: 'custom.example',
+    siteUid: 'space-id',
+    currentSiteUrl: move.oldUrl,
+    email: move.email,
+    status: 'waiting-dns',
+  }
+  localStorage.setItem(storageKey, JSON.stringify({...stored(), pendingDomains: [domain]}))
+  const otherRequests = respond
+  let deleted = false
+  respond = (url, options) => {
+    if (options.method === 'DELETE') {
+      deleted = true
+      return json({success: true})
+    }
+    if (url.endsWith('/sites/site-id/domains'))
+      return json(deleted ? [] : [{id: domain.id, hostname: domain.hostname, status: 'WaitingForDNS'}])
+    if (url.endsWith('/domains/domain-id')) return json({status: 'WaitingForDNS'})
+    return otherRequests(url, options)
+  }
+  mount(true)
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(session.sites.data?.[0]?.customDomains).toEqual(['custom.example'])
+  })
+  await act(async () => {
+    await session.cancelPendingDomain.mutateAsync(domain.id)
+  })
+  await vi.waitFor(async () => {
+    await act(async () => {})
+    expect(session.sites.data?.[0]?.customDomains).toEqual([])
+  })
+  expect(session.sites.data?.[0]?.domainDetails).toEqual([])
+})
+
 it('never restores an old login when clearing storage reuses the same numeric auth version', async () => {
   loggedIn()
   mount()

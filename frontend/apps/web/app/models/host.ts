@@ -610,6 +610,16 @@ export function useHostSession({
           throw new Error('This domain is already active. Manage it in Seed Hosting.')
         await hostAPI(`domains/${encodeURIComponent(id)}`, 'DELETE', undefined, state)
         assertSession(state.authGeneration)
+        // The sites list still holds the domain, and settings would offer to resume its setup.
+        getQueryClient().setQueriesData<HostedSite[]>(
+          {queryKey: ['HOST_SITES', SEED_HOST_URL]},
+          (sites) =>
+            sites?.map((site) => {
+              const domainDetails = site.domainDetails?.filter((domain) => domain.id !== id)
+              return {...site, domainDetails, customDomains: (domainDetails || []).map((domain) => domain.hostname)}
+            }),
+        )
+        void invalidateSites()
         const current = readState()
         writeState({...current, pendingDomains: current.pendingDomains.filter((domain) => domain.id !== id)})
       } finally {

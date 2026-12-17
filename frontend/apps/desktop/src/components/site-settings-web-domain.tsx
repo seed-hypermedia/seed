@@ -4,25 +4,29 @@ import {roleCanWrite, useSelectedAccountCapability} from '@/models/access-contro
 import {useHostSession} from '@/models/host'
 import {useOpenUrl} from '@/open-url'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {hostnameStripProtocol} from '@shm/shared'
 import {useResource} from '@shm/shared/models/entity'
 import {Button} from '@shm/ui/button'
-import {CloudOff, UploadCloud} from '@shm/ui/icons'
+import {PublishDomainStatus, PublishError} from '@shm/ui/publish-site'
 import {Spinner} from '@shm/ui/spinner'
 import {SizableText} from '@shm/ui/text'
-import {ExternalLink} from 'lucide-react'
-import type {ReactNode} from 'react'
+import {
+  ConnectOwnDomain,
+  DisconnectWebAddressButton,
+  HostingAccount,
+  WebAddress,
+  WebAddressChoice,
+  isActiveDomain,
+  isFreeWebAddress,
+} from '@shm/ui/web-address-settings'
 
-/** Site settings tab for publishing the space to a web domain, and removing it from one. */
+/** Site settings tab for giving the space a web address, and taking it off one. */
 export function WebDomainSettings({siteId}: {siteId: UnpackedHypermediaId}) {
   const resource = useResource(siteId, {subscribed: true})
   const document = resource.data?.type === 'document' ? resource.data.document : undefined
   const capability = useSelectedAccountCapability(siteId)
-  const host = useHostSession({includeSites: true})
-  const pendingDomain = host.pendingDomains?.find((pending) => pending.siteUid === siteId.uid)
+  const host = useHostSession()
   const publishSite = usePublishSite()
   const removeSiteDialog = useRemoveSiteDialog()
-  const openUrl = useOpenUrl()
 
   if (resource.isInitialLoading) {
     return (
@@ -36,115 +40,149 @@ export function WebDomainSettings({siteId}: {siteId: UnpackedHypermediaId}) {
   }
 
   const heading = (
-    <SizableText size="2xl" weight="bold">
-      Web Domain
-    </SizableText>
+    <div className="flex flex-col gap-1">
+      <SizableText size="2xl" weight="bold">
+        URL address
+      </SizableText>
+      <SizableText size="sm" color="muted">
+        Configure the URL address for your space
+      </SizableText>
+    </div>
   )
   if (!roleCanWrite(capability?.role)) {
     return (
       <>
         {heading}
-        <SizableText color="muted">Only editors of the space can change its web domain.</SizableText>
+        <SizableText color="muted">Only editors of the space can change its URL address.</SizableText>
       </>
     )
   }
 
   const siteUrl = document.metadata.siteUrl
+  const hostDomain = host.hostInfo.data?.hostDomain || 'hyper.media'
   // The dialogs render at one stable position: publishing sets siteUrl, and remounting the open
   // publish dialog in the other branch would reset it to its first step instead of the success view.
   return (
     <>
+      {heading}
       {siteUrl ? (
-        <PublishedWebDomain
+        <PublishedWebAddress
           siteId={siteId}
           siteUrl={siteUrl}
-          heading={heading}
-          host={host}
-          pendingDomain={pendingDomain}
-          onOpenUrl={openUrl}
-          onPublishCustomDomain={() => publishSite.open({id: siteId, step: 'seed-host-custom-domain'})}
-          onRemove={() => removeSiteDialog.open(siteId)}
+          hostDomain={hostDomain}
+          onConnectDomain={() => publishSite.open({id: siteId, step: 'seed-host-custom-domain'})}
+          onDisconnect={() => removeSiteDialog.open(siteId)}
         />
       ) : (
         <>
-          {heading}
-          <SizableText color="muted">
-            This space is not published to a web domain yet. Publish it to make it available to anyone with a browser.
-          </SizableText>
-          <Button variant="default" className="self-start" onClick={() => publishSite.open({id: siteId})}>
-            Publish to Web Domain
-            <UploadCloud className="size-4" />
-          </Button>
+          <WebAddressChoice
+            hostDomain={hostDomain}
+            onFreeAddress={() => publishSite.open({id: siteId, step: 'seed-host-subdomain'})}
+            onOwnDomain={() => publishSite.open({id: siteId, step: 'custom-domain'})}
+          />
+          <PendingWebDomain siteId={siteId} />
         </>
       )}
+      {host.loggedIn ? (
+        <HostingAccount
+          email={host.email}
+          onLogout={host.logout}
+          // Logging out forgets domains that wait for DNS, and nothing would publish the space to them later.
+          logoutBlockedReason={
+            host.pendingDomains?.length
+              ? `To log out, first finish or cancel the setup of ${host.pendingDomains
+                  .map((domain) => domain.hostname)
+                  .join(', ')}.`
+              : undefined
+          }
+        />
+      ) : null}
       {publishSite.content}
       {removeSiteDialog.content}
     </>
   )
 }
 
-function PublishedWebDomain({
+function PublishedWebAddress({
   siteId,
   siteUrl,
-  heading,
-  host,
-  pendingDomain,
-  onOpenUrl,
-  onPublishCustomDomain,
-  onRemove,
+  hostDomain,
+  onConnectDomain,
+  onDisconnect,
 }: {
   siteId: UnpackedHypermediaId
   siteUrl: string
-  heading: ReactNode
-  host: ReturnType<typeof useHostSession>
-  pendingDomain: {hostname: string} | undefined
-  onOpenUrl: (url: string) => void
-  onPublishCustomDomain: () => void
-  onRemove: () => void
+  hostDomain: string
+  onConnectDomain: () => void
+  onDisconnect: () => void
 }) {
-  // A custom domain can replace the free subdomain of the hosting service.
-  const canPublishCustomDomain =
-    host.loggedIn &&
-    host.sites.data?.some((site) => site.activeConfig?.registeredAccountUid === siteId.uid && site.url === siteUrl) &&
-    !pendingDomain
+  const host = useHostSession({includeSites: true})
+  const openUrl = useOpenUrl()
+  const isFree = isFreeWebAddress(siteUrl, hostDomain)
+  const sites = host.loggedIn
+    ? host.sites.data?.filter((site) => site.activeConfig?.registeredAccountUid === siteId.uid)
+    : undefined
+  const isConnected = !!sites?.some((site) => isActiveDomain(siteUrl, site.domainDetails))
+  const pendingDomain = host.pendingDomains?.find((pending) => pending.siteUid === siteId.uid)
+  // A custom domain can replace the free subdomain of the hosting service. Signed out, a free address is
+  // enough to offer it: the dialog asks for the hosting account first.
+  const canConnectDomain = host.loggedIn
+    ? !!sites?.some((site) => site.url === siteUrl)
+    : host.isSessionLoaded && isFree
   return (
     <>
-      {heading}
-      <div className="flex flex-col gap-2">
-        <SizableText weight="medium">Published at</SizableText>
-        <Button variant="outline" className="self-start" onClick={() => onOpenUrl(siteUrl)}>
-          {hostnameStripProtocol(siteUrl)}
-          <ExternalLink className="size-4" />
-        </Button>
-        {pendingDomain ? (
-          <SizableText size="xs" color="muted">
-            Setting up {pendingDomain.hostname}…
-          </SizableText>
-        ) : null}
-      </div>
-      <HostedSiteSettings siteId={siteId} siteUrl={siteUrl} />
-      {canPublishCustomDomain ? (
-        <div className="flex flex-col gap-2">
-          <SizableText weight="medium">Custom domain</SizableText>
-          <SizableText size="sm" color="muted">
-            Publish this space to a domain that you own.
-          </SizableText>
-          <Button variant="default" className="self-start" onClick={onPublishCustomDomain}>
-            Publish Custom Domain
-            <UploadCloud className="size-4" />
-          </Button>
-        </div>
+      <WebAddress
+        label={isFree ? 'Hypermedia domain' : 'Custom domain'}
+        url={siteUrl}
+        status={isConnected ? 'connected' : undefined}
+        onOpen={openUrl}
+        action={<DisconnectWebAddressButton onClick={onDisconnect} />}
+      />
+      {pendingDomain ? (
+        <PendingWebDomain siteId={siteId} siteUrl={siteUrl} />
+      ) : canConnectDomain ? (
+        <ConnectOwnDomain onConnect={onConnectDomain} />
       ) : null}
-      <div className="flex flex-col gap-2">
-        <SizableText weight="medium">Remove domain</SizableText>
-        <SizableText size="sm" color="muted">
-          The space stays on the Hypermedia network. It is no longer available at this domain.
-        </SizableText>
-        <Button variant="destructive" className="self-start" onClick={onRemove}>
-          Remove Domain from Publication
-          <CloudOff className="size-4" />
-        </Button>
-      </div>
+      <HostedSiteSettings siteId={siteId} siteUrl={siteUrl} />
+    </>
+  )
+}
+
+/** A custom domain whose setup is not finished. A space taken off its address can still have one. */
+function PendingWebDomain({siteId, siteUrl}: {siteId: UnpackedHypermediaId; siteUrl?: string}) {
+  const host = useHostSession()
+  const pending = host.pendingDomains?.find((domain) => domain.siteUid === siteId.uid)
+  if (!pending) return null
+  const error = host.cancelPendingDomain.error instanceof Error ? host.cancelPendingDomain.error.message : null
+  const cancel = host.loggedIn ? () => host.cancelPendingDomain.mutate(pending.id) : undefined
+  return (
+    <>
+      <WebAddress
+        label="Custom domain"
+        url={`https://${pending.hostname}`}
+        status="not-connected"
+        action={
+          !siteUrl && cancel ? (
+            <Button variant="outline" loading={host.cancelPendingDomain.isLoading} onClick={cancel}>
+              Cancel Domain Setup
+            </Button>
+          ) : null
+        }
+      />
+      {siteUrl ? (
+        <div className="border-border rounded-lg border p-5">
+          <PublishDomainStatus
+            hostname={pending.hostname}
+            siteUrl={siteUrl}
+            status={pending.status || 'checking'}
+            error={error}
+            onCancel={cancel}
+            canceling={host.cancelPendingDomain.isLoading}
+          />
+        </div>
+      ) : (
+        <PublishError error={error} />
+      )}
     </>
   )
 }

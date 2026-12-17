@@ -147,6 +147,8 @@ async function updateSingleDNSStatus(sessionToken: string, pendingDomain: z.infe
     },
   })
   const respJson = await resp.json()
+  // The setup may have been canceled while this request was on its way.
+  if (!state.pendingDomains?.some((pending) => pending.id === pendingDomain.id)) return
   if (respJson.status === 'WaitingForDNS') {
     await writeDNSStatus(pendingDomain.id, 'waiting-dns')
   } else if (respJson.status === 'Error') {
