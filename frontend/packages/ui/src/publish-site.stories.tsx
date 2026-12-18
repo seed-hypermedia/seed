@@ -7,7 +7,7 @@ const meta = {
   component: PublishDomainStatus,
   tags: ['autodocs'],
   args: {
-    hostname: 'notes.example.com',
+    hostname: 'my-notes.example.com',
     siteUrl: 'https://seed.hyper.media',
     status: 'waiting-dns',
     onRetry: () => {},
@@ -19,6 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {}
+export const RootDomain: Story = {args: {hostname: 'example.com'}}
 export const Checking: Story = {args: {status: 'checking', checking: true}}
 export const Publishing: Story = {args: {status: 'publishing'}}
 export const Ready: Story = {args: {status: 'ready'}}

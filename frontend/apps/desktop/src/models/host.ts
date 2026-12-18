@@ -87,6 +87,8 @@ export const HostInfoResponseSchema = z.object({
 })
 export type HostInfoResponse = z.infer<typeof HostInfoResponseSchema>
 
+const HostedDomainSchema = z.object({hostname: z.string(), status: z.string().optional()})
+
 /** A site owned by the authenticated hosting account, with its gateway identity. */
 export const HostedSiteSchema = z.object({
   id: z.string(),
@@ -94,6 +96,7 @@ export const HostedSiteSchema = z.object({
   url: z.string().url(),
   activeConfig: z.object({registeredAccountUid: z.string().optional()}).nullable(),
   customDomains: z.array(z.string()).default([]),
+  domainDetails: z.array(HostedDomainSchema).optional(),
   services: z.array(
     z.object({
       serviceEnd: z.string().nullable(),
@@ -214,13 +217,12 @@ export function useHostSession({
     queryFn: async () => {
       const sites = z.array(HostedSiteSchema).parse(await hostAPI('sites', 'GET'))
       return Promise.all(
-        sites.map(async (site) => ({
-          ...site,
-          customDomains: z
-            .array(z.object({hostname: z.string()}))
+        sites.map(async (site) => {
+          const domains = z
+            .array(HostedDomainSchema)
             .parse(await hostAPI(`sites/${encodeURIComponent(site.id)}/domains`, 'GET'))
-            .map((domain) => domain.hostname),
-        })),
+          return {...site, customDomains: domains.map((domain) => domain.hostname), domainDetails: domains}
+        }),
       )
     },
     enabled: includeSites && !!sessionToken,
@@ -360,20 +362,19 @@ export function useHostSession({
   }
   const cancelPendingDomain = useMutation({
     mutationFn: async (id: string) => {
-      const expectedAuthVersion = hostState?.authVersion ?? 0
-      if (!hostState) throw new Error('No host state')
-      await hostAPI(`domains/${id}`, 'DELETE')
-        .then(() => {
-          setHostState.mutate({
-            ...hostState,
-            expectedAuthVersion,
-            pendingDomains: hostState.pendingDomains?.filter((domain) => domain.id !== id),
-          })
-        })
-        .catch((e) => {
-          console.error('~~ CANCEL PENDING DOMAIN ERROR', e)
-        })
+      // The app may have finished the setup since this window last read it.
+      const before = await client.host.get.query()
+      if (!before.pendingDomains?.some((domain) => domain.id === id))
+        throw new Error('This domain is no longer being set up.')
+      await hostAPI(`domains/${encodeURIComponent(id)}`, 'DELETE')
+      const current = await client.host.get.query()
+      await setHostState.mutateAsync({
+        ...current,
+        expectedAuthVersion: current.authVersion,
+        pendingDomains: current.pendingDomains?.filter((domain) => domain.id !== id),
+      })
     },
+    onSettled: () => invalidateQueries(['HOST_SITES']),
   })
 
   return {

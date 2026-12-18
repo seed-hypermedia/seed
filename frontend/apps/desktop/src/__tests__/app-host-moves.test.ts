@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
-vi.mock('@shm/shared', () => ({hmId: vi.fn(), queryKeys: {}}))
+vi.mock('@shm/shared', () => ({hmId: vi.fn(() => ({id: 'id'})), queryKeys: {}}))
 const store = vi.hoisted(() => ({data: {} as Record<string, any>}))
 vi.mock('../app-store.mts', () => ({
   appStore: {
@@ -9,8 +9,9 @@ vi.mock('../app-store.mts', () => ({
     },
   },
 }))
-vi.mock('../app-grpc', () => ({grpcClient: {}}))
-vi.mock('../app-client', () => ({seedClient: {}, getSigner: vi.fn()}))
+vi.mock('../app-grpc', () => ({grpcClient: {documents: {getDocument: async () => ({version: 'v'})}}}))
+const publishDocument = vi.hoisted(() => vi.fn())
+vi.mock('../app-client', () => ({seedClient: {publishDocument}, getSigner: vi.fn()}))
 vi.mock('../app-invalidation', () => ({appInvalidateQueries: vi.fn()}))
 async function caller() {
   return (await import('../app-host')).hostApi.createCaller({})
@@ -169,5 +170,36 @@ describe('hosting logout', () => {
     await host.logout()
     expect(fetch).not.toHaveBeenCalled()
     expect((await host.get()).sessionToken).toBeNull()
+  })
+})
+
+describe('domain setup', () => {
+  const domain = {id: 'domain', hostname: 'custom.example', siteUid: 'space', status: 'waiting-dns'}
+  beforeEach(() => {
+    vi.resetModules()
+    vi.useFakeTimers()
+    publishDocument.mockReset()
+    store.data = {
+      'Host-v001': {email: 'a@example.com', sessionToken: 'token', pendingSessionToken: null, pendingDomains: [domain]},
+    }
+  })
+  afterEach(() => {
+    vi.clearAllTimers()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['publishes the space to a domain that became active', false, 1],
+    ['does not publish to a domain canceled while its status was loading', true, 0],
+  ])('%s', async (_name, cancel, published) => {
+    let finish!: (value: unknown) => void
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise((resolve) => (finish = resolve))))
+    const host = await caller()
+    const current = await host.get()
+    if (cancel) await host.set({...current, pendingDomains: [], expectedAuthVersion: current.authVersion})
+    finish({ok: true, json: async () => ({status: 'Active'})})
+    await vi.advanceTimersByTimeAsync(10)
+    expect(publishDocument).toHaveBeenCalledTimes(published)
   })
 })

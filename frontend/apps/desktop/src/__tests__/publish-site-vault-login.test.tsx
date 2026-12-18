@@ -6,6 +6,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const mockState = vi.hoisted(() => ({
   loggedIn: false,
+  siteUrl: undefined as string | undefined,
   loginWithVault: vi.fn(),
   startEmailCode: vi.fn(),
   verifyEmailCode: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/models/host', () => ({
       verifyEmailCode: {mutate: mockState.verifyEmailCode, isLoading: false, error: null, reset: vi.fn()},
       logout: vi.fn(),
       createSite: {mutateAsync: mockState.createSite, isLoading: false, error: null},
+      createDomain: {mutateAsync: vi.fn(), isLoading: false, error: null},
       hostInfo: {
         isLoading: false,
         error: null,
@@ -66,7 +68,7 @@ vi.mock('@/models/entities', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useResource: () => ({data: {type: 'document', document: {metadata: {name: 'My Space'}}}}),
+  useResource: () => ({data: {type: 'document', document: {metadata: {name: 'My Space', siteUrl: mockState.siteUrl}}}}),
 }))
 
 vi.mock('@/utils/useNavigate', () => ({
@@ -91,12 +93,12 @@ function rerender() {
   })
 }
 
-function renderDialog() {
+function renderDialog(step?: 'seed-host-custom-domain') {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
   act(() => {
-    root.render(<PublishSiteDialog input={{id: hmId('z6MkTestAccount')}} onClose={() => {}} />)
+    root.render(<PublishSiteDialog input={{id: hmId('z6MkTestAccount'), step}} onClose={() => {}} />)
   })
 }
 
@@ -150,6 +152,34 @@ describe('choosing a domain', () => {
     expect(container.textContent).toContain('Paste a Hosting Setup URL')
     expect(container.textContent).not.toContain('Connect an Existing Site')
     expect(mockState.loginWithVault).not.toHaveBeenCalled()
+  })
+})
+
+describe('connecting a custom domain to a published space', () => {
+  beforeEach(() => {
+    ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
+    mockState.siteUrl = 'https://myspace.hyper.media'
+  })
+
+  afterEach(() => {
+    act(() => {
+      root.unmount()
+    })
+    container.remove()
+    mockState.siteUrl = undefined
+  })
+
+  it('asks for the hosting account first when signed out', () => {
+    mockState.loggedIn = false
+    renderDialog('seed-host-custom-domain')
+    expect(container.textContent).toContain('Log in to Seed Hosting')
+    expect(container.textContent).not.toContain('Domain Name')
+  })
+
+  it('asks for the domain when signed in', () => {
+    mockState.loggedIn = true
+    renderDialog('seed-host-custom-domain')
+    expect(container.textContent).toContain('Domain Name')
   })
 })
 

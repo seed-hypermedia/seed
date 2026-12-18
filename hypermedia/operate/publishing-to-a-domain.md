@@ -4,7 +4,7 @@ summary: This page shows how the owner of a space gives it a web address from th
 ---
 A [space](../protocol/spaces.md) becomes a website when a [site](../protocol/sites.md) serves it at a domain. This page is for the owner of a space. It gives the steps: choose where the site runs, sign in to Seed Hosting if you use it, point your own domain at it, and change or hand over the address later.
 
-The first thing to know: you start from **Web Domain**, in the options menu of the space's [home document](../protocol/spaces.md) or in the space's settings. The [desktop app](../software/desktop.md) and the [web app](../software/web.md) use the same dialogs, so the steps are the same in both.
+The first thing to know: you start from **URL address**, in the options menu of the space's [home document](../protocol/spaces.md) or in the space's settings. The [desktop app](../software/desktop.md) and the [web app](../software/web.md) use the same dialogs, so the steps are the same in both.
 
 To run the server yourself, start with [Self-hosting](./self-hosting.md) and come back here for the registration step. The parts of this page about Seed Hosting describe the hosted service, which can change.
 
@@ -12,11 +12,11 @@ To run the server yourself, start with [Self-hosting](./self-hosting.md) and com
 
 The first time you publish the home [document](../protocol/documents.md) of a public space, the app invites you to give the space a web address. <!-- id:webDomainInvite -->
 
-- You can go straight on into Seed Hosting, or open **Web Domain** from the home document's options menu later.
+- You can go straight on into Seed Hosting, or open **URL address** from the home document's options menu later.
 - The dialog stays open while you move around the app. It also stays open when publishing continues after you sign in through the vault.
 - The app does not invite you for a [private space](../protocol/privacy.md), for a child document, or for an update to a home document that already exists.
 
-In the desktop app the invitation offers **Publish to a Domain**. It opens the hosting steps, where you choose a free Seed address or your own domain. **Not now** closes the invitation. The space's settings have a **Web Domain** page for publishing and removing a web domain. <!-- id:xI5Dn8Ok -->
+In the desktop app the invitation offers **Publish to a Domain**. It opens the hosting steps, where you choose a free Seed address or your own domain. **Not now** closes the invitation. The space's settings have a **URL address** page. For a space with no address it offers **Get hyper.media URL** for a free address and **Connect domain** for your own. For a published space it shows the address, and **Disconnect** takes the space off it. <!-- id:xI5Dn8Ok -->
 
 # Choosing where the site runs
 
@@ -45,8 +45,9 @@ Logging out of the web app clears its hosting sign-in and tries to end the hosti
 When you use your own domain, the app shows the DNS records to make and checks them for you. <!-- id:webDomainProgress -->
 
 - **The status page.** Setup opens a full page at `/:settings/web-domain/<hostname>`, or `/hm/<space-uid>/:settings/web-domain/<hostname>` on a gateway. The page shows which stage you are in: waiting for DNS, setting up HTTPS, updating the publication, or done.
-- **Coming back.** Reload the page, or go to **Space Settings → Web Domain → Open Domain Setup**. The app picks the same domain again and continues checking with the same hosting account.
-- **How often it checks.** The browser checks every 20 seconds while the page is open. Seed Hosting checks DNS every minute. How fast a DNS change spreads depends on your DNS provider.
+- **Coming back.** Reload the page, or go to **Space Settings → URL address**, which shows the same progress. The app picks the same domain again and continues checking with the same hosting account.
+- **How often it checks.** The browser checks every 20 seconds while the status page or the settings are open. Seed Hosting checks DNS every minute. How fast a DNS change spreads depends on your DNS provider.
+- **Canceling.** **Cancel Domain Setup** stops the setup, for example after a typing mistake. The space stays at its current address. The desktop app does not let you log out of hosting until the setup is finished or canceled.
 - **Done.** The app reports "done" only after it has checked the domain against the hosting account that owns it and against the space's published address.
 - **Lost setup state.** If the browser lost its setup state, **Resume Domain Setup** connects to the domain you already own. It does not create another one.
 - **Accounts.** Signing in again keeps the setup URL. A different hosting account cannot see or finish the setup of another account.

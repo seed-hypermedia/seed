@@ -135,9 +135,17 @@ export function HostedSiteSettings({siteId, siteUrl}: {siteId: UnpackedHypermedi
         </div>
       ))}
       {!host.loggedIn ? (
-        <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
-          Sign in to Seed Hosting
-        </Button>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <SizableText weight="medium">Seed Hosting</SizableText>
+            <SizableText size="sm" color="muted">
+              Sign in to change this address or transfer the hosting.
+            </SizableText>
+          </div>
+          <Button variant="outline" className="self-start" onClick={() => setLoginOpen(true)}>
+            Sign in to Seed Hosting
+          </Button>
+        </div>
       ) : null}
       {host.loggedIn && host.sites.isInitialLoading ? (
         <SizableText size="sm" color="muted">
