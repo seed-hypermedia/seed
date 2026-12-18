@@ -789,6 +789,13 @@ function renderWithPinActions(
   return actions
 }
 
+/** The pinned section starts collapsed; expand it so row-level assertions can run. */
+function expandPinnedItems() {
+  const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')
+  if (!toggle) throw new Error('Pinned items toggle not found or already expanded')
+  act(() => toggle.click())
+}
+
 describe('sidebar pins', () => {
   it('renders no pin affordances when the platform supplies no pin actions', () => {
     act(() =>
@@ -813,6 +820,7 @@ describe('sidebar pins', () => {
       makePinItem('hm://site/alpha', 1),
       makePinItem('hm://other-space/not-in-sidebar', 0, 'other-space'),
     ])
+    expandPinnedItems()
 
     const section = container.querySelector('[aria-label="Pinned items"]')
     expect(section).not.toBeNull()
@@ -835,6 +843,7 @@ describe('sidebar pins', () => {
       })),
     )
     renderWithPinActions([makePinItem('hm://site/guide', 0)])
+    expandPinnedItems()
 
     const row = container.querySelector('[aria-label="Pinned items"] a')!
     expect(row.textContent).toContain('Live Guide')
@@ -844,6 +853,7 @@ describe('sidebar pins', () => {
 
   it('navigates a pin to its exact view route', () => {
     renderWithPinActions([makePinItem('hm://site/guide/:comments?v=bafy1&l', 0)])
+    expandPinnedItems()
     const link = container.querySelector<HTMLAnchorElement>('[aria-label="Pinned items"] a')!
     act(() => link.click())
     expect(openRoute).toHaveBeenCalledWith(
@@ -861,18 +871,69 @@ describe('sidebar pins', () => {
     expect(container.querySelector('[aria-label="Pinned items"]')).toBeNull()
   })
 
-  it('collapses and expands the pinned section locally', () => {
+  it('starts collapsed and expands and collapses the pinned section locally', () => {
     renderWithPinActions([makePinItem('hm://site/guide', 0)])
 
-    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse pinned items"]')!
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(container.querySelector('[aria-label="Pinned items"] a')).not.toBeNull()
-    act(() => toggle.click())
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('[aria-label="Pinned items"] a')).toBeNull()
-    const expand = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')!
-    expect(expand.getAttribute('aria-expanded')).toBe('false')
-    act(() => expand.click())
+    act(() => toggle.click())
     expect(container.querySelector('[aria-label="Pinned items"] a')).not.toBeNull()
+    const collapse = container.querySelector<HTMLButtonElement>('button[aria-label="Collapse pinned items"]')!
+    expect(collapse.getAttribute('aria-expanded')).toBe('true')
+    act(() => collapse.click())
+    expect(container.querySelector('[aria-label="Pinned items"] a')).toBeNull()
+  })
+
+  it('expands the pinned section when the active document is pinned', () => {
+    renderWithPinActions([makePinItem('hm://site/guide?v=v-guide&l', 0)], {}, hmId('site', {path: ['guide']}))
+
+    expect(container.querySelector('button[aria-label="Collapse pinned items"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Pinned items"] a')).not.toBeNull()
+  })
+
+  it('renders the pinned toggle with a leading chevron before the Pinned label', () => {
+    renderWithPinActions([makePinItem('hm://site/guide', 0)])
+
+    const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')!
+    const chevronSlot = toggle.firstElementChild
+    expect(chevronSlot).not.toBeNull()
+    const chevron = chevronSlot!.querySelector('svg')
+    expect(chevron).not.toBeNull()
+    expect(chevron!.getAttribute('class')).toContain('lucide-chevron-right')
+    // The chevron slot precedes the "Pinned" text in DOM order.
+    const labelSlot = chevronSlot!.nextElementSibling
+    expect(labelSlot).not.toBeNull()
+    expect(labelSlot!.textContent).toContain('Pinned')
+  })
+
+  it('gives the Drafts and Pinned headers matching typography', () => {
+    setDirectory({
+      directory: [],
+      drafts: [
+        {
+          id: 'draft-1',
+          locationId: hmId('site', {path: ['unlinked']}),
+          editId: hmId('site', {path: ['unlinked', '-draft-1']}),
+          metadata: {name: 'New draft'},
+        },
+      ],
+    })
+    renderWithPinActions([makePinItem('hm://site/guide', 0)])
+
+    const pinnedToggle = container.querySelector<HTMLButtonElement>('button[aria-label="Expand pinned items"]')!
+    const draftsToggle = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === 'Drafts',
+    )!
+    expect(draftsToggle).toBeTruthy()
+
+    for (const toggle of [pinnedToggle, draftsToggle]) {
+      expect(toggle.className).toContain('text-sm')
+      expect(toggle.className).toContain('text-icon')
+      expect(toggle.className).toContain('h-8')
+      expect(toggle.className).not.toContain('text-xs')
+      expect(toggle.className).not.toContain('text-muted-foreground')
+    }
   })
 
   it('renders comment and profile pins with their distinct navigation targets', () => {
@@ -885,6 +946,7 @@ describe('sidebar pins', () => {
       }),
       makePinItem('hm://alice/:profile', 1, 'site'),
     ])
+    expandPinnedItems()
 
     const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('[aria-label="Pinned items"] a'))
     expect(links[0]!.textContent).toContain('A saved comment')
@@ -911,6 +973,7 @@ describe('sidebar pins', () => {
   it('unpins a row from its hover control', () => {
     const pin = makePinItem('hm://site/guide', 0)
     const actions = renderWithPinActions([pin])
+    expandPinnedItems()
     const button = container.querySelector<HTMLButtonElement>('button[aria-label="Unpin guide"]')!
     act(() => button.click())
     expect(actions.onUnpinItem).toHaveBeenCalledWith(pin)
@@ -918,6 +981,7 @@ describe('sidebar pins', () => {
 
   it('reorders pins by dropping one row after another', () => {
     const actions = renderWithPinActions([makePinItem('hm://site/first', 0), makePinItem('hm://site/second', 1)])
+    expandPinnedItems()
     const secondRow = container.querySelector('[data-pin-key="hm://site/second"]')!
     const secondDropTarget = dndState.dropTargets[1]
 
@@ -935,6 +999,7 @@ describe('sidebar pins', () => {
 
   it('reorders pins with Alt plus arrow keys and announces the move', () => {
     const actions = renderWithPinActions([makePinItem('hm://site/first', 0), makePinItem('hm://site/second', 1)])
+    expandPinnedItems()
     const handle = container.querySelector<HTMLButtonElement>('button[aria-label="Reorder first"]')!
     act(() => {
       handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', altKey: true, bubbles: true}))
