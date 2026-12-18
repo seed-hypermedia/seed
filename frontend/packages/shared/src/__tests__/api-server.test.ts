@@ -8,6 +8,21 @@ import {HMPrepareDocumentChangeInputSchema} from '@seed-hypermedia/client/hm-typ
 import {handleApiAction, handleApiRequest} from '../api-server'
 
 describe('handleApiAction', () => {
+  it('returns HTML only as a preview payload and validates the URL field before RPC', async () => {
+    const payload = {finalUrl: 'https://example.com/page', html: '<title>Example</title>'}
+    const fetchPublicHTML = vi.fn().mockResolvedValue(payload)
+    const grpcClient = {daemon: {fetchPublicHTML}} as any
+    const queryDaemon = vi.fn()
+    const invalid = await handleApiAction('FetchPublicHTML', cborEncode({url: ''}), grpcClient, queryDaemon)
+    expect(invalid.status).toBe(400)
+    expect(fetchPublicHTML).not.toHaveBeenCalled()
+    const input = {url: 'https://example.com'}
+    const result = await handleApiAction('FetchPublicHTML', cborEncode(input), grpcClient, queryDaemon)
+    expect(result.status).toBe(200)
+    expect(deserialize(JSON.parse(result.body))).toEqual(payload)
+    expect(fetchPublicHTML).toHaveBeenCalledWith(input)
+  })
+
   it('returns 200 for valid PublishBlobs payload', async () => {
     const storeBlobs = vi.fn().mockResolvedValue({cids: ['bafynew']})
     const grpcClient = {
