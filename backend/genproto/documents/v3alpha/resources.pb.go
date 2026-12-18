@@ -331,7 +331,8 @@ func (x *PushResourcesProgress) GetBlobsFailed() int32 {
 // Request to list citations of a resource.
 type ListCitationsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Required. IRI of the cited resource.
+	// Required. IRI of the cited resource. A block fragment scopes citations to that block
+	// across target versions; any target-version hint is ignored.
 	Iri string `protobuf:"bytes,1,opt,name=iri,proto3" json:"iri,omitempty"`
 	// Optional. The size of the page to return by the server.
 	// The server may ignore this, and return a bigger response.
@@ -493,7 +494,10 @@ type Citation struct {
 	// points to a block or text range.
 	TargetBlockRevision string `protobuf:"bytes,11,opt,name=target_block_revision,json=targetBlockRevision,proto3" json:"target_block_revision,omitempty"`
 	// Optional. The type of citation. Could be embed, link, ...
-	CitationType  string `protobuf:"bytes,9,opt,name=citation_type,json=citationType,proto3" json:"citation_type,omitempty"`
+	CitationType string `protobuf:"bytes,9,opt,name=citation_type,json=citationType,proto3" json:"citation_type,omitempty"`
+	// Optional. Reader revision of a citing document, to use with source and source_context.
+	// For a Comment use source (comment ID) and source_document (host document) instead.
+	SourceVersion string `protobuf:"bytes,12,opt,name=source_version,json=sourceVersion,proto3" json:"source_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -605,6 +609,13 @@ func (x *Citation) GetCitationType() string {
 	return ""
 }
 
+func (x *Citation) GetSourceVersion() string {
+	if x != nil {
+		return x.SourceVersion
+	}
+	return ""
+}
+
 // Information about a structural blob that contains the citation.
 type Citation_BlobInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -701,7 +712,7 @@ const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\rreverse_order\x18\x04 \x01(\bR\freverseOrder\"\x83\x01\n" +
 	"\x15ListCitationsResponse\x12B\n" +
 	"\tcitations\x18\x01 \x03(\v2$.com.seed.documents.v3alpha.CitationR\tcitations\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc1\x04\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xe8\x04\n" +
 	"\bCitation\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x1f\n" +
 	"\vsource_type\x18\x02 \x01(\tR\n" +
@@ -716,7 +727,8 @@ const file_documents_v3alpha_resources_proto_rawDesc = "" +
 	"\x0etarget_version\x18\a \x01(\tR\rtargetVersion\x12'\n" +
 	"\x0ftarget_fragment\x18\b \x01(\tR\x0etargetFragment\x122\n" +
 	"\x15target_block_revision\x18\v \x01(\tR\x13targetBlockRevision\x12#\n" +
-	"\rcitation_type\x18\t \x01(\tR\fcitationType\x1aq\n" +
+	"\rcitation_type\x18\t \x01(\tR\fcitationType\x12%\n" +
+	"\x0esource_version\x18\f \x01(\tR\rsourceVersion\x1aq\n" +
 	"\bBlobInfo\x12\x10\n" +
 	"\x03cid\x18\x01 \x01(\tR\x03cid\x12\x16\n" +
 	"\x06author\x18\x02 \x01(\tR\x06author\x12;\n" +
