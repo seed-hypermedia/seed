@@ -1831,7 +1831,7 @@ func (srv *Server) baseAccountQuery() *dqb.SelectQuery {
 	LIMIT 1
 ) AS profile`,
 			"spaces.private",
-			"spaces.site_url",
+			blob.SiteURLSQL,
 		).
 		From("spaces").
 		LeftJoin("(SELECT DISTINCT substr(iri, 6, 48) AS id FROM subscriptions) subs", "spaces.id = subs.id")
@@ -1925,7 +1925,10 @@ func (srv *Server) accountFromRow(ctx context.Context, conn *sqlite.Conn, row *s
 		}
 	}
 
+	// siteURL comes from blob.SiteURLSQL, which already falls back to the home
+	// document's siteUrl where a space may, so that's the only one to report.
 	metadata := attrs.PublicMap()
+	delete(metadata, "siteUrl")
 	if siteURL != "" {
 		metadata["siteUrl"] = siteURL
 	}

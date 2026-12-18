@@ -164,7 +164,7 @@ The `seed-deploy` command manages the node. <!-- id:XqYfefmx -->
 # See also <!-- id:l3G-hpNd -->
 
 - [Running Seed](../operate.md), the hub for operators
-- [Sites](../protocol/sites.md), what a site is in the protocol: the home document's `siteUrl`, registration, gateways <!-- id:vHRmyQVb -->
+- [Sites](../protocol/sites.md), what a site is in the protocol: the profile's `siteUrl`, registration, gateways <!-- id:vHRmyQVb -->
 - [Network](../protocol/network.md), how the site's daemon syncs with the app that publishes to it <!-- id:pYi4ny5p -->
 - [Seed API](../build/web-api.md), everything your new server answers <!-- id:DRTZJIFU -->
 - [Web app](../software/web.md) and [daemon](../software/daemon.md), configuration and flags in detail, and the [daemon network reference](./daemon-network.md), for the daemon's network flags <!-- id:eSSvPKrX -->

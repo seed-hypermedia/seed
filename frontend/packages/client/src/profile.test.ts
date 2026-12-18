@@ -1,7 +1,11 @@
-import {describe, expect, test} from 'vitest'
+import {describe, expect, test, vi} from 'vitest'
 import * as blobs from './blobs'
 import {ipldToDagJson} from './dag-json'
-import {loadProfile} from './profile'
+import {loadProfile, publishSiteUrl, validateSiteUrl} from './profile'
+
+test.each(['?secret=setup', '#fragment', '?', '#'])('rejects a site address ending in %s', (suffix) => {
+  expect(() => validateSiteUrl(`https://space.example/${suffix}`)).toThrow('without a query or fragment')
+})
 
 /** Signs the account's current Profile with an extra field this client does not know. */
 async function currentProfile(kp: blobs.NobleKeyPair) {
@@ -24,7 +28,7 @@ async function currentProfile(kp: blobs.NobleKeyPair) {
 function fakeClient(accountUid: string, profile?: blobs.Encoded<blobs.Profile>, servedUid = accountUid) {
   return {
     request: (async (key: string, input: unknown) => {
-      if (key === 'Account') {
+      if (key === 'StrictAccount') {
         expect(input).toBe(accountUid)
         return {
           type: 'account',
@@ -42,7 +46,34 @@ function fakeClient(accountUid: string, profile?: blobs.Encoded<blobs.Profile>, 
   }
 }
 
+test('does not replace a Profile with home metadata when the account lookup fails', async () => {
+  const client = {request: vi.fn().mockRejectedValue(new Error('offline')), publish: vi.fn()}
+  const owner = blobs.generateNobleKeyPair()
+  const uid = blobs.principalToString(owner.principal)
+  const homeName = vi.fn(async () => 'Legacy home')
+  await expect(publishSiteUrl(client, owner, uid, 'https://new.example', homeName)).rejects.toThrow('offline')
+  expect(client.request).toHaveBeenCalledExactlyOnceWith('StrictAccount', uid)
+  expect(homeName).not.toHaveBeenCalled()
+  expect(client.publish).not.toHaveBeenCalled()
+})
+
 describe('updateProfile', () => {
+  test.each([900, 1000])('signs a newer Profile when the local clock reads %i', async (ts) => {
+    const kp = blobs.generateNobleKeyPair()
+    const previous = await currentProfile(kp)
+    const updated = await blobs.updateProfile(kp, previous.decoded, {siteUrl: 'https://new.example'}, ts)
+    const signed = blobs.decodeBlob<blobs.Profile>(updated.data, updated.cid).decoded
+    expect(signed.ts).toBe(1001)
+    expect(signed.siteUrl).toBe('https://new.example')
+    expect(blobs.verify(signed)).toBe(true)
+  })
+
+  test('omits an empty site address from the signed blob', async () => {
+    const kp = blobs.generateNobleKeyPair()
+    const profile = await blobs.updateProfile(kp, undefined, {name: 'Alice', siteUrl: ''}, 1000)
+    expect(blobs.decodeBlob(profile.data, profile.cid).decoded).not.toHaveProperty('siteUrl')
+  })
+
   test('keeps every field the change leaves alone, including unknown ones', async () => {
     const kp = blobs.generateNobleKeyPair()
     const previous = await currentProfile(kp)

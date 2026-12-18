@@ -3505,11 +3505,11 @@ function siteUrlCheck(siteConfig) {
   if (typeof siteConfig.siteUrl !== "string" || !siteConfig.hostname)
     return [];
   if (siteConfig.siteUrl === siteConfig.hostname) {
-    return [`  \u2714 Site URL       the space's home document points at ${siteConfig.hostname}`];
+    return [`  \u2714 Site URL       the space's site is ${siteConfig.hostname}`];
   }
   return [
-    `  \u26A0 Site URL       the space's home document points at ${siteConfig.siteUrl}, the site is ${siteConfig.hostname}`,
-    `      \u2514 republish it with '${cmd(`set-hostname ${siteConfig.hostname}`)}'`
+    `  \u26A0 Site URL       the space's site is ${siteConfig.siteUrl}, this server is ${siteConfig.hostname}`,
+    `      \u2514 update it with '${cmd(`set-hostname ${siteConfig.hostname}`)}'`
   ];
 }
 async function cmdConfig(paths) {
@@ -3688,7 +3688,7 @@ function describeSiteUrl(result) {
     return [`The space ${result.accountUid} already points at ${result.siteUrl}; nothing to republish.`];
   }
   return [
-    `Republished the home document of ${result.accountUid}: siteUrl is now ${result.siteUrl}` + (result.previousSiteUrl ? ` (was ${result.previousSiteUrl}).` : "."),
+    `Republished the profile of ${result.accountUid}: siteUrl is now ${result.siteUrl}` + (result.previousSiteUrl ? ` (was ${result.previousSiteUrl}).` : "."),
     "Passkeys are bound to the hostname: people who registered one on the old address",
     "sign in with their password and add a new passkey in the vault."
   ];
@@ -3772,22 +3772,30 @@ async function cmdRegister(paths, args) {
   if (!siteResponse.ok)
     throw new Error(`${configUrl} \u2192 HTTP ${siteResponse.status}`);
   const siteConfig = await siteResponse.json();
-  if (siteConfig.registeredAccountUid) {
+  if (siteConfig.registeredAccountUid && siteConfig.registeredAccountUid !== accountUid) {
     console.error(`This site is already registered to ${siteConfig.registeredAccountUid}.`);
     console.error(`To re-register, reset web/config.json as described in the self-hosting guide and restart.`);
     process.exit(1);
   }
   if (!siteConfig.peerId)
     throw new Error(`${configUrl} did not report a peerId; is the daemon running?`);
-  const result = await postJson(`${config.domain}/hm/api/register`, {
-    registrationSecret: config.link_secret,
-    accountUid,
-    peerId: siteConfig.peerId,
-    addrs: []
-  });
-  console.log(JSON.stringify(result, null, 2));
+  if (!siteConfig.registeredAccountUid) {
+    const result = await postJson(`${config.domain}/hm/api/register`, {
+      registrationSecret: config.link_secret,
+      accountUid,
+      peerId: siteConfig.peerId,
+      addrs: []
+    });
+    console.log(JSON.stringify(result, null, 2));
+  }
   console.log(`
 Registered ${accountUid} at ${config.domain}.`);
+  if (isEnterprise(config)) {
+    for (const line of describeSiteUrl(await setSiteUrl(config)))
+      console.log(line);
+  } else {
+    console.log(`As the space owner, confirm ${config.domain} in Space settings \u2192 Web Domain to publish the address.`);
+  }
 }
 function extractInvitationLinks(result, vaultBase) {
   if (!result || typeof result !== "object")

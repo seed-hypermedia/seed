@@ -33,6 +33,7 @@ import {PasswordSignInView} from './views/PasswordSignInView'
 import {PreLoginView} from './views/PreLoginView'
 import {SaveRecoveryWordsView} from './views/SaveRecoveryWordsView'
 import {SetPasswordView} from './views/SetPasswordView'
+import {SiteView} from './views/SiteView'
 import {VerifyPendingView} from './views/VerifyPendingView'
 
 /**
@@ -40,7 +41,7 @@ import {VerifyPendingView} from './views/VerifyPendingView'
  * Wrap auth routes that should not be visible when fully unlocked.
  */
 function RedirectIfUnlocked() {
-  const {session, decryptedDEK, delegationRequest, vaultConnectionRequest, returnToPath} = useAppState()
+  const {session, decryptedDEK, delegationRequest, siteRequest, vaultConnectionRequest, returnToPath} = useAppState()
   const actions = useActions()
   const unlocked = !!(session?.authenticated && decryptedDEK)
 
@@ -52,7 +53,7 @@ function RedirectIfUnlocked() {
   if (!unlocked) {
     targetRef.current = null
   } else if (targetRef.current === null) {
-    targetRef.current = getPendingFlowPath({delegationRequest, vaultConnectionRequest, returnToPath})
+    targetRef.current = getPendingFlowPath({delegationRequest, siteRequest, vaultConnectionRequest, returnToPath})
   }
 
   // The redirect consumes the recorded return path — clear it so it cannot
@@ -262,6 +263,7 @@ export function RootLayout() {
       console.error('Session check failed:', error)
     })
     actions.parseDelegationFromUrl(window.location.href)
+    actions.parseSiteRequestFromUrl(window.location.href)
     actions.parseVaultConnectionFromUrl(window.location.href)
     if (actions.parseInviteFromUrl(window.location.href)) {
       void actions.checkInvitation().catch((error) => {
@@ -328,6 +330,7 @@ function RootView({returnedFromSiteSignIn}: {returnedFromSiteSignIn: boolean}) {
     session,
     decryptedDEK,
     delegationRequest,
+    siteRequest,
     sessionChecked,
     vaultConnectionRequest,
     returnToPath,
@@ -348,6 +351,7 @@ function RootView({returnedFromSiteSignIn}: {returnedFromSiteSignIn: boolean}) {
     !session?.authenticated &&
     !returnedFromSiteSignIn &&
     !delegationRequest &&
+    !siteRequest &&
     !vaultConnectionRequest &&
     !returnToPath &&
     !inviteCode
@@ -364,7 +368,7 @@ function RootView({returnedFromSiteSignIn}: {returnedFromSiteSignIn: boolean}) {
       )
     }
 
-    const pendingFlowPath = getPendingFlowPath({delegationRequest, vaultConnectionRequest, returnToPath})
+    const pendingFlowPath = getPendingFlowPath({delegationRequest, siteRequest, vaultConnectionRequest, returnToPath})
     if (pendingFlowPath !== '/') {
       return <navigation.HashNavigate to={pendingFlowPath} replace />
     }
@@ -520,6 +524,10 @@ export function createRouter() {
                   {
                     path: '/delegate',
                     element: <DelegateView />,
+                  },
+                  {
+                    path: '/site',
+                    element: <SiteView />,
                   },
                 ],
               },

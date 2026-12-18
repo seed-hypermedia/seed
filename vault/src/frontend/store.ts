@@ -35,6 +35,17 @@ function clearPendingDelegation() {
   }
 }
 
+// A site request is public protocol data too: an account, a site URL, and where to return.
+const PENDING_SITE_REQUEST_KEY = 'seed-vault-pending-site-request'
+
+function clearPendingSiteRequest() {
+  try {
+    window.sessionStorage.removeItem(PENDING_SITE_REQUEST_KEY)
+  } catch {
+    // Storage can be unavailable; the in-memory flow still works.
+  }
+}
+
 export interface SessionInfo {
   authenticated: boolean
   relyingPartyOrigin: string
@@ -61,10 +72,16 @@ type VaultConnectionRequest = {
  * Returns the route to continue a pending external flow after auth or profile setup completes.
  */
 export function getPendingFlowPath(
-  state: Pick<AppState, 'delegationRequest' | 'vaultConnectionRequest'> & {returnToPath?: string},
+  state: Pick<AppState, 'delegationRequest' | 'vaultConnectionRequest'> & {
+    returnToPath?: string
+    siteRequest?: AppState['siteRequest']
+  },
 ): string {
   if (state.delegationRequest) {
     return '/delegate'
+  }
+  if (state.siteRequest) {
+    return hmauth.SITE_PATH
   }
   if (state.vaultConnectionRequest) {
     return '/connect'
@@ -174,6 +191,8 @@ function initialState(
     delegationRequest: null as hmauth.DelegationRequest | null,
     /** Whether the user has given consent for the current delegation. */
     delegationConsented: false,
+    /** Active request to name the site of an account's space, parsed from URL params. */
+    siteRequest: null as hmauth.SiteRequest | null,
     /** Pending Vault Connect request parsed from URL fragment. */
     vaultConnectionRequest: null as VaultConnectionRequest | null,
     /** Prevent duplicate Vault Connect completion calls. */
@@ -2196,8 +2215,10 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
      */
     parseDelegationFromUrl(url: URL | string) {
       try {
-        let request = hmauth.parseDelegationRequest(url)
         const current = new URL(url)
+        // Site requests also have redirect_uri and state, but are not delegations.
+        if (current.pathname === `${VAULT_BASENAME}${hmauth.SITE_PATH}`) return
+        let request = hmauth.parseDelegationRequest(url)
         // Only resume on authentication routes, never when explicitly opening settings.
         if (
           !request &&
@@ -2215,6 +2236,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
           }
         }
         if (request) {
+          clearPendingSiteRequest()
           try {
             window.sessionStorage.setItem(PENDING_DELEGATION_KEY, request.originalUrl)
           } catch {
@@ -2229,6 +2251,93 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
         clearPendingDelegation()
         state.error = (e as Error).message || 'Invalid delegation request'
       }
+    },
+
+    /**
+     * Parse a site request from the site route's URL params and keep it for this tab, so signing in
+     * on the way doesn't lose it. On authentication routes without params, resumes this tab's pending
+     * request. If params are present but invalid, sets state.error.
+     */
+    parseSiteRequestFromUrl(url: URL | string) {
+      try {
+        const current = new URL(url)
+        let request =
+          current.pathname === `${VAULT_BASENAME}${hmauth.SITE_PATH}` ? hmauth.parseSiteRequest(current) : null
+        let requestUrl = current.toString()
+        // Only resume on authentication routes, never when explicitly opening settings.
+        if (
+          !request &&
+          /^\/vault(?:\/?$|\/site$|\/login(?:\/|$)|\/auth\/|\/verify\/|\/password\/)/.test(current.pathname)
+        ) {
+          try {
+            requestUrl = window.sessionStorage.getItem(PENDING_SITE_REQUEST_KEY) ?? ''
+          } catch {
+            // No persisted request is available in this browser.
+          }
+          if (requestUrl) request = hmauth.parseSiteRequest(requestUrl)
+        }
+        if (request) {
+          clearPendingDelegation()
+          try {
+            window.sessionStorage.setItem(PENDING_SITE_REQUEST_KEY, requestUrl)
+          } catch {
+            // Continue in memory if browser storage is unavailable.
+          }
+          state.siteRequest = request
+        }
+      } catch (e) {
+        clearPendingSiteRequest()
+        state.error = getErrorMessage(e, 'Invalid site address request')
+      }
+    },
+
+    /**
+     * Sign a Profile that names the requested site with the account's own key, keep it in the vault's
+     * backend, and send it back to the requesting site. Every other field of the current Profile is kept.
+     */
+    async completeSiteRequest() {
+      state.error = ''
+      state.loading = true
+      try {
+        const request = state.siteRequest
+        if (!request) throw new Error('No active site address request')
+        if (!state.decryptedDEK) throw new Error('Vault is not unlocked')
+        if (!state.vaultData) throw new Error('Vault data not loaded')
+        const account = state.vaultData.accounts.find((candidate) => accountPrincipal(candidate) === request.account)
+        if (!account) throw new Error('This account is not in your vault.')
+
+        const kp = blobs.nobleKeyPairFromSeed(account.seed)
+        // A Profile needs a name, and the new one replaces the current one, so it starts from it as signed.
+        const previous = await loadSignedProfile(kp.principal).catch(() => undefined)
+        if (!previous) {
+          throw new Error(
+            'The profile of this account could not be loaded. If it has none yet, create it in your vault first, then try again.',
+          )
+        }
+        const profile =
+          previous.decoded.siteUrl === request.siteUrl
+            ? previous
+            : (await publishProfile(kp, {siteUrl: request.siteUrl}, previous.decoded)).encoded
+
+        const callbackUrl = hmauth.buildSiteCallbackUrl(request, profile)
+        clearPendingSiteRequest()
+        state.siteRequest = null
+        window.location.href = callbackUrl
+        return true
+      } catch (e) {
+        state.error = state.error || getErrorMessage(e, 'Could not update the web address')
+        return false
+      } finally {
+        state.loading = false
+      }
+    },
+
+    /** Cancel the site request and tell the requesting site it was declined. */
+    cancelSiteRequest() {
+      const request = state.siteRequest
+      clearPendingSiteRequest()
+      state.siteRequest = null
+      if (request) window.location.href = hmauth.buildSiteErrorUrl(request)
     },
 
     /**
@@ -2490,6 +2599,7 @@ function createActions(state: AppState, client: api.ClientInterface, navigator: 
 
     async handleLogout() {
       clearPendingDelegation()
+      clearPendingSiteRequest()
       await client.logout()
       state.session = null
       state.decryptedDEK = null

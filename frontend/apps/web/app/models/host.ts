@@ -155,6 +155,8 @@ let snapshot = emptyState
 let storageValue: string | null | undefined
 const cancelingDomains = new Set<string>()
 const domainPublications = new Map<string, Promise<void>>()
+// Domains whose owner just selected Retry, so finishing them may leave the page for the vault.
+const confirmingDomains = new Set<string>()
 
 function readState(): HostState {
   if (typeof window === 'undefined') return emptyState
@@ -656,7 +658,10 @@ export function useHostSession({
             })
             const publication =
               domainPublications.get(domain.id) ||
-              updateMovedSitePublication(hmId(domain.siteUid), domain.currentSiteUrl, `https://${domain.hostname}`)
+              updateMovedSitePublication(hmId(domain.siteUid), domain.currentSiteUrl, `https://${domain.hostname}`, {
+                // Naming the new site leaves the page for the vault, so only the owner's Retry may do it.
+                background: !confirmingDomains.has(domain.id),
+              })
             domainPublications.set(domain.id, publication)
             try {
               await publication
@@ -729,11 +734,15 @@ export function useHostSession({
     pendingDomains: ownPendingDomains,
     domainStatus,
     retryPendingDomains: async (domainId?: string) => {
+      const confirmed = domainId ? [domainId] : ownPendingDomains.map((domain) => domain.id)
+      confirmed.forEach((id) => confirmingDomains.add(id))
       try {
         await domainStatus.refetch({throwOnError: true})
       } catch (error) {
         if (!domainId || !error || typeof error !== 'object' || !('domainId' in error) || error.domainId === domainId)
           throw error
+      } finally {
+        confirmed.forEach((id) => confirmingDomains.delete(id))
       }
     },
     pendingSiteMoves: hostState.pendingSiteMoves.filter((move) => move.hostUrl === SEED_HOST_URL),

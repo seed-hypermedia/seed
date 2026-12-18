@@ -169,18 +169,7 @@ func (srv *Server) lookupLocalDomainAccount(ctx context.Context, domain string) 
 	return entry, true, nil
 }
 
-var qLookupLocalDomainAccount = dqb.Str(`
-	SELECT substr(r.iri, 6) AS account_uid, COALESCE((SELECT value FROM document_attributes da WHERE da.resource = dg.resource AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl') AND da.kind = 's'), '') AS site_url
-	FROM document_generations dg
-	JOIN resources r ON r.id = dg.resource
-	WHERE instr(r.iri, 'hm://') = 1
-		AND instr(substr(r.iri, 6), '/') = 0
-		AND dg.generation = (
-			SELECT MAX(dg2.generation)
-			FROM document_generations dg2
-			WHERE dg2.resource = dg.resource
-		)
-`)
+var qLookupLocalDomainAccount = dqb.Str(`SELECT spaces.id, ` + blob.SiteURLSQL + ` FROM spaces`)
 
 func domainEntryToProto(e blob.DomainEntry) *daemon.DomainInfo {
 	info := &daemon.DomainInfo{

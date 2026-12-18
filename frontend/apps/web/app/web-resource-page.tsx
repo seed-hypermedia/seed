@@ -81,7 +81,7 @@ import {makeWebFileUpload} from './document-edit/web-image-upload'
 import {WebQueryBlockDraftSlot} from './document-edit/web-query-block-draft-slot'
 import {restoreWebDocumentVersion} from './document-edit/web-restore-document-version'
 import {setPendingIntent} from './local-db'
-import {openWebDomainSettings} from './models/domain-publishing'
+import {openWebDomainSettings, setWebDomainRequest} from './models/domain-publishing'
 import {PageFooter} from './page-footer'
 import {processPendingIntent} from './pending-intent'
 import {WebShapeHomeHelper} from './shape-home/shape-home-helper'
@@ -930,6 +930,11 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
       >
         <DocumentActionsProvider
           onCopyLink={() => {}}
+          onSetUpSite={
+            userKeyPair?.capabilityCid && userKeyPair.delegatedAccountUid === docId.uid
+              ? (id) => setWebDomainRequest({id, requesterUid: docId.uid, view: 'hosting'})
+              : undefined
+          }
           selectedAccountUid={signingAccountId ?? undefined}
           myAccountIds={signingAccountId ? [signingAccountId] : []}
           canWriteDocument={canWriteDocument}

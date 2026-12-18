@@ -338,6 +338,7 @@ it('keeps failed domain publication recoverable, then clears it only after a suc
     expect.objectContaining({uid: domain.siteUid}),
     domain.currentSiteUrl,
     'https://custom.example',
+    {background: false},
   )
 })
 
@@ -462,6 +463,7 @@ it('uses the managed address for domain creation while retaining the current cus
     expect.objectContaining({uid: 'space-id'}),
     currentSiteUrl,
     'https://replacement.example',
+    {background: false},
   )
 })
 
@@ -640,6 +642,13 @@ it('polls restored pending setup every 20 seconds and publishes once when HTTPS 
     })
     expect(stored().pendingDomains[0]?.status).toBe('publishing')
     expect(updatePublication).toHaveBeenCalledTimes(1)
+    // A poll the owner didn't start must not leave the page for the vault.
+    expect(updatePublication).toHaveBeenCalledWith(
+      expect.objectContaining({uid: 'space-id'}),
+      ownedSite.url,
+      'https://custom.example',
+      {background: true},
+    )
     await act(async () => {
       publication.resolve()
       await vi.advanceTimersByTimeAsync(1)
@@ -741,6 +750,7 @@ it('does not let another space’s pending Active domain block publication of th
     expect.objectContaining({uid: 'space-id'}),
     ownedSite.url,
     'https://custom.example',
+    {background: false},
   )
   expect(stored().pendingDomains.map((domain: any) => domain.id)).toEqual(['foreign'])
 })
@@ -773,6 +783,7 @@ it('continues checking selected-space domains when an unrelated pending domain r
     expect.objectContaining({uid: 'space-id'}),
     ownedSite.url,
     'https://custom.example',
+    {background: false},
   )
   expect(stored().pendingDomains).toEqual([expect.objectContaining({id: 'broken', errorMessage: 'Domain not found'})])
 })

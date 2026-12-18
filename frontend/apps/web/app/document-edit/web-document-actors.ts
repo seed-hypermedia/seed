@@ -627,11 +627,13 @@ export async function publishWebDocument(
     resource.type === 'not-found' &&
     !isPrivate &&
     publishPath.length === 0 &&
-    draft.deps.length === 0 &&
-    !draft.metadata?.siteUrl &&
-    !publishedDocument.metadata?.siteUrl
+    draft.deps.length === 0
   ) {
-    inviteWebDomainPublication(hmId(publishedDocId.uid), signerAccountUid)
+    // A default-visibility home can still belong to a private space.
+    const account = await deps.client.request('Account', publishedDocId.uid).catch(() => null)
+    if (account?.type === 'account' && !account.isPrivate && !account.metadata?.siteUrl) {
+      inviteWebDomainPublication(hmId(publishedDocId.uid), signerAccountUid)
+    }
   }
   try {
     deps.onPublishSuccess?.(publishedDocument)

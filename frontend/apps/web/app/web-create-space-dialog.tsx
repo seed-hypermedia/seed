@@ -28,7 +28,7 @@ export type ExistingSpaceInfo = {exists: boolean; siteUrl: string | null}
 
 /**
  * Whether the account already has a published home document,
- * and the site's canonical URL (custom domain) from its metadata.
+ * and the site's canonical URL (custom domain) the account reports.
  */
 export function useHasExistingSpace(accountUid: string | null | undefined, client: UniversalClient) {
   return useQuery<ExistingSpaceInfo>({
@@ -39,10 +39,10 @@ export function useHasExistingSpace(accountUid: string | null | undefined, clien
       try {
         const res = (await client.request('Resource', hmId(accountUid, {path: []}))) as {
           type?: string
-          document?: {metadata?: {siteUrl?: string | null}}
         }
         if (res?.type !== 'document') return {exists: false, siteUrl: null}
-        return {exists: true, siteUrl: res.document?.metadata?.siteUrl ?? null}
+        const account = await client.request('Account', accountUid).catch(() => null)
+        return {exists: true, siteUrl: (account?.type === 'account' && account.metadata?.siteUrl) || null}
       } catch {
         return {exists: false, siteUrl: null}
       }

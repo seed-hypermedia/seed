@@ -14,7 +14,7 @@ A site needs these routes to work as a site. The [Seed app](../software/desktop.
 | Route <!-- col:UhI8xWLl --> | Method <!-- col:mznQCc-8 --> | Purpose <!-- col:tXMDDkZA --> <!-- id:17H0puft --> |
 | --- | --- | --- |
 | `/hm/api/config` | GET | `{registeredAccountUid, peerId, protocolId, signerAccountUid, addrs, hostname, isGateway, notifyServiceUrl, notifyServiceHost, appEnvironmentUrl, agentServerUrl, requireSignIn}`; CORS open, no auth. The one call to learn which space a domain publishes and how to reach its [daemon](../software/daemon.md). The fields are explained under the table. <!-- id:EdR0gB7w --> |
-| `/hm/api/site-url` | GET | `{hostname, siteUrl}`: the site's hostname next to the `siteUrl` that the [home document](../protocol/spaces.md) of its space carries (null when there is none), so an operator can see when the two differ |
+| `/hm/api/site-url` | GET | `{hostname, siteUrl}`: the site's hostname next to the `siteUrl` of its space, as its [profile](../profile.md) names it (null when there is none), so an operator can see when the two differ |
 | `/hm/api/auth` | POST, DELETE, OPTIONS | protobuf `AuthenticateRequest` in, bearer cookie out; DELETE clears it <!-- id:DylsGsu- --> |
 | `/hm/api/session` | GET | answers `204` when the request has a sign-in session or the site does not require sign-in; the reverse proxy calls it before each request on a site that requires sign-in |
 | `/hm/api/version` | GET | `{web: {commit, branch, date}, daemon: {commit, branch, date}}` <!-- id:RTaB8Y2L --> |
@@ -28,7 +28,7 @@ A site needs these routes to work as a site. The [Seed app](../software/desktop.
 | `/hm/api/writable-locations?account=<uid>` | GET | the [account](../protocol/identity.md)'s own space plus every space or path it holds a WRITER or AGENT [capability](../protocol/permissions.md) for; the web app uses it to offer places to publish |
 | `/hm/api/delegate-device` | POST CBOR | stores the three blobs that link a browser key to an app key; the web app calls it during device linking |
 | `/hm/api/page?id=&version=&cid=` | GET | the HTML entry file of a [custom page](../page.md), returned as plain text, only when that document version really names that file |
-| `/hm/api/enterprise-bootstrap`, `/hm/api/enterprise-site-url` | POST JSON | first setup of a self-hosted organization node, and republishing its `siteUrl` after a hostname change; both need the [vault](../software/vault.md) admin secret and are called by the deploy script |
+| `/hm/api/enterprise-bootstrap`, `/hm/api/enterprise-site-url` | POST JSON | first setup of a self-hosted organization node, and publishing a new `siteUrl` in the space's profile after a hostname change; both need the [vault](../software/vault.md) admin secret and are called by the deploy script |
 | `/hm/api/document-update` | POST CBOR | stores a change, a [Ref](../ref.md) and an icon; accepted for older clients, which should use `PublishBlobs` <!-- id:pFA2fmSk --> |
 | `/hm/api/resource/<uid>/<path>?v=&l` | GET | superjson `Resource`; accepted for older clients, which should use `GET /api/Resource?id=` <!-- id:D_p52ly6 --> |
 

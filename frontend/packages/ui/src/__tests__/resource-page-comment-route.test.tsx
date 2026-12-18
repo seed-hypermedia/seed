@@ -99,6 +99,7 @@ vi.mock('@shm/shared/models/entity', async () => {
       id && id.id === shared.commentDocIdPacked ? commentResource : loadingResource,
     ),
     useIsLatest: () => true,
+    useAccount: () => ({data: null}),
   }
 })
 

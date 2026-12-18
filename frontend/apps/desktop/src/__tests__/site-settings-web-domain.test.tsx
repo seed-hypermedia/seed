@@ -6,10 +6,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const mockState = vi.hoisted(() => ({
   siteUrl: undefined as string | undefined,
-  role: 'writer' as string | undefined,
+  role: 'owner' as string | undefined,
+  isPrivate: false,
   pendingDomains: [] as Array<{siteUid: string; hostname: string}>,
   openPublish: vi.fn(),
-  openRemove: vi.fn(),
   publishDialogMounts: 0,
 }))
 
@@ -23,12 +23,10 @@ function PublishDialogStub() {
 
 vi.mock('@/components/publish-site', () => ({
   usePublishSite: () => ({open: mockState.openPublish, content: <PublishDialogStub />}),
-  useRemoveSiteDialog: () => ({open: mockState.openRemove, content: null}),
 }))
 
 vi.mock('@/models/access-control', () => ({
   useSelectedAccountCapability: () => (mockState.role ? {role: mockState.role} : null),
-  roleCanWrite: (role?: string) => role === 'writer' || role === 'owner',
 }))
 
 vi.mock('@/models/gateway-settings', () => ({
@@ -52,7 +50,15 @@ vi.mock('@/open-url', () => ({
 vi.mock('@shm/shared/models/entity', () => ({
   useResource: () => ({
     isInitialLoading: false,
-    data: {type: 'document', document: {metadata: {name: 'My Space', siteUrl: mockState.siteUrl}}},
+    data: {type: 'document', document: {metadata: {name: 'My Space'}}},
+  }),
+  useAccount: () => ({
+    isInitialLoading: false,
+    data: {
+      id: {uid: 'z6MkTestAccount'},
+      isPrivate: mockState.isPrivate,
+      metadata: {name: 'My Space', siteUrl: mockState.siteUrl},
+    },
   }),
 }))
 
@@ -85,10 +91,10 @@ describe('WebDomainSettings', () => {
   beforeEach(() => {
     ;(globalThis as typeof globalThis & {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true
     mockState.siteUrl = undefined
-    mockState.role = 'writer'
+    mockState.role = 'owner'
+    mockState.isPrivate = false
     mockState.pendingDomains = []
     mockState.openPublish.mockReset()
-    mockState.openRemove.mockReset()
     mockState.publishDialogMounts = 0
   })
 
@@ -102,7 +108,7 @@ describe('WebDomainSettings', () => {
   it('offers to publish a space that has no web domain', () => {
     render()
 
-    expect(container.textContent).not.toContain('Remove Domain from Publication')
+    expect(container.textContent).not.toContain('Change Web Address')
     click('Publish to Web Domain')
     expect(mockState.openPublish).toHaveBeenCalledWith({id: siteId})
   })
@@ -120,14 +126,21 @@ describe('WebDomainSettings', () => {
     expect(mockState.publishDialogMounts).toBe(1)
   })
 
-  it('removes the domain of a published space', () => {
+  it('explains private hosting without promising public access', () => {
+    mockState.isPrivate = true
+    render()
+    expect(container.textContent).toContain('space stays private')
+    click('Publish to Web Domain')
+  })
+
+  it('changes the domain of a published space', () => {
     mockState.siteUrl = 'https://myspace.hyper.media'
     render()
 
     expect(container.textContent).toContain('myspace.hyper.media')
     expect(container.textContent).not.toContain('Publish to Web Domain')
-    click('Remove Domain from Publication')
-    expect(mockState.openRemove).toHaveBeenCalledWith(siteId)
+    click('Change Web Address')
+    expect(mockState.openPublish).toHaveBeenCalledWith({id: siteId})
   })
 
   it('offers a custom domain only for a space on the free subdomain', () => {
@@ -143,11 +156,11 @@ describe('WebDomainSettings', () => {
     mockState.siteUrl = 'https://example.com'
     render()
     expect(container.textContent).not.toContain('Publish Custom Domain')
-    expect(container.textContent).toContain('Remove Domain from Publication')
+    expect(container.textContent).toContain('Change Web Address')
   })
 
-  it('shows no actions to someone who cannot edit the space', () => {
-    mockState.role = undefined
+  it.each(['writer', undefined])('shows no actions to non-owners (%s)', (role) => {
+    mockState.role = role
     mockState.siteUrl = 'https://myspace.hyper.media'
     render()
 

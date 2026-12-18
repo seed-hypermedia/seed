@@ -92,7 +92,9 @@ export const HostedSiteSchema = z.object({
   id: z.string(),
   name: z.string(),
   url: z.string().url(),
-  activeConfig: z.object({registeredAccountUid: z.string().optional()}).nullable(),
+  activeConfig: z
+    .object({registeredAccountUid: z.string().optional(), availableRegistrationSecret: z.string().optional()})
+    .nullable(),
   customDomains: z.array(z.string()).default([]),
   services: z.array(
     z.object({
@@ -346,6 +348,7 @@ export function useHostSession({
             hostname: result.hostname,
             id: result.domainId,
             siteUid: id.uid,
+            currentSiteUrl,
             status: 'waiting-dns',
           },
         ],

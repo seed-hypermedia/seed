@@ -3,11 +3,11 @@ import {useGatewayUrl} from '@/models/gateway-settings'
 import {useNavigate} from '@/utils/useNavigate'
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDraftPlaceholderParentId} from '@shm/shared/utils/breadcrumbs'
-import {createSiteUrl, createWebHMUrl, hmId} from '@shm/shared/utils/entity-id-url'
+import {createSiteUrl, createWebHMUrl} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import type {ReactNode} from 'react'
 import {getDraftReturnParentId} from '@shm/shared/utils/reserved-draft-ids'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount} from '@shm/shared/models/entity'
 import {selectDraftId, useDocumentSelector} from '@shm/shared/models/use-document-machine'
 import {type EditingToolbarCallbacks, EditingDocToolsRight as SharedEditingDocToolsRight} from '@shm/ui/editing-toolbar'
 import {createDocumentVersionsPanelRoute} from '@shm/ui/document-versions-panel'
@@ -19,12 +19,10 @@ import {useDeleteDraftDialog} from './delete-draft-dialog'
 
 export {PublishPopoverBody} from '@shm/ui/editing-toolbar'
 
-/** Resolve the public URL for a document, including site URL from the site home resource. */
+/** Resolve the public URL for a document, including the site URL its space's account reports. */
 function useDocumentUrlWithSite(ownerUid: string): (docId: UnpackedHypermediaId) => string | null {
   const gatewayUrl = useGatewayUrl()
-  const siteHomeResource = useResource(hmId(ownerUid))
-  const siteUrl =
-    siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document?.metadata?.siteUrl : undefined
+  const siteUrl = useAccount(ownerUid).data?.metadata?.siteUrl
 
   return useCallback(
     (docId: UnpackedHypermediaId) => {

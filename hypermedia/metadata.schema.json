@@ -35,7 +35,7 @@
       "value": {
         "type": "hm://hyper.media/url"
       },
-      "description": "The web address a space is published at; set on the home document when a site is registered."
+      "description": "Legacy address on a public home document, used only until a profile names the site. Set new addresses on the profile."
     },
     "appEnvironmentUrl": {
       "value": {

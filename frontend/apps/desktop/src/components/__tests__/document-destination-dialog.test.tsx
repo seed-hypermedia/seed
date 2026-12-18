@@ -71,6 +71,7 @@ vi.mock('@shm/shared', async () => {
 })
 
 vi.mock('@shm/shared/models/entity', () => ({
+  useAccount: () => ({data: null}),
   useDirectory: useDirectoryMock,
   useResource: useResourceMock,
   useResources: useResourcesMock,

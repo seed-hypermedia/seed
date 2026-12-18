@@ -11,7 +11,7 @@ const clickNavigate = vi.fn()
 vi.mock('pele/lazy', () => ({
   renderAsync: (...args: unknown[]) => renderDiagram(...args),
 }))
-vi.mock('@shm/shared/models/entity', () => ({useResource: () => ({data: null})}))
+vi.mock('@shm/shared/models/entity', () => ({useAccount: () => ({data: null})}))
 vi.mock('../agents/models', () => ({
   useAgentMemoryFile: () => ({data: null}),
   useSessionAttachmentDataUrls: () => ({}),

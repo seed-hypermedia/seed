@@ -23,6 +23,7 @@ const cid = 'bafkreigh2akiscaildcuj3pww4f2ptib34dm5x3dpljubjkbzfgutz5jum'
 const id = author + '/stable-tsid'
 const email = 'owner@example.test'
 const sent = mock(async (..._args: unknown[]) => ({messageId: 'observed'}))
+let missingRecipient = false
 const comment = new Comment({
   id,
   version: cid,
@@ -55,6 +56,7 @@ mock.module('./notify-request', () => ({
     if (kind === 'Resource') return {type: 'document', document: {metadata: {name: 'Post'}, authors: [owner]}}
     if (kind === 'Comment') return {author}
     if (kind === 'ResourceMetadata') return {metadata: {name: 'Post'}}
+    if (kind === 'Account' && input === owner && missingRecipient) return {type: 'account-not-found', uid: owner}
     if (kind === 'Account')
       return {type: 'account', id: {uid: input}, metadata: {name: input === author ? 'Author' : 'Owner'}}
     throw new Error('unexpected API: ' + kind)
@@ -85,6 +87,7 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'seed-comment-email-priority-'))
   process.env.DATA_DIR = dir
   sent.mockClear()
+  missingRecipient = false
   comment.threadRoot = ''
   comment.replyParent = ''
   await initDatabase()
@@ -105,6 +108,14 @@ it('blob before separate mention event/pages sends one mention email and no disc
   await processImmediateNotifications([mention()])
   expect(getAllNotifications(owner).map((row) => row.reason)).toEqual(['mention'])
   expect(sent).toHaveBeenCalledTimes(1)
+})
+
+it('saves and sends the mention even without a recipient profile', async () => {
+  missingRecipient = true
+  await processImmediateNotifications([blob()])
+  expect(getAllNotifications(owner).map((row) => row.reason)).toEqual(['mention'])
+  expect(sent).toHaveBeenCalledTimes(1)
+  expect(sent.mock.calls[0]?.[4]).toMatchObject({feedbackId: 'mention'})
 })
 
 it('legacy batch discussion remains eligible when account mentions are not enabled', async () => {

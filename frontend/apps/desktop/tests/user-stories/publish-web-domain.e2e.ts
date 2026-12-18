@@ -126,15 +126,8 @@ test('publishing to a free subdomain ends on the success step', async ({story}) 
     }
     await openWebDomainSettings(win)
 
-    // A previous run on the same appdata leaves the space published.
-    const remove = win.getByRole('button', {name: 'Remove Domain from Publication'})
-    if (await appears(remove, 2000)) {
-      await remove.click()
-      await win.getByRole('button', {name: 'Remove Space'}).click()
-    }
-
     await beat(win)
-    await win.getByRole('button', {name: 'Publish to Web Domain'}).click()
+    await win.getByRole('button', {name: /Publish to Web Domain|Change Web Address/}).click()
     const dialog = win.getByRole('dialog')
     await expect(dialog.getByText('Publish to the Web', {exact: true})).toBeVisible()
     await beat(win)
@@ -181,8 +174,6 @@ async function openWebDomainSettings(win: Page) {
   await win.getByRole('menuitem', {name: 'Space settings'}).click()
   await win.getByText('Web Domain', {exact: true}).first().click()
   await expect(
-    win
-      .getByRole('button', {name: 'Publish to Web Domain'})
-      .or(win.getByRole('button', {name: 'Remove Domain from Publication'})),
+    win.getByRole('button', {name: 'Publish to Web Domain'}).or(win.getByRole('button', {name: 'Change Web Address'})),
   ).toBeVisible()
 }

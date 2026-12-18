@@ -127,19 +127,17 @@ describe('/hm/api/enterprise-bootstrap action', () => {
     // The daemon signs with that key; the home document goes in as genesis, change, ref.
     expect(mocks.signData).toHaveBeenCalled()
     for (const call of mocks.signData.mock.calls) expect(call[0].signingKeyName).toBe('enterprise-owner')
-    expect(mocks.storeBlobs).toHaveBeenCalledTimes(1)
+    expect(mocks.storeBlobs).toHaveBeenCalledTimes(2)
     const blobs = mocks.storeBlobs.mock.calls[0]![0].blobs as StoredBlob[]
     expect(blobs.length).toBeGreaterThanOrEqual(3)
     const change = cborDecode<Change>(blobs[1]!.data)
     expect(change.type).toBe('Change')
-    expect(change.body.ops[0]).toEqual({
-      type: 'SetAttributes',
-      attrs: [
-        {key: ['name'], value: 'Acme'},
-        {key: ['siteUrl'], value: SITE_BASE_URL},
-      ],
-    })
+    expect(change.body.ops[0]).toEqual({type: 'SetAttributes', attrs: [{key: ['name'], value: 'Acme'}]})
     expect(change.body.ops.map((op) => op.type)).toEqual(['SetAttributes', 'ReplaceBlock', 'MoveBlocks'])
+
+    // The site's address goes in the space's Profile, which readers outside the space can see.
+    const [profileBlob] = mocks.storeBlobs.mock.calls[1]![0].blobs as StoredBlob[]
+    expect(cborDecode(profileBlob!.data)).toMatchObject({type: 'Profile', name: 'Acme', siteUrl: SITE_BASE_URL})
 
     // Registered to itself, after the content exists.
     expect(mocks.writeConfig).toHaveBeenCalledWith('seed.acme.org', {

@@ -87,7 +87,7 @@ import {
   WriteDraftOutput,
 } from '@shm/shared/models/document-machine'
 import {useDocumentInspector} from '@shm/shared/models/document-machine-inspect'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount, useResource} from '@shm/shared/models/entity'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {draftBindingSchemaDrafts, draftSchemaDraft, splitLegacySchemaDraft} from '@shm/shared/models/schema-draft'
@@ -863,9 +863,7 @@ export default function DesktopResourcePage() {
   )
 
   // Get site URL for publication actions
-  const siteHomeResource = useResource(hmId(docId.uid), {subscribed: true})
-  const siteUrl =
-    siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document?.metadata?.siteUrl : undefined
+  const siteUrl = useAccount(docId.uid, {subscribe: true}).data?.metadata?.siteUrl
 
   // Publishing / unpublishing
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
@@ -1220,8 +1218,8 @@ export default function DesktopResourcePage() {
     }
   }
 
-  // Publish / Unpublish site options (only for home documents)
-  if (!docId.path?.length && canEdit) {
+  // Only the owner can sign the space's Profile.
+  if (!docId.path?.length && isSiteOwner) {
     if (siteUrl) {
       const siteHost = hostnameStripProtocol(siteUrl)
       const gwHost = hostnameStripProtocol(gwUrl)
@@ -1245,9 +1243,7 @@ export default function DesktopResourcePage() {
         },
       })
     }
-    if (isSiteOwner) {
-      menuItems.push(createEmailSubscribersMenuItem({navigate, accountUid: docId.uid}))
-    }
+    menuItems.push(createEmailSubscribersMenuItem({navigate, accountUid: docId.uid}))
   }
 
   if (canEdit && docId.path?.length) {
@@ -1350,7 +1346,7 @@ export default function DesktopResourcePage() {
         showDeletedContent
         pushAfterCommentPublish={(targetDocId) => pushAfterAction({id: targetDocId, trigger: 'publish'})}
       >
-        <DesktopDocumentActionsProvider>
+        <DesktopDocumentActionsProvider onSetUpSite={(id) => publishSite.open({id})}>
           {/*
             Allow creating inline child drafts only when the current doc has a published version
           */}

@@ -409,7 +409,8 @@ export function usePublishResource(
                 ? editDocument?.generationInfo?.generation
                 : undefined,
           }
-          const inviteAfterPublication = () => {
+          const inviteAfterPublication = async () => {
+            if (accountId !== resolvedDestinationId.uid) return
             if (
               destinationIsMissing &&
               !takesOverRedirect &&
@@ -417,9 +418,13 @@ export function usePublishResource(
               !resolvedPath.length &&
               !baseVersion &&
               !editDocument?.version &&
-              draft.visibility !== 'PRIVATE' &&
-              !draft.metadata?.siteUrl
+              draft.visibility !== 'PRIVATE'
             ) {
+              // A default-visibility home can still belong to a private space.
+              const account = await desktopUniversalClient
+                .request('Account', resolvedDestinationId.uid)
+                .catch(() => null)
+              if (account?.type !== 'account' || account.isPrivate || account.metadata?.siteUrl) return
               inviteToPublishDomain(hmId(resolvedDestinationId.uid))
             } else if (!resolvedPath.length) {
               // A later publish of Home shows an invitation its automatic first publish held back.
@@ -504,7 +509,7 @@ export function usePublishResource(
             // The signed publication is authoritative even while indexing is unavailable.
             // Use the actual submitted content and signed identifiers, never a synthetic version.
             console.warn('Document published; using its signed result while indexing catches up', error)
-            inviteAfterPublication()
+            await inviteAfterPublication()
             return {
               ...editDocument,
               publicationOutcome,
@@ -544,7 +549,7 @@ export function usePublishResource(
             console.log('[publish] listDocumentChanges failed', err)
           }
           const resultDoc: HMDocument = prepareHMDocument(updatedDoc)
-          inviteAfterPublication()
+          await inviteAfterPublication()
           return {...resultDoc, publicationOutcome}
         } else {
           throw Error('PUBLISH ERROR: Please select an account to sign first')
@@ -688,13 +693,13 @@ export async function pushResource(
   await Promise.all(
     Array.from(destinationSiteUids).map(async (uid) => {
       try {
-        const resource = await universalClient.request('Resource', hmId(uid))
-        if (resource.type === 'document') {
-          const siteUrl = resource.document.metadata?.siteUrl
+        const account = await universalClient.request('Account', uid)
+        if (account.type === 'account') {
+          const siteUrl = account.metadata?.siteUrl
           if (siteUrl) destinationHosts.add(siteUrl)
         }
       } catch (error) {
-        console.error('Error loading site resource for pushing to the siteUrl', uid, error)
+        console.error('Error loading site account for pushing to the siteUrl', uid, error)
         reportError(error, {
           feature: 'push-resource',
           operation: 'resolve-site-host',

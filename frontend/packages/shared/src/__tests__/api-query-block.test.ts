@@ -12,12 +12,6 @@ vi.mock('../models/entity', async (importOriginal) => {
   }
 })
 
-vi.mock('../api-account', () => ({
-  loadAccount: vi.fn(),
-}))
-
-import {loadAccount} from '../api-account'
-
 const queryTarget = hmId('alice', {path: ['projects']})
 const docA = hmId('alice', {path: ['projects', 'a'], version: 'v1', latest: true})
 const docB = hmId('alice', {path: ['projects', 'b'], version: 'v2', latest: true})
@@ -69,6 +63,44 @@ const resultB: HMDocumentInfo = {
 }
 
 describe('QueryBlock.getData', () => {
+  it('returns documents without retrying every author when the account batch fails', async () => {
+    const documents = {
+      queryDocuments: vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''}),
+      getDocumentInfo: vi.fn().mockResolvedValue({}),
+      batchGetAccounts: vi.fn().mockRejectedValue(new Error('offline')),
+      getAccount: vi.fn(),
+    }
+    const result = await QueryBlock.getData(
+      {documents} as any,
+      {query: {includes: [{space: 'alice', path: '/projects', mode: 'Children'}]}},
+      undefined as any,
+    )
+    expect(result?.results).toHaveLength(2)
+    expect(result?.accountsMetadata).toEqual({})
+    expect(documents.getAccount).not.toHaveBeenCalled()
+  })
+
+  it('keeps documents and other labels when resolving one author alias fails', async () => {
+    const documents = {
+      queryDocuments: vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''}),
+      getDocumentInfo: vi.fn().mockResolvedValue({}),
+      batchGetAccounts: vi.fn().mockResolvedValue({accounts: {'author-a': {aliasAccount: 'alias'}}, errors: {}}),
+      getAccount: vi.fn(async ({id}) => {
+        if (id === 'author-a') return {aliasAccount: 'alias'}
+        if (id === 'alias') throw new Error('temporarily unavailable')
+        return {profile: {name: 'Author B'}}
+      }),
+    }
+    const result = await QueryBlock.getData(
+      {documents} as any,
+      {query: {includes: [{space: 'alice', path: '/projects', mode: 'Children'}]}},
+      undefined as any,
+    )
+    expect(documents.getAccount).toHaveBeenCalledWith({id: 'alias'})
+    expect(result?.results).toHaveLength(2)
+    expect(result?.accountsMetadata).toEqual({'author-b': {id: hmId('author-b'), metadata: {name: 'Author B'}}})
+  })
+
   it('resolves results via QueryDocuments and returns only the fields needed by rendering', async () => {
     const queryDocuments = vi.fn().mockResolvedValue({documents: [resultA, resultB], nextPageToken: ''})
 
@@ -82,6 +114,7 @@ describe('QueryBlock.getData', () => {
       documents: {
         queryDocuments,
         getDocumentInfo,
+        getAccount: vi.fn(),
         batchGetAccounts: vi.fn().mockResolvedValue({
           accounts: {
             'author-a': {
@@ -133,7 +166,7 @@ describe('QueryBlock.getData', () => {
     // Common path: getDocumentInfo succeeded, so the redirect walk never ran.
     expect(getDocumentInfo).toHaveBeenCalledTimes(1)
     expect(grpcClient.documents.batchGetAccounts).toHaveBeenCalledWith({ids: ['author-a']})
-    expect(loadAccount).not.toHaveBeenCalled()
+    expect(grpcClient.documents.getAccount).not.toHaveBeenCalled()
     expect(consoleInfoSpy).toHaveBeenCalledTimes(1)
     expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe('[QueryBlock perf]')
 

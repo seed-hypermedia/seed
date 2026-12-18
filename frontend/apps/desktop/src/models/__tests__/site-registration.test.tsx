@@ -2,6 +2,10 @@ import React from 'react'
 import {createRoot, type Root} from 'react-dom/client'
 import {act} from 'react-dom/test-utils'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
+import * as blobs from '@seed-hypermedia/client/blobs'
+import {areaOfBlobs} from '@seed-hypermedia/client/areas'
+import {ipldToDagJson} from '@seed-hypermedia/client/dag-json'
+import {CID} from 'multiformats'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {useSiteRegistration} from '../site'
 
@@ -13,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
   push: vi.fn(),
   publish: vi.fn(),
-  toastError: vi.fn(),
+  request: vi.fn(),
   reportError: vi.fn(),
 }))
 vi.mock('@/trpc', () => ({
@@ -26,14 +30,16 @@ vi.mock('@/grpc-client', () => ({
     resources: {pushResourcesToPeer: mocks.push},
   },
 }))
-vi.mock('@/desktop-universal-client', () => ({desktopUniversalClient: {publishDocument: mocks.publish}}))
-vi.mock('@/models/entities', () => ({fetchResource: vi.fn()}))
+const owner = blobs.generateNobleKeyPair()
+const uid = blobs.principalToString(owner.principal)
+vi.mock('@/desktop-universal-client', () => ({
+  desktopUniversalClient: {getSigner: () => owner, request: mocks.request, publish: mocks.publish},
+}))
 vi.mock('@/errors', () => ({reportError: mocks.reportError}))
 vi.mock('@shm/shared/models/entity', () => ({
-  useResource: () => ({data: {type: 'document', document: {version: 'published-version'}}}),
+  useResource: () => ({data: {type: 'document', document: {version: 'published-version', metadata: {name: 'Space'}}}}),
 }))
 vi.mock('@shm/shared/models/query-client', () => ({invalidateQueries: vi.fn()}))
-vi.mock('@shm/ui/toast', () => ({toast: {error: mocks.toastError}}))
 
 Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true})
 
@@ -46,18 +52,24 @@ describe('site registration peer connections', () => {
   const siteAddrs = ['/ip4/127.0.0.1/tcp/55000/p2p/site-peer']
 
   function Probe() {
-    registration = useSiteRegistration('space-account')
+    registration = useSiteRegistration(uid)
     return null
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetAllMocks()
+    const previous = await blobs.createProfile(owner, {name: 'Owner', private: true}, 1000)
+    mocks.request.mockImplementation(async (key) => {
+      if (key === 'StrictAccount') return {type: 'account', id: {uid}, profileVersion: previous.cid.toString()}
+      if (key === 'GetCID') return {value: ipldToDagJson(previous.decoded)}
+      throw new Error(`Unexpected request ${key}`)
+    })
     mocks.config.mockResolvedValue({peerId: 'site-peer', addrs: siteAddrs})
     mocks.info.mockResolvedValue({peerId: 'desktop-peer'})
     mocks.peerInfo.mockResolvedValue({addrs: ['/ip4/127.0.0.1/tcp/55000']})
     mocks.register.mockResolvedValue({message: 'Success'})
     mocks.connect.mockResolvedValue({})
-    mocks.publish.mockResolvedValue({version: 'new-version'})
+    mocks.publish.mockResolvedValue(undefined)
     mocks.push.mockImplementation(async function* () {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
     queryClient = new QueryClient({defaultOptions: {mutations: {retry: false}}})
@@ -90,29 +102,46 @@ describe('site registration peer connections', () => {
         payload: expect.objectContaining({
           registrationSecret: 'registration-secret',
           peerId: 'desktop-peer',
-          accountUid: 'space-account',
+          accountUid: uid,
         }),
       }),
     )
     expect(mocks.connect).not.toHaveBeenCalled()
     expect(mocks.push).not.toHaveBeenCalled()
-    expect(mocks.publish).toHaveBeenCalledWith(
-      expect.objectContaining({
-        account: 'space-account',
-        changes: [{op: {case: 'setMetadata', value: {key: 'siteUrl', value: 'http://new.localhost:3000'}}}],
-      }),
-    )
-    expect(mocks.toastError).not.toHaveBeenCalled()
+    // The space's Profile names the site, signed by the space's own key; the home document is untouched.
+    expect(mocks.publish).toHaveBeenCalledTimes(1)
+    const batch = mocks.publish.mock.calls[0]![0].blobs
+    expect(batch).toHaveLength(1)
+    expect(areaOfBlobs(batch)).toEqual({space: uid, area: 'public'})
+    const profile = blobs.decodeBlob<blobs.Profile>(batch[0].data, CID.parse(batch[0].cid)).decoded
+    expect(profile).toMatchObject({type: 'Profile', name: 'Owner', private: true, siteUrl: 'http://new.localhost:3000'})
+    expect(blobs.verify(profile)).toBe(true)
     expect(mocks.reportError).not.toHaveBeenCalled()
   })
 
-  it('still connects and pushes to a different daemon on localhost', async () => {
+  it('still connects and pushes to a different daemon on localhost, after the Profile names the site', async () => {
     await act(async () => {
       await registration.mutateAsync(input)
     })
     expect(mocks.connect).toHaveBeenCalledWith({addrs: siteAddrs})
-    expect(mocks.push).toHaveBeenCalledWith(expect.objectContaining({addrs: siteAddrs}))
+    expect(mocks.push).toHaveBeenCalledWith({addrs: siteAddrs, resources: [`hm://${uid}`], recursive: true})
     expect(mocks.publish).toHaveBeenCalledTimes(1)
+    // Only the space's server gets the areas that aren't open, so the Profile must name it first.
+    expect(mocks.publish.mock.invocationCallOrder[0]).toBeLessThan(mocks.push.mock.invocationCallOrder[0]!)
+  })
+
+  it('repairs an existing registration and reports a failed push so it can be retried', async () => {
+    mocks.config.mockResolvedValue({peerId: 'site-peer', addrs: siteAddrs, registeredAccountUid: uid})
+    mocks.push.mockImplementationOnce(async function* () {
+      throw new Error('sync failed')
+    })
+    await act(async () => {
+      await expect(registration.mutateAsync(input)).rejects.toThrow('sync failed')
+      expect(await registration.mutateAsync(input)).toBe('http://new.localhost:3000')
+    })
+    expect(mocks.register).not.toHaveBeenCalled()
+    expect(mocks.publish).toHaveBeenCalled()
+    expect(mocks.push).toHaveBeenCalledTimes(2)
   })
 
   it('preserves failures from connecting to another daemon', async () => {
@@ -121,7 +150,6 @@ describe('site registration peer connections', () => {
       await expect(registration.mutateAsync(input)).rejects.toThrow('connection refused')
     })
     expect(mocks.push).not.toHaveBeenCalled()
-    expect(mocks.publish).not.toHaveBeenCalled()
   })
 
   it('does not assume a site with a missing peer ID is local', async () => {

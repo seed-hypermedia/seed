@@ -183,6 +183,7 @@ export function AccountProfileButton() {
   const vaultEmail = useVaultEmail({enabled: remoteVaultConnected})
   const createSpaceDialog = useCreateSpaceDialog()
   const accountHome = useResource(accountUid ? hmId(accountUid) : undefined)
+  const accountSiteUrl = useAccount(accountUid).data?.metadata?.siteUrl
   const canLogOut = vaultStatus.data?.backendMode === VaultBackendMode.REMOTE
   const [menuOpen, setMenuOpen] = useState(false)
   const requestedSyncForMenuOpen = useRef(false)
@@ -469,9 +470,7 @@ export function AccountProfileButton() {
             >
               <Globe className="size-5" />
               <span className="truncate">
-                {accountHome.data.document.metadata.siteUrl
-                  ? getUrlHostname(accountHome.data.document.metadata.siteUrl)
-                  : getSpaceName(accountHome.data.document.metadata)}
+                {accountSiteUrl ? getUrlHostname(accountSiteUrl) : getSpaceName(accountHome.data.document.metadata)}
               </span>
             </DropdownMenuItem>
           ) : (
@@ -832,7 +831,7 @@ function useCurrentRouteUrl(): {
     route.key === 'agent-session' ? route.sessionId : undefined,
   )
 
-  // Get account entity to check for siteUrl
+  // Get the account to check for its siteUrl
   const routeId = getRouteId(route)
 
   // Resolve draft (if any) attached to this route. `useExistingDraft` matches
@@ -843,9 +842,8 @@ function useCurrentRouteUrl(): {
 
   // Resolve uid for siteUrl lookup: route > draft fields
   const lookupUid = routeId?.uid || draft?.editUid || draft?.locationUid
-  const accountEntity = useResource(lookupUid ? hmId(lookupUid) : null)
-  const entitySiteUrl = accountEntity.data?.type === 'document' ? accountEntity.data.document?.metadata?.siteUrl : null
-  // Entity metadata is authoritative; otherwise consider the hostname from the current route.
+  const entitySiteUrl = useAccount(lookupUid).data?.metadata?.siteUrl || null
+  // The account's site is authoritative; otherwise consider the hostname from the current route.
   const candidateSiteUrl = entitySiteUrl || routeId?.hostname || null
   const candidateSiteHostname = getUrlHostname(candidateSiteUrl)
   const shouldValidateSiteUrl = !!candidateSiteHostname && !!lookupUid

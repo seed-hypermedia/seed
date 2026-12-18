@@ -1650,6 +1650,10 @@ export const HMAccountRequestSchema = z.object({
 })
 export type HMAccountRequest = z.infer<typeof HMAccountRequestSchema>
 
+// A distinct request prevents older servers from silently treating a failed read as a missing Profile.
+export const HMStrictAccountRequestSchema = HMAccountRequestSchema.extend({key: z.literal('StrictAccount')})
+export type HMStrictAccountRequest = z.infer<typeof HMStrictAccountRequestSchema>
+
 export const HMCommentRequestSchema = z.object({
   key: z.literal('Comment'),
   input: z.string(),
@@ -2569,6 +2573,7 @@ export const HMGetRequestSchema = z.discriminatedUnion('key', [
   HMResourceMetadataRequestSchema,
   HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
+  HMStrictAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,
   HMMentionCandidatesRequestSchema,
@@ -2618,6 +2623,7 @@ export const HMRequestSchema = z.discriminatedUnion('key', [
   HMResourceMetadataRequestSchema,
   HMDocumentInfoRequestSchema,
   HMAccountRequestSchema,
+  HMStrictAccountRequestSchema,
   HMCommentRequestSchema,
   HMSearchRequestSchema,
   HMMentionCandidatesRequestSchema,

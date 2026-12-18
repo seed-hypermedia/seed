@@ -1,5 +1,4 @@
 import {useUniversalAppContext} from '@shm/shared'
-import {hmId} from '@shm/shared/utils/entity-id-url'
 import {loadShapeHomeStatus, type ShapeHomeStatus} from '@shm/shared/utils/shape-home'
 import {useQuery} from '@tanstack/react-query'
 import {useWebAccountUid} from '../web-notifications'
@@ -23,14 +22,12 @@ export interface WebShapeHomeGate {
   loading: boolean
 }
 
-/** Fetches the Home document's metadata.siteUrl for the siteUrl origin check. */
-async function fetchHomeSiteUrl(uid: string): Promise<string | null> {
+/** Fetches the site URL the space's account reports, for the siteUrl origin check. */
+async function fetchSpaceSiteUrl(uid: string): Promise<string | null> {
   try {
-    const homeId = hmId(uid)
-    const resource = await webUniversalClient.request('Resource', {...homeId, version: null, latest: true})
-    if (resource.type !== 'document') return null
-    const siteUrl = (resource.document.metadata as any)?.siteUrl
-    return typeof siteUrl === 'string' ? siteUrl : null
+    const account = await webUniversalClient.request('Account', uid)
+    if (account.type !== 'account') return null
+    return account.metadata?.siteUrl || null
   } catch {
     return null
   }
@@ -46,8 +43,8 @@ function originMatches(siteUrl: string | null, locationOrigin: string): boolean 
 }
 
 /**
- * Whether this tab may run Shape my Home: it serves a site, the signed-in account owns it, the Home's
- * published siteUrl is this origin, the site is eligible, and this browser holds no record for it.
+ * Whether this tab may run Shape my Home: it serves a site, the signed-in account owns it, the space's
+ * siteUrl is this origin, the site is eligible, and this browser holds no record for it.
  */
 export function isWebShapeHomeGateOpen(input: {
   uid: string | null
@@ -87,7 +84,7 @@ export function useWebShapeHomeGate(): WebShapeHomeGate {
 
   const siteUrlQuery = useQuery({
     queryKey: ['shape-home-site-url', uid ?? ''],
-    queryFn: () => fetchHomeSiteUrl(uid!),
+    queryFn: () => fetchSpaceSiteUrl(uid!),
     enabled: uid !== null && signedInOwner,
   })
 

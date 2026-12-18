@@ -329,6 +329,7 @@ export type ProfileChanges = {
  * Profile, with `changes` applied. The newest Profile replaces all the ones before it, so
  * every field of `previous` that `changes` leaves alone is carried over, including fields
  * this client does not know. Pass undefined when the account has no Profile yet.
+ * The signed timestamp advances past the previous Profile even if the local clock is behind.
  */
 export async function updateProfile(
   anySigner: AnySigner,
@@ -345,6 +346,7 @@ export async function updateProfile(
     if (value === null) delete merged[key]
     else merged[key] = value
   }
+  if (!merged.siteUrl) delete merged.siteUrl
   if (typeof merged.name !== 'string' || !merged.name) {
     throw new Error('A Profile needs a name')
   }
@@ -354,7 +356,7 @@ export async function updateProfile(
     type: 'Profile',
     signer: signer.principal,
     sig: new Uint8Array(ED25519_SIGNATURE_SIZE),
-    ts,
+    ts: previous ? Math.max(ts, previous.ts + 1) : ts,
   }
 
   return encode(await sign(signer, blob))

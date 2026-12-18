@@ -159,7 +159,7 @@ describe('CreateSpaceFlow', () => {
     state.universalClient = {
       getSigner: () => kp,
       request: async (key: string) =>
-        key === 'Account'
+        key === 'StrictAccount'
           ? {type: 'account', id: {uid: 'owner'}, metadata: null, profileVersion: current.cid.toString()}
           : {value: JSON.parse(JSON.stringify(ipldToDagJson(current.decoded)))},
       publish: async ({blobs: sent}: {blobs: {data: Uint8Array}[]}) => {

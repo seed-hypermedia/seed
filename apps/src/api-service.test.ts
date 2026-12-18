@@ -3728,7 +3728,7 @@ describe('api service', () => {
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         // Profile updates read the current Profile first; this identity has none yet.
         const href = url instanceof Request ? url.url : String(url)
-        if (href.includes('/api/Account?')) {
+        if (href.includes('/api/StrictAccount?')) {
           return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
         }
         publishedBodies.push(new Uint8Array(init?.body as ArrayBuffer))
@@ -6426,7 +6426,7 @@ describe('api service', () => {
       globalThis.fetch = mock(async (url: string | URL | Request, init?: RequestInit) => {
         const href = url instanceof Request ? url.url : String(url)
         // Profile updates read the current Profile first; the identity has none yet.
-        if (href.includes('/api/Account?')) {
+        if (href.includes('/api/StrictAccount?')) {
           return Response.json(serialize({type: 'account-not-found', uid: new URL(href).searchParams.get('id')}))
         }
         if (href.includes('/api/PublishBlobs')) {

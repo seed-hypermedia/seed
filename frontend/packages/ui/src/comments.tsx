@@ -990,10 +990,9 @@ export function CommentContent({
 }) {
   const Viewer = useReadOnlyViewer()
   const currentRoute = useNavRoute()
-  const targetHomeEntity = useResource(hmId(comment.targetAccount))
-  const targetHomeDoc = targetHomeEntity.data?.type === 'document' ? targetHomeEntity.data.document : undefined
+  const targetAccount = useAccount(comment.targetAccount)
   const targetDocId = getCommentTargetId(comment)
-  const siteUrl = targetHomeDoc?.metadata?.siteUrl as string | undefined
+  const siteUrl = targetAccount.data?.metadata?.siteUrl
   const textUnit = size === 'sm' ? 12 : 14
   const layoutUnit = size === 'sm' ? 14 : 16
 

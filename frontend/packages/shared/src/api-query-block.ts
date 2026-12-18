@@ -12,7 +12,7 @@ import {entityQueryPathToHmIdPath, hmId} from './utils'
 import {HMRequestImplementation} from './api-types'
 import {queryToQueryDocumentsRequest} from './models/query-block-sort'
 import {prepareHMDocumentInfo} from './models/entity'
-import {loadAccount} from './api-account'
+import {loadAccounts} from './api-account'
 import {MAX_REDIRECT_HOPS} from './redirects'
 import {
   filterQueryBlockDocuments,
@@ -205,7 +205,9 @@ async function loadVisibleAccountsMetadata(
 ): Promise<{accountsMetadata: HMAccountsMetadata; fallbackCount: number}> {
   if (!visibleContributorUids.length) return {accountsMetadata: {}, fallbackCount: 0}
 
-  const batch = await grpcClient.documents.batchGetAccounts({ids: visibleContributorUids})
+  const batch = await grpcClient.documents.batchGetAccounts({ids: visibleContributorUids}).catch(() => null)
+  // Don't turn a failed batch into one retry per author. The documents are still usable.
+  if (!batch) return {accountsMetadata: {}, fallbackCount: 0}
   const accountsMetadata: HMAccountsMetadata = {}
   const fallbackUids: string[] = []
 
@@ -230,16 +232,14 @@ async function loadVisibleAccountsMetadata(
     }
   })
 
-  for (const uid of fallbackUids) {
-    const account = await loadAccount(grpcClient, uid)
-    if (account.type === 'account') {
-      accountsMetadata[uid] = {
-        id: account.id,
-        metadata: {
-          ...(account.metadata?.name ? {name: account.metadata.name} : {}),
-          ...(account.metadata?.icon ? {icon: account.metadata.icon} : {}),
-        },
-      }
+  const fallback = await loadAccounts(grpcClient, fallbackUids)
+  for (const [uid, account] of Object.entries(fallback)) {
+    accountsMetadata[uid] = {
+      id: account.id,
+      metadata: {
+        ...(account.metadata?.name ? {name: account.metadata.name} : {}),
+        ...(account.metadata?.icon ? {icon: account.metadata.icon} : {}),
+      },
     }
   }
 

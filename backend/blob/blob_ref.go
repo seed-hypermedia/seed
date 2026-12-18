@@ -613,8 +613,8 @@ func (b *indexBatch) applyGeneration(conn *sqlite.Conn, bs *blockStore, log *zap
 		return nil, err
 	}
 
-	// Until a Profile names one, the home document's siteUrl names the
-	// space's server, which reads the areas that aren't open.
+	// Until a Profile names a siteUrl, a public space's home document names the
+	// space's server, which reads the areas that aren't open. See SiteURLSQL.
 	if isCurrent && !strings.Contains(strings.TrimPrefix(string(k.IRI), "hm://"), "/") {
 		space, _, err := k.IRI.SpacePath()
 		if err != nil {

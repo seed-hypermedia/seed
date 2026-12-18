@@ -23,7 +23,7 @@ vi.mock('@/desktop-universal-client', async () => {
       getSigner: () => universal.current!.signer,
       request: async (key: string, input: unknown) => {
         const profile = universal.current!.profile as {cid: {toString(): string}; decoded: unknown} | undefined
-        if (key === 'Account') {
+        if (key === 'StrictAccount') {
           return profile
             ? {type: 'account', id: hmId(input as string), metadata: null, profileVersion: profile.cid.toString()}
             : {type: 'account-not-found', uid: input}

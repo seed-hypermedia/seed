@@ -92,6 +92,8 @@ function getAttributeChangesForObject(
 ) {
   const changes: DocumentChange[] = []
   const keys = new Set([...Object.keys(baseMetadata ?? {}), ...Object.keys(metadata ?? {})])
+  // Legacy home addresses are read-only. Don't copy or delete one when publishing a draft.
+  keys.delete('siteUrl')
   for (const key of Array.from(keys)) {
     pushAttributeChanges(changes, [key], metadata?.[key], baseMetadata?.[key])
   }

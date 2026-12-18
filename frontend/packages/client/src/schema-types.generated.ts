@@ -1313,7 +1313,7 @@ export type HMMetadata = {
   thumbnail?: HMIpfsUrl
   /** A wide cover image shown in headers and cards, as an `ipfs://` URL. */
   cover?: HMIpfsUrl
-  /** The web address a space is published at; set on the home document when a site is registered. */
+  /** Legacy address on a public home document, used only until a profile names the site. Set new addresses on the profile. */
   siteUrl?: HMUrl
   /** The app environment a space is bound to, set on the home document: the server its agents run on. Read before `agentServerUrl`, the older name of the same binding. */
   appEnvironmentUrl?: HMUrl

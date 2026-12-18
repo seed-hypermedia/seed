@@ -2304,8 +2304,7 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 		return "", err
 	}
 
-	homeIRI := "hm://" + space.String()
-	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), homeIRI, space.String())
+	siteURL, err := sqlitex.QueryOne[string](conn, qGetSiteURL(), space.String())
 	release() // Release before TrackSiteURL to avoid nested pool acquisition deadlock.
 	if err != nil {
 		return "", err
@@ -2319,22 +2318,29 @@ func (idx *Index) GetSiteURL(ctx context.Context, space core.Principal) (string,
 	return siteURL, nil
 }
 
-// Once any Profile of the space names a siteUrl, only Profiles count. Until
-// then, the home document's siteUrl does.
-var qGetSiteURL = dqb.Str(`
-	SELECT COALESCE((SELECT site_url FROM spaces WHERE id = ?2 AND site_url IS NOT NULL), (SELECT site_url
-	FROM (
-		SELECT
-			COALESCE((SELECT value FROM document_attributes da WHERE da.resource = dg.resource AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl') AND da.kind = 's'), '') AS site_url,
-			dg.is_deleted AS is_deleted
-		FROM document_generations dg
-		JOIN resources r ON r.id = dg.resource
-		WHERE r.iri = ?1
-		ORDER BY dg.generation DESC
-		LIMIT 1
-	)
-	WHERE is_deleted = 0), '')
-`)
+var qGetSiteURL = dqb.Str(`SELECT COALESCE((SELECT ` + SiteURLSQL + ` FROM spaces WHERE spaces.id = ?1), '')`)
+
+// SiteURLSQL is the SQL expression for the siteUrl of the space in the
+// current row of the spaces table, or the empty string when it has none.
+//
+// Profiles decide: the newest Profile that names a siteUrl sets the column.
+// Until any Profile names one, a public space falls back to the siteUrl of its home document,
+// which apps wrote before Profiles carried it. A private space never does:
+// its home document is closed, so readers outside the space couldn't see
+// that value, and every node must agree on the space's site.
+const SiteURLSQL = `COALESCE(
+	spaces.site_url,
+	CASE WHEN spaces.private = 0 THEN (
+		SELECT da.value
+		FROM resources r
+		JOIN document_attributes da ON da.resource = r.id
+		WHERE r.iri = 'hm://' || spaces.id
+		AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl')
+		AND da.kind = 's'
+		AND (SELECT dg.is_deleted FROM document_generations dg WHERE dg.resource = r.id ORDER BY dg.generation DESC LIMIT 1) = 0
+	) END,
+	''
+)`
 
 // GetDocumentVisibility reports whether a document is private on this node.
 // It's VisibilityPrivate once any applied Ref of the document sits in a

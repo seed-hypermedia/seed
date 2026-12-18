@@ -31,6 +31,7 @@ export type DocumentActionsContextValue = {
   onRestoreDocumentVersion?: (id: UnpackedHypermediaId, selectedVersion: HMDocument) => Promise<void> | void
   onExportDocument?: (doc: HMDocument) => void
   onCopyLink?: (id: UnpackedHypermediaId) => void
+  onSetUpSite?: (id: UnpackedHypermediaId) => void
 
   // Draft lookup
   getDraftId?: (id: UnpackedHypermediaId) => string | undefined
@@ -59,6 +60,7 @@ export function DocumentActionsProvider({children, ...value}: PropsWithChildren<
       value.onRestoreDocumentVersion,
       value.onExportDocument,
       value.onCopyLink,
+      value.onSetUpSite,
       value.getDraftId,
       value.getDraft,
     ],

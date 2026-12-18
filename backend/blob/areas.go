@@ -184,13 +184,18 @@ func applySpaceReaders(conn *sqlite.Conn, space core.Principal) error {
 		keyline.Delegation{ID: keyline.ID("area-readers:" + string(area(AreaDefault))), Issuer: area(AreaDefault), Audience: defaultReaders, Subject: area(AreaDefault), Power: keyline.Read},
 	)
 
+	// Implied edges are replaced by ID. When a private Profile rules out a
+	// legacy home server, replace its grant with the existing members' grant.
+	server := spaceNode
 	if host := siteHost(siteURL); host != "" {
-		for _, kind := range []AreaKind{AreaDefault, AreaPrivate} {
-			n := area(kind)
-			facts = append(facts, keyline.Delegation{
-				ID: keyline.ID("area-server:" + string(n)), Issuer: n, Audience: DomainNode(host), Subject: n, Power: keyline.Read,
-			})
-		}
+		server = DomainNode(host)
+	}
+
+	for _, kind := range []AreaKind{AreaDefault, AreaPrivate} {
+		n := area(kind)
+		facts = append(facts, keyline.Delegation{
+			ID: keyline.ID("area-server:" + string(n)), Issuer: n, Audience: server, Subject: n, Power: keyline.Read,
+		})
 	}
 
 	_, err = (keylinesqlite.Tx{Conn: conn}).Apply(context.Background(), keyline.Batch{Delegations: facts})
@@ -222,22 +227,10 @@ func spaceSettings(conn *sqlite.Conn, space core.Principal) (private bool, siteU
 	return private, siteURL, err
 }
 
-// Until any Profile of the space names a siteUrl, the home document's counts.
 var qSpaceSettings = dqb.Str(`
 	SELECT
 		COALESCE((SELECT private FROM spaces WHERE id = ?1), 0),
-		COALESCE(
-			(SELECT site_url FROM spaces WHERE id = ?1),
-			(
-				SELECT da.value
-				FROM document_attributes da
-				JOIN resources r ON r.id = da.resource
-				WHERE r.iri = 'hm://' || ?1
-				AND da.key = (SELECT id FROM document_attribute_keys WHERE key = 'siteUrl')
-				AND da.kind = 's'
-			),
-			''
-		)
+		COALESCE((SELECT ` + SiteURLSQL + ` FROM spaces WHERE spaces.id = ?1), '')
 `)
 
 // isPrivateMember reports whether a key is a private member of a space: the space's own key,

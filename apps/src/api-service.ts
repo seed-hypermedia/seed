@@ -21582,6 +21582,7 @@ function mergeWriteMetadata(
   defaults: HMMetadata = {},
 ): HMMetadata {
   const metadata: HMMetadata = {...defaults, ...inputMetadata, ...normalizeMetadataInput(input.metadata)}
+  if ('siteUrl' in metadata || 'siteUrl' in input) throw new APIError(400, 'Set siteUrl on the space profile instead')
   for (const key of [
     'name',
     'summary',
@@ -21589,7 +21590,6 @@ function mergeWriteMetadata(
     'displayPublishTime',
     'icon',
     'cover',
-    'siteUrl',
     'layout',
     'showOutline',
     'showActivity',

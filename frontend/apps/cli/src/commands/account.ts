@@ -9,7 +9,7 @@ import * as blobs from '@shm/shared/blobs'
 import {getClient, getOutputFormat, isPretty} from '../index'
 import {formatOutput, printError, printSuccess} from '../output'
 import {resolveIdWithClient} from '../utils/resolve-id'
-import {loadProfile} from '@seed-hypermedia/client/profile'
+import {loadProfile, validateSiteUrl} from '@seed-hypermedia/client/profile'
 import {keyOptions, resolveSigningKey} from '../utils/keys'
 
 export function registerAccountCommands(program: Command) {
@@ -115,6 +115,7 @@ export function registerAccountCommands(program: Command) {
     .option('--icon <value>', 'Profile icon/avatar URI (ipfs://...)')
     .option('--avatar <value>', 'Alias for --icon')
     .option('--description <value>', 'Short profile description')
+    .option('--site-url <url>', 'Web address of the site that serves the space (https://...)')
     .option('-k, --key <name>', 'Signing key name or account ID')
     .option('-q, --quiet', 'Output CID only')
     .action(async (options, cmd) => {
@@ -139,6 +140,8 @@ export function registerAccountCommands(program: Command) {
           principal: key.publicKeyWithPrefix,
           sign: async (data: Uint8Array) => ed25519.signAsync(data, key.privateKey),
         }
+        const siteUrl: string | undefined = options.siteUrl?.trim()
+        if (siteUrl !== undefined) validateSiteUrl(siteUrl)
         const avatar = options.icon || options.avatar
         if (avatar) {
           if (!avatar.startsWith('ipfs://')) throw new Error('Profile icon/avatar must be an ipfs:// URI')
@@ -155,6 +158,7 @@ export function registerAccountCommands(program: Command) {
             ...(name ? {name} : {}),
             ...(avatar ? {avatar} : {}),
             ...(description ? {description} : {}),
+            ...(siteUrl !== undefined ? {siteUrl} : {}),
           },
           Date.now(),
         )
@@ -169,6 +173,7 @@ export function registerAccountCommands(program: Command) {
             name: published.name,
             ...(published.avatar ? {icon: published.avatar} : {}),
             ...(published.description ? {description: published.description} : {}),
+            ...(published.siteUrl !== undefined ? {siteUrl: published.siteUrl} : {}),
           },
         }
 

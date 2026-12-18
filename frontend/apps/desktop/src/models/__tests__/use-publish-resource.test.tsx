@@ -724,7 +724,9 @@ describe('first space publication invitation', () => {
     useMyAccountIdsMock.mockReturnValue({data: ['acct-1']})
     useResourceMock.mockReturnValue({data: undefined, isFetched: true, isLoading: false})
     prepareHMDocumentMock.mockImplementation((raw: any) => raw)
-    requestResourceMock.mockResolvedValue({type: 'not-found'})
+    requestResourceMock.mockImplementation(async (key: string) =>
+      key === 'Account' ? {type: 'account', id: homeId, metadata: {}} : {type: 'not-found'},
+    )
     getDocumentMock
       .mockRejectedValueOnce(new ConnectError('No home document', Code.NotFound))
       .mockResolvedValue(publishedHome)
@@ -753,14 +755,30 @@ describe('first space publication invitation', () => {
     },
   )
 
-  it('accepts a definitive NotFound when the raw resource probe is unavailable', async () => {
+  it('does not ask a delegated writer to sign the space Profile', async () => {
+    listCapabilitiesMock.mockResolvedValue({capabilities: [{delegate: 'writer', id: 'write-cap'}]})
+    const {call, cleanup} = await renderHarness(homeId)
+    try {
+      await act(async () => {
+        await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'writer'})
+      })
+      expect(publishDocumentMock).toHaveBeenCalled()
+      expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
+      expect(releaseDomainPublishingInvitationMock).not.toHaveBeenCalled()
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('publishes after a definitive NotFound but skips the prompt when account lookup fails', async () => {
     requestResourceMock.mockRejectedValue(new Error('Raw lookup unavailable'))
     const {call, cleanup} = await renderHarness(homeId)
     try {
       await act(async () => {
         await call.mutateAsync({draft: homeDraft(), destinationId: homeId, accountId: 'acct-1'})
       })
-      expect(inviteToPublishDomainMock).toHaveBeenCalledExactlyOnceWith(homeId)
+      expect(publishDocumentMock).toHaveBeenCalled()
+      expect(inviteToPublishDomainMock).not.toHaveBeenCalled()
     } finally {
       cleanup()
     }
@@ -828,7 +846,7 @@ describe('first space publication invitation', () => {
     }
   })
 
-  it.each(['draft dependencies', 'loaded document', 'site URL', 'private visibility'])(
+  it.each(['draft dependencies', 'loaded document', 'site URL', 'private visibility', 'private space'])(
     'does not invite when the root has %s',
     async (reason) => {
       const draft = homeDraft()
@@ -839,7 +857,17 @@ describe('first space publication invitation', () => {
           isFetched: true,
           isLoading: false,
         })
-      if (reason === 'site URL') draft.metadata = {...draft.metadata, siteUrl: 'https://already.example.com'}
+      if (reason === 'site URL' || reason === 'private space')
+        requestResourceMock.mockImplementation(async (key: string) =>
+          key === 'Account'
+            ? {
+                type: 'account',
+                id: homeId,
+                isPrivate: reason === 'private space',
+                metadata: reason === 'site URL' ? {siteUrl: 'https://already.example.com'} : {},
+              }
+            : {type: 'not-found'},
+        )
       if (reason === 'private visibility') draft.visibility = 'PRIVATE'
       const {call, cleanup} = await renderHarness(homeId)
       try {

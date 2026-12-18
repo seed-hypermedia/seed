@@ -1,5 +1,6 @@
 import {useLocalKeyPair, useLocalKeyPairLoaded} from '@/auth'
 import {defaultPageMeta} from '@/meta'
+import {registerSite} from '@/models/site'
 import {useSearchParams} from '@remix-run/react'
 import {Button} from '@shm/ui/button'
 import {SizableText} from '@shm/ui/text'
@@ -35,8 +36,8 @@ export default function RegisterPage() {
           </SizableText>
           <SizableText asChild>
             <p>
-              Then your content will be published to this space. Your account will be registered in this domain, so all
-              future content in your publication will be sent here and published to the web.
+              Confirm the web address in your vault. This server will be able to read private documents in your space.
+              Private documents will not become public.
             </p>
           </SizableText>
           <SizableText asChild>
@@ -56,35 +57,23 @@ type RegistrationState = {status: 'idle'} | {status: 'busy'} | {status: 'done'} 
 
 /**
  * Web-only organizations have no desktop app: the space they created with
- * /hm/create-site already lives on this site's daemon, so registering it is
- * just the signed-in account claiming the setup secret here.
+ * /hm/create-site already lives on this site's daemon. Use the same owner
+ * confirmation and registration retry path as the hosting dialog.
  */
 function BrowserRegistration() {
   const [searchParams] = useSearchParams()
   const registrationSecret = searchParams.get('secret')
   const keyPair = useLocalKeyPair()
   const keyPairLoaded = useLocalKeyPairLoaded()
-  const accountUid = keyPair?.delegatedAccountUid ?? keyPair?.id ?? null
+  const accountUid = keyPair?.delegatedAccountUid
   const [state, setState] = useState<RegistrationState>({status: 'idle'})
 
-  if (!registrationSecret || !keyPairLoaded || !accountUid) return null
+  if (!registrationSecret || !keyPairLoaded || !accountUid || !keyPair.capabilityCid) return null
 
-  async function register() {
+  const register = async () => {
     setState({status: 'busy'})
     try {
-      const configResponse = await fetch('/hm/api/config', {credentials: 'include'})
-      if (!configResponse.ok) throw new Error(`Could not read space config (${configResponse.status})`)
-      const config = (await configResponse.json()) as {peerId?: string}
-      if (!config.peerId) throw new Error('Space config is missing its peer ID')
-      // Passing the site's own peer tells the register action the space is
-      // already on this daemon, so it skips the libp2p connection step.
-      const response = await fetch('/hm/api/register', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({registrationSecret, accountUid, peerId: config.peerId, addrs: []}),
-      })
-      const result = (await response.json().catch(() => ({}))) as {message?: string}
-      if (!response.ok) throw new Error(result.message || `Registration failed (${response.status})`)
+      await registerSite(accountUid, window.location.href)
       setState({status: 'done'})
     } catch (e) {
       setState({status: 'error', message: e instanceof Error ? e.message : String(e)})

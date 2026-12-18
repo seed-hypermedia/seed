@@ -3644,12 +3644,12 @@ describe('enterprise: hostname change', () => {
     })
     const lines = describeSiteUrl(result)
     expect(lines[0]).toBe(
-      'Republished the home document of z6MkOwner: siteUrl is now https://new.example.org (was https://example.org).',
+      'Republished the profile of z6MkOwner: siteUrl is now https://new.example.org (was https://example.org).',
     )
     expect(lines.join('\n')).toContain('Passkeys are bound to the hostname')
   })
 
-  test('setSiteUrl reports an up-to-date document without changing anything', async () => {
+  test('setSiteUrl reports an up-to-date profile without changing anything', async () => {
     const {fetchImpl} = fakeFetch([
       jsonResponse(200, {
         accountUid: 'z6MkOwner',
@@ -3705,14 +3705,14 @@ describe('enterprise: hostname change', () => {
     await expect(setSiteUrl(makeTestConfig(), {fetch: gone.fetchImpl})).rejects.toThrow(/enterprise/)
   })
 
-  test('doctor compares the hostname with the home document siteUrl from /hm/api/site-url', () => {
+  test("doctor compares the hostname with the space account's siteUrl from /hm/api/site-url", () => {
     expect(siteUrlCheck({hostname: 'https://example.org'})).toEqual([])
     expect(siteUrlCheck({hostname: 'https://example.org', siteUrl: null})).toEqual([])
     expect(siteUrlCheck({hostname: 'https://example.org', siteUrl: 'https://example.org'})).toEqual([
-      "  ✔ Site URL       the space's home document points at https://example.org",
+      "  ✔ Site URL       the space's site is https://example.org",
     ])
     const drift = siteUrlCheck({hostname: 'https://new.example.org', siteUrl: 'https://example.org'})
-    expect(drift[0]).toContain('points at https://example.org, the site is https://new.example.org')
+    expect(drift[0]).toContain("the space's site is https://example.org, this server is https://new.example.org")
     expect(drift[1]).toContain('set-hostname https://new.example.org')
 
     const shell = makeMockShell({

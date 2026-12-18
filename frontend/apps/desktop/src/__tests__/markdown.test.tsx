@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const openUrlMock = vi.hoisted(() => vi.fn())
 const useGatewayUrlMock = vi.hoisted(() => vi.fn())
-const useResourceMock = vi.hoisted(() => vi.fn())
+const useAccountMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@shm/ui/agents/navigation', async () => {
   const actual = await vi.importActual<typeof import('@shm/ui/agents/navigation')>('@shm/ui/agents/navigation')
@@ -24,7 +24,7 @@ vi.mock('@shm/ui/agents/platform', () => ({
 }))
 
 vi.mock('@shm/shared/models/entity', () => ({
-  useResource: (id: unknown) => useResourceMock(id),
+  useAccount: (uid: unknown) => useAccountMock(uid),
 }))
 
 import {Markdown} from '@shm/ui/agents/markdown'
@@ -54,19 +54,10 @@ describe('Markdown', () => {
     openUrlMock.mockReset()
     useGatewayUrlMock.mockReset()
     useGatewayUrlMock.mockReturnValue('https://gw.seed.test')
-    useResourceMock.mockReset()
-    useResourceMock.mockImplementation((id?: {uid?: string} | null) => {
-      if (id?.uid === 'z6MkSite') {
-        return {
-          data: {
-            type: 'document',
-            document: {
-              metadata: {
-                siteUrl: 'https://site.seed.test',
-              },
-            },
-          },
-        }
+    useAccountMock.mockReset()
+    useAccountMock.mockImplementation((uid?: string | null) => {
+      if (uid === 'z6MkSite') {
+        return {data: {id: {uid}, metadata: {siteUrl: 'https://site.seed.test'}}}
       }
       return {data: null}
     })

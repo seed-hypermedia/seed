@@ -95,6 +95,13 @@ describe('compareBlocksWithMap', () => {
 })
 
 describe('getDocAttributeChanges', () => {
+  it('never writes or clears a legacy site address', () => {
+    const legacy = {siteUrl: 'https://old.example'}
+    expect(getDocAttributeChanges(legacy)).toEqual([])
+    expect(getDocAttributeChanges({}, legacy)).toEqual([])
+    expect(getDocAttributeChanges({siteUrl: 'https://new.example'}, legacy)).toEqual([])
+  })
+
   it('emits document childrenType metadata changes', () => {
     const changes = getDocAttributeChanges({childrenType: 'Ordered'})
 

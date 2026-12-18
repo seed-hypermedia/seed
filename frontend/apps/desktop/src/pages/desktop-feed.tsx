@@ -10,7 +10,7 @@ import {hmId, useUniversalAppContext} from '@shm/shared'
 import {CommentsProvider, isRouteEqualToCommentTarget} from '@shm/shared/comments-service-provider'
 import {DEFAULT_GATEWAY_URL} from '@shm/shared/constants'
 import {HMComment} from '@seed-hypermedia/client/hm-types'
-import {useResource} from '@shm/shared/models/entity'
+import {useAccount} from '@shm/shared/models/entity'
 import {displayHostname, hmIdToURL} from '@shm/shared/utils/entity-id-url'
 import {useNavRoute} from '@shm/shared/utils/navigation'
 import {copyUrlToClipboardWithFeedback} from '@shm/ui/copy-to-clipboard'
@@ -29,9 +29,7 @@ export default function DesktopFeedPage() {
   const docId = route.id
 
   const gwUrl = useGatewayUrl().data || DEFAULT_GATEWAY_URL
-  const siteHomeResource = useResource(hmId(docId.uid), {subscribed: true})
-  const siteUrl =
-    siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document?.metadata?.siteUrl : undefined
+  const siteUrl = useAccount(docId.uid, {subscribe: true}).data?.metadata?.siteUrl
 
   const [copyGatewayContent, onCopyGateway] = useCopyReferenceUrl(gwUrl)
   const [copySiteUrlContent, onCopySiteUrl] = useCopyReferenceUrl(

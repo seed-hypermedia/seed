@@ -23,13 +23,15 @@ An optional [notify service](../software/notify.md) sends email notifications fo
 The daemon has no "site mode" and no site-registration RPC. It does not know it is a site. Two facts that other nodes can see make it one:
 
 - Its web app advertises a registered account at `/hm/api/config`.
-- The space's home document names the site's URL. <!-- id:EkMy1d8X -->
+- The space's profile names the site's URL. <!-- id:EkMy1d8X -->
 
-# The home document and `siteUrl` <!-- id:Xw4m9P2- -->
+# The profile and `siteUrl` <!-- id:Xw4m9P2- -->
 
-Every space has a [home document](./spaces.md) at the empty path. `hm://<account>` is its URL. Its `name` and `icon` become the site's title and favicon. When a space is registered with a site, the Seed app writes the site's origin into the home document's [metadata](../metadata.md) as `siteUrl` (for example `https://example.com`). <!-- id:C8gsd858 -->
+Every space has a [home document](./spaces.md) at the empty path. `hm://<account>` is its URL. Its `name` and `icon` become the site's title and favicon. When a space is registered with a site, the Seed app writes the site's origin into the space's [profile](../profile.md) as `siteUrl` (for example `https://example.com`). The profile is always public, so even readers outside a [private](./privacy.md) space learn where to sign in. The newest profile that names a site decides. Omitting the address leaves the site unchanged. <!-- id:C8gsd858 -->
 
-That one attribute does a lot. Every node that reads the home document learns where the space lives on the web. The daemon finds the space's **site peer** by fetching `https://<siteUrl>/hm/api/config`. Then the daemon does four things with that peer:
+Earlier apps wrote `siteUrl` into the home document's [metadata](../metadata.md) instead. Nodes still use that value for a public space whose profiles have never named a site. For a private space registered with an older app, the owner can enter the existing server address again in Space settings → Web Domain. The app checks the registration and signs the address with the space's key.
+
+That one field does a lot. Every node that reads the profile learns where the space lives on the web. The daemon finds the space's **site peer** by fetching `https://<siteUrl>/hm/api/config`. Then the daemon does four things with that peer:
 
 - It asks that peer first when it looks for the space's content. [Network](./network.md) calls this the authority tier of discovery.
 - It proves its account to that peer when it holds a [writer](./permissions.md) key for the space.
@@ -44,8 +46,8 @@ Registering ties one account to one site. It is a short exchange between the sit
   1. The site's operator (or the hosting service on their behalf) puts a one-time secret into the site's configuration. The setup link looks like `https://example.com/hm/register?secret=…`. <!-- id:z7tmjsEM -->
   2. The account owner opens "Publish Site" in the Seed app and pastes that link. The app fetches `/hm/api/config` and refuses if the site is already registered to a different account. <!-- id:UwGKR5Nl -->
   3. The app posts `{registrationSecret, accountUid, peerId, addrs}` to `POST /hm/api/register`. The web app checks the secret, tells its daemon to connect to the app's peer, and stores `registeredAccountUid` in its config. It also subscribes its daemon to the account's whole space, so the site stays up to date. <!-- id:XWHdTS1E -->
-  4. The app connects to the site's peer and pushes the space's home document, with its related material, to it with `PushResourcesToPeer`. The rest of the space arrives through the site's subscription. <!-- id:0KAP3DFV -->
-  5. The app publishes a new version of the home document with `siteUrl` set to the site's origin. <!-- id:eZstjI_3 -->
+  4. The app publishes a new profile of the space with `siteUrl` set to the site's origin, signed by the space's own key. On the web, the [vault](../software/vault.md) signs it, since a browser [session key](../build/sign-in.md) can't sign a profile. <!-- id:eZstjI_3 -->
+  5. The desktop app connects to the site's peer and pushes the space with `PushResourcesToPeer`. The profile must name the server first so it can receive private content. <!-- id:0KAP3DFV -->
 
 After that, `/hm/api/config` advertises the account, and the site's pages show that account's home document. Other nodes treat the site's peer as the authority for the space: the first peer they ask about it. Until registration is complete, the site shows a "not registered" page. <!-- id:CciTeZv0 -->
 
@@ -84,7 +86,7 @@ This route describes the site. Any client that has only a web URL starts here: <
 
 The route is public and answers any origin. The daemon's own HTTP port serves the same path with only `peerId`, `addrs` and `protocolId`. That is enough to start a libp2p connection from a URL. <!-- id:9Ba7hmw7 -->
 
-The daemon keeps a **domain table**. Each time it looks up a `siteUrl`, it records the domain. It then checks `https://<domain>/hm/api/config` again every 30 minutes. It stores the last status (`success`, `unreachable`, `error`, `unknown`), the last successful config and the last error. `Daemon.GetDomain` returns that row. If the daemon has never fetched the domain, it uses what it knows locally: a home document whose `siteUrl` names the domain. `ListDomains` lists them all. The Seed app and the [SDK](../build/sdk.md) use this table to turn `https://example.com/about` into an `hm://` id. When the daemon has seen the domain before, this needs no network request. <!-- id:3vwDmSTZ -->
+The daemon keeps a **domain table**. Each time it looks up a `siteUrl`, it records the domain. It then checks `https://<domain>/hm/api/config` again every 30 minutes. It stores the last status (`success`, `unreachable`, `error`, `unknown`), the last successful config and the last error. `Daemon.GetDomain` returns that row. If the daemon has never fetched the domain, it uses what it knows locally: a space whose `siteUrl` names the domain. `ListDomains` lists them all. The Seed app and the [SDK](../build/sdk.md) use this table to turn `https://example.com/about` into an `hm://` id. When the daemon has seen the domain before, this needs no network request. <!-- id:3vwDmSTZ -->
 
 # Web URLs <!-- id:cG9dTe_Y -->
 
@@ -113,7 +115,7 @@ A host never locks in a site's content. The space, the keys and the domain are y
 
 You publish a space as a site in the [Seed app](../software/desktop.md). "Publish Site" on a space runs the registration above. The other tools read a site and publish through one:
 
-- **CLI.** `--server https://example.com` picks the site to read from and publish through. `seed-cli document create --site-url https://example.com` sets `siteUrl` on a home document. That is the only part of registration the CLI does. See the [Seed CLI](../build/cli.md).
+- **CLI.** `--server https://example.com` picks the site to read from and publish through. `seed-cli account profile set --site-url https://example.com` names the space's site in its profile. That is the only part of registration the CLI does. See the [Seed CLI](../build/cli.md).
 - **SDK.** `createSeedClient('https://example.com')` is a client for that site's Seed API, and `client.request('GetDomain', {domain})` reads the daemon's domain table. See the [SDK](../build/sdk.md).
 - **Seed API.** `GET /hm/api/config` describes the site, and `POST /hm/api/register` is the registration call. [Site services](../build/site-services.md) lists every route under `/hm/api/*`.
 - **Agents.** A space has no list of agents. An [agent](../agent.md) is a document typed `hm://hyper.media/agent`, and the app finds a space's agents by querying for that type. An [app](../app.md) runs on the [app environment](../software/app-environment.md) named by `appEnvironmentUrl` on the app document. Without that key, it runs on the one its space's site advertises in `/hm/api/config`. See [Using Seed from your own agent](../build/agents.md).
@@ -126,4 +128,4 @@ You publish a space as a site in the [Seed app](../software/desktop.md). "Publis
 - [Spaces](./spaces.md): the space, its paths and its home document.
 - [Identity](./identity.md) and [Permissions](./permissions.md): accounts, the site's own signing key, and who may write to a space. <!-- id:M5ipgAsr -->
 - [Self-hosting](../operate/self-hosting.md) and [Seed API](../build/web-api.md): running a site and talking to one. <!-- id:U1Ahpril -->
-- [Metadata](../metadata.md): the `siteUrl` key on the home document, and the `appEnvironmentUrl` and `agentServerUrl` keys on app and agent documents. <!-- id:zJmqnVNa -->
+- [Profile](../profile.md): the `siteUrl` field. [Metadata](../metadata.md): the legacy `siteUrl` key on the home document, and the `appEnvironmentUrl` and `agentServerUrl` keys on app and agent documents. <!-- id:zJmqnVNa -->

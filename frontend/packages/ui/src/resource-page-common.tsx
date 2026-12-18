@@ -1317,6 +1317,7 @@ function ResourcePageContent({
   const isLatest = useIsLatest(resourceFetchId, resource)
 
   const siteHomeDocument = siteHomeResource.data?.type === 'document' ? siteHomeResource.data.document : null
+  const siteUrl = useAccount(docId.uid).data?.metadata?.siteUrl
 
   // Compute header data
   const headerData = computeHeaderData(siteHomeDocument)
@@ -1603,7 +1604,7 @@ function ResourcePageContent({
             openComment={comment.id}
             existingDraft={false}
             CommentEditor={CommentEditor}
-            siteUrl={siteHomeDocument?.metadata?.siteUrl}
+            siteUrl={siteUrl}
             pageFooter={pageFooter}
             DocumentContentComponent={DocumentContentComponent}
             ssrContentHTML={ssrContentHTML}
@@ -1733,7 +1734,7 @@ function ResourcePageContent({
             activeView={getActiveView(route.key)}
             isLatest={isLatest}
             latestVersion={latestDocumentVersion}
-            siteUrl={siteHomeDocument?.metadata?.siteUrl}
+            siteUrl={siteUrl}
             CommentEditor={CommentEditor}
             optionsMenuItems={optionsMenuItems}
             onExtendSchema={onExtendSchema}

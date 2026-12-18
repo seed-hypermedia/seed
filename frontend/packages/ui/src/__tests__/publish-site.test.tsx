@@ -156,6 +156,15 @@ async function submitSetupUrl() {
     document.querySelector('form')!.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
   })
 }
+it('explains private server access before offering the same hosting choices', () => {
+  render(flow({isPrivate: true}))
+  expect(document.body.textContent).toContain('Set up a server')
+  expect(document.body.textContent).toContain('your space stays private')
+  expect(document.body.textContent).not.toContain('Publish to the Web')
+  click('Custom domain')
+  expect(document.body.textContent).toContain('Self Host on Your Own Server')
+})
+
 it('shares the self-host guide and setup URL workflow without entering managed hosting', async () => {
   const openGuide = vi.fn(),
     register = vi.fn(async () => 'https://self.test')

@@ -6,6 +6,7 @@ import {appInvalidateQueries} from './app-invalidation'
 import {appStore} from './app-store.mts'
 import {t} from './app-trpc'
 import {seedClient, getSigner} from './app-client'
+import {publishSiteUrl} from '@seed-hypermedia/client/profile'
 
 const HOST_STORAGE_KEY = 'Host-v001'
 
@@ -19,6 +20,7 @@ const PendingDomainSchema = z
     id: z.string(),
     hostname: z.string(),
     siteUid: z.string(),
+    currentSiteUrl: z.string().optional(),
     status: z.enum(['waiting-dns', 'initializing', 'error']),
   })
   .strict()
@@ -147,6 +149,8 @@ async function updateSingleDNSStatus(sessionToken: string, pendingDomain: z.infe
     },
   })
   const respJson = await resp.json()
+  if (state.sessionToken !== sessionToken || !state.pendingDomains?.some((domain) => domain.id === pendingDomain.id))
+    return
   if (respJson.status === 'WaitingForDNS') {
     await writeDNSStatus(pendingDomain.id, 'waiting-dns')
   } else if (respJson.status === 'Error') {
@@ -159,22 +163,23 @@ async function updateSingleDNSStatus(sessionToken: string, pendingDomain: z.infe
 }
 
 async function writeDNSActive(pendingDomain: PendingDomain) {
-  const doc = await grpcClient.documents.getDocument({
-    account: pendingDomain.siteUid,
-  })
-  if (!doc) {
-    throw new Error('writeDNSActive: no document found')
+  const uid = pendingDomain.siteUid
+  // Older pending records have no original address to compare. Never guess the owner's intent.
+  if (pendingDomain.currentSiteUrl) {
+    await publishSiteUrl(
+      seedClient,
+      getSigner(uid),
+      uid,
+      `https://${pendingDomain.hostname}`,
+      async () => {
+        const doc = await grpcClient.documents.getDocument({account: uid})
+        const name = (doc.metadata?.toJson() as {name?: unknown} | undefined)?.name
+        return typeof name === 'string' ? name : undefined
+      },
+      pendingDomain.currentSiteUrl,
+    )
   }
-  await seedClient.publishDocument(
-    {
-      account: pendingDomain.siteUid,
-      baseVersion: doc.version,
-      genesis: doc.genesis,
-      generation: doc.generationInfo?.generation,
-      changes: [{op: {case: 'setMetadata', value: {key: 'siteUrl', value: `https://${pendingDomain.hostname}`}}}],
-    },
-    getSigner(pendingDomain.siteUid),
-  )
+  appInvalidateQueries([queryKeys.ACCOUNT, uid])
   const entityId = hmId(pendingDomain.siteUid).id
   console.log('~~ Invalidating entity', entityId)
   appInvalidateQueries([queryKeys.ENTITY, entityId])

@@ -4154,26 +4154,55 @@ func TestPrivateSpaceInvitation(t *testing.T) {
 	ctx := t.Context()
 	cfg := makeTestConfig(t)
 	cfg.Base.ServerMode = true
-	site := makeTestApp(t, "alice", cfg, true)
-	desktop := makeTestApp(t, "bob", makeTestConfig(t), true)
+	site := makeTestApp(t, "carol", cfg, false)
 	owner := coretest.NewTester("alice").Account
 	member := coretest.NewTester("bob").Account.Principal()
 	space := owner.Principal()
 	url := fmt.Sprintf("http://127.0.0.1:%d", site.HTTPListener.Addr().(*net.TCPAddr).Port)
-	clock := cclock.New()
-	profile := must.Do2(blob.NewProfile(owner, "Alice", "", "", blob.ProfileSettings{Private: true, SiteURL: url}, clock.MustNow()))
-	require.NoError(t, site.Index.PlaceLocal(ctx, profile))
-	grant := must.Do2(blob.NewCapability(owner, member, space, "", blob.RoleWriter, "", clock.MustNow()))
-	require.NoError(t, site.Index.PlaceLocal(ctx, grant))
-	doc, err := createTestDocumentChange(ctx, t, site, &apitest.DocumentChangeRequest{
-		SigningKeyName: "main", Account: space.String(), Path: "/notes",
-		Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
-			SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Members only"},
-		}}},
-	})
-	require.NoError(t, err)
+	var doc *documents.Document
 
-	// Ordinary discovery gets the public Profile, but no document or grant.
+	// The owner's daemon shuts down with the subtest. Only the site can answer the member.
+	t.Run("connect existing private space", func(t *testing.T) {
+		ctx := t.Context()
+		alice := makeTestApp(t, "alice", makeTestConfig(t), true)
+		clock := cclock.New()
+		profile := must.Do2(blob.NewProfile(owner, "Alice", "", "", blob.ProfileSettings{Private: true}, clock.MustNow()))
+		require.NoError(t, alice.Index.PlaceLocal(ctx, profile))
+		var err error
+
+		doc, err = createTestDocumentChange(ctx, t, alice, &apitest.DocumentChangeRequest{
+			SigningKeyName: "main", Account: space.String(), Path: "/notes",
+			Changes: []*documents.DocumentChange{{Op: &documents.DocumentChange_SetMetadata_{
+				SetMetadata: &documents.DocumentChange_SetMetadata{Key: "title", Value: "Members only"},
+			}}},
+		})
+		require.NoError(t, err)
+		grant := must.Do2(blob.NewCapability(owner, member, space, "", blob.RoleWriter, "", clock.MustNow()))
+		require.NoError(t, alice.Index.PlaceLocal(ctx, grant))
+		require.Empty(t, must.Do2(alice.Index.GetSiteURL(ctx, space)))
+
+		// Registration connects the site to the owner, who announces it before pushing the space.
+		require.NoError(t, site.Net.ForceConnect(ctx, alice.Net.AddrInfo()))
+		update := must.Do2(blob.NewProfile(owner, "Alice", "", "", blob.ProfileSettings{SiteURL: url}, clock.MustNow()))
+		require.NoError(t, alice.Index.PlaceLocal(ctx, update))
+		pushResources(t, alice, &documents.PushResourcesToPeerRequest{
+			Addrs:     hmnet.AddrInfoToStrings(site.Net.AddrInfo()),
+			Resources: []string{"hm://" + space.String()},
+			Recursive: true,
+		})
+	})
+
+	if t.Failed() || doc == nil {
+		return
+	}
+
+	// The site has the document and grant, but its anonymous API cannot serve the content.
+	require.True(t, must.Do2(site.Index.IsPrivateMember(ctx, space, member)))
+	_, err := site.RPC.DocumentsV3.GetDocument(ctx, &documents.GetDocumentRequest{Account: doc.Account, Path: doc.Path})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	// Ordinary discovery gets both public Profile updates, but no document or grant.
+	desktop := makeTestApp(t, "bob", makeTestConfig(t), true)
 	require.NoError(t, desktop.Net.ForceConnect(ctx, site.Net.AddrInfo()))
 	pullDocument(t, desktop, doc.Account, doc.Path, "")
 	require.False(t, must.Do2(desktop.Index.IsPrivateMember(ctx, space, member)))
@@ -4183,8 +4212,10 @@ func TestPrivateSpaceInvitation(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, account.IsPrivate)
 	require.Nil(t, account.HomeDocumentInfo)
+	siteURL := account.GetMetadata().GetFields()["siteUrl"].GetStringValue()
+	require.Equal(t, url, siteURL)
 	in := &daemon.AuthenticateToSiteRequest{
-		Account: member.String(), SiteUrl: account.Metadata.Fields["siteUrl"].GetStringValue(),
+		Account: member.String(), SiteUrl: siteURL,
 	}
 	_, err = site.RPC.Daemon.AuthenticateToSite(ctx, in)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
@@ -4425,16 +4456,22 @@ func TestPrivateDocumentsSync(t *testing.T) {
 
 func pushDocuments(t *testing.T, src, dst *App, resources ...string) {
 	t.Helper()
-	if len(resources) == 0 {
+	pushResources(t, src, &documents.PushResourcesToPeerRequest{
+		Addrs:     hmnet.AddrInfoToStrings(dst.Net.AddrInfo()),
+		Resources: resources,
+	})
+}
+
+func pushResources(t *testing.T, src *App, req *documents.PushResourcesToPeerRequest) {
+	t.Helper()
+
+	if len(req.Resources) == 0 {
 		t.Fatal("no resources to push")
 	}
 	stream := testutil.NewMockedGRPCServerStream[*documents.PushResourcesProgress](t.Context())
 	errc := make(chan error, 1)
 	go func() {
-		errc <- src.RPC.DocumentsV3.PushResourcesToPeer(&documents.PushResourcesToPeerRequest{
-			Addrs:     hmnet.AddrInfoToStrings(dst.Net.AddrInfo()),
-			Resources: resources,
-		}, stream)
+		errc <- src.RPC.DocumentsV3.PushResourcesToPeer(req, stream)
 	}()
 	for {
 		select {

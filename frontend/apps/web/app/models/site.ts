@@ -1,8 +1,14 @@
 import {keyPairStore, type LocalWebIdentity} from '@/auth'
+import {deleteAuthState, getAuthState, setAuthState} from '@/local-db'
+import type {WebDomainRequest} from '@/models/domain-publishing'
+import {safeNextPath} from '@/require-sign-in'
 import {webUniversalClient} from '@/universal-client'
+import {getVaultAppUrl} from '@/vault-links'
+import * as base64 from '@seed-hypermedia/client/base64'
 import type {HMDocument, HMMetadata, HMNavigationItem, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {SEED_HOST_URL} from '@shm/shared/constants'
-import {getQueryClient, invalidateQueries} from '@shm/shared/models/query-client'
+import {loadProfile, validateSiteUrl} from '@seed-hypermedia/client/profile'
+import * as hmauth from '@shm/shared/hmauth'
+import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import type {PublishDocumentInput} from '@shm/shared/universal-client'
 import {getDocAttributeChanges} from '@shm/shared/utils/document-changes'
@@ -34,7 +40,6 @@ async function loadHome(accountUid: string): Promise<HMDocument> {
   if (resource.type !== 'document' || !resource.document.version || !resource.document.genesis) {
     throw new Error('Publish the space before setting up its web address.')
   }
-  if (resource.document.visibility === 'PRIVATE') throw new Error('Only public spaces can be published to a domain.')
   return resource.document
 }
 
@@ -104,7 +109,10 @@ async function readSiteConfig(origin: string) {
   return siteConfigSchema.parse(await siteResponse(response))
 }
 
-/** Connect a hosting setup URL to the owner's space, then publish its web address using the browser delegation. */
+/**
+ * Connect a hosting setup URL to the owner's space, then ask the vault to name it as the space's site.
+ * Leaves the page for the vault unless the space's Profile already names this site.
+ */
 export async function registerSite(accountUid: string, setupUrl: string): Promise<string> {
   const identity = requireSiteOwner(accountUid)
   const setup = parseSiteUrl(setupUrl)
@@ -118,8 +126,9 @@ export async function registerSite(accountUid: string, setupUrl: string): Promis
       'This page uses HTTPS, so your browser cannot connect to an HTTP hosting server. Enable HTTPS on that server and use its HTTPS setup URL. Localhost HTTP is allowed for development.',
     )
   }
-  // Verify publication rights and existence before consuming a registration secret.
-  await loadHome(accountUid)
+  // A private space can announce its server before this gateway can read its home.
+  const account = await webUniversalClient.request('StrictAccount', accountUid)
+  if (account.type !== 'account' || !account.isPrivate) await loadHome(accountUid)
   const siteUrl = setup.origin
   const config = await readSiteConfig(siteUrl)
   if (config.registeredAccountUid && config.registeredAccountUid !== accountUid) {
@@ -129,7 +138,8 @@ export async function registerSite(accountUid: string, setupUrl: string): Promis
     const registrationSecret = setup.searchParams.get('secret')
     if (!registrationSecret) throw new Error('The setup URL is missing its registration secret.')
     // The browser publishes to its current web gateway; it has no local libp2p daemon.
-    const source = await readSiteConfig(window.location.origin)
+    const source =
+      siteUrl === window.location.origin ? {...config, addrs: []} : await readSiteConfig(window.location.origin)
     if (!source.peerId || !source.addrs || (!source.addrs.length && config.peerId !== source.peerId)) {
       throw new Error('The publishing gateway does not expose a reachable peer. Please try again.')
     }
@@ -147,15 +157,9 @@ export async function registerSite(accountUid: string, setupUrl: string): Promis
     })
     await siteResponse(response)
   }
-  // Registration may have succeeded on a previous attempt. Always use the latest
-  // document when retrying the independently signed publication update.
-  const document = await loadHome(accountUid)
-  await publishHomeChanges(accountUid, identity, document, [
-    {op: {case: 'setMetadata', value: {key: 'siteUrl', value: siteUrl}}},
-  ])
-  // Site creation fetches the reservation before registration assigns its space.
-  // Refresh ownership before offering custom-domain setup for the newly published site.
-  await getQueryClient().invalidateQueries({queryKey: ['HOST_SITES', SEED_HOST_URL]})
+  // Registration may have succeeded on a previous attempt, which may also have named the site already.
+  checkIdentity(identity)
+  await requestSiteUrl(accountUid, siteUrl)
   return siteUrl
 }
 
@@ -190,29 +194,114 @@ export function useUpdateHomeDocument(accountUid: string) {
   return useMutation({mutationFn: (input: HomeDocumentUpdate) => updateHomeDocument(accountUid, input)})
 }
 
-/** Clear a publication address without deleting the hosted site or its content. */
-export async function removeSite(id: UnpackedHypermediaId): Promise<null> {
+/**
+ * Finish a hosting move or activated domain without replacing a custom domain or a newer publication choice.
+ * The change leaves the page for the vault, so a `background` caller, which the owner didn't just start,
+ * gets an error asking them to confirm it instead.
+ */
+export async function updateMovedSitePublication(
+  id: UnpackedHypermediaId,
+  oldUrl: string,
+  newUrl: string,
+  {background = false}: {background?: boolean} = {},
+) {
   if (id.path?.length) throw new Error('Only a space home can have a web address.')
-  const identity = requireSiteOwner(id.uid)
-  const document = await loadHome(id.uid)
-  await publishHomeChanges(id.uid, identity, document, [
-    {op: {case: 'setMetadata', value: {key: 'siteUrl', value: ''}}},
-  ])
-  return null
+  requireSiteOwner(id.uid)
+  if ((await loadSiteUrl(id.uid)) !== oldUrl) return
+  if (background) throw new Error('Select Retry to confirm the new address in your vault.')
+  await requestSiteUrl(id.uid, publicSiteOrigin(newUrl))
 }
 
-/** Browser counterpart of the desktop publication removal mutation. */
-export function useRemoveSite(id: UnpackedHypermediaId) {
-  return useMutation({mutationFn: () => removeSite(id)})
+/** Where the vault sends the signed Profile back to this site. */
+export const SITE_CALLBACK_PATH = '/hm/site/callback'
+
+// Auth state is shared across tabs. Each Vault round trip owns its return path.
+const siteRequestKey = (state: string) => `site_url_request:${state}`
+
+const pendingSiteRequestSchema = z.object({
+  account: z.string(),
+  siteUrl: z.string().min(1),
+  state: z.string(),
+  returnUrl: z.string(),
+})
+
+/** Effective site, including legacy public home addresses. */
+async function loadSiteUrl(accountUid: string): Promise<string | undefined> {
+  const account = await webUniversalClient.request('StrictAccount', accountUid)
+  if (account.type !== 'account') throw new Error('Unable to load the space publication. Try again.')
+  return account.metadata?.siteUrl || undefined
 }
 
-/** Finish a hosting move or activated domain without replacing a custom domain or a newer publication choice. */
-export async function updateMovedSitePublication(id: UnpackedHypermediaId, oldUrl: string, newUrl: string) {
-  if (id.path?.length) throw new Error('Only a space home can have a web address.')
-  const identity = requireSiteOwner(id.uid)
-  const document = await loadHome(id.uid)
-  if (document.metadata.siteUrl !== oldUrl) return
-  await publishHomeChanges(id.uid, identity, document, [
-    {op: {case: 'setMetadata', value: {key: 'siteUrl', value: publicSiteOrigin(newUrl)}}},
-  ])
+/**
+ * The only way this app changes the site of a space: only the account's own key can sign the Profile that
+ * names it, and in the browser that key lives in the vault. So this remembers the request and what to
+ * resume, then leaves the page for the vault, which returns to `SITE_CALLBACK_PATH`. The returned
+ * promise only settles when there is nothing to change.
+ */
+export async function requestSiteUrl(accountUid: string, siteUrl: string): Promise<void> {
+  const identity = requireSiteOwner(accountUid)
+  validateSiteUrl(siteUrl)
+  // A matching legacy home address doesn't mean the owner signed a Profile for it.
+  if ((await loadProfile(webUniversalClient, accountUid))?.siteUrl === siteUrl) return
+  const vaultUrl = getVaultAppUrl(identity.vaultUrl)
+  if (!vaultUrl) throw new Error('Sign in again with your vault before changing the web address of this space.')
+  const state = base64.encode(crypto.getRandomValues(new Uint8Array(16)))
+  const url = hmauth.buildSiteRequestUrl(vaultUrl, {
+    account: accountUid,
+    siteUrl,
+    redirectUri: `${window.location.origin}${SITE_CALLBACK_PATH}`,
+    state,
+  })
+  checkIdentity(identity)
+  // Never persist or revisit a setup link containing the registration secret.
+  const {pathname, search, hash} = window.location
+  const returnUrl = pathname === '/hm/register' ? '/' : `${pathname}${search}${hash}`
+  await setAuthState(siteRequestKey(state), JSON.stringify({account: accountUid, siteUrl, state, returnUrl}))
+  window.location.assign(url)
+  // The page is leaving; keep callers busy until it does.
+  return new Promise<void>(() => {})
+}
+
+/** What the vault answered, and where to resume after it. */
+export type SiteRequestResult = {
+  /** The page that asked for the change. */
+  returnUrl: string
+  /** The hosting dialog to reopen there. */
+  hosting: WebDomainRequest
+  /** The site the space now has, or null when the owner declined in the vault. */
+  siteUrl: string | null
+}
+
+/**
+ * Finish the request `requestSiteUrl` sent to the vault, from the URL it came back to. Accepts only a
+ * Profile signed by the space's own key that names the requested site, and publishes it to this site.
+ */
+export async function completeSiteRequest(href: string): Promise<SiteRequestResult> {
+  const callback = hmauth.parseSiteCallback(href)
+  if (!callback) throw new Error('Your vault returned no answer.')
+  const key = siteRequestKey(callback.state)
+  const saved = await getAuthState(key)
+  let parsed: ReturnType<typeof pendingSiteRequestSchema.safeParse> | undefined
+  try {
+    parsed = pendingSiteRequestSchema.safeParse(saved ? JSON.parse(saved) : null)
+  } catch {
+    // An unreadable request is treated as none.
+  }
+  if (!parsed?.success) throw new Error('No web address change was started in this browser.')
+  const pending = parsed.data
+  if (callback.state !== pending.state) throw new Error('This answer from your vault is for another request.')
+  const id = hmId(pending.account)
+  if (callback.error === undefined) {
+    hmauth.verifySiteProfile(callback.profile.decoded, pending.account, pending.siteUrl)
+    await webUniversalClient.publish({blobs: [{cid: callback.profile.cid.toString(), data: callback.profile.data}]})
+    invalidateQueries([queryKeys.ACCOUNT, pending.account])
+    invalidateQueries([queryKeys.ENTITY, id.id])
+    invalidateQueries([queryKeys.RESOLVED_ENTITY, id.id])
+  }
+  await deleteAuthState(key)
+  return {
+    returnUrl: safeNextPath(pending.returnUrl),
+    hosting: {id, requesterUid: pending.account, view: 'settings'},
+    siteUrl: callback.error === undefined ? pending.siteUrl : null,
+  }
 }
