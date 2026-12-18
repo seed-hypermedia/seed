@@ -1,10 +1,12 @@
 import {Database} from 'bun:sqlite'
 import {describe, expect, mock, test} from 'bun:test'
+import {createDecipheriv} from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 import {serialize} from 'superjson'
 import * as apisvc from '@/api-service'
+import * as cbor from '@/cbor'
 import * as sqlite from '@/sqlite'
 import * as blobs from '@shm/shared/blobs'
 import {unpackHmId} from '@seed-hypermedia/client'
@@ -12,7 +14,7 @@ import * as appRunning from '@/app-running'
 import {createSeedClient} from '@seed-hypermedia/client'
 import type {CodeExecRequest} from '@/code-exec'
 import * as toolFiles from '@/tool-files'
-import {createRunningAppsHandlers} from '@/main'
+import {APPS_API_PREFIX, createAPIRoutes, createRunningAppsHandlers} from '@/main'
 
 function createTestState() {
   const db = new Database(':memory:', {create: true, strict: true})
@@ -29,6 +31,301 @@ const TOOL_SOURCE = `export default async function (input: {city: string}, ctx: 
   return {city: input.city, units: ctx.publicConfig.units, keyLength: ctx.privateConfig.apiKey.length, app: ctx.app}
 }
 `
+
+function createPrivateConfigFixture() {
+  const {db, dataDir, cleanup} = createTestState()
+  const originalFetch = globalThis.fetch
+  const owner = blobs.generateNobleKeyPair()
+  const stranger = blobs.generateNobleKeyPair()
+  const space = blobs.principalToString(owner.principal)
+  const appId = `hm://${space}/settings`
+  const agentId = `hm://${space}/helper`
+  const initialConfig = {token: 'original-test-token', region: 'original-test-region', extra: {keep: true}}
+  const remoteServer = 'https://other-apps.test/hm/api/apps'
+  let appServer = SERVER
+  const cid = 'bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+  const schema = {
+    type: 'hm://hyper.media/struct',
+    properties: {
+      token: {value: {type: 'hm://hyper.media/string'}, required: true},
+      region: {value: {type: 'hm://hyper.media/string'}},
+    },
+  }
+  const svc = new apisvc.Service(db, dataDir, {
+    hmServerUrl: 'https://hm.test',
+    publicUrl: SERVER,
+    runQueue: {maxConcurrentModelRuns: 0},
+  })
+  let nextSchemaLookup: (() => Promise<void>) | undefined
+  globalThis.fetch = mock(async (url: string | URL | Request) => {
+    const href = decodeURIComponent(url instanceof Request ? url.url : String(url))
+    if (href === `${remoteServer}/health`) return Response.json({serverId: 'different-server'})
+    if (href.includes('/api/DiscoveryStatus')) return Response.json(serialize({state: 'failed'}))
+    if (href.includes('/api/ListCapabilities')) return Response.json(serialize({capabilities: []}))
+    if (href.includes('/api/GetCID') && href.includes(cid)) {
+      const pause = nextSchemaLookup
+      nextSchemaLookup = undefined
+      await pause?.()
+      return Response.json(serialize({value: schema}))
+    }
+    if (href.includes('/api/Resource') && (href.includes('/settings') || href.includes('/helper'))) {
+      const agent = href.includes('/helper')
+      return Response.json(
+        serialize({
+          type: 'document',
+          id: unpackHmId(agent ? agentId : appId),
+          document: {
+            content: [],
+            metadata: agent
+              ? {name: 'Helper', type: 'hm://hyper.media/agent', agentServerUrl: SERVER}
+              : {
+                  name: 'Settings',
+                  type: 'hm://hyper.media/app',
+                  appEnvironmentUrl: appServer,
+                  privateConfigSchema: `ipfs://${cid}`,
+                },
+            version: cid,
+            genesis: cid,
+            account: space,
+            authors: [space],
+            path: agent ? '/helper' : '/settings',
+            createTime: '',
+            updateTime: '',
+            visibility: 'PUBLIC',
+          },
+        }),
+      )
+    }
+    throw new Error(`Unexpected fetch: ${href}`)
+  }) as unknown as typeof fetch
+
+  const messagePath = `${APPS_API_PREFIX}/message`
+  const route = createAPIRoutes(svc)[messagePath] as {POST: (request: Request) => Promise<Response>}
+  const send = async (action: Record<string, unknown>, signer = owner, {invalidSignature = false} = {}) => {
+    // Sign the exact payload, including malformed test inputs, before passing it to the POST handler.
+    const envelope = await apisvc.createSignedEnvelope(signer, {action: action as never})
+    if (invalidSignature) envelope.sig.fill(0)
+    const response = await route.POST(
+      new Request(`${SERVER}/message`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/cbor'},
+        body: cbor.encode(envelope) as BodyInit,
+      }),
+    )
+    return {status: response.status, body: cbor.decode(new Uint8Array(await response.arrayBuffer()))}
+  }
+  const readCiphertext = () =>
+    db
+      .query<{private_config_ciphertext: Uint8Array}, [string]>(
+        'SELECT private_config_ciphertext FROM app_runs WHERE app_id = ?',
+      )
+      .get(appId)!.private_config_ciphertext
+  const readConfig = () => {
+    // Decode the persisted authenticated ciphertext, without exposing values in an API response.
+    const ciphertext = readCiphertext()
+    const {value: key} = db
+      .query<{value: Uint8Array}, []>("SELECT value FROM server_config WHERE key = 'secret_encryption_key_v1'")
+      .get()!
+    const decipher = createDecipheriv('aes-256-gcm', key, ciphertext.subarray(0, 12))
+    decipher.setAuthTag(ciphertext.subarray(-16))
+    return JSON.parse(Buffer.concat([decipher.update(ciphertext.subarray(12, -16)), decipher.final()]).toString())
+  }
+  const update = (privateConfig: unknown, id = appId) => ({_: 'UpdateAppPrivateConfig', appId: id, privateConfig})
+  const start = () => send({_: 'RunApp', appId, privateConfig: initialConfig})
+  const getRun = (id = appId) => send({_: 'GetAppRun', appId: id}, stranger)
+  const pauseNextSchemaLookup = () => {
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    nextSchemaLookup = () => {
+      entered.resolve()
+      return resume.promise
+    }
+    return {
+      entered: entered.promise,
+      release: () => resume.resolve(),
+    }
+  }
+  return {
+    db,
+    owner,
+    stranger,
+    space,
+    appId,
+    agentId,
+    initialConfig,
+    start,
+    send,
+    update,
+    getRun,
+    readCiphertext,
+    readConfig,
+    pauseNextSchemaLookup,
+    moveToOtherServer: () => (appServer = remoteServer),
+    cleanup: () => {
+      globalThis.fetch = originalFetch
+      db.close()
+      cleanup()
+    },
+  }
+}
+
+describe('signed private config updates', () => {
+  test('requires a running app, a valid writer signature, and the app’s configured host', async () => {
+    const f = createPrivateConfigFixture()
+    const action = f.update({token: 'replacement-test-token'})
+    try {
+      expect(await f.send(action)).toMatchObject({status: 409, body: {message: expect.stringContaining('not running')}})
+      expect(await f.getRun()).toEqual({status: 200, body: {_: 'AppRunResponse', run: null}})
+      expect((await f.start()).status).toBe(200)
+      expect(await f.send(action, f.owner, {invalidSignature: true})).toMatchObject({
+        status: 401,
+        body: {message: expect.stringContaining('signature')},
+      })
+      expect(await f.send(action, f.stranger)).toMatchObject({status: 403})
+      f.moveToOtherServer()
+      expect(await f.send(action)).toMatchObject({
+        status: 409,
+        body: {message: expect.stringContaining('not on this server')},
+      })
+      expect(f.readConfig()).toEqual(f.initialConfig)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('patches only supplied top-level keys, returning presence only and keeping values encrypted', async () => {
+    const f = createPrivateConfigFixture()
+    try {
+      const started = await f.start()
+      expect(started.status).toBe(200)
+      const before = (started.body as {run: {createdAt: number}}).run
+      const token = 'replacement-test-token'
+      const extra = {newValue: 'replacement-test-extra'}
+      const saved = await f.send(f.update({token, extra}))
+      expect(saved).toEqual({
+        status: 200,
+        body: {
+          _: 'AppRunResponse',
+          run: {
+            appId: f.appId,
+            spaceUid: f.space,
+            startedBy: f.space,
+            privateConfigKeys: ['extra', 'region', 'token'],
+            createdAt: before.createdAt,
+            updatedAt: expect.any(Number),
+          },
+        },
+      })
+      expect(await f.getRun()).toEqual(saved)
+      expect(f.readConfig()).toEqual({...f.initialConfig, token, extra})
+      const stored = Buffer.from(f.readCiphertext())
+      for (const value of [token, extra.newValue, f.initialConfig.region]) {
+        expect(stored.includes(value)).toBe(false)
+      }
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('rejects signed malformed patches and schema violations without changing stored config', async () => {
+    const f = createPrivateConfigFixture()
+    try {
+      expect((await f.start()).status).toBe(200)
+      const before = await f.getRun()
+      const ciphertext = f.readCiphertext()
+      for (const action of [
+        {_: 'UpdateAppPrivateConfig', appId: f.appId},
+        f.update(null),
+        f.update(['not a map']),
+        f.update('not a map'),
+      ]) {
+        expect(await f.send(action)).toMatchObject({status: 400, body: {_: 'Error'}})
+      }
+      expect(await f.send(f.update({token: 123}))).toMatchObject({
+        status: 400,
+        body: {message: expect.stringMatching(/private config/i)},
+      })
+      expect(await f.getRun()).toEqual(before)
+      expect(f.readCiphertext()).toEqual(ciphertext)
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('does not resurrect an app stopped during private config schema lookup', async () => {
+    const f = createPrivateConfigFixture()
+    try {
+      expect((await f.start()).status).toBe(200)
+      const gate = f.pauseNextSchemaLookup()
+      const pending = f.send(f.update({token: 'late-test-token'}))
+      try {
+        expect(await Promise.race([gate.entered, pending])).toBeUndefined()
+        expect(await f.send({_: 'StopApp', appId: f.appId})).toEqual({
+          status: 200,
+          body: {_: 'AppRunResponse', run: null},
+        })
+      } finally {
+        gate.release()
+        await pending
+      }
+      expect(await pending).toMatchObject({status: 409, body: {message: expect.stringContaining('not running')}})
+      expect(await f.getRun()).toEqual({status: 200, body: {_: 'AppRunResponse', run: null}})
+      expect(f.db.query('SELECT app_id FROM app_runs').all()).toEqual([])
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('keeps a disjoint patch committed during another update’s schema lookup', async () => {
+    const f = createPrivateConfigFixture()
+    try {
+      expect((await f.start()).status).toBe(200)
+      const token = 'slow-test-token'
+      const region = 'fast-test-region'
+      const gate = f.pauseNextSchemaLookup()
+      const pending = f.send(f.update({token}))
+      try {
+        expect(await Promise.race([gate.entered, pending])).toBeUndefined()
+        expect((await f.send(f.update({region}))).status).toBe(200)
+        expect(f.readConfig()).toEqual({...f.initialConfig, region})
+      } finally {
+        gate.release()
+        await pending
+      }
+      expect((await pending).status).toBe(200)
+      expect(f.readConfig()).toEqual({...f.initialConfig, token, region})
+    } finally {
+      f.cleanup()
+    }
+  })
+
+  test('updating a mounted-only agent does not leave it running after its agents row is removed', async () => {
+    const f = createPrivateConfigFixture()
+    try {
+      const now = Date.now()
+      f.db.query('INSERT INTO accounts (id, created_at, updated_at) VALUES (?, ?, ?)').run(f.space, now, now)
+      f.db
+        .query(
+          'INSERT INTO agents (id, account_id, definition_cbor, state_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(f.agentId, f.space, cbor.encode({}), 'x', 'ready', now, now)
+      expect(await f.getRun(f.agentId)).toMatchObject({status: 200, body: {run: {appId: f.agentId}}})
+      const action = f.update({token: 'agent-test-token'}, f.agentId)
+      expect(await f.send(action)).toMatchObject({
+        status: 200,
+        body: {_: 'AppRunResponse', run: {appId: f.agentId, privateConfigKeys: ['token']}},
+      })
+      // The agent's mount can hold config without becoming an independent app run.
+      expect(f.db.query('SELECT app_id FROM app_runs').all()).toEqual([])
+      f.db.query('DELETE FROM agents WHERE id = ?').run(f.agentId)
+      expect(await f.getRun(f.agentId)).toEqual({status: 200, body: {_: 'AppRunResponse', run: null}})
+      expect(await f.send(action)).toMatchObject({status: 409, body: {message: expect.stringContaining('not running')}})
+      expect(f.db.query('SELECT app_id FROM app_runs').all()).toEqual([])
+    } finally {
+      f.cleanup()
+    }
+  })
+})
 
 describe('running apps', () => {
   test('a writer runs an app with private config, anyone calls its tools, calls are recorded', async () => {

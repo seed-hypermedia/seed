@@ -10,6 +10,7 @@ describe('sqlite', () => {
       expect(result.ok).toBe(true)
       expect(getConfigValue(db, sqlite.SCHEMA_MIGRATION_VERSION_KEY)).toBe(String(sqlite.desiredVersion))
       expect(tableExists(db, 'agents')).toBe(true)
+      expect(columnExists(db, 'agents', 'app_private_config_ciphertext')).toBe(true)
       expect(tableExists(db, 'agent_collaborators')).toBe(true)
       expect(tableExists(db, 'session_events')).toBe(true)
       expect(tableExists(db, 'action_idempotency')).toBe(true)
@@ -73,6 +74,7 @@ describe('sqlite', () => {
           .replace(/-- A continuation edge[\s\S]*?CREATE TABLE trigger_firings/u, 'CREATE TABLE trigger_firings')
           .replace(/    capability_cid TEXT,\n/u, '')
           .replace(/    public_read INTEGER NOT NULL DEFAULT 0,\n/u, '')
+          .replace(/    app_private_config_ciphertext BLOB,\n/u, '')
           .replace(/    public_chat INTEGER NOT NULL DEFAULT 0,\n/u, '')
           .replace(
             /CREATE TABLE agent_collaborators[\s\S]*?CREATE TABLE agent_triggers/u,
@@ -113,6 +115,7 @@ describe('sqlite', () => {
       expect(columnExists(db, 'agent_triggers', 'cooldown_ms')).toBe(true)
       expect(columnExists(db, 'agents', 'public_read')).toBe(true)
       expect(columnExists(db, 'agents', 'public_chat')).toBe(true)
+      expect(columnExists(db, 'agents', 'app_private_config_ciphertext')).toBe(true)
       expect(columnExists(db, 'sessions', 'title_source')).toBe(true)
       expect(columnExists(db, 'sessions', 'model_override_cbor')).toBe(true)
       expect(columnExists(db, 'sessions', 'parent_session_id')).toBe(true)
