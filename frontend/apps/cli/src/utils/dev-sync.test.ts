@@ -14,7 +14,7 @@ import {DevDirectorySync, DevSyncPaused} from './dev-sync'
 import {keyPairFromPrivateKey} from './key-derivation'
 import {createSignerFromKey} from './signer'
 import type {DevLoopOptions} from './dev-loop'
-import {loadPublicationBlobs, loadSchemaBlobs, publicationMetadataFor} from '../sync-hypermedia'
+import {loadPublicationBlobs, loadSchemaBlobs, publicationMetadataFor, registeredSiteUrl} from '../sync-hypermedia'
 import {encodeSchemaBlob} from './space-sync'
 
 const dirs: string[] = []
@@ -401,8 +401,33 @@ describe('a running dev sync follows Git checkouts', () => {
     expect(staging('protocol.md', metadata)).toBe(metadata)
     expect(metadata.name).toBe('Hypermedia')
     expect(staging('index.md', metadata).name).toBe('Hypermedia [STAGING]')
-    expect(publicationMetadataFor('https://hyper.media')).toBeUndefined()
-    expect(publicationMetadataFor('http://localhost:58004')).toBeUndefined()
+    const local = publicationMetadataFor('http://localhost:58004')!
+    expect(local('index.md', metadata)).toEqual(metadata)
+  })
+
+  test('sets the home siteUrl to the site that serves the space, and to nothing else', async () => {
+    const metadata = {name: 'Hypermedia', icon: 'ipfs://icon'}
+    const serving = (uid: string | null) =>
+      ({request: async () => ({registeredAccountUid: uid})}) as unknown as Parameters<typeof registeredSiteUrl>[0]
+    expect(await registeredSiteUrl(serving('z6MkDocs'), 'https://hyper.media/', 'z6MkDocs')).toBe('https://hyper.media')
+    expect(await registeredSiteUrl(serving('z6MkOther'), 'https://hyper.media', 'z6MkDocs')).toBeNull()
+    expect(await registeredSiteUrl(serving(null), 'http://localhost:58004', 'z6MkDocs')).toBeNull()
+    const unreachable = {request: async () => Promise.reject(new Error('down'))} as never
+    expect(await registeredSiteUrl(unreachable, 'https://hyper.media', 'z6MkDocs')).toBeNull()
+
+    const production = publicationMetadataFor('https://hyper.media', 'https://hyper.media')!
+    expect(production('index.md', metadata)).toEqual({...metadata, siteUrl: 'https://hyper.media'})
+    expect(production('tool.md', metadata)).toBe(metadata)
+    const staging = publicationMetadataFor('https://staging.hyper.media', 'https://staging.hyper.media')!
+    expect(staging('index.md', metadata)).toEqual({
+      ...metadata,
+      name: 'Hypermedia [STAGING]',
+      siteUrl: 'https://staging.hyper.media',
+    })
+    // A siteUrl that reached the source (a pull from another space) never follows it to this one.
+    const pulled = {...metadata, siteUrl: 'https://hyper.media'}
+    expect(publicationMetadataFor('http://localhost:58004')!('index.md', pulled)).toEqual(metadata)
+    expect(staging('index.md', pulled).siteUrl).toBe('https://staging.hyper.media')
   })
 
   test('bundles the home icon for publication and rejects stale icon metadata', async () => {
