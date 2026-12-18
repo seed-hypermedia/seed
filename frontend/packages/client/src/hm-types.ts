@@ -1197,6 +1197,34 @@ export const HMResourceCommentSchema = z.object({
 })
 export type HMResourceComment = z.infer<typeof HMResourceCommentSchema>
 
+// Subscribe preferences for a contact.
+export const HMContactSubscribeSchema = z.object({
+  site: z.boolean().optional(),
+  profile: z.boolean().optional(),
+})
+export type HMContactSubscribe = z.infer<typeof HMContactSubscribeSchema>
+
+// Contact record schema (matches gRPC Contact type)
+export const HMContactRecordSchema = z.object({
+  id: z.string(),
+  subject: z.string(),
+  name: z.string(),
+  account: z.string(),
+  signer: z.string(),
+  createTime: HMTimestampSchema.optional(),
+  updateTime: HMTimestampSchema.optional(),
+  subscribe: HMContactSubscribeSchema.optional(),
+})
+export type HMContactRecord = z.infer<typeof HMContactRecordSchema>
+
+export const HMResourceContactSchema = z.object({
+  type: z.literal('contact'),
+  id: unpackedHmIdSchema,
+  contact: HMContactRecordSchema,
+  version: z.string().min(1),
+})
+export type HMResourceContact = z.infer<typeof HMResourceContactSchema>
+
 export const HMResourceRedirectSchema = z.object({
   type: z.literal('redirect'),
   id: unpackedHmIdSchema,
@@ -1227,7 +1255,8 @@ export type HMResourceError = z.infer<typeof HMResourceErrorSchema>
 export const HMResourceSchema = z.discriminatedUnion('type', [
   HMResourceDocumentSchema,
   HMResourceCommentSchema,
-  // todo: Contact, Capability
+  HMResourceContactSchema,
+  // todo: Capability
   HMResourceRedirectSchema, // what if there is a profile ALIAS? how is that different from a home doc redirect?
   HMResourceNotFoundSchema,
   HMResourceTombstoneSchema,
@@ -1238,29 +1267,10 @@ export type HMResource = z.infer<typeof HMResourceSchema>
 export const HMResolvedResourceSchema = z.discriminatedUnion('type', [
   HMResourceDocumentSchema,
   HMResourceCommentSchema,
+  HMResourceContactSchema,
   HMResourceTombstoneSchema,
 ])
 export type HMResolvedResource = z.infer<typeof HMResolvedResourceSchema>
-
-// Subscribe preferences for a contact.
-export const HMContactSubscribeSchema = z.object({
-  site: z.boolean().optional(),
-  profile: z.boolean().optional(),
-})
-export type HMContactSubscribe = z.infer<typeof HMContactSubscribeSchema>
-
-// Contact record schema (matches gRPC Contact type)
-export const HMContactRecordSchema = z.object({
-  id: z.string(),
-  subject: z.string(),
-  name: z.string(),
-  account: z.string(),
-  signer: z.string(),
-  createTime: HMTimestampSchema.optional(),
-  updateTime: HMTimestampSchema.optional(),
-  subscribe: HMContactSubscribeSchema.optional(),
-})
-export type HMContactRecord = z.infer<typeof HMContactRecordSchema>
 
 // AccountContacts request: get contacts for a specific account
 export const HMAccountContactsRequestSchema = z.object({

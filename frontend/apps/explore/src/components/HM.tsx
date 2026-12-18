@@ -80,7 +80,16 @@ export default function HM() {
   })
   // Use the redirect-preserving fetch so the explorer can display redirects,
   // tombstones, and not-found states instead of silently following them.
-  const {data} = useRawResource(id)
+  const {data: resource} = useRawResource(id)
+  // The raw API also serves contacts. Until Explore has a contact view, keep
+  // its unsupported-resource status instead of rendering an empty Document tab.
+  const data = useMemo(
+    () =>
+      resource?.type === 'contact'
+        ? {type: 'error' as const, id: resource.id, message: 'Unable to get resource with kind: contact'}
+        : resource,
+    [resource],
+  )
   const resourceType = data?.type
   // The document a comment is attached to. Non-null only when viewing a comment,
   // so the comment page can link back to what it's commenting on.
