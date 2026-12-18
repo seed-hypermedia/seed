@@ -9,7 +9,7 @@ import {Popover, PopoverContent, PopoverTrigger} from './components/popover'
 import {DocumentMaintenanceBanner} from './document-maintenance'
 import {NotificationListItem} from './notification-list-item'
 import {Spinner} from './spinner'
-import {SizableText, Text} from './text'
+import {Text} from './text'
 import {toast} from './toast'
 import {Tooltip} from './tooltip'
 
@@ -17,28 +17,16 @@ import {Tooltip} from './tooltip'
 export type NotificationFilter = 'all' | 'unread'
 
 /** NotificationPageEmptyState renders the shared centered empty/error state of the activity's to you tab. */
-export function NotificationPageEmptyState({
-  title,
-  description,
-  titleSize = 'xl',
-}: {
-  title: string
-  description: ReactNode
-  titleSize?: 'xl' | '2xl'
-}) {
+export function NotificationPageEmptyState({title, description}: {title: string; description: ReactNode}) {
   return (
-    <div className="flex w-full flex-col items-center justify-center gap-4 py-16">
-      <div className="bg-muted flex size-20 items-center justify-center rounded-lg">
-        <Bell size={50} className="text-muted-foreground" />
+    <div className="flex w-full flex-col items-center justify-center px-6 py-16 font-sans">
+      <div className="flex w-full max-w-md flex-col items-center gap-2 text-center">
+        <div className="bg-brand-11 text-brand-2 flex size-12 items-center justify-center rounded-full">
+          <Bell className="size-6" strokeWidth={1.5} aria-hidden="true" />
+        </div>
+        <h3 className="text-base font-semibold">{title}</h3>
+        <p className="text-sm leading-5">{description}</p>
       </div>
-      {titleSize === '2xl' ? (
-        <Text weight="bold" size="2xl">
-          {title}
-        </Text>
-      ) : (
-        <SizableText size="xl">{title}</SizableText>
-      )}
-      <p className="text-muted-foreground max-w-lg text-center">{description}</p>
     </div>
   )
 }
