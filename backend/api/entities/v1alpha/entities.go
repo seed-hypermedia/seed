@@ -537,7 +537,8 @@ SELECT
   structural_blobs.genesis_blob,
   f.rowid,
   public_keys.id AS author_id,
-  structural_blobs.extra_attrs
+  structural_blobs.extra_attrs,
+  ` + isFormerNameSQL("f.type", "f.blob_id") + ` AS is_former_name
 FROM fts_data AS f
   JOIN structural_blobs
     ON structural_blobs.id = f.blob_id
@@ -623,6 +624,24 @@ ORDER BY rowid DESC
 LIMIT ?
 `)
 
+// isFormerNameSQL compares a Profile hit with the latest owner-signed Profile
+// selected by GetAccount. CASE avoids this account lookup for other hit types.
+func isFormerNameSQL(typeCol, blobIDCol string) string {
+	return `CASE WHEN ` + typeCol + ` = 'profile' THEN COALESCE((
+      SELECT COALESCE(CAST(latest.extra_attrs->>'alias' AS INTEGER), 0) > 0
+        OR COALESCE(mine.extra_attrs->>'name', '') != COALESCE(latest.extra_attrs->>'name', '')
+      FROM structural_blobs mine
+      CROSS JOIN resources account ON account.id = mine.resource
+      CROSS JOIN structural_blobs latest INDEXED BY structural_blobs_by_resource
+        ON latest.resource = account.id AND latest.type = 'Profile'
+      WHERE mine.id = ` + blobIDCol + `
+        AND latest.author = account.owner
+        AND latest.extra_attrs IS NOT NULL
+      ORDER BY latest.ts DESC, latest.id DESC
+      LIMIT 1
+    ), 0) ELSE 0 END`
+}
+
 // keywordSearchHead is the matched_fts CTE of the keyword search: the
 // occurrences of the given texts, filtered to the supplied content types and
 // optional visibility, sorted and limited *before* the expensive cross-table
@@ -648,7 +667,8 @@ matched_fts AS MATERIALIZED (
     fi.id AS rowid,
     texts.key AS rank,
     fi.blob_id,
-    fi.type
+    fi.type,
+    ` + isFormerNameSQL("fi.type", "fi.blob_id") + ` AS is_former_name
   FROM json_each(?) texts
   CROSS JOIN fts_index fi INDEXED BY fts_index_by_text ON fi.text = texts.value
   JOIN blobs INDEXED BY blobs_metadata ON blobs.id = fi.blob_id AND blobs.size > 0
@@ -673,28 +693,14 @@ matched_fts AS MATERIALIZED (
              AND root_r.iri GLOB 'hm://*'
              AND root_r.iri NOT GLOB 'hm://*/*'
          ))
-    -- An account's name is indexed once per Profile blob it ever published, and a
-    -- superseded name is not what the query names today: keep a profile hit only
-    -- when its blob is the newest Profile signed by the account's own key, the
-    -- same rule GetAccount reads the current profile by. Profiles signed by agent
-    -- keys are ignored.
-    AND (fi.type != 'profile'
-         OR EXISTS (
-           SELECT 1
-           FROM structural_blobs mine
-           JOIN resources mine_r ON mine_r.id = mine.resource
-           WHERE mine.id = fi.blob_id
-             AND mine.author = mine_r.owner
-             AND NOT EXISTS (
-               SELECT 1
-               FROM structural_blobs newer
-               WHERE newer.type = 'Profile'
-                 AND newer.resource = mine.resource
-                 AND newer.author = mine.author
-                 AND (newer.ts > mine.ts OR (newer.ts = mine.ts AND newer.id > mine.id))
-             )
-         ))
+    -- Keep historical owner-signed Profiles, never agent-signed ones.
+    AND (fi.type != 'profile' OR EXISTS (
+      SELECT 1 FROM structural_blobs mine
+      JOIN resources account ON account.id = mine.resource
+      WHERE mine.id = fi.blob_id AND mine.author = account.owner
+    ))
   ORDER BY
+    is_former_name ASC,
     (fi.type = 'contact' OR fi.type = 'title' OR fi.type = 'profile') DESC,
     texts.key ASC
   LIMIT ?
@@ -775,7 +781,8 @@ const keywordSearchTail = `
 SELECT
     mf.rowid,
     mf.rank,
-    mf.type
+    mf.type,
+    mf.is_former_name
 FROM matched_fts mf
 JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
@@ -790,6 +797,7 @@ WHERE COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) I
     AND COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) NOT GLOB 'hm://*/*'
   ))
 ORDER BY
+  mf.is_former_name ASC,
   (mf.type = 'contact' OR mf.type = 'title' OR mf.type = 'profile') DESC,
   mf.rank ASC
 LIMIT ?
@@ -802,7 +810,8 @@ const keywordSearchTailGlob = `
 SELECT
     mf.rowid,
     mf.rank,
-    mf.type
+    mf.type,
+    mf.is_former_name
 FROM matched_fts mf
 JOIN fts_index fi ON fi.rowid = mf.rowid
 JOIN structural_blobs sb ON sb.id = mf.blob_id
@@ -818,6 +827,7 @@ WHERE COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) I
   ))
   AND COALESCE(CASE WHEN mf.type = 'comment' THEN ecr.iri END, r1.iri, r2.iri) GLOB ?
 ORDER BY
+  mf.is_former_name ASC,
   (mf.type = 'contact' OR mf.type = 'title' OR mf.type = 'profile') DESC,
   mf.rank ASC
 LIMIT ?
@@ -869,8 +879,21 @@ const keywordSearchNewestTexts = 10000
 
 // keywordHit is an occurrence found by the keyword search.
 type keywordHit struct {
-	rowID int64
-	name  bool
+	rowID  int64
+	name   bool
+	former bool
+}
+
+func (hit keywordHit) priority() int {
+	if hit.former {
+		return 2
+	}
+
+	if hit.name {
+		return 0
+	}
+
+	return 1
 }
 
 // keywordSearch performs minimal FTS search returning SearchResultMap.
@@ -942,7 +965,7 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 		var out []keywordHit
 
 		cb := func(stmt *sqlite.Stmt) error {
-			out = append(out, keywordHit{rowID: stmt.ColumnInt64(0), name: isNameType(stmt.ColumnText(2))})
+			out = append(out, keywordHit{rowID: stmt.ColumnInt64(0), name: isNameType(stmt.ColumnText(2)), former: stmt.ColumnInt(3) != 0})
 			return nil
 		}
 
@@ -985,7 +1008,7 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 	}
 
 	names := 0
-	for names < len(found) && found[names].name {
+	for names < len(found) && found[names].priority() == 0 {
 		names++
 	}
 
@@ -1005,23 +1028,24 @@ func keywordSearch(conn *sqlite.Conn, query string, limit int, contentTypes map[
 			return nil, err
 		}
 
-		seen := make(map[int64]bool, names)
-		for _, hit := range found[:names] {
+		seen := make(map[int64]bool, len(found))
+		for _, hit := range found {
 			seen[hit.rowID] = true
 		}
 
-		merged := append([]keywordHit(nil), found[:names]...)
 		for _, hit := range added {
-			if len(merged) == fill {
+			if names == fill {
 				break
 			}
-
 			if !seen[hit.rowID] {
-				merged = append(merged, hit)
+				found = append(found, hit)
+				seen[hit.rowID] = true
+				names++
 			}
 		}
-
-		found = append(merged, found[names:]...)
+		// A current name from the fallback must precede a former name from
+		// the ranked texts. Keep the ranking within each group.
+		slices.SortStableFunc(found, func(a, b keywordHit) int { return a.priority() - b.priority() })
 		if len(found) > limit {
 			found = found[:limit]
 		}
@@ -1395,6 +1419,7 @@ type fullDataSearchResult struct {
 	genesisBlobID int64
 	rowID         int64
 	contentType   string
+	isFormerName  bool // the matched name (Profile name or title) is no longer current (#1147).
 	version       string
 	versionTime   *timestamppb.Timestamp
 	latestVersion string
@@ -1747,6 +1772,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 				res.genesisBlobID = res.blobID
 			}
 			res.rowID = stmt.ColumnInt64(16)
+			res.isFormerName = stmt.ColumnInt(19) != 0
 			res.score = winners[res.rowID]
 			switch res.contentType {
 			case "comment":
@@ -1811,7 +1837,21 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 	for i, res := range searchResults {
 		key := fmt.Sprintf("%s|%s|%s|%s", res.iri, res.blockID, res.rawContent, dedupeContentType(res))
 		if idx, ok := seen[key]; ok {
-			// duplicate – prefer the profile row for an account, otherwise the newer one.
+			// duplicate – prefer a current-name match over a former-name one; with
+			// equal freshness, the profile row for an account, otherwise the newer one.
+			if res.isFormerName != uniqueResults[idx].isFormerName {
+				if res.isFormerName {
+					continue
+				}
+
+				uniqueResults[idx] = res
+				bm := bodyMatches[i]
+				bm.Index = idx
+				uniqueBodyMatches[idx] = bm
+
+				continue
+			}
+
 			if res.contentType == "profile" && uniqueResults[idx].contentType != "profile" {
 				uniqueResults[idx] = res
 				bm := bodyMatches[i]
@@ -1853,6 +1893,10 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 			indices[i] = i
 		}
 		slices.SortFunc(indices, func(a, b int) int {
+			if c := compareFormerName(searchResults[a], searchResults[b]); c != 0 {
+				return c
+			}
+
 			if searchResults[a].score > searchResults[b].score {
 				return -1
 			}
@@ -1897,13 +1941,7 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 			indices[i] = i
 		}
 		slices.SortFunc(indices, func(a, b int) int {
-			if searchResults[a].score > searchResults[b].score {
-				return -1
-			}
-			if searchResults[a].score < searchResults[b].score {
-				return 1
-			}
-			return 0
+			return orderBySimilarity(searchResults[a], searchResults[b])
 		})
 
 		sorted := make([]fullDataSearchResult, len(searchResults))
@@ -2117,6 +2155,12 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 			}
 			if slices.Contains(strings.Split(searchResults[match.Index].latestVersion, "."), searchResults[match.Index].version) {
 				searchResults[match.Index].version += "&l"
+			} else if searchResults[match.Index].contentType == "title" {
+				// A title the heuristic could not carry to the current version was
+				// replaced by a later change: the document is not called this any
+				// more. Tag it like a superseded Profile name so it sorts after
+				// every current-name hit (#1147).
+				searchResults[match.Index].isFormerName = true
 			}
 			if searchResults[match.Index].version != "" {
 				id += "?v=" + searchResults[match.Index].version
@@ -2144,16 +2188,17 @@ func (srv *Server) SearchEntities(ctx context.Context, in *entpb.SearchEntitiesR
 	slices.SortFunc(finalResults, orderBySimilarity)
 	for _, match := range finalResults {
 		matchingEntities = append(matchingEntities, &entpb.Entity{
-			DocId:       match.docID,
-			Id:          match.id,
-			BlobId:      match.blobCID,
-			Type:        match.contentType,
-			VersionTime: match.versionTime,
-			Content:     match.content,
-			ParentNames: match.parentTitles,
-			Icon:        match.icon,
-			Owner:       match.owner,
-			Metadata:    match.metadata,
+			DocId:        match.docID,
+			Id:           match.id,
+			BlobId:       match.blobCID,
+			Type:         match.contentType,
+			VersionTime:  match.versionTime,
+			Content:      match.content,
+			ParentNames:  match.parentTitles,
+			Icon:         match.icon,
+			Owner:        match.owner,
+			Metadata:     match.metadata,
+			IsFormerName: match.isFormerName,
 		})
 	}
 
@@ -2221,8 +2266,28 @@ func orderByTitle(a, b fullDataSearchResult) int {
 	return 0
 }
 
+// compareFormerName orders a current-name match before a former-name match. It
+// leads every comparator so that a historical name, however well it scores,
+// never outranks an account that has the name now, and so the comparators
+// stay transitive across content types.
+func compareFormerName(a, b fullDataSearchResult) int {
+	if a.isFormerName == b.isFormerName {
+		return 0
+	}
+
+	if a.isFormerName {
+		return 1
+	}
+
+	return -1
+}
+
 // orderBySimilarity sorts entities by similarity score descending (higher scores first).
 func orderBySimilarity(a, b fullDataSearchResult) int {
+	if c := compareFormerName(a, b); c != 0 {
+		return c
+	}
+
 	// Higher scores first (descending order)
 	if a.score > b.score {
 		return -1
