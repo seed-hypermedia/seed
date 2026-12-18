@@ -209,7 +209,14 @@ describe('running apps', () => {
       })
 
       // Anyone may call; the tool sees public config and the private key through ctx.
-      const call = await send(stranger, {_: 'CallAppTool', appId: appUrl, toolId: toolUrl, input: {city: 'Lisbon'}})
+      const action = {
+        _: 'CallAppTool' as const,
+        appId: appUrl,
+        toolId: toolUrl,
+        input: {city: 'Lisbon'},
+        origin: {kind: 'trigger', documentId: `${appUrl}/schedule`},
+      }
+      const call = await send(stranger, action)
       expect(call).toMatchObject({
         _: 'AppToolCallResponse',
         call: {output: {city: 'Lisbon', units: 'metric', keyLength: 9, app: appUrl}, toolId: toolUrl},
@@ -255,6 +262,8 @@ describe('running apps', () => {
         _: 'AppToolCallResponse',
         call: {caller: blobs.principalToString(stranger.principal), toolId: toolUrl, toolVersion: expect.any(String)},
       })
+      expect((call as {call: {}}).call).not.toHaveProperty('origin')
+      expect((one as {call: {}}).call).not.toHaveProperty('origin')
       expect(await send(stranger, {_: 'GetAppToolCall', callId: 'nope'})).toMatchObject({
         error: expect.stringContaining('No such run'),
       })
@@ -415,11 +424,14 @@ export default async function (_input: unknown, ctx: any) {
     try {
       await appRunning.runApp(deps, owner, {appId: appUrl})
       const file = {name: 'doc.txt', mimeType: 'text/plain', data: base64('hello')}
-      const call = await appRunning.callAppTool(deps, owner, {
-        appId: appUrl,
-        toolId: `${appUrl}/echo`,
-        input: {file},
-      })
+      const origin = {kind: 'trigger' as const, documentId: `${appUrl}/schedule`}
+      const call = await appRunning.callAppTool(
+        deps,
+        owner,
+        {appId: appUrl, toolId: `${appUrl}/echo`, input: {file}},
+        origin,
+      )
+      expect(call.origin).toEqual(origin)
       expect(call.error).toBeUndefined()
       // The caller gets the tool's whole output, files and all.
       expect(call.output).toEqual({
@@ -430,6 +442,8 @@ export default async function (_input: unknown, ctx: any) {
       })
       // The record, which anyone can read, names each file and its size and holds no bytes.
       const recorded = appRunning.getAppToolCall(deps, {callId: call.id})
+      expect(recorded.origin).toEqual(origin)
+      expect(appRunning.listAppToolCalls(deps, {toolId: call.toolId})[0]?.origin).toEqual(origin)
       expect(recorded.input).toEqual({file: {name: 'doc.txt', mimeType: 'text/plain', size: 5}})
       expect(call.input).toEqual(recorded.input)
       expect(recorded.output).toEqual({
