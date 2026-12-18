@@ -11,6 +11,7 @@ import {
   executeCallVerb,
   executeReadVerb,
   executeWriteVerb,
+  prepareCallArguments,
   readForToolUse,
   type AgentServicePiToolContext,
 } from '@/api-service'
@@ -523,6 +524,42 @@ describe('write verb', () => {
 })
 
 describe('call verb', () => {
+  const tool = 'workstation__shell_run'
+  const input = {command: 'pwd'}
+
+  test.each([
+    {tool, parameters: {tool, input}},
+    {tool, parameters: {input}},
+    {tool, input, parameters: {}},
+    {tool, parameters: input},
+  ])('prepares an unambiguous parameters wrapper: %j', (raw) => {
+    expect(prepareCallArguments(raw)).toEqual({tool, input})
+  })
+
+  test('drops a lone empty wrapper without inventing input', () => {
+    expect(prepareCallArguments({tool, parameters: {}})).toEqual({tool})
+  })
+
+  test('keeps outer call fields, and leaves a canonical call untouched', () => {
+    const call = {tool, input, description: 'Show current directory', saveTo: '~/memory/out'}
+    expect(
+      prepareCallArguments({tool, description: call.description, saveTo: call.saveTo, parameters: {input}}),
+    ).toEqual(call)
+    expect(prepareCallArguments(call)).toBe(call)
+  })
+
+  test.each([
+    {tool, input, parameters: {input}},
+    {tool, parameters: {tool: 'another_tool', input}},
+    {tool, parameters: {tool}},
+    {tool, parameters: {input, extra: true}},
+    {tool, parameters: {input: []}},
+    {tool, parameters: null},
+    {tool, parameters: []},
+  ])('rejects an ambiguous or malformed parameters wrapper: %j', (raw) => {
+    expect(() => prepareCallArguments(raw)).toThrow('arguments in `input`, not `parameters`')
+  })
+
   test('unknown or missing tool answers with the callable listing', async () => {
     const context = makeContext()
     const missing = await executeCallVerb(context, {}, undefined)

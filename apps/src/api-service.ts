@@ -9768,7 +9768,8 @@ export class Service {
           durable.defineTool({
             name: tool.name,
             description: tool.description,
-            parameters: tool.parameters as never,
+            parameters: tool.parameters as piAi.Tool['parameters'],
+            prepareArguments: tool.prepareArguments,
             // Every tool reruns when a turn resumes after a restart; what the rerun does is decided
             // from the effect outbox, not from the verb's name. A read simply runs again. An effect
             // that never began runs now; one that ended is answered from its receipt; one cut off
@@ -14750,6 +14751,7 @@ type SeedRuntimeTool = {
   name: string
   description: string
   parameters: JsonSchema
+  prepareArguments?: (params: unknown) => unknown
   execute: (
     toolCallId: string,
     params: unknown,
@@ -18313,6 +18315,31 @@ export function toolDocumentationMarkdown(content: HMBlockNode[] | undefined): s
   return lines.join('\n').trim()
 }
 
+/** Recover unambiguous model-issued call envelopes before the normal schema check. */
+export function prepareCallArguments(raw: unknown): unknown {
+  if (!isPlainRecord(raw) || !Object.hasOwn(raw, 'parameters')) return raw
+  const {parameters, ...call} = raw
+  const invalid = () => new Error('Put the tool’s arguments in `input`, not `parameters`.')
+  if (!isPlainRecord(parameters)) throw invalid()
+
+  const keys = Object.keys(parameters)
+  if (!keys.length) return call
+  if (Object.hasOwn(call, 'input')) throw invalid()
+
+  const hasInput = Object.hasOwn(parameters, 'input')
+  const hasTool = Object.hasOwn(parameters, 'tool')
+  if (!hasInput && !hasTool) return {...call, input: parameters}
+  if (
+    !hasInput ||
+    !isPlainRecord(parameters.input) ||
+    (hasTool && parameters.tool !== call.tool) ||
+    keys.some((key) => key !== 'input' && key !== 'tool')
+  ) {
+    throw invalid()
+  }
+  return {...call, input: parameters.input}
+}
+
 /**
  * Executes the call verb: contract-on-miss dispatch into the callable tool set. `description` is
  * the model's optional one-line intent for the user; it is read by the chat row from the durable
@@ -18524,12 +18551,15 @@ function createAgentServicePiTools(context: AgentServicePiToolContext): SeedRunt
       paginateReadResult(await executeReadVerb(context, params), params),
     ),
     defineSeedPiTool(seedVerbRegistry.write, (params) => executeWriteVerb(context, params)),
-    defineSeedPiTool(seedVerbRegistry.call, async (params, toolCallId) =>
-      modelFacingCallResult(
-        isRecord(params) ? params.tool : undefined,
-        await executeCallVerb(context, params, toolCallId),
+    {
+      ...defineSeedPiTool(seedVerbRegistry.call, async (params, toolCallId) =>
+        modelFacingCallResult(
+          isRecord(params) ? params.tool : undefined,
+          await executeCallVerb(context, params, toolCallId),
+        ),
       ),
-    ),
+      prepareArguments: prepareCallArguments,
+    },
     defineSeedPiTool(seedVerbRegistry.delegate, (params, toolCallId) => {
       const input = isPlainRecord(params) ? params : {}
       if (typeof input.script === 'string' && input.script) {
