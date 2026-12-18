@@ -172,6 +172,10 @@ func claimRuleFor(c cid.Cid, data []byte) (claimRule, error) {
 // area. Blobs already stored get the new placement too: every send records
 // its own.
 func (idx *Index) Place(ctx context.Context, send Send, blks []blocks.Block) error {
+	return idx.place(ctx, send, blks, nil)
+}
+
+func (idx *Index) place(ctx context.Context, send Send, blks []blocks.Block, root *firstRoot) error {
 	if len(send.Area.Space) == 0 || send.Area.Kind == "" {
 		return fmt.Errorf("a send must name an area")
 	}
@@ -183,7 +187,7 @@ func (idx *Index) Place(ctx context.Context, send Send, blks []blocks.Block) err
 	// The history of a Ref the node signs is placed with it: the node holds
 	// it, and signing the Ref into an area is what publishes the history
 	// there, as when a document is forked or its visibility changes.
-	if send.Origin == OriginLocal {
+	if send.Origin == OriginLocal && root == nil {
 		var err error
 
 		blks, err = idx.withRefHistory(ctx, send.Area.Space, blks)
@@ -206,7 +210,7 @@ func (idx *Index) Place(ctx context.Context, send Send, blks []blocks.Block) err
 		rules[i] = rule
 	}
 
-	return idx.putMany(ctx, blks, &sendState{send: send, rules: rules})
+	return idx.putMany(ctx, blks, &sendState{send: send, rules: rules, root: root})
 }
 
 // PlaceLocal stores blobs the local node signed and places them in the area
@@ -261,6 +265,7 @@ func LocalArea(blks ...blocks.Block) (Area, error) {
 type sendState struct {
 	send  Send
 	rules []claimRule
+	root  *firstRoot
 }
 
 // placeBlob records that blobID sits in the area, and reports whether that's

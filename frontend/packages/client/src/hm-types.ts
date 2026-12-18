@@ -2383,6 +2383,20 @@ export const HMPublishBlobsRequestSchema = z.object({
 })
 export type HMPublishBlobsRequest = z.infer<typeof HMPublishBlobsRequestSchema>
 
+// This action must never fall back to PublishBlobs on an older server.
+export const HMCreateRootIfAbsentRequestSchema = z.object({
+  key: z.literal('CreateRootIfAbsent'),
+  input: z.object({
+    space: z.string().min(1),
+    blobs: z.array(HMPublishBlobsInputSchema.shape.blobs.element.extend({cid: z.string().min(1)})).length(3),
+  }),
+  output: z.discriminatedUnion('kind', [
+    z.object({kind: z.literal('created'), version: z.string()}),
+    z.object({kind: z.literal('exists')}),
+  ]),
+})
+export type HMCreateRootIfAbsentRequest = z.infer<typeof HMCreateRootIfAbsentRequestSchema>
+
 // PrepareDocumentChange - call gRPC PrepareChange, returns unsigned CBOR bytes for client signing
 
 // Callers sometimes hand us protobuf-es message instances (a Block built with
@@ -2600,6 +2614,7 @@ export type HMGetRequest = z.infer<typeof HMGetRequestSchema>
 // POST (action) union — mutations and reads that need a request body
 export const HMActionSchema = z.discriminatedUnion('key', [
   HMPublishBlobsRequestSchema,
+  HMCreateRootIfAbsentRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
   HMQueryDocumentsRequestSchema,
   HMBatchDocumentInfoRequestSchema,
@@ -2644,6 +2659,7 @@ export const HMRequestSchema = z.discriminatedUnion('key', [
   HMListDomainsRequestSchema,
   HMDiscoveryStatusRequestSchema,
   HMPublishBlobsRequestSchema,
+  HMCreateRootIfAbsentRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
 ])
 
