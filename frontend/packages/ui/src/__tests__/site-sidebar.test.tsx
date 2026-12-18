@@ -40,7 +40,7 @@ vi.mock('@shm/shared/models/entity', () => ({
       isLoading: false,
     })),
   useSpacesHomeMetadata: (uids: string[]) => ({
-    data: uids.map((uid) => ({name: uid})),
+    data: uids.map((uid) => ({name: uid, ...(uid === 'joined' ? {siteUrl: 'https://joined.example.com'} : {})})),
     isLoading: false,
   }),
 }))
@@ -52,14 +52,37 @@ vi.mock('@shm/shared/models/contacts', () => ({
     ],
   }),
 }))
+const leaving = vi.hoisted(() => ({leaveSite: vi.fn<(uid: string) => Promise<void>>(), isPending: false}))
+vi.mock('@shm/shared/models/join-site', () => ({
+  useLeaveSite: ({siteUid}: {siteUid: string}) => ({
+    isPending: leaving.isPending,
+    leaveSite: () => leaving.leaveSite(siteUid),
+  }),
+}))
+const copyHmLink = vi.hoisted(() =>
+  vi.fn<(input: {id: {uid: string}; gatewayUrl?: string | null}) => Promise<string>>(),
+)
+vi.mock('../use-copy-hm-link', () => ({useCopyHmLink: () => copyHmLink}))
+const toasts = vi.hoisted(() => ({
+  success: vi.fn<(message: string) => void>(),
+  error: vi.fn<(message: string) => void>(),
+}))
+vi.mock('../toast', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  toast: toasts,
+}))
 vi.mock('../hm-icon', () => ({HMIcon: () => null}))
 vi.mock('../site-file-browser', () => ({SiteFileBrowser: () => null}))
+
+// Space rows, without the options button each row carries.
+const SPACE_ITEMS = '[role="menuitem"]:not([aria-haspopup])'
 
 let queryClient: QueryClient
 let activityOrder: string[]
 let activityRequests: number
 let unread: Record<string, number>
 let createSpace: ReturnType<typeof vi.fn<() => void>>
+let pushReference: ReturnType<typeof vi.fn<(id: {uid: string}) => void>>
 let container: HTMLDivElement
 let root: Root
 beforeEach(() => {
@@ -73,6 +96,12 @@ beforeEach(() => {
   viewer.hasSpace = true
   viewer.privateSpaces = []
   createSpace = vi.fn<() => void>()
+  pushReference = vi.fn<(id: {uid: string}) => void>()
+  leaving.leaveSite.mockReset().mockResolvedValue(undefined)
+  leaving.isPending = false
+  copyHmLink.mockReset().mockResolvedValue('')
+  toasts.success.mockReset()
+  toasts.error.mockReset()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -90,6 +119,8 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
     <QueryClientProvider client={queryClient}>
       <UniversalAppProvider
         isGateway={isGateway}
+        origin="https://gateway.test"
+        onPushReference={pushReference}
         openRoute={() => {}}
         openUrl={() => {}}
         universalClient={
@@ -113,8 +144,8 @@ function Page({isGateway = true, initialSite = 'current'}: {isGateway?: boolean;
     </QueryClientProvider>
   )
 }
-function openSelector() {
-  act(() => root.render(<Page />))
+function openSelector(initialSite?: string) {
+  act(() => root.render(<Page initialSite={initialSite} />))
   act(() =>
     container
       .querySelector('[aria-label="Select space"]')!
@@ -126,7 +157,7 @@ describe('site selector', () => {
   it('offers to create a space instead of listing one the account does not have', () => {
     viewer.hasSpace = false
     openSelector()
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const options = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
     expect(options.map((option) => option.textContent)).toEqual(['Create space', 'joined', 'older', 'missing'])
     act(() => options[0]!.click())
     expect(createSpace).toHaveBeenCalledTimes(1)
@@ -159,7 +190,7 @@ describe('site selector', () => {
 
   it('includes the selected account and joined sites once and navigates to the selected home', () => {
     openSelector()
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const options = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
     expect(options.map((option) => option.textContent)).toEqual(['own', 'joined', 'older', 'missing'])
     act(() => options.find((option) => option.textContent === 'joined')!.click())
     expect(container.querySelector('main')?.textContent).toBe('joined home')
@@ -170,7 +201,7 @@ describe('site selector', () => {
     viewer.privateSpaces = ['current', 'older']
     openSelector()
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('currentPrivate')
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const options = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
     expect(options.map((option) => option.textContent)).toEqual(['own', 'joined', 'olderPrivate', 'missing'])
   })
 
@@ -179,7 +210,7 @@ describe('site selector', () => {
     openSelector()
     await vi.waitFor(async () => {
       await act(async () => {})
-      expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual([
+      expect(Array.from(document.querySelectorAll(SPACE_ITEMS)).map((item) => item.textContent)).toEqual([
         'own',
         'older',
         'joined',
@@ -188,16 +219,16 @@ describe('site selector', () => {
     })
     const groups = Array.from(document.querySelectorAll('[role="group"]'))
     expect(groups.map((group) => group.firstElementChild?.textContent)).toEqual(['My Space', 'Joined Spaces'])
-    expect(groups[0]?.querySelectorAll('[role="menuitem"]')).toHaveLength(1)
+    expect(groups[0]?.querySelectorAll(SPACE_ITEMS)).toHaveLength(1)
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('current')
-    act(() => (document.querySelectorAll('[role="menuitem"]')[1] as HTMLElement).click())
+    act(() => (document.querySelectorAll(SPACE_ITEMS)[1] as HTMLElement).click())
     expect(container.querySelector('main')?.textContent).toBe('older home')
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('older')
   })
 
   describe('activity order freshness', () => {
     const settle = () => act(() => vi.advanceTimersByTimeAsync(100))
-    const menuItems = () => Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    const menuItems = () => Array.from(document.querySelectorAll(SPACE_ITEMS)).map((item) => item.textContent)
     beforeEach(() => {
       vi.useFakeTimers()
     })
@@ -255,21 +286,19 @@ describe('site selector', () => {
     viewer.uid = 'other-own'
     viewer.joined = ['current']
     act(() => root.render(<Page />))
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const options = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
     expect(options.map((option) => option.textContent)).toEqual(['other-own', 'current'])
     expect(options[1]?.getAttribute('aria-current')).toBe('true')
     viewer.joined = []
     act(() => root.render(<Page />))
-    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual([
-      'other-own',
-    ])
+    expect(Array.from(document.querySelectorAll(SPACE_ITEMS)).map((item) => item.textContent)).toEqual(['other-own'])
     expect(container.querySelector('[aria-label="Select space"]')?.textContent).toBe('current')
   })
 
   it('shows the own site only once when it is also joined', () => {
     viewer.joined = ['own', 'own']
     openSelector()
-    const options = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const options = Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS))
     expect(options.map((option) => option.textContent)).toEqual(['own'])
     act(() => options[0]!.click())
     expect(container.querySelector('main')?.textContent).toBe('own home')
@@ -288,6 +317,109 @@ describe('site selector', () => {
     viewer.uid = ''
     unread = {current: 3}
     openSelector()
-    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).map((option) => option.textContent)).toEqual([])
+    expect(Array.from(document.querySelectorAll(SPACE_ITEMS)).map((option) => option.textContent)).toEqual([])
+  })
+})
+
+describe('space options', () => {
+  function openOptions(name: string) {
+    act(() => (document.querySelector(`[aria-label="${name} options"]`) as HTMLElement).click())
+    return Array.from(
+      document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-sub-content"] [role="menuitem"]'),
+    )
+  }
+  const dialog = () => document.querySelector('[role="alertdialog"]')
+  const dialogButton = (label: string) =>
+    Array.from(dialog()!.querySelectorAll('button')).find((button) => button.textContent === label)!
+
+  it('offers leaving for joined spaces but not for the own space', () => {
+    openSelector()
+    expect(openOptions('own').map((item) => item.textContent)).toEqual(['Copy link'])
+    act(() => root.unmount())
+    root = createRoot(container)
+    openSelector()
+    expect(openOptions('joined').map((item) => item.textContent)).toEqual(['Copy link', 'Leave space…'])
+  })
+
+  it('moves between spaces with ↑ and ↓ past the options buttons, and opens a space’s options with →', () => {
+    openSelector()
+    const row = (name: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>(SPACE_ITEMS)).find((item) => item.textContent === name)!
+    const press = (key: string) =>
+      act(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}))
+      })
+    act(() => row('own').focus())
+    press('ArrowDown')
+    expect(document.activeElement).toBe(row('joined'))
+    press('ArrowDown')
+    expect(document.activeElement).toBe(row('older'))
+    press('ArrowUp')
+    expect(document.activeElement).toBe(row('joined'))
+    press('End')
+    expect(document.activeElement).toBe(row('missing'))
+
+    act(() => row('joined').focus())
+    press('ArrowRight')
+    const options = document.querySelector('[data-slot="dropdown-menu-sub-content"]')
+    expect(options?.contains(document.activeElement)).toBe(true)
+    press('ArrowLeft')
+    expect(document.querySelector('[data-slot="dropdown-menu-sub-content"]')).toBeNull()
+    expect(document.activeElement).toBe(row('joined'))
+  })
+
+  it('copies the link of a space with its own web address from that address', async () => {
+    openSelector()
+    const copyLink = openOptions('joined')[0]!
+    await act(async () => copyLink.click())
+    expect(copyHmLink).toHaveBeenCalledWith({
+      id: expect.objectContaining({uid: 'joined', hostname: 'https://joined.example.com'}),
+      gatewayUrl: 'https://gateway.test',
+    })
+  })
+
+  it('copies the link of a space without its own address from the gateway, and shares the space with it', async () => {
+    openSelector()
+    const copyLink = openOptions('older')[0]!
+    await act(async () => copyLink.click())
+    expect(copyHmLink).toHaveBeenCalledWith({
+      id: expect.objectContaining({uid: 'older', hostname: null}),
+      gatewayUrl: 'https://gateway.test',
+    })
+    expect(pushReference).toHaveBeenCalledWith(expect.objectContaining({uid: 'older'}))
+    expect(container.querySelector('main')?.textContent).toBe('current home')
+  })
+
+  it('leaves the space being viewed after confirming, and stays on it', async () => {
+    openSelector('joined')
+    const leave = openOptions('joined')[1]!
+    act(() => leave.click())
+    expect(dialog()?.textContent).toContain('Leave joined?')
+    expect(leaving.leaveSite).not.toHaveBeenCalled()
+    await act(async () => dialogButton('Leave space').click())
+    expect(leaving.leaveSite).toHaveBeenCalledWith('joined')
+    expect(toasts.success).toHaveBeenCalledWith('You left joined')
+    expect(dialog()).toBeNull()
+    expect(container.querySelector('main')?.textContent).toBe('joined home')
+  })
+
+  it('does not leave when the dialog is cancelled', () => {
+    openSelector()
+    const leave = openOptions('joined')[1]!
+    act(() => leave.click())
+    act(() => dialogButton('Cancel').click())
+    expect(dialog()).toBeNull()
+    expect(leaving.leaveSite).not.toHaveBeenCalled()
+  })
+
+  it('keeps the dialog open and reports the error when leaving fails', async () => {
+    leaving.leaveSite.mockRejectedValue(new Error('No signing key available for this contact'))
+    openSelector()
+    const leave = openOptions('joined')[1]!
+    act(() => leave.click())
+    await act(async () => dialogButton('Leave space').click())
+    expect(toasts.error).toHaveBeenCalledWith('No signing key available for this contact')
+    expect(toasts.success).not.toHaveBeenCalled()
+    expect(dialog()).not.toBeNull()
   })
 })
