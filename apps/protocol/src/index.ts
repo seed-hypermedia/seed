@@ -213,6 +213,7 @@ export type UnsignedAgentAction =
   | DeclineAgentInvite
   | CreateAgent
   | MountAgent
+  | AdoptAgent
   | ListModelProviders
   | ListProviderModels
   | ListSigningIdentities
@@ -395,6 +396,15 @@ export type MountAgent = {
   documentId: string
   /** Signed document blobs, also published locally by the client, for immediate server discovery. */
   blobs?: {cid: string; data: Uint8Array}[]
+}
+
+/** Automatically gives an owned legacy agent a page. The first validated proposal is reserved
+ *  before publication. Retries and competing clients use that reservation, not their proposals. */
+export type AdoptAgent = {
+  _: 'AdoptAgent'
+  agentId: string
+  documentId: string
+  blobs: {cid?: string; data: Uint8Array}[]
 }
 
 /** Whether an agent address is an HTTP(S) endpoint without embedded credentials. */

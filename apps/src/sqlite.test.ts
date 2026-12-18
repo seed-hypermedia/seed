@@ -10,6 +10,7 @@ describe('sqlite', () => {
       expect(result.ok).toBe(true)
       expect(getConfigValue(db, sqlite.SCHEMA_MIGRATION_VERSION_KEY)).toBe(String(sqlite.desiredVersion))
       expect(tableExists(db, 'agents')).toBe(true)
+      expect(tableExists(db, 'agent_adoptions')).toBe(true)
       expect(tableExists(db, 'agent_collaborators')).toBe(true)
       expect(tableExists(db, 'session_events')).toBe(true)
       expect(tableExists(db, 'action_idempotency')).toBe(true)
@@ -60,6 +61,7 @@ describe('sqlite', () => {
     try {
       db.run(
         sqlite.schema
+          .replace(/CREATE TABLE agent_adoptions[\s\S]*?WITHOUT ROWID;\n\n/u, '')
           .replace(/CREATE TABLE agent_id_aliases[\s\S]*?CREATE INDEX agent_id_aliases_by_agent[^\n]*\n\n/u, '')
           .replace(/    title_source TEXT NOT NULL DEFAULT 'system',\n/u, '')
           .replace(/    model_override_cbor BLOB,\n/u, '')

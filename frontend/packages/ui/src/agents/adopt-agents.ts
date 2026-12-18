@@ -1,5 +1,5 @@
 import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
-import {hmId, useUniversalAppContext, useUniversalClient} from '@shm/shared'
+import {hmId, useUniversalClient} from '@shm/shared'
 import {invalidateQueries} from '@shm/shared/models/query-client'
 import {queryKeys} from '@shm/shared/models/query-keys'
 import {useEffect, useMemo, useSyncExternalStore} from 'react'
@@ -7,19 +7,12 @@ import {siteAgentMountsQueryKey, useSiteAgentMounts} from '../site-agents'
 import {AgentServerError, sendAgentAction, type AgentInfo} from './client'
 import {agentsWithoutDocument} from './legacy-agents'
 import {useAgentLists, useAgentServerUrls, useSiteUidInView} from './models'
-import {findFreeAgentMountPath, prepareAgentMount, type PreparedAgentMount} from './mount'
-import {getAgentsPlatform} from './platform'
+import {findFreeAgentMountPath, prepareAgentMount} from './mount'
 
 /**
- * Agents are documents. An agent made before that rule lives on its server under an id of the
- * server's own, with no document, and nothing in the app lists or opens such an agent any more.
- * This module finishes the move for them: for each one the account owns, the app publishes a
- * document in the account's own space (the path comes from the agent's name) and tells the server
- * the agent lives there (`MountAgent`). The server keeps the agent's chats, memory and triggers.
- * Nobody is asked: the owner opens the app and finds the agent in their space.
- *
- * An agent that cannot be moved yet (it is working, or its server is down) is tried again later,
- * and the document published for it is remembered, so a retry never publishes a second one.
+ * The app proposes a signed page for each older agent it owns. Only the app environment
+ * publishes it: AdoptAgent chooses the winning proposal and keeps it across retries.
+ * Never fall back to client publication when the app environment cannot adopt an agent.
  */
 
 type Client = ReturnType<typeof useUniversalClient>
@@ -30,15 +23,11 @@ export type LegacyAgent = {serverUrl: string; agent: AgentInfo}
 /** An agent the app could not move into the account's space yet, and why. */
 export type AdoptFailure = {serverUrl: string; agentId: string; name: string; message: string}
 
-/** The setting that remembers the document published for each agent whose move has not finished. */
-const PENDING_KEY = 'agent-adoptions-pending'
 /** How long to leave an agent alone after a failed attempt. */
 export const ADOPT_RETRY_MS = 5 * 60_000
 
 const keyOf = (serverUrl: string, agentId: string) => `${serverUrl} ${agentId}`
 
-/** Blobs signed in this app run, by document id: a retry in the same run sends the same ones. */
-const preparedBlobs = new Map<string, PreparedAgentMount>()
 const lastAttemptAt = new Map<string, number>()
 const failures = new Map<string, AdoptFailure>()
 let failureList: AdoptFailure[] = []
@@ -52,91 +41,42 @@ function setFailure(key: string, failure: AdoptFailure | null) {
   listeners.forEach((listener) => listener())
 }
 
-async function readPending(): Promise<Record<string, string>> {
-  const stored = await getAgentsPlatform().getSetting(PENDING_KEY)
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {}
-  return Object.fromEntries(Object.entries(stored).filter(([, value]) => typeof value === 'string' && value)) as Record<
-    string,
-    string
-  >
-}
-
-async function writePending(key: string, documentId: string | null): Promise<void> {
-  const pending = await readPending()
-  if (documentId) pending[key] = documentId
-  else delete pending[key]
-  await getAgentsPlatform().setSetting(PENDING_KEY, pending)
-}
-
-/**
- * Gives one agent a document in the account's own space and mounts it there. Returns the
- * document's id. Safe to call again after a failure at any step.
- */
+/** Proposes a page and returns the document the server actually chose. */
 export async function adoptAgentIntoOwnSpace({
   client,
   accountUid,
   serverUrl,
   agent,
-  onPushPublished,
 }: {
   client: Client
   accountUid: string
   serverUrl: string
   agent: AgentInfo
-  onPushPublished?: (id: ReturnType<typeof hmId>) => void
 }): Promise<string> {
-  const key = keyOf(serverUrl, agent.id)
   const name = agent.definition.name?.trim() || 'Agent'
-  let documentId: string | undefined = (await readPending())[key]
-  let prepared = documentId ? preparedBlobs.get(documentId) : undefined
-  if (documentId && !prepared) {
-    // A document published in an earlier run. Its blobs are gone, so it is used only if it is
-    // there to be read; one that never got published is forgotten and a new one is made.
-    const existing = await client.request('Resource', hmId(accountUid, {path: pathOf(documentId, accountUid)}))
-    const isMount = existing.type === 'document' && existing.document.metadata?.type === 'hm://hyper.media/agent'
-    if (!isMount) documentId = undefined
-  }
-  if (!documentId) {
-    const to = await findFreeAgentMountPath(client, hmId(accountUid), name)
-    prepared = await prepareAgentMount({
-      client,
-      accountUid,
-      serverUrl,
-      to,
-      name,
-      // The agent's instructions become its document's body, which is its prompt from then on. A
-      // prompt kept as plain text stays in the definition, where the server still reads it.
-      content: Array.isArray(agent.definition.systemPrompt)
-        ? (agent.definition.systemPrompt as unknown as HMBlockNode[])
-        : undefined,
-    })
-    documentId = prepared.id
-    preparedBlobs.set(documentId, prepared)
-    // Remembered before publishing: whatever happens next, the retry starts from this document.
-    await writePending(key, documentId)
-  }
-  if (prepared) {
-    await client.publish({blobs: prepared.blobs})
-    const to = hmId(accountUid, {path: pathOf(documentId, accountUid)})
-    invalidateQueries([queryKeys.ENTITY, to.id])
-    invalidateQueries([queryKeys.DOC_LIST_DIRECTORY, to.uid])
-    onPushPublished?.(to)
-  }
-  await sendAgentAction({
+  const to = await findFreeAgentMountPath(client, hmId(accountUid), name)
+  const {id, blobs} = await prepareAgentMount({
+    client,
+    accountUid,
+    serverUrl,
+    to,
+    name,
+    // The agent's block instructions become its document body. Plain text stays in the definition.
+    content: Array.isArray(agent.definition.systemPrompt)
+      ? (agent.definition.systemPrompt as unknown as HMBlockNode[])
+      : undefined,
+  })
+  const response = await sendAgentAction({
     serverUrl,
     accountUid,
-    action: {_: 'MountAgent', agentId: agent.id, documentId, ...(prepared ? {blobs: prepared.blobs} : {})},
+    action: {_: 'AdoptAgent', agentId: agent.id, documentId: id, blobs},
   })
-  await writePending(key, null)
-  preparedBlobs.delete(documentId)
-  return documentId
-}
-
-/** The path segments of a document id in the account's own space. */
-function pathOf(documentId: string, accountUid: string): string[] {
-  const prefix = `hm://${accountUid}/`
-  if (!documentId.startsWith(prefix)) throw new Error('The document remembered for this agent is in another space')
-  return documentId.slice(prefix.length).split('/').filter(Boolean)
+  if (response._ !== 'GetAgentResponse' || !response.agent.id.startsWith(`hm://${accountUid}/`)) {
+    throw new Error('The app environment did not return an adopted agent page')
+  }
+  invalidateQueries([queryKeys.ENTITY, response.agent.id])
+  invalidateQueries([queryKeys.DOC_LIST_DIRECTORY, accountUid])
+  return response.agent.id
 }
 
 /**
@@ -148,7 +88,6 @@ export function adoptLegacyAgents(input: {
   client: Client
   accountUid: string
   agents: LegacyAgent[]
-  onPushPublished?: (id: ReturnType<typeof hmId>) => void
   now?: () => number
 }): Promise<void> {
   const pass = async () => {
@@ -160,6 +99,7 @@ export function adoptLegacyAgents(input: {
       if (attemptedAt !== undefined && now() - attemptedAt < ADOPT_RETRY_MS) continue
       lastAttemptAt.set(key, now())
       const name = agent.definition.name?.trim() || 'Agent'
+      let adopting = false
       try {
         const current = await sendAgentAction({
           serverUrl,
@@ -168,21 +108,19 @@ export function adoptLegacyAgents(input: {
         })
         // The server answers an old id with the agent as it is now: one that has a document
         // already was moved elsewhere, and there is nothing left to do.
-        if (
-          current._ !== 'GetAgentResponse' ||
-          agentsWithoutDocument([{serverUrl, agent: current.agent}]).length === 0
-        ) {
-          await writePending(key, null)
+        if (current._ !== 'GetAgentResponse') throw new Error('The app environment did not return the agent')
+        if (agentsWithoutDocument([{serverUrl, agent: current.agent}]).length === 0) {
           setFailure(key, null)
           adopted = true
           continue
         }
+        adopting = true
         await adoptAgentIntoOwnSpace({...input, serverUrl, agent: current.agent})
         setFailure(key, null)
         adopted = true
       } catch (error) {
         // Gone from the server: nothing to move, and nothing to report.
-        if (error instanceof AgentServerError && error.status === 404) {
+        if (!adopting && error instanceof AgentServerError && error.status === 404) {
           setFailure(key, null)
           adopted = true
           continue
@@ -233,7 +171,6 @@ export function useAdoptFailures(): AdoptFailure[] {
  */
 export function useAdoptLegacyAgents(accountUid: string | null | undefined): void {
   const client = useUniversalClient()
-  const {onPushPublished} = useUniversalAppContext()
   const own = useAgentServerUrls()
   const mounts = useSiteAgentMounts(useSiteUidInView())
   const serverUrls = useMemo(() => {
@@ -255,16 +192,15 @@ export function useAdoptLegacyAgents(accountUid: string | null | undefined): voi
   )
   useEffect(() => {
     if (!accountUid || legacy.length === 0 || !client.getSigner) return
-    void adoptLegacyAgents({client, accountUid, agents: legacy, onPushPublished})
+    void adoptLegacyAgents({client, accountUid, agents: legacy})
     // A failed agent is tried again once it has been left alone long enough.
     const timer = setTimeout(() => invalidateQueries(['agents', 'list']), ADOPT_RETRY_MS + 1_000)
     return () => clearTimeout(timer)
-  }, [accountUid, legacy, client, onPushPublished])
+  }, [accountUid, legacy, client])
 }
 
 /** Test seam: forgets everything this module remembers within an app run. */
 export function resetAdoptLegacyAgentsForTests(): void {
-  preparedBlobs.clear()
   lastAttemptAt.clear()
   failures.clear()
   failureList = []
