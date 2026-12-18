@@ -18968,7 +18968,10 @@ async function writeCommentCreate(
   if (resource.type !== 'document') throw new APIError(400, `Comment target is ${resource.type}, not a document`)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
   request.missingLinks.push(
-    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+    ...(await assertHmContentLinks(client, blocks, {
+      allowMissing: request.input.allowMissingLinks,
+      knownAccounts: [signer.publicKey, id.uid],
+    })),
   )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   const replyCommentVersion = parentComment?.version || undefined
@@ -19029,7 +19032,10 @@ async function writeCommentUpdate(
   const existing = await client.request('Comment', commentId)
   const {blocks, mentionedAccounts} = commentMarkdownToBlocks(body, request.input)
   request.missingLinks.push(
-    ...(await assertHmContentLinks(client, blocks, {allowMissing: request.input.allowMissingLinks})),
+    ...(await assertHmContentLinks(client, blocks, {
+      allowMissing: request.input.allowMissingLinks,
+      knownAccounts: [signer.publicKey, existing.targetAccount],
+    })),
   )
   const mentions = mentionedAccounts.map((uid) => `hm://${uid}`)
   if (request.dryRun) return writeToolResult(request.command, signer, {commentId, mentions, dryRun: true})
@@ -19257,6 +19263,7 @@ async function publishDocumentCreate(
     ...(await assertHmContentLinks(client, parsed.blocks, {
       allowMissing: request.input.allowMissingLinks,
       self: `hm://${account}${path}`,
+      knownAccounts: [signer.publicKey],
     })),
   )
   // A new typed document starts from its schema's property defaults: every attribute the type
@@ -19663,6 +19670,7 @@ async function publishDocumentUpdate(
       ...(await assertHmContentLinks(client, contentUpdate.written, {
         allowMissing: request.input.allowMissingLinks,
         self: `hm://${id.uid}${id.path?.length ? `/${id.path.join('/')}` : ''}`,
+        knownAccounts: [signer.publicKey],
       })),
     )
   }
@@ -21694,6 +21702,41 @@ export function collectHmContentLinks(nodes: HMBlockNode[]): string[] {
   return links
 }
 
+// Use only accounts already present in the write. The hint replaces just the authority,
+// leaving the caller's path, view, query and fragment intact and unverified.
+function describeHmLinkFailures(links: string[], knownAccounts: Iterable<string>): string {
+  const MIN_PREFIX = 20
+  const accounts = new Set(knownAccounts)
+  const byPrefix = new Map<string, string[]>()
+  for (const uid of accounts) {
+    const prefix = uid.slice(0, MIN_PREFIX)
+    const group = byPrefix.get(prefix)
+    if (group) group.push(uid)
+    else byPrefix.set(prefix, [uid])
+  }
+  return links
+    .map((link) => {
+      const match = /^hm:\/\/([^/?#]+)(.*)$/s.exec(link)
+      if (!match) return link
+      const [, uid = '', suffix = ''] = match
+      // A missing path on a known account does not mean the account itself is wrong.
+      if (accounts.has(uid)) return link
+      let best: string | undefined
+      let bestLength = MIN_PREFIX - 1
+      for (const candidate of byPrefix.get(uid.slice(0, MIN_PREFIX)) ?? []) {
+        let length = MIN_PREFIX
+        while (length < uid.length && length < candidate.length && uid[length] === candidate[length]) length++
+        if (length === bestLength) best = undefined // No arbitrary guess between tied accounts.
+        if (length > bestLength) {
+          best = candidate
+          bestLength = length
+        }
+      }
+      return best ? `${link} (did you mean hm://${best}${suffix}?)` : link
+    })
+    .join(' · ')
+}
+
 /** Resolution checks per write are bounded; a document with more distinct links passes the rest unchecked. */
 const MAX_LINK_RESOLUTION_CHECKS = 50
 
@@ -21718,7 +21761,7 @@ export async function assertHmContentLinks(
     request: (key: 'Resource', id: NonNullable<ReturnType<typeof unpackHmId>>) => Promise<unknown>
   },
   nodes: HMBlockNode[],
-  options: {allowMissing?: unknown; self?: string} = {},
+  options: {allowMissing?: unknown; self?: string; knownAccounts?: string[]} = {},
 ): Promise<string[]> {
   if (
     options.allowMissing !== undefined &&
@@ -21741,6 +21784,7 @@ export async function assertHmContentLinks(
   const links = [...new Set(collectHmContentLinks(nodes))]
   if (links.length === 0) return []
   const malformed: string[] = []
+  const localAccounts = [...(options.knownAccounts ?? []), ...(selfId ? [selfId.uid] : [])]
   const targets: Array<{link: string; id: NonNullable<ReturnType<typeof unpackHmId>>}> = []
   for (const link of links) {
     // unpackHmId parses shape only; a link is well-formed when its uid is also a real Ed25519
@@ -21766,7 +21810,10 @@ export async function assertHmContentLinks(
   if (malformed.length > 0) {
     throw new APIError(
       400,
-      `Content contains malformed hm:// links — fix or remove them before publishing: ${malformed.join(' · ')}`,
+      `Content contains malformed hm:// links — fix or remove them before publishing: ${describeHmLinkFailures(
+        malformed,
+        [...localAccounts, ...targets.map(({id}) => id.uid)],
+      )}`,
     )
   }
   const broken: string[] = []
@@ -21787,9 +21834,14 @@ export async function assertHmContentLinks(
     )
   }
   if (broken.length > 0) {
+    const notFound = new Set([...broken, ...missing])
+    const knownAccounts = [...localAccounts, ...targets.filter(({link}) => !notFound.has(link)).map(({id}) => id.uid)]
     throw new APIError(
       400,
-      `Content links to hm:// resources that do not exist on the server: ${broken.join(' · ')}. ` +
+      `Content links to hm:// resources that do not exist on the server: ${describeHmLinkFailures(
+        broken,
+        knownAccounts,
+      )}. ` +
         'Nothing was published. Fix the links (read them to verify). If a target is a document you are about to create (a parent linking its sub-documents), publish this content now without that link, create the target, then update this document to add the link, all before you delegate or wait on other work. Only a link that must stay dead is named in options.allowMissingLinks: ["hm://…"]. The whole rule: hm://hyper.media/agent/link-check.',
     )
   }
