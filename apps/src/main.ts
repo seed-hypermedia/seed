@@ -10,6 +10,7 @@ import {METRICS_CONTENT_TYPE, renderMetrics} from '@/metrics'
 import {loopLagHealth, loopLagSnapshot, perfSnapshot, startLoopLagGauge, stopLoopLagGauge} from '@/perf'
 import {PollLoop, withTimeout} from '@/poll-loop'
 import {ScheduleMonitor} from '@/schedule-monitor'
+import {createTriggerDocumentLoops} from '@/trigger-document-loops'
 import * as cbor from '@/cbor'
 import * as config from '@/config'
 import * as retention from '@/db-retention'
@@ -698,23 +699,16 @@ async function main(): Promise<void> {
   })
   // Trigger documents under mounted agents and running apps become triggers here; edits and
   // removals follow within a tick, and triggers stored only here move into documents.
-  const triggerDocumentSync = new PollLoop({
-    label: 'Agents Trigger Documents',
+  const triggerDocumentLoops = createTriggerDocumentLoops(svc, {
     intervalMs: MOUNT_NAME_SYNC_INTERVAL_MS,
     timeoutMs: MOUNT_NAME_SYNC_TIMEOUT_MS,
-    run: async (signal) => {
-      const migrated = await svc.migrateStoredTriggersToDocuments({signal})
-      if (migrated > 0) console.log('[Agents Trigger Documents] Published stored triggers as documents', {migrated})
-      const synced = await svc.syncTriggerDocuments({signal})
-      if (synced > 0) console.log('[Agents Trigger Documents] Synced trigger documents', {hosts: synced})
-    },
   })
   // Firings that were waiting for a session run when the server last stopped.
   const recovered = svc.recoverWaitingFirings()
   if (recovered > 0) console.log('[Agents Trigger] Started sessions of firings left waiting', {recovered})
   activityMonitor.start()
   scheduleMonitor.start()
-  triggerDocumentSync.start()
+  triggerDocumentLoops.start()
   // Measures how late a 100 ms timer fires: the only signal that the single thread is stalled
   // when no request gets far enough to record a span. Read at /api/perf (`loop.lag`) and
   // enforced by /api/health.
@@ -816,7 +810,7 @@ async function main(): Promise<void> {
     execCanary.stop()
     activityMonitor.stop()
     scheduleMonitor.stop()
-    triggerDocumentSync.stop()
+    triggerDocumentLoops.stop()
     mountNameSync.stop()
     await withTimeout(retentionTask.stop(), 2_000, 'stop retention').catch(() => {})
     for (const ws of clients) ws.close(1001, 'Server shutting down')

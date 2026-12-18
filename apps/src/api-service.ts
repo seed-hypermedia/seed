@@ -1142,7 +1142,8 @@ export class Service {
   /** Trigger documents already read, by id; an entry is reused while its version is unchanged. */
   readonly #triggerDocumentCache = new Map<string, triggerDocuments.TriggerDocument>()
   /** When each stored trigger may next be tried as a document (never, for one with no document form). */
-  readonly #triggerMigrationRetryAt = new Map<string, number>()
+  readonly #triggerMigrationRetries = new Map<string, {at: number; delayMs: number}>()
+  readonly #publishingMigratedTriggerDocuments = new Set<string>()
   /** Why listed trigger documents could not be used, by host id then document id. */
   readonly #triggerDocumentErrors = new Map<string, Map<string, string>>()
   /** The last firing of each trigger still running a session: the next firing waits for it. */
@@ -3819,6 +3820,8 @@ export class Service {
     const listed = new Set<string>()
     for (const trigger of read.triggers) {
       listed.add(trigger.documentId)
+      // A migration about to link this document to its original row owns the projection for now.
+      if (this.#publishingMigratedTriggerDocuments.has(trigger.documentId)) continue
       const row = byDocument.get(trigger.documentId)
       if (row && row.document_version === trigger.version) continue
       let projected: ReturnType<typeof projectTriggerDocument>
@@ -4088,7 +4091,7 @@ export class Service {
    * Publishes triggers stored only on this server as trigger documents under their mounted agent,
    * signed by the agent's primary account, and links each row to its document so it keeps its id
    * (and webhook URL), firings and claims. A trigger whose agent cannot write there yet stays stored
-   * here and is tried again every few minutes; one whose action has no document form yet (a script,
+   * here and retries with backoff; one whose action has no document form yet (a script,
    * a wake, a built-in tool) stays stored. Returns how many were published.
    */
   async migrateStoredTriggersToDocuments(options: {signal?: AbortSignal} = {}): Promise<number> {
@@ -4097,19 +4100,32 @@ export class Service {
       `SELECT ${AGENT_TRIGGER_INFO_COLUMNS} FROM agent_triggers
          WHERE document_id IS NULL AND agent_id LIKE 'hm://%' AND merged_into IS NULL`,
     ).all()
+    const pendingIds = new Set(rows.map((row) => row.id))
+    for (const id of this.#triggerMigrationRetries.keys()) {
+      if (!pendingIds.has(id)) this.#triggerMigrationRetries.delete(id)
+    }
+    // Cache hits and misses for the same agent document and signing key only for this pass.
+    const hostCapabilities = new Map<string, ReturnType<typeof resolveCapabilitySynced>>()
     let migrated = 0
     for (const row of rows) {
       if (options.signal?.aborted) break
-      if ((this.#triggerMigrationRetryAt.get(row.id) ?? 0) > Date.now()) continue
+      const retry = this.#triggerMigrationRetries.get(row.id)
+      if (retry && retry.at > Date.now()) continue
       try {
-        if (await this.#publishStoredTrigger(row)) migrated += 1
-        // One with no document form is not tried again until a restart brings new code.
-        else this.#triggerMigrationRetryAt.set(row.id, Number.POSITIVE_INFINITY)
+        if (await this.#publishStoredTrigger(row, hostCapabilities, options.signal)) {
+          migrated += 1
+          this.#triggerMigrationRetries.delete(row.id)
+        } else {
+          // One with no document form is not tried again until a restart brings new code.
+          this.#triggerMigrationRetries.set(row.id, {at: Infinity, delayMs: Infinity})
+        }
       } catch (error) {
-        // No write access yet, or the network: try again in a while. A new agent's write access is
-        // granted just after it is created, so its first triggers are retried soon.
-        const fresh = row.created_at > Date.now() - TRIGGER_MIGRATION_RETRY_MS
-        this.#triggerMigrationRetryAt.set(row.id, Date.now() + (fresh ? 30_000 : TRIGGER_MIGRATION_RETRY_MS))
+        if (options.signal?.aborted && error === options.signal.reason) break
+        // New agents often get their grant shortly after creation. Keep the first retry quick.
+        const now = Date.now()
+        const firstDelay = row.created_at > now - TRIGGER_MIGRATION_RETRY_MS ? 30_000 : TRIGGER_MIGRATION_RETRY_MS
+        const delayMs = retry ? Math.min(retry.delayMs * 2, TRIGGER_MIGRATION_MAX_RETRY_MS) : firstDelay
+        this.#triggerMigrationRetries.set(row.id, {at: now + delayMs, delayMs})
         console.warn('[Agents Triggers] Trigger stays stored on the server', {
           triggerId: row.id,
           agentId: row.agent_id,
@@ -4121,7 +4137,11 @@ export class Service {
   }
 
   /** Publishes one stored trigger as a document under its agent; false when it has no document form. */
-  async #publishStoredTrigger(row: AgentTriggerRow): Promise<boolean> {
+  async #publishStoredTrigger(
+    row: AgentTriggerRow,
+    hostCapabilities: Map<string, ReturnType<typeof resolveCapabilitySynced>>,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
     const trigger = agentTriggerRowToInfo(row)
     const agentDocId = unpackHmId(trigger.agentId)
     if (!agentDocId?.path?.length) return false
@@ -4147,13 +4167,21 @@ export class Service {
     const signer: HMSigner = {getPublicKey: async () => keyPair.principal, sign: (data) => keyPair.sign(data)}
     const publicKey = blobs.principalToString(keyPair.principal)
     const client = createSeedClient(this.#hmServerUrl)
-    const host = await client.request('Resource', agentDocId)
-    if (host.type !== 'document') throw new Error('the agent’s document is not readable')
     const space = agentDocId.uid
     const hostPath = '/' + agentDocId.path.join('/')
-    const hostCapability = await resolveCapabilitySynced(client, space, publicKey, hostPath)
+    const key = `${agentDocId.id}\n${publicKey}`
+    let hostAccess = hostCapabilities.get(key)
+    if (!hostAccess) {
+      hostAccess = resolveCapabilitySynced(client, space, publicKey, hostPath)
+      hostCapabilities.set(key, hostAccess)
+    }
+    const hostCapability = await hostAccess
     if (space !== publicKey && !hostCapability)
       throw new Error('the agent cannot write its document: give it write access from its People tab')
+    signal?.throwIfAborted()
+    // Read the current listing for each publish; earlier migrations may have added cards.
+    const host = await client.request('Resource', agentDocId)
+    if (host.type !== 'document') throw new Error('the agent’s document is not readable')
     const slug =
       trigger.name
         .toLowerCase()
@@ -4161,13 +4189,16 @@ export class Service {
         .replace(/^-+|-+$/g, '') || 'trigger'
     let path = `${hostPath}/${slug}`
     for (let attempt = 2; ; attempt += 1) {
+      signal?.throwIfAborted()
       const existing = await client.request('Resource', unpackHmId(`hm://${space}${path}`)!).catch(() => null)
       if (!existing || existing.type === 'not-found') break
       if (attempt > 50) throw new Error('no free path for the trigger')
       path = `${hostPath}/${slug}-${attempt}`
     }
+    signal?.throwIfAborted()
     const childId = unpackHmId(`hm://${space}${path}`)!
     const capability = await resolveCapability(client, space, publicKey, path)
+    signal?.throwIfAborted()
     // Accounts that are the agent's own become `self`, so the document keeps working when the
     // agent's primary account changes (its stored row named the account it had then).
     const own = definition ? agentSigningAccountUids(this.#db, trigger.account, definition) : []
@@ -4201,11 +4232,17 @@ export class Service {
       change: 'add',
       capability: hostCapability,
     })
-    await client.publish({blobs: [...created.blobs, ...fields.blobs, ...(embed ?? [])]})
-    stmt(
-      this.#db,
-      `UPDATE agent_triggers SET document_id = ?, document_version = ?, author = ?, updated_at = ? WHERE id = ?`,
-    ).run([childId.id, created.version, publicKey, Date.now(), trigger.id])
+    signal?.throwIfAborted()
+    this.#publishingMigratedTriggerDocuments.add(childId.id)
+    try {
+      await client.publish({blobs: [...created.blobs, ...fields.blobs, ...(embed ?? [])]})
+      stmt(
+        this.#db,
+        `UPDATE agent_triggers SET document_id = ?, document_version = ?, author = ?, updated_at = ? WHERE id = ?`,
+      ).run([childId.id, created.version, publicKey, Date.now(), trigger.id])
+    } finally {
+      this.#publishingMigratedTriggerDocuments.delete(childId.id)
+    }
     console.log('[Agents Triggers] Published a stored trigger as a document', {
       triggerId: trigger.id,
       documentId: childId.id,
@@ -16024,6 +16061,7 @@ function triggerIsDocumentMessage(documentId: string, verb: 'edit' | 'delete'): 
 
 /** How long a stored trigger that could not be published waits before the next try. */
 const TRIGGER_MIGRATION_RETRY_MS = 10 * 60_000
+const TRIGGER_MIGRATION_MAX_RETRY_MS = 4 * 60 * 60_000
 
 /** How long a trigger row linked to a document survives its host not listing it (propagation lag). */
 const TRIGGER_DOCUMENT_GRACE_MS = 10 * 60_000
