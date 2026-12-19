@@ -21,6 +21,7 @@ import {installWindowGuards} from './app-window-security'
 import {getDaemonState, subscribeDaemonState} from './daemon'
 import {childLogger, debug, info, isQuietNodeLogsEnabled, warn} from './logger'
 import {logWindowClose, logWindowOpen} from './memory-profiler-window'
+import {getStartupMarks, markStartup} from './startup-trace'
 import {
   getNewWindowRoute,
   mergeWindowNavState,
@@ -586,6 +587,13 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     trafficLightPosition: windowType.trafficLightPosition || undefined,
   })
 
+  markStartup('first-app-window-created')
+  browserWindow.once('show', () => {
+    const before = getStartupMarks().length
+    markStartup('first-window-shown')
+    markStartup('first-app-window-shown')
+    if (getStartupMarks().length > before) info('[STARTUP]: first app window shown', {marks: getStartupMarks()})
+  })
   debug('Window created', {windowId})
   setupWebBrowser(browserWindow, isWebBrowserEnabled, createBrowserArchiveDraft)
 
@@ -642,6 +650,7 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
 
   browserWindow.webContents.ipc.on('windowIsReady', (e) => {
     if (initalizedWindows.has(windowId)) return
+    markStartup('first-app-window-ready')
     browserWindow.show()
     initalizedWindows.add(windowId)
     completeWindowSessionRestore()
@@ -1067,6 +1076,8 @@ export function createLoadingWindow(): BrowserWindow {
   loadingWindow.webContents.ipc.on('windowIsReady', () => {
     if (loadingWindow && !loadingWindow.isDestroyed()) {
       loadingWindow.show()
+      markStartup('first-window-shown')
+      markStartup('loading-window-shown')
     }
   })
 

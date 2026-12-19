@@ -18,6 +18,7 @@ declare global {
     }
   }
 }
+import {markStartup} from './startup-trace'
 import * as Sentry from '@sentry/electron/main'
 import {app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, OpenDialogOptions, session, shell} from 'electron'
 import {performance} from 'perf_hooks'
@@ -77,6 +78,8 @@ import {
   logWindowOpen,
   logWindowClose,
 } from './memory-profiler-window'
+
+markStartup('main-modules-loaded')
 
 // Use 'hm' in production for OS protocol registration
 const OS_REGISTER_SCHEME = OS_PROTOCOL_SCHEME
@@ -249,6 +252,7 @@ async function startDaemonWithLoadingWindow(): Promise<void> {
     const networkConfig = getStoredNetworkConfig()
     logger.info('[MAIN]: Starting daemon with settings:', {embeddingEnabled, networkConfig})
     await startMainDaemon(embeddingEnabled, networkConfig)
+    markStartup('daemon-active')
     logger.info('[MAIN]: Daemon is ACTIVE')
   } finally {
     // Cleanup: unsubscribe if still subscribed
@@ -270,6 +274,7 @@ async function startDaemonWithLoadingWindow(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  markStartup('app-ready')
   // Install after native application initialization so macOS keeps the menu and accelerators.
   Menu.setApplicationMenu(createAppMenu())
   logger.debug('[MAIN]: Seed ready')
@@ -380,6 +385,7 @@ app.whenReady().then(async () => {
             logger.error('[MAIN]: Failed to create main window: ' + (e as Error).message)
           }
           isStartingUp = false
+          markStartup('startup-complete')
           logger.debug('[MAIN]: Startup complete, main window created')
           // Process cold start deep link if present
           if (coldStartDeepLinkUrl) {
@@ -390,6 +396,7 @@ app.whenReady().then(async () => {
         } else {
           await openInitialWindows()
           isStartingUp = false
+          markStartup('startup-complete')
           logger.debug('[MAIN]: Startup complete, initial windows opened')
           // Process cold start deep link if present
           if (coldStartDeepLinkUrl) {

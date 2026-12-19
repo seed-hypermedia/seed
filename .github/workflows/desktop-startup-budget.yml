@@ -1,0 +1,170 @@
+name: Desktop Startup Budget
+
+# Packages the desktop app on each platform and measures its cold start with
+# frontend/apps/desktop/scripts/measure-startup.mjs. A leg fails when the median time from
+# launching the executable to the first visible window exceeds the budget.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      budget-ms:
+        description: 'Budget for the median time to the first visible window (ms)'
+        required: false
+        default: '1000'
+      runs:
+        description: 'Measured launches per platform'
+        required: false
+        default: '7'
+  push:
+    branches:
+      - t3/desktop-cold-start
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  startup:
+    name: Startup on ${{ matrix.config.os }} @ ${{ matrix.config.arch }}
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: macos-15-xlarge
+            arch: arm64
+            goarch: arm64
+            daemon_name: aarch64-apple-darwin
+          - os: ubuntu-latest
+            arch: x64
+            goarch: amd64
+            daemon_name: x86_64-unknown-linux-gnu
+          # Same VS 2022 constraint as test-desktop.yml.
+          - os: windows-2022
+            arch: x64
+            goarch: amd64
+            daemon_name: x86_64-pc-windows-gnu
+    env:
+      BUDGET_MS: ${{ github.event.inputs.budget-ms || '1000' }}
+      RUNS: ${{ github.event.inputs.runs || '7' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Cache GGUF model
+        uses: actions/cache@v4
+        with:
+          path: backend/llm/backends/llamacpp/models/*.gguf
+          key: gguf-model-granite-v2
+          enableCrossOsArchive: true
+
+      - name: Download GGUF model (Unix)
+        if: ${{ !startsWith(matrix.config.os, 'windows') }}
+        run: |
+          if [ ! -f backend/llm/backends/llamacpp/models/granite-embedding-107m-multilingual-Q8_0.gguf ]; then
+            mkdir -p backend/llm/backends/llamacpp/models
+            curl -fSL -o backend/llm/backends/llamacpp/models/granite-embedding-107m-multilingual-Q8_0.gguf \
+              "https://huggingface.co/keisuke-miyako/granite-embedding-107m-multilingual-gguf-q8_0/resolve/main/granite-embedding-107m-multilingual-Q8_0.gguf?download=true"
+          fi
+
+      - name: Download GGUF model (Windows)
+        if: startsWith(matrix.config.os, 'windows')
+        shell: pwsh
+        run: |
+          $modelPath = "backend/llm/backends/llamacpp/models/granite-embedding-107m-multilingual-Q8_0.gguf"
+          if (-not (Test-Path $modelPath)) {
+            New-Item -ItemType Directory -Force -Path "backend/llm/backends/llamacpp/models"
+            Invoke-WebRequest -Uri "https://huggingface.co/keisuke-miyako/granite-embedding-107m-multilingual-gguf-q8_0/resolve/main/granite-embedding-107m-multilingual-Q8_0.gguf?download=true" -OutFile $modelPath
+          }
+
+      - uses: ./.github/actions/ci-setup
+        with:
+          matrix-os: ${{ matrix.config.os }}
+
+      - name: Build Backend (Unix)
+        if: ${{ !startsWith(matrix.config.os, 'windows') }}
+        run: |
+          mkdir -p plz-out/bin/backend
+          go build -o plz-out/bin/backend/seed-daemon-${{ matrix.config.daemon_name }} ./backend/cmd/seed-daemon
+        env:
+          GOARCH: ${{ matrix.config.goarch }}
+          CGO_ENABLED: 1
+          LIBRARY_PATH: ${{ github.workspace }}/backend/util/llama-go
+          C_INCLUDE_PATH: ${{ github.workspace }}/backend/util/llama-go
+
+      - name: Build Backend (Windows)
+        if: startsWith(matrix.config.os, 'windows')
+        run: |
+          mkdir -p plz-out/bin/backend
+          go build -o plz-out/bin/backend/seed-daemon-${{ matrix.config.daemon_name }}.exe ./backend/cmd/seed-daemon
+        env:
+          GOOS: 'windows'
+          GOARCH: ${{ matrix.config.goarch }}
+          CGO_ENABLED: 1
+          LIBRARY_PATH: ${{ github.workspace }}/backend/util/llama-go
+          C_INCLUDE_PATH: ${{ github.workspace }}/backend/util/llama-go
+
+      - name: Set temporal version in package.json
+        run: node scripts/set-desktop-version.mjs
+        env:
+          VITE_VERSION: '100.0.0'
+
+      # A production build (no NODE_ENV=test), on ports and an app-data name of its own.
+      - name: Package
+        shell: bash
+        run: pnpm desktop:package --arch=${{ matrix.config.arch }}
+        env:
+          DAEMON_NAME:
+            ${{ startsWith(matrix.config.os, 'windows') && format('{0}.exe', matrix.config.daemon_name) ||
+            matrix.config.daemon_name }}
+          VITE_VERSION: '100.0.0'
+          VITE_DESKTOP_APPDATA: 'Seed-startup-bench'
+          VITE_DESKTOP_P2P_PORT: '59100'
+          VITE_DESKTOP_HTTP_PORT: '59101'
+          VITE_DESKTOP_GRPC_PORT: '59102'
+          VITE_DESKTOP_API_PORT: '59104'
+          VITE_DESKTOP_HOSTNAME: 'http://localhost'
+
+      - name: Measure startup (Linux)
+        if: startsWith(matrix.config.os, 'ubuntu')
+        run: |
+          sudo apt-get install -y xvfb
+          sandbox=$(ls frontend/apps/desktop/out/*-linux-*/chrome-sandbox)
+          sudo chown root:root "$sandbox" && sudo chmod 4755 "$sandbox"
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" \
+            node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS" --json startup-${{ matrix.config.daemon_name }}.json
+        # The harness keeps each launch's log and trace under the temp dir; they are uploaded below.
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      - name: Measure startup (macOS, Windows)
+        if: ${{ !startsWith(matrix.config.os, 'ubuntu') }}
+        shell: bash
+        run:
+          node frontend/apps/desktop/scripts/measure-startup.mjs --runs "$RUNS" --warmup 1 --budget-ms "$BUDGET_MS"
+          --json startup-${{ matrix.config.daemon_name }}.json
+        # The harness keeps each launch's log and trace under the temp dir; they are uploaded below.
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startup-${{ matrix.config.daemon_name }}
+          path: |
+            startup-${{ matrix.config.daemon_name }}.json
+            ${{ runner.temp }}/seed-startup-*/*.log
+            ${{ runner.temp }}/seed-startup-*/*.jsonl
