@@ -87,28 +87,31 @@ function makeDeps(overrides: Partial<StartupDeps> = {}): StartupDeps & {
 }
 
 describe('runStartup', () => {
-  it('opens windows without waiting for the daemon (cold-start guard): restoreWindows runs before daemon resolves; showLoadingWindow/openGate/listAccountIds not called until it does', async () => {
+  it('opens windows without waiting for the daemon (cold-start guard): restoreWindows runs before startDaemon is called; showLoadingWindow/openGate/listAccountIds not called until the daemon resolves', async () => {
     const d = makeDeps()
     const promise = runStartup(d)
-    // Let microtasks flush so the synchronous prefix runs.
+    // Let microtasks flush so loadDrafts + restoreWindows run and startDaemon is called.
+    await Promise.resolve()
+    await Promise.resolve()
     await Promise.resolve()
     await Promise.resolve()
 
-    // Before the daemon resolves, drafts and windows should have been restored.
+    // restoreWindows ran before startDaemon was called.
     expect(d.calls).toContain('loadDrafts')
     expect(d.calls).toContain('restoreWindows')
+    expect(d.calls.indexOf('restoreWindows')).toBeLessThan(d.calls.indexOf('startDaemon'))
+
+    // Not yet: the daemon never resolves.
     expect(d.calls).not.toContain('showLoadingWindow')
     expect(d.calls).not.toContain('openGate')
     expect(d.calls).not.toContain('listAccountIds')
-    // startDaemon was called but never resolves.
-    expect(d.calls).toContain('startDaemon')
 
     // Let the daemon never resolve; the promise stays pending (no unhandled rejection).
     const settled = await Promise.race([promise.then(() => true), Promise.resolve(false)])
     expect(settled).toBe(false)
   })
 
-  it('fast path happy order: loadDrafts → restoreWindows before daemon; onDaemonReady → listAccountIds → openGate → applyAccounts after', async () => {
+  it('fast path happy order: loadDrafts → restoreWindows → startDaemon; onDaemonReady → listAccountIds → openGate → applyAccounts after', async () => {
     const d = makeDeps()
     const promise = runStartup(d)
     await Promise.resolve()
@@ -123,6 +126,8 @@ describe('runStartup', () => {
     await promise
 
     const after = d.calls.slice()
+    // In the fast path, restoreWindows is called before startDaemon.
+    expect(after.indexOf('restoreWindows')).toBeLessThan(after.indexOf('startDaemon'))
     const onReadyIdx = after.indexOf('onDaemonReady')
     const listIdx = after.indexOf('listAccountIds')
     const gateIdx = after.indexOf('openGate')
@@ -160,7 +165,7 @@ describe('runStartup', () => {
     expect(d.calls).toContain('closeLoadingWindow')
   })
 
-  it('legacy via isVersionChanged: showLoadingWindow before daemon, restoreWindows never called; after: loadDrafts, onDaemonReady, listAccountIds, openGate, closeLoadingWindow, openWindowsForAccounts', async () => {
+  it('legacy via isVersionChanged: showLoadingWindow before daemon, startDaemon before loadDrafts, restoreWindows never called; after: loadDrafts, onDaemonReady, listAccountIds, openGate, closeLoadingWindow, openWindowsForAccounts', async () => {
     const d = makeDeps({isVersionChanged: () => true})
     const promise = runStartup(d)
     await Promise.resolve()
@@ -174,6 +179,8 @@ describe('runStartup', () => {
     await promise
 
     const after = d.calls
+    // In the legacy path, startDaemon is called before loadDrafts (loadDrafts runs after the daemon resolves).
+    expect(after.indexOf('startDaemon')).toBeLessThan(after.indexOf('loadDrafts'))
     expect(after).toContain('loadDrafts')
     const onReadyIdx = after.indexOf('onDaemonReady')
     const listIdx = after.indexOf('listAccountIds')
@@ -213,8 +220,27 @@ describe('runStartup', () => {
     const promise = runStartup(d)
     await Promise.resolve()
     await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
 
     d.daemonDeferred.reject(new Error('daemon boom'))
     await expect(promise).rejects.toThrow('daemon boom')
+  })
+
+  it('restoreWindows rejects → runStartup rejects and the daemon-state subscription is released', async () => {
+    const d = makeDeps({
+      restoreWindows: async () => {
+        throw new Error('restore boom')
+      },
+    })
+    const promise = runStartup(d)
+
+    await expect(promise).rejects.toThrow('restore boom')
+    // The subscription was released (unsubscribe called in the finally block).
+    expect(d.calls).toContain('unsubscribe')
+    // startDaemon was never called (restoreWindows threw before it).
+    expect(d.calls).not.toContain('startDaemon')
+    expect(d.calls).not.toContain('onDaemonReady')
+    expect(d.calls).not.toContain('openGate')
   })
 })
