@@ -22,7 +22,7 @@ on:
         default: '7'
   push:
     branches:
-      - t3/desktop-cold-start
+      - t3/desktop-cold-start-baseline
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -111,6 +111,20 @@ jobs:
           CGO_ENABLED: 1
           LIBRARY_PATH: ${{ github.workspace }}/backend/util/llama-go
           C_INCLUDE_PATH: ${{ github.workspace }}/backend/util/llama-go
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      # forge.config.ts requires the local app environment binary in CI; the app starts it after the
+      # daemon, as in a release build.
+      - name: Build Agents Server
+        shell: bash
+        run: |
+          cd apps
+          bun install --frozen-lockfile
+          bun scripts/build-binary.ts --target=${{ matrix.config.daemon_name }}
 
       - name: Set temporal version in package.json
         run: node scripts/set-desktop-version.mjs
