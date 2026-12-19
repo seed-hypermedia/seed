@@ -20,9 +20,6 @@ on:
         description: 'Measured launches per platform'
         required: false
         default: '7'
-  push:
-    branches:
-      - t3/desktop-cold-start
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
