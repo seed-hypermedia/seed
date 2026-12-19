@@ -139,11 +139,13 @@ jobs:
         env:
           VITE_VERSION: '100.0.0'
 
-      # A production build (no NODE_ENV=test), on ports and an app-data name of its own.
+      # A production build (no NODE_ENV=test), on ports and an app-data name of its own. CI is
+      # cleared so forge.config.ts skips release signing, which needs the release certificates.
       - name: Package
         shell: bash
         run: pnpm desktop:package --arch=${{ matrix.config.arch }}
         env:
+          CI: ''
           NODE_OPTIONS: --max-old-space-size=8192
           DAEMON_NAME:
             ${{ startsWith(matrix.config.os, 'windows') && format('{0}.exe', matrix.config.daemon_name) ||
@@ -155,6 +157,11 @@ jobs:
           VITE_DESKTOP_GRPC_PORT: '59102'
           VITE_DESKTOP_API_PORT: '59104'
           VITE_DESKTOP_HOSTNAME: 'http://localhost'
+
+      # Unsigned arm64 binaries do not run; an ad-hoc signature is enough to launch the app.
+      - name: Ad-hoc sign (macOS)
+        if: startsWith(matrix.config.os, 'macos')
+        run: codesign --force --deep --sign - frontend/apps/desktop/out/*-darwin-*/*.app
 
       - name: Measure startup (Linux)
         if: startsWith(matrix.config.os, 'ubuntu')
