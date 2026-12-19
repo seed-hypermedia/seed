@@ -102,6 +102,7 @@ jobs:
 
       - name: Build Backend (Windows)
         if: startsWith(matrix.config.os, 'windows')
+        shell: bash
         run: |
           mkdir -p plz-out/bin/backend
           go build -o plz-out/bin/backend/seed-daemon-${{ matrix.config.daemon_name }}.exe ./backend/cmd/seed-daemon
@@ -109,8 +110,15 @@ jobs:
           GOOS: 'windows'
           GOARCH: ${{ matrix.config.goarch }}
           CGO_ENABLED: 1
+          CGO_LDFLAGS: -static-libgcc -static-libstdc++
           LIBRARY_PATH: ${{ github.workspace }}/backend/util/llama-go
           C_INCLUDE_PATH: ${{ github.workspace }}/backend/util/llama-go
+
+      # Same as release-desktop.yml: forge ships this DLL next to the daemon.
+      - name: Stage Windows runtime DLL
+        if: startsWith(matrix.config.os, 'windows')
+        shell: bash
+        run: cp "$(gcc -print-file-name=libwinpthread-1.dll)" plz-out/bin/backend/libwinpthread-1.dll
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -136,6 +144,7 @@ jobs:
         shell: bash
         run: pnpm desktop:package --arch=${{ matrix.config.arch }}
         env:
+          NODE_OPTIONS: --max-old-space-size=8192
           DAEMON_NAME:
             ${{ startsWith(matrix.config.os, 'windows') && format('{0}.exe', matrix.config.daemon_name) ||
             matrix.config.daemon_name }}
