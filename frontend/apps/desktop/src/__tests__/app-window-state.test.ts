@@ -12,6 +12,7 @@ vi.mock('electron', async () => {
       setWindowOpenHandler: vi.fn(),
       send: vi.fn(),
     })
+    private visible = false
     constructor(public bounds: Record<string, number>) {
       super()
     }
@@ -30,11 +31,20 @@ vi.mock('electron', async () => {
     isMinimized() {
       return false
     }
+    isVisible() {
+      return this.visible
+    }
     focus() {
       BrowserWindow.focused = this
       this.emit('focus')
     }
-    show() {}
+    show() {
+      this.visible = true
+      this.emit('show')
+    }
+    hide() {
+      this.visible = false
+    }
     restore() {}
     close() {
       if (BrowserWindow.focused === this) BrowserWindow.focused = null
@@ -85,6 +95,9 @@ import {
   getFocusedWindowNewWindowRoute,
   getWindowNavState,
   getWindowsState,
+  holdAppWindows,
+  releaseAppWindows,
+  reconcileWindowIdentities,
 } from '../app-windows'
 
 beforeEach(() => {
@@ -365,5 +378,78 @@ describe('session restoration checkpoint', () => {
     beginWindowSessionRestore()
     expect(appStore.set).not.toHaveBeenCalledWith('WindowRestoreCheckpoint-v001', expect.anything())
     finishWindowSessionRestore([])
+  })
+})
+
+describe('immediate window showing', () => {
+  it('createAppWindow shows the window immediately (show called once)', () => {
+    const window = createAppWindow({id: 'w1', routes: [defaultRoute]})
+    expect(window.isVisible()).toBe(true)
+  })
+
+  it('a later ready-to-show does not call show again', () => {
+    const window = createAppWindow({id: 'w2', routes: [defaultRoute]})
+    const showSpy = vi.spyOn(window, 'show')
+    window.emit('ready-to-show')
+    expect(showSpy).not.toHaveBeenCalled()
+  })
+
+  it('a later windowIsReady does not call show again', () => {
+    const window = createAppWindow({id: 'w3', routes: [defaultRoute]})
+    const showSpy = vi.spyOn(window, 'show')
+    window.webContents.ipc.emit('windowIsReady', {})
+    expect(showSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('holdAppWindows / releaseAppWindows', () => {
+  it('holdAppWindows hides visible windows', () => {
+    const window = createAppWindow({id: 'h1', routes: [defaultRoute]})
+    expect(window.isVisible()).toBe(true)
+    holdAppWindows()
+    expect(window.isVisible()).toBe(false)
+  })
+
+  it('a window created while held is not shown', () => {
+    holdAppWindows()
+    const window = createAppWindow({id: 'h2', routes: [defaultRoute]})
+    expect(window.isVisible()).toBe(false)
+    releaseAppWindows()
+    // After release, the window (recorded as ready-to-show on creation) becomes visible.
+    expect(window.isVisible()).toBe(true)
+  })
+
+  it('releaseAppWindows shows both previously-hidden and newly-created windows', () => {
+    const first = createAppWindow({id: 'h3', routes: [defaultRoute]})
+    holdAppWindows()
+    expect(first.isVisible()).toBe(false)
+    const second = createAppWindow({id: 'h4', routes: [defaultRoute]})
+    expect(second.isVisible()).toBe(false)
+    releaseAppWindows()
+    expect(first.isVisible()).toBe(true)
+    expect(second.isVisible()).toBe(true)
+  })
+})
+
+describe('reconcileWindowIdentities', () => {
+  it('sends selectedIdentityChanged only to the window whose identity is invalid and updates its persisted state', () => {
+    const valid = createAppWindow({id: 'r1', routes: [defaultRoute], selectedIdentity: 'account-1'})
+    const invalid = createAppWindow({id: 'r2', routes: [defaultRoute], selectedIdentity: 'deleted-account'})
+    const validSend = vi.spyOn(valid.webContents, 'send')
+    const invalidSend = vi.spyOn(invalid.webContents, 'send')
+
+    reconcileWindowIdentities(['account-1', 'account-2'])
+
+    // The valid window's identity is unchanged — no event, no persisted state update for it.
+    expect(validSend).not.toHaveBeenCalled()
+    // The invalid window is reconciled to the first available account.
+    expect(invalidSend).toHaveBeenCalledWith('appWindowEvent', {
+      type: 'selectedIdentityChanged',
+      selectedIdentity: 'account-1',
+    })
+    expect(getWindowNavState().r2.selectedIdentity).toBe('account-1')
+    expect(getWindowsState().r2).toMatchObject({selectedIdentity: 'account-1'})
+    // The valid window's persisted state is unchanged.
+    expect(getWindowsState().r1).toMatchObject({selectedIdentity: 'account-1'})
   })
 })

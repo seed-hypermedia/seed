@@ -17,6 +17,7 @@ import path from 'path'
 import z from 'zod'
 import {deleteAccount} from './app-account-management'
 import {getDaemonState, restartDaemon, subscribeDaemonState} from './daemon'
+import {isStartupGateOpen} from './app-startup-gate'
 import {commentsApi} from './app-comments'
 import {diagnosisApi} from './app-diagnosis'
 import {documentCardCleanupApi, startDocumentCardCleanupCoordinator} from './app-document-card-cleanup'
@@ -176,8 +177,18 @@ export function getDefaultStartupRoute(): NavRoute {
 }
 
 export async function openInitialWindows() {
-  const windowsState = getWindowsState()
   await getFirstAvailableAccount()
+  await restoreSavedWindows()
+  void startShapeHome()
+}
+
+/**
+ * Restores saved windows from the persisted session without resolving accounts or starting shape
+ * home. Returns restoredSaved = true when there were saved entries and they were restored without
+ * error. Used by the fast startup path to open windows before the daemon is ready.
+ */
+export async function restoreSavedWindows(): Promise<{restoredSaved: boolean}> {
+  const windowsState = getWindowsState()
   try {
     // Resolve all identities before changing the saved session or mounting any editor.
     const reconciled = reconcileSavedWindows(windowsState, getListedDraft)
@@ -185,15 +196,15 @@ export async function openInitialWindows() {
     const entries = Object.entries(reconciled.windows)
     if (!entries.length) {
       await trpc.createAppWindow({routes: [getDefaultStartupRoute()]})
-    } else {
-      // Stable restoration order also reserves ownership before the next window is created.
-      for (const [windowId, window] of entries) {
-        await trpc.createAppWindow({...window, bounds: window.bounds ?? undefined, id: windowId})
-      }
+      return {restoredSaved: false}
+    }
+    // Stable restoration order also reserves ownership before the next window is created.
+    for (const [windowId, window] of entries) {
+      await trpc.createAppWindow({...window, bounds: window.bounds ?? undefined, id: windowId})
     }
     finishWindowSessionRestore(Array.from(getAllWindows().keys()))
     if (reconciled.removed.length) log.info('[MAIN]: Reconciled duplicate saved windows', {removed: reconciled.removed})
-    void startShapeHome()
+    return {restoredSaved: true}
   } catch (error) {
     log.error('[MAIN]: Could not restore saved windows; original session retained', {error: String(error)})
     // Keep the saved session recoverable even when an old draft cannot be resolved.
@@ -203,7 +214,7 @@ export async function openInitialWindows() {
       'Could not restore windows',
       'Your saved session has been preserved for the next restart. ' + String(error),
     )
-    void startShapeHome()
+    return {restoredSaved: false}
   }
 }
 
@@ -221,8 +232,12 @@ export async function openRoute(route: NavRoute) {
   }
 }
 
-// Helper function to get first available account
+// Helper function to get first available account.
+// Before the startup gate opens, skip the daemon round-trip and leave availableAccountIds alone
+// (null) so createAppWindow trusts the persisted identity. This removes 3 serialized listKeys
+// calls from the window-creation path during cold start.
 async function getFirstAvailableAccount(): Promise<string | null> {
+  if (!isStartupGateOpen()) return null
   try {
     const keys = await grpcClient.daemon.listKeys({})
     const accountIds = keys.keys.map((key) => key.publicKey).filter(Boolean)

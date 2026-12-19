@@ -5,6 +5,7 @@ import {contextBridge, ipcRenderer} from 'electron'
 import {exposeElectronTRPC} from 'electron-trpc/main'
 // import directly from this deep path for shared/utils/stream! Bad things happen if you try to directly import from @shm/shared
 import {eventStream, writeableStateStream} from '@shm/shared/utils/stream'
+import {bufferedEventStream} from './utils/buffered-event-stream'
 import type {OnboardingFormData, OnboardingState, OnboardingStep} from './app-onboarding'
 import {GoDaemonState} from './daemon'
 import {UpdateStatus} from './types/updater-types'
@@ -51,7 +52,10 @@ process.once('loaded', async () => {
 // const [updateInitNavState, initNavState] =
 //   writeableStateStream<NavState | null>(null)
 
-const [dispatchAppWindow, appWindowEvents] = eventStream<AppWindowEvent>()
+// appWindowEvents uses a buffered stream so events the main process sends before the renderer
+// subscribes (while the renderer bundle is still loading) are queued and flushed in order to the
+// first subscriber. chatStreamEvents stays unbuffered (it is only consumed after the app is up).
+const [dispatchAppWindow, appWindowEvents] = bufferedEventStream<AppWindowEvent>()
 const [dispatchChatStream, chatStreamEvents] = eventStream<any>()
 
 contextBridge.exposeInMainWorld('appWindowEvents', appWindowEvents)

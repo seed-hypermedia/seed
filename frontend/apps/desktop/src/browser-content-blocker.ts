@@ -4,13 +4,32 @@ import {mkdirSync, readFileSync, renameSync, statSync, writeFileSync} from 'node
 import {join} from 'node:path'
 import {z} from 'zod'
 import {browserListRefreshInterval, readBrowserFeed} from './browser-blocklist'
-import bundled from './browser-filter-lists/engine.json'
 
 const filterLimit = 8 * 1024 * 1024
 const engineLimit = 16 * 1024 * 1024
 const feeds = ['https://easylist.to/easylist/easylist.txt', 'https://easylist.to/easylist/easyprivacy.txt']
 const preferenceKey = 'browser-allow-trackers'
 const cacheSchema = z.object({checkedAt: z.number().finite().nonnegative(), engine: z.string()})
+
+/**
+ * Resolves the path to the bundled filter engine JSON.
+ *
+ * In production the vite build emits the engine as a sibling asset `browser-filter-engine.json`
+ * next to main.js (see vite.main.config.mts). In dev/test that asset is absent, so we fall back to
+ * the original source file under `browser-filter-lists/engine.json`. Exported so tests can mock it.
+ */
+export function resolveBundledEnginePath(): string {
+  const emitted = join(__dirname, 'browser-filter-engine.json')
+  try {
+    if (statSync(emitted).isFile()) return emitted
+  } catch {}
+  return join(__dirname, 'browser-filter-lists', 'engine.json')
+}
+
+/** Reads and parses the bundled engine JSON (the `{engine: <base64>}` snapshot). */
+function readBundledEngine(): {engine: string} {
+  return JSON.parse(readFileSync(resolveBundledEnginePath(), 'utf8'))
+}
 
 /** Main-process app store subset used for per-origin preferences. */
 export type BrowserBlockingStore = {get(key: string): unknown; set(key: string, value: unknown): void}
@@ -41,10 +60,12 @@ export class BrowserContentBlocker {
 
   /**
    * The bundled snapshot is several megabytes; it is deserialized on first use, so the module-level
-   * singleton costs nothing until the web browser is actually set up.
+   * singleton costs nothing until the web browser is actually set up. Loaded lazily from disk so the
+   * 5.6 MB base64 string is not inlined into the main bundle.
    */
   private get engine(): FiltersEngine {
-    if (!this.loadedEngine) this.loadedEngine = FiltersEngine.deserialize(Buffer.from(bundled.engine, 'base64'))
+    if (!this.loadedEngine)
+      this.loadedEngine = FiltersEngine.deserialize(Buffer.from(readBundledEngine().engine, 'base64'))
     return this.loadedEngine
   }
 

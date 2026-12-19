@@ -101,3 +101,30 @@ export function mergeWindowNavState(
 export function getNewWindowRoute(sidebarSpaceUid: string | null | undefined): NavRoute {
   return sidebarSpaceUid ? {key: 'document', id: hmId(sidebarSpaceUid)} : defaultRoute
 }
+
+/**
+ * Plans which windows need their selected identity updated once the daemon's account list is known.
+ *
+ * For each saved window, resolves the identity against the now-known account list and the globally
+ * persisted identity. Only windows whose identity actually changes are returned. A window whose
+ * resolved identity equals its current `selectedIdentity` (treating undefined as null) is omitted.
+ */
+export function planWindowIdentityReconciliation(
+  windowNavState: Record<string, WindowNavState>,
+  accountIds: string[],
+  persistedSelectedIdentity: string | null,
+): Array<{windowId: string; selectedIdentity: string | null}> {
+  const changes: Array<{windowId: string; selectedIdentity: string | null}> = []
+  for (const [windowId, nav] of Object.entries(windowNavState)) {
+    const current = nav.selectedIdentity ?? null
+    const next = resolveSelectedIdentityForWindow({
+      availableAccountIds: accountIds,
+      inputSelectedIdentity: nav.selectedIdentity ?? null,
+      persistedSelectedIdentity,
+    })
+    if (next !== current) {
+      changes.push({windowId, selectedIdentity: next})
+    }
+  }
+  return changes
+}

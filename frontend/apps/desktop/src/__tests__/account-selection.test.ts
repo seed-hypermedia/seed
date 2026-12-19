@@ -5,6 +5,7 @@ import {
   getNewWindowRoute,
   getSelectedIdentityFromWindowState,
   mergeWindowNavState,
+  planWindowIdentityReconciliation,
   resolveSelectedIdentityForWindow,
   type WindowNavState,
 } from '../utils/account-selection'
@@ -308,5 +309,94 @@ describe('mergeWindowNavState sidebarSpaceUid', () => {
 
     expect(mergeWindowNavState(currentState, {sidebarSpaceUid: 'space-2'}).sidebarSpaceUid).toBe('space-2')
     expect(mergeWindowNavState(currentState, {sidebarSpaceUid: null}).sidebarSpaceUid).toBe(null)
+  })
+})
+
+describe('planWindowIdentityReconciliation', () => {
+  const baseWindow = (selectedIdentity?: string | null): WindowNavState => ({
+    routes: [],
+    routeIndex: 0,
+    sidebarLocked: true,
+    sidebarWidth: 15,
+    accessoryWidth: 20,
+    selectedIdentity: selectedIdentity ?? null,
+  })
+
+  it('returns an empty array when no windows need changing', () => {
+    const windowNavState = {
+      'w-1': baseWindow('account-1'),
+      'w-2': baseWindow('account-2'),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-1', 'account-2'], null)).toEqual([])
+  })
+
+  it('resolves an invalid identity to the first available account', () => {
+    const windowNavState = {
+      'w-1': baseWindow('deleted-account'),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-1', 'account-2'], null)).toEqual([
+      {windowId: 'w-1', selectedIdentity: 'account-1'},
+    ])
+  })
+
+  it('omits a window whose resolved identity equals its current identity (treating undefined as null)', () => {
+    const windowNavState = {
+      // w-1 has undefined selectedIdentity; with zero accounts and no persisted, resolves to null,
+      // which equals undefined ?? null = null, so it is omitted.
+      'w-1': {...baseWindow(), selectedIdentity: undefined} as WindowNavState,
+      // w-2 has null selectedIdentity; with zero accounts and no persisted, resolves to null, omitted.
+      'w-2': baseWindow(null),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, [], null)).toEqual([])
+  })
+
+  it('treats undefined selectedIdentity as null when comparing (undefined with zero accounts is omitted)', () => {
+    const windowNavState = {
+      'w-1': {...baseWindow('account-1'), selectedIdentity: undefined} as WindowNavState,
+    }
+    // undefined ?? null = null; with accounts available, null resolves to the first account,
+    // so it IS a change.
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-1'], null)).toEqual([
+      {windowId: 'w-1', selectedIdentity: 'account-1'},
+    ])
+  })
+
+  it('resolves a null identity to the first available account when accounts exist', () => {
+    const windowNavState = {
+      'w-1': baseWindow(null),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-1'], null)).toEqual([
+      {windowId: 'w-1', selectedIdentity: 'account-1'},
+    ])
+  })
+
+  it('resolves a set identity to null when there are zero accounts', () => {
+    const windowNavState = {
+      'w-1': baseWindow('account-1'),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, [], null)).toEqual([
+      {windowId: 'w-1', selectedIdentity: null},
+    ])
+  })
+
+  it('uses the persisted identity as a fallback when the current one is invalid', () => {
+    const windowNavState = {
+      'w-1': baseWindow('deleted-account'),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-2'], 'account-2')).toEqual([
+      {windowId: 'w-1', selectedIdentity: 'account-2'},
+    ])
+  })
+
+  it('returns changes for multiple windows in entry order', () => {
+    const windowNavState = {
+      'w-1': baseWindow('deleted'),
+      'w-2': baseWindow('account-2'),
+      'w-3': baseWindow(null),
+    }
+    expect(planWindowIdentityReconciliation(windowNavState, ['account-1', 'account-2'], null)).toEqual([
+      {windowId: 'w-1', selectedIdentity: 'account-1'},
+      {windowId: 'w-3', selectedIdentity: 'account-1'},
+    ])
   })
 })

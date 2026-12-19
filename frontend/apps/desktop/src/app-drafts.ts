@@ -67,6 +67,23 @@ const MAX_DRAFT_BACKUPS = 20
 let draftIndex: HMListedDraft[] | undefined = undefined
 
 /**
+ * True only when the legacy draft migration path needs the daemon: the draft index file does not
+ * exist AND the drafts directory contains at least one `.json` file. A missing or empty drafts dir
+ * is a fresh install (no migration needed). Only the legacy migration calls the daemon (to resolve
+ * edit deps), so this gates the slow/legacy startup path.
+ */
+export async function draftsNeedDaemonMigration(): Promise<boolean> {
+  if (await fs.stat(draftIndexPath).catch(() => false)) return false
+  let files: string[]
+  try {
+    files = await fs.readdir(draftsDir)
+  } catch {
+    return false
+  }
+  return files.some((file) => file.endsWith('.json'))
+}
+
+/**
  * Map from draft ID → filename on disk.
  * Needed because filenames include a slug prefix that can change.
  */

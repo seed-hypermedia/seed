@@ -8,6 +8,7 @@ import {userDataPath} from './app-paths'
 import {getDaemonBinaryPath} from './daemon-path'
 import {waitForDaemonActive} from './daemon-readiness'
 import * as log from './logger'
+import {markStartup} from './startup-trace'
 import {startPerfDebugFromLogLine} from './perf-debug-hooks'
 import {forceKillChildProcess} from './win32-process'
 
@@ -279,6 +280,7 @@ export async function startMainDaemon(
 
   const args = buildDaemonArguments(currentEmbeddingEnabled, currentTestnetName)
   await spawnDaemonProcess(args)
+  markStartup('daemon-spawned')
 
   app.addListener('will-quit', () => {
     log.debug('App will quit')

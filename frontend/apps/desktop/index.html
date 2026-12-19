@@ -4,9 +4,69 @@
     <meta charset="UTF-8" />
     <title>Seed Hypermedia App</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style>
+      #seed-startup-skeleton {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        width: 100vw;
+        height: 100vh;
+      }
+      #seed-startup-skeleton .seed-skeleton-bar {
+        height: 40px;
+        flex: 0 0 auto;
+        -webkit-app-region: drag;
+      }
+      #seed-startup-skeleton .seed-skeleton-body {
+        flex: 1 1 auto;
+      }
+      #seed-startup-skeleton .seed-skeleton-footer {
+        height: 24px;
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        color: rgba(128, 128, 128, 0.6);
+        font-family:
+          system-ui,
+          -apple-system,
+          sans-serif;
+        font-size: 11px;
+        user-select: none;
+      }
+      #seed-startup-skeleton .seed-skeleton-spinner {
+        width: 12px;
+        height: 12px;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: seed-skeleton-spin 0.8s linear infinite;
+      }
+      @keyframes seed-skeleton-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #seed-startup-skeleton .seed-skeleton-spinner {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="seed-startup-skeleton">
+        <div class="seed-skeleton-bar"></div>
+        <div class="seed-skeleton-body"></div>
+        <div class="seed-skeleton-footer">
+          <span class="seed-skeleton-spinner"></span>
+          <span>Starting Seed…</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/renderer.ts"></script>
   </body>
 </html>

@@ -38,6 +38,7 @@ import {labelOfQueryKey} from '@shm/shared/models/query-keys'
 import {ReadOnlyViewerProvider} from '@shm/shared/readonly-viewer-context'
 import {windowContainerStyles} from '@shm/ui/container'
 import {cn} from '@shm/ui/utils'
+import {StartupShell} from './components/startup-shell'
 
 const logger = {
   log: wrapLogger(console.log),
@@ -420,7 +421,7 @@ function MainApp({}: {}) {
       </div>
     )
   } else {
-    return <SpinnerWithText message={'We are doing some housekeeping.\nDo not close this window!'} delay={1000} />
+    return <StartupShell daemonState={daemonState} appInfo={appInfo} windowUtils={windowUtils} />
   }
 }
 

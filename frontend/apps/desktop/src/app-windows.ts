@@ -19,12 +19,14 @@ import {appStore} from './app-store.mjs'
 import type {AppWindowPolicy} from './app-window-policy'
 import {installWindowGuards} from './app-window-security'
 import {getDaemonState, subscribeDaemonState} from './daemon'
+import {getWindowDaemonState, subscribeWindowDaemonState} from './app-startup-gate'
 import {childLogger, debug, info, isQuietNodeLogsEnabled, warn} from './logger'
 import {logWindowClose, logWindowOpen} from './memory-profiler-window'
 import {getStartupMarks, markStartup} from './startup-trace'
 import {
   getNewWindowRoute,
   mergeWindowNavState,
+  planWindowIdentityReconciliation,
   resolveSelectedIdentityForWindow,
   type WindowNavState,
 } from './utils/account-selection'
@@ -205,6 +207,16 @@ let restorePrepared = false
 const LAST_SELECTED_IDENTITY_STORAGE_KEY = 'LastSelectedIdentity-v001'
 
 const initalizedWindows = new Set<string>()
+
+// Windows that are eligible to show (shown immediately on creation, or once ready-to-show /
+// windowIsReady fires after a hold). Used by hold/release to decide which windows to re-show
+// after a migration-induced hold.
+const readyToShowWindows = new Set<string>()
+
+// When true, app windows are held hidden (e.g. during a daemon migration detected mid-fast-path).
+// A window that becomes eligible to show while held is recorded but not shown until
+// releaseAppWindows().
+let appWindowsHeld = false
 
 let windowsState =
   (appStore.get(WINDOW_STATE_STORAGE_KEY) as Record<string, AppWindow>) || ({} as Record<string, AppWindow>)
@@ -462,6 +474,47 @@ export function dispatchAllWindowsAppEvent(event: AppWindowEvent) {
   })
 }
 
+/**
+ * Holds app windows hidden (e.g. when a daemon migration is detected mid-fast-path). Every visible
+ * app window is hidden; windows that become eligible to show afterwards are recorded but not shown
+ * until releaseAppWindows().
+ */
+export function holdAppWindows(): void {
+  if (appWindowsHeld) return
+  appWindowsHeld = true
+  allWindows.forEach((window) => {
+    if (!window.isDestroyed() && window.isVisible()) window.hide()
+  })
+}
+
+/** Releases held app windows, re-showing every eligible window that still exists. */
+export function releaseAppWindows(): void {
+  if (!appWindowsHeld) return
+  appWindowsHeld = false
+  allWindows.forEach((window, windowId) => {
+    if (window.isDestroyed()) return
+    if (readyToShowWindows.has(windowId)) window.show()
+  })
+}
+
+/**
+ * Reconciles each window's selected identity against the now-known account list, updating window
+ * nav state, persisted window state, and notifying each changed window. Also sets the available
+ * account ids cache first.
+ */
+export function reconcileWindowIdentities(accountIds: string[]): void {
+  setAvailableAccountIds(accountIds)
+  const changes = planWindowIdentityReconciliation(windowNavState, accountIds, lastSelectedIdentity)
+  for (const {windowId, selectedIdentity} of changes) {
+    windowNavState[windowId] = mergeWindowNavState(windowNavState[windowId], {selectedIdentity})
+    updateWindowState(windowId, (window) => ({...window, selectedIdentity}))
+    const window = allWindows.get(windowId)
+    if (window && !window.isDestroyed()) {
+      window.webContents.send('appWindowEvent', {type: 'selectedIdentityChanged', selectedIdentity})
+    }
+  }
+}
+
 export function createAppWindow(input: Partial<AppWindow> & {id?: string}): BrowserWindow {
   if (!app.isReady()) {
     throw new Error('Cannot create BrowserWindow before app is ready')
@@ -639,19 +692,32 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     e.returnValue = {
       windowType,
       navState: windowNavState[windowId],
-      daemonState: getDaemonState(),
+      daemonState: getWindowDaemonState(),
       windowId,
       darkMode: shouldUseDarkColors(),
     }
   })
-  const releaseDaemonListener = subscribeDaemonState((goDaemonState) => {
+  const releaseDaemonListener = subscribeWindowDaemonState((goDaemonState) => {
     browserWindow.webContents.send('goDaemonState', goDaemonState)
   })
+
+  // The window is shown immediately after loadURL is issued (see end of createAppWindow) so the
+  // inline HTML skeleton paints before the renderer bundle finishes loading. ready-to-show and
+  // windowIsReady also route through showWhenAllowed so a window held during a migration is shown
+  // once released. showWhenAllowed is idempotent: a window already visible is not re-shown (avoids
+  // re-focusing on ready-to-show/windowIsReady).
+  function showWhenAllowed() {
+    readyToShowWindows.add(windowId)
+    if (appWindowsHeld) return
+    if (browserWindow.isDestroyed()) return
+    if (browserWindow.isVisible()) return
+    browserWindow.show()
+  }
 
   browserWindow.webContents.ipc.on('windowIsReady', (e) => {
     if (initalizedWindows.has(windowId)) return
     markStartup('first-app-window-ready')
-    browserWindow.show()
+    showWhenAllowed()
     initalizedWindows.add(windowId)
     completeWindowSessionRestore()
   })
@@ -761,8 +827,9 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
   browserWindow.webContents.ipc.addListener('windowSidebarSpace', windowSidebarSpaceHandler)
 
   // First render trick: https://getlotus.app/21-making-electron-apps-feel-native-on-mac
+  // After a hold, ready-to-show re-shows the window once the renderer has painted.
   browserWindow.on('ready-to-show', () => {
-    // browserWindow.show()
+    showWhenAllowed()
   })
 
   // Add event listeners for maximize and unmaximize events
@@ -793,6 +860,7 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
     windowNavigation.closed(windowId)
     delete windowNavState[windowId]
     initalizedWindows.delete(windowId)
+    readyToShowWindows.delete(windowId)
     logWindowClose(windowId)
 
     if (lastFocusedWindowId === windowId) {
@@ -878,6 +946,12 @@ export function createAppWindow(input: Partial<AppWindow> & {id?: string}): Brow
       throw new Error('Cannot load the app without its local renderer server')
     }
   }
+
+  // Show immediately so the inline HTML skeleton paints before the renderer bundle finishes
+  // loading (Electron's guidance for complex apps: show with a matching backgroundColor). The
+  // BrowserWindow is created with show:false; showWhenAllowed is idempotent so the later
+  // ready-to-show / windowIsReady calls are no-ops when the window is already visible.
+  showWhenAllowed()
 
   return browserWindow
 }

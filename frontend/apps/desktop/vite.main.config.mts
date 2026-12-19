@@ -1,6 +1,7 @@
 import {sentryVitePlugin} from '@sentry/vite-plugin'
+import {readFileSync} from 'node:fs'
 import path from 'path'
-import {defineConfig} from 'vite'
+import {defineConfig, type Plugin} from 'vite'
 import tsConfigPaths from 'vite-tsconfig-paths'
 import electronRelease from './electron-release.json'
 import desktopPackage from './package.json'
@@ -10,6 +11,22 @@ if (electronRelease.version !== desktopPackage.devDependencies.electron) {
 }
 
 const extensions = ['.web.tsx', '.tsx', '.web.ts', '.ts', '.web.jsx', '.jsx', '.web.js', '.js', '.css', '.json', '.mjs']
+
+/**
+ * Emits the bundled adblocker filter engine as a sibling asset `browser-filter-engine.json`
+ * next to main.js, instead of inlining the 5.6 MB base64 string into the main bundle. The main
+ * process reads it lazily from disk on first use (see browser-content-blocker.ts).
+ */
+function browserFilterEngineAsset(): Plugin {
+  const enginePath = path.resolve(__dirname, 'src/browser-filter-lists/engine.json')
+  return {
+    name: 'seed-browser-filter-engine-asset',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({type: 'asset', fileName: 'browser-filter-engine.json', source: readFileSync(enginePath, 'utf8')})
+    },
+  }
+}
 
 // https://vitejs.dev/config
 export default defineConfig(({command, mode}) => {
@@ -74,6 +91,7 @@ export default defineConfig(({command, mode}) => {
             tsConfigPaths({
               root: '../../',
             }),
+            browserFilterEngineAsset(),
             sentryVitePlugin({
               authToken: process.env.SENTRY_AUTH_TOKEN,
               org: 'mintter',
@@ -91,6 +109,7 @@ export default defineConfig(({command, mode}) => {
             tsConfigPaths({
               root: '../../',
             }),
+            browserFilterEngineAsset(),
           ],
     optimizeDeps: {
       esbuildOptions: {
