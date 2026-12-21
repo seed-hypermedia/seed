@@ -172,7 +172,7 @@ it('preserves rejected stale autosave content and metadata in history without re
         props: {},
         children: [],
       },
-    ],
+    ] satisfies EditorBlock[],
   }
   await expect(api.write(attempted)).rejects.toThrow('baseline')
   const history = join(directory, 'drafts', '.history')
