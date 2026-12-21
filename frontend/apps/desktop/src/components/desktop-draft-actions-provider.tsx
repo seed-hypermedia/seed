@@ -2,6 +2,7 @@ import {DocumentDestinationDialog} from '@/components/document-destination-dialo
 import {useDraft} from '@/models/accounts'
 import {client} from '@/trpc'
 import {useNavigate} from '@/utils/useNavigate'
+import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import type {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {DraftActions, DraftActionsContext} from '@shm/editor/draft-actions-context'
 import {invalidateQueries} from '@shm/shared/models/query-client'
@@ -22,7 +23,7 @@ export async function createInlineChildDraft(
 ) {
   // Mirrors useCreateInlineDraft, as a plain async function: the slash menu runs outside React.
   const writeParams = buildInlineDraftWrite({parentId, draftId: nanoid(10), options})
-  await client.drafts.write.mutate(writeParams)
+  await client.drafts.write.mutate({...writeParams, content: hmBlocksToEditorContent(writeParams.content)})
   invalidateQueries([queryKeys.DRAFTS_LIST_ACCOUNT, parentId.uid])
   invalidateQueries([queryKeys.DRAFTS_LIST])
   return {draftId: writeParams.id, draftPath: writeParams.editPath}

@@ -17,6 +17,7 @@ import {client} from '@/trpc'
 import {Code, ConnectError} from '@connectrpc/connect'
 import {createRedirectRef, createVersionRef, followToDocument, type SeedClient} from '@seed-hypermedia/client'
 import {EditorBlock} from '@seed-hypermedia/client/editor-types'
+import {hmBlocksToEditorContent} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {
   HMAnnotation,
   HMBlockNode,
@@ -160,7 +161,7 @@ export function useCreateInlineDraft(parentId: UnpackedHypermediaId | undefined)
         draftId: nanoid(10),
         visibility: visibility ?? 'DEFAULT',
       })
-      await client.drafts.write.mutate(writeParams)
+      await client.drafts.write.mutate({...writeParams, content: hmBlocksToEditorContent(writeParams.content)})
       return {draftId: writeParams.id, draftPath: writeParams.editPath}
     },
     onSuccess: () => {
