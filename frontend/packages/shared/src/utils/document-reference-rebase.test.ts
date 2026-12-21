@@ -144,6 +144,18 @@ describe('child draft publish conversion', () => {
     expect(result.conflictedBlockIds).toEqual([])
   })
 
+  it('drops both Card identities when a Collection draft reused a saved paragraph ID', () => {
+    const savedParagraph = paragraphWithId('saved-paragraph', '')
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [savedParagraph],
+      [draftCard('saved-paragraph', 'child-draft'), selfQuery],
+      [savedParagraph, card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['query'])
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
   it('still promotes the child card when the query is part of an authored mixed-content page', () => {
     const authored = {...card(job.targetDocumentId), block: {...card(job.targetDocumentId).block, id: 'authored'}}
     const result = rebaseDocumentReferenceDraft(

@@ -415,6 +415,7 @@ function createCleanupActor() {
       return {
         changes: plan.changes,
         ...('targetLink' in plan ? {targetLink: plan.targetLink} : {}),
+        ...(operation === 'add' && 'addedBlockIds' in plan ? {cardBlockId: plan.addedBlockIds[0]} : {}),
         removedBlockIds:
           'removedBlockIds' in plan
             ? plan.removedBlockIds
