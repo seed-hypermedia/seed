@@ -117,7 +117,8 @@ jobs:
   # three runners (web, shared, desktop) instead of sequentially on one.
   unit-tests:
     name: Unit Tests - ${{ matrix.suite }}
-    runs-on: ubuntu-latest
+    # Match the editor and integration jobs while the 26.04 apt feed is unavailable.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
       fail-fast: false
