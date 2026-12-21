@@ -1,15 +1,15 @@
 // Command seedx is the Seed executable. It will supersede seed-daemon as the one binary for everything Seed does on
-// a machine. Its commands are grouped by what they act on, Docker style: daemon runs the daemon, reindex and sql
-// work on its data directory, pull and push sync resources with peers, ping checks that a peer can be reached, resolve
-// turns a web URL into a Seed URL, and groups such as blobs and spaces hold read-only inspection commands (blobs ls,
-// blobs show). There's no default command: without one, seedx prints its help, and so does a group without its
-// subcommand.
+// a machine. Its commands are grouped by what they act on, Docker style: daemon runs the daemon, db inspects and
+// reindexes its database (db info, db reindex), sql opens a SQLite shell with Seed's extensions, pull and push sync
+// resources with peers, ping checks that a peer can be reached, resolve turns a web URL into a Seed URL, and groups
+// such as blobs and spaces hold read-only inspection commands (blobs ls, blobs show). There's no default command:
+// without one, seedx prints its help, and so does a group without its subcommand.
 //
 // The daemon command takes the flags of seed-daemon, with the same names, bound to the same config structures.
-// -data-dir and -log-level are global: they go before or after the command name, and every command can read them.
-// The other daemon flags go after daemon. Each flag is also read from its own environment variable, SEED_ followed
-// by the flag name in upper case with dots and dashes turned into underscores (SEED_DATA_DIR for -data-dir).
-// The command line beats the environment. Flags take one dash or two.
+// --data-dir and --log-level are global: they go before or after the command name, and every command can read them.
+// The other daemon flags go after daemon. Each config flag is also read from its own environment variable, SEED_
+// followed by the flag name in upper case with dots and dashes turned into underscores (SEED_DATA_DIR for
+// --data-dir). The command line beats the environment.
 package main
 
 import (
@@ -39,16 +39,16 @@ func main() {
 	ctx := mainutil.TrapSignals()
 
 	// A command stopped by a signal returns the context error, which is a normal exit.
-	if err := run(ctx, os.Args[1:], os.Stdout, daemoncmd.Run); err != nil && !errors.Is(err, context.Canceled) {
+	if err := run(ctx, os.Args[1:], os.Stdout, os.Stderr, daemoncmd.Run); err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(os.Stderr, "seedx: %+v\n", err)
 		os.Exit(1)
 	}
 }
 
 // run parses the command line and runs the selected command until it's done or ctx is canceled.
-// Help goes to out.
+// Help and the results of commands go to stdout, so they can be piped. Progress, warnings, and prompts go to stderr.
 // runDaemon runs the daemon command. It's a parameter so tests can check the parsed config.
-func run(ctx context.Context, args []string, out io.Writer, runDaemon func(context.Context, config.Config) error) error {
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, runDaemon func(context.Context, config.Config) error) error {
 	if err := daemoncmd.CheckRemovedEnv(); err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string, out io.Writer, runDaemon func(conte
 	var globalFlags, daemonFlags []cli.Flag
 
 	stdfs.VisitAll(func(f *flag.Flag) {
-		fl := cliFlag(f, cli.EnvVars(envVarName(f.Name)))
+		fl := configFlag(f)
 		if slices.Contains(globals, f.Name) {
 			globalFlags = append(globalFlags, fl)
 		} else {
@@ -77,7 +77,7 @@ func run(ctx context.Context, args []string, out io.Writer, runDaemon func(conte
 		var out []cli.Flag
 
 		for _, name := range names {
-			out = append(out, cliFlag(stdfs.Lookup(name), cli.EnvVars(envVarName(name))))
+			out = append(out, configFlag(stdfs.Lookup(name)))
 		}
 
 		return out
@@ -101,9 +101,8 @@ func run(ctx context.Context, args []string, out io.Writer, runDaemon func(conte
 					return runDaemon(ctx, cfg)
 				},
 			},
-			newReindexCmd(&cfg),
-			newSQLCmd(&cfg),
 			newDBCmd(&cfg),
+			newSQLCmd(&cfg),
 			newSpacesCmd(&cfg),
 			newBlobsCmd(&cfg),
 			newResourcesCmd(&cfg),
@@ -114,11 +113,13 @@ func run(ctx context.Context, args []string, out io.Writer, runDaemon func(conte
 			newPingCmd(&cfg, configFlags("p2p.testnet-name")),
 			newResolveCmd(),
 		},
-		Writer:       out,
-		ErrWriter:    out,
+		Writer:       stdout,
+		ErrWriter:    stderr,
 		OnUsageError: usageError,
 		// By default the library calls os.Exit on some errors. Errors go back to main instead.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
+		// A repeated flag, such as pull --peer, takes one value each time, which may contain a comma.
+		DisableSliceFlagSeparator: true,
 	}
 
 	return root.Run(ctx, slices.Concat([]string{root.Name}, args))
@@ -137,19 +138,11 @@ func envVarName(flagName string) string {
 
 var envVarSeparators = strings.NewReplacer("-", "_", ".", "_", "/", "_")
 
-// cliFlags returns a flag for each flag in fs, which sets the same value when parsed.
-func cliFlags(fs *flag.FlagSet) []cli.Flag {
-	var flags []cli.Flag
+// configFlag returns a flag that sets the config value of f when parsed, and reads it from its environment variable
+// when not given. The config binds its flags to the standard library, because seed-daemon parses them too.
+func configFlag(f *flag.Flag) cli.Flag {
+	sources := cli.EnvVars(envVarName(f.Name))
 
-	fs.VisitAll(func(f *flag.Flag) {
-		flags = append(flags, cliFlag(f, cli.ValueSourceChain{}))
-	})
-
-	return flags
-}
-
-// cliFlag returns a flag that sets the value of f when parsed, and reads it from sources when not given.
-func cliFlag(f *flag.Flag, sources cli.ValueSourceChain) cli.Flag {
 	// A bool flag needs its own type to be written without a value, and to show without a placeholder in help.
 	if isBoolFlag(f) {
 		def, _ := strconv.ParseBool(f.DefValue)

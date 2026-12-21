@@ -19,7 +19,7 @@ import (
 
 const sqlLongHelp = `Opens an interactive SQL shell with all of our custom SQLite extensions loaded, for quick testing and prototyping. It's much more limited than the official sqlite3 shell.
 
-Without arguments it opens an in-memory database. If the data directory is given explicitly (with -data-dir or SEED_DATA_DIR), it opens the daemon database in that directory. A DATABASE argument opens that file instead, and ":memory:" opens an in-memory database.
+Without arguments it opens an in-memory database. If the data directory is given explicitly (with --data-dir or SEED_DATA_DIR), it opens the daemon database in that directory. A DATABASE argument opens that file instead, and ":memory:" opens an in-memory database.
 
 It doesn't run migrations or check the schema, and it executes every statement as typed, writes included. Be careful with the database of a running daemon.
 

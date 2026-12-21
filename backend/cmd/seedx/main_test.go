@@ -29,38 +29,35 @@ func clearSeedEnv(t *testing.T) {
 }
 
 // runSeedx runs the command line and returns the config the daemon would have started with,
-// or nil if the daemon wasn't started.
-func runSeedx(t *testing.T, args []string) (*config.Config, string, error) {
+// or nil if the daemon wasn't started, and what the command wrote to stdout and to stderr.
+func runSeedx(t *testing.T, args []string) (cfg *config.Config, stdout, stderr string, err error) {
 	t.Helper()
 
-	var (
-		got *config.Config
-		out bytes.Buffer
-	)
+	var outBuf, errBuf bytes.Buffer
 
-	err := run(t.Context(), args, &out, func(_ context.Context, cfg config.Config) error {
-		got = &cfg
+	err = run(t.Context(), args, &outBuf, &errBuf, func(_ context.Context, c config.Config) error {
+		cfg = &c
 		return nil
 	})
 
-	return got, out.String(), err
+	return cfg, outBuf.String(), errBuf.String(), err
 }
 
 func TestDaemonFlags(t *testing.T) {
 	clearSeedEnv(t)
 
-	// The flags the desktop app passes to seed-daemon, in the forms it uses. Only global flags may come before the command.
-	cfg, _, err := runSeedx(t, []string{
-		"-data-dir=/tmp/seedx-before",
+	// The flags the desktop app passes to seed-daemon. Only global flags may come before the command.
+	cfg, _, _, err := runSeedx(t, []string{
+		"--data-dir=/tmp/seedx-before",
 		"daemon",
-		"-http.port=56001",
-		"-grpc.port", "56002",
-		"-p2p.port=56000",
-		"-lndhub.mainnet=true",
-		"-p2p.testnet-name", "dev",
+		"--http.port=56001",
+		"--grpc.port", "56002",
+		"--p2p.port=56000",
+		"--lndhub.mainnet=true",
+		"--p2p.testnet-name", "dev",
 		"--data-dir=/tmp/seedx-test",
-		"-llm.embedding.enabled",
-		"-p2p.listen-addrs=/ip4/127.0.0.1/tcp/56000",
+		"--llm.embedding.enabled",
+		"--p2p.listen-addrs=/ip4/127.0.0.1/tcp/56000",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
@@ -79,7 +76,7 @@ func TestDaemonFlags(t *testing.T) {
 func TestDaemonDefaults(t *testing.T) {
 	clearSeedEnv(t)
 
-	cfg, _, err := runSeedx(t, []string{"daemon"})
+	cfg, _, _, err := runSeedx(t, []string{"daemon"})
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
@@ -100,7 +97,7 @@ func TestFlagSources(t *testing.T) {
 	t.Setenv("SEED_SERVER_MODE", "true")
 
 	// The command line beats the env vars, for global flags on either side of the command name too.
-	cfg, _, err := runSeedx(t, []string{"-data-dir=/from/cli", "daemon", "-grpc.port=59002", "-log-level=error"})
+	cfg, _, _, err := runSeedx(t, []string{"--data-dir=/from/cli", "daemon", "--grpc.port=59002", "--log-level=error"})
 	require.NoError(t, err)
 	require.NotNil(t, cfg)
 
@@ -111,7 +108,7 @@ func TestFlagSources(t *testing.T) {
 	require.Equal(t, "https://a.example", cfg.Base.APIAllowedOrigins)
 	require.True(t, cfg.Base.ServerMode)
 
-	cfg, _, err = runSeedx(t, []string{"daemon"})
+	cfg, _, _, err = runSeedx(t, []string{"daemon"})
 	require.NoError(t, err)
 	require.Equal(t, "/from/env", cfg.Base.DataDir)
 	require.Equal(t, "warning", cfg.Base.LogLevel)
@@ -121,7 +118,7 @@ func TestRefusesRemovedEnvVar(t *testing.T) {
 	clearSeedEnv(t)
 	t.Setenv("SEED_DAEMON_FLAGS", "")
 
-	cfg, _, err := runSeedx(t, []string{"daemon"})
+	cfg, _, _, err := runSeedx(t, []string{"daemon"})
 	require.ErrorContains(t, err, "SEED_DAEMON_FLAGS is no longer supported")
 	require.Nil(t, cfg)
 }
@@ -129,7 +126,7 @@ func TestRefusesRemovedEnvVar(t *testing.T) {
 func TestNoCommandPrintsHelp(t *testing.T) {
 	clearSeedEnv(t)
 
-	cfg, out, err := runSeedx(t, []string{"-data-dir=/tmp/x"})
+	cfg, out, _, err := runSeedx(t, []string{"--data-dir=/tmp/x"})
 	require.NoError(t, err)
 	require.Nil(t, cfg, "seedx must not start the daemon without the daemon command")
 	require.Contains(t, out, "daemon")
@@ -143,16 +140,16 @@ func TestRejectsMistakes(t *testing.T) {
 	cases := map[string]struct {
 		args []string
 	}{
-		"unknown flag":                 {args: []string{"daemon", "-no-such-flag"}},
+		"unknown flag":                 {args: []string{"daemon", "--no-such-flag"}},
 		"argument":                     {args: []string{"daemon", "reindx"}},
-		"invalid value":                {args: []string{"daemon", "-http.port=abc"}},
-		"daemon flag before command":   {args: []string{"-http.port=1", "daemon"}},
-		"daemon flag on other command": {args: []string{"blobs", "ls", "-http.port=1"}},
+		"invalid value":                {args: []string{"daemon", "--http.port=abc"}},
+		"daemon flag before command":   {args: []string{"--http.port=1", "daemon"}},
+		"daemon flag on other command": {args: []string{"blobs", "ls", "--http.port=1"}},
 	}
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg, _, err := runSeedx(t, tc.args)
+			cfg, _, _, err := runSeedx(t, tc.args)
 			require.Error(t, err)
 			require.Nil(t, cfg)
 		})
@@ -162,19 +159,19 @@ func TestRejectsMistakes(t *testing.T) {
 func TestGlobalFlags(t *testing.T) {
 	clearSeedEnv(t)
 
-	_, out, err := runSeedx(t, []string{"blobs", "ls", "-h"})
+	_, out, _, err := runSeedx(t, []string{"blobs", "ls", "-h"})
 	require.NoError(t, err)
 	require.Contains(t, out, "--data-dir")
 	require.Contains(t, out, "--log-level")
 	require.NotContains(t, out, "--http.port")
 
 	// Global flags reach the daemon config from either side of the command name.
-	cfg, _, err := runSeedx(t, []string{"-log-level=debug", "daemon", "-data-dir=/tmp/x"})
+	cfg, _, _, err := runSeedx(t, []string{"--log-level=debug", "daemon", "--data-dir=/tmp/x"})
 	require.NoError(t, err)
 	require.Equal(t, "debug", cfg.Base.LogLevel)
 	require.Equal(t, "/tmp/x", cfg.Base.DataDir)
 
-	_, out, err = runSeedx(t, []string{"daemon", "-h"})
+	_, out, _, err = runSeedx(t, []string{"daemon", "-h"})
 	require.NoError(t, err)
 	require.Contains(t, out, "--data-dir")
 	require.Contains(t, out, "--http.port")
@@ -187,9 +184,9 @@ func TestReindexInheritsDaemonFlags(t *testing.T) {
 		args []string
 		env  string
 	}{
-		"after subcommand":  {args: []string{"reindex", "-data-dir", dir}},
-		"before subcommand": {args: []string{"-data-dir", dir, "reindex"}},
-		"SEED_DATA_DIR":     {args: []string{"reindex"}, env: dir},
+		"after subcommand":  {args: []string{"db", "reindex", "--data-dir", dir}},
+		"before subcommand": {args: []string{"--data-dir", dir, "db", "reindex"}},
+		"SEED_DATA_DIR":     {args: []string{"db", "reindex"}, env: dir},
 	}
 
 	for name, tc := range cases {
@@ -200,7 +197,7 @@ func TestReindexInheritsDaemonFlags(t *testing.T) {
 				t.Setenv("SEED_DATA_DIR", tc.env)
 			}
 
-			cfg, _, err := runSeedx(t, tc.args)
+			cfg, _, _, err := runSeedx(t, tc.args)
 			require.Nil(t, cfg, "reindex must not start the daemon")
 			// An uninitialized data dir proves the subcommand got the right path without touching anything.
 			require.ErrorContains(t, err, dir)
@@ -213,7 +210,7 @@ func TestReindexInheritsDaemonFlags(t *testing.T) {
 func TestReindexRequiresExplicitDataDir(t *testing.T) {
 	clearSeedEnv(t)
 
-	cfg, _, err := runSeedx(t, []string{"reindex"})
+	cfg, _, _, err := runSeedx(t, []string{"db", "reindex"})
 	require.Nil(t, cfg, "reindex must not start the daemon")
 	require.ErrorContains(t, err, "data directory must be given explicitly")
 }
@@ -262,8 +259,8 @@ func TestSQLDetectsExplicitDataDir(t *testing.T) {
 		args []string
 		env  string
 	}{
-		"after subcommand":  {args: []string{"sql", "-data-dir", dir}},
-		"before subcommand": {args: []string{"-data-dir", dir, "sql"}},
+		"after subcommand":  {args: []string{"sql", "--data-dir", dir}},
+		"before subcommand": {args: []string{"--data-dir", dir, "sql"}},
 		"SEED_DATA_DIR":     {args: []string{"sql"}, env: dir},
 	}
 
@@ -275,7 +272,7 @@ func TestSQLDetectsExplicitDataDir(t *testing.T) {
 				t.Setenv("SEED_DATA_DIR", tc.env)
 			}
 
-			cfg, _, err := runSeedx(t, tc.args)
+			cfg, _, _, err := runSeedx(t, tc.args)
 			require.Nil(t, cfg, "sql must not start the daemon")
 			require.ErrorContains(t, err, "no database in data directory")
 			require.ErrorContains(t, err, dir)

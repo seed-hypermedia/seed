@@ -65,7 +65,7 @@ func TestPublicAreaIsAlwaysOpen(t *testing.T) {
 
 	stored := func(a Area) bool {
 		return must.Do2(sqlitex.Read(t.Context(), db, func(conn *sqlite.Conn) (bool, error) {
-			return canRead(conn, a)
+			return CanReadInDB(conn, a)
 		}))
 	}
 

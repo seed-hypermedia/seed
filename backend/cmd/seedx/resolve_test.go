@@ -109,7 +109,7 @@ func TestResolve(t *testing.T) {
 
 	uid := coretest.NewTester("alice").Account.Principal().String()
 
-	_, out, err := runSeedx(t, []string{"resolve", "http://gateway.example/hm/" + uid + "/a/:comments", "hm://" + uid + "/b?v=bafy"})
+	_, out, _, err := runSeedx(t, []string{"resolve", "http://gateway.example/hm/" + uid + "/a/:comments", "hm://" + uid + "/b?v=bafy"})
 	require.NoError(t, err, out)
 	require.Equal(t, "hm://"+uid+"/a/:comments\nhm://"+uid+"/b?v=bafy\n", out)
 }

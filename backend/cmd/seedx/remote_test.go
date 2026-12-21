@@ -59,7 +59,7 @@ func startDaemon(t *testing.T, name string) *daemon.App {
 }
 
 // noBootstrap keeps pull from connecting to Seed's gateways.
-const noBootstrap = "-p2p.bootstrap-peers=none"
+const noBootstrap = "--p2p.bootstrap-peers=none"
 
 // addr is the multiaddr seedx dials to reach the app.
 func addr(t *testing.T, app *daemon.App) string {
@@ -122,14 +122,16 @@ func TestPullPush(t *testing.T) {
 	dataDir := t.TempDir()
 	keys := t.TempDir()
 
+	// Pull and push report on stderr, and print nothing to stdout.
 	seedx := func(args ...string) string {
-		_, out, err := runSeedx(t, append([]string{"-data-dir", dataDir, "-log-level", "error"}, args...))
-		require.NoError(t, err, out)
-		return out
+		_, stdout, stderr, err := runSeedx(t, append([]string{"--data-dir", dataDir, "--log-level", "error"}, args...))
+		require.NoError(t, err, stderr)
+		require.Empty(t, stdout)
+		return stderr
 	}
 
 	pull := func(args ...string) string {
-		return seedx(append([]string{"pull", "-keystore-dir", keys, noBootstrap, "-peer", addr(t, alice)}, args...)...)
+		return seedx(append([]string{"pull", "--keystore-dir", keys, noBootstrap, "--peer", addr(t, alice)}, args...)...)
 	}
 
 	out := pull("-r", space+"/a")
@@ -143,7 +145,7 @@ func TestPullPush(t *testing.T) {
 	out = pull("-r", space+"/a")
 	require.Contains(t, out, "pull: fetched 0 blobs")
 
-	seedx("push", "-keystore-dir", keys, "-r", addr(t, carol), space+"/a")
+	seedx("push", "--keystore-dir", keys, "-r", addr(t, carol), space+"/a")
 
 	for _, path := range []string{"/a", "/a/b"} {
 		doc, err := carol.RPC.DocumentsV3.GetDocument(t.Context(), &documents.GetDocumentRequest{Account: kp.Principal().String(), Path: path})
@@ -155,7 +157,7 @@ func TestPullPush(t *testing.T) {
 	require.Error(t, err, "the push must not send what it wasn't asked to")
 
 	// -space takes the whole space of the document it names.
-	pull("-space", space+"/a")
+	pull("--space", space+"/a")
 	require.Equal(t, []string{space + "/a", space + "/a/b", space + "/c"}, localDocs(t, dataDir))
 }
 
@@ -192,13 +194,13 @@ func TestPushCompletesFiles(t *testing.T) {
 	keys := t.TempDir()
 
 	seedx := func(args ...string) {
-		_, out, err := runSeedx(t, append([]string{"-data-dir", dataDir, "-log-level", "error"}, args...))
+		_, _, out, err := runSeedx(t, append([]string{"--data-dir", dataDir, "--log-level", "error"}, args...))
 		require.NoError(t, err, out)
 	}
 
 	space := "hm://" + kp.Principal().String()
-	seedx("pull", "-keystore-dir", keys, noBootstrap, "-peer", addr(t, alice), space+"/a")
-	seedx("push", "-keystore-dir", keys, addr(t, carol), space+"/a")
+	seedx("pull", "--keystore-dir", keys, noBootstrap, "--peer", addr(t, alice), space+"/a")
+	seedx("push", "--keystore-dir", keys, addr(t, carol), space+"/a")
 
 	has, err = carol.Index.Has(t.Context(), img.Cid())
 	require.NoError(t, err)
@@ -240,7 +242,7 @@ func TestPullPrivate(t *testing.T) {
 			require.NoError(t, ks.StoreKey(t.Context(), "main", kp))
 		}
 
-		_, out, err := runSeedx(t, []string{"-data-dir", dataDir, "-log-level", "error", "pull", "-keystore-dir", keys, noBootstrap, webURL})
+		_, _, out, err := runSeedx(t, []string{"--data-dir", dataDir, "--log-level", "error", "pull", "--keystore-dir", keys, noBootstrap, webURL})
 		if err != nil {
 			err = fmt.Errorf("%w\n%s", err, out)
 		}
@@ -270,16 +272,16 @@ func TestPullRefusesPeerOnOtherNetwork(t *testing.T) {
 	t.Setenv("SEED_P2P_TESTNET_NAME", "dev")
 
 	pull := func(args ...string) (string, error) {
-		args = append([]string{"-data-dir", t.TempDir(), "-log-level", "error", "pull", "-keystore-dir", t.TempDir(), noBootstrap, "-peer", addr(t, alice)}, args...)
-		_, out, err := runSeedx(t, append(args, "hm://"+kp.Principal().String()+"/a"))
+		args = append([]string{"--data-dir", t.TempDir(), "--log-level", "error", "pull", "--keystore-dir", t.TempDir(), noBootstrap, "--peer", addr(t, alice)}, args...)
+		_, _, out, err := runSeedx(t, append(args, "hm://"+kp.Principal().String()+"/a"))
 		return out, err
 	}
 
 	out, err := pull()
 	require.ErrorContains(t, err, `it's on mainnet and this node is on testnet "dev", which SEED_P2P_TESTNET_NAME sets`, out)
-	require.ErrorContains(t, err, `pass -p2p.testnet-name="" to join`, out)
+	require.ErrorContains(t, err, `pass --p2p.testnet-name="" to join`, out)
 
-	out, err = pull("-p2p.testnet-name=")
+	out, err = pull("--p2p.testnet-name=")
 	require.NoError(t, err, out)
 }
 
@@ -290,13 +292,13 @@ func TestPing(t *testing.T) {
 
 	app := startDaemon(t, "alice")
 
-	_, out, err := runSeedx(t, []string{"-log-level", "error", "ping", "-c", "2", addr(t, app)})
+	_, out, _, err := runSeedx(t, []string{"--log-level", "error", "ping", "-c", "2", addr(t, app)})
 	require.NoError(t, err, out)
 	require.Equal(t, 2, strings.Count(out, "reply from"), out)
 	require.Contains(t, out, "2 replies", out)
 	require.NotContains(t, out, "can't sync", out)
 
-	_, out, err = runSeedx(t, []string{"-log-level", "error", "ping", "-c", "1", "-p2p.testnet-name", "other", addr(t, app)})
+	_, out, _, err = runSeedx(t, []string{"--log-level", "error", "ping", "-c", "1", "--p2p.testnet-name", "other", addr(t, app)})
 	require.NoError(t, err, out)
 	require.Contains(t, out, "can't sync", out)
 	require.Contains(t, out, "reply from", out)

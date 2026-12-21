@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 
 	"seed/backend/config"
@@ -13,12 +14,12 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// newDBCmd creates the db command group, which inspects the database as a whole.
+// newDBCmd creates the db command group, which works on the database as a whole: it inspects and reindexes it.
 func newDBCmd(cfg *config.Config) *cli.Command {
-	return newInspectGroup(cfg, "db", "Inspect the database (read-only)",
+	group := newInspectGroup(cfg, "db", "Inspect or reindex the database of the data directory",
 		inspectCmd{
 			name: "info", help: "Show the schema version and a summary of what the database holds",
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("db info", args); err != nil {
 					return err
 				}
@@ -27,6 +28,12 @@ func newDBCmd(cfg *config.Config) *cli.Command {
 			},
 		},
 	)
+
+	// Only info is read-only: reindex rewrites the index.
+	group.Description = "info reads the database through a read-only connection, so it works while the daemon is running. reindex rewrites the index, so the daemon must be stopped."
+	group.Commands = append(group.Commands, newReindexCmd(cfg))
+
+	return group
 }
 
 var qInspectCounts = dqb.Str(`
@@ -56,6 +63,15 @@ var qInspectTypeCounts = dqb.Str(`
 	SELECT type, count(*) FROM structural_blobs GROUP BY type ORDER BY type
 `)
 
+// countWithHint names the command that lists what a count counts, when there's anything to list.
+func countWithHint(n int64, cmd string) string {
+	if n == 0 {
+		return "0"
+	}
+
+	return fmt.Sprintf("%d (%s)", n, cmd)
+}
+
 func inspectInfo(conn *sqlite.Conn, out io.Writer, dataDir string) error {
 	status, err := storage.CheckMigrations(dataDir)
 	if err != nil {
@@ -77,8 +93,8 @@ func inspectInfo(conn *sqlite.Conn, out io.Writer, dataDir string) error {
 		t.AppendRows([]table.Row{
 			{"Last reindex", orDash(stmt.ColumnText(8))},
 			{"Blobs", stmt.ColumnInt64(0)},
-			{"Blobs without data", stmt.ColumnInt64(1)},
-			{"Stashed blobs", stmt.ColumnInt64(2)},
+			{"Blobs without data", countWithHint(stmt.ColumnInt64(1), "seedx blobs missing")},
+			{"Stashed blobs", countWithHint(stmt.ColumnInt64(2), "seedx blobs stashed")},
 			{"Public keys", stmt.ColumnInt64(3)},
 			{"Spaces", stmt.ColumnInt64(4)},
 			{"Resources", stmt.ColumnInt64(5)},

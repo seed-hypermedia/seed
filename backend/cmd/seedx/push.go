@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"sync/atomic"
@@ -20,22 +19,21 @@ import (
 func newPushCmd(cfg *config.Config, configFlags []cli.Flag) *cli.Command {
 	var recursive, space bool
 
-	stdfs := flag.NewFlagSet("push", flag.ContinueOnError)
-	stdfs.BoolVar(&recursive, "r", false, "Also push the documents below each resource")
-	stdfs.BoolVar(&space, "space", false, "Push the whole space of each resource")
-
 	return &cli.Command{
 		Name:      "push",
 		Usage:     "Push resources from the data directory to a peer",
 		ArgsUsage: "PEER URL...",
-		Description: `Pushes each document to the peer with its comments and the identity of its space, with -r the documents below it too, and with -space everything in its space. ` +
+		Description: `Pushes each document to the peer with its comments and the identity of its space, with -r the documents below it too, and with --space everything in its space. ` +
 			`The peer takes the open areas. Closed areas go only to the space's server, which takes them from the space's members.
 
 PEER is ` + peerHelp + `.
 
 ` + remoteHelp,
 		OnUsageError: usageError,
-		Flags:        append(cliFlags(stdfs), configFlags...),
+		Flags: append([]cli.Flag{
+			&cli.BoolFlag{Name: "recursive", Aliases: []string{"r"}, Usage: "Also push the documents below each resource", Destination: &recursive},
+			&cli.BoolFlag{Name: "space", Usage: "Push the whole space of each resource", Destination: &space},
+		}, configFlags...),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			args := cmd.Args().Slice()
 			if len(args) < 2 {

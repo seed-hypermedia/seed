@@ -339,7 +339,7 @@ func indexComment(ictx *indexingCtx, id int64, eb Encoded[*Comment]) error {
 		if member {
 			var err error
 
-			member, err = isPrivateMember(ictx.conn, v.Space(), v.Signer)
+			member, err = IsPrivateMemberInDB(ictx.conn, v.Space(), v.Signer)
 			if err != nil {
 				return err
 			}

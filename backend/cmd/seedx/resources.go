@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"io"
 
 	"seed/backend/config"
@@ -15,19 +14,48 @@ import (
 
 // newResourcesCmd creates the resources command group.
 func newResourcesCmd(cfg *config.Config) *cli.Command {
-	lsFlags := flag.NewFlagSet("ls", flag.ContinueOnError)
-	prefix := lsFlags.String("prefix", "", "Only list resources whose IRI starts with this prefix, such as hm://<account>")
-	limit := lsFlags.Int("limit", 100, "Maximum number of resources to list, 0 for all")
+	var (
+		prefix string
+		limit  int
+	)
 
 	return newInspectGroup(cfg, "resources", "Inspect resources (read-only)",
 		inspectCmd{
-			name: "ls", help: "List resources by IRI", flags: lsFlags,
-			run: func(conn *sqlite.Conn, out io.Writer, args []string) error {
+			name: "ls", help: "List resources by IRI",
+			flags: []cli.Flag{
+				&cli.StringFlag{Name: "prefix", Usage: "Only list resources whose IRI starts with this prefix, such as hm://<account>", Destination: &prefix},
+				&cli.IntFlag{Name: "limit", Usage: "Maximum number of resources to list, 0 for all", Value: 100, Destination: &limit},
+			},
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
 				if err := noArgs("resources ls", args); err != nil {
 					return err
 				}
 
-				return inspectResources(conn, out, *prefix, *limit)
+				return inspectResources(conn, out, prefix, limit)
+			},
+		},
+		inspectCmd{
+			name: "info", argsUsage: "IRI",
+			help: "Show a resource, the generations of its document with their heads, and every Ref that moved them. IRI is hm://<account>/path",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				iri, err := iriArg("resources info", args)
+				if err != nil {
+					return err
+				}
+
+				return inspectResourceInfo(conn, out, iri)
+			},
+		},
+		inspectCmd{
+			name: "changes", argsUsage: "IRI",
+			help: "List the changes each generation of a document applied, oldest first, marking its heads",
+			run: func(conn *sqlite.Conn, out, _ io.Writer, args []string) error {
+				iri, err := iriArg("resources changes", args)
+				if err != nil {
+					return err
+				}
+
+				return inspectResourceChanges(conn, out, iri)
 			},
 		},
 	)

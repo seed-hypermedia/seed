@@ -298,7 +298,7 @@ func crossLinkRefMaybe(ictx *indexingCtx, v *Ref) error {
 	// Only private members write the private area. Path writers and agent keys write
 	// the public and default areas only.
 	if ictx.claimArea.Kind == AreaPrivate {
-		member, err := isPrivateMember(conn, v.Space(), v.Signer)
+		member, err := IsPrivateMemberInDB(conn, v.Space(), v.Signer)
 		if err != nil {
 			return err
 		}

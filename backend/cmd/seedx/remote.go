@@ -39,7 +39,7 @@ const remoteHelp = `They sync the latest version of a resource: they ignore view
 
 The command runs a short-lived node on the data directory, so the daemon may keep running. The node serves nothing, and has its own key, stored next to the daemon's. It listens on no port, so it reaches only peers it can dial directly. It authenticates with the keys of the spaces' members held in the key store, but only to the server each space names, which then shares the closed areas they read. When no key store opens, only open areas move.
 
-Peers sync only when they speak the same protocol version on the same network, which -p2p.testnet-name sets. The data directory must have this version's schema and index: run the daemon or seedx reindex first if it doesn't.`
+Peers sync only when they speak the same protocol version on the same network, which --p2p.testnet-name sets. The data directory must have this version's schema and index: run the daemon or seedx db reindex first if it doesn't.`
 
 // remoteTimeout bounds syncing with the peers. Ctrl+C stops it sooner.
 const remoteTimeout = 24 * time.Hour
@@ -71,7 +71,7 @@ func openRemoteNode(ctx context.Context, cfg config.Config, errOut io.Writer) (_
 	}
 
 	if status.CurrentVersion != "" && len(status.Pending) > 0 {
-		return nil, fmt.Errorf("data directory %q needs a schema migration from %s to %s: run the daemon of this version, or seedx reindex, first",
+		return nil, fmt.Errorf("data directory %q needs a schema migration from %s to %s: run the daemon of this version, or seedx db reindex, first",
 			cfg.Base.DataDir, status.CurrentVersion, status.DesiredVersion)
 	}
 
@@ -144,7 +144,7 @@ func checkIndexed(ctx context.Context, store *storage.Store) error {
 	}
 
 	if pending == 1 {
-		return errors.New("the data directory needs a reindex: run the daemon of this version, or seedx reindex, first")
+		return errors.New("the data directory needs a reindex: run the daemon of this version, or seedx db reindex, first")
 	}
 
 	return nil
@@ -227,13 +227,13 @@ func protocolMismatch(pid peer.ID, theirs, ours string) error {
 			msg += ", which " + env + " sets"
 		}
 
-		return fmt.Errorf("%s: pass -p2p.testnet-name=%q to join the peer's network", msg, theirNet)
+		return fmt.Errorf("%s: pass --p2p.testnet-name=%q to join the peer's network", msg, theirNet)
 	}
 
 	return fmt.Errorf("can't sync with %s: it speaks protocol version %s and this node %s: run the same version of Seed on both", pid, theirVersion, ourVersion)
 }
 
-// networkName names the network a -p2p.testnet-name value joins.
+// networkName names the network a --p2p.testnet-name value joins.
 func networkName(testnet string) string {
 	if testnet == "" {
 		return "mainnet"
@@ -243,7 +243,7 @@ func networkName(testnet string) string {
 }
 
 // connectPeer connects to a peer that should have what's pulled, such as one
-// named with -peer, and checks that it speaks this node's protocol. It marks
+// named with --peer, and checks that it speaks this node's protocol. It marks
 // the peer the way the daemon marks its bootstrap peers, so discovery always
 // asks it.
 func (n *remoteNode) connectPeer(ctx context.Context, info peer.AddrInfo) error {

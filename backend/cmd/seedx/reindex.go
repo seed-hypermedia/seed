@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -24,9 +23,9 @@ import (
 
 const reindexLongHelp = `Forces a full reindex of the database in the data directory, using the same code path as the daemon. The daemon must not be running on the same data directory.
 
-If the data directory needs a schema migration, you are asked to confirm it first, or pass -allow-migrations to skip the question. The reindex runs in a single transaction, so interrupting it leaves the previous index intact.
+If the data directory needs a schema migration, you are asked to confirm it first, or pass --allow-migrations to skip the question. The reindex runs in a single transaction, so interrupting it leaves the previous index intact.
 
-The data directory and the log level come from the global flags, which can be given before or after the command name. The data directory must be given explicitly (with -data-dir or SEED_DATA_DIR): the default one is never reindexed by accident.`
+The data directory and the log level come from the global flags, which can be given before or after the command name. The data directory must be given explicitly (with --data-dir or SEED_DATA_DIR): the default one is never reindexed by accident.`
 
 // reindexOptions are the flags specific to the reindex subcommand.
 type reindexOptions struct {
@@ -40,35 +39,34 @@ type reindexOptions struct {
 func newReindexCmd(cfg *config.Config) *cli.Command {
 	var opts reindexOptions
 
-	stdfs := flag.NewFlagSet("reindex", flag.ContinueOnError)
-	stdfs.BoolVar(&opts.AllowMigrations, "allow-migrations", false, "Apply pending schema migrations without asking for confirmation")
-	stdfs.DurationVar(&opts.ProgressInterval, "progress-interval", 15*time.Second, "How often to print progress")
-	stdfs.StringVar(&opts.ProfileDir, "profile-dir", "", "If set, write CPU, trace, heap, block, mutex, and other runtime profiles of the reindex into this directory")
-
 	return &cli.Command{
 		Name:         "reindex",
 		Usage:        "Force a full reindex of the database in the data directory",
 		Description:  reindexLongHelp,
 		OnUsageError: usageError,
-		Flags:        cliFlags(stdfs),
+		Flags: []cli.Flag{
+			&cli.BoolFlag{Name: "allow-migrations", Usage: "Apply pending schema migrations without asking for confirmation", Destination: &opts.AllowMigrations},
+			&cli.DurationFlag{Name: "progress-interval", Usage: "How often to print progress", Value: 15 * time.Second, Destination: &opts.ProgressInterval},
+			&cli.StringFlag{Name: "profile-dir", Usage: "If set, write CPU, trace, heap, block, mutex, and other runtime profiles of the reindex into this directory", Destination: &opts.ProfileDir},
+		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Present() {
-				return fmt.Errorf("reindex: unexpected arguments %q", cmd.Args().Slice())
+				return fmt.Errorf("db reindex: unexpected arguments %q", cmd.Args().Slice())
 			}
 
 			// Reindexing is slow and rewrites the index, so the default data dir is not good enough.
 			if !cmd.IsSet("data-dir") {
-				return errors.New("reindex: the data directory must be given explicitly with -data-dir or SEED_DATA_DIR")
+				return errors.New("db reindex: the data directory must be given explicitly with --data-dir or SEED_DATA_DIR")
 			}
 
-			return runReindex(ctx, cfg.Base, opts)
+			return runReindex(ctx, cmd.Root().ErrWriter, cfg.Base, opts)
 		},
 	}
 }
 
-// runReindex implements the reindex subcommand.
+// runReindex implements the reindex subcommand. It reports progress, and asks to confirm a migration, on errOut.
 // Canceling ctx interrupts the reindex transaction, and SQLite rolls it back.
-func runReindex(ctx context.Context, base config.Base, opts reindexOptions) error {
+func runReindex(ctx context.Context, errOut io.Writer, base config.Base, opts reindexOptions) error {
 	if err := base.ExpandDataDir(); err != nil {
 		return err
 	}
@@ -83,12 +81,12 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 	}
 
 	if len(status.Pending) > 0 {
-		fmt.Fprintf(os.Stderr, "WARNING: data directory %q needs a schema migration from %s to %s (%d pending).\n",
+		fmt.Fprintf(errOut, "WARNING: data directory %q needs a schema migration from %s to %s (%d pending).\n",
 			base.DataDir, status.CurrentVersion, status.DesiredVersion, len(status.Pending))
-		fmt.Fprintln(os.Stderr, "Migrations can't be undone, and older versions of Seed won't be able to open the migrated data directory.")
+		fmt.Fprintln(errOut, "Migrations can't be undone, and older versions of Seed won't be able to open the migrated data directory.")
 
 		if !opts.AllowMigrations {
-			ok, err := confirm(os.Stdin, os.Stderr, "Apply the migrations and continue?")
+			ok, err := confirm(os.Stdin, errOut, "Apply the migrations and continue?")
 			if err != nil {
 				return err
 			}
@@ -109,7 +107,7 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 	defer store.Close()
 
 	if len(status.Pending) > 0 {
-		fmt.Fprintf(os.Stderr, "reindex: migrated data directory to %s in %s\n", status.DesiredVersion, time.Since(start).Round(time.Millisecond))
+		fmt.Fprintf(errOut, "reindex: migrated data directory to %s in %s\n", status.DesiredVersion, time.Since(start).Round(time.Millisecond))
 	}
 
 	// Same setup as the daemon (see daemon.Load), minus the network.
@@ -124,13 +122,13 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportReindexProgress(progressCtx, os.Stderr, idx, opts.ProgressInterval)
+		reportReindexProgress(progressCtx, errOut, idx, opts.ProgressInterval)
 	}()
 
 	reindexStart := time.Now()
 
 	if opts.ProfileDir != "" {
-		fmt.Fprintf(os.Stderr, "reindex: writing profiles to %s\n", opts.ProfileDir)
+		fmt.Fprintf(errOut, "reindex: writing profiles to %s\n", opts.ProfileDir)
 		perr := pprofx.Do(ctx, "db.reindex", opts.ProfileDir, func(ctx context.Context) {
 			err = idx.Reindex(ctx)
 		})
@@ -143,7 +141,7 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 	<-done
 
 	if ctx.Err() != nil {
-		fmt.Fprintf(os.Stderr, "reindex: interrupted after %s, the previous index is intact\n", time.Since(reindexStart).Round(time.Millisecond))
+		fmt.Fprintf(errOut, "reindex: interrupted after %s, the previous index is intact\n", time.Since(reindexStart).Round(time.Millisecond))
 		return ctx.Err()
 	}
 
@@ -152,7 +150,7 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 	}
 
 	info := idx.ReindexInfo()
-	fmt.Fprintf(os.Stderr, "reindex: done, indexed %d blobs in %s\n", info.BlobsIndexed, time.Since(reindexStart).Round(time.Millisecond))
+	fmt.Fprintf(errOut, "reindex: done, indexed %d blobs in %s\n", info.BlobsIndexed, time.Since(reindexStart).Round(time.Millisecond))
 
 	return nil
 }
@@ -161,7 +159,7 @@ func runReindex(ctx context.Context, base config.Base, opts reindexOptions) erro
 // It refuses to guess when in is not an interactive terminal.
 func confirm(in *os.File, out io.Writer, question string) (bool, error) {
 	if !term.IsTerminal(int(in.Fd())) { //nolint:gosec // File descriptors fit into int.
-		return false, errors.New("confirmation required but stdin is not a terminal: pass -allow-migrations to apply them")
+		return false, errors.New("confirmation required but stdin is not a terminal: pass --allow-migrations to apply them")
 	}
 
 	r := bufio.NewReader(in)

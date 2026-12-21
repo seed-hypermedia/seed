@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -31,9 +30,9 @@ type inspectCmd struct {
 	// argsUsage names the positional arguments in help, if any.
 	argsUsage string
 	help      string
-	// flags is optional.
-	flags *flag.FlagSet
-	run   func(conn *sqlite.Conn, out io.Writer, args []string) error
+	flags     []cli.Flag
+	// run writes its result to stdout, and anything else to stderr.
+	run func(conn *sqlite.Conn, stdout, stderr io.Writer, args []string) error
 }
 
 // newInspectGroup creates a command group, such as "blobs", whose subcommands run on a read-only connection
@@ -51,17 +50,13 @@ func newInspectGroup(cfg *config.Config, name, help string, cmds ...inspectCmd) 
 	}
 
 	for _, c := range cmds {
-		if c.flags == nil {
-			c.flags = flag.NewFlagSet(c.name, flag.ContinueOnError)
-		}
-
 		group.Commands = append(group.Commands, &cli.Command{
 			Name:         c.name,
 			Usage:        c.help,
 			ArgsUsage:    c.argsUsage,
 			Description:  inspectLongHelp,
 			OnUsageError: usageError,
-			Flags:        cliFlags(c.flags),
+			Flags:        c.flags,
 			Action: func(ctx context.Context, cmd *cli.Command) error {
 				pool, err := openInspectDB(cfg.Base)
 				if err != nil {
@@ -76,7 +71,7 @@ func newInspectGroup(cfg *config.Config, name, help string, cmds ...inspectCmd) 
 				}
 				defer release()
 
-				err = c.run(conn, cmd.Root().Writer, cmd.Args().Slice())
+				err = c.run(conn, cmd.Root().Writer, cmd.Root().ErrWriter, cmd.Args().Slice())
 
 				if ctx.Err() != nil {
 					// An interrupted query fails with SQLITE_INTERRUPT. Report the cancellation instead,
@@ -109,7 +104,7 @@ func parseAccountFlag(conn *sqlite.Conn, s string) (core.Principal, error) {
 
 	p, err := resolvePrincipal(conn, s)
 	if err != nil {
-		return nil, fmt.Errorf("invalid -account %q: %w", s, err)
+		return nil, fmt.Errorf("invalid --account %q: %w", s, err)
 	}
 
 	return p, nil
@@ -195,7 +190,7 @@ func newTable(out io.Writer, header ...any) table.Writer {
 	return t
 }
 
-// sqlLimit turns a -limit flag into a LIMIT value, where 0 or less means no limit.
+// sqlLimit turns a --limit flag into a LIMIT value, where 0 or less means no limit.
 func sqlLimit(n int) int {
 	if n <= 0 {
 		return -1
@@ -245,6 +240,15 @@ func formatUnixMilli(stmt *sqlite.Stmt, col int) string {
 	}
 
 	return time.UnixMilli(stmt.ColumnInt64(col)).UTC().Format(timeLayout)
+}
+
+// formatMilliOrDash formats Unix milliseconds, where 0 means never.
+func formatMilliOrDash(ms int64) string {
+	if ms == 0 {
+		return "-"
+	}
+
+	return time.UnixMilli(ms).UTC().Format(timeLayout)
 }
 
 func fileSize(path string) string {

@@ -83,6 +83,11 @@ func KeyNode(p core.Principal) keyline.Node {
 	return keyNode(p)
 }
 
+// SpaceNode is the Keyline node of a space, whose members are its own key and the keys its writer Capabilities name.
+func SpaceNode(space core.Principal) keyline.Node {
+	return keyline.Node(authoritySpacePrefix + space.String())
+}
+
 // areaForVisibility is the area a Ref or a Comment names: Public names the
 // public area, Private the private area, and no visibility the default area.
 func areaForVisibility(space core.Principal, v Visibility) (Area, error) {
@@ -233,10 +238,10 @@ var qSpaceSettings = dqb.Str(`
 		COALESCE((SELECT ` + SiteURLSQL + ` FROM spaces WHERE spaces.id = ?1), '')
 `)
 
-// isPrivateMember reports whether a key is a private member of a space: the space's own key,
+// IsPrivateMemberInDB reports whether a key is a private member of a space: the space's own key,
 // or an account key that a writer Capability for the whole space names.
 // Agent keys and path writers are not private members.
-func isPrivateMember(conn *sqlite.Conn, space, key core.Principal) (bool, error) {
+func IsPrivateMemberInDB(conn *sqlite.Conn, space, key core.Principal) (bool, error) {
 	if space.Equal(key) {
 		return true, nil
 	}
@@ -259,8 +264,8 @@ var qIsPrivateMember = dqb.Str(`
 	)
 `)
 
-// canRead reports whether any of the principals, or everyone, reads the area.
-func canRead(conn *sqlite.Conn, a Area, principals ...keyline.Node) (bool, error) {
+// CanReadInDB reports whether any of the principals, or everyone, reads the area.
+func CanReadInDB(conn *sqlite.Conn, a Area, principals ...keyline.Node) (bool, error) {
 	// A space this node knows nothing of yet has no readers recorded. With no
 	// Profile it's public, so its public and default areas are open. Nothing
 	// is placed there yet, so this reveals nothing.
@@ -297,7 +302,7 @@ var qSpaceKnown = dqb.Str(`
 // CanRead reports whether any of the principals, or everyone, reads the area.
 //
 // Everyone always reads a public area: applySpaceReaders says so whatever the
-// space's Profiles say, and so does canRead for a space this node knows
+// space's Profiles say, and so does CanReadInDB for a space this node knows
 // nothing of. So that answer needs no database. Syncing asks it about every
 // account that signed something in a space, many times a second.
 func (idx *Index) CanRead(ctx context.Context, a Area, principals ...keyline.Node) (bool, error) {
@@ -306,7 +311,7 @@ func (idx *Index) CanRead(ctx context.Context, a Area, principals ...keyline.Nod
 	}
 
 	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
-		return canRead(conn, a, principals...)
+		return CanReadInDB(conn, a, principals...)
 	})
 }
 
@@ -318,6 +323,6 @@ func (idx *Index) IsOpen(ctx context.Context, a Area) (bool, error) {
 // IsPrivateMember reports whether a key is a private member of a space.
 func (idx *Index) IsPrivateMember(ctx context.Context, space, key core.Principal) (bool, error) {
 	return sqlitex.Read(ctx, idx.db, func(conn *sqlite.Conn) (bool, error) {
-		return isPrivateMember(conn, space, key)
+		return IsPrivateMemberInDB(conn, space, key)
 	})
 }
