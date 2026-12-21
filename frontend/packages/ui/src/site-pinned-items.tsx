@@ -37,6 +37,18 @@ import {cn} from './utils'
 
 type Edge = 'before' | 'after'
 
+/** A pin is "active" when it points at a plain document (no view/app/tool/comment facet) matching the active document id. */
+function isActivePin(pin: PinItem, activeDocumentId: UnpackedHypermediaId | null): boolean {
+  return (
+    pin.type === 'document' &&
+    !pin.viewTerm &&
+    !pin.agentView &&
+    !pin.appView &&
+    !pin.toolCallId &&
+    activeDocumentId?.id === pin.id.id
+  )
+}
+
 const VIEW_TERM_ICONS: Record<string, typeof FileText> = {
   ':content': FileText,
   ':comments': MessagesSquare,
@@ -109,10 +121,16 @@ export function SitePinnedItems({
     () => new Map(pins.map((pin, index) => [pin.identityKey, titleForPin(pin, resources[index])])),
     [pins, resources],
   )
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(false)
   const [instanceId] = useState(() => Symbol('sidebar-pins'))
   const [announcement, setAnnouncement] = useState('')
   const instructionsId = useId()
+
+  // Pins start collapsed, and open when the active document is one of them.
+  const activeIsPinned = useMemo(() => pins.some((pin) => isActivePin(pin, activeDocumentId)), [pins, activeDocumentId])
+  useEffect(() => {
+    if (activeIsPinned) setExpanded(true)
+  }, [activeIsPinned])
 
   const move = useCallback(
     (sourceKey: string, targetKey: string, edge: Edge) => {
@@ -147,15 +165,15 @@ export function SitePinnedItems({
         aria-label={expanded ? 'Collapse pinned items' : 'Expand pinned items'}
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className="text-icon hover:bg-accent/60 focus-visible:ring-ring group flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2"
+        className="text-icon hover:bg-accent/60 focus-visible:ring-ring flex h-8 w-full items-center gap-1 rounded-md pr-2 text-left text-sm outline-none focus-visible:ring-2"
       >
-        <Pin className="size-3.5" />
-        Pinned <span className="text-muted-foreground text-xs">{pins.length}</span>
-        {expanded ? (
-          <ChevronDown className="size-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" />
-        ) : (
-          <ChevronRight className="size-3" />
-        )}
+        <span className="flex w-5 shrink-0 items-center justify-center">
+          {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <Pin className="size-3.5 shrink-0" />
+          Pinned <span className="text-muted-foreground text-xs">{pins.length}</span>
+        </span>
       </button>
       <span id={instructionsId} className="sr-only">
         Drag to reorder, or press Alt and an arrow key to move up or down.
@@ -254,13 +272,7 @@ function PinnedItemRow({
   const {href, onClick} = useRouteLink(route || {key: 'document', id: pin.type === 'comment' ? pin.targetId : pin.id}, {
     onClick: onAfterNavigate,
   })
-  const isActive =
-    pin.type === 'document' &&
-    !pin.viewTerm &&
-    !pin.agentView &&
-    !pin.appView &&
-    !pin.toolCallId &&
-    activeDocumentId?.id === pin.id.id
+  const isActive = isActivePin(pin, activeDocumentId)
 
   return (
     <div
