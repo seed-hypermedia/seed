@@ -190,9 +190,25 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
     return false
   }
 
+  /**
+   * Returns the element of this editor's own DOM that contains `node`. Embeds render their source
+   * in a nested read-only editor whose blocks carry the source's block ids, so a target inside one
+   * resolves to the element hosting that nested editor.
+   */
+  private findOwnElement(node: Node | null): Element | null {
+    let element: Element | null =
+      node?.nodeType === Node.TEXT_NODE ? node.parentElement : node instanceof Element ? node : null
+    let editorRoot = element?.closest('.ProseMirror')
+    while (element && editorRoot && editorRoot !== this.pmView.dom) {
+      element = editorRoot.parentElement
+      editorRoot = element?.closest('.ProseMirror')
+    }
+    return element
+  }
+
   private findBlockContentElement(node: Node | null): HTMLElement | null {
-    let element: HTMLElement | null =
-      node?.nodeType === Node.TEXT_NODE ? node.parentElement : node instanceof HTMLElement ? node : null
+    const ownElement = this.findOwnElement(node)
+    let element: HTMLElement | null = ownElement instanceof HTMLElement ? ownElement : null
 
     while (element && element !== this.pmView.dom) {
       if (element.hasAttribute('data-content-type')) {
@@ -535,7 +551,7 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
       return
     }
 
-    const targetElement = event.target instanceof Element ? event.target : null
+    const targetElement = this.findOwnElement(event.target as Node | null)
     const contentElement = this.findBlockContentElement(event.target as Node | null)
     const blockElement = contentElement ? this.findOwningBlockElement(contentElement) : null
     const targetBlockElement = targetElement?.matches('[data-node-type="blockNode"][data-id]') ? targetElement : null
