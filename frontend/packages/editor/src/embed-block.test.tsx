@@ -75,8 +75,9 @@ vi.mock('@shm/ui/embed-views', () => ({
       data-testid="block-embed-card"
       data-open-on-click={String(props.openOnClick)}
       data-title-link-only={String(props.titleLinkOnly)}
-      data-hide-inline-actions={String(props.hideInlineActions)}
-    />
+    >
+      {props.renderMenu?.({docId: unpackHmId(props.block.link)})}
+    </div>
   ),
   BlockEmbedComments: () => <div data-testid="block-embed-comments" />,
   BlockEmbedContent: () => <div data-testid="block-embed-content" />,
@@ -245,16 +246,9 @@ describe('EmbedBlock card navigation mode', () => {
     expect(card).toBeTruthy()
     expect(card?.dataset.titleLinkOnly).toBe('true')
     expect(card?.dataset.openOnClick).toBe('true')
-    expect(card?.dataset.hideInlineActions).toBe('false')
     expect((container.querySelector('[data-testid="media-container"]') as HTMLElement | null)?.dataset.hasOnPress).toBe(
       'false',
     )
-  })
-
-  it('does not render the editor floating actions for card embeds outside active editing', () => {
-    renderEmbedBlock({canEdit: true, isEditing: false, view: 'Card'})
-
-    expect(container.querySelector('[aria-label="View comments"]')).toBeNull()
   })
 
   it.each(['Card', 'Link'] as const)(
@@ -289,7 +283,7 @@ describe('EmbedBlock card navigation mode', () => {
     expect(card).toBeTruthy()
     expect(card?.dataset.titleLinkOnly).toBe('true')
     expect(card?.dataset.openOnClick).toBe('false')
-    expect(card?.dataset.hideInlineActions).toBe('true')
+    expect(card?.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
   })
 
   it('keeps whole-card navigation for card embeds when the user cannot edit', () => {

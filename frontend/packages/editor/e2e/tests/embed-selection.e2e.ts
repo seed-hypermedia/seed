@@ -17,6 +17,7 @@ declare global {
     TEST_MACHINE: any
     TEST_DRAFT_CALLS: {onOpenDraft: any[]; onDeleteDraft: any[]}
     TEST_OPEN_URL?: any[]
+    TEST_OPEN_ROUTE?: [{key: string; id: {id: string}}][]
   }
 }
 
@@ -62,6 +63,83 @@ async function clickEmbedBody(page: Page, blockIndex: 0 | 1) {
 }
 
 test.describe('Embed card selection (real DocumentEditor + machine)', () => {
+  test('keeps the card size and right-aligned counts and menu when editing starts', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedCard', startEditing: false})
+    const card = page.locator('.block-embed[data-view="Card"]')
+    const actions = card.getByTestId('document-card-action-row')
+    await expect(card.getByText('Product development workflow')).toBeVisible()
+    await expect(actions.getByText('5', {exact: true})).toBeVisible()
+    await card.hover()
+    const before = (await card.boundingBox())!
+    const menuBefore = (await actions.getByRole('button', {name: 'Open options'}).boundingBox())!
+    const counts = actions.locator('[title="Subdocuments"], [title="Comments"], [title="Backlinks"]')
+    await expect(counts).toHaveText(['6', '5', '12'])
+    const positions = () => counts.evaluateAll((elements) => elements.map((el) => el.getBoundingClientRect().toJSON()))
+    const countsBefore = await positions()
+
+    await page.evaluate(() => window.TEST_MACHINE.send({type: 'edit.start'}))
+    const menu = actions.getByRole('button', {name: 'Subdocument options'})
+    await expect(menu).toBeVisible()
+    expect(await card.boundingBox()).toEqual(before)
+    expect(await menu.boundingBox()).toEqual(menuBefore)
+    expect(await positions()).toEqual(countsBefore)
+    expect(menuBefore.x + menuBefore.width).toBeGreaterThan(before.x + before.width - 24)
+
+    let right = before.x + before.width
+    for (const box of [...countsBefore, menuBefore].reverse()) {
+      expect(box.x + box.width).toBeLessThanOrEqual(right)
+      expect(Math.abs(box.y + box.height / 2 - (before.y + before.height / 2))).toBeLessThan(1)
+      right = box.x
+    }
+    await menu.click()
+    await expect(page.getByText('Change subdocument view')).toBeVisible()
+    expect((await snapshot(page)).openUrlCalls).toBe(0)
+  })
+
+  test('keeps the title readable and actions inside a narrow card', async ({page}) => {
+    await page.setViewportSize({width: 320, height: 640})
+    await setupRealEditor(page, {fixture: 'embedCard'})
+    const card = page.locator('.block-embed[data-view="Card"]')
+    const title = card.getByText('Projects', {exact: true})
+    const menu = card.getByRole('button', {name: 'Subdocument options'})
+    const bounds = (await card.boundingBox())!
+    const button = (await menu.boundingBox())!
+    expect(button.x + button.width).toBeLessThan(bounds.x + bounds.width)
+    const backlinks = (await card.getByTitle('Backlinks').boundingBox())!
+    expect(Math.abs(backlinks.y + backlinks.height / 2 - (button.y + button.height / 2))).toBeLessThan(1)
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(
+      true,
+    )
+    await card.getByRole('button', {name: 'View discussions (5)'}).click()
+    expect(await page.evaluate(() => window.TEST_OPEN_ROUTE?.map(([route]) => route))).toMatchObject([
+      {key: 'comments', id: {id: 'hm://bafy-doc-uid/Projects'}},
+    ])
+    const state = await snapshot(page)
+    expect(state.openUrlCalls).toBe(0)
+    expect(state.fullBlockIds).toEqual([])
+  })
+
+  test('preserves a wide cover and skips empty counts in both modes', async ({page}) => {
+    await page.route('**/test-cover', (route) =>
+      route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="100%" height="100%" fill="teal"/></svg>',
+      }),
+    )
+    await setupRealEditor(page, {fixture: 'embedCover', startEditing: false})
+    const card = page.locator('.block-embed[data-view="Card"]')
+    const actions = card.getByTestId('document-card-action-row')
+    await expect(actions).toHaveText('')
+    const cover = (await card.locator('img').boundingBox())!
+    expect(cover.width).toBeGreaterThan(cover.height)
+    const before = await card.boundingBox()
+    await page.evaluate(() => window.TEST_MACHINE.send({type: 'edit.start'}))
+    await expect(actions.getByRole('button', {name: 'Subdocument options'})).toBeVisible()
+    await expect(actions).toHaveText('')
+    expect(await card.locator('img').boundingBox()).toEqual(cover)
+    expect(await card.boundingBox()).toEqual(before)
+  })
+
   test('single click on the published card selects it with all indicators, no navigation', async ({page}) => {
     await setupRealEditor(page)
     await clickEmbedBody(page, 1)
@@ -145,7 +223,7 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
     expect(s.outline).toBe(1)
   })
 
-  test('keyboard-only selection reveals the embed action strip without hover', async ({page}) => {
+  test('keyboard-only selection reveals the embed menu without hover', async ({page}) => {
     await setupRealEditor(page)
     await page.locator('p:has-text("Below the cards")').first().click()
     await page.keyboard.press('Home')
@@ -158,14 +236,8 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
 
     const s = await snapshot(page)
     expect(s.pm.blockId).toBe('embed-pub')
-    // The floating "..." action bar for the selected card must be visible.
-    const actionsOpacity = await page.evaluate(() => {
-      const btn = document.querySelector('[aria-label="Subdocument options"]')
-      const bar = btn?.closest('div[class*="absolute"]') as HTMLElement | null
-      if (!bar) return null
-      return getComputedStyle(bar).opacity
-    })
-    expect(actionsOpacity, 'embed action strip must be visible for keyboard selection').toBe('1')
+    const menu = page.getByRole('button', {name: 'Subdocument options'})
+    expect(await menu.evaluate((el) => el.checkVisibility({checkOpacity: true}))).toBe(true)
   })
 
   test('Backspace deletes the selected card', async ({page}) => {

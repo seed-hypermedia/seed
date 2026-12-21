@@ -104,6 +104,12 @@ const mockQueryClient = new QueryClient({
 // Minimal document resource so embed Card/Content views render the real
 // DocumentCard/EmbedWrapper DOM (loaded state) instead of an error box.
 function mockDocumentResource(id: any) {
+  const name = id?.path?.at(-1) || 'Mock Doc'
+  const metadata = {
+    name,
+    summary: name === 'Projects' ? 'Product development workflow' : undefined,
+    cover: name === 'Design' ? 'ipfs://test-cover' : undefined,
+  }
   return {
     type: 'document',
     id,
@@ -111,7 +117,7 @@ function mockDocumentResource(id: any) {
       version: 'v-mock',
       account: id?.uid ?? 'bafy-doc-uid',
       path: id?.path?.length ? '/' + id.path.join('/') : '/',
-      metadata: {name: (id?.path && id.path[id.path.length - 1]) || 'Mock Doc'},
+      metadata,
       authors: [],
       content: [],
       createTime: {seconds: 0, nanos: 0},
@@ -193,6 +199,9 @@ const mockUniversalClient = {
       return mockDocumentResource(params)
     }
     if (method === 'Interaction' || method === 'InteractionSummary') {
+      if (params.id?.path?.at(-1) === 'Projects') {
+        return {children: 6, comments: 5, citations: 12, changes: 1, authorUids: [], blocks: {}}
+      }
       return {comments: 0, children: 0}
     }
     if (method === 'QueryBlock') {
@@ -217,6 +226,8 @@ type FixtureName =
   | 'withHmLink'
   | 'withEmbed'
   | 'withTwoEmbeds'
+  | 'embedCard'
+  | 'embedCover'
   | 'draftAndPublished'
   | 'allBlocks'
   | 'queryAtEnd'
@@ -274,6 +285,9 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     embed('embed-2', 'hm://bafy-doc-uid/Notes', 'Card'),
     p('p-bottom', [text('Below the cards')]),
   ],
+
+  embedCard: [embed('embed-projects', 'hm://bafy-doc-uid/Projects', 'Card'), p('p-bottom', [text('Below the card')])],
+  embedCover: [embed('embed-design', 'hm://bafy-doc-uid/Design', 'Card'), p('p-bottom', [text('Below the card')])],
 
   // Mirrors the issue-857 test doc: an unpublished draft card directly above a
   // published card (no paragraphs between).

@@ -23,7 +23,7 @@ import {
 } from '@shm/shared/utils/document-actions'
 import {createWebHMUrl, getVersionHeads, hmIdToURL} from '@shm/shared/utils/entity-id-url'
 import {useNavigate} from '@shm/shared/utils/navigation'
-import {Copy, Forward, History, Layers, MessageSquare, Pencil, Split} from 'lucide-react'
+import {Copy, FileText, Forward, GitCompareArrows, History, Layers, MessageSquare, Pencil, Split} from 'lucide-react'
 import {HTMLAttributes, ReactNode, useMemo} from 'react'
 import {Button} from './button'
 import {createCopyLinkMenuItem, getWebCopyLinkHostname} from './copy-link-menu'
@@ -42,6 +42,12 @@ import {DocumentPrivacyLock} from './space-private-badge'
 import {SizableText} from './text'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
+
+export type DocumentCardMenuProps = {
+  docId: UnpackedHypermediaId
+  doc?: HMResourceFetchResult['document'] | null
+  relocationOrigin?: DocumentCardActionOrigin
+}
 
 /** Builds the DocumentCard inline menu items */
 export function useDocumentCardMenuItems(
@@ -204,6 +210,60 @@ export function useDocumentCardMenuItems(
   ])
 }
 
+function DocumentCardMenu({docId, doc, relocationOrigin}: DocumentCardMenuProps) {
+  const items = useDocumentCardMenuItems(docId, doc, relocationOrigin)
+  return items.length ? (
+    <OptionsDropdown
+      menuItems={items}
+      align="end"
+      side="top"
+      hiddenUntilItemHover
+      className="focus-within:opacity-100"
+    />
+  ) : null
+}
+
+/** A document count in a collection row or an embed. Only the discussion count opens a panel. */
+export function DocumentAttributeCount({
+  kind,
+  label,
+  value,
+  commentTarget,
+}: {
+  kind: 'children' | 'comments' | 'citations'
+  label: string
+  value: string | number
+  commentTarget?: UnpackedHypermediaId
+}) {
+  const navigate = useNavigate()
+  const Icon = kind === 'children' ? FileText : kind === 'comments' ? MessageSquare : GitCompareArrows
+  if (kind === 'comments' && commentTarget) {
+    return (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="no-window-drag h-auto gap-1 p-1 text-xs"
+        title={label}
+        aria-label={`View discussions (${value})`}
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          navigate({key: 'comments', id: commentTarget})
+        }}
+      >
+        <Icon className="size-3.5" />
+        {value}
+      </Button>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1" title={label}>
+      <Icon className="size-3.5" />
+      {value}
+    </span>
+  )
+}
+
 /**
  * Shared container className for card-style document representations
  * (published {@link DocumentCard} and unpublished draft placeholders alike).
@@ -224,22 +284,24 @@ export function DocumentCardThumbnail({
   coverImage,
   iconImage,
   kind = 'document',
-  banner = false,
-  compact = false,
+  variant = 'row',
 }: {
   coverImage?: string
   iconImage?: string
   /** Picks the placeholder icon when no image is available. */
   kind?: DocumentKind
-  banner?: boolean
-  /** Small square thumbnail for a compact row, including when a cover is present. */
-  compact?: boolean
+  variant?: 'row' | 'banner' | 'compact' | 'embed'
 }) {
   const imageUrl = useImageUrl()
-  if (compact) {
+  if (variant === 'compact' || variant === 'embed') {
     const image = coverImage || iconImage
     return (
-      <div className="bg-accent flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg">
+      <div
+        className={cn(
+          'bg-accent flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg',
+          variant === 'embed' && coverImage && '@md:h-14 @md:w-32',
+        )}
+      >
         {image ? (
           <img src={imageUrl(image, 'S')} alt="" className="size-full object-cover" />
         ) : (
@@ -256,7 +318,7 @@ export function DocumentCardThumbnail({
       <div
         className={cn(
           'relative m-3 h-24 shrink-0 overflow-hidden rounded-md @md:m-3 @md:h-auto',
-          banner ? '@md:w-1/2' : '@md:w-32',
+          variant === 'banner' ? '@md:w-1/2' : '@md:w-32',
         )}
       >
         <img className="absolute top-0 left-0 h-full w-full object-cover" src={imageUrl(coverImage, 'L')} alt="" />
@@ -283,7 +345,7 @@ export function DocumentCardThumbnail({
 /**
  * Presentational body of a document card: thumbnail, title, summary, badges, and an
  * actions row. Shared by published cards and unpublished draft placeholders; compact
- * rows keep their thumbnail, content, and actions horizontally aligned at every width.
+ * rows align their thumbnail, content, and actions horizontally when space allows.
  */
 export function DocumentCardShell({
   interactive = false,
@@ -310,7 +372,9 @@ export function DocumentCardShell({
 }) {
   // A card with nothing under its title puts the title and its actions on one row, centred with the thumbnail,
   // instead of pinning the title to the top and the actions to the bottom.
-  const titleOnly = compact || (!summary && !details && !actionDetails)
+  const inlineActions = compact || (!summary && !details && !actionDetails)
+  // Give the title room before the counts and menu wrap to a second line together.
+  const wrapActions = compact && !!actionDetails
   return (
     <div
       className={cn(
@@ -319,12 +383,19 @@ export function DocumentCardShell({
         // Stack items vertically in narrow containers like grid items.
         // Switch to horizontal once the card has room.
         compact ? 'flex-row items-center gap-4 p-4' : 'flex-col @md:flex-row @md:items-center',
+        wrapActions && 'flex-wrap gap-y-2',
         hasCover && !compact && '@md:items-stretch',
       )}
     >
       {thumbnail}
-      <div className={cn('flex min-h-0 min-w-0 flex-1', titleOnly ? 'items-center' : 'flex-col justify-between')}>
-        <div className={cn(!compact && 'p-3', titleOnly && 'min-w-0 flex-1')}>
+      <div
+        className={cn(
+          'flex min-h-0 min-w-0 flex-1',
+          inlineActions ? 'items-center' : 'flex-col justify-between',
+          wrapActions && 'contents',
+        )}
+      >
+        <div className={cn(!compact && 'p-3', inlineActions && 'min-w-0 flex-1', wrapActions && 'basis-32')}>
           {title}
           <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
             {badges}
@@ -336,9 +407,19 @@ export function DocumentCardShell({
         </div>
         <div
           data-testid="document-card-action-row"
-          className={cn('flex items-center justify-between pl-3', compact ? 'shrink-0' : 'py-2 pr-2')}
+          className={cn(
+            'flex items-center justify-between pl-3',
+            compact ? 'shrink-0' : 'py-2 pr-2',
+            wrapActions && 'ml-auto max-w-full gap-3 pl-0',
+          )}
         >
-          <div className="pointer-events-none relative z-10 flex items-center gap-3 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+          <div
+            className={cn(
+              'pointer-events-none relative z-10 flex items-center gap-3 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto',
+              wrapActions &&
+                'text-muted-foreground flex-wrap justify-end gap-2 text-sm @sm:gap-3 [&_button]:px-1 [&_button]:text-sm [&_button]:text-inherit',
+            )}
+          >
             {actionDetails}
           </div>
           <div className="pointer-events-none relative z-10 [&_[role=button]]:pointer-events-auto [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
@@ -370,7 +451,8 @@ export function DocumentCard({
   showSummary = false,
   details,
   actionDetails,
-  hideInlineActions = false,
+  embedded = false,
+  menu,
   showCommentAction = true,
   relocationOrigin,
   ...props
@@ -401,8 +483,9 @@ export function DocumentCard({
   actionDetails?: ReactNode
   /** Show the built-in comment action when counts are not supplied by the caller. */
   showCommentAction?: boolean
-  /** Hide the inline comments / options-dropdown row. */
-  hideInlineActions?: boolean
+  /** Card embeds keep counts and actions beside the text in both viewing and editing modes. */
+  embedded?: boolean
+  menu?: ReactNode
   relocationOrigin?: DocumentCardActionOrigin
 }) {
   const highlighter = useHighlighter()
@@ -414,7 +497,12 @@ export function DocumentCard({
 
   const summaryId = useMemo(() => (docId ? hmId(docId.uid, {path: docId.path}) : null), [docId?.uid, docId?.path])
   const interactionSummary = useInteractionSummary(summaryId, {enabled: !interactionSummaryProp})
-  const commentCount = interactionSummaryProp?.comments ?? interactionSummary.data?.comments ?? 0
+  const commentCount = showCommentAction
+    ? interactionSummaryProp?.comments ?? interactionSummary.data?.comments ?? 0
+    : 0
+  const childCount = interactionSummaryProp?.children ?? interactionSummary.data?.children ?? 0
+  const backlinkCount = interactionSummary.data?.citations ?? 0
+  const showEmbedCounts = embedded && (childCount > 0 || commentCount > 0 || backlinkCount > 0)
 
   const baseMetadata = metadata ?? entity?.document?.metadata
   const resolvedMetadata = draft?.metadata ? {...baseMetadata, ...draft.metadata} : baseMetadata
@@ -457,8 +545,6 @@ export function DocumentCard({
   // Context-driven state for the inline badges.
   const draftId = actions.getDraftId?.(docId) ?? draft?.id
 
-  const menuItems = useDocumentCardMenuItems(docId, doc, relocationOrigin)
-
   const sharedProps = {
     ...highlighter(docId),
     className: documentCardContainerClassName({banner, hasCover: !!coverImage}),
@@ -466,6 +552,7 @@ export function DocumentCard({
   const titleClassName = cn(
     'text-foreground font-sans leading-tight! font-bold',
     banner ? 'block text-2xl' : 'line-clamp-2 text-lg',
+    embedded && 'text-base!',
   )
   const title = resolvedMetadata?.name
   // Raised above the card's stretched link so the lock's tooltip can be pointed at.
@@ -480,13 +567,14 @@ export function DocumentCard({
   const content = (
     <DocumentCardShell
       interactive={navigateProp}
+      compact={embedded}
       hasCover={!!coverImage}
       thumbnail={
         <DocumentCardThumbnail
+          variant={embedded ? 'embed' : banner ? 'banner' : 'row'}
           coverImage={coverImage}
           iconImage={iconImage}
           kind={getDocumentKind({metadata: resolvedMetadata, isCollection, visibility: resolvedVisibility})}
-          banner={banner}
         />
       }
       title={
@@ -514,11 +602,30 @@ export function DocumentCard({
       }
       summary={
         textContent ? (
-          <p className={cn('text-muted-foreground mt-2 line-clamp-2 font-sans', !banner && 'text-sm')}>{textContent}</p>
+          <p
+            className={cn(
+              'text-muted-foreground mt-2 line-clamp-2 font-sans',
+              embedded ? 'text-sm!' : !banner && 'text-sm',
+            )}
+          >
+            {textContent}
+          </p>
         ) : null
       }
       details={details}
-      actionDetails={actionDetails}
+      actionDetails={
+        showEmbedCounts ? (
+          <>
+            {childCount > 0 && <DocumentAttributeCount kind="children" label="Subdocuments" value={childCount} />}
+            {commentCount > 0 && (
+              <DocumentAttributeCount kind="comments" label="Comments" value={commentCount} commentTarget={docId} />
+            )}
+            {backlinkCount > 0 && <DocumentAttributeCount kind="citations" label="Backlinks" value={backlinkCount} />}
+          </>
+        ) : (
+          actionDetails
+        )
+      }
       badges={
         <>
           {contributorUids && contributorUids.length > 0 && accountsMetadata && (
@@ -530,32 +637,28 @@ export function DocumentCard({
         </>
       }
       actions={
-        !hideInlineActions ? (
-          <div className="flex items-center gap-1">
-            {showCommentAction && commentCount > 0 && (
-              <Tooltip content="View discussions">
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="no-window-drag flex items-center gap-1"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    navigate({key: 'comments', id: docId})
-                  }}
-                >
-                  <MessageSquare className="size-3.5" />
-                  <SizableText size="xs" className="font-sans">
-                    {commentCount}
-                  </SizableText>
-                </Button>
-              </Tooltip>
-            )}
-            {menuItems.length > 0 && (
-              <OptionsDropdown menuItems={menuItems} align="end" side="top" hiddenUntilItemHover />
-            )}
-          </div>
-        ) : null
+        <div className="flex items-center gap-1">
+          {!embedded && commentCount > 0 && (
+            <Tooltip content="View discussions">
+              <Button
+                size="icon"
+                variant="ghost"
+                className="no-window-drag flex items-center gap-1"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  navigate({key: 'comments', id: docId})
+                }}
+              >
+                <MessageSquare className="size-3.5" />
+                <SizableText size="xs" className="font-sans">
+                  {commentCount}
+                </SizableText>
+              </Button>
+            </Tooltip>
+          )}
+          {menu ?? <DocumentCardMenu docId={docId} doc={doc} relocationOrigin={relocationOrigin} />}
+        </div>
       }
     />
   )

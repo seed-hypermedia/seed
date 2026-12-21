@@ -19,7 +19,7 @@ import {
 import {useUniversalAppContext} from '@shm/shared/routing'
 import {useStream} from '@shm/shared/use-stream'
 import {hmId} from '@shm/shared/utils/entity-id-url'
-import {useNavigate, useNavRouteOrNull} from '@shm/shared/utils/navigation'
+import {useNavRouteOrNull} from '@shm/shared/utils/navigation'
 import {type SortingState} from '@tanstack/react-table'
 import {useActorRef, useSelector} from '@xstate/react'
 import {type ActorRefFrom} from 'xstate'
@@ -29,10 +29,7 @@ import {
   ArrowUpDown,
   Check,
   ChevronDown,
-  FileText,
   Filter,
-  GitCompareArrows,
-  MessageSquare,
   Plus,
   Search,
   SlidersHorizontal,
@@ -50,7 +47,7 @@ import {SelectField} from './form-fields'
 import {HMEntityLink} from './hm-entity-field'
 import {MentionResults} from './mention-results'
 import {parseQueryBlockSearchMention, queryBlockSearchMachine} from './query-block-search-machine'
-import {DocumentCard} from './newspaper'
+import {DocumentAttributeCount, DocumentCard} from './newspaper'
 import {QueryBlockTable} from './query-block-table'
 import {NewDocumentCard} from './new-document-card'
 import {NewDocumentListItem} from './new-document-list-item'
@@ -1438,7 +1435,6 @@ function SelectedAttributes({
   commentAction?: boolean
   className?: string
 }) {
-  const navigate = useNavigate()
   const attributes = descriptors.filter((descriptor) => {
     if (descriptor.id === 'title') return false
     const isCount = descriptor.id === 'children' || descriptor.id === 'comments' || descriptor.id === 'citations'
@@ -1465,33 +1461,14 @@ function SelectedAttributes({
           ))
         }
         if (descriptor.id === 'children' || descriptor.id === 'comments' || descriptor.id === 'citations') {
-          const Icon =
-            descriptor.id === 'children' ? FileText : descriptor.id === 'comments' ? MessageSquare : GitCompareArrows
-          if (descriptor.id === 'comments' && commentAction) {
-            return (
-              <Button
-                key={descriptor.id}
-                variant="ghost"
-                size="sm"
-                className="no-window-drag h-auto gap-1 p-1 text-xs"
-                title={descriptor.label}
-                aria-label={`View discussions (${queryTableValueToString(value) || '0'})`}
-                onClick={(event) => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  navigate({key: 'comments', id: item.id})
-                }}
-              >
-                <Icon className="size-3.5" />
-                {queryTableValueToString(value) || '0'}
-              </Button>
-            )
-          }
           return (
-            <span key={descriptor.id} className="inline-flex items-center gap-1" title={descriptor.label}>
-              <Icon className="size-3.5" />
-              {queryTableValueToString(value) || '0'}
-            </span>
+            <DocumentAttributeCount
+              key={descriptor.id}
+              kind={descriptor.id}
+              label={descriptor.label}
+              value={queryTableValueToString(value) || '0'}
+              commentTarget={commentAction ? item.id : undefined}
+            />
           )
         }
         const displayValue =
