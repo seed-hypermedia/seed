@@ -41,13 +41,7 @@ export function HyperMediaEditorView({
             <LinkMenuPositioner editor={editor} />
           </>
         )}
-        <HyperlinkToolbarPositioner
-          // @ts-expect-error
-          hyperlinkToolbar={HypermediaLinkPreview}
-          editor={editor}
-          // @ts-expect-error
-          openUrl={openUrl}
-        />
+        <HyperlinkToolbarPositioner hyperlinkToolbar={HypermediaLinkPreview} editor={editor} openUrl={openUrl} />
         <MentionMenuPositioner
           editor={editor}
           perspectiveAccountUid={perspectiveAccountUid}

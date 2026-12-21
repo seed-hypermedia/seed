@@ -183,6 +183,9 @@ const mockUniversalClient = {
         },
       ].filter((candidate) => candidate.title.toLowerCase().includes(params.query.toLowerCase()))
     }
+    if (method === 'GetDomain') {
+      return params.domain === 'seed.test' ? {registeredAccountUid: 'bafy-doc-uid', isGateway: false} : null
+    }
     if (method === 'Account') {
       return {id: hmId(params), metadata: {name: 'Alice'}}
     }
@@ -215,6 +218,7 @@ type FixtureName =
   | 'empty'
   | 'withExternalLink'
   | 'withHmLink'
+  | 'withStyledLinks'
   | 'withEmbed'
   | 'withTwoEmbeds'
   | 'draftAndPublished'
@@ -261,6 +265,19 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
   withExternalLink: [p('p-ext', [text('Hello '), link('https://example.com', 'Link')])],
 
   withHmLink: [p('p-hm', [text('Hello '), link('hm://bafy-doc-uid/Root/Notes/Test HM Doc?l', 'Link')])],
+
+  withStyledLinks: [
+    p('p-styled', [
+      link('https://example.com', 'First'),
+      text(' and '),
+      {
+        type: 'link',
+        href: 'hm://bafy-doc-uid/Notes?v=pinned&l#block123',
+        content: [{...text('styled'), styles: {bold: true}}, text(' words')],
+      },
+      text(' remain.'),
+    ]),
+  ],
 
   withEmbed: [
     p('p-top', [text('Above the card')]),
@@ -799,7 +816,6 @@ function RawModeApp({fixtureName}: {fixtureName: FixtureName}) {
                     <HyperlinkToolbarPositioner
                       editor={editor}
                       openUrl={() => {}}
-                      // @ts-expect-error
                       hyperlinkToolbar={HypermediaLinkPreview}
                     />
                   </BlockNoteView>

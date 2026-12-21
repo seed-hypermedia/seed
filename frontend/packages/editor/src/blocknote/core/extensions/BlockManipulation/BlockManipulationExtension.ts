@@ -5,6 +5,7 @@ import {Node} from 'prosemirror-model'
 import {NodeSelection, Plugin, PluginKey, TextSelection} from 'prosemirror-state'
 import {findNextBlock, findPreviousBlock} from '../../../../block-utils'
 import {mentionSuggestionPluginKey} from '../../../../mention-suggestion-plugin'
+import {domTextSelection} from '../../api/util/domTextSelection'
 import {getBlockInfoFromPos, getBlockInfoFromSelection} from '../Blocks/helpers/getBlockInfoFromPos'
 
 import {selectableNodeTypes} from '../Blocks/api/selectable-node-types'
@@ -145,15 +146,9 @@ export const BlockManipulationExtension = Extension.create<{
             const caption = document.activeElement
             if (!view.editable || !(caption instanceof HTMLElement) || caption === view.dom) return
             if (!view.dom.contains(caption) || !caption.matches('[data-media-container-ignore-select]')) return
-            const domSelection = document.getSelection()
-            const {anchorNode, focusNode} = domSelection ?? {}
-            if (!domSelection || !anchorNode || !focusNode) return
-            if (!caption.contains(anchorNode) || !caption.contains(focusNode)) return
-            const anchor = view.posAtDOM(anchorNode, domSelection.anchorOffset)
-            const head = view.posAtDOM(focusNode, domSelection.focusOffset)
-            const {selection} = view.state
-            if (selection.anchor === anchor && selection.head === head) return
-            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, head)))
+            const selection = domTextSelection(view, caption)
+            if (!selection || view.state.selection.eq(selection)) return
+            view.dispatch(view.state.tr.setSelection(selection))
           }
           const runHistoryKey = keydownHandler({
             'Mod-z': () => (this.editor.commands.undo(), true),

@@ -401,13 +401,15 @@ test.describe('Formatting Toolbar', () => {
     await expect(page.getByTestId('link-button')).toBeVisible()
     await page.getByTestId('link-button').click()
     await page.waitForTimeout(100)
-    await expect(page.getByTestId('link-search-input')).toBeVisible()
-    await page.getByTestId('link-search-input').focus()
-    await editorHelpers.typeText('test')
-    await expect(page.getByTestId('search-result-Test HM Doc')).toBeVisible()
+    const destination = page.getByTestId('link-search-input')
+    await expect(destination).toBeFocused()
+    await expect(page.getByTestId('link-text-input')).toHaveValue('Link')
+    await destination.fill('test')
     await page.getByTestId('search-result-Test HM Doc').click()
-    await page.waitForTimeout(100)
-    await expect(page.getByTestId('link-search-input')).not.toBeVisible()
+    await expect(destination).toHaveValue(/Test HM Doc/)
+    expect(await editorHelpers.hasMarkType('link')).toBe(false)
+    await page.getByRole('button', {name: 'Save', exact: true}).click()
+    await expect(destination).not.toBeVisible()
     const blocks = await editorHelpers.getBlocks()
     expect(blocks[0].content[1].content[0].text).toBe('Link')
     expect(blocks[0].content[1].type).toBe('link')
@@ -465,126 +467,249 @@ test.describe('Slash Menu', () => {
 })
 
 test.describe('Link Toolbar', () => {
-  // Select the text with a link mark and wait for the link preview to be visible
-  async function selectLinkAndExpectPreview(editorHelpers: any, page: any) {
-    await editorHelpers.focusEditor()
-    await page.evaluate(() => {
-      const bnEditor = (window as any).TEST_EDITOR?.editor
-      if (!bnEditor) throw new Error('window.TEST_EDITOR.editor not found')
+  test('shortcut skips a bare cursor and stages a link on selected text', async ({page, editorHelpers}) => {
+    await editorHelpers.typeText('Hello world')
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(page.getByTestId('hm-link-form')).toHaveCount(0)
+    await editorHelpers.selectText('world')
+    await expect(page.getByTestId('link-button')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+k')
+    const destination = page.getByTestId('link-search-input')
+    await expect(destination).toBeFocused()
+    await destination.fill('example.com')
+    expect(await editorHelpers.hasMarkType('link')).toBe(false)
+    await destination.press('Escape')
+    await expect(destination).toBeHidden()
+    expect(await editorHelpers.hasMarkType('link')).toBe(false)
+    await page.keyboard.press('ControlOrMeta+k')
+    await destination.fill('example.com')
+    await destination.press('Enter')
+    await expect(editorHelpers.getContentArea().locator('a')).toHaveAttribute('href', 'https://example.com')
+  })
 
-      const tiptap = (bnEditor as any)._tiptapEditor
-      if (!tiptap?.state || !tiptap?.view) throw new Error('tiptap editor/view not found')
+  test('a standalone link becomes the block in place', async ({page, editorHelpers}) => {
+    await editorHelpers.typeText('Only link')
+    await editorHelpers.selectText('Only link')
+    await page.getByTestId('link-button').click()
+    const destination = page.getByTestId('link-search-input')
+    await destination.fill('https://example.com')
+    await destination.press('Enter')
+    await editorHelpers.getContentArea().locator('a').click()
+    await page.getByRole('button', {name: /Show as/}).click()
+    await page.getByRole('menuitem', {name: 'Button'}).click()
+    expect(await editorHelpers.getBlocks()).toMatchObject([
+      {type: 'button', props: {url: 'https://example.com', name: 'Only link'}},
+    ])
+  })
 
-      const {doc, schema} = tiptap.state
-      const linkMarkType = schema.marks.link
-      let selectionPos: number | null = null
-
-      doc.descendants((node: any, pos: number) => {
-        if (node.isText) {
-          const linkMark = node.marks?.find((mark: any) => mark.type === linkMarkType)
-          if (linkMark) {
-            selectionPos = pos + Math.min(1, node.text?.length || 1)
-            return false
-          }
-        }
-
-        if (node.type?.name === 'inline-embed') {
-          selectionPos = pos + 1
-          return false
-        }
-
-        return undefined
-      })
-
-      if (selectionPos === null) throw new Error('No link selection found in test fixture')
-
-      tiptap.commands.setTextSelection(selectionPos)
-      tiptap.view.focus()
-    })
-    await page.waitForTimeout(50)
-    await expect(page.getByTestId('hm-link-preview')).toBeVisible()
-    await expect(page.getByTestId('hm-link-preview-edit-button')).toBeVisible()
-  }
-
-  // Open the link form with the edit button in link preview
-  async function openEditForm(page: any) {
+  test('comment shortcuts and Enter edit links without posting the comment', async ({page}) => {
+    await page.goto('/?real=1&comment=1')
+    const composer = page.locator('[data-testid="comment-harness"] .ProseMirror')
+    await composer.click()
+    await page.keyboard.type('Read this')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowLeft')
+    await expect(page.getByTestId('link-button')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+k')
+    const destination = page.getByTestId('link-search-input')
+    await expect(destination).toBeFocused()
+    await destination.fill('https://example.com')
+    await destination.press('Enter')
+    const link = composer.locator('[data-hm-link]')
+    await expect(link).toHaveText('this')
+    await link.click()
     await page.getByTestId('hm-link-preview-edit-button').click()
-    await page.waitForTimeout(50)
-    await expect(page.getByTestId('hm-link-form')).toBeVisible()
-  }
+    const text = page.getByTestId('link-text-input')
+    await text.fill('more')
+    await text.press('Enter')
+    await expect(link).toHaveText('more')
+    await expect(page.getByTestId('comment-harness')).not.toHaveAttribute('data-submitted', 'true')
+  })
+
+  test('Escape in document search cancels without leaving edit mode', async ({page}) => {
+    await page.goto('/?real=1&fixture=withExternalLink')
+    await page.waitForFunction(() => !!window.TEST_MACHINE && !!window.TEST_EDITOR)
+    await page.evaluate(() => window.TEST_MACHINE.send({type: 'edit.start'}))
+    const link = page.locator('.ProseMirror [data-hm-link]')
+    await link.click()
+    await page.getByRole('button', {name: 'Open link', exact: true}).click()
+    expect(await page.evaluate(() => (window as any).TEST_OPEN_URL)).toEqual([{url: 'https://example.com'}])
+    await page.getByTestId('hm-link-preview-edit-button').click()
+    const destination = page.getByTestId('link-search-input')
+    await destination.fill('test')
+    await expect(page.getByTestId('search-result-Test HM Doc')).toBeVisible()
+    await destination.press('Escape')
+    await expect(destination).toBeHidden()
+    await expect(link).toHaveAttribute('data-hm-link', 'https://example.com')
+    await expect(page.locator('.ProseMirror').first()).toHaveAttribute('contenteditable', 'true')
+  })
 
   test.describe('External link', () => {
-    test.use({editorFixture: 'withExternalLink'})
+    test.use({editorFixture: 'withExternalLink', clipboardPermissions: true})
 
-    test.beforeEach(async ({editorHelpers, page}) => {
-      await selectLinkAndExpectPreview(editorHelpers, page)
+    test('a registered site supports Seed display choices and keeps its URL through label edits', async ({
+      page,
+      editorHelpers,
+    }) => {
+      const link = editorHelpers.getContentArea().locator('a')
+      await link.click()
+      await page.getByTestId('hm-link-preview-edit-button').click()
+      const destination = page.getByTestId('link-search-input')
+      const url = 'https://seed.test/Notes?v=pinned'
+      await destination.fill(url)
+      await destination.press('Enter')
+      await expect(link).toHaveAttribute('data-hm-link', url)
+      await page.keyboard.press('ArrowLeft')
+      await page.getByRole('button', {name: /Show as/}).click()
+      await expect(page.getByRole('menuitem', {name: /Mention/})).toContainText('Notes')
+      await page.keyboard.press('Escape')
+      await page.getByTestId('hm-link-preview-edit-button').click()
+      const text = page.getByTestId('link-text-input')
+      await text.fill('Updated')
+      await text.press('Enter')
+      await expect(link).toHaveAttribute('data-hm-link', url)
+      await expect(link).toHaveText('Updated')
     })
 
-    test('Should open the link preview form', async ({page}) => {
-      await openEditForm(page)
+    test('caret navigation and copy keep the link intact', async ({page, editorHelpers}) => {
+      const area = editorHelpers.getContentArea()
+      await area.locator('a').click()
+      await page.keyboard.press('ArrowLeft')
+      await page.getByRole('button', {name: 'Copy link', exact: true}).click()
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://example.com')
+      await expect(area.locator('a')).toHaveText('Link')
     })
 
-    test('Should edit the link text in the link preview form', async ({editorHelpers, page}) => {
-      await openEditForm(page)
-
-      await expect(page.getByTestId('link-text-input')).toBeVisible()
-      await page.getByTestId('link-text-input').fill('New Link')
-      await page.waitForTimeout(100)
-      await page.getByTestId('link-text-input').blur()
-
-      const text = await editorHelpers.getEditorText()
-      expect(text).toBe('Hello New Link')
+    test('only click activates the toolbar and Edit commits both fields together', async ({page, editorHelpers}) => {
+      const link = editorHelpers.getContentArea().locator('a')
+      await link.hover()
+      await expect(page.getByTestId('hm-link-preview')).toBeHidden()
+      await link.click()
+      await page.getByTestId('hm-link-preview-edit-button').click()
+      const label = page.getByTestId('link-text-input')
+      const destination = page.getByTestId('link-search-input')
+      await expect(label).toBeFocused()
+      await expect(destination).toHaveValue('https://example.com')
+      await label.fill('New Link')
+      await destination.fill('https://second.example')
+      await expect(link).toHaveText('Link')
+      await expect(link).toHaveAttribute('href', 'https://example.com')
+      await page.getByRole('button', {name: 'Save', exact: true}).click()
+      await expect(link).toHaveText('New Link')
+      await expect(link).toHaveAttribute('href', 'https://second.example')
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(link).toHaveText('Link')
+      await expect(link).toHaveAttribute('href', 'https://example.com')
     })
 
-    test('Should edit the link url in the link preview form', async ({editorHelpers, page}) => {
-      await openEditForm(page)
+    test('outside dismissal discards a staged search result', async ({page, editorHelpers}) => {
+      const link = editorHelpers.getContentArea().locator('a')
+      await link.click()
+      await page.keyboard.press('ControlOrMeta+k')
+      const destination = page.getByTestId('link-search-input')
+      await destination.fill('test')
+      await destination.press('Enter')
+      await expect(destination).toHaveValue(/Test HM Doc/)
+      await page.getByTestId('editor-info').click()
+      await expect(destination).toBeHidden()
+      await expect(link).toHaveAttribute('href', 'https://example.com')
+    })
 
-      await expect(page.getByTestId('link-search-input')).toBeVisible()
-      await page.getByTestId('link-search-input').fill('https://www.secondexample.com')
-
-      await expect(page.getByTestId('link-resource-type')).toHaveText('Web Address')
-
+    test('selected link keeps formatting tools and exposes just Link and Button', async ({page, editorHelpers}) => {
+      const link = editorHelpers.getContentArea().locator('a')
+      await link.click()
+      await link.selectText()
+      const trigger = page.getByTestId('link-button')
+      await expect(trigger).toHaveAttribute('aria-pressed', 'true')
+      await trigger.click()
+      await expect(page.getByTestId('formatting-toolbar')).toBeHidden()
+      await page.getByRole('button', {name: /Show as/}).click()
+      await expect(page.getByRole('menuitem')).toHaveCount(2)
+      await page.getByRole('menuitem', {name: 'Button'}).click()
       const blocks = await editorHelpers.getBlocks()
-      expect(blocks[0].content[1].content[0].text).toBe('Link')
-      expect(blocks[0].content[1].type).toBe('link')
-      expect(blocks[0].content[1].href).toContain('https://www.secondexample.com')
+      expect(blocks[0].content).toMatchObject([{text: 'Hello Link'}])
+      expect(blocks[1]).toMatchObject({type: 'button', props: {url: 'https://example.com', name: 'Link'}})
     })
 
-    test('Change the link url with the search input', async ({editorHelpers, page}) => {
-      await openEditForm(page)
-
-      await expect(page.getByTestId('link-search-input')).toBeVisible()
-      await page.getByTestId('link-search-input').clear()
-      await page.getByTestId('link-search-input').focus()
-
-      await editorHelpers.typeText('test')
-      await expect(page.getByTestId('search-result-Test HM Doc')).toBeVisible()
-      await page.getByTestId('search-result-Test HM Doc').click()
-
-      await expect(page.getByTestId('link-search-input')).not.toBeVisible()
-
-      const blocks = await editorHelpers.getBlocks()
-      expect(blocks[0].content[1].content[0].text).toBe('Link')
-      expect(blocks[0].content[1].type).toBe('link')
-      expect(blocks[0].content[1].href).toContain('hm://bafy-doc-uid/Root/Notes/Test HM Doc')
+    test('unlink keeps the words and other links in the same paragraph', async ({page, editorHelpers}) => {
+      await editorHelpers.selectText('Hello')
+      await page.getByTestId('link-button').click()
+      const destination = page.getByTestId('link-search-input')
+      await destination.fill('https://example.com')
+      await destination.press('Enter')
+      const links = editorHelpers.getContentArea().locator('a')
+      await expect(links).toHaveCount(2)
+      await links.first().click()
+      await page.getByRole('button', {name: 'Unlink'}).click()
+      await expect(links).toHaveCount(1)
+      await expect(links).toHaveText('Link')
+      await expect(editorHelpers.getContentArea()).toContainText('Hello Link')
     })
   })
 
-  test.describe('HM link', () => {
-    test.use({editorFixture: 'withHmLink'})
+  test.describe('Styled links', () => {
+    test.use({editorFixture: 'withStyledLinks'})
 
-    test.beforeEach(async ({editorHelpers, page}) => {
-      await selectLinkAndExpectPreview(editorHelpers, page)
+    test('a partial selection targets the whole link and keeps formatting on URL changes', async ({
+      page,
+      editorHelpers,
+    }) => {
+      const area = editorHelpers.getContentArea()
+      await area.getByText('styled', {exact: true}).click()
+      await page.keyboard.press('Shift+ArrowLeft')
+      await expect(page.getByTestId('link-button')).toHaveAttribute('aria-pressed', 'true')
+      await page.keyboard.press('ControlOrMeta+k')
+      await expect(page.getByTestId('link-text-input')).toHaveValue('styled words')
+      const destination = page.getByTestId('link-search-input')
+      await destination.fill('https://new.example')
+      await destination.press('Enter')
+      await expect(area.locator('[data-hm-link="https://example.com"]')).toHaveText('First')
+      await expect(area.locator('strong')).toHaveText('styled')
+      await expect(area).toContainText('First and styled words remain.')
+      expect((await editorHelpers.getBlocks())[0].content[2].href).toBe('https://new.example')
     })
 
-    test('Should show Seed Resource type for hm link', async ({editorHelpers, page}) => {
-      await openEditForm(page)
-
-      await expect(page.getByTestId('link-resource-type')).toHaveText('Seed Resource')
-
+    test('a card pins a block reference while keeping the sentence, styles and neighbor', async ({
+      page,
+      editorHelpers,
+    }) => {
+      const area = editorHelpers.getContentArea()
+      await area.getByText('styled', {exact: true}).click()
+      await page.getByRole('button', {name: /Show as/}).click()
+      await page.getByRole('menuitem', {name: 'Card'}).click()
+      await expect(area.locator('p').first()).toHaveText('First and styled words remain.')
+      await expect(area.locator('strong').first()).toHaveText('styled')
       const blocks = await editorHelpers.getBlocks()
-      expect(blocks[0].content[1].type).toBe('link')
-      expect(blocks[0].content[1].href).toContain('hm://bafy-doc-uid/Root/Notes/Test HM Doc')
+      expect(blocks[0].content[0].href).toBe('https://example.com')
+      expect(blocks[1].props.url).toBe('hm://bafy-doc-uid/Notes?v=pinned#block123')
+    })
+  })
+
+  test.describe('Seed link', () => {
+    test.use({editorFixture: 'withHmLink'})
+    for (const [label, view] of [
+      ['Card', 'Card'],
+      ['Content embed', 'Content'],
+    ] as const) {
+      test('move below as ' + label, async ({page, editorHelpers}) => {
+        await editorHelpers.getContentArea().locator('a').click()
+        await page.getByRole('button', {name: /Show as/}).click()
+        await expect(page.getByRole('menuitem')).toHaveCount(5)
+        await page.getByRole('menuitem', {name: label}).click()
+        const blocks = await editorHelpers.getBlocks()
+        expect(blocks[0].content).toMatchObject([{text: 'Hello Link'}])
+        expect(blocks[1]).toMatchObject({
+          type: 'embed',
+          props: {view, url: expect.stringContaining('hm://bafy-doc-uid')},
+        })
+      })
+    }
+
+    test('Mention replaces just the linked text', async ({page, editorHelpers}) => {
+      await editorHelpers.getContentArea().locator('a').click()
+      await page.getByRole('button', {name: /Show as/}).click()
+      await page.getByRole('menuitem', {name: /Mention/}).click()
+      await expect(editorHelpers.getContentArea().locator('[data-inline-embed]')).toBeVisible()
+      await expect(editorHelpers.getContentArea()).toContainText('Hello ')
     })
   })
 })
