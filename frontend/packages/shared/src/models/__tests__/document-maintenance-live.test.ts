@@ -73,7 +73,12 @@ describe('live document maintenance', () => {
       block: {
         id: 'query',
         type: 'Query',
-        attributes: {query: {includes: [{space: 'account', path: '/parent', mode: 'Children'}]}},
+        attributes: {
+          style: 'Table',
+          columnCount: 1,
+          banner: false,
+          query: {includes: [{space: 'account', path: '/parent', mode: 'Children'}]},
+        },
       },
     }
     const placeholder: HMBlockNode = {
