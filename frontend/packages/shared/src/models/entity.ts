@@ -493,7 +493,7 @@ export function useNavigationDocumentInfos(frontiers: UnpackedHypermediaId[][], 
       if (resolved && !defer) queryIds.set(resolved.id, resolved)
     }
   }
-  const unique = [...queryIds.values()]
+  const unique = Array.from(queryIds.values())
   const load = useMemo(() => documentInfoBatcher(client), [client])
   const results = useQueries({
     queries: unique.map((id) => ({
@@ -506,7 +506,7 @@ export function useNavigationDocumentInfos(frontiers: UnpackedHypermediaId[][], 
   })
   const byId = new Map(unique.map((id, i) => [id.id, results[i]!]))
   return new Map(
-    [...canonical].map(([url, id]) => {
+    Array.from(canonical).map(([url, id]) => {
       const result = id && byId.get(id.id)
       const target = id && latestId(id)
       return [
