@@ -55,6 +55,7 @@ import {hmBlockSchema, HMBlockSchema} from './schema'
 import {getSlashMenuItems} from './slash-menu-items'
 import {useBlockBorderDebug} from './use-block-border-debug'
 import {useBlockHighlight} from './use-block-highlight'
+import {isMobileDevice} from './use-mobile'
 import {useReadOnlyClickToEdit} from './use-readonly-click-to-edit'
 import {selectAllEditorContent} from './utils'
 
@@ -369,7 +370,8 @@ export function DocumentEditor({
             addKeyboardShortcuts() {
               return {
                 'Mod-k': ({editor}) => {
-                  if (!editor.isEditable) return false
+                  // The shared hyperlink plugin handles desktop documents and comments.
+                  if (!isMobileDevice() || !editor.isEditable) return false
                   const view = editor.view
                   const linkType = view.state.schema.marks.link
                   if (!linkType) return false
@@ -753,13 +755,7 @@ export function DocumentEditor({
                 siteUid={resourceId.uid}
                 documentId={resourceId}
               />
-              <HyperlinkToolbarPositioner
-                // @ts-expect-error
-                hyperlinkToolbar={HypermediaLinkPreview}
-                editor={editor}
-                // @ts-expect-error
-                openUrl={openUrl}
-              />
+              <HyperlinkToolbarPositioner hyperlinkToolbar={HypermediaLinkPreview} editor={editor} openUrl={openUrl} />
             </>
           )}
 

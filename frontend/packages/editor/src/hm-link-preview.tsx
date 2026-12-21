@@ -1,46 +1,54 @@
 import {HMDocument, UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId, unpackHmId} from '@shm/shared'
-import {useAccount, useResource} from '@shm/shared/models/entity'
+import {useAccount, useDomain, useDomainIdQuery, useResource} from '@shm/shared/models/entity'
 import {Button} from '@shm/ui/button'
 import {useHighlighter} from '@shm/ui/highlight-context'
 import {SizableText} from '@shm/ui/text'
+import {useQuery} from '@tanstack/react-query'
 import {Fragment, Node} from '@tiptap/pm/model'
-import {useEffect, useMemo, useState} from 'react'
+import {useMemo, useState} from 'react'
 import {Pencil} from '../../ui/src/icons'
 import {BlockNoteEditor, getBlockInfoFromPos, HyperlinkToolbarProps} from './blocknote'
 import {getNodeById} from './blocknote/core/api/util/nodeUtil'
 import {HypermediaLinkForm} from './hm-link-form'
+import {InlineLinkToolbar} from './inline-link-toolbar'
 import {HMBlockSchema} from './schema'
 
-export function HypermediaLinkPreview(
-  props: HyperlinkToolbarProps & {
-    url: string
-    openUrl: (url?: string | undefined, newWindow?: boolean | undefined) => void
-    stopEditing: boolean
-    forceEditing?: boolean
-    formComponents: () => React.JSX.Element
-    type: 'link' | 'inline-embed' | 'embed' | 'card' | 'embed-link' | 'button'
-    toolbarProps?: {
-      alignment?: 'flex-start' | 'center' | 'flex-end'
-      view?: string
-      [key: string]: any
-    }
-  },
-) {
-  const [isEditing, setIsEditing] = useState(props.forceEditing || false)
-  const unpackedRef = useMemo(() => unpackHmId(props.url), [props.url])
+// Recognize links to registered Seed sites without probing arbitrary external pages.
+function useToolbarLinkId(url: string, inline: boolean) {
+  const direct = useMemo(() => unpackHmId(url), [url])
+  const hostname = inline && !direct && /^https?:\/\//i.test(url) && URL.canParse(url) ? new URL(url).hostname : null
+  const domain = useDomain(hostname)
+  const query = useDomainIdQuery()
+  const resolve = inline && (!!direct?.uid?.includes('.') || !!domain.data?.registeredAccountUid)
+  const resolved = useQuery({...query(url), enabled: resolve})
+  return resolve ? resolved.data ?? null : direct
+}
+
+export function HypermediaLinkPreview(props: HyperlinkToolbarProps) {
+  const [isEditing, setIsEditing] = useState(false)
+  const unpackedRef = useToolbarLinkId(props.url, !!props.inline)
   const profileAccountUid = unpackedRef?.path?.[0] === ':profile' ? unpackedRef.path[1] || unpackedRef.uid : null
 
   const entity = useResource(profileAccountUid ? null : unpackedRef || undefined)
-  const account = useAccount(profileAccountUid)
-  // console.log('entity', entity)
+  const account = useAccount(profileAccountUid ?? (props.inline ? unpackedRef?.uid : null))
   const document = entity.data?.type === 'document' ? entity.data.document : undefined
-  useEffect(() => {
-    if (props.stopEditing && isEditing) {
-      setIsEditing(false)
-    }
-  }, [props.stopEditing, isEditing])
   const highlight = useHighlighter()
+
+  if (props.inline) {
+    return (
+      <InlineLinkToolbar
+        key={props.inline.from}
+        editor={props.editor}
+        link={props.inline}
+        openUrl={props.openUrl}
+        id={unpackedRef}
+        title={profileAccountUid ? account.data?.metadata?.name : document?.metadata.name ?? unpackedRef?.path?.at(-1)}
+        siteUrl={account.data?.metadata?.siteUrl}
+        version={document?.version}
+      />
+    )
+  }
 
   function handleChangeBlockType(type: string) {
     const tiptap = props.editor._tiptapEditor
@@ -91,20 +99,12 @@ export function HypermediaLinkPreview(
     >
       {isEditing ? (
         <div data-testid="hm-link-form" className="flex flex-1 flex-col gap-2">
-          {/* <SizableText fontWeight="700">{`${
-            props.type.charAt(0).toUpperCase() + props.type.slice(1)
-          } settings`}</SizableText> */}
-
-          {props.formComponents && props.formComponents()}
-
           <HypermediaLinkForm
             editor={props.editor}
             id={props.id}
             url={props.url}
             text={props.text}
             updateLink={props.updateHyperlink}
-            // @ts-expect-error
-            openUrl={props.openUrl}
             onChangeType={(type) => {
               handleChangeBlockType(type)
             }}

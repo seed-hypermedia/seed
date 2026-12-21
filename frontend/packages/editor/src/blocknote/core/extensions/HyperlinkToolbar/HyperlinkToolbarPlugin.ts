@@ -1,18 +1,21 @@
 import {getMarkRange, posToDOMRect, Range} from '@tiptap/core'
 import {MarkType} from '@tiptap/pm/model'
-import {EditorView} from '@tiptap/pm/view'
+import {Decoration, DecorationSet, EditorView} from '@tiptap/pm/view'
 import {Mark, Node as PMNode} from 'prosemirror-model'
-import {Plugin, PluginKey} from 'prosemirror-state'
+import {Plugin, PluginKey, TextSelection, Transaction} from 'prosemirror-state'
+import {domTextSelection} from '../../api/util/domTextSelection'
 import {getNodeById} from '../../api/util/nodeUtil'
 import type {BlockNoteEditor} from '../../BlockNoteEditor'
 import {BaseUiElementState} from '../../shared/BaseUiElementTypes'
 import {EventEmitter} from '../../shared/EventEmitter'
 import {BlockSchema} from '../Blocks/api/blockTypes'
 import {getGroupInfoFromPos} from '../Blocks/helpers/getGroupInfoFromPos'
+import {InlineLink, inlineLinkForSelection} from './inlineLink'
 
 export type HyperlinkNodeType = 'link' | 'inline-embed' | 'embed' | 'card' | 'embed-link' | 'button' | null
 
 export type HyperlinkToolbarState = BaseUiElementState & {
+  inline?: InlineLink
   // The link node's URL
   url: string
   // The text of the link or button. Not relevant with mention and embed
@@ -46,6 +49,12 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
     }
 
     document.addEventListener('click', this.clickHandler, true)
+    document.addEventListener('pointerdown', this.dismissOutside, true)
+  }
+
+  dismissOutside = (event: PointerEvent) => {
+    if (!this.hyperlinkToolbarState?.inline || !event.target || isEventInsideToolbar(event.target as Node)) return
+    this.editor.hyperlinkToolbar?.closeInlineLink()
   }
 
   clickHandler = (event: MouseEvent) => {
@@ -204,6 +213,8 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
     const marksAtPos = this.pmView.state.selection.$from.marks()
 
     if (marksAtPos.length > 0) {
+      // Desktop text links are owned by the range-based session below.
+      if (this.editor.hyperlinkToolbar?.inlineEnabled) return null
       for (const mark of marksAtPos) {
         if (mark.type.name === this.pmView.state.schema.mark('link').type.name) {
           this.selectedNode = mark
@@ -319,6 +330,28 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
   }
 
   update() {
+    const inline = hyperlinkToolbarPluginKey.getState(this.pmView.state)
+    if (inline && this.pmView.editable) {
+      if (this.hyperlinkToolbarState?.inline === inline) return
+      this.selectedNode = undefined
+      this.selectedNodeRange = undefined
+      this.hyperlinkToolbarState = {
+        show: true,
+        type: 'link',
+        id: getGroupInfoFromPos(inline.from, this.pmView.state).container?.attrs.id ?? '',
+        referencePos: posToDOMRect(this.pmView, inline.from, inline.to),
+        url: inline.url,
+        text: inline.text,
+        inline,
+      }
+      this.updateHyperlinkToolbar()
+      return
+    }
+    if (this.hyperlinkToolbarState?.inline) {
+      this.hyperlinkToolbarState = {...this.hyperlinkToolbarState, inline: undefined, type: null, show: false}
+      this.updateHyperlinkToolbar()
+    }
+
     // While the user is actively editing inside the toolbar form (e.g. typing
     // a new URL or link text), the ProseMirror cursor can end up at the
     // boundary of the link mark after a text-replace transaction, and
@@ -384,19 +417,69 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
 
   destroy() {
     document.removeEventListener('click', this.clickHandler, true)
+    document.removeEventListener('pointerdown', this.dismissOutside, true)
   }
 }
 
-export const hyperlinkToolbarPluginKey = new PluginKey('HyperlinkToolbarPlugin')
+export const hyperlinkToolbarPluginKey = new PluginKey<InlineLink | null>('HyperlinkToolbarPlugin')
 
 export class HyperlinkToolbarProsemirrorPlugin<BSchema extends BlockSchema> extends EventEmitter<any> {
   private view: HyperlinkToolbarView<BSchema> | undefined
   public readonly plugin: Plugin
 
-  constructor(editor: BlockNoteEditor<BSchema>) {
+  // The desktop Seed positioner opts in. Other BlockNote renderers and mobile keep their existing controls.
+  public inlineEnabled = false
+
+  constructor(private readonly editor: BlockNoteEditor<BSchema>) {
     super()
     this.plugin = new Plugin({
       key: hyperlinkToolbarPluginKey,
+      state: {
+        init: () => null,
+        apply: (tr, current: InlineLink | null, oldState, state) => {
+          if (!this.inlineEnabled) return null
+          const requested = tr.getMeta(hyperlinkToolbarPluginKey)
+          if (requested !== undefined) return requested
+          if (!tr.docChanged && state.selection.eq(oldState.selection)) return current
+          // Never reuse an old range after the document or selection changes.
+          if (!state.selection.empty || !editor.isEditable) return null
+          return inlineLinkForSelection(state)
+        },
+      },
+      props: {
+        decorations(state) {
+          const link = hyperlinkToolbarPluginKey.getState(state)
+          return link
+            ? DecorationSet.create(state.doc, [Decoration.inline(link.from, link.to, {class: 'rounded-sm bg-link/10'})])
+            : null
+        },
+        handleKeyDown: (view, event) => {
+          if (!this.inlineEnabled || !view.editable) return false
+          if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+            return this.openInlineLink(true)
+          }
+          if (event.key === 'Escape' && hyperlinkToolbarPluginKey.getState(view.state)) {
+            this.closeInlineLink()
+            return true
+          }
+          return false
+        },
+        handleClick: (view, pos, event) => {
+          if (!this.inlineEnabled || !view.editable || event.shiftKey || event.metaKey || event.ctrlKey) return false
+          const element = (event.target as Element).closest('[data-hm-link]')
+          if (!element || element.closest('[contenteditable]') !== view.dom) return false
+          // The DOM selection can reach ProseMirror after the next keydown. Resolve the
+          // clicked mark now, even when the pointer lands after its last character.
+          const {state} = view
+          const start = view.posAtDOM(element, 0)
+          const link = inlineLinkForSelection(state, false, TextSelection.create(state.doc, start))
+          if (!link || pos < link.from || pos > link.to) return false
+          view.dispatch(
+            state.tr.setSelection(TextSelection.create(state.doc, pos)).setMeta(hyperlinkToolbarPluginKey, link),
+          )
+          return true
+        },
+      },
       view: (editorView) => {
         this.view = new HyperlinkToolbarView(editor, editorView, (state) => {
           this.emit('update', state)
@@ -404,6 +487,30 @@ export class HyperlinkToolbarProsemirrorPlugin<BSchema extends BlockSchema> exte
         return this.view
       },
     })
+  }
+
+  public openInlineLink(edit = false) {
+    if (!this.inlineEnabled || !this.editor.isEditable) return false
+    const {view} = this.editor._tiptapEditor
+    const {state} = view
+    const tr = state.tr
+    // Shift+Arrow followed immediately by Mod+K can race the native selectionchange event.
+    if (view.hasFocus() && state.selection instanceof TextSelection) {
+      const selection = domTextSelection(view)
+      if (selection && !selection.eq(state.selection)) tr.setSelection(selection)
+    }
+    const current = !tr.selectionSet && hyperlinkToolbarPluginKey.getState(state)
+    const link = current && edit ? {...current, mode: 'edit'} : inlineLinkForSelection(state, edit, tr.selection)
+    if (!link) return false
+    view.dispatch(tr.setMeta(hyperlinkToolbarPluginKey, link))
+    this.editor.formattingToolbar?.hide()
+    return true
+  }
+
+  public closeInlineLink(tr?: Transaction) {
+    const {view} = this.editor._tiptapEditor
+    if (!hyperlinkToolbarPluginKey.getState(view.state)) return
+    view.dispatch((tr ?? view.state.tr).setMeta(hyperlinkToolbarPluginKey, null))
   }
 
   public onUpdate(callback: (state: HyperlinkToolbarState) => void) {
