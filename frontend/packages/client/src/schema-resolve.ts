@@ -9,6 +9,7 @@
 // agents service, so every surface resolves a type the same way.
 import type {SeedClient} from './client'
 import {parseCidString} from './dag-json'
+import {followRedirects, type FollowedResource} from './document-state'
 import type {HMMetadata, UnpackedHypermediaId} from './hm-types'
 import {
   type SchemaRegistry,
@@ -129,15 +130,15 @@ export type ResolvedSchemaRef = {
   schema?: HypermediaSchema
   /** The schema blob's CID, when known — what a conforming blob links to via its `schema` key. */
   cid?: string
-  /** For an `hm-doc` reference: the type document's canonical URL. */
+  /** For an `hm-doc` reference: the type document's resolved URL, or the requested URL if resolution failed. */
   documentUrl?: string
-  /** Why the schema blob could not be fetched, when it could not (for example, it is not public yet). */
+  /** Why the type document or schema blob could not be fetched. */
   error?: string
 }
 
 /**
  * Resolve one schema reference to its schema. Bundled references resolve without a fetch; a CID
- * fetches the blob (bundled if known); a document URL fetches the document and follows its
+ * fetches the blob (bundled if known); a document URL follows redirects and then reads its
  * `schemaDefinition`. An unresolvable reference yields `schema: undefined`, never a throw —
  * validation is advisory, and a type you cannot fetch is not a reason to refuse a write.
  */
@@ -151,11 +152,18 @@ export async function resolveSchemaRef(client: SchemaFetchClient, ref: string): 
   }
   const id = unpackHmId(cls.url)
   if (!id) return {kind: 'none'}
-  const resource = await client.request('Resource', id).catch(() => undefined)
-  const cid = resource?.type === 'document' ? schemaDefinitionCid(resource.document.metadata) : null
-  if (!cid) return {kind: cls.kind, documentUrl: cls.url}
+  let followed: FollowedResource
+  try {
+    followed = await followRedirects(client, id)
+  } catch (error) {
+    return {kind: cls.kind, documentUrl: cls.url, error: error instanceof Error ? error.message : String(error)}
+  }
+  const {resource, targetId} = followed
+  const documentUrl = packHmId(targetId)
+  const cid = resource.type === 'document' ? schemaDefinitionCid(resource.document.metadata) : null
+  if (!cid) return {kind: cls.kind, documentUrl}
   const {schema, error} = await tryFetchSchemaBlob(client, cid)
-  return {kind: cls.kind, schema, cid: schema ? cid : undefined, documentUrl: cls.url, ...(error ? {error} : {})}
+  return {kind: cls.kind, schema, cid: schema ? cid : undefined, documentUrl, ...(error ? {error} : {})}
 }
 
 /** fetchSchemaBlob that reports a failed fetch instead of throwing it. */
@@ -297,7 +305,7 @@ export async function loadSchemaRef(
     throw new Error(`Not a schema reference: ${ref} (expected an ipfs:// CID or an hm:// URL)`)
   if (!resolved.schema) {
     if (resolved.kind === 'hm-doc' && resolved.error)
-      throw new Error(`The schema blob that ${ref} points at could not be fetched (${resolved.error})`)
+      throw new Error(`Could not load the schema from ${ref} (${resolved.error})`)
     if (resolved.kind === 'hm-doc')
       throw new Error(
         `${ref} does not define a schema (no schemaDefinition on the document, or the document was not found)`,
