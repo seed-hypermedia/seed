@@ -58,13 +58,9 @@ The server copies the document's `name` onto the agent when the agent is created
 
 Agents used to exist without a document. Such an agent lives on its server under an id of the server's own. There is no way to make one any more, and nothing in the app lists or opens one.
 
-The app finishes the move for each one. When an owner opens the desktop or web app, it looks for agents of theirs that have no document, on the servers it talks to. For each one it publishes a document in the owner's own space, at a path made from the agent's name, and tells the server the agent lives there (`MountAgent`). Nobody is asked. The owner finds the agent in their space, and can move or rename the document afterwards like any other.
+Such an agent is dormant. Its owner can read it and its sessions through the [signed API](../build/signed-api-agents.md). The server refuses to start a session with it or to take a message for one (409). Its data stays on the server, untouched. Triggers of a dormant agent are not stopped.
 
-The server changes every reference in one transaction. It keeps the memory directory, the sessions and the triggers, and it keeps answering to the old id as a second name. Instructions kept as blocks become the body of the document. Instructions kept as plain text stay in the agent's definition, which the server still reads when the document has none.
-
-The move waits until the agent is idle and its memory uploads have finished. If it cannot be done yet, the app tries again every few minutes, and the assistant panel says which agent is waiting and why. The document published for it is remembered, so a retry never publishes a second one.
-
-Until it has a document, such an agent is dormant. Its owner can read it and its sessions, and the app can mount it. The server refuses to start a session with it or to take a message for one (409). An owner who never opens the app again keeps their agent's data on the server, untouched. Triggers of a dormant agent are not stopped.
+The apps do not move these agents into documents. An owner who wants one back sends `MountAgent` with a document they published for it. The server then changes every reference in one transaction. It keeps the memory directory, the sessions and the triggers, and it keeps answering to the old id as a second name. Instructions kept as blocks become the body of the document. Instructions kept as plain text stay in the agent's definition, which the server still reads when the document has none. The server answers 409 while the agent has running work or a memory upload in progress.
 
 An agent cannot be taken out of its document, and cannot be moved to another server.
 
@@ -113,8 +109,6 @@ Mounted agents are listed in the path order of their documents. The first one is
 - The site header shows the button that opens the panel only to a signed-in reader who can see at least one of the site's mounted agents.
 - A reader who is not signed in gets no button, because every request to an app environment is signed.
 - The deployment's default server (`SEED_AGENT_SERVER_URL`) is where a new agent is created. It is also the server an [app](../app.md) runs on when the app names none.
-
-One exception: a reader who owns agents from before agents were documents. The web client asks the deployment's default server, and the servers the site's mounts name, for the account's own agents, and gives each one without a document a document in the reader's space, as described above.
 
 **The [desktop app](../software/desktop.md)** adds the account's own agents. It talks to the app's local server, to the servers it remembers the user putting an agent or app on, and to the servers the mount documents of the space on screen name. Nobody edits that list. A server joins it when the user creates an agent or app on it or moves an agent to it, and leaves it through the assistant panel's **Stop checking this server**. The app remembers each server under one URL. A server can answer at several, and it names the one clients should use as `publicUrl` in its [health](../operate/endpoints-and-health.md). The app switches a remembered URL to that one when the server answering there reports the same `serverId`. A space never names a local server as its own default, since only the computer running it can reach it. <!-- id:tQSjmGEz -->
 

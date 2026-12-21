@@ -1194,8 +1194,8 @@ export class Service {
       /**
        * Agents are documents. With this on (every deployment: see main.ts), an agent can only be
        * created at a document, and an agent from before that rule, which has none, is dormant: it
-       * keeps its chats, memory and triggers, and its owner can give it a document (`MountAgent`,
-       * which the apps do on their own), but nobody can start a chat with it or message one.
+       * keeps its chats, memory and triggers, and its owner can give it a document (`MountAgent`),
+       * but nobody can start a chat with it or message one.
        */
       requireAgentDocument?: boolean
       /** Generate titles for untitled sessions with a dedicated model call (default off: tests mock providers). */

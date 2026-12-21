@@ -5,7 +5,6 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 vi.mock('@shm/ui/agents/platform', () => ({getAgentsPlatform: () => ({})}))
 // The card for unmounted agents has its own test (ui mount-reminder.test); the list flow here is about chats.
-vi.mock('@shm/ui/agents/adopt-failures-notice', () => ({AdoptFailuresNotice: () => null}))
 
 /**
  * The sidebar is a column of chats: the dropdown at the top filters the chat list to one agent

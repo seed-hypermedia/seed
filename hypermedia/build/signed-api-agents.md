@@ -108,7 +108,7 @@ Deletes the agent. Only the owner can do this. The server deletes the agent's tr
 {_: 'MountAgent'; agentId: string; documentId: string; blobs?: {cid: string; data: Uint8Array}[]}
 ```
 
-`MountAgent` gives an agent that has no document the identity of a published [agent document](../agent.md): `documentId` becomes its id. `blobs` are the signed [blobs](../protocol/blobs.md) of the document, so the server has the document at once. Only the owner can send it. It answers with `GetAgentResponse` for the agent under its new id, and returns 409 while the agent has running work or a memory upload in progress. The apps send it for their owner's agents from before agents were documents; there is no action that takes an agent out of its document. [Mounting](../agent/mounting.md) explains the idea.
+`MountAgent` gives an agent that has no document the identity of a published [agent document](../agent.md): `documentId` becomes its id. `blobs` are the signed [blobs](../protocol/blobs.md) of the document, so the server has the document at once. Only the owner can send it. It answers with `GetAgentResponse` for the agent under its new id, and returns 409 while the agent has running work or a memory upload in progress. The apps never send it. There is no action that takes an agent out of its document. [Mounting](../agent/mounting.md) explains the idea.
 
 # Invitations and collaborators <!-- id:XeJ06-b- -->
 
