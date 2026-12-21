@@ -1,4 +1,5 @@
-import type {HMBlockNode} from '@seed-hypermedia/client/hm-types'
+import {documentQueryCoversChild, isCollectionContent} from '@seed-hypermedia/client/document-placement'
+import {unpackHmId, type HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {applyDocumentCardCleanupToBlockNodes, hmLinkTargetsDocument} from './document-card-cleanup'
 import {applyRebasePlan, classifyRebase, createBlocksMap, isBlocksEqual} from './document-changes'
 
@@ -6,6 +7,7 @@ type RebaseJob = {
   operation?: string
   sourceDocumentId?: string
   targetDocumentId?: string
+  parentDocumentId?: string
   deletedDocumentId?: string
   targetBlockId?: string
   childDraftId?: string
@@ -121,6 +123,40 @@ export function rebaseDocumentReferenceDraft(
   return {content, mineTouchedIds: mineTouchedIdsFor(content), conflictedBlockIds: []}
 }
 
+/** A child placeholder alone must not prevent a pending sole self-query from becoming a Collection. */
+function redundantCollectionPlaceholder(
+  job: RebaseJob,
+  targetDocumentId: string | undefined,
+  mine: HMBlockNode[],
+): string | undefined {
+  if (!job.childDraftId) return
+  const parent = unpackHmId(job.parentDocumentId)
+  const child = unpackHmId(targetDocumentId)
+  if (!parent || !child) return
+
+  // Ignore the editor's trailing empty paragraph for layout detection only.
+  const last = mine.at(-1)
+  const content =
+    last?.block.type === 'Paragraph' && !last.block.text && !last.block.annotations?.length && !last.children?.length
+      ? mine.slice(0, -1)
+      : mine
+  if (content.length !== 2) return
+  const placeholder = content.find(
+    ({block, children}) =>
+      block.type === 'Embed' &&
+      block.attributes?.view === 'Card' &&
+      block.attributes?.draftId === job.childDraftId &&
+      !children?.length,
+  )
+  if (!placeholder) return
+  const query = content.filter((node) => node !== placeholder)
+  const queryBlock = query[0]?.block
+  if (queryBlock?.type !== 'Query' || query[0]?.children?.length) return
+  if (queryBlock.attributes?.query?.filters?.length || queryBlock.attributes?.query?.limit) return
+  if (!isCollectionContent(query, parent) || !documentQueryCoversChild({content: query}, parent, child)) return
+  return placeholder.block.id
+}
+
 /**
  * Three-way merge for child-publish (`add`) jobs on top of the draft's own
  * structure: `mine` is the scaffold, `theirs` (the freshly published parent)
@@ -155,7 +191,8 @@ function mergeAddJobDraft(
       }
       return {...node, block, children: convert(node.children || [])}
     })
-  const nextMine = convert(mine)
+  const redundantPlaceholder = redundantCollectionPlaceholder(job, targetDocumentId, mine)
+  const nextMine = convert(redundantPlaceholder ? mine.filter((node) => node.block.id !== redundantPlaceholder) : mine)
   const transformedBase = convert(base)
   const theirs = published
 
@@ -373,7 +410,9 @@ function mergeAddJobDraft(
       if (!inBase(id)) {
         // Inserted by theirs.
         const isV2Card = id === job.cardBlockId
-        const skipCard = isV2Card && (job.cardRemoved || draftLinksTarget)
+        const skipCard =
+          (isV2Card && (job.cardRemoved || draftLinksTarget)) ||
+          (!!redundantPlaceholder && (isV2Card || id === redundantPlaceholder) && !n.children?.length)
         if (!skipCard && !nodeById.has(id)) {
           const clone = deepClone(n, new Set(nodeById.keys()))
           if (clone) {

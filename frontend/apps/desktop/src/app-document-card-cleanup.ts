@@ -241,6 +241,7 @@ async function reconcileParentDraft(
       ...job,
       sourceDocumentId: job.source?.id,
       targetDocumentId: job.targetLink || job.target?.id,
+      parentDocumentId: resolvedParentId,
       cardRemoved: !!job.childDraftId && (draft.removedChildDraftIds ?? []).includes(job.childDraftId),
     },
     base,

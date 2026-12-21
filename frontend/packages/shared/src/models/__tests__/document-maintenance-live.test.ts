@@ -17,6 +17,7 @@ describe('live document maintenance', () => {
   const before = [paragraph('Saved'), card('hm://account/parent/a')]
   const after = [paragraph('Saved'), card('hm://account/parent/b')]
   const context = {
+    documentId: hmId('account', {path: ['parent']}),
     draftId: 'draft',
     metadata: {name: 'Live title'},
     draftContent: before,
@@ -64,6 +65,37 @@ describe('live document maintenance', () => {
         before[1]!,
       ]),
     ).toThrow('conflicting')
+  })
+
+  it('does not restore the temporary Card in an open editor whose pending Collection already lists the child', () => {
+    const targetDocumentId = 'hm://account/parent/child'
+    const query: HMBlockNode = {
+      block: {
+        id: 'query',
+        type: 'Query',
+        attributes: {query: {includes: [{space: 'account', path: '/parent', mode: 'Children'}]}},
+      },
+    }
+    const placeholder: HMBlockNode = {
+      block: {id: 'card', type: 'Embed', link: '', attributes: {view: 'Card', draftId: 'child-draft'}},
+    }
+    const previousContent = [placeholder, query]
+    const patch = reconcileLiveDocumentMaintenance(
+      context,
+      {
+        ...event,
+        operation: 'add',
+        childDraftId: 'child-draft',
+        cardBlockId: 'card',
+        targetDocumentId,
+        previousContent,
+        content: [query],
+        publishedDocument: {content: [card(targetDocumentId)], version: 'new-head'},
+      },
+      [...previousContent, paragraph('')],
+    )
+    expect(patch.draftContent?.map((node) => node.block.id)).toEqual(['query', 'text'])
+    expect(patch.removedChildDocumentIds).toEqual([])
   })
 
   it('uses the reconciled stored content when no live editor is mounted', () => {
