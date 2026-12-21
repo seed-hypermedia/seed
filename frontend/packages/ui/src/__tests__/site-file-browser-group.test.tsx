@@ -251,3 +251,115 @@ it('waits for domain Cards and batches canonical targets once, even when one dom
     resolveHost()
   }
 })
+
+it.each(['home', 'nested', 'redirect', 'domain'] as const)(
+  'preserves mounted rows and expansion while a %s Card loads',
+  async (scenario) => {
+    const home = hmId('site')
+    const section = hmId('site', {path: ['section']})
+    const parent = scenario === 'home' ? home : section
+    const path = parent.path ?? []
+    const guides = hmId('site', {path: [...path, 'guides']})
+    const child = hmId('site', {path: [...path, 'guides', 'child']})
+    const added = hmId('site', {path: [...path, 'added-slug']})
+    const target = hmId('other', {path: ['target-slug']})
+    const card = scenario === 'domain' ? 'hm://docs.example/target-slug' : added.id
+    const pages = new Map<string, HMDocumentInfo>()
+    function put(id: UnpackedHypermediaId, name: string, navigationCards: string[] = [], extra: object = {}) {
+      pages.set(id.id, {type: 'document', id, metadata: {name}, navigationCards, ...extra} as HMDocumentInfo)
+    }
+    if (parent === section) put(home, 'Home', [section.id])
+    put(parent, 'Parent', [guides.id])
+    put(guides, 'Guides', [child.id])
+    put(child, 'Child page')
+    put(target, 'Added page')
+    put(added, 'Added page', [], scenario === 'redirect' ? {redirectInfo: {type: 'redirect', target: target.id}} : {})
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const batches: string[][] = []
+    let waiting = false
+    const blocked = scenario === 'redirect' || scenario === 'domain' ? target.id : added.id
+    let resolving = false
+    let resolveDomain!: () => void
+    const domainGate = new Promise<void>((resolve) => {
+      resolveDomain = resolve
+    })
+    const client = {
+      async request(key: string, input: UnpackedHypermediaId | {ids: UnpackedHypermediaId[]}) {
+        if (key === 'Query') return {in: home, results: []}
+        if (key === 'GetDomain') {
+          resolving = true
+          await domainGate
+          return {registeredAccountUid: 'other'}
+        }
+        const ids = ('ids' in input ? input.ids : [input]).map((id) => id.id)
+        batches.push(ids)
+        if (ids.includes(blocked)) {
+          waiting = true
+          await gate
+        }
+        const result = ids.map((id) => pages.get(id) ?? null)
+        return 'ids' in input ? result : result[0]
+      },
+    } as UniversalClient
+    const cache = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}})
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    const expand = async (name: string) => {
+      const selector = `[aria-label="Expand ${name}"]`
+      await eventually(() => expect(container.querySelector(selector)).toBeTruthy())
+      await act(async () => container.querySelector<HTMLButtonElement>(selector)!.click())
+    }
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={cache}>
+            <UniversalAppProvider universalClient={client} openUrl={() => {}} openRoute={() => {}}>
+              <TooltipProvider>
+                <SiteFileBrowser siteId={home} activeDocumentId={null} />
+              </TooltipProvider>
+            </UniversalAppProvider>
+          </QueryClientProvider>,
+        ),
+      )
+      if (parent === section) await expand('Parent')
+      await expand('Guides')
+      await eventually(() => expect(container.textContent).toContain('Child page'))
+      const open = container.querySelector('[aria-label="Collapse Guides"]')
+      const expectLoadingOnlyNewCard = () => {
+        expect(container.querySelector('[aria-label="Collapse Guides"]')).toBe(open)
+        expect(container.textContent).toContain('Child page')
+        expect(container.textContent).not.toContain('-slug')
+        expect(container.querySelectorAll('[aria-label="Loading navigation"]')).toHaveLength(1)
+      }
+
+      batches.length = 0
+      put(parent, 'Parent', [guides.id, card])
+      await act(async () => {
+        await cache.invalidateQueries(documentInfoQueryKey(parent.id))
+      })
+      if (scenario === 'domain') {
+        await eventually(() => expect(resolving).toBe(true))
+        expectLoadingOnlyNewCard()
+        await act(async () => resolveDomain())
+      }
+      await eventually(() => expect(waiting).toBe(true))
+      expectLoadingOnlyNewCard()
+      await act(async () => release())
+      await eventually(() => expect(container.textContent).toContain('Added page'))
+      expect(container.querySelector('[aria-label="Collapse Guides"]')).toBe(open)
+      expect(container.textContent).toContain('Child page')
+      expect(batches).toEqual(
+        scenario === 'redirect' ? [[parent.id], [added.id], [target.id]] : [[parent.id], [blocked]],
+      )
+    } finally {
+      resolveDomain()
+      release()
+      act(() => root.unmount())
+      cache.clear()
+      container.remove()
+    }
+  },
+)

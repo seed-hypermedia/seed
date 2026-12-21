@@ -466,20 +466,34 @@ function documentInfoBatcher(client: UniversalClient) {
 
 /** Resolve the whole frontier before issuing any info reads: mixed domain/account Cards
  * must neither fragment the batch nor send unresolved hostnames to the daemon. */
-export function useNavigationDocumentInfos(ids: UnpackedHypermediaId[]) {
+export function useNavigationDocumentInfos(frontiers: UnpackedHypermediaId[][], revealed: boolean) {
   const client = useUniversalClient()
   const queryDomainId = useDomainIdQuery()
-  const domains = Array.from(new Set(ids.filter((id) => id.uid.includes('.')).map((id) => id.id)))
+  const domains = Array.from(
+    new Set(
+      frontiers
+        .flat()
+        .filter((id) => id.uid.includes('.'))
+        .map((id) => id.id),
+    ),
+  )
   const resolutions = useQueries({queries: domains.map((url) => ({...queryDomainId(url), useErrorBoundary: false}))})
-  const resolving = resolutions.some((result) => result.isLoading)
-  const byUrl = new Map(domains.map((url, i) => [url, resolutions[i]!.data]))
-  const canonical = ids.map((id) => {
-    const target = id.uid.includes('.') ? byUrl.get(id.id) : id
-    return target && !target.uid.includes('.') ? hmId(target.uid, {path: target.path}) : null
-  })
-  const unique = resolving
-    ? []
-    : Array.from(new Map(canonical.filter((id): id is UnpackedHypermediaId => !!id).map((id) => [id.id, id])).values())
+  const byUrl = new Map(domains.map((url, i) => [url, resolutions[i]!]))
+  const canonical = new Map<string, UnpackedHypermediaId | null>()
+  const queryIds = new Map<string, UnpackedHypermediaId>()
+  for (const ids of frontiers) {
+    // On first open, wait for the whole frontier's domains before sending its one batch.
+    // Keep observers on earlier frontiers, and after reveal don't block other Cards on a domain lookup.
+    const defer = !revealed && ids.some((id) => byUrl.get(id.id)?.isLoading)
+    for (const id of ids) {
+      const resolution = byUrl.get(id.id)
+      const target = resolution ? resolution.data : id
+      const resolved = target && !target.uid.includes('.') ? hmId(target.uid, {path: target.path}) : null
+      canonical.set(id.id, resolved)
+      if (resolved && !defer) queryIds.set(resolved.id, resolved)
+    }
+  }
+  const unique = [...queryIds.values()]
   const load = useMemo(() => documentInfoBatcher(client), [client])
   const results = useQueries({
     queries: unique.map((id) => ({
@@ -491,22 +505,25 @@ export function useNavigationDocumentInfos(ids: UnpackedHypermediaId[]) {
     })),
   })
   const byId = new Map(unique.map((id, i) => [id.id, results[i]!]))
-  return {
-    isLoading: resolving || results.some((result) => result.isLoading),
-    rows: canonical.map((id) => {
+  return new Map(
+    [...canonical].map(([url, id]) => {
       const result = id && byId.get(id.id)
       const target = id && latestId(id)
-      return {
-        id: target,
-        info: result?.data ?? null,
-        // A page missing from the local index stays missing until it is fetched from the network.
-        retry: async () => {
-          if (target) await client.rediscover?.(target).catch((error) => console.error(error))
-          await result?.refetch()
+      return [
+        url,
+        {
+          isLoading: Boolean(byUrl.get(url)?.isLoading || (id && (!result || result.isLoading))),
+          id: target,
+          info: result?.data ?? null,
+          // A page missing from the local index stays missing until it is fetched from the network.
+          retry: async () => {
+            if (target) await client.rediscover?.(target).catch((error) => console.error(error))
+            await result?.refetch()
+          },
         },
-      }
+      ] as const
     }),
-  }
+  )
 }
 
 export function useResources(
