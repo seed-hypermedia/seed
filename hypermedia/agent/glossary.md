@@ -135,8 +135,8 @@ The model starts with five verbs and two session verbs. Promotion can add tools 
 - [pending invitation](./sharing.md#roles): an invitation to an agent that the invited account has not accepted. The account sees only the invitation.
 - [mount document](./mounting.md): the document that makes an agent part of a space. It names the agent's server, carries its name, and holds its instructions. New ones have the type `hm://hyper.media/agent`.
 - [mounted agent](./mounting.md): an agent that has a mount document.
-- [agent without a document](./mounting.md#agents-from-before-agents-were-documents): an agent from before agents were documents. It is dormant until the app gives it a document in its owner's space, which it does without asking.
-- [mount an agent](./mounting.md#agents-from-before-agents-were-documents): give an agent without a document a document in a space (`MountAgent`). The apps do this for their owner.
+- [agent without a document](./mounting.md#agents-from-before-agents-were-documents): an agent from before agents were documents. It is dormant, and the apps do not list it.
+- [mount an agent](./mounting.md#agents-from-before-agents-were-documents): give an agent without a document a document in a space (`MountAgent`). Only its owner can, through the signed API.
 - [write scope](./mounting.md#what-the-agent-can-write): where a mounted agent's key may publish in the space of its document: its own document, the whole space, or nothing.
 - [model provider](./model-providers.md): the record that tells a server how to reach a language-model service for an account.
 - [Sign in with ChatGPT](./chatgpt-sign-in.md): a way for an OpenAI model provider to use a person's ChatGPT plan in place of an API key.

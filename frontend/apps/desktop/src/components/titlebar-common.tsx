@@ -57,7 +57,6 @@ import {
   useAgentSession,
   useLocalAgentServerUrl,
 } from '@shm/ui/agents/models'
-import {useAdoptLegacyAgents} from '@shm/ui/agents/adopt-agents'
 import {ASSISTANT_TOGGLE_LABEL, useAssistantPanelToggle} from '@shm/ui/assistant-panel-toggle'
 import {Button} from '@shm/ui/button'
 import {
@@ -526,9 +525,6 @@ function AssistantChatButton() {
   // start from now.
   const agentServerUrls = useAgentServerUrls()
   useAgentReadBaseline(agentServerUrls.data, agentsAccountUid)
-  // Agents from before agents were documents get a document in the account's own space, in the
-  // background. This button is in every window, so this is where that runs.
-  useAdoptLegacyAgents(agentsAccountUid)
   if (!toggle) return null
   const isActive = toggle.isOpen
   return (
