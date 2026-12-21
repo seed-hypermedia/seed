@@ -240,31 +240,23 @@ export function createBlocksMap(blockNodes: Array<HMBlockNode> = [], parentId: s
   return result
 }
 
-/** An embed is an unpublished draft card only while it has a draftId and no URL. */
-function isEditorDraftCard(block: EditorBlock): boolean {
-  const props = block.props as {draftId?: string; url?: string}
-  return block.type === 'embed' && !!props.draftId && !props.url
-}
-
 /**
- * Remove draft card embeds (unlinked embeds whose `props.draftId` is set)
- * together with their whole subtree. An embed that still carries a stale
- * `draftId` next to a real URL is a published card: it is kept, with the
- * `draftId` stripped. Used at publish time so unpublished child cards and
- * everything nested under them stay out of the published changes.
+ * Keep unfinished embeds out of published changes. A child draft owns its
+ * entire subtree, while an empty placeholder can be skipped without losing
+ * the ordinary document content nested under it. A linked embed is already
+ * published, so strip any stale draftId and keep the link.
  */
 export function removeDraftCardsFromEditorBlocks(blocks: Array<EditorBlock>): Array<EditorBlock> {
-  return blocks
-    .filter((block) => !isEditorDraftCard(block))
-    .map((block) => {
-      const cleaned =
-        block.type === 'embed' && !!(block.props as {draftId?: string}).draftId
-          ? ({...block, props: {...block.props, draftId: undefined}} as EditorBlock)
-          : block
-      return cleaned.children?.length
-        ? ({...cleaned, children: removeDraftCardsFromEditorBlocks(cleaned.children)} as EditorBlock)
-        : cleaned
-    })
+  return blocks.flatMap((block): EditorBlock[] => {
+    if (block.type === 'embed' && !block.props.url) {
+      return block.props.draftId ? [] : removeDraftCardsFromEditorBlocks(block.children ?? [])
+    }
+    const cleaned =
+      block.type === 'embed' && block.props.draftId ? {...block, props: {...block.props, draftId: undefined}} : block
+    return [
+      cleaned.children?.length ? {...cleaned, children: removeDraftCardsFromEditorBlocks(cleaned.children)} : cleaned,
+    ]
+  })
 }
 
 /** An embed is an unpublished draft card only while it has a draftId and no link. */
@@ -533,6 +525,7 @@ function isBlockAttributesEqual(b1: HMBlock, b2: HMBlock): boolean {
     'url',
     'name',
     'alignment',
+    'color',
     'size',
     'href',
     'link',

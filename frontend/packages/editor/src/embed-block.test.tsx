@@ -84,7 +84,7 @@ vi.mock('@shm/ui/embed-views', () => ({
   BlockEmbedLink: () => <div data-testid="block-embed-link" />,
 }))
 
-// SubdocumentMenu (the Card/Link embed "..." menu) now mounts whenever the card
+// SubdocumentMenu (the document embed "..." menu) now mounts whenever the card
 // is present so it can reveal on hover; stub its leaf data hooks so it renders a
 // closed dropdown without a QueryClient/route/actions provider.
 vi.mock('@shm/shared/models/entity', () => ({
@@ -251,7 +251,7 @@ describe('EmbedBlock card navigation mode', () => {
     )
   })
 
-  it.each(['Card', 'Link'] as const)(
+  it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
     'does not render custom copy or comment block actions for %s embeds while editing',
     (view) => {
       renderEmbedBlock({canEdit: true, isEditing: true, view})
@@ -261,7 +261,7 @@ describe('EmbedBlock card navigation mode', () => {
     },
   )
 
-  it.each(['Card', 'Link'] as const)(
+  it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
     'renders the %s embed options menu while editing so it can reveal on hover',
     (view) => {
       renderEmbedBlock({canEdit: true, isEditing: true, view})

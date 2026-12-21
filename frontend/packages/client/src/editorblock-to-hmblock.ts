@@ -291,6 +291,7 @@ export function editorBlockToHMBlock(editorBlock: EditorBlock): HMBlock {
   if (blockButton && editorBlock.type == 'button') {
     if (editorBlock.props.url) blockButton.link = editorBlock.props.url
     if (editorBlock.props.name) blockButton.attributes.name = editorBlock.props.name
+    if (editorBlock.props.color) blockButton.attributes.color = editorBlock.props.color
     if (editorBlock.props.alignment)
       blockButton.attributes.alignment = HMBlockButtonAlignmentSchema.parse(editorBlock.props.alignment)
   }

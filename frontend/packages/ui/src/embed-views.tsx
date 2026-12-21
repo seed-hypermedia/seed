@@ -18,6 +18,7 @@ import {
   queryResource,
   RenderResourceProvider,
   shouldBlockEmbeddedResource,
+  useContainingDocumentId,
   useRenderResourceStack,
   useRouteLink,
   useUniversalClient,
@@ -149,8 +150,7 @@ export function BlockEmbedCard({
   const id = resolved.id ?? undefined
   const currentRoute = useNavRoute()
   const documentRoute = useMemo(() => (id ? getEmbedDocumentRoute(id, currentRoute) : undefined), [id, currentRoute])
-  const renderResourceStack = useRenderResourceStack()
-  const parentDocumentId = [...renderResourceStack].reverse().find((resource) => resource.kind === 'document')?.id
+  const parentDocumentId = useContainingDocumentId()
   const doc = useResource(id, {subscribed: true})
   // Check tombstone on latest version for version-pinned embeds.
   // Version-specific fetches skip the backend's tombstone check.

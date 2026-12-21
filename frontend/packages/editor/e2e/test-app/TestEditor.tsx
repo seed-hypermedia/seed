@@ -1,4 +1,5 @@
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {useStream} from '@shm/shared/use-stream'
 import '@/blocknote/core/style.css'
 import '@/editor.css'
@@ -104,7 +105,7 @@ const mockQueryClient = new QueryClient({
 // Minimal document resource so embed Card/Content views render the real
 // DocumentCard/EmbedWrapper DOM (loaded state) instead of an error box.
 function mockDocumentResource(id: any) {
-  const name = id?.path?.at(-1) || 'Mock Doc'
+  const name = id?.path?.at(-1) || (id?.uid === 'another-space' ? 'Other Space' : 'Mock Doc')
   const metadata = {
     name,
     summary: name === 'Projects' ? 'Product development workflow' : undefined,
@@ -193,11 +194,30 @@ const mockUniversalClient = {
       return {id: hmId(params), metadata: {name: 'Alice'}}
     }
     if (method === 'Search') {
+      if (params.query === 'Other Space') {
+        return {entities: [{...mockHmDoc, type: 'profile', title: 'Other Space', id: hmId('another-space')}]}
+      }
+      if (params.query === 'Projects' && params.iriFilter === 'hm://another-space*') {
+        return {entities: [{...mockHmDoc, title: 'Projects', id: hmId('another-space', {path: ['Projects']})}]}
+      }
+      if (params.query === 'many') {
+        const spaces = params.entityKindFilter?.length === 1
+        return {
+          entities: Array.from({length: 50}, (_, i) => ({
+            ...mockHmDoc,
+            type: spaces ? 'profile' : 'document',
+            id: spaces ? hmId('space-' + i) : hmId('bafy-doc-uid', {path: ['Page-' + i]}),
+            title: (spaces ? 'Space ' : 'Page ') + i,
+            parentNames: spaces ? [] : ['Root', 'Notes'],
+          })),
+        }
+      }
       return {entities: [mockHmDoc]}
     }
     if (method === 'Resource') {
       return mockDocumentResource(params)
     }
+    if (method === 'ListChanges') return {changes: [], latestVersion: 'v1'}
     if (method === 'Interaction' || method === 'InteractionSummary') {
       if (params.id?.path?.at(-1) === 'Projects') {
         return {children: 6, comments: 5, citations: 12, changes: 1, authorUids: [], blocks: {}}
@@ -227,6 +247,7 @@ type FixtureName =
   | 'withEmbed'
   | 'withTwoEmbeds'
   | 'embedCard'
+  | 'embedDiscussion'
   | 'embedCover'
   | 'draftAndPublished'
   | 'allBlocks'
@@ -257,7 +278,7 @@ const p = (id: string, content: any[]) =>
     children: [],
   }) satisfies Block<HMBlockSchema> as any
 
-const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' = 'Card') =>
+const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' | 'Comments' = 'Card') =>
   ({
     id,
     type: 'embed',
@@ -287,6 +308,7 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
   ],
 
   embedCard: [embed('embed-projects', 'hm://bafy-doc-uid/Projects', 'Card'), p('p-bottom', [text('Below the card')])],
+  embedDiscussion: [embed('embed-comments', 'hm://bafy-doc-uid/Projects', 'Comments')],
   embedCover: [embed('embed-design', 'hm://bafy-doc-uid/Design', 'Card'), p('p-bottom', [text('Below the card')])],
 
   // Mirrors the issue-857 test doc: an unpublished draft card directly above a
@@ -726,6 +748,21 @@ export function TestEditor() {
                       submitButton={() => <button type="button">Submit comment</button>}
                     />
                   </div>
+                ) : sp.has('documentActions') ? (
+                  <DocumentActionsProvider
+                    selectedAccountUid="bafy-doc-uid"
+                    onCopyLink={() => {}}
+                    onMoveDocument={(_, origin) => {
+                      document.body.dataset.moveSource = origin?.parentDocumentId.id + '#' + origin?.embedBlockId
+                    }}
+                    onRepublishDocument={() => {}}
+                    onExportDocument={() => {}}
+                    onDeleteDocument={() => document.body.setAttribute('data-deleted', 'true')}
+                    onDuplicateDocument={() => {}}
+                    onEditDocument={() => {}}
+                  >
+                    <RealModeApp fixtureName={fixtureName} />
+                  </DocumentActionsProvider>
                 ) : (
                   <RealModeApp fixtureName={fixtureName} />
                 )}

@@ -370,6 +370,11 @@ export const HMBlockButtonSchema = z
         ...parentBlockAttributes,
         name: z.string().optional(),
         alignment: HMBlockButtonAlignmentSchema,
+        color: z
+          .string()
+          .regex(/^#[0-9a-f]{6}$/i)
+          .optional()
+          .catch(undefined),
       })
       .optional()
       .default({}),

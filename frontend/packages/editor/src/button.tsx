@@ -19,6 +19,9 @@ export const ButtonBlock = createReactBlockSpec({
     name: {
       default: '',
     },
+    color: {
+      default: '',
+    },
     alignment: {
       default: 'flex-start',
     },

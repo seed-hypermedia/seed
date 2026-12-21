@@ -2,7 +2,7 @@ import type {HMMentionCandidate} from '@seed-hypermedia/client/hm-types'
 import {getDocumentTitle, hmId} from '@shm/shared'
 import {useResource} from '@shm/shared/models/entity'
 import {mentionBreadcrumbSegments, mentionCandidateSubtitle, timeAgo} from '@shm/shared/models/mention-ranking'
-import {useEffect, useRef} from 'react'
+import {type ReactNode, useEffect, useRef} from 'react'
 import {LoadedHMIcon} from './hm-icon'
 import {cn} from './utils'
 
@@ -48,6 +48,61 @@ export function MentionResults({
   onSelect: (item: HMMentionCandidate) => void
   className?: string
 }) {
+  return (
+    <AutocompleteResults
+      id={id}
+      label={mode === 'account' ? 'Accounts' : 'Documents'}
+      suggestions={suggestions}
+      selected={selected}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      onSelect={onSelect}
+      className={className}
+      errorText="Unable to load mentions or resolve the published version."
+      renderItem={(item) => (
+        <>
+          <LoadedHMIcon id={item.id} size={24} />
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">{item.title || item.id.uid}</span>
+            <span className="text-muted-foreground text-xs" title={item.type === 'account' ? item.id.uid : undefined}>
+              {item.type === 'document' ? <DocumentSubtitle item={item} /> : mentionCandidateSubtitle(item)}
+            </span>
+          </span>
+        </>
+      )}
+    />
+  )
+}
+
+/** Scrollable listbox for mention and embed autocomplete fields. */
+export function AutocompleteResults<T extends {id: {id: string}}>({
+  id,
+  label,
+  suggestions,
+  selected,
+  loading,
+  error,
+  errorText,
+  onRetry,
+  onSelect,
+  className,
+  renderItem,
+  onHighlight,
+}: {
+  id: string
+  label: string
+  suggestions: T[]
+  selected: number
+  loading: boolean
+  error: boolean
+  errorText: string
+  onRetry: () => void
+  onSelect: (item: T) => void
+  className?: string
+  renderItem: (item: T, index: number) => ReactNode
+  onHighlight?: (index: number) => void
+}) {
   const rows = useRef<Array<HTMLButtonElement | null>>([])
   useEffect(() => {
     rows.current[selected]?.scrollIntoView?.({block: 'nearest'})
@@ -56,7 +111,7 @@ export function MentionResults({
     <div
       id={id}
       role="listbox"
-      aria-label={mode === 'account' ? 'Accounts' : 'Documents'}
+      aria-label={label}
       aria-busy={loading}
       className={cn(
         'border-border bg-background flex max-h-64 w-80 flex-col overflow-y-auto rounded border shadow-lg',
@@ -70,7 +125,7 @@ export function MentionResults({
       )}
       {error && (
         <p role="alert" className="px-4 py-2">
-          Unable to load mentions or resolve the published version.{' '}
+          {errorText}{' '}
           <button type="button" onPointerDown={(event) => event.preventDefault()} onClick={onRetry}>
             Retry
           </button>
@@ -78,7 +133,7 @@ export function MentionResults({
       )}
       {!loading && !error && !suggestions.length && (
         <p role="status" className="text-muted-foreground px-4 py-2">
-          No {mode === 'account' ? 'accounts' : 'documents'} found
+          No {label.toLowerCase()} found
         </p>
       )}
       {suggestions.map((item, i) => (
@@ -99,15 +154,11 @@ export function MentionResults({
             if (event.button !== 0 || loading || error) return
             event.preventDefault()
           }}
+          tabIndex={onHighlight ? -1 : undefined}
+          onMouseMove={onHighlight ? () => onHighlight(i) : undefined}
           onClick={() => onSelect(item)}
         >
-          <LoadedHMIcon id={item.id} size={24} />
-          <span className="flex min-w-0 flex-col">
-            <span className="truncate">{item.title || item.id.uid}</span>
-            <span className="text-muted-foreground text-xs" title={item.type === 'account' ? item.id.uid : undefined}>
-              {item.type === 'document' ? <DocumentSubtitle item={item} /> : mentionCandidateSubtitle(item)}
-            </span>
-          </span>
+          {renderItem(item, i)}
         </button>
       ))}
     </div>

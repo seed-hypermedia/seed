@@ -81,8 +81,13 @@ export function HypermediaLinkPreview(
     props.resetHyperlink()
   }
 
-  // Card and Link view embeds have their own action bar. Suppress toolbar for those types
-  if (props.type === 'card' || props.type === 'embed-link') return null
+  // Document embeds expose their settings through the three-dot menu.
+  if (
+    props.type === 'card' ||
+    props.type === 'embed-link' ||
+    (props.type === 'embed' && !props.editor.commentEditor && unpackedRef && entity.data?.type !== 'comment')
+  )
+    return null
 
   return (
     <div
@@ -144,30 +149,6 @@ export function HypermediaLinkPreview(
       )}
     </div>
   )
-}
-
-/**
- * Replace the embed/card block under `selectedId` with a different node type
- * pointing at the same URL.
- */
-export function transformEmbedNode(
-  editor: BlockNoteEditor<HMBlockSchema>,
-  selectedId: string,
-  url: string,
-  toType: 'link' | 'button' | 'embed' | 'card',
-  fallbackTitle: string,
-) {
-  const {state} = editor._tiptapEditor
-  const schema = state.schema
-  let node: Node
-  if (toType === 'link') {
-    node = schema.text(fallbackTitle || url, [schema.marks['link'].create({href: url})])
-  } else if (toType === 'button') {
-    node = schema.nodes.button.create({url, name: fallbackTitle || url})
-  } else {
-    node = schema.nodes.embed.create({url, view: toType === 'card' ? 'Card' : 'Content'})
-  }
-  insertNode(editor, selectedId, url, '', 'embed', node)
 }
 
 function getTitleFromEntity(unpackedId?: UnpackedHypermediaId | null, document?: HMDocument | null) {

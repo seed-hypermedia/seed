@@ -38,9 +38,13 @@ async function snapshot(page: Page) {
   })
 }
 
-async function setupRealEditor(page: Page, opts: {fixture?: string; cursor?: number; startEditing?: boolean} = {}) {
+async function setupRealEditor(
+  page: Page,
+  opts: {fixture?: string; cursor?: number; startEditing?: boolean; documentActions?: boolean} = {},
+) {
   const {fixture = 'draftAndPublished', cursor, startEditing = true} = opts
   const params = new URLSearchParams({fixture, real: '1'})
+  if (opts.documentActions) params.set('documentActions', '1')
   if (cursor != null) params.set('cursor', String(cursor))
   await page.goto(`/?${params}`)
   await page.waitForFunction(() => !!window.TEST_EDITOR && !!window.TEST_MACHINE, {timeout: 15000})
@@ -61,6 +65,409 @@ async function clickEmbedBody(page: Page, blockIndex: 0 | 1) {
   await page.mouse.click(box.x + 8, box.y + box.height / 2)
   await page.waitForTimeout(250)
 }
+
+test.describe('Document embed settings', () => {
+  test('keeps the existing embed input in comment composers', async ({page}) => {
+    await page.goto('/?real=1&fixture=empty&comment=1')
+    await page.locator('.ProseMirror').first().click()
+    await page.keyboard.type('/embed')
+    await page.keyboard.press('Enter')
+    await expect(page.getByPlaceholder('Query or input Embed URL…')).toBeVisible()
+    await expect(page.getByRole('dialog', {name: 'Insert Embed'})).toHaveCount(0)
+  })
+
+  for (const dismiss of ['Escape', 'Close', 'outside']) {
+    test(`cancels insertion on ${dismiss} and returns the caret to the document`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'empty'})
+      const editor = page.locator('.ProseMirror').first()
+      await editor.click()
+      await page.keyboard.type('/embed')
+      await page.keyboard.press('Enter')
+      const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+      await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()
+      if (dismiss === 'Escape') await page.keyboard.press('Escape')
+      else if (dismiss === 'Close') await dialog.getByRole('button', {name: 'Close'}).click()
+      else await page.mouse.click(10, 12)
+      await expect(dialog).toBeHidden()
+      await expect(editor.locator('[data-content-type="embed"]')).toHaveCount(0)
+      await expect(editor).toBeFocused()
+      await page.keyboard.type('Keep writing')
+      await expect(editor.locator('p')).toHaveText(['Keep writing', ''])
+    })
+  }
+
+  test('dismissing an unfinished embed rejoins the text at the original cursor', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'empty'})
+    const editor = page.locator('.ProseMirror').first()
+    await editor.click()
+    await page.keyboard.type('Before after')
+    const end = await page.evaluate(() => window.TEST_EDITOR.pmSelection().from)
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => page.evaluate(() => window.TEST_EDITOR.pmSelection().from)).toBe(end - 'after'.length)
+    await page.keyboard.type('/embed')
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+    await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(editor).toBeFocused()
+    await page.keyboard.type('and ')
+    await expect(editor.locator('p')).toHaveText(['Before and after', ''])
+  })
+
+  for (const entry of ['plus', 'slash']) {
+    test(`opens on ${entry} with the current space focused and inserts a card`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'empty'})
+      await page.locator('.ProseMirror').first().click()
+      if (entry === 'plus') {
+        await page.getByTitle('Insert block').click()
+        await page.getByText('Embed', {exact: true}).click()
+      } else {
+        await page.keyboard.type('/embed')
+        await page.keyboard.press('Enter')
+      }
+
+      const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+      const from = dialog.getByRole('combobox', {name: 'From'})
+      await expect(from).toBeFocused()
+      await expect(from).toHaveValue('Mock Doc')
+      await expect(dialog.getByRole('button', {name: 'Insert Embed'})).toBeDisabled()
+      const placeholder = page.locator('[data-content-type="embed"]')
+      await expect(placeholder).toHaveCount(1)
+      await expect(placeholder).toContainText('Embed')
+      await expect(placeholder.locator('input, button, [role=button]')).toHaveCount(0)
+      const search = dialog.getByRole('combobox', {name: 'Search documents'})
+      await search.fill('test')
+      const result = dialog.getByRole('option', {name: /Test HM Doc/})
+      await expect(result).toContainText('Root / Notes')
+      await dialog.getByRole('button', {name: 'Clear space'}).click()
+      await expect(from).toHaveValue('')
+      await search.focus()
+      await expect(search).toHaveValue('test')
+      await expect(result).toBeVisible()
+      await search.press('Enter')
+      await expect(dialog.getByRole('radio', {name: 'Card'})).toBeFocused()
+      await expect(dialog.getByRole('radiogroup', {name: 'Show as'}).getByRole('radio')).toHaveText([
+        'Card',
+        'Content embed',
+        'Link',
+        'Mention',
+        'Button',
+        'Collection',
+        'Embed link',
+        'Discussion',
+      ])
+      await expect(dialog.getByRole('radio', {name: 'Card'})).toBeChecked()
+      await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+      await expect(dialog).toBeHidden()
+      const card = page.locator('.block-embed[data-view="Card"]')
+      await expect(card).toHaveCount(1)
+      await expect(page.locator('.ProseMirror').first()).toBeFocused()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(placeholder).toHaveCount(0)
+      await page.keyboard.press('ControlOrMeta+Shift+z')
+      await expect(card).toHaveCount(1)
+      await expect(dialog).toBeHidden()
+    })
+  }
+
+  test('anchors Edit to the menu and bounds both long result lists on a short screen', async ({page}) => {
+    await page.setViewportSize({width: 1024, height: 525})
+    await setupRealEditor(page, {fixture: 'embedCard'})
+    const menu = page.getByRole('button', {name: 'Subdocument options'})
+    const button = (await menu.boundingBox())!
+    await menu.click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!
+        return Math.abs(box.x + box.width - button.x - button.width)
+      })
+      .toBeLessThan(2)
+    for (const name of ['From', 'Search documents']) {
+      const field = dialog.getByRole('combobox', {name})
+      await field.fill('many')
+      const list = dialog.getByRole('listbox')
+      await expect(list.getByRole('option')).toHaveCount(50)
+      expect(await list.evaluate((el) => el.clientHeight <= 200 && el.scrollHeight > el.clientHeight)).toBe(true)
+      await field.press('ArrowUp')
+      await expect(list.getByRole('option').last()).toHaveAttribute('aria-selected', 'true')
+      await expect
+        .poll(async () => {
+          const box = (await dialog.boundingBox())!
+          return box.y >= 10 && box.y + box.height <= 515
+        })
+        .toBe(true)
+      if (name === 'From') {
+        await dialog.getByRole('button', {name: 'Clear space'}).click()
+        await dialog.getByRole('button', {name: 'Clear document'}).click()
+      }
+    }
+  })
+
+  test('moves above the trigger and stays in the viewport when the form grows', async ({page}) => {
+    await page.setViewportSize({width: 850, height: 650})
+    await setupRealEditor(page, {fixture: 'embedCard'})
+    await page
+      .locator('.ProseMirror')
+      .first()
+      .evaluate((el) => (el.style.paddingTop = '450px'))
+    const menu = page.getByRole('button', {name: 'Subdocument options'})
+    await menu.click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await expect(dialog).toHaveAttribute('data-side', 'top')
+    const anchor = (await menu.boundingBox())!
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!
+        return Math.abs(box.y + box.height + 8 - anchor.y)
+      })
+      .toBeLessThan(2)
+    await dialog.getByRole('radio', {name: 'Button'}).click()
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!
+        return (
+          box.y >= 10 &&
+          box.y + box.height <= 640 &&
+          (await dialog.evaluate((el) => el.scrollHeight <= el.clientHeight))
+        )
+      })
+      .toBe(true)
+    await page.setViewportSize({width: 360, height: 420})
+    await expect
+      .poll(async () => {
+        const box = (await dialog.boundingBox())!
+        return box.x >= 10 && box.x + box.width <= 350 && box.y >= 10 && box.y + box.height <= 410
+      })
+      .toBe(true)
+  })
+
+  test('lets a typed URL in From reach an unlisted space and a nested document', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'empty'})
+    await page.locator('.ProseMirror').first().click()
+    await page.keyboard.type('/embed')
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+    const from = dialog.getByRole('combobox', {name: 'From'})
+    await from.fill('https://dev.hyper.media/hm/another-space')
+    await expect(dialog.getByRole('option', {name: /Other Space/})).toBeVisible()
+    await from.pressSequentially('/parent/Notes')
+    await expect(dialog.getByRole('option', {name: /Notes/})).toBeVisible()
+    await from.press('Enter')
+    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.props.url)).toBe(
+      'hm://another-space/parent/Notes',
+    )
+  })
+
+  test('keeps the address editable after choosing an unlisted space and preserves adjacent text', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'empty'})
+    const editor = page.locator('.ProseMirror').first()
+    await editor.click()
+    await page.keyboard.type('Before after')
+    const end = await page.evaluate(() => window.TEST_EDITOR.pmSelection().from)
+    await page.keyboard.press('Home')
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => page.evaluate(() => window.TEST_EDITOR.pmSelection().from)).toBe(end - 'after'.length)
+    await page.keyboard.type('/embed')
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+    await dialog.getByRole('combobox', {name: 'From'}).fill('hm://another-space')
+    await dialog.getByRole('option', {name: /Other Space/}).click()
+    const search = dialog.getByRole('combobox', {name: 'Search documents'})
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('hm://another-space')
+    await page.keyboard.type('/Projects')
+    await dialog.getByRole('option', {name: /Projects/}).click()
+    await dialog.getByRole('radio', {name: 'Link', exact: true}).click()
+    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    await expect(editor.getByRole('link', {name: 'Projects'})).toHaveAttribute('href', /\/another-space\/Projects$/)
+    await expect(editor.locator('p')).toHaveText(['Before', 'Projects', 'after', ''])
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(editor.locator('p')).toHaveText(['Before after', ''])
+  })
+
+  test('searches inside a newly selected space and uses the live document title for a blank button', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedCard'})
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    const from = dialog.getByRole('combobox', {name: 'From'})
+    await from.fill('Other Space')
+    await expect(dialog.getByRole('option', {name: /Other Space/})).toBeVisible()
+    await from.press('Enter')
+    const search = dialog.getByRole('combobox', {name: 'Search documents'})
+    await expect(search).toBeFocused()
+    await search.fill('Projects')
+    await dialog.getByRole('option', {name: /Projects.*Other Space/}).click()
+    await dialog.getByRole('radio', {name: 'Button'}).click()
+    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
+      type: 'button',
+      props: {url: 'hm://another-space/Projects', name: ''},
+    })
+  })
+
+  for (const view of ['Link', 'Mention', 'Button', 'Collection']) {
+    test('converts an existing card to ' + view + ' and undoes in one step', async ({page}) => {
+      await setupRealEditor(page, {fixture: 'embedCard'})
+      await page.getByRole('button', {name: 'Subdocument options'}).click()
+      await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+      const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+      await dialog.getByRole('radio', {name: view, exact: true}).click()
+      if (view === 'Button') {
+        await dialog.getByLabel('Button text').fill('Visit projects')
+        await dialog.getByRole('radio', {name: 'Right'}).click()
+        await dialog.getByLabel('Colour').fill('#335577')
+      }
+      await dialog.getByRole('button', {name: 'Save changes'}).click()
+      await expect(dialog).toBeHidden()
+      const block = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])
+      expect(block?.id).toBe('embed-projects')
+      const url = 'hm://bafy-doc-uid/Projects'
+      if (view === 'Link')
+        expect(block).toMatchObject({
+          type: 'paragraph',
+          content: [{type: 'link', href: url, content: [{text: 'Projects'}]}],
+        })
+      if (view === 'Mention')
+        expect(block).toMatchObject({
+          type: 'paragraph',
+          content: [
+            {type: 'inline-embed', mentionKind: 'document', link: url + '?v=v-mock&l'},
+            {type: 'text', text: ''},
+          ],
+        })
+      if (view === 'Button')
+        expect(block).toMatchObject({
+          type: 'button',
+          props: {url, name: 'Visit projects', alignment: 'flex-end', color: '#335577'},
+        })
+      if (view === 'Collection')
+        expect(block).toMatchObject({
+          type: 'query',
+          props: {queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: 'Projects', mode: 'Children'}])},
+        })
+      await expect(page.getByText('Below the card')).toBeVisible()
+      await expect(page.locator('.ProseMirror').first()).toBeFocused()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(page.locator('.block-embed[data-view="Card"]')).toHaveCount(1)
+    })
+  }
+
+  test('shows available document actions in order and removes just the selected embed', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedCard', documentActions: true})
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Edit embed',
+      'Open document',
+      'Versions history',
+      'Copy link',
+      'Move',
+      'Republish',
+      'Export document',
+      'Sub documents',
+      'Remove',
+    ])
+    await page.getByRole('menuitem', {name: 'Remove'}).click()
+    await expect(page.locator('[data-content-type="embed"]')).toHaveCount(0)
+    await expect(page.getByText('Below the card')).toBeVisible()
+    await expect(page.locator('body')).not.toHaveAttribute('data-deleted', 'true')
+  })
+
+  test('can change a card to content and edit its target again without losing a pasted fragment', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedCard', documentActions: true})
+    const edit = async () => {
+      await page.getByRole('button', {name: 'Subdocument options'}).click()
+      await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    }
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await edit()
+    await dialog.getByRole('radio', {name: 'Content embed'}).click()
+    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await page.getByRole('menuitem', {name: 'Move', exact: true}).click()
+    await expect(page.locator('body')).toHaveAttribute('data-move-source', 'hm://bafy-doc-uid#embed-projects')
+    await edit()
+    await expect(dialog.getByRole('radio', {name: 'Content embed'})).toBeChecked()
+    await dialog.getByRole('button', {name: 'Clear document'}).click()
+    const search = dialog.getByRole('combobox', {name: 'Search documents'})
+    await expect(search).toBeFocused()
+    await search.fill('hm://bafy-doc-uid/Notes?v=v1#example')
+    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
+      id: 'embed-projects',
+      type: 'embed',
+      props: {view: 'Content', url: 'hm://bafy-doc-uid/Notes?v=v1#example'},
+    })
+    await edit()
+    await dialog.getByRole('switch', {name: 'Include Children'}).click()
+    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.props.url)).toBe(
+      'hm://bafy-doc-uid/Notes?v=v1#example+',
+    )
+  })
+
+  test('retargeting an existing discussion keeps its view', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'embedDiscussion'})
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await expect(dialog.getByRole('radio', {name: 'Discussion'})).toBeChecked()
+    await dialog.getByRole('button', {name: 'Clear document'}).click()
+    await dialog.getByRole('combobox', {name: 'Search documents'}).fill('hm://bafy-doc-uid/Notes')
+    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
+      id: 'embed-comments',
+      type: 'embed',
+      props: {view: 'Comments', url: 'hm://bafy-doc-uid/Notes'},
+    })
+  })
+
+  test('inserts a Link block for a pasted Seed URL and preserves it when editing is cancelled', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'empty'})
+    await page.locator('.ProseMirror').first().click()
+    await page.keyboard.type('/embed')
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', {name: 'Insert Embed'})
+    const from = dialog.getByRole('combobox', {name: 'From'})
+    const url = 'hm://another-space/Projects'
+    const search = dialog.getByRole('combobox', {name: 'Search documents'})
+    await search.fill('hm://another-space')
+    await expect(dialog.getByRole('option', {name: /Other Space/})).toBeVisible()
+    await expect(search).toBeFocused()
+    await search.pressSequentially('/Projects')
+    await expect(search).toHaveValue(url)
+    await expect(dialog.getByRole('option', {name: /Projects/})).toBeVisible()
+    await search.press('Enter')
+    await expect(from).toHaveValue('Other Space')
+    await expect(dialog.getByText('Projects', {exact: true})).toBeVisible()
+    await dialog.getByRole('radio', {name: 'Embed link', exact: true}).click()
+    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    const link = page.locator('.block-embed[data-view="Link"]')
+    await expect(link).toHaveText('Projects')
+    await page.getByRole('button', {name: 'Subdocument options'}).click()
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const edit = page.getByRole('dialog', {name: 'Edit Embed'})
+    await expect(edit.getByRole('radio', {name: 'Embed link'})).toBeChecked()
+    await expect(edit.getByRole('combobox', {name: 'From'})).toHaveValue('Other Space')
+    await edit.getByRole('combobox', {name: 'From'}).fill('Mock')
+    await edit.getByRole('option', {name: /Mock Doc/}).click()
+    await expect(edit.getByRole('combobox', {name: 'Search documents'})).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(edit).toBeHidden()
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
+      type: 'embed',
+      props: {url, view: 'Link'},
+    })
+  })
+})
 
 test.describe('Embed card selection (real DocumentEditor + machine)', () => {
   test('keeps the card size and right-aligned counts and menu when editing starts', async ({page}) => {
@@ -92,7 +499,21 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
       right = box.x
     }
     await menu.click()
-    await expect(page.getByText('Change subdocument view')).toBeVisible()
+    await expect(page.getByRole('menuitem')).toHaveText([
+      'Edit embed',
+      'Open document',
+      'Versions history',
+      'Sub documents',
+      'Remove',
+    ])
+    await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+    const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
+    await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()
+    await expect(dialog.getByText('Projects')).toBeVisible()
+    await expect(dialog.getByText('Document · 6 sub-documents')).toBeVisible()
+    await dialog.getByRole('radio', {name: 'Content embed'}).click()
+    await page.keyboard.press('Escape')
+    await expect(card).toBeVisible()
     expect((await snapshot(page)).openUrlCalls).toBe(0)
   })
 

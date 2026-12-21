@@ -105,7 +105,7 @@ export interface EditorFileBlock extends EditorBaseBlock {
 
 export interface EditorButtonBlock extends EditorBaseBlock {
   type: 'button'
-  props: MediaBlockProps
+  props: MediaBlockProps & {color?: string}
   content: Array<HMInlineContent>
 }
 

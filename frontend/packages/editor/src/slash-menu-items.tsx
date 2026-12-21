@@ -1,5 +1,4 @@
 import {UnpackedHypermediaId} from '@seed-hypermedia/client/hm-types'
-import {hmIdPathToEntityQueryPath} from '@shm/shared'
 import {
   BetweenHorizontalEnd,
   Circle,
@@ -19,6 +18,7 @@ import {RiGridFill, RiHeading, RiText, RiWindow2Fill} from 'react-icons/ri'
 import {BlockNoteEditor, BlockSpec, insertOrUpdateBlock, PartialBlock, PropSchema} from './blocknote/core'
 import {getBlockInfoFromPos} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
 import {isInGridContainer} from './blocknote/core/extensions/Blocks/nodes/BlockChildren'
+import {childQueryIncludes, insertEmptyEmbed} from './embed-insertion'
 import {HMBlockSchema} from './schema'
 
 function selectInsertedBlock(editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) {
@@ -79,25 +79,23 @@ export function getSlashMenuItems({
       },
     })
   }
+  const insertEmbed =
+    (view: 'Content' | 'Card') => (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
+      if (editor.renderType === 'document' && !editor.commentEditor) {
+        // The settings popover takes focus. A delayed block selection would steal it back.
+        insertEmptyEmbed(editor)
+        return
+      }
+      insertOrUpdateBlock(editor, {type: 'embed', props: {view}}, true)
+      selectInsertedBlock(editor)
+    }
   slashMenuItems.push({
     name: 'Embed',
     aliases: ['embed'],
     group: 'Embeds',
     icon: <BetweenHorizontalEnd size={18} />,
     hint: 'Insert a Hypermedia Embed',
-    execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
-      insertOrUpdateBlock(
-        editor,
-        {
-          type: 'embed',
-          props: {
-            link: '',
-          },
-        } as PartialBlock<HMBlockSchema>,
-        true,
-      )
-      selectInsertedBlock(editor)
-    },
+    execute: insertEmbed('Content'),
   })
   slashMenuItems.push({
     name: 'Card',
@@ -105,20 +103,7 @@ export function getSlashMenuItems({
     group: 'Embeds',
     icon: <RiWindow2Fill size={18} />,
     hint: 'Insert a Hypermedia Card Embed',
-    execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
-      insertOrUpdateBlock(
-        editor,
-        {
-          type: 'embed',
-          props: {
-            link: '',
-            view: 'Card',
-          },
-        } as PartialBlock<HMBlockSchema>,
-        true,
-      )
-      selectInsertedBlock(editor)
-    },
+    execute: insertEmbed('Card'),
   })
 
   // Text blocks
@@ -417,17 +402,7 @@ export function getSlashMenuItems({
               style: 'Card',
               columnCount: '3',
               queryLimit: '',
-              queryIncludes: JSON.stringify(
-                docId
-                  ? [
-                      {
-                        space: docId.uid,
-                        path: hmIdPathToEntityQueryPath(docId.path).slice(1),
-                        mode: 'Children',
-                      },
-                    ]
-                  : [],
-              ),
+              queryIncludes: childQueryIncludes(docId),
               querySort: '[{"term": "updated", "reverse": true}]',
               defaultOpen: 'true',
             },

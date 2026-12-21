@@ -46,6 +46,12 @@ export function useRenderResourceStack(): RenderResource[] {
   return useContext(RenderResourceStackContext)
 }
 
+/** Returns the document containing the current block, including inside nested renders. */
+export function useContainingDocumentId() {
+  const stack = useRenderResourceStack()
+  return [...stack].reverse().find((resource) => resource.kind === 'document')?.id
+}
+
 /** Returns whether rendering `candidate` would create a blocked embed cycle. */
 export function shouldBlockEmbeddedResource(ancestors: RenderResource[], candidate: RenderResource): boolean {
   const candidateBaseKey = getBaseResourceKey(candidate)

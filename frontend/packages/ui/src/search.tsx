@@ -11,7 +11,7 @@ import {Spinner} from './spinner'
 import {SizableText} from './text'
 import {useDebounce} from '@shm/shared/utils/use-debounce'
 import {useIsomorphicLayoutEffect} from '@shm/shared/utils/use-isomorphic-layout-effect'
-import {Input} from './components/input'
+import {Input, type InputProps} from './components/input'
 import {HMIcon} from './hm-icon'
 import {Tooltip} from './tooltip'
 import {cn} from './utils'
@@ -380,6 +380,24 @@ export function highlightSearchMatch(text: string, highlight: string = '') {
   )
 }
 
+/** The Omnibar's search field, also used with an inline list of suggestions. */
+export function SearchField({
+  inputProps,
+  loading,
+  children,
+}: PropsWithChildren<{inputProps: InputProps; loading?: boolean}>) {
+  return (
+    <div className="relative flex items-center gap-2 rounded-md">
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 z-3 size-4 -translate-y-1/2" />
+      {loading && (
+        <Spinner className="pointer-events-none absolute top-1/2 right-9 z-3 size-4 -translate-y-1/2 text-black/50 dark:text-white/50" />
+      )}
+      <Input {...inputProps} className={cn('w-full px-1 pr-8 pl-8', loading && 'pr-14', inputProps.className)} />
+      {children}
+    </div>
+  )
+}
+
 export function SearchInput({
   children,
   inputProps,
@@ -404,17 +422,13 @@ export function SearchInput({
 }>) {
   return (
     <div className="flex h-full w-full flex-col gap-2">
-      <div className="relative flex items-center gap-2 rounded-md">
-        <Search className="absolute top-1/2 left-2.5 z-3 size-4 -translate-y-1/2" />
-        {loading ? (
-          <Spinner className="absolute top-1/2 right-7 z-3 size-4 -translate-y-1/2 text-black/50 dark:text-white/50" />
-        ) : null}
-        <Input
-          autoFocus={true}
-          placeholder="Search Hypermedia documents"
-          className="w-full px-1 pr-8 pl-8"
-          {...inputProps}
-          onKeyUp={(e: React.KeyboardEvent<HTMLInputElement>) => {
+      <SearchField
+        loading={loading}
+        inputProps={{
+          autoFocus: true,
+          placeholder: 'Search Hypermedia documents',
+          ...inputProps,
+          onKeyUp: (e: React.KeyboardEvent<HTMLInputElement>) => {
             if (e.key === 'Escape') {
               e.preventDefault()
               onEscape?.()
@@ -434,9 +448,9 @@ export function SearchInput({
               e.preventDefault()
               onArrowDown?.()
             }
-          }}
-        />
-      </div>
+          },
+        }}
+      />
       <div className="max-h-[200px] min-h-0 flex-1 overflow-hidden">
         <ScrollArea className="h-full">{children}</ScrollArea>
       </div>
