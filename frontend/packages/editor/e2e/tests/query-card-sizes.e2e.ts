@@ -51,6 +51,19 @@ test('a fixed height card does not clip its title, summary and badges', async ({
   }
 })
 
+test('a card without a cover fills the cover space with its icon panel', async ({page}) => {
+  for (const blockId of ['query-grid', 'query-rows']) {
+    const cover = await card(page, blockId, 'Stories').getByTestId('document-card-thumbnail').boundingBox()
+    for (const title of ['Workflows', 'Glossary']) {
+      const panel = await card(page, blockId, title).getByTestId('document-card-thumbnail').boundingBox()
+      expect(
+        {width: Math.round(panel?.width ?? 0), height: Math.round(panel?.height ?? 0)},
+        `${blockId} › ${title}`,
+      ).toEqual({width: Math.round(cover?.width ?? 0), height: Math.round(cover?.height ?? 0)})
+    }
+  }
+})
+
 test('every card shows its comment and backlink counts, including zero', async ({page}) => {
   for (const blockId of ['query-grid', 'query-rows']) {
     for (const title of titles) {

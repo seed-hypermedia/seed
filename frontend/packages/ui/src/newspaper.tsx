@@ -226,6 +226,7 @@ export function DocumentCardThumbnail({
   kind = 'document',
   banner = false,
   compact = false,
+  fill = false,
 }: {
   coverImage?: string
   iconImage?: string
@@ -234,6 +235,8 @@ export function DocumentCardThumbnail({
   banner?: boolean
   /** Small square thumbnail for a compact row, including when a cover is present. */
   compact?: boolean
+  /** Fills a fixed thumbnail slot: without a cover, the icon sits centred on a panel the size of a cover. */
+  fill?: boolean
 }) {
   const imageUrl = useImageUrl()
   if (compact) {
@@ -254,12 +257,27 @@ export function DocumentCardThumbnail({
     // vertically to fill the card's row height.
     return (
       <div
+        data-testid="document-card-thumbnail"
         className={cn(
           'relative m-3 h-24 shrink-0 overflow-hidden rounded-md @md:m-3 @md:h-auto',
           banner ? '@md:w-1/2' : '@md:w-32',
         )}
       >
         <img className="absolute top-0 left-0 h-full w-full object-cover" src={imageUrl(coverImage, 'L')} alt="" />
+      </div>
+    )
+  }
+  if (fill) {
+    return (
+      <div
+        data-testid="document-card-thumbnail"
+        className="bg-muted m-3 flex flex-1 items-center justify-center overflow-hidden rounded-md"
+      >
+        {iconImage ? (
+          <img src={imageUrl(iconImage, 'S')} alt="" className="size-14 rounded-md object-cover" />
+        ) : (
+          <DocumentKindIcon kind={kind} className="text-muted-foreground size-8" strokeWidth={1.5} />
+        )}
       </div>
     )
   }
@@ -335,7 +353,9 @@ export function DocumentCardShell({
       {uniformHeight ? (
         // A thumbnail slot as tall as a cover, so titles line up across stacked cards with and without one.
         // Side by side, the slot is as wide as a cover so titles line up in the same way.
-        <div className="flex h-[120px] shrink-0 flex-col @md:h-auto @md:w-[152px] @md:flex-row">{thumbnail}</div>
+        <div className="flex h-[120px] shrink-0 flex-col @md:h-auto @md:w-[152px] @md:flex-row @md:self-stretch">
+          {thumbnail}
+        </div>
       ) : (
         thumbnail
       )}
@@ -527,6 +547,7 @@ export function DocumentCard({
           iconImage={iconImage}
           kind={getDocumentKind({metadata: resolvedMetadata, isCollection, visibility: resolvedVisibility})}
           banner={banner}
+          fill={uniform}
         />
       }
       title={
