@@ -146,7 +146,7 @@ afterAll(async () => {
 })
 
 describe('agent mounting', () => {
-  it('gives an agent without a document a document in its owner space, unasked, and serves document/session URLs', async () => {
+  it('leaves an agent without a document dormant until its owner mounts it, and serves document/session URLs', async () => {
     const page = await browser!.newPage({viewport: {width: 1440, height: 1000}})
     const errors: string[] = []
     page.on('pageerror', (error) => {
@@ -216,13 +216,23 @@ describe('agent mounting', () => {
     await page.getByRole('alert').filter({hasText: 'No agent is registered at this document.'}).waitFor()
     expect(await page.getByRole('link', {name: 'Sessions', exact: true}).count()).toBe(0)
     await page.unroute(`${localServerUrl}/api/message`)
-    // The owner signed in and opened the site. Nothing else is asked of them: the app publishes a
-    // document for the agent in their own space, at a path made from its name, and mounts it there.
+    // The owner signed in and opened the site. The apps leave an agent without a document alone:
+    // it stays dormant under its old id, and nobody can start a chat with it.
+    expect(await send({_: 'GetAgent', agentId: legacyId})).toMatchObject({agent: {id: legacyId}})
+    await expect(send({_: 'CreateSession', agentId: legacyId})).rejects.toThrow()
+    // Its owner can still give it a document, through the signed API.
     const id = `hm://${FIXTURE_ACCOUNT.accountId}/mount-test-agent`
-    await vi.waitFor(async () => expect(await send({_: 'GetAgent', agentId: legacyId})).toMatchObject({agent: {id}}), {
-      timeout: 60_000,
-      interval: 500,
-    })
+    await createDocumentUpdate(env!.web.baseUrl, FIXTURE_ACCOUNT, '/mount-test-agent', [
+      {
+        type: 'SetAttributes',
+        attrs: [
+          {key: ['name'], value: 'Mount test agent'},
+          {key: ['type'], value: 'hm://hyper.media/agent'},
+          {key: ['agentServerUrl'], value: serverUrl},
+        ],
+      },
+    ])
+    expect(await send({_: 'MountAgent', agentId: legacyId, documentId: id})).toMatchObject({agent: {id}})
     const dialog = page.getByRole('dialog')
     const docUrl = `${env!.web.baseUrl}/mount-test-agent`
     await page.goto(`${docUrl}/:sessions`)
