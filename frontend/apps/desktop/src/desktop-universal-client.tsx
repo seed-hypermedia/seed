@@ -66,6 +66,8 @@ export const desktopUniversalClient: UniversalClient = {
     return () => removeSubscribedEntity(sub)
   },
 
+  rediscover: (id) => trpcClient.sync.rediscover.mutate(id),
+
   discovery: {
     getDiscoveryStream,
   },
