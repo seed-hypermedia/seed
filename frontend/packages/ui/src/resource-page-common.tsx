@@ -684,13 +684,17 @@ export function getOldVersionEditBlockedToastOptions(docId: UnpackedHypermediaId
 export function getLatestRouteForCurrentDocumentRoute(route: NavRoute): NavRoute {
   if (!('id' in route) || typeof route.id !== 'object' || route.id === null) return route
 
+  const latestRouteId = {...route.id, version: null, latest: true}
+  // A panel opened on this document carries its own copy of the id. Leaving it
+  // pinned would keep the panel, and a comment written in it, on the old version
+  // while the page shows the latest one.
+  const panel = 'panel' in route ? route.panel : null
+  const panelFollowsDocument = !!panel && 'id' in panel && !!panel.id && panel.id.id === route.id.id
+
   return {
     ...route,
-    id: {
-      ...route.id,
-      version: null,
-      latest: true,
-    },
+    id: latestRouteId,
+    ...(panelFollowsDocument ? {panel: {...panel, id: {...panel.id, version: null, latest: true}}} : {}),
   } as NavRoute
 }
 
@@ -706,7 +710,13 @@ export type ActiveView =
   | 'metadata'
   | 'schema'
 
-/** Returns the document and focused comment rendered by a comments panel. */
+/**
+ * Returns the document and focused comment rendered by a comments panel.
+ *
+ * A panel on the document the page shows always takes that document's version:
+ * a comment pins the version of its target, so the panel must never target a
+ * version other than the one on screen.
+ */
 export function getCommentsPanelTarget(
   docId: UnpackedHypermediaId,
   panelRoute: DocumentPanelRoute | null,
@@ -715,10 +725,7 @@ export function getCommentsPanelTarget(
 
   const panelDocId = panelRoute.id ?? docId
   return {
-    docId:
-      panelDocId.id === docId.id && !panelDocId.version && docId.version
-        ? {...panelDocId, version: docId.version}
-        : panelDocId,
+    docId: panelDocId.id === docId.id ? {...panelDocId, version: docId.version, latest: docId.latest} : panelDocId,
     openComment: panelRoute.openComment,
   }
 }
