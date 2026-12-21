@@ -123,7 +123,7 @@ function mockDocumentResource(id: any) {
 }
 
 // Minimal HMDocumentInfo entries so query blocks render real DocumentCards.
-function mockQueryDocInfo(name: string) {
+function mockQueryDocInfo(name: string, metadata: Record<string, string> = {}) {
   return {
     type: 'document',
     id: {...editModeId, id: `hm://bafy-doc-uid/${name}`, path: [name]},
@@ -137,10 +137,28 @@ function mockQueryDocInfo(name: string) {
     breadcrumbs: [],
     activitySummary: {latestCommentId: '', commentCount: 0, latestChangeTime: {seconds: 0, nanos: 0}, isUnread: false},
     generationInfo: {genesis: 'genesis', generation: 1},
-    metadata: {name},
+    metadata: {name, ...metadata},
     visibility: 'DEFAULT',
   }
 }
+
+// Cards whose covers, icons and summary lengths differ, to compare the heights of query cards.
+const mixedQueryCardAuthor = 'bafy-card-author'
+const mixedQueryCardFields = {authors: [mixedQueryCardAuthor], updateTime: {seconds: 1797000000, nanos: 0}}
+const mixedQueryCards = [
+  mockQueryDocInfo('Stories', {cover: 'ipfs://cover-warm.svg', summary: 'User tasks and stories per activity'}),
+  mockQueryDocInfo('Research', {
+    cover: 'ipfs://cover-cool.svg',
+    summary: 'Constantly talking to users and understanding the product better, one interview at a time',
+  }),
+  mockQueryDocInfo('Workflows'),
+  mockQueryDocInfo('Onboarding guide for new team members joining the design and engineering groups', {
+    summary:
+      'Everything a new person needs in their first two weeks: accounts, rituals, who to ask, and where the documents live',
+  }),
+  {...mockQueryDocInfo('Release notes', {cover: 'ipfs://cover-cool.svg'}), version: 'bafy-head-a.bafy-head-b'},
+  mockQueryDocInfo('Glossary', {summary: 'Shared terms used across Seed'}),
+].map((item) => ({...item, ...mixedQueryCardFields}))
 
 const [selectMentionAccount, mentionAccount] = writeableStateStream<string | null>(
   new URLSearchParams(window.location.search).get('petnames') === '1' ? 'viewer-a' : null,
@@ -198,6 +216,15 @@ const mockUniversalClient = {
     if (method === 'Interaction' || method === 'InteractionSummary') {
       return {comments: 0, children: 0}
     }
+    if (method === 'QueryBlock' && getFixtureFromUrl() === 'queryCards') {
+      return {
+        queryTargetName: 'Mock Space',
+        in: editModeId,
+        results: mixedQueryCards,
+        interactionSummaries: {[mixedQueryCards[0]!.id.id]: {comments: 14, children: 0, authorUids: []}},
+        accountsMetadata: {[mixedQueryCardAuthor]: {id: hmId(mixedQueryCardAuthor), metadata: {name: 'Alice'}}},
+      }
+    }
     if (method === 'QueryBlock') {
       return {
         queryTargetName: 'Mock Space',
@@ -226,6 +253,7 @@ type FixtureName =
   | 'queryAtEnd'
   | 'longText'
   | 'headingSizes'
+  | 'queryCards'
 
 const text = (text: string) =>
   ({
@@ -396,6 +424,29 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
       children: [],
     } as any,
   ],
+
+  // The same mixed documents in a three column card grid and in single column horizontal cards.
+  queryCards: (
+    [
+      ['query-grid', '3'],
+      ['query-rows', '1'],
+    ] as const
+  ).map(
+    ([id, columnCount]) =>
+      ({
+        id,
+        type: 'query',
+        props: {
+          style: 'Card',
+          columnCount,
+          queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: '', mode: 'Children'}]),
+          querySort: JSON.stringify([{term: 'updated', reverse: true}]),
+          banner: 'false',
+        },
+        content: [],
+        children: [],
+      }) as any,
+  ),
 
   longText: Array.from({length: 30}, (_, i) => p(`p-long-${i + 1}`, [text(`Paragraph ${i + 1}`)])),
 
