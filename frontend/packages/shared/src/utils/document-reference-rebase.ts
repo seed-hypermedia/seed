@@ -134,12 +134,12 @@ function redundantCollectionPlaceholder(
   const child = unpackHmId(targetDocumentId)
   if (!parent || !child) return
 
-  // Ignore the editor's trailing empty paragraph for layout detection only.
-  const last = mine.at(-1)
-  const content =
-    last?.block.type === 'Paragraph' && !last.block.text && !last.block.annotations?.length && !last.children?.length
-      ? mine.slice(0, -1)
-      : mine
+  // The editor keeps empty paragraphs after clearing prose and at the end.
+  // Ignore them for detection only; don't remove them from the rebased draft.
+  const content = mine.filter(
+    ({block, children}) =>
+      block.type !== 'Paragraph' || !!block.text || !!block.annotations?.length || !!children?.length,
+  )
   if (content.length !== 2) return
   const placeholder = content.find(
     ({block, children}) =>

@@ -156,6 +156,22 @@ describe('child draft publish conversion', () => {
     expect(result.conflictedBlockIds).toEqual([])
   })
 
+  it('drops the temporary Card after previously saved prose is cleared in the pending draft', () => {
+    const savedProse = paragraphWithId('prose', 'Previously saved content')
+    const clearedProse = paragraphWithId('prose', '')
+    const savedBlank = paragraphWithId('saved-blank', '')
+    const trailingBlank = paragraphWithId('trailing-blank', '')
+    const result = rebaseDocumentReferenceDraft(
+      {...job, parentDocumentId: 'hm://alice'},
+      [savedProse, savedBlank],
+      [clearedProse, draftCard('saved-blank', 'child-draft'), selfQuery, trailingBlank],
+      [savedProse, savedBlank, card(job.targetDocumentId)],
+    )
+    expect(result.content.map((node) => node.block.id)).toEqual(['prose', 'query', 'trailing-blank'])
+    expect(result.content[0]?.block).toEqual(clearedProse.block)
+    expect(result.conflictedBlockIds).toEqual([])
+  })
+
   it('still promotes the child card when the query is part of an authored mixed-content page', () => {
     const authored = {...card(job.targetDocumentId), block: {...card(job.targetDocumentId).block, id: 'authored'}}
     const result = rebaseDocumentReferenceDraft(
