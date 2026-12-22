@@ -131,6 +131,54 @@ it('reveals 46 expanded Cards together with one info request per uncached fronti
   }
 })
 
+it('retries an unavailable Card by fetching its page from the network', async () => {
+  const home = hmId('site')
+  const remote = hmId('other', {path: ['remote']})
+  // The local index lacks the linked page until the client fetches it from the network.
+  const pages = new Map<string, HMDocumentInfo>([
+    [home.id, {type: 'document', id: home, metadata: {name: 'Home'}, navigationCards: [remote.id]} as HMDocumentInfo],
+  ])
+  const rediscover = vi.fn(async (_id: UnpackedHypermediaId) => {
+    pages.set(remote.id, {type: 'document', id: remote, metadata: {name: 'Remote page'}} as HMDocumentInfo)
+    return true
+  })
+  const client = {
+    async request(key: string, input: {ids: UnpackedHypermediaId[]}) {
+      if (key === 'Query') return {in: home, results: []}
+      if (key !== 'BatchDocumentInfo') throw new Error(`Unexpected ${key}`)
+      return input.ids.map((id) => pages.get(id.id) ?? null)
+    },
+    rediscover,
+  } as unknown as UniversalClient
+  const cache = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}})
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={cache}>
+          <UniversalAppProvider universalClient={client} openRoute={() => {}} openUrl={() => {}}>
+            <TooltipProvider>
+              <SiteFileBrowser siteId={home} activeDocumentId={null} />
+            </TooltipProvider>
+          </UniversalAppProvider>
+        </QueryClientProvider>,
+      ),
+    )
+    await eventually(() => expect(container.textContent).toContain('Could not load page.'))
+    const retry = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Retry')!
+    await act(async () => retry.click())
+    await eventually(() => expect(container.querySelector('[role="treeitem"]')?.textContent).toBe('Remote page'))
+    expect(container.textContent).not.toContain('Could not load page.')
+    expect(rediscover).toHaveBeenCalledWith(expect.objectContaining({id: remote.id}))
+  } finally {
+    act(() => root.unmount())
+    cache.clear()
+    container.remove()
+  }
+})
+
 it('waits for domain Cards and batches canonical targets once, even when one domain fails', async () => {
   const home = hmId('site')
   const links = [

@@ -495,7 +495,16 @@ export function useNavigationDocumentInfos(ids: UnpackedHypermediaId[]) {
     isLoading: resolving || results.some((result) => result.isLoading),
     rows: canonical.map((id) => {
       const result = id && byId.get(id.id)
-      return {id: id && latestId(id), info: result?.data ?? null, retry: () => void result?.refetch()}
+      const target = id && latestId(id)
+      return {
+        id: target,
+        info: result?.data ?? null,
+        // A page missing from the local index stays missing until it is fetched from the network.
+        retry: async () => {
+          if (target) await client.rediscover?.(target).catch((error) => console.error(error))
+          await result?.refetch()
+        },
+      }
     }),
   }
 }

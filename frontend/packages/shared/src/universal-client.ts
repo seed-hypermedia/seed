@@ -115,6 +115,13 @@ export type UniversalClient = {
    */
   watchChanges?: (opts: {id: UnpackedHypermediaId; recursive?: boolean}, onLive: (live: boolean) => void) => () => void
 
+  /**
+   * Fetch a resource from the network now and refresh the queries that show it, for a reader who
+   * asked to retry something missing from the local index. Resolves true when the resource was found.
+   * Desktop only: on the web the server's index is the source.
+   */
+  rediscover?: (id: UnpackedHypermediaId) => Promise<boolean>
+
   // Discovery state tracking (desktop only - undefined on web)
   discovery?: DiscoveryService
 

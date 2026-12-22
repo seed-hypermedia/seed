@@ -529,9 +529,18 @@ function CardNavigationEntry({
   parent?: UnpackedHypermediaId
   isRootChild?: boolean
   info: HMDocumentInfo | null
-  onRetry: () => void
+  onRetry: () => Promise<void>
   homeIsDraft?: boolean
 }) {
+  const [retrying, setRetrying] = useState(false)
+  async function retry() {
+    setRetrying(true)
+    try {
+      await onRetry()
+    } finally {
+      setRetrying(false)
+    }
+  }
   // A move opens its target; a republish keeps presenting its own address.
   const navigationId = walk.republishedAt ? latestId(walk.republishedAt) : id
   const branchIds = [...ancestors, ...walk.visited, navigationId.id]
@@ -562,8 +571,8 @@ function CardNavigationEntry({
       ) : unavailable ? (
         <div role="status" className="text-muted-foreground py-2 pl-5 text-xs">
           Could not load {isRoot ? 'navigation' : 'page'}.
-          <button type="button" className="ml-1 underline" onClick={onRetry}>
-            Retry
+          <button type="button" className="ml-1 underline disabled:no-underline" disabled={retrying} onClick={retry}>
+            {retrying ? 'Retrying…' : 'Retry'}
           </button>
         </div>
       ) : (
