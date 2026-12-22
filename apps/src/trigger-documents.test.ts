@@ -1,5 +1,5 @@
 import {Database} from 'bun:sqlite'
-import {describe, expect, mock, test} from 'bun:test'
+import {describe, expect, mock, spyOn, test} from 'bun:test'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -81,6 +81,88 @@ describe('trigger documents', () => {
     expect(principalToUid({'/': {bytes: Buffer.from(bytes).toString('base64')}})).toBe(
       blobs.principalToString(key.principal),
     )
+  })
+
+  test('migration checks denied write access once per agent per pass and backs off failures', async () => {
+    const db = new Database(':memory:', {create: true, strict: true})
+    if (!sqlite.openWithDatabase(db).ok) throw new Error('unexpected schema mismatch')
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-trigger-migration-test-'))
+    const svc = new apisvc.Service(db, dataDir, {hmServerUrl: 'https://hm.test', runQueue: {maxConcurrentModelRuns: 0}})
+    const owner = blobs.generateNobleKeyPair()
+    const ownerId = blobs.principalToString(owner.principal)
+    const agentUrl = `hm://${ownerId}/agent`
+    const originalFetch = globalThis.fetch
+    let accessChecks = 0
+    let hostReads = 0
+    globalThis.fetch = mock(async (url: string | URL | Request) => {
+      const href = url instanceof Request ? url.url : String(url)
+      if (href.includes('/api/ListCapabilities')) {
+        accessChecks++
+        return Response.json(serialize({capabilities: []}))
+      }
+      if (href.includes('/api/Resource')) hostReads++
+      return new Response('not found', {status: 404})
+    }) as unknown as typeof fetch
+    let now = Date.now()
+    const clock = spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      await svc.message(
+        await apisvc.createSignedEnvelope(owner, {
+          action: {
+            _: 'SetSecret',
+            name: 'agent-key',
+            value: crypto.getRandomValues(new Uint8Array(32)),
+            metadata: {kind: 'hm-account-key'},
+          },
+        }),
+      )
+      db.run(
+        `INSERT INTO agents (id, account_id, definition_cbor, state_dir, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          agentUrl,
+          ownerId,
+          cbor.encode({
+            name: 'Agent',
+            systemPrompt: 'Help.',
+            modelProvider: 'openai',
+            model: 'gpt-test',
+            signingKeys: ['agent-key'],
+          }),
+          dataDir,
+          'idle',
+          now,
+          now,
+        ],
+      )
+      const tenMinutes = 600_000
+      for (const name of ['one', 'two']) {
+        db.run(
+          `INSERT INTO agent_triggers (id, account_id, agent_id, name, enabled, source_cbor, prompt, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, '[]', ?, ?)`,
+          [name, ownerId, agentUrl, name, cbor.encode({type: 'webhook'}), now - tenMinutes, now],
+        )
+      }
+      expect(await svc.migrateStoredTriggersToDocuments()).toBe(0)
+      expect(accessChecks).toBe(1)
+      expect(hostReads).toBe(0)
+
+      now += tenMinutes
+      expect(await svc.migrateStoredTriggersToDocuments()).toBe(0)
+      expect(accessChecks).toBe(2)
+
+      now += tenMinutes
+      expect(await svc.migrateStoredTriggersToDocuments()).toBe(0)
+      expect(accessChecks).toBe(2) // the second failure doubled the delay
+      now += tenMinutes
+      expect(await svc.migrateStoredTriggersToDocuments()).toBe(0)
+      expect(accessChecks).toBe(3)
+    } finally {
+      clock.mockRestore()
+      globalThis.fetch = originalFetch
+      svc.stopRunQueue()
+      db.close()
+      fs.rmSync(dataDir, {recursive: true, force: true})
+    }
   })
 
   test("an app's trigger document fires its tool while the app runs, as the trigger's author", async () => {
