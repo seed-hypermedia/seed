@@ -651,7 +651,7 @@ export function DocumentEditor({
   useBlockBorderDebug()
 
   // Scroll-to-block highlight when focusBlockId / focusBlockRange changes
-  useBlockHighlight({editor, focusBlockId, focusBlockRange})
+  useBlockHighlight({editor, focusBlockId, focusBlockRange, navigationKey: resourceId})
 
   useEffect(() => {
     const view = editor._tiptapEditor?.view
@@ -765,9 +765,6 @@ export function DocumentEditor({
             <BlockHoverActionsPositioner
               editor={editor}
               isBlockReferenceable={hoverActionAlwaysReferenceable}
-              getCommentCount={(blockId) => blockCitations?.[blockId]?.comments}
-              getCitationCount={(blockId) => blockCitations?.[blockId]?.citations}
-              onOpenCitations={onBlockCitationClick}
               onCopyBlockLink={fragmentActionsValue?.onCopyBlockLink}
               onStartComment={fragmentActionsValue?.onCommentOnBlock}
             />
@@ -793,7 +790,7 @@ export function DocumentEditor({
           <SupernumbersController
             editor={editor}
             data={blockCitations ?? null}
-            onSupernumberClick={onBlockCitationClick ? (blockId) => onBlockCitationClick(blockId) : undefined}
+            onSupernumberClick={onBlockCitationClick}
           />
           <FullBlockSelectionObserver editor={editor} onBlocksFullSelected={onBlocksFullSelected} />
         </BlockNoteView>

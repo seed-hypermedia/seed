@@ -1,3 +1,4 @@
+import {useCitationSourceNavigation} from '@shm/ui/citation-sources'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
 import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {useStream} from '@shm/shared/use-stream'
@@ -14,6 +15,7 @@ import {DocumentEditor} from '../../src/document-editor'
 import {CommentEditor} from '../../src/comment-editor'
 import {DraftActionsContext, type DraftActions} from '../../src/draft-actions-context'
 import {TooltipProvider} from '@shm/ui/tooltip'
+import {useBlockScroll} from '@shm/ui/use-block-scroll'
 import {processImage, CONTENT_IMAGE_POLICY} from '@shm/ui/image-processing'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {Extension} from '@tiptap/core'
@@ -38,7 +40,13 @@ import {selectAllEditorContent} from '../../src/utils'
 const [, gwUrl] = writeableStateStream<string | null>('https://hyper.media')
 
 // Minimal navigation context so embed cards (EmbedWrapper → useNavRoute) can render.
-const [, navStateStream] = writeableStateStream<any>({routes: [], routeIndex: 0, lastAction: 'push'})
+const [, navStateStream] = writeableStateStream<any>({
+  routes: new URLSearchParams(window.location.search).has('citations')
+    ? [{key: 'document', id: hmId('bafy-doc-uid')}]
+    : [],
+  routeIndex: 0,
+  lastAction: 'push',
+})
 const navContext = {state: navStateStream, dispatch: () => {}} as any
 
 // Minimal document machine forced into the `editing` state with edit permission, so
@@ -180,6 +188,7 @@ const [selectMentionAccount, mentionAccount] = writeableStateStream<string | nul
 const mockUniversalClient = {
   request: async (method: string, params: any) => {
     if (method === 'ListAccounts') return {accounts: [{id: hmId('author-a'), metadata: {name: 'Alice'}}]}
+    if (method === 'ListComments') return {comments: (window as any).CITATION_TEST_COMMENTS ?? [], authors: {}}
     if (method === 'AccountContacts') {
       const name = params === 'viewer-a' ? 'Burdi' : params === 'viewer-b' ? 'Buddy' : ''
       return name
@@ -241,6 +250,11 @@ const mockUniversalClient = {
       return {entities: [mockHmDoc]}
     }
     if (method === 'Resource') {
+      const citationDocument = (window as any).CITATION_TEST_DOCUMENTS?.[params.id]
+      if (citationDocument) {
+        const resource = mockDocumentResource(params)
+        return {...resource, document: {...resource.document, ...citationDocument}}
+      }
       return mockDocumentResource(params)
     }
     if (method === 'ListChanges') return {changes: [], latestVersion: 'v1'}
@@ -294,6 +308,7 @@ type FixtureName =
   | 'queryAtEnd'
   | 'externalQueryAtEnd'
   | 'longText'
+  | 'longFragment'
   | 'headingSizes'
   | 'queryCards'
 
@@ -330,6 +345,7 @@ const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' | 'Com
   }) as any
 
 const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
+  longFragment: [p('long-fragment', [text('A long paragraph with emoji 😊 and text. '.repeat(400))])],
   empty: [p('p-empty', [])],
 
   withExternalLink: [p('p-ext', [text('Hello '), link('https://example.com', 'Link')])],
@@ -698,6 +714,8 @@ function useExposeTestEditor(editor: any | null) {
 function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
   const actorRef = useDocumentMachineRef()
   const [editor, setEditor] = useState<any>(null)
+  const [fragmentTarget, setFragmentTarget] = useState(editModeId)
+  useBlockScroll(fragmentTarget.blockRef, {blockRange: fragmentTarget.blockRange, navigationKey: fragmentTarget})
   useExposeTestEditor(editor)
 
   useEffect(() => {
@@ -725,6 +743,8 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 
   // `?badges=1` gives every fixture block a mock citation/comment count so
   // `.bn-supernumber-badge` widgets render (useful for mobile demos).
+  const citationNavigation = useCitationSourceNavigation((window as any).CITATION_TEST_RECORDS)
+  const useCitationNavigation = sp.get('citations') === '1'
   const badgesParam = sp.get('badges') === '1'
   const blockCitations = badgesParam
     ? (Object.fromEntries(fixtures[fixtureName].map((b: any) => [b.id, {citations: 0, comments: 1}])) as any)
@@ -732,11 +752,29 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 
   return (
     <div className="test-harness" data-testid="editor-harness">
-      <div data-testid="editor-container">
+      {fixtureName === 'longFragment' && (
+        <button
+          type="button"
+          style={{position: 'fixed', top: 0, left: 0, zIndex: 100}}
+          onClick={() =>
+            setFragmentTarget({...editModeId, blockRef: 'long-fragment', blockRange: {start: 8000, end: 8100}})
+          }
+        >
+          Open quoted fragment
+        </button>
+      )}
+      <div
+        data-testid="editor-container"
+        style={sp.get('scroll') === 'nested' ? {height: 500, overflowY: 'auto'} : undefined}
+      >
         <DocumentEditor
           blocks={fixtures[fixtureName] as any}
-          resourceId={editModeId}
-          blockCitations={blockCitations}
+          resourceId={fragmentTarget}
+          focusBlockId={fragmentTarget.blockRef ?? undefined}
+          focusBlockRange={fragmentTarget.blockRange ?? undefined}
+          blockCitations={useCitationNavigation ? citationNavigation.blockCitations : blockCitations}
+          citationFragmentHighlights={useCitationNavigation ? citationNavigation.fragmentHighlights : undefined}
+          onCitationFragmentClick={citationNavigation.onCitationClick}
           onEditorReady={setEditor}
           draftCursorPosition={draftCursorPosition}
           isUnpublishedDraft={publishedParam === 'none'}
@@ -754,8 +792,14 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
           onBlockCommentClick={(blockId?: string | null, range?: any, startNew?: boolean) => {
             blockToolCalls.comment.push({blockId, range, startNew})
           }}
+          onBlockCitationClick={
+            useCitationNavigation
+              ? citationNavigation.onBlockCitationClick
+              : (blockId) => blockToolCalls.citations.push(blockId)
+          }
         />
       </div>
+      {citationNavigation.popover}
     </div>
   )
 }
@@ -763,7 +807,7 @@ function RealModeInner({fixtureName}: {fixtureName: FixtureName}) {
 // Recording block-tool callbacks: mounting these makes DocumentEditor render
 // the REAL BlockHoverActionsPositioner (copy-link + comment card), exactly
 // like desktop resource-page-common does.
-const blockToolCalls: {copyLink: any[]; comment: any[]} = {copyLink: [], comment: []}
+const blockToolCalls: {copyLink: any[]; comment: any[]; citations: any[]} = {copyLink: [], comment: [], citations: []}
 ;(window as any).TEST_BLOCK_TOOL_CALLS = blockToolCalls
 
 // Recording DraftActions mock: lets DraftEmbedPlaceholder (draft cards) render

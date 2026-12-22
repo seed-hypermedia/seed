@@ -53,6 +53,15 @@ function buildDecorations(doc: Parameters<typeof DecorationSet.create>[0], data:
     if (total <= 0) return
 
     const widget = document.createElement('button')
+    widget.type = 'button'
+    const sources = [
+      counts.comments > 0 ? `${counts.comments} comment${counts.comments === 1 ? '' : 's'}` : null,
+      counts.citations > 0 ? `${counts.citations} document reference${counts.citations === 1 ? '' : 's'}` : null,
+    ]
+      .filter(Boolean)
+      .join(' and ')
+    widget.setAttribute('aria-label', `Open references (${total}): ${sources}`)
+    widget.title = `References: ${sources}`
     widget.className =
       'bn-supernumber-badge inline-flex items-center justify-center rounded-md border px-1 py-0 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground bg-background select-none'
     widget.textContent = String(total)
@@ -62,7 +71,12 @@ function buildDecorations(doc: Parameters<typeof DecorationSet.create>[0], data:
     // tag) so it is the *last* child of the block's DOM element.  Placing it
     // at pos + 1 would make it the first child, which breaks the SideMenu
     // plugin that relies on `blockNode.firstChild` being the blockContent.
-    decorations.push(Decoration.widget(pos + node.nodeSize - 1, widget, {side: -1, key: blockId}))
+    decorations.push(
+      Decoration.widget(pos + node.nodeSize - 1, widget, {
+        side: -1,
+        key: `${blockId}:${counts.comments}:${counts.citations}`,
+      }),
+    )
   })
 
   return DecorationSet.create(doc, decorations)

@@ -105,6 +105,15 @@ const document: HMDocument = {
   createTime: '2026-10-20T12:00:00Z',
   updateTime: '2026-10-20T12:00:00Z',
 } as HMDocument
+const blockCommentsDocument: HMDocument = {
+  ...document,
+  content: [
+    {
+      block: {id: 'long-source', type: 'Paragraph', text: text.repeat(100), attributes: {}, annotations: []},
+      children: [],
+    },
+  ],
+}
 const comment: HMComment = {
   id: `${account}/comment1`,
   version: 'c1',
@@ -345,6 +354,8 @@ const client = {
         ],
       }
     if (method === 'ListComments') return {comments: threadComments, authors: {[account]: {metadata: {name}}}}
+    if (method === 'ListCommentsByReference')
+      return {comments: threadComments.slice(0, 1), authors: {[account]: {metadata: {name}}}}
     if (method === 'Account') return {id: hmId(account), metadata: {name}}
     if (method === 'AccountContacts') return []
     if (method === 'Resource') {
@@ -354,7 +365,11 @@ const client = {
       return {
         type: 'document',
         id: params,
-        document: params.path?.length ? document : {...document, path: '/', metadata: {name}},
+        document: params.path?.length
+          ? (window as any).BLOCK_COMMENTS_REVIEW
+            ? blockCommentsDocument
+            : document
+          : {...document, path: '/', metadata: {name}},
       }
     }
     if (method === 'Interaction' || method === 'InteractionSummary') return {comments: 0, children: 0}
@@ -514,6 +529,26 @@ function ConnectionsReview() {
   )
 }
 
+/** A source block taller than the comments panel must not hide the conversation. */
+function BlockCommentsReview() {
+  return (
+    <CommentDraftReferenceProvider>
+      <CommentsProvider>
+        <aside data-testid="block-comments-panel" className="mx-auto flex h-screen w-[420px] flex-col">
+          <PanelHeader title="Comments" count={1} onClose={() => {}} onExpand={() => {}} />
+          <DiscussionsPageContent
+            isPanel
+            docId={documentId}
+            targetBlockId="long-source"
+            showTitle={false}
+            commentEditor={<ReviewComposer docId={documentId} />}
+          />
+        </aside>
+      </CommentsProvider>
+    </CommentDraftReferenceProvider>
+  )
+}
+
 /** Real production embeds, with fixed data at the network provider boundary. */
 function EmbedGallery() {
   return (
@@ -537,7 +572,9 @@ function EmbedGallery() {
           >
             <SelectedAccountContactsProvider>
               <ReadOnlyViewerProvider value={ReadOnlyViewer}>
-                {(window as any).CONNECTIONS_REVIEW ? (
+                {(window as any).BLOCK_COMMENTS_REVIEW ? (
+                  <BlockCommentsReview />
+                ) : (window as any).CONNECTIONS_REVIEW ? (
                   <ConnectionsReview />
                 ) : (window as any).MOBILE_COMMENTS_REVIEW ? (
                   <MobileCommentsReview />
