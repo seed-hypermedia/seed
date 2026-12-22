@@ -361,9 +361,8 @@ const UPLOAD_TTL_MS = 60 * 60 * 1000
 /** Concurrent staged uploads allowed per account. */
 const MAX_ACTIVE_UPLOADS_PER_ACCOUNT = 8
 /**
- * Largest attachment sent to a vision model as inline image content via `view_attachment`.
- * Anthropic caps images at ~5 MB; larger images degrade to metadata plus guidance to use
- * `attachment_to_memory` + `execute_code` (e.g. to downscale) instead.
+ * Largest file sent to a vision model as inline image content via `read`.
+ * Anthropic caps images at ~5 MB; larger images degrade to metadata instead.
  */
 const MAX_INLINE_IMAGE_BYTES = 4_500_000
 
@@ -14621,7 +14620,7 @@ export type AgentServicePiToolContext = WriteToolContext & {
   stateDir: string
   /** Session this run belongs to, scoping attachment addresses. */
   sessionId: string
-  /** Whether the session's model accepts image content, gating attachment image output. */
+  /** Whether the session's model accepts image content, gating inline image output. */
   modelAcceptsImages: boolean
   /** Called after a write mutates memory files, so clients watching the Memory tab refresh. */
   onMemoryChange: () => void
@@ -15733,6 +15732,32 @@ function toolsListing(context: AgentServicePiToolContext): Record<string, unknow
   }
 }
 
+/** Image bytes go to the model, not into the durable tool result details. */
+function inlineReadImage(
+  context: AgentServicePiToolContext,
+  data: Uint8Array | undefined,
+  mimeType: string | undefined,
+  label: string,
+): ({summary: string; shownAsImage: true} & PiToolRichOutput) | undefined {
+  if (
+    !data ||
+    !context.modelAcceptsImages ||
+    !mimeType?.startsWith('image/') ||
+    data.byteLength > MAX_INLINE_IMAGE_BYTES
+  ) {
+    return undefined
+  }
+  const description = `${label} (${mimeType}, ${data.byteLength} bytes)`
+  return {
+    summary: `Viewed ${description}.`,
+    shownAsImage: true,
+    piContent: [
+      {type: 'text', text: `${description}:`},
+      {type: 'image', data: Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('base64'), mimeType},
+    ],
+  }
+}
+
 /** Reads a memory address: file content, or a directory listing for dir addresses. */
 function readMemoryAddress(context: AgentServicePiToolContext, memoryPath: string): Record<string, unknown> {
   const list = (path: string): Record<string, unknown> => {
@@ -15755,6 +15780,8 @@ function readMemoryAddress(context: AgentServicePiToolContext, memoryPath: strin
     const file = withMemoryErrors(() => agentMemory.readMemoryFile(context.stateDir, memoryPath))
     const {data: _data, ...meta} = file
     if (file.encoding === 'binary') {
+      const inline = inlineReadImage(context, file.data, file.mimeType, file.path)
+      if (inline) return {...meta, ...inline}
       return {
         summary: `${file.path} is a binary file (${file.size} bytes${
           file.mimeType ? `, ${file.mimeType}` : ''
@@ -15781,23 +15808,13 @@ function readAttachmentAddress(context: AgentServicePiToolContext, attachmentId:
     sessionAttachments.readSessionAttachment(context.stateDir, context.sessionId, attachmentId),
   )
   const meta = {id: info.id, name: info.name, mimeType: info.mimeType, size: info.size}
-  const isImage = !!info.mimeType?.startsWith('image/')
-  if (isImage && context.modelAcceptsImages && info.size <= MAX_INLINE_IMAGE_BYTES) {
-    return {
-      summary: `Viewed ${info.name} (${info.mimeType}, ${info.size} bytes).`,
-      ...meta,
-      shownAsImage: true,
-      piContent: [
-        {type: 'text', text: `Attachment "${info.name}" (${info.mimeType}, ${info.size} bytes):`},
-        {type: 'image', data: Buffer.from(data).toString('base64'), mimeType: info.mimeType!},
-      ],
-    }
-  }
+  const inline = inlineReadImage(context, data, info.mimeType, `Attachment "${info.name}"`)
+  if (inline) return {...meta, ...inline, summary: `Viewed ${info.name} (${info.mimeType}, ${info.size} bytes).`}
   if (isTextMimeType(info.mimeType) && data.byteLength <= MAX_TOOL_RESULT_BYTES) {
     const text = new TextDecoder('utf-8', {fatal: false}).decode(data)
     return {summary: `Read ${info.name} (${info.size} bytes).`, ...meta, shownAsImage: false, content: text}
   }
-  const reason = isImage
+  const reason = info.mimeType?.startsWith('image/')
     ? context.modelAcceptsImages
       ? 'the image is too large to view inline'
       : 'this model does not support image input'
@@ -17096,6 +17113,8 @@ export async function executeReadVerb(
       mimeType: file.mimeType,
     }
     if (file.encoding === 'binary') {
+      const inline = inlineReadImage(context, file.data, file.mimeType, address)
+      if (inline) return {...base, ...inline}
       return {
         summary: `Fetched ipfs://${cid}${subpath ? `/${subpath}` : ''} to ${file.path} (${file.size} bytes${
           file.mimeType ? `, ${file.mimeType}` : ''
