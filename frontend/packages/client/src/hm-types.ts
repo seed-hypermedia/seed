@@ -2387,6 +2387,15 @@ export const HMPublishBlobsRequestSchema = z.object({
 })
 export type HMPublishBlobsRequest = z.infer<typeof HMPublishBlobsRequestSchema>
 
+// Create-only publishing derives its public area from the signed Ref and never
+// uses the overwrite-capable StoreBlobs RPC.
+export const HMPublishNewDocumentRequestSchema = z.object({
+  key: z.literal('PublishNewDocument'),
+  input: HMPublishBlobsInputSchema.pick({blobs: true}).strict(),
+  output: HMPublishBlobsOutputSchema,
+})
+export type HMPublishNewDocumentRequest = z.infer<typeof HMPublishNewDocumentRequestSchema>
+
 // PrepareDocumentChange - call gRPC PrepareChange, returns unsigned CBOR bytes for client signing
 
 // Callers sometimes hand us protobuf-es message instances (a Block built with
@@ -2605,6 +2614,7 @@ export type HMGetRequest = z.infer<typeof HMGetRequestSchema>
 // POST (action) union — mutations and reads that need a request body
 export const HMActionSchema = z.discriminatedUnion('key', [
   HMPublishBlobsRequestSchema,
+  HMPublishNewDocumentRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
   HMQueryDocumentsRequestSchema,
   HMBatchDocumentInfoRequestSchema,
@@ -2650,6 +2660,7 @@ export const HMRequestSchema = z.discriminatedUnion('key', [
   HMListDomainsRequestSchema,
   HMDiscoveryStatusRequestSchema,
   HMPublishBlobsRequestSchema,
+  HMPublishNewDocumentRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
 ])
 
