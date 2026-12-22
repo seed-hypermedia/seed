@@ -111,6 +111,8 @@ type blockStore struct {
 	// concrete examples of redundant fetches; after that, the counter
 	// stays beyond the limit and the cheap atomic read short-circuits.
 	existsSampleCount atomic.Int64
+
+	changePlacement changePlacementCache
 }
 
 const existsSampleLimit int64 = 30

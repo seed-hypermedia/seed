@@ -672,7 +672,7 @@ var qIterChangesFromHeads = dqb.Str(`
 	FROM changes
 	JOIN blobs ON changes.id = blobs.id
 	LEFT JOIN structural_blobs ON structural_blobs.id = blobs.id
-	ORDER BY structural_blobs.ts;
+	ORDER BY structural_blobs.ts, blobs.codec, blobs.multihash;
 `)
 
 // IterChanges iterates over changes starting from the given heads.
