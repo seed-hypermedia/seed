@@ -12,6 +12,7 @@ import {
   type UnpackedHypermediaId,
   unpackHmId,
 } from '@seed-hypermedia/client/hm-types'
+import {nanoid} from 'nanoid'
 import {Block, DocumentChange} from '../client/.generated/documents/v3alpha/documents_pb'
 import {applyRebasePlan, classifyRebase} from './document-changes'
 
@@ -409,9 +410,16 @@ export function planDocumentCardAppend(
   if (!parentId || !childId || parentPlacementStatus(document, parentId, childId, childType) !== 'place')
     return {changes: [], addedBlockIds: []}
 
+  // The slash command can turn a saved paragraph into a draft Card in place.
+  // Its ID belongs to the saved paragraph until the parent draft is published.
+  const hasBlockId = (nodes: HMBlockNode[], id: string): boolean =>
+    nodes.some(({block, children}) => block.id === id || (!!children?.length && hasBlockId(children, id)))
+  let cardBlockId = newBlockId
+  while (hasBlockId(content, cardBlockId)) cardBlockId = nanoid(10)
+
   const lastBlockId = content.at(-1)?.block?.id || ''
   const embedBlock = Block.fromJson({
-    id: newBlockId,
+    id: cardBlockId,
     type: 'Embed',
     link: childDocumentId,
     attributes: {view: 'Card'},
@@ -420,13 +428,13 @@ export function planDocumentCardAppend(
   return {
     changes: [
       new DocumentChange({
-        op: {case: 'moveBlock', value: {blockId: newBlockId, parent: '', leftSibling: lastBlockId}},
+        op: {case: 'moveBlock', value: {blockId: cardBlockId, parent: '', leftSibling: lastBlockId}},
       }),
       new DocumentChange({
         op: {case: 'replaceBlock', value: embedBlock},
       }),
     ],
-    addedBlockIds: [newBlockId],
+    addedBlockIds: [cardBlockId],
   }
 }
 

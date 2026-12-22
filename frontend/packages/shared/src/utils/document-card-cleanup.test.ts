@@ -245,6 +245,24 @@ describe('planDocumentCardAppend', () => {
     expect(result.addedBlockIds).toEqual(['new-card'])
   })
 
+  it('does not reuse a draft Card ID already occupied by a saved parent block', () => {
+    const result = planDocumentCardAppend(
+      doc([paragraph('saved-paragraph')]),
+      'hm://parent/site',
+      'hm://parent/site/child',
+      'saved-paragraph',
+    )
+
+    const [addedId] = result.addedBlockIds
+    expect(addedId).toBeTruthy()
+    expect(addedId).not.toBe('saved-paragraph')
+    expect(plainChanges(result.changes)).toEqual([
+      {case: 'moveBlock', blockId: addedId, parent: '', leftSibling: 'saved-paragraph'},
+      {case: 'replaceBlock'},
+    ])
+    expect(result.changes[1]?.op.value).toMatchObject({id: addedId, type: 'Embed'})
+  })
+
   it('does not append when the parent has a self query block', () => {
     const result = planDocumentCardAppend(
       doc([

@@ -129,6 +129,7 @@ type CleanupDocument = {
 
 type CleanupJobPlan = {
   targetLink?: string
+  cardBlockId?: string
   changes: unknown[]
   removedBlockIds: string[]
   addedTargetIds?: string[]
@@ -452,6 +453,7 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
                   resolvedDocumentId: event.output.document.resolvedDocumentId,
                   redirectHops: event.output.document.redirectHops,
                   ...(plan?.targetLink ? {targetLink: plan.targetLink} : {}),
+                  ...(plan?.cardBlockId ? {cardBlockId: plan.cardBlockId} : {}),
                   ...(shouldRecordResults
                     ? {
                         addedTargetIds: plan.addedTargetIds,
@@ -514,7 +516,11 @@ export function createDocumentCardCleanupJobMachine(effects: CleanupJobEffects) 
           {guard: ({context}) => context.job.operation === 'delete-child', target: 'deleting'},
           {
             guard: ({context}) =>
-              context.job.operation === 'add' && !!context.job.childDraftId && !context.job.publishedVersion,
+              context.job.operation === 'add' &&
+              !!context.job.childDraftId &&
+              // A planned placement may already have published under a different block ID.
+              !context.job.targetLink &&
+              !context.job.publishedVersion,
             target: 'preparing',
           },
           {target: 'loading'},
