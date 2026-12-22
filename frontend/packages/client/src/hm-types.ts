@@ -2356,6 +2356,14 @@ export const HMQueryBlockRequestSchema = z.object({
 })
 export type HMQueryBlockRequest = z.infer<typeof HMQueryBlockRequestSchema>
 
+// HTML returned by this action is untrusted source text for an import parser.
+export const HMFetchPublicHTMLRequestSchema = z.object({
+  key: z.literal('FetchPublicHTML'),
+  input: z.object({url: z.string().min(1).max(4096)}),
+  output: z.object({finalUrl: z.string(), html: z.string()}),
+})
+export type HMFetchPublicHTMLRequest = z.infer<typeof HMFetchPublicHTMLRequestSchema>
+
 // PublishBlobs - store blobs via gRPC StoreBlobs
 export const HMPublishBlobsOutputSchema = z.object({
   cids: z.array(z.string()),
@@ -2605,6 +2613,7 @@ export type HMGetRequest = z.infer<typeof HMGetRequestSchema>
 // POST (action) union — mutations and reads that need a request body
 export const HMActionSchema = z.discriminatedUnion('key', [
   HMPublishBlobsRequestSchema,
+  HMFetchPublicHTMLRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
   HMQueryDocumentsRequestSchema,
   HMBatchDocumentInfoRequestSchema,
@@ -2650,6 +2659,7 @@ export const HMRequestSchema = z.discriminatedUnion('key', [
   HMListDomainsRequestSchema,
   HMDiscoveryStatusRequestSchema,
   HMPublishBlobsRequestSchema,
+  HMFetchPublicHTMLRequestSchema,
   HMPrepareDocumentChangeRequestSchema,
 ])
 
