@@ -7,7 +7,7 @@
 
 **Architecture:** Store each new collection inserted into a document as an Embed with
 `attributes.view === 'Collection'`. Adapt both this format and existing Query blocks to the same query renderer and
-settings form. Keep buttons as Button blocks and share the popover, target picker, actions and save behavior.
+settings form. Keep buttons as Button blocks and share the popover, target picker, actions and live edits.
 
 **Tech Stack:** React, TypeScript, BlockNote, ProseMirror, Radix, TanStack Query, Zod, Go, Vitest and Playwright.
 
@@ -36,8 +36,9 @@ draft in place. Remove the Card and Query commands. Keep Card in **Show as** and
 - **Embed** opens the same form on Card. Selecting Collection there produces exactly the same saved block as the
   Collection command.
 - **Edit embed** opens at the three dots on the actual block. The title, selected source, view and settings reflect the
-  saved values. Changes take effect together on **Save changes**. Escape, close and outside click discard edits.
-  Cancelling an insertion removes the temporary block and restores the cursor.
+  saved values. Each valid change appears in the document immediately. Done, Escape, close and outside click keep the
+  changes. One Undo restores the previous block. Search text stays local until a result is selected or a resolved Seed
+  URL is confirmed with Done. Dismissing an unfinished insertion removes the temporary block and restores the cursor.
 - **Remove** removes only the block, preserving its nested editor content and all source documents. Use the existing
   permission checks for document actions. Preserve normal reader navigation and temporary collection controls.
 
@@ -47,7 +48,7 @@ draft in place. Remove the Card and Query commands. Keep Card in **Show as** and
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `frontend/packages/editor/src/embed-settings.tsx` writes a Query with List layout. The slash Query command separately defaults to Cards and updated time.              | Route both new Collection entry points through one factory. Start with **Cards**, **Last created** (newest first), direct children, three columns, banner off, no filters or limit. Keep all existing settings on edit.                                           |
 | `frontend/packages/client/src/document-placement.ts` and `backend/api/documents/v3alpha/docmodel/docmodel.go` recognize a single root self-query as a Collection page. | Keep an inline collection inside the editor, even as the only block. Preserve the existing standalone page creation and layout path in this pass. Separate the question “does this list my children?” from “is this a Collection page?”                           |
-| `frontend/packages/editor/src/query-block.tsx` writes each field change immediately. `frontend/packages/ui/src/query-block-content.tsx` also has controls for readers. | Stage settings in the popover. Leave reader searches and temporary filters out of the saved settings. Keep the existing table interactions and permission checks.                                                                                                 |
+| `frontend/packages/editor/src/query-block.tsx` writes each field change immediately. `frontend/packages/ui/src/query-block-content.tsx` also has controls for readers. | Apply valid changes immediately and group them for Undo. Leave reader searches and temporary filters out of the saved settings. Keep the existing table interactions and permission checks.                                                                       |
 | A Query can have an implicit source, a relative path or several includes. The picker shows one source.                                                                 | Keep an existing Query as a Query on ordinary settings edits. Preserve the original includes unless the author explicitly changes the source. Never migrate documents on load. An explicit switch to a different format replaces just that block and is undoable. |
 | `frontend/packages/editor/src/hm-link-preview.tsx` owns the older Button form and inline conversions.                                                                  | Use the shared popover for button blocks. Preserve the existing paragraph split for inline conversions and keep regular link and mention toolbars.                                                                                                                |
 
@@ -228,16 +229,21 @@ await expect(form.getByRole('radio', {name: 'Collection', exact: true})).toBeChe
 `frontend/packages/editor/src/collection-settings.tsx`. Replace `QuerySettings` and `QuerySearch` in
 `frontend/packages/editor/src/query-block.tsx`.
 
-- [ ] In `frontend/packages/editor/e2e/tests/query-view.e2e.ts` change the trailing-query tests from immediate writes to
-      this Save/Cancel sequence. Exercise Cards, List and Table for a legacy query and a Collection embed. Keep the
-      original assertions for heading, block identity, adjacent content and page errors.
+- [ ] In `frontend/packages/editor/e2e/tests/query-view.e2e.ts` test live changes and Undo. Exercise Cards, List and
+      Table for a legacy query and a Collection embed. Keep the original assertions for heading, block identity,
+      adjacent content and page errors.
 
 ```ts
 const before = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
 await form.getByRole('radiogroup', {name: 'Default view'}).getByRole('radio', {name: 'Table'}).click()
 await form.getByRole('switch', {name: 'Limit the number of documents'}).click()
 await form.getByRole('spinbutton', {name: 'Document limit'}).fill('5')
+const live = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
+expect(live).not.toEqual(before)
 await page.keyboard.press('Escape')
+await expect(page.locator('.ProseMirror').first()).toBeFocused()
+expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(live)
+await page.keyboard.press('ControlOrMeta+z')
 expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(before)
 ```
 
@@ -252,8 +258,7 @@ expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(before
       For a Collection source, show Card, Link, Mention, Button and Collection in the screenshot’s order, followed by
       the previously agreed Embed link. Keep all existing views for ordinary Seed documents. Retain any already saved
       view so it can be reopened without silently changing it.
-- [ ] Keep the form draft local while switching tabs. Render the following under **Show as → Collection**, in this
-      order.
+- [ ] Keep controls mounted when switching views. Render the following under **Show as → Collection**, in this order.
 
 | Control                       | Behavior                                                                                                                                                                                                                                     |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -266,11 +271,11 @@ expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(before
       selected source and saved filters, excluding temporary reader filters. Use neutral copy while loading. Never claim
       that five visible results means five total when the limit is five. Keep authors as UIDs under `query.filters` as
       specified in `docs/query-block-filters.md`.
-- [ ] On Save, update the original block once. Reopening restores all selections. A new embed or an explicit switch from
-      Card to Collection always writes an Embed. Existing Query settings edits keep the Query format. A deliberate
-      switch from Query to Card creates an Embed, and undo restores the entire Query. Retire the separate portal,
-      document mouse listener and pencil. Check the last callers of `query-search-context.tsx` before removing unused
-      providers in `frontend/apps/desktop/src/pages/desktop-resource.tsx` and
+- [ ] Apply edits to the original block in a single undo group. Reopening restores all selections. A new embed or an
+      explicit switch from Card to Collection always writes an Embed. Existing Query settings edits keep the Query
+      format. A deliberate switch from Query to Card creates an Embed, and undo restores the entire Query. Retire the
+      separate portal, document mouse listener and pencil. Check the last callers of `query-search-context.tsx` before
+      removing unused providers in `frontend/apps/desktop/src/pages/desktop-resource.tsx` and
       `frontend/apps/web/app/web-resource-page.tsx`. Update `frontend/apps/web/app/web-resource-page.test.ts` if the
       provider is removed.
 - [ ] Run these checks first against the old pencil flow, then against the shared form. Expect the new interaction
@@ -308,7 +313,7 @@ expect(items.some((item) => ['Card', 'Query', 'New document'].includes(item.name
       Preserve the comment composer’s existing Embed input and gate the new Collection action to document editing.
 - [ ] Let `insertEmptyEmbed` accept an initial view of `'Card' | 'Collection'` defaulting to Card. Use the existing
       history isolation for both. Initialize the popover from this view, including when there is no URL yet. Route the
-      new Collection command and Show as → Collection through the same save branch.
+      new Collection command and Show as → Collection through the same settings form.
 
 ```ts
 const defaults: CollectionSettings = {
@@ -342,9 +347,8 @@ await expect(page.locator('[data-content-type="query"]')).toHaveCount(0)
 `button.test.tsx`, `hm-link-form.test.tsx` and `frontend/packages/editor/e2e/tests/embed-selection.e2e.ts`.
 
 - [ ] Extend the existing card-to-button test. Reopen through the three dots, assert exactly one editor and verify the
-      saved source, text, alignment and colour. Check that cancelling after clearing the text keeps the old label. Save
-      an empty label, change the fixture’s title and verify that the displayed label follows it. A custom label must
-      stay fixed.
+      saved source, text, alignment and colour. Clearing the label immediately shows the document title. Check that
+      closing keeps the change and Undo restores the previous label. A custom label must stay fixed.
 
 ```ts
 await page.getByRole('button', {name: 'Button options'}).click()

@@ -86,7 +86,7 @@ test.describe('Document embed settings', () => {
     await expect(form.getByRole('radio', {name: 'Collection'})).toHaveCount(0)
     await form.getByRole('radio', {name: 'Button'}).click()
     await form.getByLabel('Button text').fill('Review')
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     await page.getByRole('button', {name: 'Review', exact: true}).click()
     await expect(page.getByTestId('hm-link-preview')).toHaveCount(0)
     await page.getByRole('button', {name: 'Button options'}).click()
@@ -113,6 +113,34 @@ test.describe('Document embed settings', () => {
       await expect(editor).toBeFocused()
       await page.keyboard.type('Keep writing')
       await expect(editor.locator('p')).toHaveText(['Keep writing', ''])
+    })
+  }
+
+  for (const dismiss of ['Close', 'outside']) {
+    test(`keeps live edits on ${dismiss} and undoes the entire session`, async ({page}) => {
+      await setupRealEditor(page, {fixture: 'embedCard'})
+      const original = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
+      await page.getByRole('button', {name: 'Subdocument options'}).click()
+      await page.getByRole('menuitem', {name: 'Edit embed'}).click()
+      const form = page.getByRole('dialog', {name: 'Edit Embed'})
+      await form.getByRole('radio', {name: 'Link', exact: true}).click()
+      await expect(page.locator('[data-id="embed-projects"] a[data-hm-link]')).toHaveText('Projects')
+      await form.getByRole('radio', {name: 'Button'}).click()
+      await form.getByLabel('Button text').fill('Open projects')
+      // Cross ProseMirror's history grouping timeout while deciding on alignment.
+      await page.waitForTimeout(600)
+      await form.getByRole('radio', {name: 'Center'}).click()
+      const live = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
+      expect(live[0]).toMatchObject({type: 'button', props: {name: 'Open projects', alignment: 'center'}})
+      if (dismiss === 'Close') await form.getByRole('button', {name: 'Close'}).click()
+      else await page.mouse.click(10, 12)
+      await expect(form).toBeHidden()
+      expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(live)
+      await expect(page.locator('.ProseMirror').first()).toBeFocused()
+      await page.keyboard.press('ControlOrMeta+z')
+      expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(original)
+      await page.keyboard.press('ControlOrMeta+Shift+z')
+      expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(live)
     })
   }
 
@@ -163,7 +191,7 @@ test.describe('Document embed settings', () => {
         await dialog.getByRole('option', {name: /Projects/}).click()
       }
       await expect(dialog.getByText(/Showing all 30 matching documents/)).toBeVisible()
-      const save = dialog.getByRole('button', {name: 'Insert Embed'})
+      const save = dialog.getByRole('button', {name: 'Done'})
       if (entry === 'plus') {
         await dialog.getByRole('switch', {name: 'Limit the number of documents'}).click()
         const limit = dialog.getByLabel('Document limit')
@@ -220,7 +248,7 @@ test.describe('Document embed settings', () => {
       const from = dialog.getByRole('combobox', {name: 'From'})
       await expect(from).toBeFocused()
       await expect(from).toHaveValue('Mock Doc')
-      await expect(dialog.getByRole('button', {name: 'Insert Embed'})).toBeDisabled()
+      await expect(dialog.getByRole('button', {name: 'Done'})).toBeDisabled()
       const placeholder = page.locator('[data-content-type="embed"]')
       await expect(placeholder).toHaveCount(1)
       await expect(placeholder).toContainText('Embed')
@@ -247,7 +275,7 @@ test.describe('Document embed settings', () => {
         'Discussion',
       ])
       await expect(dialog.getByRole('radio', {name: 'Card'})).toBeChecked()
-      await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+      await dialog.getByRole('button', {name: 'Done'}).click()
       await expect(dialog).toBeHidden()
       const card = page.locator('.block-embed[data-view="Card"]')
       await expect(card).toHaveCount(1)
@@ -347,7 +375,7 @@ test.describe('Document embed settings', () => {
     await from.pressSequentially('/parent/Notes')
     await expect(dialog.getByRole('option', {name: /Notes/})).toBeVisible()
     await from.press('Enter')
-    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.props.url)).toBe(
       'hm://another-space/parent/Notes',
     )
@@ -373,7 +401,7 @@ test.describe('Document embed settings', () => {
     await page.keyboard.type('/Projects')
     await dialog.getByRole('option', {name: /Projects/}).click()
     await dialog.getByRole('radio', {name: 'Link', exact: true}).click()
-    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     await expect(editor.getByRole('link', {name: 'Projects'})).toHaveAttribute('href', /\/another-space\/Projects$/)
     await expect(editor.locator('p')).toHaveText(['Before', 'Projects', 'after', ''])
     await page.keyboard.press('ControlOrMeta+z')
@@ -394,7 +422,7 @@ test.describe('Document embed settings', () => {
     await search.fill('Projects')
     await dialog.getByRole('option', {name: /Projects.*Other Space/}).click()
     await dialog.getByRole('radio', {name: 'Button'}).click()
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
       type: 'button',
@@ -410,13 +438,22 @@ test.describe('Document embed settings', () => {
       const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
       await dialog.getByRole('radio', {name: view, exact: true}).click()
       if (view === 'Button') {
-        await dialog.getByLabel('Button text').fill('Visit projects')
+        await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
+        await dialog.getByLabel('Button text').pressSequentially('Visit projects')
+        await expect(dialog.getByLabel('Button text')).toBeFocused()
+        const face = page.getByRole('button', {name: 'Visit projects', exact: true})
+        await expect(face).toBeVisible()
+        const left = (await face.boundingBox())!.x
         await dialog.getByRole('radio', {name: 'Right'}).click()
+        expect((await face.boundingBox())!.x).toBeGreaterThan(left)
         await dialog.getByLabel('Colour').fill('#335577')
+        await expect(face).toHaveCSS('background-color', 'rgb(51, 85, 119)')
       }
-      await dialog.getByRole('button', {name: 'Save changes'}).click()
+      const live = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])
+      await dialog.getByRole('button', {name: 'Done'}).click()
       await expect(dialog).toBeHidden()
       const block = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])
+      expect(block).toEqual(live)
       expect(block?.id).toBe('embed-projects')
       const url = 'hm://bafy-doc-uid/Projects'
       if (view === 'Link')
@@ -451,7 +488,11 @@ test.describe('Document embed settings', () => {
         await expect(dialog.getByLabel('Colour')).toHaveValue('#335577')
         await expect(page.getByTestId('hm-link-preview')).toHaveCount(0)
         await dialog.getByLabel('Button text').fill('')
+        await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
         await page.keyboard.press('Escape')
+        await expect(page.locator('.ProseMirror').first()).toBeFocused()
+        await expect(page.getByRole('button', {name: 'Projects', exact: true})).toBeVisible()
+        await page.keyboard.press('ControlOrMeta+z')
         await expect(page.getByRole('button', {name: 'Visit projects', exact: true})).toBeVisible()
       }
       await expect(page.getByText('Below the card')).toBeVisible()
@@ -501,14 +542,14 @@ test.describe('Document embed settings', () => {
     await form.getByText('Use a web address').click()
     await form.getByLabel('Button URL').fill('https://example.com')
     await form.getByLabel('Button text').fill('Example')
-    await form.getByRole('button', {name: 'Insert Embed'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     await page.getByRole('button', {name: 'Button options'}).click()
     await expect(page.getByRole('menuitem')).toHaveText(['Edit button', 'Remove'])
     await page.getByRole('menuitem', {name: 'Edit button'}).click()
     await expect(form.getByLabel('Button URL')).toHaveValue('https://example.com')
     await form.getByLabel('Button URL').fill('https://example.com/start')
     await form.getByRole('radio', {name: 'Center'}).click()
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
       type: 'button',
       props: {url: 'https://example.com/start', alignment: 'center', name: 'Example'},
@@ -523,7 +564,7 @@ test.describe('Document embed settings', () => {
     await form.getByRole('radio', {name: 'Embed link'}).click()
     await form.getByText('Use a web address').click()
     await form.getByLabel('Embed link URL').fill('https://example.com/start')
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     await page.getByRole('button', {name: 'Embed options'}).click()
     await expect(page.getByRole('menuitem')).toHaveText(['Edit embed', 'Remove'])
     await page.getByRole('menuitem', {name: 'Edit embed'}).click()
@@ -632,7 +673,7 @@ test.describe('Document embed settings', () => {
     await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()
     await expect(dialog.getByText('Projects')).toBeVisible()
     await dialog.getByRole('radio', {name: 'Content embed'}).click()
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.isEditable())).toBe(true)
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
       id: 'embed-projects',
@@ -649,7 +690,7 @@ test.describe('Document embed settings', () => {
     const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
     await edit()
     await dialog.getByRole('radio', {name: 'Content embed'}).click()
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     await page.getByRole('button', {name: 'Subdocument options'}).click()
     await page.getByRole('menuitem', {name: 'Move', exact: true}).click()
     await expect(page.locator('body')).toHaveAttribute('data-move-source', 'hm://bafy-doc-uid#embed-projects')
@@ -659,7 +700,7 @@ test.describe('Document embed settings', () => {
     const search = dialog.getByRole('combobox', {name: 'Search documents'})
     await expect(search).toBeFocused()
     await search.fill('hm://bafy-doc-uid/Notes?v=v1#example')
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
       id: 'embed-projects',
       type: 'embed',
@@ -667,7 +708,7 @@ test.describe('Document embed settings', () => {
     })
     await edit()
     await dialog.getByRole('switch', {name: 'Include Children'}).click()
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.props.url)).toBe(
       'hm://bafy-doc-uid/Notes?v=v1#example+',
     )
@@ -681,7 +722,7 @@ test.describe('Document embed settings', () => {
     await expect(dialog.getByRole('radio', {name: 'Discussion'})).toBeChecked()
     await dialog.getByRole('button', {name: 'Clear document'}).click()
     await dialog.getByRole('combobox', {name: 'Search documents'}).fill('hm://bafy-doc-uid/Notes')
-    await dialog.getByRole('button', {name: 'Save changes'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0])).toMatchObject({
       id: 'embed-comments',
       type: 'embed',
@@ -708,7 +749,7 @@ test.describe('Document embed settings', () => {
     await expect(from).toHaveValue('Other Space')
     await expect(dialog.getByText('Projects', {exact: true})).toBeVisible()
     await dialog.getByRole('radio', {name: 'Embed link', exact: true}).click()
-    await dialog.getByRole('button', {name: 'Insert Embed'}).click()
+    await dialog.getByRole('button', {name: 'Done'}).click()
     const link = page.locator('.block-embed[data-view="Link"]')
     await expect(link).toHaveText('Projects')
     await page.getByRole('button', {name: 'Subdocument options'}).click()
@@ -771,7 +812,11 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
     await expect(dialog.getByText('Projects')).toBeVisible()
     await expect(dialog.getByText('Document · 6 sub-documents')).toBeVisible()
     await dialog.getByRole('radio', {name: 'Content embed'}).click()
+    await expect(card).toHaveCount(0)
     await page.keyboard.press('Escape')
+    await expect(page.locator('.ProseMirror').first()).toBeFocused()
+    await expect(card).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+z')
     await expect(card).toBeVisible()
     expect((await snapshot(page)).openUrlCalls).toBe(0)
   })

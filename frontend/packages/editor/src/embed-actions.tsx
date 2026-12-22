@@ -8,8 +8,8 @@ import {cn} from '@shm/ui/utils'
 import {type DocumentCardMenuProps, useDocumentCardMenuItems} from '@shm/ui/newspaper'
 import {type MenuItemType, OptionsDropdown} from '@shm/ui/options-dropdown'
 import {ExternalLink as ExternalLinkIcon, GitFork, Settings2, Trash2} from 'lucide-react'
-import {type RefObject, useRef, useState} from 'react'
-import {EmbedSettings} from './embed-settings'
+import {type RefObject, useRef} from 'react'
+import {useOpenEmbedSettings} from './embed-settings'
 import {useBlockLinkItem} from './block-link-item'
 import type {DisplayComponentProps} from './media-render'
 
@@ -151,7 +151,7 @@ export function BlockActions({
   canEdit,
 }: DisplayComponentProps & {label: string; target: UnpackedHypermediaId | null; canEdit: boolean}) {
   const anchor = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
+  const open = useOpenEmbedSettings()
   const container = useContainingDocumentId()
   const externalSource = target?.id === container?.id ? null : target
   const resource = useResource(externalSource)
@@ -161,7 +161,7 @@ export function BlockActions({
     block,
     label,
     anchor,
-    onEdit: canEdit ? () => setOpen(true) : undefined,
+    onEdit: canEdit ? () => open({editor, block, anchor, editing: true}) : undefined,
   }
   return (
     <>
@@ -169,18 +169,6 @@ export function BlockActions({
         <SubdocumentMenu {...props} docId={externalSource} doc={doc} />
       ) : (
         <ActionDropdown {...props} sourceUrl={target?.id} />
-      )}
-      {open && canEdit && (
-        <EmbedSettings
-          editing
-          editor={editor}
-          block={block}
-          anchor={anchor}
-          onClose={(selection) => {
-            setOpen(false)
-            if (selection) editor.updateBlock(block.id, selection)
-          }}
-        />
       )}
     </>
   )

@@ -48,8 +48,7 @@ import {ActionDropdown, SubdocumentMenu, removeEmbed} from './embed-actions'
 import {resolveEmbedUrl} from './embed-url'
 import {useDraftActions} from './draft-actions-context'
 import {cancelEmptyEmbed} from './embed-insertion'
-import {EmbedSettings} from './embed-settings'
-import type {PartialBlock} from './blocknote/core'
+import {useOpenEmbedSettings} from './embed-settings'
 import {MediaContainer} from './media-container'
 import {DisplayComponentProps, MediaRender, MediaType} from './media-render'
 import {HMBlockSchema} from './schema'
@@ -407,21 +406,30 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const canEdit = canEditBlock(editor, gate.canEdit)
   const isEditing = canEdit && (editor.commentEditor || gate.isEditing)
   const anchor = useRef<HTMLDivElement>(null)
-  const [settingsOpen, setSettingsOpen] = useState(
-    (block.props.defaultOpen === 'true' || block.props.defaultOpen === 'button') && !block.props.url,
-  )
-  // Document writers can start editing from the menu. Nested viewers and
-  // read-only blocks still get the embed menu, without block mutations.
-  const openSettings = canEdit ? () => setSettingsOpen(true) : undefined
-  const closeSettings = (selection?: PartialBlock<HMBlockSchema>) => {
-    setSettingsOpen(false)
-    if (selection) {
-      // Finishing insertion belongs to the same undo step as the placeholder.
-      editor.updateBlock(block.id, selection, undefined, block.props.url ? undefined : {addToHistory: false})
-    } else if (!block.props.url && !cancelEmptyEmbed(editor._tiptapEditor.view)) {
-      if (!editor.getBlock(block.id)?.props.url) removeEmbed(editor, block.id)
+  const open = useOpenEmbedSettings()
+  const inserting = !block.props.url && (block.props.defaultOpen === 'true' || block.props.defaultOpen === 'button')
+  const opened = useRef(false)
+  const openSettings = canEdit
+    ? () =>
+        open({
+          editor,
+          block,
+          anchor,
+          editing: !!block.props.url,
+          onDismiss: () => {
+            if (!block.props.url && !cancelEmptyEmbed(editor._tiptapEditor.view)) {
+              const current = editor.getBlock(block.id)
+              if (current?.type === 'embed' && !current.props.url) removeEmbed(editor, block.id)
+            }
+          },
+        })
+    : undefined
+  useEffect(() => {
+    if (inserting && isEditing && !opened.current && openSettings) {
+      opened.current = true
+      openSettings()
     }
-  }
+  }, [inserting, isEditing, openSettings])
 
   if (!block.props.url && !canEdit) return null
   return (
@@ -472,15 +480,6 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
           <FloatingEmbedActions anchor={anchor} editor={editor} block={block} onEdit={openSettings} />
         ) : null}
       </MediaContainer>
-      {settingsOpen && canEdit && isEditing && (
-        <EmbedSettings
-          anchor={anchor}
-          block={block}
-          editor={editor}
-          onClose={closeSettings}
-          editing={!!block.props.url}
-        />
-      )}
     </div>
   )
 }

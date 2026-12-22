@@ -287,6 +287,7 @@ export function useEmbedTarget(
   initialId: UnpackedHypermediaId | null,
   resolveUrl: ResolveUrl,
   allowCurrent = false,
+  onChoose: () => void,
   initialAccountUid?: string | null,
 ) {
   const container = useContainingDocumentId()
@@ -343,6 +344,7 @@ export function useEmbedTarget(
     children == null ? 'Collection' : 'Collection · ' + children + (children === 1 ? ' document' : ' documents')
 
   function chooseDocument(item: Target) {
+    onChoose()
     setSelection(item)
     setFocusSearch(false)
     setText('')
@@ -448,6 +450,7 @@ export function useEmbedTarget(
   )
   return {
     fields,
+    pendingUrl: !!address,
     from,
     viewSelector,
     target,

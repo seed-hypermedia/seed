@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test'
 
 for (const fixture of ['queryAtEnd', 'collectionAtEnd']) {
-  test(`edits a trailing ${fixture} in place and discards cancelled settings`, async ({page}) => {
+  test(`edits a trailing ${fixture} in place with live settings and one-step undo`, async ({page}) => {
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto('/?real=1&fixture=' + fixture)
@@ -24,13 +24,19 @@ for (const fixture of ['queryAtEnd', 'collectionAtEnd']) {
     await view.getByRole('radio', {name: 'List'}).click()
     await form.getByRole('switch', {name: 'Limit the number of documents'}).click()
     await form.getByRole('spinbutton', {name: 'Document limit'}).fill('5')
+    const live = await blocks()
+    if (fixture === 'queryAtEnd') expect(live[1]!.props).toMatchObject({style: 'List', queryLimit: '5'})
+    else expect(JSON.parse(live[1]!.props.collection!)).toMatchObject({style: 'List', limit: 5})
     await page.keyboard.press('Escape')
     await expect(form).toBeHidden()
+    expect(await blocks()).toEqual(live)
+    await expect(page.locator('.ProseMirror').first()).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+z')
     expect(await blocks()).toEqual(before)
     for (const style of ['Table', 'List', 'Card']) {
       await edit()
       await view.getByRole('radio', {name: style === 'Card' ? 'Cards' : style, exact: true}).click()
-      await form.getByRole('button', {name: 'Save changes'}).click()
+      await form.getByRole('button', {name: 'Done'}).click()
       await expect(form).toBeHidden()
       const block = (await blocks())[1]!
       expect(block.id).toBe('query-at-end')
@@ -88,13 +94,14 @@ test('keeps advanced settings usable in a small viewport and restores a converte
     'Embed link',
   ])
   await form.getByRole('radio', {name: 'Card', exact: true}).click()
-  await form.getByRole('button', {name: 'Save changes'}).click()
+  await form.getByRole('button', {name: 'Done'}).click()
   await expect(form).toBeHidden()
   expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[1])).toMatchObject({
     type: 'embed',
     id: 'query-at-end',
     props: {view: 'Card', url: 'hm://other/Assets'},
   })
+  await expect(page.locator('.ProseMirror').first()).toBeFocused()
   await page.keyboard.press('ControlOrMeta+z')
   await expect(actions).toBeVisible()
   expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[1])).toEqual(before)
@@ -114,7 +121,7 @@ test('saves author filters and sort together, then reopens the settings', async 
   await page.getByText('Add "Alice"', {exact: true}).click()
   await expect(form.getByText('Alice', {exact: true})).toBeVisible()
   await form.getByLabel('Sort order').selectOption({label: 'Title (A–Z)'})
-  await form.getByRole('button', {name: 'Save changes'}).click()
+  await form.getByRole('button', {name: 'Done'}).click()
   await expect(form).toBeHidden()
   const block = await page.evaluate(() => window.TEST_EDITOR.getBlocks()[1]!)
   expect(JSON.parse(block.props.collection!)).toMatchObject({

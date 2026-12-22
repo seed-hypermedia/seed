@@ -2,13 +2,12 @@ import {unpackHmId} from '@shm/shared/utils/entity-id-url'
 import {useResource} from '@shm/shared/models/entity'
 import {copyUrlToClipboardWithFeedback} from '@shm/ui/copy-to-clipboard'
 import {ExternalLink, Link2} from 'lucide-react'
-import {useRef, useState} from 'react'
-import type {HyperlinkToolbarProps, PartialBlock} from './blocknote'
+import {useRef} from 'react'
+import type {HyperlinkToolbarProps} from './blocknote'
 import {ActionDropdown, SubdocumentMenu} from './embed-actions'
-import {EmbedSettings} from './embed-settings'
+import {useOpenEmbedSettings} from './embed-settings'
 import {mentionAccountUid, MentionToken} from './mentions-plugin'
 import {replaceMention} from './replace-mention'
-import type {HMBlockSchema} from './schema'
 
 /** Only a direct selection of an atomic mention uses this menu. Text links own a separate toolbar. */
 export function MentionActions({
@@ -20,7 +19,7 @@ export function MentionActions({
   openUrl: (url: string) => void
 }) {
   const anchor = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false)
+  const open = useOpenEmbedSettings()
   const {state, view} = editor._tiptapEditor
   const {from, to, $from} = state.selection
   const node = $from.nodeAfter
@@ -31,7 +30,7 @@ export function MentionActions({
   const block = editor.getBlock(id)
   if (!editor.isEditable || !block || node?.type.name !== 'inline-embed' || to !== from + node.nodeSize) return null
 
-  function finish(replacement?: PartialBlock<HMBlockSchema>) {
+  function remove() {
     if (
       view.isDestroyed ||
       !editor.isEditable ||
@@ -39,7 +38,7 @@ export function MentionActions({
       view.state.doc.nodeAt(from) !== node
     )
       return
-    const tr = replaceMention(view.state, from, replacement)
+    const tr = replaceMention(view.state, from)
     view.dispatch(tr)
     resetHyperlink()
     editor.focus()
@@ -49,8 +48,16 @@ export function MentionActions({
     block,
     anchor,
     label: 'Mention options',
-    onEdit: () => setOpen(true),
-    onRemoveMention: () => finish(),
+    onEdit: () =>
+      open({
+        editor,
+        block,
+        anchor,
+        editing: true,
+        selectedMention: {url, accountUid, allowBlocks, from},
+        onDismiss: resetHyperlink,
+      }),
+    onRemoveMention: remove,
   }
   const allowBlocks =
     $from.depth > 0 &&
@@ -92,20 +99,6 @@ export function MentionActions({
               onClick: () => void copyUrlToClipboardWithFeedback(url, 'Profile'),
             },
           ]}
-        />
-      )}
-      {open && (
-        <EmbedSettings
-          editing
-          editor={editor}
-          block={block}
-          anchor={anchor}
-          selectedMention={{url, accountUid, allowBlocks}}
-          onClose={(replacement) => {
-            setOpen(false)
-            if (replacement) finish(replacement)
-            else resetHyperlink()
-          }}
         />
       )}
     </div>

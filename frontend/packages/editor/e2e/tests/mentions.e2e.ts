@@ -169,7 +169,7 @@ test.describe('Direct mention editing', () => {
     await expect(account).toBeFocused()
     await account.fill('Ali')
     await form.getByRole('option').filter({hasText: 'Alice'}).click()
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     const mentions = page.locator('[data-inline-embed]')
     await expect(mentions.first()).toHaveAttribute('data-inline-embed', 'hm://bafy-mention-account/:profile')
     await expect(mentions.first()).toHaveAttribute('data-mention-kind', 'account')
@@ -198,7 +198,7 @@ test.describe('Direct mention editing', () => {
     const form = await editMention(page, 1)
     await expect(form.getByRole('combobox', {name: 'From'})).toBeFocused()
     await form.getByRole('switch', {name: 'Show Latest Version'}).click()
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     const mentions = page.locator('[data-mention-kind="document"]')
     await expect(mentions).toHaveCount(2)
     await expect(mentions.first()).toHaveAttribute('data-inline-embed', 'hm://bafy-mention-account?v=v-current&l')
@@ -206,18 +206,20 @@ test.describe('Direct mention editing', () => {
     await expect(page.locator('[data-id="mention-targets"] strong')).toHaveText('and')
   })
 
-  test('stages changes to the selected document mention and keeps pinned versions', async ({page}) => {
+  test('updates a pinned mention live and rejoins the sentence when returning to inline', async ({page}) => {
     const original = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
     const form = await editMention(page, 1)
     await expect(form.getByRole('combobox', {name: 'From'})).toBeFocused()
     await expect(form.getByRole('switch', {name: 'Show Latest Version'})).not.toBeChecked()
     await form.getByRole('radio', {name: 'Card'}).click()
+    await expect(page.locator('.block-embed[data-view="Card"]')).toHaveCount(1)
+    await form.getByRole('radio', {name: 'Button'}).click()
+    await form.getByLabel('Button text').fill('Read more')
+    await expect(page.getByRole('button', {name: 'Read more'})).toBeVisible()
+    await form.getByRole('radio', {name: 'Link', exact: true}).click()
+    await expect(page.locator('[data-id="mention-targets"] a[data-hm-link]')).toHaveText('Projects')
     await page.keyboard.press('Escape')
     await expect(form).toBeHidden()
-    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(original)
-    await editMention(page, 1)
-    await form.getByRole('radio', {name: 'Link', exact: true}).click()
-    await form.getByRole('button', {name: 'Save changes'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks()[0]?.content)).toMatchObject([
       {text: 'See '},
       {type: 'inline-embed', mentionKind: 'account'},
@@ -225,19 +227,23 @@ test.describe('Direct mention editing', () => {
       {type: 'link', href: 'hm://bafy-doc-uid/Projects?v=v1', content: [{text: 'Projects'}]},
       {text: ' today'},
     ])
+    await expect(page.locator('.ProseMirror').first()).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+z')
+    expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(original)
   })
 
   test('splits only at the selected mention when switching to a block', async ({page}) => {
     const original = await page.evaluate(() => window.TEST_EDITOR.getBlocks())
     const form = await editMention(page, 1)
     await form.getByRole('radio', {name: 'Card'}).click()
-    await form.getByRole('button', {name: 'Save changes'}).click()
+    await form.getByRole('button', {name: 'Done'}).click()
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toMatchObject([
       {content: [{text: 'See '}, {type: 'inline-embed', mentionKind: 'account'}, {text: ' in '}]},
       {type: 'embed', props: {view: 'Card', url: 'hm://bafy-doc-uid/Projects?v=v1'}},
       {content: [{text: ' today'}]},
       ...original.slice(1),
     ])
+    await expect(page.locator('.ProseMirror').first()).toBeFocused()
     await page.keyboard.press('ControlOrMeta+z')
     expect(await page.evaluate(() => window.TEST_EDITOR.getBlocks())).toEqual(original)
   })

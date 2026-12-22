@@ -8,10 +8,12 @@ import {SegmentedControl} from '@shm/ui/components/segmented-control'
 import {SwitchField} from '@shm/ui/form-fields'
 import {cn} from '@shm/ui/utils'
 import {AtSign, BetweenHorizontalEnd, X} from 'lucide-react'
-import {type RefObject, useId, useMemo, useState, useCallback, useRef} from 'react'
+import {type RefObject, useEffect, useId, useMemo, useState, useCallback, useRef} from 'react'
 import type {PartialBlock} from './blocknote/core'
 import {readCollection, collectionBlock} from './collection-model'
 import {CollectionSettings} from './collection-settings'
+import {useEditorPopover} from './blocknote/react/EditorPopover'
+import {startEmbedEdit} from './embed-edit'
 import {resolveEmbedUrl} from './embed-url'
 import {useEmbedTarget} from './embed-search'
 import type {DisplayComponentProps} from './media-render'
@@ -31,19 +33,56 @@ const views = [
 type View = (typeof views)[number]['value']
 type Alignment = 'flex-start' | 'center' | 'flex-end'
 
-export function EmbedSettings({
+type SettingsProps = DisplayComponentProps & {
+  anchor: RefObject<HTMLDivElement>
+  selectedMention?: {url: string; accountUid: string | null; allowBlocks: boolean; from: number}
+  editing: boolean
+  onDismiss?: () => void
+}
+
+export function useOpenEmbedSettings() {
+  const open = useEditorPopover()
+  return useCallback(
+    (props: SettingsProps) => {
+      open((close) => <EmbedSettings key={props.block.id} {...props} close={close} />)
+    },
+    [open],
+  )
+}
+
+function EmbedSettings({
   anchor,
   block,
   selectedMention,
   editor,
   editing,
-  onClose,
-}: DisplayComponentProps & {
-  anchor: RefObject<HTMLDivElement>
-  selectedMention?: {url: string; accountUid: string | null; allowBlocks: boolean}
-  editing: boolean
-  onClose: (selection?: PartialBlock<HMBlockSchema>) => void
-}) {
+  onDismiss,
+  close,
+}: SettingsProps & {close: () => void}) {
+  const tiptap = editor._tiptapEditor
+  const [session] = useState(() => startEmbedEdit(tiptap.view, block.id, !editing, selectedMention?.from))
+  const pending = useRef(false)
+  function change<T>(set: (value: T) => void) {
+    return (value: T) => {
+      pending.current = true
+      set(value)
+    }
+  }
+  function onClose() {
+    close()
+    if (!tiptap.isDestroyed && session.current && editor.isEditable) onDismiss?.()
+  }
+  useEffect(() => {
+    // Undo or an external edit invalidates the positions captured on open.
+    const check = () =>
+      queueMicrotask(() => {
+        if (!tiptap.isDestroyed && (!session.current || !editor.isEditable)) close()
+      })
+    tiptap.on('transaction', check)
+    return () => {
+      tiptap.off('transaction', check)
+    }
+  }, [close, editor, session, tiptap])
   const container = useContainingDocumentId()
   const resolveUrl = useCallback(
     (url: string) => resolveEmbedUrl(url, {domainResolver: editor.domainResolver}),
@@ -53,24 +92,25 @@ export function EmbedSettings({
   const switchId = useId()
   // A resize or scroll may leave the trigger entirely outside the viewport.
   // Radix caps its reported available height, so pin that anchor to the edge.
-  const visibleAnchor = useMemo(
-    () => ({
+  // The old trigger unmounts on a view change. Follow the replacement
+  // menu, retaining the last anchor for inline views without a trigger.
+  const visibleAnchor = useMemo(() => {
+    let last = anchor.current?.getBoundingClientRect() ?? new DOMRect()
+    return {
       current: {
-        get contextElement() {
-          return anchor.current ?? undefined
-        },
+        contextElement: tiptap.view.dom,
         getBoundingClientRect() {
-          const rect = anchor.current?.getBoundingClientRect()
-          if (!rect) return new DOMRect()
-          const y = Math.max(-rect.height + 12, Math.min(rect.y, window.innerHeight - 12))
-          return new DOMRect(rect.x, y, rect.width, rect.height)
+          const trigger =
+            anchor.current ??
+            tiptap.view.dom.querySelector('[data-id="' + CSS.escape(block.id) + '"] [data-embed-actions]')
+          if (trigger?.isConnected) last = trigger.getBoundingClientRect()
+          const y = Math.max(-last.height + 12, Math.min(last.y, window.innerHeight - 12))
+          return new DOMRect(last.x, y, last.width, last.height)
         },
       },
-    }),
-    [anchor],
-  )
-  // Read once. Even when the live document updates, cancel and tab switches
-  // must never overwrite the author's in-progress settings.
+    }
+  }, [anchor, block.id, tiptap])
+  // The edit session keeps its original source across view changes.
   const [source] = useState(() =>
     editing && (block.type === 'query' || block.props.view === 'Collection') ? readCollection(block, container) : null,
   )
@@ -90,8 +130,27 @@ export function EmbedSettings({
         ? 'Collection'
         : views.find((item) => item.value === block.props.view)?.value ?? 'Card'
   const [view, setView] = useState<View>(initialView)
-  const {fields, from, viewSelector, target, title, isComment, isCollection, version, loading, chooseDocument} =
-    useEmbedTarget(initialId, resolveUrl, view === 'Collection', selectedMention?.accountUid)
+  const {
+    fields,
+    pendingUrl,
+    from,
+    viewSelector,
+    target,
+    title,
+    isComment,
+    isCollection,
+    version,
+    loading,
+    chooseDocument,
+  } = useEmbedTarget(
+    initialId,
+    resolveUrl,
+    view === 'Collection',
+    () => {
+      pending.current = true
+    },
+    selectedMention?.accountUid,
+  )
   const [settings, setSettings] = useState(() => source?.settings ?? defaultCollectionSettings())
   const [limitEnabled, setLimitEnabled] = useState(!!settings.limit)
   const [limit, setLimit] = useState(String(settings.limit ?? 10))
@@ -131,47 +190,66 @@ export function EmbedSettings({
   const canSave = web
     ? /^https?:\/\//i.test(webUrl.trim()) && URL.canParse(webUrl.trim())
     : !!target?.id.uid && !needsVersion && !(selectedView.value === 'Collection' && invalidLimit)
-  function saveButton(url: string) {
-    const label = name.trim() || (selectedMention?.accountUid ? title : '')
-    onClose({type: 'button', props: {url, name: label, alignment, color, defaultOpen: 'false'}})
-  }
-  function save() {
+  function selection(): PartialBlock<HMBlockSchema> | undefined {
     if (!canSave) return
-    if (web) {
-      if (view === 'Button') return saveButton(webUrl.trim())
-      return onClose({type: 'embed', props: {url: webUrl.trim(), view: 'Link', collection: '', defaultOpen: 'false'}})
-    }
-    if (!target) return
-    const url = packHmId(target.id)
-    // The insertion command already split any surrounding paragraph. Replace
-    // just the placeholder so its ID, children and neighboring text survive.
+    const url = web ? webUrl.trim() : target && packHmId(target.id)
+    if (!url) return
     switch (selectedView.value) {
       case 'InlineLink':
-        return onClose({type: 'paragraph', content: [{type: 'link', href: url, content: title || url}]})
+        return {type: 'paragraph', content: [{type: 'link', href: url, content: title || url}]}
       case 'Mention':
-        if (mention)
-          onClose({
-            type: 'paragraph',
-            content: [
-              {type: 'inline-embed', link: mention, mentionKind: selectedMention?.accountUid ? 'account' : 'document'},
-            ],
-          })
-        return
+        if (!mention) return
+        return {
+          type: 'paragraph',
+          content: [
+            {type: 'inline-embed', link: mention, mentionKind: selectedMention?.accountUid ? 'account' : 'document'},
+          ],
+        }
       case 'Button':
-        return saveButton(url)
-      case 'Collection':
-        return onClose(
-          collectionBlock(
-            block,
-            source,
-            target.id,
-            {...settings, limit: limitEnabled ? Number(limit) : undefined},
+        return {
+          type: 'button',
+          props: {
             url,
-          ),
+            name: name.trim() || (selectedMention?.accountUid ? title : ''),
+            alignment,
+            color,
+            defaultOpen: 'false',
+          },
+        }
+      case 'Collection':
+        if (!target) return
+        return collectionBlock(
+          block,
+          source,
+          target.id,
+          {...settings, limit: limitEnabled ? Number(limit) : undefined},
+          url,
         )
       default:
-        return onClose({type: 'embed', props: {url, view: selectedView.value, collection: '', defaultOpen: 'false'}})
+        return {type: 'embed', props: {url, view: selectedView.value, collection: '', defaultOpen: 'false'}}
     }
+  }
+
+  // Only a user change can write to the document. Loading a title or a
+  // newer version must never rewrite an existing embed on open. A URL in
+  // the search box is still a suggestion until chosen or confirmed.
+  useEffect(() => {
+    if (!pending.current || (!web && pendingUrl)) return
+    const value = selection()
+    if (value) {
+      pending.current = false
+      // Tiptap flushes React node views synchronously. Dispatch after the
+      // current React commit so switching views never nests a flushSync.
+      queueMicrotask(() => session.apply(value))
+    }
+  })
+
+  function done() {
+    if (!web && pendingUrl) {
+      const value = selection()
+      if (value) session.apply(value)
+    }
+    onClose()
   }
 
   return (
@@ -233,7 +311,7 @@ export function EmbedSettings({
               ref={webInput}
               type="url"
               value={webUrl}
-              onChangeText={setWebUrl}
+              onChangeText={change(setWebUrl)}
               placeholder="https://example.com"
             />
           </label>
@@ -241,7 +319,11 @@ export function EmbedSettings({
           fields
         )}
         {!selectedMention?.accountUid && (selectedView.value === 'Button' || selectedView.value === 'Link') && (
-          <button type="button" className="text-brand w-fit text-sm hover:underline" onClick={() => setWeb(!web)}>
+          <button
+            type="button"
+            className="text-brand w-fit text-sm hover:underline"
+            onClick={() => change(setWeb)(!web)}
+          >
             {web ? 'Choose a Seed document' : 'Use a web address'}
           </button>
         )}
@@ -257,7 +339,7 @@ export function EmbedSettings({
             aria-label="Show as"
             value={selectedView.value}
             options={availableViews}
-            onChange={setView}
+            onChange={change(setView)}
             disabled={!web && isComment}
             className={cn(
               'bg-foreground/5 [&>button[aria-checked=true]]:bg-popover grid rounded-lg [&>button]:justify-center [&>button]:rounded-md [&>button]:px-1 [&>button]:py-1.5 [&>button[aria-checked=true]]:font-semibold',
@@ -270,11 +352,11 @@ export function EmbedSettings({
             target={target?.id}
             additionalSources={source?.input?.query.includes.slice(1)}
             settings={settings}
-            onChange={setSettings}
+            onChange={change(setSettings)}
             limitEnabled={limitEnabled}
-            onLimitEnabled={setLimitEnabled}
+            onLimitEnabled={change(setLimitEnabled)}
             limit={limit}
-            onLimit={setLimit}
+            onLimit={change(setLimit)}
             invalidLimit={invalidLimit}
           />
         )}
@@ -282,7 +364,7 @@ export function EmbedSettings({
           <div className="flex flex-col gap-2 rounded-lg border p-3">
             <label className="space-y-1">
               <span>Button text</span>
-              <Input value={name} onChangeText={setName} placeholder={web ? 'Button Text' : title} />
+              <Input value={name} onChangeText={change(setName)} placeholder={web ? 'Button Text' : title} />
             </label>
             {!web && (
               <p className="text-muted-foreground text-xs">
@@ -297,7 +379,7 @@ export function EmbedSettings({
                 <SegmentedControl
                   aria-label="Align"
                   value={alignment}
-                  onChange={setAlignment}
+                  onChange={change(setAlignment)}
                   options={[
                     {value: 'flex-start', label: 'Left'},
                     {value: 'center', label: 'Center'},
@@ -313,7 +395,7 @@ export function EmbedSettings({
                   aria-label="Colour"
                   className="size-7 cursor-pointer"
                   value={color || '#237a66'}
-                  onChange={(event) => setColor(event.target.value)}
+                  onChange={(event) => change(setColor)(event.target.value)}
                 />
                 <span className="text-muted-foreground text-xs">{color ? color.toUpperCase() : 'Theme default'}</span>
               </label>
@@ -359,8 +441,8 @@ export function EmbedSettings({
             </p>
             <p>{selectedMention ? 'You can change the mention later.' : 'You can change the embed later.'}</p>
           </div>
-          <Button variant="brand" size="lg" className="rounded-lg px-4" disabled={!canSave} onClick={save}>
-            {editing ? 'Save changes' : 'Insert Embed'}
+          <Button variant="brand" size="lg" className="rounded-lg px-4" disabled={!canSave} onClick={done}>
+            Done
           </Button>
         </div>
       </PopoverContent>

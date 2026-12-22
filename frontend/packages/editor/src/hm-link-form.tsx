@@ -353,7 +353,8 @@ const SearchInput = ({
   let dropdownContent = (
     <div
       className={cn(
-        'search-dropdown-content',
+        // Results are portalled to the body but still belong to the toolbar.
+        'link-preview-toolbar search-dropdown-content',
         'absolute z-[99999] flex max-h-[500px] flex-col gap-2 overflow-scroll',
         'rounded-b-md border-t-transparent px-3 py-3',
         'bg-muted shadow-md',

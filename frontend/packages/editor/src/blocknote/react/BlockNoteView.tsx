@@ -1,6 +1,7 @@
 import {BlockNoteEditor, BlockSchema, mergeCSSClasses} from '../core'
 import {MantineProvider, createStyles} from '@mantine/core'
 import {EditorContent} from '@tiptap/react'
+import {EditorPopoverProvider} from './EditorPopover'
 import {HTMLAttributes, ReactNode, useEffect, useMemo, useState} from 'react'
 import {Theme, blockNoteToMantineTheme} from './BlockNoteTheme'
 import {darkDefaultTheme, lightDefaultTheme} from './defaultThemes'
@@ -112,7 +113,9 @@ export function BlockNoteView<BSchema extends BlockSchema>(
 
   return (
     <MantineProvider theme={mantineTheme}>
-      <BaseBlockNoteView {...rest} />
+      <EditorPopoverProvider>
+        <BaseBlockNoteView {...rest} />
+      </EditorPopoverProvider>
     </MantineProvider>
   )
 }

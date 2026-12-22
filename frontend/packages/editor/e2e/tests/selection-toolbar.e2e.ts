@@ -536,6 +536,38 @@ test.describe('Link Toolbar', () => {
       expect(text).toBe('Hello New Link')
     })
 
+    test('edits the selected link live when two labels share a URL', async ({page}) => {
+      await page.evaluate(() => {
+        const editor = window.TEST_EDITOR.editor!
+        const href = 'https://example.com'
+        editor.updateBlock(editor.topLevelBlocks[0]!, {
+          content: [
+            {type: 'link', href, content: 'First'},
+            {type: 'text', text: ' and ', styles: {}},
+            {type: 'link', href, content: 'Second'},
+          ],
+        })
+        editor._tiptapEditor.commands.setTextSelection(4)
+      })
+      await openEditForm(page)
+      const input = page.getByTestId('link-text-input')
+      await expect(input).toHaveValue('First')
+      await input.fill('')
+      await input.pressSequentially('Edited')
+      await expect(input).toBeFocused()
+      const links = page.locator('.ProseMirror a')
+      await expect(links).toHaveText(['Edited', 'Second'])
+      const url = page.getByTestId('link-search-input')
+      await url.fill('https://example.com/edited')
+      await expect(links.first()).toHaveAttribute('href', 'https://example.com/edited')
+      await expect(links.last()).toHaveAttribute('href', 'https://example.com')
+      await url.press('Escape')
+      await page.locator('.ProseMirror').first().focus()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(links).toHaveText(['First', 'Second'])
+      await expect(links.first()).toHaveAttribute('href', 'https://example.com')
+    })
+
     test('Should edit the link url in the link preview form', async ({editorHelpers, page}) => {
       await openEditForm(page)
 
