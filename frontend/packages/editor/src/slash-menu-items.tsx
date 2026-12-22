@@ -63,7 +63,7 @@ export function getSlashMenuItems({
       name: 'Document',
       aliases: ['document', 'new', 'subdoc', 'child', 'draft'],
       group: 'New',
-      icon: <FileText className="bg-brand/10 text-brand size-8 rounded-md p-2" />,
+      icon: <FileText size={18} />,
       hint: 'Create a new document here',
       execute: async (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
         try {
@@ -84,7 +84,7 @@ export function getSlashMenuItems({
     name: 'Collection',
     aliases: ['collection'],
     group: 'New',
-    icon: <Grid3X3 className="bg-brand/10 text-brand size-8 rounded-md p-2" />,
+    icon: <Grid3X3 size={18} />,
     hint: 'Documents inside, or a live view of others',
     isAvailable: inDocument,
     execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) =>
@@ -94,7 +94,7 @@ export function getSlashMenuItems({
     name: 'Embed',
     aliases: ['embed'],
     group: 'New',
-    icon: <BetweenHorizontalEnd className="bg-muted size-8 rounded-md p-2" />,
+    icon: <BetweenHorizontalEnd size={18} />,
     hint: 'Insert a Hypermedia Embed',
     execute: (editor: BlockNoteEditor<Record<string, BlockSpec<string, PropSchema>>>) => {
       if (inDocument(editor)) return insertEmptyEmbed(editor)

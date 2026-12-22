@@ -18,11 +18,13 @@ settings form. Keep buttons as Button blocks and share the popover, target picke
 The reference images show the insertion menu, Collection settings and Button settings. Implement the following in the
 document body on desktop and web. Keep the existing autocomplete inputs and keyboard behavior from commit `702ce320e`.
 
-| Order in **New** | Icon           | Command    | Description                                |
-| ---------------- | -------------- | ---------- | ------------------------------------------ |
-| 1                | Green document | Document   | Create a new document here                 |
-| 2                | Green grid     | Collection | Documents inside, or a live view of others |
-| 3                | Embed          | Embed      | Insert a Hypermedia Embed                  |
+| Order in **New** | Icon     | Command    | Description                                |
+| ---------------- | -------- | ---------- | ------------------------------------------ |
+| 1                | Document | Document   | Create a new document here                 |
+| 2                | Grid     | Collection | Documents inside, or a live view of others |
+| 3                | Embed    | Embed      | Insert a Hypermedia Embed                  |
+
+Use the same neutral 18px icons and menu-provided background as **Text blocks**.
 
 Both **+** and **/** open this list. Omit Document when the host cannot create child drafts. It still creates a child
 draft in place. Remove the Card and Query commands. Keep Card in **Show as** and the paste menu. Leave the separate
@@ -356,8 +358,8 @@ await expect(page.getByTestId('hm-link-preview')).toHaveCount(0)
 ```
 
 - [ ] Place the trigger at the far right of the button row, vertically centered with the button. Keep the button
-      centered in the full row when requested and leave room for the menu beside right-aligned or long labels.
-      Preserve reader navigation and editor selection. Keep the button and menu trigger separate.
+      centered in the full row when requested and leave room for the menu beside right-aligned or long labels. Preserve
+      reader navigation and editor selection. Keep the button and menu trigger separate.
 - [ ] Reuse the Button panel for insertion and editing. Initialize state from the real Button props. Preserve the
       existing colour when present, use the theme default for previously uncoloured buttons, and keep an empty label
       empty in storage. Show the live-title helper, Left / Center / Right alignment and Colour with its hex value.
