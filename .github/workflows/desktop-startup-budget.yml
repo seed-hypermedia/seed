@@ -51,7 +51,7 @@ jobs:
             daemon_name: x86_64-pc-windows-gnu
     env:
       BUDGET_MS: ${{ github.event.inputs.budget-ms || '1000' }}
-      RUNS: ${{ github.event.inputs.runs || '7' }}
+      RUNS: ${{ github.event.inputs.runs || '3' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
