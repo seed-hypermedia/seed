@@ -52,7 +52,11 @@ export function InlineLinkForm(
   useEffect(() => {
     const field = editing ? label.current : input.current
     // Tippy mounts its content in a detached element before attaching it.
-    const frame = requestAnimationFrame(() => field?.focus({preventScroll: true}))
+    const frame = requestAnimationFrame(() => {
+      // A user may have already moved to the other field before the first frame.
+      if (document.activeElement === input.current || document.activeElement === label.current) return
+      field?.focus({preventScroll: true})
+    })
     return () => cancelAnimationFrame(frame)
   }, [editing])
 

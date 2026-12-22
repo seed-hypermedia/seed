@@ -57,7 +57,7 @@ export function saveInlineLink(state: EditorState, link: InlineLink, url: string
   const tr = state.tr.setMeta('preventAutolink', true)
   // Updating only the destination must preserve formatting, line breaks and block boundaries.
   const end = text === link.text ? to : from + text.length
-  const attrs = link.url ? state.schema.marks.link.isInSet(state.doc.nodeAt(from)?.marks ?? [])?.attrs : undefined
+  const attrs = link.url ? state.schema.marks.link?.isInSet(state.doc.nodeAt(from)?.marks ?? [])?.attrs : undefined
   const mark = state.schema.mark('link', {...attrs, href: url})
   if (link.url) {
     replaceLinkRange(tr, link, mark, text)
