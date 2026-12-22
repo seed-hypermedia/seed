@@ -1,4 +1,8 @@
-import {mkdtemp, rm, readdir, readFile} from 'fs/promises'
+import {editorBlocksToHMBlockNodes} from '@seed-hypermedia/client/editorblock-to-hmblock'
+import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
+import {createDefaultCollectionQueryBlock} from '@shm/shared/models/document-machine'
+import {compareBlocksWithMap} from '@shm/shared/utils/document-changes'
+import {mkdtemp, rm, readdir, readFile, writeFile} from 'fs/promises'
 import {tmpdir} from 'os'
 import {join} from 'path'
 import {afterEach, beforeEach, expect, it, vi} from 'vitest'
@@ -32,6 +36,41 @@ const initial = {
   deps: ['v1'],
   visibility: 'DEFAULT' as const,
 }
+
+const initialBlocks = [
+  createDefaultCollectionQueryBlock('query'),
+  {
+    id: 'parent',
+    type: 'paragraph',
+    props: {},
+    content: [{type: 'text', text: 'Selected text', styles: {bold: true}}],
+    children: [{id: 'child', type: 'paragraph', props: {}, content: [], children: []}],
+  },
+] satisfies EditorBlock[]
+
+it('publishes an untouched draft saved by an older desktop release in published-block format', async () => {
+  const api = drafts.draftsApi.createCaller({})
+  await api.write({...initial, content: initialBlocks})
+  const file = join(directory, 'drafts', `${initial.id}.json`)
+  const saved = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify({...saved, content: editorBlocksToHMBlockNodes(initialBlocks)}))
+  await drafts.initDrafts()
+
+  const recovered = await api.get(initial.id)
+  expect(recovered?.deps).toEqual(initial.deps)
+  expect(compareBlocksWithMap({}, recovered!.content, '').changes).toMatchObject(
+    compareBlocksWithMap({}, initialBlocks, '').changes,
+  )
+})
+
+it('rejects published blocks on new writes without replacing editor content', async () => {
+  const api = drafts.draftsApi.createCaller({})
+  await api.write({...initial, content: initialBlocks})
+  await expect(
+    api.write({...initial, content: editorBlocksToHMBlockNodes(initialBlocks) as unknown as EditorBlock[]}),
+  ).rejects.toThrow('editor blocks')
+  expect((await api.get(initial.id))?.content).toEqual(initialBlocks)
+})
 
 it('creates a browser archive as an editable, account-listed draft with source metadata', async () => {
   const {prepareBrowserArchive} = await import('../app-browser-agent')
@@ -133,7 +172,7 @@ it('preserves rejected stale autosave content and metadata in history without re
         props: {},
         children: [],
       },
-    ],
+    ] satisfies EditorBlock[],
   }
   await expect(api.write(attempted)).rejects.toThrow('baseline')
   const history = join(directory, 'drafts', '.history')

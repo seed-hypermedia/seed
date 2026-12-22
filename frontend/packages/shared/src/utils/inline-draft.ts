@@ -17,8 +17,8 @@ export type InlineDraftOptions = {
 
 /**
  * Write payload produced by {@link buildInlineDraftWrite}. Field names match
- * `client.drafts.write.mutate` (desktop trpc) and `putWebDocDraft` (web
- * IndexedDB) so platform providers can pass it through unchanged.
+ * `client.drafts.write.mutate` (desktop tRPC) and `putWebDocDraft` (web
+ * IndexedDB). Desktop converts `content` to editor blocks before writing.
  */
 export type InlineDraftWrite = {
   id: string
@@ -33,9 +33,8 @@ export type InlineDraftWrite = {
 }
 
 /**
- * Build the canonical inline-draft write payload. Both desktop and web call
- * this so the on-disk draft shape stays identical regardless of storage
- * backend. The draft lives at `parentPath + '-' + draftId` so it has a
+ * Build the shared inline-draft write payload in published-block format.
+ * The draft lives at `parentPath + '-' + draftId` so it has a
  * stable, unique path before publish; `locationUid/Path` track the parent
  * (so child-draft listings include it) and `editUid/Path` track the new
  * placeholder path (so existing-draft lookup hits when the editor mounts at
