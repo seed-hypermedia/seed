@@ -444,59 +444,70 @@ function linkedFrom(parent: UnpackedHypermediaId | undefined, document: Unpacked
   return path ? `This is a link. The document lives at ${path}.` : 'This is a link to the home document.'
 }
 
-/** A slot keeps its original Card key and position, even if multiple Cards converge on one target. */
-type Slot = {key: string; id: UnpackedHypermediaId; walk: RedirectWalk} | {ready: ReactElement | null}
+/** A slot keeps its original Card key, even if multiple Cards converge on one target. */
+type Slot = {key: string; id: UnpackedHypermediaId; walk: RedirectWalk}
 
-function CardNavigationGroup({ids, ...props}: GroupProps & {ids: UnpackedHypermediaId[]}) {
-  const slots = ids.map((id) => ({key: id.id, id, walk: {visited: [id.id], republishedAt: null}}))
-  return <NavigationFrontier slots={slots} {...props} />
+function LoadingNavigationRow() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading navigation"
+      className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs"
+    >
+      <Spinner /> Loading…
+    </div>
+  )
 }
 
-/** Walk redirects breadth-first. Keep earlier observers mounted for publish invalidations,
- * but reveal no rows until even the last redirect (or unavailable slot) has settled. */
-function NavigationFrontier({slots, ...props}: GroupProps & {slots: Slot[]}) {
-  const ids = slots.flatMap((slot) => ('ready' in slot ? [] : [slot.id]))
-  const {rows, isLoading} = useNavigationDocumentInfos(ids)
-  if (isLoading)
-    return (
-      <div
-        role="status"
-        aria-label="Loading navigation"
-        className="text-muted-foreground flex h-8 items-center gap-2 pl-5 text-xs"
-      >
-        <Spinner /> Loading…
-      </div>
-    )
-  let index = 0
-  const next = slots.map((slot): Slot => {
-    if ('ready' in slot) return slot
-    const {id, info, retry} = rows[index++]!
-    if (!id)
-      return {
-        ready: (
+function CardNavigationGroup({ids, ...props}: GroupProps & {ids: UnpackedHypermediaId[]}) {
+  const [revealed, setRevealed] = useState(false)
+  const [redirectFrontiers, setRedirectFrontiers] = useState<UnpackedHypermediaId[][]>([])
+  const infos = useNavigationDocumentInfos([ids, ...redirectFrontiers], revealed)
+  const rows = new Map<string, ReactElement>()
+  const neededFrontiers: UnpackedHypermediaId[][] = []
+  let frontier: Slot[] = ids.map((id) => ({key: id.id, id, walk: {visited: [id.id], republishedAt: null}}))
+  let loading = false
+  while (frontier.length) {
+    const next: Slot[] = []
+    for (const slot of frontier) {
+      const row = infos.get(slot.id.id)
+      if (!row || row.isLoading) {
+        loading = true
+        rows.set(slot.key, <LoadingNavigationRow key={slot.key} />)
+        continue
+      }
+      const {id, info, retry} = row
+      if (!id) {
+        rows.set(
+          slot.key,
           <div key={slot.key} role="status" className="text-muted-foreground py-2 pl-5 text-xs">
             Could not resolve {slot.id.id}.
-          </div>
-        ),
+          </div>,
+        )
+        continue
       }
-    const {visited, republishedAt} = slot.walk
-    const walk = id.id === slot.id.id ? slot.walk : {...slot.walk, visited: [...visited, id.id]}
-    if (info?.type === 'tombstone' && props.ancestors.length > 0) return {ready: null}
-    const document = info?.type === 'document' ? info : null
-    const redirect = document?.redirectInfo
-    if (redirect) {
-      const target = unpackHmId(redirect.target)
-      const dest = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
-      if (dest && !walk.visited.includes(dest.id) && visited.length <= MAX_REDIRECT_HOPS) {
-        return {
-          key: slot.key,
-          id: dest,
-          walk: {visited: [...walk.visited, dest.id], republishedAt: republishedAt ?? (redirect.republish ? id : null)},
+      if (info?.type === 'tombstone' && props.ancestors.length > 0) continue
+      const {visited, republishedAt} = slot.walk
+      const walk = id.id === slot.id.id ? slot.walk : {...slot.walk, visited: [...visited, id.id]}
+      const document = info?.type === 'document' ? info : null
+      const redirect = document?.redirectInfo
+      if (redirect) {
+        const target = unpackHmId(redirect.target)
+        const dest = target?.uid ? latestId(hmId(target.uid, {path: target.path})) : null
+        if (dest && !walk.visited.includes(dest.id) && visited.length <= MAX_REDIRECT_HOPS) {
+          next.push({
+            key: slot.key,
+            id: dest,
+            walk: {
+              visited: [...walk.visited, dest.id],
+              republishedAt: republishedAt ?? (redirect.republish ? id : null),
+            },
+          })
+          continue
         }
       }
-    }
-    return {
-      ready: (
+      rows.set(
+        slot.key,
         <CardNavigationEntry
           key={slot.key}
           {...props}
@@ -504,12 +515,31 @@ function NavigationFrontier({slots, ...props}: GroupProps & {slots: Slot[]}) {
           info={redirect ? null : document}
           walk={walk}
           onRetry={retry}
-        />
-      ),
+        />,
+      )
     }
-  })
-  if (next.some((slot) => !('ready' in slot))) return <NavigationFrontier slots={next} {...props} />
-  return <>{next.map((slot) => 'ready' in slot && slot.ready)}</>
+    // Keep first-open batches breadth-first. Once visible, a pending Card needn't stop a sibling.
+    if ((!revealed && loading) || !next.length) break
+    neededFrontiers.push(next.map((slot) => slot.id))
+    frontier = next
+  }
+  // Query observers can gain or lose redirect targets as metadata changes, but the keyed rows
+  // always have the same React parent. Discovering another redirect hop cannot remount them.
+  if (
+    neededFrontiers.length !== redirectFrontiers.length ||
+    neededFrontiers.some(
+      (needed, i) =>
+        needed.length !== redirectFrontiers[i]!.length ||
+        needed.some((id, j) => id.id !== redirectFrontiers[i]![j]!.id),
+    )
+  ) {
+    setRedirectFrontiers(neededFrontiers)
+  }
+  if (!revealed) {
+    if (loading) return <LoadingNavigationRow />
+    setRevealed(true)
+  }
+  return <>{ids.map((id) => rows.get(id.id))}</>
 }
 
 function CardNavigationEntry({
