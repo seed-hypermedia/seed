@@ -1,3 +1,4 @@
+import type {CitationClickPosition} from '@shm/shared/document-content-props'
 import {useEffect} from 'react'
 import {BlockNoteEditor, BlockSchema} from '../../core'
 import {supernumbersPluginKey, SupernumbersData} from '../../core/extensions/Supernumbers/SupernumbersPlugin'
@@ -8,12 +9,12 @@ import {supernumbersPluginKey, SupernumbersData} from '../../core/extensions/Sup
  * - `editor`              – the BlockNote editor instance whose plugin state is managed.
  * - `data`                – the current citation/comment counts keyed by block id.
  *                           Pass `null` to clear all badges.
- * - `onSupernumberClick`  – callback invoked with the block id when a badge is clicked.
+ * - `onSupernumberClick`  – callback invoked with the block id and badge position.
  */
 export type SupernumbersControllerProps<BSchema extends BlockSchema> = {
   editor: BlockNoteEditor<BSchema>
   data: SupernumbersData | null
-  onSupernumberClick?: (blockId: string) => void
+  onSupernumberClick?: (blockId: string, position: CitationClickPosition) => void
 }
 
 /**
@@ -25,15 +26,15 @@ export type SupernumbersControllerProps<BSchema extends BlockSchema> = {
  *
  * @example
  * ```tsx
- * useSupernumbers(editor, citationData, (blockId) => {
- *   openSidePanel(blockId)
+ * useSupernumbers(editor, citationData, (blockId, position) => {
+ *   openBacklinkSources(blockId, position)
  * })
  * ```
  */
 export function useSupernumbers<BSchema extends BlockSchema>(
   editor: BlockNoteEditor<BSchema>,
   data: SupernumbersData | null,
-  onSupernumberClick?: (blockId: string) => void,
+  onSupernumberClick?: (blockId: string, position: CitationClickPosition) => void,
 ): void {
   // Dispatch the latest data into the plugin whenever it changes.
   useEffect(() => {
@@ -63,7 +64,10 @@ export function useSupernumbers<BSchema extends BlockSchema>(
       if (blockId) {
         event.preventDefault()
         event.stopPropagation()
-        onSupernumberClick(blockId)
+        onSupernumberClick(blockId, {
+          clientX: badge.getBoundingClientRect().left,
+          clientY: badge.getBoundingClientRect().bottom,
+        })
       }
     }
 
@@ -92,7 +96,7 @@ export function useSupernumbers<BSchema extends BlockSchema>(
  * <SupernumbersController
  *   editor={editor}
  *   data={citationCounts}
- *   onSupernumberClick={(blockId) => openCitationsPanel(blockId)}
+ *   onSupernumberClick={(blockId, position) => openBacklinkSources(blockId, position)}
  * />
  * ```
  */

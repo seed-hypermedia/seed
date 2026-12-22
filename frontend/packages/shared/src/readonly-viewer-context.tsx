@@ -24,7 +24,6 @@ export interface ReadOnlyViewerProps {
   blockRange?: BlockRange
   onCopyBlockLink?: (blockId: string) => void
   onStartComment?: (blockId: string) => void
-  getBlockCommentCount?: (blockId: string) => number | undefined
   onCopyFragmentLink?: (blockId: string, rangeStart: number, rangeEnd: number) => void
   onComment?: (blockId: string, rangeStart: number, rangeEnd: number) => void
 }

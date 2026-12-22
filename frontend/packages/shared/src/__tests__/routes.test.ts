@@ -29,6 +29,23 @@ import {appRouteOfId} from '../utils/navigation'
 import {hypermediaUrlToRoute} from '../utils/url-to-route'
 
 const testDocId = hmId('testuid123')
+describe('block comments panel navigation', () => {
+  const route: NavRoute = {
+    key: 'document',
+    id: testDocId,
+    panel: {key: 'comments', id: testDocId, targetBlockId: 'block123'},
+  }
+
+  test('preserves the block filter when validating a route', () => {
+    expect(navRouteSchema.parse(route)).toEqual(route)
+  })
+
+  test('does not generate the retired block-discussions panel URL', () => {
+    const url = new URL(routeToUrl(route, {hostname: 'https://example.com'})!)
+    expect(url.searchParams.get('panel')).toBe('comments')
+  })
+})
+
 describe('expanded document panels', () => {
   const id = hmId('testuid123', {path: ['random', 'path'], version: 'version123'})
 

@@ -22,7 +22,7 @@ type BlockHighlightAction =
   | {type: 'clear'}
 
 /**
- * Build a `DecorationSet` that applies `className` to every `blockNode` whose
+ * Build a `DecorationSet` that applies attributes to every `blockNode` whose
  * `id` attribute is present in `blockIds`.
  */
 // A node that carries a block id we highlight. Either the blockNode
@@ -35,13 +35,13 @@ function isHighlightableBlock(node: ProseMirrorNode): boolean {
 function buildDecorations(
   doc: Parameters<typeof DecorationSet.create>[0],
   blockIds: string[],
-  className: string,
+  attrs: Record<string, string>,
 ): DecorationSet {
   const decorations: Decoration[] = []
 
   doc.descendants((node, pos) => {
     if (isHighlightableBlock(node) && blockIds.includes(node.attrs['id'] as string)) {
-      decorations.push(Decoration.node(pos, pos + node.nodeSize, {class: className}))
+      decorations.push(Decoration.node(pos, pos + node.nodeSize, attrs))
     }
   })
 
@@ -172,19 +172,26 @@ export function createBlockHighlightPlugin(): Plugin {
         if (action) {
           switch (action.type) {
             case 'focus':
-              return buildDecorations(tr.doc, [action.blockId], 'bn-block-highlight-focus')
+              return buildDecorations(tr.doc, [action.blockId], {class: 'bn-block-highlight-focus'})
 
             case 'rangeFocus': {
+              // Contract with useBlockScroll: mark completion even if the range
+              // is now empty, allowing navigation to fall back to the source block.
+              const resolved = buildDecorations(tr.doc, [action.blockId], {
+                'data-block-range': `${action.start}:${action.end}`,
+              })
               const found = findBlockContent(tr.doc, action.blockId)
-              if (!found) return DecorationSet.empty
+              if (!found) return resolved
               const from = codepointOffsetToPos(found.content, found.contentBeforePos, action.start)
               const to = codepointOffsetToPos(found.content, found.contentBeforePos, action.end)
-              if (to <= from) return DecorationSet.empty
-              return DecorationSet.create(tr.doc, [Decoration.inline(from, to, {class: 'bn-range-highlight-focus'})])
+              if (to <= from) return resolved
+              return resolved.add(tr.doc, [
+                Decoration.inline(from, to, {class: 'bn-range-highlight-focus', 'data-range-focus': 'true'}),
+              ])
             }
 
             case 'highlight':
-              return buildDecorations(tr.doc, action.blockIds, 'bn-block-highlight-citation')
+              return buildDecorations(tr.doc, action.blockIds, {class: 'bn-block-highlight-citation'})
 
             case 'clear':
               return DecorationSet.empty

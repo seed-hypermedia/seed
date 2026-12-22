@@ -816,11 +816,6 @@ export function getRoutePanelParam(route: NavRoute): string | null {
     return `comments/${panel.openComment}`
   }
 
-  // Priority 2: Encode targetBlockId into comments panel param
-  if (panel.key === 'comments' && panel.targetBlockId) {
-    return `comments/${panel.targetBlockId}`
-  }
-
   // Encode activity filter slug into panel param
   if (panel.key === 'activity') {
     const filterSlug = activityFilterToSlug((panel as {filterEventType?: string[]}).filterEventType)

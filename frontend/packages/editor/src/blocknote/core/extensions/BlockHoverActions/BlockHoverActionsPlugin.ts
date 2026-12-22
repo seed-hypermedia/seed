@@ -20,9 +20,9 @@ export type BlockHoverActionsState = {
 
 /** Callbacks supplied by the consuming app. */
 export type BlockHoverActionsCallbacks = {
-  /** Called when the user clicks "Copy block link" for the given blockId. */
+  /** Called when the user clicks "Copy link to block" for the given blockId. */
   onCopyBlockLink?: (blockId: string) => void
-  /** Called when the user clicks "Start comment" for the given blockId. */
+  /** Called when the user clicks "Comment on this block" for the given blockId. */
   onStartComment?: (blockId: string) => void
 }
 
@@ -136,6 +136,8 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
     this.pmView.dom.addEventListener('mouseleave', this.onMouseLeave)
     this.pmView.dom.addEventListener('focus', this.onFocus)
     this.pmView.dom.addEventListener('blur', this.onBlur)
+    this.pmView.dom.addEventListener('focusin', this.onBadgeFocus)
+    this.pmView.dom.addEventListener('focusout', this.onBadgeBlur)
     this.pmView.dom.addEventListener('pointerdown', this.onPointerDown)
     this.pmView.dom.addEventListener('pointerup', this.onPointerUp)
     this.pmView.dom.addEventListener('pointermove', this.onPointerMove)
@@ -545,6 +547,15 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
       return
     }
 
+    // A number is an explicit action target even while a text selection remains.
+    const supernumberBadge = event.target instanceof Element ? event.target.closest('.bn-supernumber-badge') : null
+    const supernumberBlockId = supernumberBadge instanceof HTMLElement ? supernumberBadge.dataset.blockId : undefined
+
+    if (supernumberBlockId) {
+      this.showState(this.blockStateFromBlockId(supernumberBlockId))
+      return
+    }
+
     const {selection} = this.pmView.state
     if (!selection.empty && !(selection instanceof NodeSelection)) {
       this.hide()
@@ -588,14 +599,6 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
       // but fall through to normal hover processing.
     }
 
-    const supernumberBadge = event.target instanceof Element ? event.target.closest('.bn-supernumber-badge') : null
-    const supernumberBlockId = supernumberBadge instanceof HTMLElement ? supernumberBadge.dataset.blockId : undefined
-
-    if (supernumberBlockId) {
-      this.showState(this.blockStateFromBlockId(supernumberBlockId))
-      return
-    }
-
     if (!contentElement) {
       if (this.keepHoverInCurrentRightGutter(event, true)) {
         return
@@ -624,6 +627,15 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
       return
     }
 
+    const focused = this.pmView.dom.ownerDocument.activeElement
+    if (
+      focused instanceof HTMLElement &&
+      ((focused.matches('.bn-supernumber-badge') && focused.dataset.blockId === this.currentState.blockId) ||
+        focused.closest('[data-bn-block-hover-actions="true"]'))
+    ) {
+      return
+    }
+
     const relatedTarget = event?.relatedTarget
     if (relatedTarget instanceof Element && relatedTarget.closest('[data-bn-block-hover-actions="true"]')) {
       return
@@ -642,6 +654,23 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
     if (this.isEditable()) {
       this.showState(this.selectionBlockState())
     }
+  }
+
+  onBadgeFocus = (event: FocusEvent) => {
+    if (this.isEditable()) return
+    const badge = event.target
+    if (
+      badge instanceof HTMLElement &&
+      badge.matches('.bn-supernumber-badge') &&
+      badge.closest('.ProseMirror') === this.pmView.dom &&
+      badge.dataset.blockId
+    ) {
+      this.showState(this.blockStateFromBlockId(badge.dataset.blockId))
+    }
+  }
+
+  onBadgeBlur = (event: FocusEvent) => {
+    if (event.target instanceof HTMLElement && event.target.matches('.bn-supernumber-badge')) this.onBlur(event)
   }
 
   onBlur = (event: FocusEvent) => {
@@ -682,6 +711,8 @@ class BlockHoverActionsView<BSchema extends BlockSchema> implements PluginView {
     this.pmView.dom.removeEventListener('mouseleave', this.onMouseLeave)
     this.pmView.dom.removeEventListener('focus', this.onFocus)
     this.pmView.dom.removeEventListener('blur', this.onBlur)
+    this.pmView.dom.removeEventListener('focusin', this.onBadgeFocus)
+    this.pmView.dom.removeEventListener('focusout', this.onBadgeBlur)
     this.pmView.dom.removeEventListener('pointerdown', this.onPointerDown)
     this.pmView.dom.removeEventListener('pointerup', this.onPointerUp)
     this.pmView.dom.removeEventListener('pointermove', this.onPointerMove)

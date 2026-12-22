@@ -89,17 +89,11 @@ function renderPositioner({
   onCopyBlockLink = () => {},
   onStartComment = () => {},
   isBlockReferenceable,
-  getCommentCount,
-  getCitationCount,
-  onOpenCitations,
   doc,
 }: {
   onCopyBlockLink?: (blockId: string) => void
   onStartComment?: (blockId: string) => void
   isBlockReferenceable?: (blockId: string) => boolean
-  getCommentCount?: (blockId: string) => number | undefined
-  getCitationCount?: (blockId: string) => number | undefined
-  onOpenCitations?: (blockId: string) => void
   doc?: {descendants: (callback: (node: any) => void | false) => void}
 } = {}) {
   const plugin = {
@@ -124,9 +118,6 @@ function renderPositioner({
         onCopyBlockLink={onCopyBlockLink}
         onStartComment={onStartComment}
         isBlockReferenceable={isBlockReferenceable}
-        getCommentCount={getCommentCount}
-        getCitationCount={getCitationCount}
-        onOpenCitations={onOpenCitations}
       />,
     )
   })
@@ -135,7 +126,7 @@ function renderPositioner({
 }
 
 describe('BlockHoverActionsPositioner', () => {
-  it('overlays actions on top of a supernumber badge', () => {
+  it('places actions below a supernumber badge so the number stays clickable', () => {
     const block = document.createElement('div')
     block.dataset.id = 'block-1'
     appendPublishedContent(block)
@@ -149,23 +140,31 @@ describe('BlockHoverActionsPositioner', () => {
     })
     block.appendChild(badge)
 
-    renderPositioner()
+    const onStartComment = vi.fn()
+    renderPositioner({onStartComment})
 
     act(() => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+    const copyButton = container.querySelector('[aria-label="Copy link to block"]') as HTMLElement
     const card = copyButton.parentElement as HTMLElement
     const wrapper = card.parentElement as HTMLElement
 
     expect(card.className).toContain('flex-col')
+    expect(card.querySelectorAll('button')).toHaveLength(2)
+    expect(card.textContent).toBe('')
     expect(wrapper.dataset.bnBlockHoverActions).toBe('true')
     expect(wrapper.style.zIndex).toBe('10')
     expect(wrapper.style.left).toBe('24px')
+    expect(wrapper.style.top).toBe('50px')
     expect(wrapper.style.paddingLeft).toBe('')
     expect(container.querySelector('[data-bn-block-hover-bridge="true"]')).toBeNull()
     expect(block.classList.contains('bn-block-hover-highlight')).toBe(true)
+    const commentButton = container.querySelector('[aria-label="Comment on this block"]') as HTMLButtonElement
+    expect(commentButton).not.toBeNull()
+    commentButton.click()
+    expect(onStartComment).toHaveBeenCalledWith('block-1')
   })
 
   it('pins the vertical actions inside the viewport when right placement would overflow', () => {
@@ -181,7 +180,7 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+    const copyButton = container.querySelector('[aria-label="Copy link to block"]') as HTMLElement
     const wrapper = copyButton.parentElement?.parentElement as HTMLElement
 
     expect(wrapper.style.right).toBe('4px')
@@ -236,8 +235,8 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    expect(container.querySelector('[aria-label="Copy block link"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Copy link to block"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Comment on this block"]')).not.toBeNull()
   })
 
   it('finds ProseMirror revisions inside the normal blockChildren document wrapper', () => {
@@ -275,8 +274,8 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    expect(container.querySelector('[aria-label="Copy block link"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Copy link to block"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Comment on this block"]')).not.toBeNull()
   })
 
   it('hides actions for blocks without a revision', () => {
@@ -293,8 +292,8 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    expect(container.querySelector('[aria-label="Copy block link"]')).toBeNull()
-    expect(container.querySelector('[aria-label="Start comment"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Copy link to block"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Comment on this block"]')).toBeNull()
   })
 
   it('shows actions for revised blocks that pass the caller-provided referenceable predicate', () => {
@@ -309,8 +308,8 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    expect(container.querySelector('[aria-label="Copy block link"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Copy link to block"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Comment on this block"]')).not.toBeNull()
   })
 
   it('lets the caller-provided predicate allow a block without a current revision', () => {
@@ -324,8 +323,8 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    expect(container.querySelector('[aria-label="Copy block link"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Copy link to block"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Comment on this block"]')).not.toBeNull()
   })
 
   it('keeps editor focus stable when pressing hover action buttons', () => {
@@ -342,57 +341,17 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+    const copyButton = container.querySelector('[aria-label="Copy link to block"]') as HTMLElement
     const mouseDown = new MouseEvent('mousedown', {bubbles: true, cancelable: true})
 
     expect(copyButton.dispatchEvent(mouseDown)).toBe(false)
     expect(mouseDown.defaultPrevented).toBe(true)
 
     copyButton.click()
-    ;(container.querySelector('[aria-label="Start comment"]') as HTMLElement).click()
+    ;(container.querySelector('[aria-label="Comment on this block"]') as HTMLElement).click()
 
     expect(onCopyBlockLink).toHaveBeenCalledWith('block-1')
     expect(onStartComment).toHaveBeenCalledWith('block-1')
-  })
-
-  it('renders the hovered block comment count under the comment button', () => {
-    const block = document.createElement('div')
-    block.dataset.id = 'block-1'
-    appendPublishedContent(block)
-    editorDom.appendChild(block)
-
-    renderPositioner({getCommentCount: (blockId) => (blockId === 'block-1' ? 147 : 0)})
-
-    act(() => {
-      listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
-    })
-
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="147 comments"]')?.textContent).toBe('147')
-  })
-
-  it('renders a citation action with the hovered block citation count', () => {
-    const block = document.createElement('div')
-    block.dataset.id = 'block-1'
-    appendPublishedContent(block)
-    editorDom.appendChild(block)
-    const onOpenCitations = vi.fn()
-
-    renderPositioner({
-      getCitationCount: (blockId) => (blockId === 'block-1' ? 14 : 0),
-      onOpenCitations,
-    })
-
-    act(() => {
-      listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
-    })
-
-    const button = container.querySelector('[aria-label="Open 14 citations"]') as HTMLElement
-    expect(button).not.toBeNull()
-    expect(button.textContent).toContain('14')
-
-    button.click()
-    expect(onOpenCitations).toHaveBeenCalledWith('block-1')
   })
 
   it('stops pointer down on the card so touch taps do not propagate to the editor surface', () => {
@@ -408,27 +367,11 @@ describe('BlockHoverActionsPositioner', () => {
       listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
     })
 
-    const commentButton = container.querySelector('[aria-label="Start comment"]') as HTMLElement
+    const commentButton = container.querySelector('[aria-label="Comment on this block"]') as HTMLElement
     const pointerDown = new PointerEvent('pointerdown', {bubbles: true, cancelable: true})
 
     expect(commentButton.dispatchEvent(pointerDown)).toBe(false)
     expect(pointerDown.defaultPrevented).toBe(true)
-  })
-
-  it('hides the comment count when the hovered block has no comments', () => {
-    const block = document.createElement('div')
-    block.dataset.id = 'block-1'
-    appendPublishedContent(block)
-    editorDom.appendChild(block)
-
-    renderPositioner({getCommentCount: () => 0})
-
-    act(() => {
-      listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 100)})
-    })
-
-    expect(container.querySelector('[aria-label="Start comment"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label$="comments"]')).toBeNull()
   })
 
   it('pins the vertical actions clear of the scroll-area vertical scrollbar', () => {
@@ -484,7 +427,7 @@ describe('BlockHoverActionsPositioner', () => {
         listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 682)})
       })
 
-      const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+      const copyButton = container.querySelector('[aria-label="Copy link to block"]') as HTMLElement
       const wrapper = copyButton.parentElement?.parentElement as HTMLElement
 
       expect(wrapper.style.right).toBe('16px')
@@ -548,7 +491,7 @@ describe('BlockHoverActionsPositioner', () => {
         listeners[0]({show: true, blockId: 'block-1', referenceRect: rect(30, 860)})
       })
 
-      const copyButton = container.querySelector('[aria-label="Copy block link"]') as HTMLElement
+      const copyButton = container.querySelector('[aria-label="Copy link to block"]') as HTMLElement
       const wrapper = copyButton.parentElement?.parentElement as HTMLElement
 
       expect(wrapper.style.right).toBe('314px')
