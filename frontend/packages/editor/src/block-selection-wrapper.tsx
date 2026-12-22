@@ -1,5 +1,6 @@
 import {cn} from '@shm/ui/utils'
 import {useEffect, useState} from 'react'
+import {SHOW_BLOCK_MENUS_ON_HOVER} from './block-menu'
 import {selectBlockNodeById} from './block-utils'
 import type {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import type {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
@@ -119,7 +120,11 @@ export function BlockSelectionWrapper({
   return (
     <div
       contentEditable={keepEditable ? undefined : false}
-      className={cn(className, selected && 'bn-media-selected')}
+      className={cn(
+        className,
+        selected && 'bn-media-selected',
+        SHOW_BLOCK_MENUS_ON_HOVER && !selected && 'bn-hover-menus',
+      )}
       onMouseDownCapture={selectOnMouseDown ? handleMouseDownCapture : undefined}
     >
       {children}

@@ -49,7 +49,6 @@ vi.mock('./draft-actions-context', () => ({
 
 vi.mock('./block-selection-wrapper', () => ({
   BlockSelectionWrapper: ({children}: any) => <div contentEditable={false}>{children}</div>,
-  useIsBlockSelected: () => false,
 }))
 
 vi.mock('./media-container', () => ({
@@ -84,8 +83,8 @@ vi.mock('@shm/ui/embed-views', () => ({
   BlockEmbedLink: () => <div data-testid="block-embed-link" />,
 }))
 
-// SubdocumentMenu (the document embed "..." menu) now mounts whenever the card
-// is present so it can reveal on hover; stub its leaf data hooks so it renders a
+// SubdocumentMenu (the document embed "..." menu) appears on all embed views.
+// Stub its leaf data hooks so it renders a
 // closed dropdown without a QueryClient/route/actions provider.
 vi.mock('@shm/shared/models/entity', () => ({
   useResolvedHmId: (url: string) => ({id: unpackHmId(url), isLoading: false, error: null}),
@@ -212,7 +211,9 @@ function renderDraftEmbed({
   clearLastCreatedInlineDraftId?: any
   parentHandlers?: HTMLAttributes<HTMLDivElement>
 } = {}) {
+  editorGateMock.current = {canEdit: true, isEditing: true, beginEditIfNeeded: vi.fn()}
   const editor = {
+    renderType: 'document',
     updateBlock: vi.fn(),
     insertBlocks: vi.fn(),
     removeBlocks: vi.fn(),
@@ -274,20 +275,22 @@ describe('EmbedBlock card navigation mode', () => {
     )
   }
 
-  it.each(['viewer', 'embed'] as const)(
-    'keeps the %s menu read-only inside an actively edited document',
-    async (renderType) => {
-      renderEmbedBlock({canEdit: true, isEditing: true, renderType})
+  for (const renderType of ['viewer', 'embed'] as const) {
+    it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+      `keeps the %s menu read-only in a nested ${renderType} inside an actively edited document`,
+      async (view) => {
+        renderEmbedBlock({canEdit: true, isEditing: true, renderType, view})
 
-      const trigger = container.querySelector('[aria-label="Subdocument options"]')!
-      await act(async () => {
-        trigger.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, cancelable: true}))
-      })
-      expect(Array.from(document.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual([
-        'Open document',
-      ])
-    },
-  )
+        const trigger = container.querySelector('[aria-label="Subdocument options"]')!
+        await act(async () => {
+          trigger.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, cancelable: true}))
+        })
+        expect(Array.from(document.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual([
+          'Open document',
+        ])
+      },
+    )
+  }
 
   it('keeps title-link navigation while editing: the title opens on first click, the body selects', () => {
     renderEmbedBlock({canEdit: true, isEditing: true, view: 'Card'})

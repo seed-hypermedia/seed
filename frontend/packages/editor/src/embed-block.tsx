@@ -38,7 +38,8 @@ import {
   useState,
 } from 'react'
 import {createPortal} from 'react-dom'
-import {BlockSelectionWrapper, isBlockSelected, useIsBlockSelected} from './block-selection-wrapper'
+import {canEditBlock} from './block-menu'
+import {BlockSelectionWrapper, isBlockSelected} from './block-selection-wrapper'
 import {selectBlockNodeById} from './block-utils'
 import {Block, BlockNoteEditor} from './blocknote'
 import {createReactBlockSpec} from './blocknote/react'
@@ -118,6 +119,8 @@ function DraftEmbedPlaceholder({
   editor: BlockNoteEditor<HMBlockSchema>
   blockId: string
 }) {
+  const gate = useEditorGate()
+  const canEdit = canEditBlock(editor, gate.canEdit)
   const draftActions = useDraftActions()
   const draftQuery = draftActions?.useInlineDraft(draftId)
   const draft = draftQuery?.data
@@ -283,7 +286,7 @@ function DraftEmbedPlaceholder({
         badges={<DraftBadge className="mt-1" />}
         actions={
           // Stop clicks on the menu from bubbling to the card's open-draft handler.
-          <div onClick={(e) => e.stopPropagation()}>
+          <div className="bn-block-menu" onClick={(e) => e.stopPropagation()}>
             <OptionsDropdown
               align="end"
               side="top"
@@ -296,7 +299,7 @@ function DraftEmbedPlaceholder({
                   disabled: !draftActions?.onOpenDraft || !draft,
                   onClick: () => void handleOpen(),
                 },
-                ...(draftActions?.onMoveDraft
+                ...(canEdit && draftActions?.onMoveDraft
                   ? [
                       {
                         key: 'move',
@@ -307,13 +310,18 @@ function DraftEmbedPlaceholder({
                       },
                     ]
                   : []),
-                {
-                  key: 'remove',
-                  label: 'Remove card',
-                  icon: <Trash2 className="size-4" />,
-                  variant: 'destructive',
-                  onClick: () => editor.removeBlocks([blockId]),
-                },
+                canEdit
+                  ? {
+                      key: 'remove',
+                      label: 'Remove card',
+                      icon: <Trash2 className="size-4" />,
+                      variant: 'destructive',
+                      onClick: () => {
+                        gate.beginEditIfNeeded()
+                        editor.removeBlocks([blockId])
+                      },
+                    }
+                  : null,
               ]}
             />
           </div>
@@ -396,17 +404,14 @@ function EmbedRenderer({block, editor}: DisplayComponentProps) {
 
 const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   const gate = useEditorGate()
-  // Read-only comments and embeds can live inside an actively edited document.
-  const readOnly = editor.renderType === 'viewer' || editor.renderType === 'embed'
-  const canEdit = !readOnly && (editor.commentEditor ? editor.isEditable : gate.canEdit)
-  const isEditing = !readOnly && (editor.commentEditor ? editor.isEditable : gate.isEditing)
-  const isSelected = useIsBlockSelected(editor, block)
+  const canEdit = canEditBlock(editor, gate.canEdit)
+  const isEditing = canEdit && (editor.commentEditor || gate.isEditing)
   const anchor = useRef<HTMLDivElement>(null)
   const [settingsOpen, setSettingsOpen] = useState(
     (block.props.defaultOpen === 'true' || block.props.defaultOpen === 'button') && !block.props.url,
   )
   // Document writers can start editing from the menu. Nested viewers and
-  // read-only cards still get the embed menu, without block mutations.
+  // read-only blocks still get the embed menu, without block mutations.
   const openSettings = canEdit ? () => setSettingsOpen(true) : undefined
   const closeSettings = (selection?: PartialBlock<HMBlockSchema>) => {
     setSettingsOpen(false)
@@ -426,8 +431,12 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
         block={block}
         mediaType="embed"
         assign={assign}
-        // Empty content or discussions still need room for the floating menu.
-        className={block.props.view === 'Comments' || block.props.view === 'Content' ? 'embed min-h-9' : undefined}
+        // Keep the floating trigger clear of long titles and fragment expand buttons.
+        className={
+          block.props.url && block.props.view !== 'Card'
+            ? cn('embed min-h-9 pr-10', block.props.view === 'Link' && 'justify-center')
+            : undefined
+        }
       >
         {!block.props.url ? (
           <div
@@ -444,14 +453,7 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             titleLinkOnly={canEdit}
             parentBlockId={block.props.parentBlockId || null}
             renderCardMenu={(props) => (
-              <SubdocumentMenu
-                {...props}
-                anchor={anchor}
-                onEdit={openSettings}
-                editor={editor}
-                block={block}
-                isSelected={isSelected}
-              />
+              <SubdocumentMenu {...props} anchor={anchor} onEdit={openSettings} editor={editor} block={block} />
             )}
             block={{
               id: block.id,
@@ -466,14 +468,8 @@ const EmbedDisplay = ({editor, block, assign}: DisplayComponentProps) => {
             }}
           />
         )}
-        {openSettings && block.props.url && block.props.view !== 'Card' ? (
-          <FloatingEmbedActions
-            anchor={anchor}
-            editor={editor}
-            block={block}
-            isSelected={isSelected}
-            onEdit={openSettings}
-          />
+        {block.props.url && block.props.view !== 'Card' ? (
+          <FloatingEmbedActions anchor={anchor} editor={editor} block={block} onEdit={openSettings} />
         ) : null}
       </MediaContainer>
       {settingsOpen && canEdit && isEditing && (
@@ -495,13 +491,11 @@ function FloatingEmbedActions({
   onEdit,
   editor,
   block,
-  isSelected,
 }: {
   editor: BlockNoteEditor<HMBlockSchema>
   block: Block<HMBlockSchema>
-  isSelected: boolean
   anchor: RefObject<HTMLDivElement>
-  onEdit: () => void
+  onEdit?: () => void
 }) {
   const url = block.props.url as string
   const parentDocumentId = useContainingDocumentId()
@@ -509,16 +503,14 @@ function FloatingEmbedActions({
   const docResource = useResource(docId ?? undefined)
   const doc = docResource.data?.type === 'document' ? docResource.data.document : null
 
-  const actions = {anchor, onEdit, editor, block, isSelected}
+  const actions = {anchor, onEdit, editor, block}
 
   return (
     <div
       contentEditable={false}
       className={cn(
-        'bg-background absolute right-1 z-10 flex items-center rounded-md',
+        'absolute right-1 z-10 flex items-center',
         block.props.view === 'Link' ? 'top-1/2 -translate-y-1/2' : 'top-1',
-        'opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100',
-        isSelected && 'opacity-100',
       )}
     >
       {docId && docResource.data?.type !== 'comment' ? (

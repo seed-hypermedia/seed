@@ -10,10 +10,10 @@ import {type MenuItemType, OptionsDropdown} from '@shm/ui/options-dropdown'
 import {ExternalLink as ExternalLinkIcon, GitFork, Settings2, Trash2} from 'lucide-react'
 import {type RefObject, useRef, useState} from 'react'
 import {EmbedSettings} from './embed-settings'
+import {useBlockLinkItem} from './block-link-item'
 import type {DisplayComponentProps} from './media-render'
 
 type MenuProps = DisplayComponentProps & {
-  isSelected?: boolean
   label?: string
   anchor: RefObject<HTMLDivElement>
   // Omit for read-only blocks to show only the permitted document actions.
@@ -55,11 +55,12 @@ export function ActionDropdown({
   anchor,
   onEdit,
   onRemoveMention,
-  isSelected,
   label = 'Subdocument options',
   documentItems = [],
-}: MenuProps & {documentItems?: MenuItemType[]}) {
+  sourceUrl,
+}: MenuProps & {documentItems?: MenuItemType[]; sourceUrl?: string}) {
   const gate = useEditorGate()
+  const copyLink = useBlockLinkItem({editor, block}, sourceUrl)
   // A comment composer edits its own draft, independently of its parent document.
   const begin = () => {
     if (!editor.commentEditor && !onRemoveMention) gate.beginEditIfNeeded()
@@ -98,12 +99,18 @@ export function ActionDropdown({
     })
   }
 
+  // Web links and self-referencing queries don't have a separate document menu.
+  if (!allItems.length) {
+    if (!copyLink) return null
+    allItems.push(copyLink)
+  }
+
   const card = block.props.view === 'Card'
   return (
     <div
       ref={anchor}
       data-embed-actions=""
-      className="flex w-fit"
+      className={cn('flex w-fit', !onRemoveMention && 'bn-block-menu')}
       onClick={(event) => event.stopPropagation()}
       onMouseDown={(event) => event.stopPropagation()}
     >
@@ -113,15 +120,18 @@ export function ActionDropdown({
         ariaLabel={label}
         menuItems={allItems}
         onCloseAutoFocus={onCloseAutoFocus}
-        hiddenUntilItemHover={card && !isSelected}
-        className="focus-within:opacity-100"
         contentClassName={cn(
           'w-[min(254px,calc(100vw-24px))] rounded-xl p-1.5 shadow-lg [&_[role=menuitem]]:min-h-10 [&_[role=menuitem]]:gap-2.5 [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:px-3 [&_[role=menuitem]_svg]:text-current',
           onRemoveMention && 'link-preview-toolbar z-[10000]',
         )}
         button={
           card || block.type === 'button' ? undefined : (
-            <Button variant="ghost" size="icon" className="size-7" aria-label={label}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn('size-7', block.type === 'embed' && block.props.view !== 'Collection' && 'bg-background')}
+              aria-label={label}
+            >
               <MoreHorizontal className="size-3.5" />
             </Button>
           )
@@ -138,7 +148,8 @@ export function BlockActions({
   block,
   label,
   target,
-}: DisplayComponentProps & {label: string; target: UnpackedHypermediaId | null}) {
+  canEdit,
+}: DisplayComponentProps & {label: string; target: UnpackedHypermediaId | null; canEdit: boolean}) {
   const anchor = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const container = useContainingDocumentId()
@@ -150,16 +161,16 @@ export function BlockActions({
     block,
     label,
     anchor,
-    onEdit: () => setOpen(true),
+    onEdit: canEdit ? () => setOpen(true) : undefined,
   }
   return (
     <>
       {externalSource && doc ? (
         <SubdocumentMenu {...props} docId={externalSource} doc={doc} />
       ) : (
-        <ActionDropdown {...props} />
+        <ActionDropdown {...props} sourceUrl={target?.id} />
       )}
-      {open && (
+      {open && canEdit && (
         <EmbedSettings
           editing
           editor={editor}

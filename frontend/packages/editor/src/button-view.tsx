@@ -5,6 +5,7 @@ import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {SizableText} from '@shm/ui/text'
 import {cn} from '@shm/ui/utils'
+import {canEditBlock} from './block-menu'
 import {BlockActions} from './embed-actions'
 import type {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import type {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
@@ -52,8 +53,9 @@ export function ButtonBlockView({
   // Navigate when the document is being viewed (read-only). In edit mode the
   // click should select/focus the block instead, mirroring `embed-block.tsx`.
   const navigateOnClick = editor.commentEditor ? !editor.isEditable : !canEdit || !isEditing
-  const showActions = editor.commentEditor ? editor.isEditable : canEdit && editor.renderType === 'document'
+  const canEditButton = canEditBlock(editor, canEdit)
   const url = block.props.url
+  const showActions = canEditButton || !!url
   const color = block.props.color
   // In read/view mode navigate to the URL. In edit mode the <button> face
   // swallows the mousedown before ProseMirror (tiptap NodeView.stopEvent), so
@@ -98,7 +100,13 @@ export function ButtonBlockView({
         </Button>
       </div>
       {showActions && (
-        <BlockActions editor={editor} block={block} label="Button options" target={url ? unpackHmId(url) : null} />
+        <BlockActions
+          canEdit={canEditButton}
+          editor={editor}
+          block={block}
+          label="Button options"
+          target={url ? unpackHmId(url) : null}
+        />
       )}
     </BlockSelectionWrapper>
   )

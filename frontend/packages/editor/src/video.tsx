@@ -507,7 +507,6 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
   }
 
   const isDirectVideo = !!(block.props.displaySrc || isIpfsUrl(block.props.url || ''))
-  const canAuthor = editor.renderType !== 'viewer' && (canEdit || editor.isEditable)
   const supportsVideoLightbox =
     isDirectVideo && !!videoSrc && (editor.renderType === 'viewer' || editor.renderType === 'document')
   const videoLabel = block.props.name ? `Open video in gallery: ${block.props.name}` : 'Open video in gallery'
@@ -529,10 +528,9 @@ const VideoDisplay = ({editor, block, assign}: DisplayComponentProps) => {
       aria-haspopup="dialog"
       aria-label={videoLabel}
       className={cn(
-        'absolute top-2 z-20 inline-flex size-9 items-center justify-center rounded-full',
+        'absolute top-2 right-14 z-20 inline-flex size-9 items-center justify-center rounded-full',
         'border border-white/20 bg-black/55 text-white shadow-lg backdrop-blur-md transition-opacity',
         'hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
-        canAuthor ? 'right-12' : 'right-2',
         editor.isEditable
           ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
           : 'opacity-90 hover:opacity-100',

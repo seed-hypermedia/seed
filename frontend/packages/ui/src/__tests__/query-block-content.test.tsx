@@ -118,7 +118,7 @@ describe('QueryBlockContent controls', () => {
     expect(container.querySelector('[data-query-block-toolbar]')).not.toBeNull()
   })
 
-  it('drops the toolbar but keeps the results when controls are turned off', () => {
+  it('keeps the block menu and results but hides view controls when the toolbar is off', () => {
     act(() => {
       root.render(
         <QueryBlockContent
@@ -127,12 +127,14 @@ describe('QueryBlockContent controls', () => {
           accountsMetadata={{}}
           showControls={false}
           toolbarActions={<button type="button">View options</button>}
+          blockActions={<button type="button">Collection options</button>}
         />,
       )
     })
 
     expect(container.querySelector('[data-query-block-toolbar]')).toBeNull()
     expect(container.textContent).not.toContain('View options')
+    expect(container.textContent).toContain('Collection options')
     expect(container.textContent).toContain('Item 0')
     expect(container.textContent).toContain('Item 1')
   })

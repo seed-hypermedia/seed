@@ -91,10 +91,14 @@ export function CollectionView({block, editor}: DisplayComponentProps) {
     return (
       <QueryBlockContent
         showControls={showControls}
-        toolbarActions={
-          canEdit ? (
-            <BlockActions editor={editor} block={block} target={queryTargetId} label="Collection options" />
-          ) : undefined
+        blockActions={
+          <BlockActions
+            canEdit={canEdit}
+            editor={editor}
+            block={block}
+            target={queryTargetId}
+            label="Collection options"
+          />
         }
         items={sortedItems}
         style={style}

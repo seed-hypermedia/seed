@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test'
+import {SHOW_BLOCK_MENUS_ON_HOVER} from '../../src/block-menu'
 
 /**
  * Embed-card selection UX, verified against the REAL DocumentEditor driven by
@@ -554,6 +555,65 @@ test.describe('Document embed settings', () => {
       await expect(page.locator('body')).not.toHaveAttribute('data-deleted', 'true')
     })
   }
+
+  for (const mode of ['reader', 'writer', 'editing']) {
+    test(`applies the block menu visibility setting in ${mode} mode`, async ({page}) => {
+      await page.setViewportSize({width: 1100, height: 2100})
+      await setupRealEditor(page, {
+        fixture: 'allBlocks',
+        readOnly: mode === 'reader',
+        startEditing: mode === 'editing',
+      })
+      for (const name of [
+        'Subdocument options',
+        'Draft options',
+        'Button options',
+        'Collection options',
+        'Image options',
+        'Video options',
+      ]) {
+        await page.mouse.move(1, 1)
+        const trigger = page.getByRole('button', {name, exact: true})
+        await expect(trigger).toBeVisible()
+        // Playwright's toBeVisible() alone also accepts fully transparent controls.
+        const visible = () => trigger.evaluate((el) => el.checkVisibility({checkOpacity: true}))
+        expect(await visible(), name).toBe(!SHOW_BLOCK_MENUS_ON_HOVER)
+        await trigger.hover()
+        expect(await visible(), name).toBe(true)
+      }
+    })
+  }
+
+  test('limits reader menus to document, draft and copy actions', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'allBlocks', documentActions: true, readOnly: true})
+    for (const [name, expected] of [
+      ['Button options', documentActions],
+      ['Draft options', ['Open draft']],
+      ['Collection options', ['Copy link']],
+      ['Image options', ['Copy block link']],
+      ['Video options', ['Copy block link']],
+    ] as const) {
+      await page.getByRole('button', {name, exact: true}).click()
+      const items = page.getByRole('menuitem')
+      await expect(items).toHaveText([...expected])
+      if (expected[0] === 'Copy block link') await items.click()
+      else await page.keyboard.press('Escape')
+      await expect(items).toHaveCount(0)
+    }
+    expect(await page.evaluate(() => window.TEST_BLOCK_TOOL_CALLS.copyLink.map((call) => call.blockId))).toEqual([
+      'blk-image',
+      'blk-video',
+    ])
+    expect(await page.evaluate(() => window.TEST_EDITOR.isEditable())).toBe(false)
+  })
+
+  test('keeps the collection menu available to readers without granting block edits', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'collectionAtEnd', documentActions: true, readOnly: true})
+    const trigger = page.getByRole('button', {name: 'Collection options'})
+    expect(await trigger.evaluate((el) => el.checkVisibility({checkOpacity: true}))).toBe(!SHOW_BLOCK_MENUS_ON_HOVER)
+    await trigger.click()
+    await expect(page.getByRole('menuitem')).toHaveText(documentActions)
+  })
 
   test('offers only document actions when the containing document is read-only', async ({page}) => {
     await setupRealEditor(page, {fixture: 'embedCard', documentActions: true, readOnly: true})

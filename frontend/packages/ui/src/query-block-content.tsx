@@ -122,6 +122,8 @@ function createQueryTableState(
 export interface QueryBlockContentProps {
   /** Existing collection view and settings controls, shown after the search controls. */
   toolbarActions?: ReactNode
+  /** The block menu stays available even when the space hides collection controls. */
+  blockActions?: ReactNode
   /** Whether to show the toolbar of search, filter, sort and view controls. Defaults to true. */
   showControls?: boolean
   items: HMDocumentInfo[]
@@ -163,6 +165,7 @@ export interface QueryBlockContentProps {
 /** Renders collection controls and results while retaining viewer state across view changes. */
 export function QueryBlockContent({
   toolbarActions,
+  blockActions,
   showControls = true,
   items,
   style,
@@ -352,7 +355,14 @@ export function QueryBlockContent({
     >
       {showControls ? (
         <QueryBlockToolbar
-          actions={toolbarActions}
+          actions={
+            toolbarActions || blockActions ? (
+              <>
+                {toolbarActions}
+                {blockActions}
+              </>
+            ) : null
+          }
           documentCount={usesRemoteViewerQuery ? totalMatches ?? items.length : filteredItems.length}
           descriptors={descriptors}
           items={items}
@@ -373,6 +383,8 @@ export function QueryBlockContent({
           loadedCount={filteredItems.length}
           isUpdating={isUpdating}
         />
+      ) : blockActions ? (
+        <div className="flex justify-end px-2 pt-2 empty:hidden @sm/collection:px-4">{blockActions}</div>
       ) : null}
       {items.length === 0 && isDiscovering ? (
         <div className="bg-background text-muted-foreground flex items-center gap-2 rounded-lg p-4 font-sans">
