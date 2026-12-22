@@ -1522,9 +1522,16 @@
         "error?": "string",
         "id": "string",
         "input": "unknown",
+        "origin?": "AppToolCallOrigin",
         "output?": "unknown",
         "toolId": "string",
         "toolVersion?": "string"
+      }
+    },
+    "AppToolCallOrigin": {
+      "fields": {
+        "documentId": "string",
+        "kind": "\"agent\" | \"trigger\""
       }
     },
     "AppToolTestInfo": {
