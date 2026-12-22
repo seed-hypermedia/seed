@@ -55,6 +55,7 @@ CREATE TABLE agents (
     id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL REFERENCES accounts (id),
     definition_cbor BLOB NOT NULL,
+    app_private_config_ciphertext BLOB,
     state_dir TEXT NOT NULL,
     status TEXT NOT NULL,
     -- 1 when any signed account may read the agent (definition, memory, tools, sessions) by id.
