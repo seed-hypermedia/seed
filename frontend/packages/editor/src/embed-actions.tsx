@@ -43,7 +43,7 @@ export function SubdocumentMenu({docId, doc, relocationOrigin, ...props}: Docume
       },
     },
     ...baseItems
-      .filter(({key}) => ['versions', 'copy-link', 'move', 'republish', 'export', 'directory'].includes(key))
+      .filter(({key}) => ['versions', 'copy-link', 'move', 'republish', 'export'].includes(key))
       .map((item) => (item.key === 'republish' ? {...item, icon: <GitFork className="size-4" />} : item)),
   ]
   return <ActionDropdown {...props} documentItems={documentItems} />

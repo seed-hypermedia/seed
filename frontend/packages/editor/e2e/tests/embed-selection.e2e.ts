@@ -676,15 +676,7 @@ test.describe('Document embed settings', () => {
     await expect(page.getByTestId('hm-link-preview')).toHaveCount(0)
   })
 
-  const documentActions = [
-    'Open document',
-    'Versions history',
-    'Copy link',
-    'Move',
-    'Republish',
-    'Export document',
-    'Sub documents',
-  ]
+  const documentActions = ['Open document', 'Versions history', 'Copy link', 'Move', 'Republish', 'Export document']
 
   for (const startEditing of [false, true]) {
     test(`shows the same embed menu and removes only the block while ${startEditing ? 'editing' : 'reading'}`, async ({
@@ -758,6 +750,14 @@ test.describe('Document embed settings', () => {
     expect(await trigger.evaluate((el) => el.checkVisibility({checkOpacity: true}))).toBe(!SHOW_BLOCK_MENUS_ON_HOVER)
     await trigger.click()
     await expect(page.getByRole('menuitem')).toHaveText(documentActions)
+  })
+
+  test('keeps versions history as the only default action on collection result cards', async ({page}) => {
+    await setupRealEditor(page, {fixture: 'externalQueryAtEnd', readOnly: true})
+    const options = page.getByTestId('collection-results').getByRole('button', {name: 'Open options'}).first()
+    await options.hover()
+    await options.click()
+    await expect(page.getByRole('menuitem')).toHaveText(['Versions history'])
   })
 
   test('offers only document actions when the containing document is read-only', async ({page}) => {
@@ -914,13 +914,7 @@ test.describe('Embed card selection (real DocumentEditor + machine)', () => {
       right = box.x
     }
     await menu.click()
-    await expect(page.getByRole('menuitem')).toHaveText([
-      'Edit embed',
-      'Open document',
-      'Versions history',
-      'Sub documents',
-      'Remove',
-    ])
+    await expect(page.getByRole('menuitem')).toHaveText(['Edit embed', 'Open document', 'Versions history', 'Remove'])
     await page.getByRole('menuitem', {name: 'Edit embed'}).click()
     const dialog = page.getByRole('dialog', {name: 'Edit Embed'})
     await expect(dialog.getByRole('combobox', {name: 'From'})).toBeFocused()

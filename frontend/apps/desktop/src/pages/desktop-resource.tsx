@@ -112,7 +112,7 @@ import {toast} from '@shm/ui/toast'
 import {useAppDialog} from '@shm/ui/universal-dialog'
 import type {AttributeAutocomplete, AttributeSuggestionKind} from '@shm/ui/value-editor'
 import {useMutation, useQuery} from '@tanstack/react-query'
-import {Copy, FileInput, Globe, History, Layers, LayoutList, Split} from 'lucide-react'
+import {Copy, FileInput, Globe, History, LayoutList, Split} from 'lucide-react'
 import {nanoid} from 'nanoid'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {fromPromise} from 'xstate'
@@ -1184,13 +1184,6 @@ export default function DesktopResourcePage() {
         panel: createDocumentVersionsPanelRoute(docId),
       })
     },
-  })
-
-  menuItems.push({
-    key: 'directory',
-    label: 'Sub documents',
-    icon: <Layers className="size-4" />,
-    onClick: () => navigate({key: 'directory', id: docId}),
   })
 
   menuItems.push({

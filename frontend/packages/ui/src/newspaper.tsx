@@ -23,7 +23,7 @@ import {
 } from '@shm/shared/utils/document-actions'
 import {createWebHMUrl, getVersionHeads, hmIdToURL} from '@shm/shared/utils/entity-id-url'
 import {useNavigate} from '@shm/shared/utils/navigation'
-import {Copy, FileText, Forward, GitCompareArrows, History, Layers, MessageSquare, Pencil, Split} from 'lucide-react'
+import {Copy, FileText, Forward, GitCompareArrows, History, MessageSquare, Pencil, Split} from 'lucide-react'
 import {HTMLAttributes, ReactNode, useMemo} from 'react'
 import {Button} from './button'
 import {createCopyLinkMenuItem, getWebCopyLinkHostname} from './copy-link-menu'
@@ -171,15 +171,6 @@ export function useDocumentCardMenuItems(
         },
       })
     }
-    items.push({
-      key: 'directory',
-      label: 'Sub documents',
-      icon: <Layers className="size-4" />,
-      onClick: (e) => {
-        e?.stopPropagation()
-        navigate({key: 'directory', id: docId} as any)
-      },
-    })
     if (actions.onDeleteDocument && isOwner && hasPath) {
       items.push({
         key: 'delete',
