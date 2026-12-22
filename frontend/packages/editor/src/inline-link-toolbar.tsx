@@ -83,6 +83,7 @@ export function InlineLinkToolbar({link, editor, openUrl, id, title, siteUrl, ve
           text={link.text}
           url={link.url}
           address={address}
+          onEdit={(url, text) => editor.hyperlinkToolbar?.editInlineLink(url, text)}
           onSave={(url, text) => finish(saveInlineLink(view.state, link, url, text))}
         />
       ) : (

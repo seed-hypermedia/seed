@@ -1,4 +1,4 @@
-import type {HMBlockChildrenType, HMBlockTextAlignment} from './hm-types'
+import type {HMBlockChildrenType, HMBlockDisplaySize, HMBlockTextAlignment, HMEmbedView} from './hm-types'
 
 export type EditorBlock =
   | EditorParagraphBlock
@@ -105,14 +105,15 @@ export interface EditorFileBlock extends EditorBaseBlock {
 
 export interface EditorButtonBlock extends EditorBaseBlock {
   type: 'button'
-  props: MediaBlockProps
+  props: MediaBlockProps & {color?: string; size?: HMBlockDisplaySize | ''}
   content: Array<HMInlineContent>
 }
 
 export interface EditorEmbedBlock extends EditorBaseBlock {
   type: 'embed'
   props: EditorBlockProps & {
-    view: 'Content' | 'Card'
+    view: HMEmbedView
+    size?: HMBlockDisplaySize | ''
     url: string
     /** References a child draft while it is unpublished; stripped at the publish boundary. */
     draftId?: string

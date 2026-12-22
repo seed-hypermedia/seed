@@ -84,7 +84,7 @@ The protocol defines a strict set of fifteen types, the [core block](../block/co
 | [Video](../block/video.md) | link | `width`, `name`, `autoplay`, `loop`, `muted` | an `ipfs://` file or a supported web video URL <!-- id:Ix7PVp-r --> |
 | [File](../block/file.md) | link (`ipfs://`) | `name`, `size` | any attachment <!-- id:eC1ljFnC --> |
 | [Button](../block/button.md) | text is the label, link | `name`, `alignment` (`flex-start`, `center`, `flex-end`) | <!-- id:2AaTnHtV --> |
-| [Embed](../block/embed.md) | link (`hm://`) | `view` | another document, block or discussion, shown in place <!-- id:x1mftSFm --> |
+| [Embed](../block/embed.md) | link (`hm://`) | `view`, `size` | another document, block or discussion, shown in place <!-- id:x1mftSFm --> |
 | [WebEmbed](../block/web-embed.md) | link (`https://`) |  | an external page, tweet or post <!-- id:6PakYdG_ --> |
 | [Nostr](../block/nostr.md) | link (`nostr:`) |  | a Nostr event <!-- id:gJ48aXhU --> |
 | [Table](../block/table.md) |  |  | the container of a table <!-- id:_rGZQo9Z --> |
@@ -122,7 +122,7 @@ A `Query` block is a live listing. The author stores a [query](../query.md), and
 
 The block's own attributes choose the presentation. [style](../query/style.md) is `Card`, `List` or `Table`. `columnCount` is the number of card columns. `banner` shows the first result as a banner above the rest. [table config](../query/table-config.md) remembers which columns are visible in the table view and how wide they are. <!-- id:cxzenQBe -->
 
-The query object carries no filters. Attribute filters such as "status is Done" live in the [Seed API](../build/web-api.md)'s `QueryDocuments` request and the Explore grammar, described in [the query grammar](../build/query-grammar.md). A query block resolves through the same daemon listing and returns each document's info and [metadata](../metadata.md). That is why a folder page is usually one query block over its own children. <!-- id:ndrQtVsj -->
+The query object can filter results by author. Attribute filters such as "status is Done" live in the [Seed API](../build/web-api.md)'s `QueryDocuments` request and the Explore grammar, described in [the query grammar](../build/query-grammar.md). A query block resolves through the same daemon listing and returns each document's info and [metadata](../metadata.md). That is why a folder page is usually one query block over its own children. <!-- id:ndrQtVsj -->
 
 ## Collections <!-- id:HWyyW7c4 -->
 

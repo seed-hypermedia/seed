@@ -2,11 +2,22 @@ import {
   BUILTIN_METADATA_KEYS,
   SCHEMA_BINDING_METADATA_KEYS,
   type HMDocumentInfo,
+  type HMQueryFilter,
   type HMQueryBlockInput,
   type HMQueryBlockFilterOptions,
 } from '@seed-hypermedia/client/hm-types'
 import {normalizeDate} from '../utils/date'
 import {unpackHmId} from '../utils/entity-id-url'
+
+// Apply saved filters before calculating a viewer's available filters or limit.
+export function filterQueryResults(entries: HMDocumentInfo[], filters: HMQueryFilter[] | undefined): HMDocumentInfo[] {
+  if (!filters?.length) return entries
+
+  const authorUids = filters.map((filter) => filter.uid).filter(Boolean)
+  if (!authorUids.length) return entries
+
+  return entries.filter((entry) => authorUids.some((uid) => entry.authors.includes(uid)))
+}
 
 /** Display names for Hypermedia references stored in metadata values, keyed by ref key. */
 export type QueryBlockRefLabels = Map<string, string>

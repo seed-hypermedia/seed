@@ -131,6 +131,8 @@ export type HMBlockButton = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** Alternative label for the button. */
     name?: string
+    /** Button size. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
     /** Horizontal position of the button in its column. */
     alignment?: HMBlockButtonAlignment
   } & {[key: string]: unknown}
@@ -229,6 +231,8 @@ export type HMBlockEmbed = HMBlockBase & {
     textAlignment?: HMBlockTextAlignment
     /** How the target renders: its content, a card, its comments or a plain link. */
     view?: HMBlockEmbedView
+    /** Display size for the Card view. Defaults to M. */
+    size?: 'S' | 'M' | 'L'
   } & {[key: string]: unknown}
 }
 
@@ -1478,8 +1482,8 @@ export type HMQueryInclusion = {
 export type HMQuerySort = {
   /** Sort in descending order. */
   reverse?: boolean
-  /** What to sort by: path, title, or a create, update, display or activity time. */
-  term: 'Path' | 'Title' | 'CreateTime' | 'UpdateTime' | 'DisplayTime' | 'ActivityTime'
+  /** A sort field such as `created`, `title` or `metadata:status`. Readers also accept legacy names such as `CreateTime`. */
+  term: string
 }
 
 /**

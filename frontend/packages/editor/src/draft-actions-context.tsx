@@ -16,7 +16,7 @@ export type CreateInlineDraftOptions = {
  * Callbacks the editor needs for inline draft embeds: create a new child
  * draft, look up an existing draft's metadata, delete draft, and navigate to draft
  * editor route. When the host provides no onCreateInlineDraft (or the context value is null),
- * the "New document" slash item is hidden.
+ * the "Document" and "Collection" slash items are hidden.
  */
 export type DraftActions = {
   onCreateInlineDraft?: (

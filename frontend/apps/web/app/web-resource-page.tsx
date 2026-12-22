@@ -8,7 +8,6 @@ import {
   HMExistingDraft,
   UnpackedHypermediaId,
 } from '@seed-hypermedia/client/hm-types'
-import {QuerySearchInputProvider} from '@shm/editor/query-search-context'
 import {hmId, useJoinSite, useUniversalAppContext, useUniversalClient} from '@shm/shared'
 import {CommentsProvider, InlineEditCommentProps} from '@shm/shared/comments-service-provider'
 import {NOTIFY_SERVICE_HOST} from '@shm/shared/constants'
@@ -89,7 +88,6 @@ import {useHasExistingSpace, useOpenCreateSpacePage, usePublishSpaceDraft} from 
 import {useWebDeleteDocumentDialog} from './web-delete-document-dialog'
 import {WebDocumentPrefetch} from './web-document-prefetch'
 import {useWebDocumentDestinationDialog} from './web-move-document-dialog'
-import {WebQuerySearchInput} from './web-query-search-input'
 import {WebSpaceOnboardingBlock} from './web-space-onboarding-block'
 import {
   WebDocumentCreateButton,
@@ -953,87 +951,85 @@ export function WebResourcePage({docId, CommentEditor, ssrContentHTML}: WebResou
               lastCreatedDraftId={lastCreatedDraftId}
               setLastCreatedDraftId={setLastCreatedDraftId}
             >
-              <QuerySearchInputProvider value={WebQuerySearchInput}>
-                <WebDraftBreadcrumbProvider>
-                  <CreateSpaceProvider open={openCreateSpacePage}>
-                    <HomeDraftProvider value={homeDraftOverride}>
-                      <WebDocumentPrefetch originHomeId={originHomeId}>
-                        {(onPrefetchDocument) => (
-                          <AgentDocumentViewContext.Provider value={WebAgentDocument}>
-                            <ResourcePage
-                              docId={docId}
-                              resourceId={useLocalDraftShell ? null : docId}
-                              CommentEditor={CommentEditor}
-                              pageFooter={<PageFooter id={docId} />}
-                              onEditProfile={onEditProfile}
-                              profileHeaderButtons={profileHeaderButtons}
-                              onFollowClick={onFollowClick}
-                              rightActions={<WebHeaderActions siteUid={docId.uid} />}
-                              editNavPane={<WebHeaderAddLink siteUid={docId.uid} />}
-                              optionsMenuItems={optionsMenuItems}
-                              fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
-                              fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
-                              fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
-                              inlineInsert={inlineInsert}
-                              DocumentContentComponent={DocumentContentComponent}
-                              ssrContentHTML={ssrContentHTML}
-                              perspectiveAccountUid={ownAccountUid}
-                              linkExtensionOptions={linkExtensionOptions}
-                              canEdit={effectiveCanEdit}
-                              machine={machine}
-                              machineExtras={
-                                <>
-                                  <WebDraftExternalModificationListener />
-                                  <WebDocumentRenameNavigator onRenamed={handleDocumentRenamed} />
-                                </>
-                              }
-                              signingAccountId={signingAccountId ?? undefined}
-                              publishAccountUid={signingAccountId ?? undefined}
-                              onEditorReady={onEditorReady}
-                              existingDraft={existingDraft}
-                              reservedDraftId={reservedDraftId}
-                              existingDraftVisibility={draftData?.visibility}
-                              existingDraftContent={existingDraftContent}
-                              existingDraftCursorPosition={existingDraftCursorPosition}
-                              existingDraftPublishPath={existingDraftPublishPath}
-                              existingDraftSchemaDraft={existingDraftSchemaDraft}
-                              existingDraftBindingSchemaDrafts={existingDraftBindingSchemaDrafts}
-                              existingDraftDeps={draftData?.deps}
-                              existingDraftBaseBlocks={draftData?.baseBlocks ?? undefined}
-                              existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
-                              existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
-                              existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
-                              existingDraftMineTouchedIds={draftData?.mineTouchedIds}
-                              draftVersionOnDiscardConfirm={webToolbarCallbacks.onDiscardConfirm}
-                              editingFloatingActions={editingFloatingActions}
-                              fileUpload={fileUpload}
-                              onPrefetchDocument={onPrefetchDocument}
-                              contentTopInsert={
-                                <>
-                                  {(isSpaceHomeDraft || !docId.path?.length) &&
-                                  effectiveCanEdit &&
-                                  signingAccountId &&
-                                  !isPendingSpace ? (
-                                    <WebSpaceOnboardingBlock
-                                      uid={docId.uid}
-                                      homeDraftId={isSpaceHomeDraft ? placeholderDraftId : null}
-                                      signingAccountId={signingAccountId}
-                                      capabilityCid={effectiveCapabilityCid}
-                                      getEditor={getEditor}
-                                      editorReady={editorReady}
-                                    />
-                                  ) : null}
-                                  {!docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : null}
-                                </>
-                              }
-                            />
-                          </AgentDocumentViewContext.Provider>
-                        )}
-                      </WebDocumentPrefetch>
-                    </HomeDraftProvider>
-                  </CreateSpaceProvider>
-                </WebDraftBreadcrumbProvider>
-              </QuerySearchInputProvider>
+              <WebDraftBreadcrumbProvider>
+                <CreateSpaceProvider open={openCreateSpacePage}>
+                  <HomeDraftProvider value={homeDraftOverride}>
+                    <WebDocumentPrefetch originHomeId={originHomeId}>
+                      {(onPrefetchDocument) => (
+                        <AgentDocumentViewContext.Provider value={WebAgentDocument}>
+                          <ResourcePage
+                            docId={docId}
+                            resourceId={useLocalDraftShell ? null : docId}
+                            CommentEditor={CommentEditor}
+                            pageFooter={<PageFooter id={docId} />}
+                            onEditProfile={onEditProfile}
+                            profileHeaderButtons={profileHeaderButtons}
+                            onFollowClick={onFollowClick}
+                            rightActions={<WebHeaderActions siteUid={docId.uid} />}
+                            editNavPane={<WebHeaderAddLink siteUid={docId.uid} />}
+                            optionsMenuItems={optionsMenuItems}
+                            fileBrowserCreateMenuItem={fileBrowserCreateMenuItem}
+                            fileBrowserOnIncludeDocument={fileBrowserOnIncludeDocument}
+                            fileBrowserGetIncludeDocumentState={fileBrowserGetIncludeDocumentState}
+                            inlineInsert={inlineInsert}
+                            DocumentContentComponent={DocumentContentComponent}
+                            ssrContentHTML={ssrContentHTML}
+                            perspectiveAccountUid={ownAccountUid}
+                            linkExtensionOptions={linkExtensionOptions}
+                            canEdit={effectiveCanEdit}
+                            machine={machine}
+                            machineExtras={
+                              <>
+                                <WebDraftExternalModificationListener />
+                                <WebDocumentRenameNavigator onRenamed={handleDocumentRenamed} />
+                              </>
+                            }
+                            signingAccountId={signingAccountId ?? undefined}
+                            publishAccountUid={signingAccountId ?? undefined}
+                            onEditorReady={onEditorReady}
+                            existingDraft={existingDraft}
+                            reservedDraftId={reservedDraftId}
+                            existingDraftVisibility={draftData?.visibility}
+                            existingDraftContent={existingDraftContent}
+                            existingDraftCursorPosition={existingDraftCursorPosition}
+                            existingDraftPublishPath={existingDraftPublishPath}
+                            existingDraftSchemaDraft={existingDraftSchemaDraft}
+                            existingDraftBindingSchemaDrafts={existingDraftBindingSchemaDrafts}
+                            existingDraftDeps={draftData?.deps}
+                            existingDraftBaseBlocks={draftData?.baseBlocks ?? undefined}
+                            existingDraftMaintenanceRevision={draftData?.maintenanceRevision}
+                            existingDraftRemovedChildDocumentIds={draftData?.removedChildDocumentIds}
+                            existingDraftRemovedChildDraftIds={draftData?.removedChildDraftIds}
+                            existingDraftMineTouchedIds={draftData?.mineTouchedIds}
+                            draftVersionOnDiscardConfirm={webToolbarCallbacks.onDiscardConfirm}
+                            editingFloatingActions={editingFloatingActions}
+                            fileUpload={fileUpload}
+                            onPrefetchDocument={onPrefetchDocument}
+                            contentTopInsert={
+                              <>
+                                {(isSpaceHomeDraft || !docId.path?.length) &&
+                                effectiveCanEdit &&
+                                signingAccountId &&
+                                !isPendingSpace ? (
+                                  <WebSpaceOnboardingBlock
+                                    uid={docId.uid}
+                                    homeDraftId={isSpaceHomeDraft ? placeholderDraftId : null}
+                                    signingAccountId={signingAccountId}
+                                    capabilityCid={effectiveCapabilityCid}
+                                    getEditor={getEditor}
+                                    editorReady={editorReady}
+                                  />
+                                ) : null}
+                                {!docId.path?.length && effectiveCanEdit ? <WebShapeHomeHelper /> : null}
+                              </>
+                            }
+                          />
+                        </AgentDocumentViewContext.Provider>
+                      )}
+                    </WebDocumentPrefetch>
+                  </HomeDraftProvider>
+                </CreateSpaceProvider>
+              </WebDraftBreadcrumbProvider>
             </QueryBlockDraftsProvider>
           </WebDraftActionsProvider>
         </DocumentActionsProvider>

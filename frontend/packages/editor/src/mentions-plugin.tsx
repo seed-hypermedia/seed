@@ -135,23 +135,27 @@ function InlineEmbedNodeComponent(props: any) {
   )
 }
 
+export function mentionAccountUid(id: UnpackedHypermediaId | null, kind?: 'account' | 'document') {
+  if (!id || kind === 'document') return null
+  if (id.path?.[0] === ':profile') return id.path[1] || id.uid
+  return id.path?.length ? null : id.uid
+}
+
 /** Renders explicit mention identities while preserving legacy root-account references. */
 export function MentionToken(props: {value: string; mentionKind?: 'account' | 'document'; selected?: boolean}) {
   const unpackedRef = unpackHmId(props.value)
-  const profileAccountUid = unpackedRef?.path?.[0] === ':profile' ? unpackedRef.path[1] || unpackedRef.uid : null
-
-  if (unpackedRef && props.mentionKind === 'document') {
-    return <DocumentMention unpackedRef={unpackedRef} {...props} />
-  } else if (profileAccountUid) {
-    return <ContactMention accountUid={profileAccountUid} highlightId={hmId(profileAccountUid)} {...props} />
-  } else if (unpackedRef && unpackedRef.path && unpackedRef.path.length > 0) {
-    return <DocumentMention unpackedRef={unpackedRef} {...props} />
-  } else if (unpackedRef) {
-    return <ContactMention accountUid={unpackedRef.uid} highlightId={unpackedRef} {...props} />
-  } else {
-    console.log('=== MENTION ERROR', props)
-    return <MentionText>ERROR</MentionText>
+  if (!unpackedRef) return <MentionText>ERROR</MentionText>
+  const accountUid = mentionAccountUid(unpackedRef, props.mentionKind)
+  if (accountUid) {
+    return (
+      <ContactMention
+        accountUid={accountUid}
+        highlightId={unpackedRef.path?.length ? hmId(accountUid) : unpackedRef}
+        {...props}
+      />
+    )
   }
+  return <DocumentMention unpackedRef={unpackedRef} {...props} />
 }
 
 function DocumentMention({unpackedRef, selected}: {unpackedRef: UnpackedHypermediaId; selected?: boolean}) {

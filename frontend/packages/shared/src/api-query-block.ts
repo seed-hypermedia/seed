@@ -16,6 +16,7 @@ import {loadAccounts} from './api-account'
 import {MAX_REDIRECT_HOPS} from './redirects'
 import {
   filterQueryBlockDocuments,
+  filterQueryResults,
   getQueryBlockFilterOptions,
   getQueryBlockRefKey,
   type QueryBlockRefLabels,
@@ -296,7 +297,7 @@ async function resolveQueryDocuments(
     return true
   })
 
-  return {in: inId, results, mode, targetInfo: resolved.info}
+  return {in: inId, results: filterQueryResults(results, query.filters), mode, targetInfo: resolved.info}
 }
 
 /**

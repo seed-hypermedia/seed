@@ -49,7 +49,6 @@ vi.mock('./draft-actions-context', () => ({
 
 vi.mock('./block-selection-wrapper', () => ({
   BlockSelectionWrapper: ({children}: any) => <div contentEditable={false}>{children}</div>,
-  useIsBlockSelected: () => false,
 }))
 
 vi.mock('./media-container', () => ({
@@ -75,16 +74,17 @@ vi.mock('@shm/ui/embed-views', () => ({
       data-testid="block-embed-card"
       data-open-on-click={String(props.openOnClick)}
       data-title-link-only={String(props.titleLinkOnly)}
-      data-hide-inline-actions={String(props.hideInlineActions)}
-    />
+    >
+      {props.renderMenu?.({docId: unpackHmId(props.block.link)})}
+    </div>
   ),
   BlockEmbedComments: () => <div data-testid="block-embed-comments" />,
   BlockEmbedContent: () => <div data-testid="block-embed-content" />,
   BlockEmbedLink: () => <div data-testid="block-embed-link" />,
 }))
 
-// SubdocumentMenu (the Card/Link embed "..." menu) now mounts whenever the card
-// is present so it can reveal on hover; stub its leaf data hooks so it renders a
+// SubdocumentMenu (the document embed "..." menu) appears on all embed views.
+// Stub its leaf data hooks so it renders a
 // closed dropdown without a QueryClient/route/actions provider.
 vi.mock('@shm/shared/models/entity', () => ({
   useResolvedHmId: (url: string) => ({id: unpackHmId(url), isLoading: false, error: null}),
@@ -164,11 +164,13 @@ function renderEmbedBlock({
   canEdit = false,
   isEditing = false,
   view = 'Card',
+  renderType = 'document',
   beginEditIfNeeded = vi.fn(),
 }: {
   canEdit?: boolean
   isEditing?: boolean
   view?: 'Card' | 'Content' | 'Comments' | 'Link'
+  renderType?: 'document' | 'viewer' | 'embed'
   beginEditIfNeeded?: ReturnType<typeof vi.fn>
 } = {}) {
   editorGateMock.current = {canEdit, isEditing, beginEditIfNeeded}
@@ -179,7 +181,7 @@ function renderEmbedBlock({
           id: 'block-1',
           props: {draftId: '', url: 'hm://uid/doc', view, parentBlockId: ''},
         } as any,
-        editor: {} as any,
+        editor: {renderType} as any,
       }),
     )
   })
@@ -209,7 +211,9 @@ function renderDraftEmbed({
   clearLastCreatedInlineDraftId?: any
   parentHandlers?: HTMLAttributes<HTMLDivElement>
 } = {}) {
+  editorGateMock.current = {canEdit: true, isEditing: true, beginEditIfNeeded: vi.fn()}
   const editor = {
+    renderType: 'document',
     updateBlock: vi.fn(),
     insertBlocks: vi.fn(),
     removeBlocks: vi.fn(),
@@ -245,19 +249,12 @@ describe('EmbedBlock card navigation mode', () => {
     expect(card).toBeTruthy()
     expect(card?.dataset.titleLinkOnly).toBe('true')
     expect(card?.dataset.openOnClick).toBe('true')
-    expect(card?.dataset.hideInlineActions).toBe('false')
     expect((container.querySelector('[data-testid="media-container"]') as HTMLElement | null)?.dataset.hasOnPress).toBe(
       'false',
     )
   })
 
-  it('does not render the editor floating actions for card embeds outside active editing', () => {
-    renderEmbedBlock({canEdit: true, isEditing: false, view: 'Card'})
-
-    expect(container.querySelector('[aria-label="View comments"]')).toBeNull()
-  })
-
-  it.each(['Card', 'Link'] as const)(
+  it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
     'does not render custom copy or comment block actions for %s embeds while editing',
     (view) => {
       renderEmbedBlock({canEdit: true, isEditing: true, view})
@@ -267,20 +264,33 @@ describe('EmbedBlock card navigation mode', () => {
     },
   )
 
-  it.each(['Card', 'Link'] as const)(
-    'renders the %s embed options menu while editing so it can reveal on hover',
-    (view) => {
-      renderEmbedBlock({canEdit: true, isEditing: true, view})
+  for (const isEditing of [false, true]) {
+    it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+      `offers the %s embed menu to writers while ${isEditing ? 'editing' : 'reading'}`,
+      (view) => {
+        renderEmbedBlock({canEdit: true, isEditing, view})
 
-      expect(container.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
-    },
-  )
+        expect(container.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
+      },
+    )
+  }
 
-  it('does not render the embed options menu outside active editing', () => {
-    renderEmbedBlock({canEdit: true, isEditing: false, view: 'Card'})
+  for (const renderType of ['viewer', 'embed'] as const) {
+    it.each(['Card', 'Content', 'Link', 'Comments'] as const)(
+      `keeps the %s menu read-only in a nested ${renderType} inside an actively edited document`,
+      async (view) => {
+        renderEmbedBlock({canEdit: true, isEditing: true, renderType, view})
 
-    expect(container.querySelector('[aria-label="Subdocument options"]')).toBeNull()
-  })
+        const trigger = container.querySelector('[aria-label="Subdocument options"]')!
+        await act(async () => {
+          trigger.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true, cancelable: true}))
+        })
+        expect(Array.from(document.querySelectorAll('[role="menuitem"]'), (item) => item.textContent)).toEqual([
+          'Open document',
+        ])
+      },
+    )
+  }
 
   it('keeps title-link navigation while editing: the title opens on first click, the body selects', () => {
     renderEmbedBlock({canEdit: true, isEditing: true, view: 'Card'})
@@ -289,7 +299,7 @@ describe('EmbedBlock card navigation mode', () => {
     expect(card).toBeTruthy()
     expect(card?.dataset.titleLinkOnly).toBe('true')
     expect(card?.dataset.openOnClick).toBe('false')
-    expect(card?.dataset.hideInlineActions).toBe('true')
+    expect(card?.querySelector('[aria-label="Subdocument options"]')).toBeTruthy()
   })
 
   it('keeps whole-card navigation for card embeds when the user cannot edit', () => {
@@ -434,12 +444,14 @@ describe('DraftEmbedPlaceholder title input', () => {
   })
 
   it('focuses newly created draft title and clears the focus marker', () => {
+    vi.useFakeTimers()
     const clearLastCreatedInlineDraftId = vi.fn()
     const {input} = renderDraftEmbed({
       lastCreatedInlineDraftId: 'draft-1',
       clearLastCreatedInlineDraftId,
     })
 
+    act(() => vi.advanceTimersToNextFrame())
     expect(document.activeElement).toBe(input)
     expect(clearLastCreatedInlineDraftId).toHaveBeenCalledWith('draft-1')
   })

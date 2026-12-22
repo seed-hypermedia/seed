@@ -6,6 +6,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
 const updateBlockMock = vi.hoisted(() => vi.fn())
 
+let canEdit = false
+vi.mock('./embed-actions', () => ({BlockActions: () => null}))
 vi.mock('./blocknote/react', () => ({
   createReactBlockSpec: (spec: any) => spec,
 }))
@@ -16,7 +18,7 @@ vi.mock('@shm/shared/routing', () => ({
   useUniversalClient: () => ({request: vi.fn()}),
 }))
 vi.mock('@shm/shared/models/use-editor-gate', () => ({
-  useEditorGate: () => ({canEdit: false, beginEditIfNeeded: vi.fn()}),
+  useEditorGate: () => ({canEdit, beginEditIfNeeded: vi.fn()}),
 }))
 vi.mock('@tanstack/react-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>()
@@ -65,7 +67,7 @@ vi.mock('@shm/ui/query-block-content', () => ({
   QueryBlockContent: ({style, items, onTableSortingChange}: any) => (
     <div data-style={style}>
       {items.map((item: any) => item.metadata.name).join(', ')}
-      <button onClick={() => onTableSortingChange([{id: 'authors', desc: false}])}>Sort authors</button>
+      <button onClick={() => onTableSortingChange?.([{id: 'authors', desc: false}])}>Sort authors</button>
     </div>
   ),
 }))
@@ -75,6 +77,7 @@ import {QueryBlock} from './query-block'
 function RenderQueryBlock() {
   return QueryBlock.render({
     block: {
+      type: 'query',
       id: 'q-table',
       props: {
         style: 'Table',
@@ -100,6 +103,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  canEdit = false
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -118,9 +122,12 @@ describe('QueryBlock web table rendering', () => {
     })
 
     expect(container.textContent).toContain('Visible Table Note')
+    act(() => container.querySelector('button')!.click())
+    expect(updateBlockMock).not.toHaveBeenCalled()
   })
 
   it('persists table sorting as query sort', () => {
+    canEdit = true
     act(() => {
       root.render(<RenderQueryBlock />)
     })

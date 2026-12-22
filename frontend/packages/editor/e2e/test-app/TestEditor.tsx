@@ -1,5 +1,6 @@
 import {useCitationSourceNavigation} from '@shm/ui/citation-sources'
 import {SelectedAccountContactsProvider} from '@shm/shared/models/contacts'
+import {DocumentActionsProvider} from '@shm/shared/document-actions-context'
 import {useStream} from '@shm/shared/use-stream'
 import '@/blocknote/core/style.css'
 import '@/editor.css'
@@ -8,6 +9,7 @@ import {HMFormattingToolbar} from '@shm/editor/hm-formatting-toolbar'
 import {HypermediaLinkPreview} from '@shm/editor/hm-link-preview'
 import {hmId, SearchResultItem, UniversalAppProvider, writeableStateStream} from '@shm/shared'
 import {NavContextProvider} from '@shm/shared/utils/navigation'
+import {buildInlineDraftWrite} from '@shm/shared/utils/inline-draft'
 import {DocumentMachineProvider, useDocumentMachineRef} from '@shm/shared/models/use-document-machine'
 import {DocumentEditor} from '../../src/document-editor'
 import {CommentEditor} from '../../src/comment-editor'
@@ -112,6 +114,12 @@ const mockQueryClient = new QueryClient({
 // Minimal document resource so embed Card/Content views render the real
 // DocumentCard/EmbedWrapper DOM (loaded state) instead of an error box.
 function mockDocumentResource(id: any) {
+  const name = id?.path?.at(-1) || (id?.uid === 'another-space' ? 'Other Space' : 'Mock Doc')
+  const metadata = {
+    name,
+    summary: name === 'Projects' ? 'Product development workflow' : undefined,
+    cover: name === 'Design' ? 'ipfs://test-cover' : undefined,
+  }
   return {
     type: 'document',
     id,
@@ -119,9 +127,12 @@ function mockDocumentResource(id: any) {
       version: 'v-mock',
       account: id?.uid ?? 'bafy-doc-uid',
       path: id?.path?.length ? '/' + id.path.join('/') : '/',
-      metadata: {name: (id?.path && id.path[id.path.length - 1]) || 'Mock Doc'},
+      metadata,
       authors: [],
-      content: [],
+      content:
+        name === 'Assets'
+          ? [{block: {id: 'query', type: 'Query', attributes: {query: {includes: []}}}, children: []}]
+          : [],
       createTime: {seconds: 0, nanos: 0},
       updateTime: {seconds: 0, nanos: 0},
       genesis: 'v-mock',
@@ -176,6 +187,7 @@ const [selectMentionAccount, mentionAccount] = writeableStateStream<string | nul
 // Mock universal context client for document search tests
 const mockUniversalClient = {
   request: async (method: string, params: any) => {
+    if (method === 'ListAccounts') return {accounts: [{id: hmId('author-a'), metadata: {name: 'Alice'}}]}
     if (method === 'ListComments') return {comments: (window as any).CITATION_TEST_COMMENTS ?? [], authors: {}}
     if (method === 'AccountContacts') {
       const name = params === 'viewer-a' ? 'Burdi' : params === 'viewer-b' ? 'Buddy' : ''
@@ -217,6 +229,24 @@ const mockUniversalClient = {
       return {id: hmId(params), metadata: {name: 'Alice'}}
     }
     if (method === 'Search') {
+      if (params.query === 'Other Space') {
+        return {entities: [{...mockHmDoc, type: 'profile', title: 'Other Space', id: hmId('another-space')}]}
+      }
+      if (params.query === 'Projects' && params.iriFilter === 'hm://another-space*') {
+        return {entities: [{...mockHmDoc, title: 'Projects', id: hmId('another-space', {path: ['Projects']})}]}
+      }
+      if (params.query === 'many') {
+        const spaces = params.entityKindFilter?.length === 1
+        return {
+          entities: Array.from({length: 50}, (_, i) => ({
+            ...mockHmDoc,
+            type: spaces ? 'profile' : 'document',
+            id: spaces ? hmId('space-' + i) : hmId('bafy-doc-uid', {path: ['Page-' + i]}),
+            title: (spaces ? 'Space ' : 'Page ') + i,
+            parentNames: spaces ? [] : ['Root', 'Notes'],
+          })),
+        }
+      }
       return {entities: [mockHmDoc]}
     }
     if (method === 'Resource') {
@@ -227,7 +257,13 @@ const mockUniversalClient = {
       }
       return mockDocumentResource(params)
     }
+    if (method === 'ListChanges') return {changes: [], latestVersion: 'v1'}
     if (method === 'Interaction' || method === 'InteractionSummary') {
+      if (params.id?.path?.at(-1) === 'Assets')
+        return {children: 30, comments: 0, citations: 0, changes: 1, authorUids: [], blocks: {}}
+      if (params.id?.path?.at(-1) === 'Projects') {
+        return {children: 6, comments: 5, citations: 12, changes: 1, authorUids: [], blocks: {}}
+      }
       return {comments: 0, children: 0}
     }
     if (method === 'QueryBlock' && getFixtureFromUrl() === 'queryCards') {
@@ -242,6 +278,7 @@ const mockUniversalClient = {
     if (method === 'QueryBlock') {
       return {
         queryTargetName: 'Mock Space',
+        totalMatches: 30,
         in: editModeId,
         results: [mockQueryDocInfo('QueryDocOne'), mockQueryDocInfo('QueryDocTwo')],
         interactionSummaries: {},
@@ -262,9 +299,14 @@ type FixtureName =
   | 'withStyledLinks'
   | 'withEmbed'
   | 'withTwoEmbeds'
+  | 'mentionTargets'
+  | 'embedCard'
+  | 'embedDiscussion'
+  | 'embedCover'
   | 'draftAndPublished'
   | 'allBlocks'
   | 'queryAtEnd'
+  | 'externalQueryAtEnd'
   | 'longText'
   | 'longFragment'
   | 'headingSizes'
@@ -293,7 +335,7 @@ const p = (id: string, content: any[]) =>
     children: [],
   }) satisfies Block<HMBlockSchema> as any
 
-const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' = 'Card') =>
+const embed = (id: string, url: string, view: 'Card' | 'Content' | 'Link' | 'Comments' = 'Card') =>
   ({
     id,
     type: 'embed',
@@ -335,6 +377,19 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
     embed('embed-2', 'hm://bafy-doc-uid/Notes', 'Card'),
     p('p-bottom', [text('Below the cards')]),
   ],
+
+  mentionTargets: [
+    p('mention-targets', [
+      text('See '),
+      {type: 'inline-embed', link: 'hm://bafy-mention-account/:profile', mentionKind: 'account'},
+      text(' in '),
+      {type: 'inline-embed', link: 'hm://bafy-doc-uid/Projects?v=v1', mentionKind: 'document'},
+      text(' today'),
+    ]),
+  ],
+  embedCard: [embed('embed-projects', 'hm://bafy-doc-uid/Projects', 'Card'), p('p-bottom', [text('Below the card')])],
+  embedDiscussion: [embed('embed-comments', 'hm://bafy-doc-uid/Projects', 'Comments')],
+  embedCover: [embed('embed-design', 'hm://bafy-doc-uid/Design', 'Card'), p('p-bottom', [text('Below the card')])],
 
   // Mirrors the issue-857 test doc: an unpublished draft card directly above a
   // published card (no paragraphs between).
@@ -424,6 +479,22 @@ const fixtures: Record<FixtureName, Block<HMBlockSchema>[]> = {
 
   // A published document ending in a query has no trailing paragraph in its
   // saved content. Entering edit mode must preserve its block identities.
+  externalQueryAtEnd: [
+    {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
+    {
+      id: 'query-at-end',
+      type: 'query',
+      props: {
+        style: 'Card',
+        columnCount: '3',
+        queryIncludes: JSON.stringify([{space: 'bafy-doc-uid', path: 'Projects', mode: 'Children'}]),
+        querySort: JSON.stringify([{term: 'created', reverse: true}]),
+        banner: 'false',
+      },
+      content: [],
+      children: [],
+    } as any,
+  ],
   queryAtEnd: [
     {id: 'query-heading', type: 'heading', props: {level: '2'}, content: [text('Issues')], children: []} as any,
     {
@@ -743,17 +814,30 @@ const blockToolCalls: {copyLink: any[]; comment: any[]; citations: any[]} = {cop
 // like on desktop, and records navigation calls for tests to assert on.
 const draftCalls: {onOpenDraft: any[]; onDeleteDraft: any[]} = {onOpenDraft: [], onDeleteDraft: []}
 ;(window as any).TEST_DRAFT_CALLS = draftCalls
+let createdDraft: ReturnType<typeof buildInlineDraftWrite> | undefined
 const mockDraftActions: DraftActions = {
+  onCreateInlineDraft: new URLSearchParams(window.location.search).has('documentActions')
+    ? async (parentId, options) => {
+        createdDraft = buildInlineDraftWrite({parentId, draftId: 'new-child', options})
+        mockDraftActions.lastCreatedInlineDraftId = createdDraft.id
+        return {draftId: createdDraft.id, draftPath: createdDraft.editPath}
+      }
+    : undefined,
+  clearLastCreatedInlineDraftId: () => {
+    mockDraftActions.lastCreatedInlineDraftId = null
+  },
   useInlineDraft: (id) => ({
     data: id
-      ? ({
-          id,
-          metadata: {name: 'Draft card'},
-          locationUid: 'bafy-doc-uid',
-          locationPath: [],
-          editUid: 'bafy-doc-uid',
-          editPath: [`-${id}`],
-        } as any)
+      ? id === createdDraft?.id
+        ? createdDraft
+        : ({
+            id,
+            metadata: {name: 'Draft card'},
+            locationUid: 'bafy-doc-uid',
+            locationPath: [],
+            editUid: 'bafy-doc-uid',
+            editPath: [`-${id}`],
+          } as any)
       : null,
   }),
   onOpenDraft: (...args) => draftCalls.onOpenDraft.push(args),
@@ -764,8 +848,9 @@ const mockDraftActions: DraftActions = {
 }
 
 function RealModeApp({fixtureName}: {fixtureName: FixtureName}) {
+  const canEdit = !new URLSearchParams(window.location.search).has('readOnly')
   return (
-    <DocumentMachineProvider input={{documentId: editModeId, canEdit: true} as any}>
+    <DocumentMachineProvider input={{documentId: editModeId, canEdit} as any}>
       <DraftActionsContext.Provider value={mockDraftActions}>
         <RealModeInner fixtureName={fixtureName} />
       </DraftActionsContext.Provider>
@@ -824,6 +909,21 @@ export function TestEditor() {
                       submitButton={() => <button type="button">Submit comment</button>}
                     />
                   </div>
+                ) : sp.has('documentActions') ? (
+                  <DocumentActionsProvider
+                    selectedAccountUid="bafy-doc-uid"
+                    onCopyLink={() => {}}
+                    onMoveDocument={(_, origin) => {
+                      document.body.dataset.moveSource = origin?.parentDocumentId.id + '#' + origin?.embedBlockId
+                    }}
+                    onRepublishDocument={() => {}}
+                    onExportDocument={() => {}}
+                    onDeleteDocument={() => document.body.setAttribute('data-deleted', 'true')}
+                    onDuplicateDocument={() => {}}
+                    onEditDocument={() => {}}
+                  >
+                    <RealModeApp fixtureName={fixtureName} />
+                  </DocumentActionsProvider>
                 ) : (
                   <RealModeApp fixtureName={fixtureName} />
                 )}

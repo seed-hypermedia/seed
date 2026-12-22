@@ -13,6 +13,7 @@ import {getNodeById} from './blocknote/core/api/util/nodeUtil'
 import {HypermediaLinkForm} from './hm-link-form'
 import {InlineLinkToolbar} from './inline-link-toolbar'
 import {HMBlockSchema} from './schema'
+import {MentionActions} from './mention-actions'
 
 // Recognize links to registered Seed sites without probing arbitrary external pages.
 function useToolbarLinkId(url: string, inline: boolean) {
@@ -26,6 +27,13 @@ function useToolbarLinkId(url: string, inline: boolean) {
 }
 
 export function HypermediaLinkPreview(props: HyperlinkToolbarProps) {
+  if (props.type === 'inline-embed') return <MentionActions key={props.toolbarProps?.mentionFrom} {...props} />
+  // Block references have their own three-dot menu in documents and comment composers.
+  if (props.type !== 'link') return null
+  return <TextLinkPreview {...props} />
+}
+
+function TextLinkPreview(props: HyperlinkToolbarProps) {
   const [isEditing, setIsEditing] = useState(false)
   const unpackedRef = useToolbarLinkId(props.url, !!props.inline)
   const profileAccountUid = unpackedRef?.path?.[0] === ':profile' ? unpackedRef.path[1] || unpackedRef.uid : null
@@ -89,9 +97,6 @@ export function HypermediaLinkPreview(props: HyperlinkToolbarProps) {
     props.resetHyperlink()
   }
 
-  // Card and Link view embeds have their own action bar. Suppress toolbar for those types
-  if (props.type === 'card' || props.type === 'embed-link') return null
-
   return (
     <div
       data-testid="hm-link-preview"
@@ -144,30 +149,6 @@ export function HypermediaLinkPreview(props: HyperlinkToolbarProps) {
       )}
     </div>
   )
-}
-
-/**
- * Replace the embed/card block under `selectedId` with a different node type
- * pointing at the same URL.
- */
-export function transformEmbedNode(
-  editor: BlockNoteEditor<HMBlockSchema>,
-  selectedId: string,
-  url: string,
-  toType: 'link' | 'button' | 'embed' | 'card',
-  fallbackTitle: string,
-) {
-  const {state} = editor._tiptapEditor
-  const schema = state.schema
-  let node: Node
-  if (toType === 'link') {
-    node = schema.text(fallbackTitle || url, [schema.marks['link'].create({href: url})])
-  } else if (toType === 'button') {
-    node = schema.nodes.button.create({url, name: fallbackTitle || url})
-  } else {
-    node = schema.nodes.embed.create({url, view: toType === 'card' ? 'Card' : 'Content'})
-  }
-  insertNode(editor, selectedId, url, '', 'embed', node)
 }
 
 function getTitleFromEntity(unpackedId?: UnpackedHypermediaId | null, document?: HMDocument | null) {

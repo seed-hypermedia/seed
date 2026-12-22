@@ -1,4 +1,5 @@
 import type {EditorBlock} from '@seed-hypermedia/client/editor-types'
+import {hmBlockToEditorBlock} from '@seed-hypermedia/client/hmblock-to-editorblock'
 import {editorBlockToHMBlock} from '@seed-hypermedia/client/editorblock-to-hmblock'
 import {HMPrepareDocumentChangeInputSchema, type HMBlockNode} from '@seed-hypermedia/client/hm-types'
 import {describe, expect, it} from 'vitest'
@@ -6,6 +7,7 @@ import {DocumentChange} from '../client/.generated/documents/v3alpha/documents_p
 import {
   compareBlocksWithMap,
   createBlocksMap,
+  documentChangesToPlain,
   removeDraftCardsFromEditorBlocks,
   hasDraftCards,
   getDraftOverridesAfterPublish,
@@ -64,6 +66,114 @@ function queryBlock(tableConfig: string): EditorBlock {
 }
 
 describe('compareBlocksWithMap', () => {
+  it('keeps untouched cards and query blocks unchanged through the editor', () => {
+    const card: EditorBlock = {
+      id: 'card',
+      type: 'embed',
+      props: {url: 'hm://studio', view: 'Card'},
+      children: [],
+      content: [],
+    }
+    for (const original of [card, queryBlock('')]) {
+      const published = editorBlockToHMBlock(original)
+      const map = createBlocksMap([{block: published, children: []}], '')
+      expect(compareBlocksWithMap(map, [hmBlockToEditorBlock(published)], '').changes).toHaveLength(0)
+    }
+  })
+
+  it('publishes a card changed to a collection as a Query on the same block', () => {
+    const card = editorBlockToHMBlock({
+      id: 'query-1',
+      type: 'embed',
+      props: {url: 'hm://studio/assets', view: 'Card'},
+      content: [],
+      children: [],
+    })
+    const block = queryBlock('')
+    if (block.type !== 'query') throw new Error('Expected query')
+    const includes = [{space: 'studio', path: 'assets', mode: 'Children'}]
+    block.props.queryIncludes = JSON.stringify(includes)
+    block.props.queryLimit = '5'
+    const {changes} = compareBlocksWithMap(createBlocksMap([{block: card}], ''), [block], '')
+    const payload = HMPrepareDocumentChangeInputSchema.parse({
+      account: 'studio',
+      path: '/page',
+      changes: documentChangesToPlain(changes),
+    })
+    expect(payload.changes).toMatchObject([
+      {
+        op: {
+          case: 'replaceBlock',
+          value: {id: card.id, type: 'Query', attributes: {style: 'Table', query: {includes, limit: 5}}},
+        },
+      },
+    ])
+  })
+
+  it('publishes author-only filter changes on legacy queries', () => {
+    const block = queryBlock('')
+    const published = editorBlockToHMBlock(block)
+    if (block.type !== 'query') throw new Error('Expected query')
+    block.props.queryFilters = JSON.stringify([{type: 'Author', uid: 'alice'}])
+    const map = createBlocksMap([{block: published, children: []}], '')
+    expect(compareBlocksWithMap(map, [block], '').changes).toHaveLength(1)
+  })
+
+  it.each(['embed', 'button'] as const)('round-trips %s sizes and publishes size-only changes', (type) => {
+    const make = (size: 'S' | 'M' | 'L' | ''): EditorBlock => {
+      const base = {id: 'projects', children: [], content: []}
+      const url = 'hm://studio/Projects'
+      return type === 'embed'
+        ? {...base, type, props: {url, view: 'Card', size}}
+        : {...base, type, props: {url, name: 'Visit', alignment: 'center', size}}
+    }
+    const original = editorBlockToHMBlock(make(''))
+    expect(original).not.toHaveProperty('attributes.size')
+    const map = createBlocksMap([{block: original, children: []}], '')
+    expect(compareBlocksWithMap(map, [make('')], '').changes).toEqual([])
+    for (const size of ['S', 'M', 'L'] as const) {
+      const sized = make(size)
+      const published = editorBlockToHMBlock(sized)
+      expect(hmBlockToEditorBlock(published).props).toMatchObject({size})
+      const {changes} = compareBlocksWithMap(map, [sized], '')
+      const payload = HMPrepareDocumentChangeInputSchema.parse({
+        account: 'studio',
+        path: '/page',
+        changes: documentChangesToPlain(changes),
+      })
+      expect(payload.changes).toMatchObject([{op: {case: 'replaceBlock', value: {attributes: {size}}}}])
+    }
+  })
+
+  it('keeps file sizes numeric and excludes display sizes from other embed views', () => {
+    const base = {id: 'item', children: [], content: []}
+    const file = editorBlockToHMBlock({...base, type: 'file', props: {url: 'ipfs://file', size: '4096'}})
+    expect(file).toMatchObject({attributes: {size: 4096}})
+    expect(hmBlockToEditorBlock(file).props).toMatchObject({size: '4096'})
+
+    const content = editorBlockToHMBlock({
+      ...base,
+      type: 'embed',
+      props: {url: 'hm://studio/Projects', view: 'Content', size: 'L'},
+    })
+    expect(content).not.toHaveProperty('attributes.size')
+  })
+
+  it('keeps a custom button colour across publication and detects colour-only changes', () => {
+    const button = (color: string): EditorBlock => ({
+      type: 'button',
+      id: 'btn',
+      props: {url: 'hm://alice/Projects', name: 'Visit', alignment: 'center', color},
+      content: [],
+      children: [],
+    })
+    const published = editorBlockToHMBlock(button('#237a66'))
+    expect(hmBlockToEditorBlock(published).props).toMatchObject({name: 'Visit', alignment: 'center', color: '#237a66'})
+    const map = createBlocksMap([{block: published, children: []}], '')
+    expect(compareBlocksWithMap(map, [button('#335577')], '').changes).toHaveLength(1)
+    expect(editorBlockToHMBlock(button(''))).not.toHaveProperty('attributes.color')
+  })
+
   it('counts query table configuration changes', () => {
     const published = queryBlock(JSON.stringify({columns: []}))
     const changed = queryBlock(
@@ -385,6 +495,14 @@ describe('removeDraftCardsFromEditorBlocks', () => {
     const result = removeDraftCardsFromEditorBlocks(blocks)
     expect(result.map((b) => b.id)).toEqual(['before', 'parent', 'after'])
     expect(result[1]!.children.map((c) => c.id)).toEqual(['sibling'])
+  })
+
+  it('keeps content nested under an empty embed but never publishes a linkless placeholder', () => {
+    const empty = draftCard('empty', '', [paraWithText('nested', 'keep me'), draftCard('child', 'local')])
+    const parent = paraWithText('parent', 'before', [empty, paraWithText('sibling', 'after')])
+    const result = removeDraftCardsFromEditorBlocks([parent])
+    expect(result[0]!.children.map((child) => child.id)).toEqual(['nested', 'sibling'])
+    expect(parent.children[0]).toBe(empty)
   })
 
   it('published changes never contain draftId', () => {

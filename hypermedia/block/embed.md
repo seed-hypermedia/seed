@@ -4,6 +4,10 @@ summary: An embed of another Hypermedia document, block or text range by hm:// l
 ---
 An **embed block** shows another Hypermedia resource in place. `link` is required and is an `hm://` URL. It may pin a [version](../protocol/documents.md) with `?v=`, follow the latest with `&l`, and narrow the target to a block (`#id`), a block with its children (`#id+`) or a text range (`#id[start:end]`); see [URLs](../protocol/urls.md). The `view` attribute is an [embed view](./embed-view.md): `Content`, `Card`, `Comments` or `Link`. A block [comment](../protocol/comments.md) is a comment whose body starts with an Embed of the quoted block. Renderers detect cycles and fall back to a link. <!-- id:JhjWHYAl -->
 
+# Card size
+
+For the `Card` view, set `attributes.size` to `S`, `M` or `L` to change the spacing, thumbnail and text size. Cards without a size use `M`. Other views ignore this setting.
+
 # Opening an embed
 
 In desktop and web readers, including mobile web, clicking a document block embed opens its document if needed and scrolls to the referenced block. This also applies to document embeds inside comments. Clicking the same reference again scrolls to the block again, even when the URL has not changed. If the referenced block no longer exists in the latest version, the reader opens the newest version that still contains it, or the version the embed pins.

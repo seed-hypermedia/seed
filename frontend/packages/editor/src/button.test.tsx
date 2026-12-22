@@ -11,7 +11,14 @@ const editorGate = {canEdit: false, isEditing: false}
 
 vi.mock('@shm/shared', () => ({
   useOpenUrl: () => openUrl,
+  getDocumentTitle: (doc: {title: string}) => doc.title,
 }))
+
+let documentTitle = 'Projects'
+vi.mock('@shm/shared/models/entity', () => ({
+  useResource: () => ({data: {type: 'document', document: {title: documentTitle}}}),
+}))
+vi.mock('./embed-actions', () => ({BlockActions: () => null}))
 
 vi.mock('@shm/shared/models/use-editor-gate', () => ({
   useEditorGate: () => editorGate,
@@ -87,6 +94,13 @@ function render(block: ReturnType<typeof makeBlock>, editor: ReturnType<typeof m
 }
 
 describe('ButtonBlockView', () => {
+  it('follows renamed Seed targets only when the saved label is empty', () => {
+    const button = makeBlock({name: '', url: 'hm://site/projects'})
+    expect(render(button).textContent).toBe('Projects')
+    documentTitle = 'New title'
+    expect(render(button).textContent).toBe('New title')
+    expect(render({...button, props: {...button.props, name: 'Fixed'}}).textContent).toBe('Fixed')
+  })
   it('navigates to the configured URL when clicked in read-only mode (canEdit=false)', () => {
     editorGate.canEdit = false
     editorGate.isEditing = false

@@ -29,6 +29,7 @@ function typedDestination(value: string) {
 export function InlineLinkForm(
   props: Destination & {
     text: string
+    onEdit: (url: string, text: string) => void
     onSave: (url: string, text: string) => void
   },
 ) {
@@ -45,21 +46,33 @@ export function InlineLinkForm(
   const searching = focused && !!query && !destination.url && !query.includes('://')
   const results = useSearch(query, {enabled: searching, includeBody: false})
   const items = searching ? results.data?.entities ?? [] : []
+  const editing = !!props.url
   const canSave = !!destination.url && !!text.trim()
 
   useEffect(() => {
-    const field = props.url ? label.current : input.current
+    const field = editing ? label.current : input.current
     // Tippy mounts its content in a detached element before attaching it.
-    const frame = requestAnimationFrame(() => field?.focus({preventScroll: true}))
+    const frame = requestAnimationFrame(() => {
+      // A user may have already moved to the other field before the first frame.
+      if (document.activeElement === input.current || document.activeElement === label.current) return
+      field?.focus({preventScroll: true})
+    })
     return () => cancelAnimationFrame(frame)
-  }, [props.url])
+  }, [editing])
+
+  // The destination field also accepts search text. Only a valid address or
+  // an explicit selection is an edit. New links still wait for Save.
+  function changeDestination(value: Destination) {
+    setDestination(value)
+    if (editing && value.url) props.onEdit(value.url, text)
+  }
 
   function choose(i: number) {
     const item = items[i]
     if (!item) return
     const url = packReferenceUrl(item.id)
     const address = buildCopyLinkUrl({id: unpackHmId(url)!, gatewayUrl: gatewayUrl.get()})
-    setDestination({url, address})
+    changeDestination({url, address})
     input.current?.focus()
   }
 
@@ -85,7 +98,10 @@ export function InlineLinkForm(
         className="h-8 flex-[7] px-2"
         placeholder="Link text"
         value={text}
-        onChangeText={setText}
+        onChangeText={(value) => {
+          setText(value)
+          if (editing) props.onEdit(destination.url || props.url, value)
+        }}
       />
       <Popover open={searching}>
         <PopoverAnchor asChild>
@@ -104,7 +120,7 @@ export function InlineLinkForm(
             value={destination.address}
             onChangeText={(address) => {
               setIndex(0)
-              setDestination({address, url: address === props.address ? props.url : typedDestination(address)})
+              changeDestination({address, url: address === props.address ? props.url : typedDestination(address)})
             }}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}

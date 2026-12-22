@@ -102,6 +102,7 @@ export function useCommentEditor(
   getExtraSlashMenuItemsRef.current = getExtraSlashMenuItems
 
   const editor = useBlockNote<typeof hmBlockSchema>({
+    commentEditor: true,
     onEditorContentChange(editor: BlockNoteEditor<typeof hmBlockSchema>) {
       // console.log("editor content changed", editor.topLevelBlocks);
     },

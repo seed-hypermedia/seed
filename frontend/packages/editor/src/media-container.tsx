@@ -3,12 +3,14 @@ import {daemonFileUploadUrl} from '@shm/shared/upload-area'
 import {useEditorGate} from '@shm/shared/models/use-editor-gate'
 import {Button} from '@shm/ui/button'
 import {IMAGE_FILE_ACCEPT} from '@shm/ui/image-processing'
+import {OptionsDropdown} from '@shm/ui/options-dropdown'
 import {Text} from '@shm/ui/text'
 import {toast} from '@shm/ui/toast'
 import {cn} from '@shm/ui/utils'
 import {Node as PMNode} from 'prosemirror-model'
 import {NodeSelection} from 'prosemirror-state'
 import {useRef, useState} from 'react'
+import {useBlockLinkItem} from './block-link-item'
 import {BlockNoteEditor} from './blocknote/core/BlockNoteEditor'
 import {Block} from './blocknote/core/extensions/Blocks/api/blockTypes'
 import {getBlockInfoWithManualOffset} from './blocknote/core/extensions/Blocks/helpers/getBlockInfoFromPos'
@@ -129,6 +131,10 @@ export const MediaContainer = ({
   const isSelfFramedEmbed =
     embedView === 'Card' || embedView === 'Link' || (mediaType === 'embed' && !!(block.props as {url?: string}).url)
   const {canEdit, isEditing, beginEditIfNeeded} = useEditorGate()
+
+  const copyLink = useBlockLinkItem({editor, block})
+  const canEditMedia = editor.renderType !== 'viewer' && editor.renderType !== 'embed' && canEdit
+  const mediaLabel = mediaType === 'image' ? 'Image options' : 'Video options'
 
   const handleDragReplace = async (file: File) => {
     if (file.size > MAX_FILE_SIZE_B) {
@@ -378,7 +384,7 @@ export const MediaContainer = ({
           editor.sideMenu!.blockDragEnd()
         }}
       >
-        {mediaType !== 'embed' && editor.renderType !== 'viewer' && canEdit && (mediaType !== 'file' || isEditing) && (
+        {mediaType !== 'embed' && canEditMedia && (mediaType !== 'file' || isEditing) && (
           <>
             <input
               ref={fileInputRef}
@@ -394,8 +400,9 @@ export const MediaContainer = ({
               }}
             />
             {onSubmitUrl ? (
-              <div className="absolute top-2 right-2 z-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+              <div className="bn-block-menu absolute top-2 right-2 z-10">
                 <MediaSelectionMenu
+                  ariaLabel={mediaLabel}
                   onReplaceFile={() => fileInputRef.current?.click()}
                   onSubmitUrl={onSubmitUrl}
                   onDelete={() => editor.removeBlocks([block.id])}
@@ -418,6 +425,15 @@ export const MediaContainer = ({
               </Button>
             )}
           </>
+        )}
+        {onSubmitUrl && !canEditMedia && copyLink && (
+          <div
+            className="bn-block-menu absolute top-2 right-2 z-10"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <OptionsDropdown ariaLabel={mediaLabel} align="end" menuItems={[copyLink]} />
+          </div>
         )}
         {children}
       </div>

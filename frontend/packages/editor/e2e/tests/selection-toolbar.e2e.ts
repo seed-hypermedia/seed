@@ -579,7 +579,10 @@ test.describe('Link Toolbar', () => {
       await expect(area.locator('a')).toHaveText('Link')
     })
 
-    test('only click activates the toolbar and Edit commits both fields together', async ({page, editorHelpers}) => {
+    test('only click activates the toolbar and Edit applies both fields live with one undo', async ({
+      page,
+      editorHelpers,
+    }) => {
       const link = editorHelpers.getContentArea().locator('a')
       await link.hover()
       await expect(page.getByTestId('hm-link-preview')).toBeHidden()
@@ -591,8 +594,8 @@ test.describe('Link Toolbar', () => {
       await expect(destination).toHaveValue('https://example.com')
       await label.fill('New Link')
       await destination.fill('https://second.example')
-      await expect(link).toHaveText('Link')
-      await expect(link).toHaveAttribute('href', 'https://example.com')
+      await expect(link).toHaveText('New Link')
+      await expect(link).toHaveAttribute('href', 'https://second.example')
       await page.getByRole('button', {name: 'Save', exact: true}).click()
       await expect(link).toHaveText('New Link')
       await expect(link).toHaveAttribute('href', 'https://second.example')
@@ -601,17 +604,52 @@ test.describe('Link Toolbar', () => {
       await expect(link).toHaveAttribute('href', 'https://example.com')
     })
 
-    test('outside dismissal discards a staged search result', async ({page, editorHelpers}) => {
+    test('edits the selected link live when two labels share a URL', async ({page, editorHelpers}) => {
+      await page.evaluate(() => {
+        const editor = window.TEST_EDITOR.editor!
+        const href = 'https://example.com'
+        editor.updateBlock(editor.topLevelBlocks[0]!, {
+          content: [
+            {type: 'link', href, content: 'First'},
+            {type: 'text', text: ' and ', styles: {}},
+            {type: 'link', href, content: 'Second'},
+          ],
+        })
+        editor._tiptapEditor.commands.setTextSelection(4)
+      })
+      await page.getByTestId('hm-link-preview-edit-button').click()
+      const input = page.getByTestId('link-text-input')
+      await expect(input).toHaveValue('First')
+      await input.fill('')
+      await input.pressSequentially('Edited')
+      await expect(input).toBeFocused()
+      const links = editorHelpers.getContentArea().locator('a')
+      await expect(links).toHaveText(['Edited', 'Second'])
+      const url = page.getByTestId('link-search-input')
+      await url.fill('https://example.com/edited')
+      await expect(links.first()).toHaveAttribute('href', 'https://example.com/edited')
+      await expect(links.last()).toHaveAttribute('href', 'https://example.com')
+      await url.press('Escape')
+      await page.locator('.ProseMirror').first().focus()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(links).toHaveText(['First', 'Second'])
+      await expect(links.first()).toHaveAttribute('href', 'https://example.com')
+    })
+
+    test('outside dismissal keeps a selected destination on an existing link', async ({page, editorHelpers}) => {
       const link = editorHelpers.getContentArea().locator('a')
       await link.click()
       await page.keyboard.press('ControlOrMeta+k')
+      await expect(page.getByTestId('link-text-input')).toBeFocused()
       const destination = page.getByTestId('link-search-input')
       await destination.fill('test')
+      await expect(page.getByTestId('search-result-Test HM Doc')).toBeVisible()
       await destination.press('Enter')
       await expect(destination).toHaveValue(/Test HM Doc/)
+      await expect(link).toHaveAttribute('data-hm-link', /^hm:\/\//)
       await page.getByTestId('editor-info').click()
       await expect(destination).toBeHidden()
-      await expect(link).toHaveAttribute('href', 'https://example.com')
+      await expect(link).toHaveAttribute('data-hm-link', /^hm:\/\//)
     })
 
     test('selected link keeps formatting tools and exposes just Link and Button', async ({page, editorHelpers}) => {

@@ -1,16 +1,15 @@
 import {getMarkRange, posToDOMRect, Range} from '@tiptap/core'
-import {MarkType} from '@tiptap/pm/model'
+import {closeHistory} from '@tiptap/pm/history'
 import {Decoration, DecorationSet, EditorView} from '@tiptap/pm/view'
 import {Mark, Node as PMNode} from 'prosemirror-model'
 import {Plugin, PluginKey, TextSelection, Transaction} from 'prosemirror-state'
 import {domTextSelection} from '../../api/util/domTextSelection'
-import {getNodeById} from '../../api/util/nodeUtil'
 import type {BlockNoteEditor} from '../../BlockNoteEditor'
 import {BaseUiElementState} from '../../shared/BaseUiElementTypes'
 import {EventEmitter} from '../../shared/EventEmitter'
 import {BlockSchema} from '../Blocks/api/blockTypes'
 import {getGroupInfoFromPos} from '../Blocks/helpers/getGroupInfoFromPos'
-import {InlineLink, inlineLinkForSelection} from './inlineLink'
+import {InlineLink, inlineLinkForSelection, replaceLinkRange, saveInlineLink} from './inlineLink'
 
 export type HyperlinkNodeType = 'link' | 'inline-embed' | 'embed' | 'card' | 'embed-link' | 'button' | null
 
@@ -33,6 +32,7 @@ export type HyperlinkToolbarState = BaseUiElementState & {
 
 class HyperlinkToolbarView<BSchema extends BlockSchema> {
   private hyperlinkToolbarState?: HyperlinkToolbarState
+  private linkEditTime?: number
   public updateHyperlinkToolbar: () => void
 
   selectedNode: Mark | PMNode | undefined
@@ -85,85 +85,66 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
 
   updateHyperlink(url: string, text: string, hideMenu: boolean) {
     let tr = this.pmView.state.tr
-    let markOrNode = this.selectedNode
-    let range = this.selectedNodeRange
-    const nodeId = this.hyperlinkToolbarState?.id
+    const markOrNode = this.selectedNode
+    const range = this.selectedNodeRange
+    if (!this.hyperlinkToolbarState?.show || !range || !markOrNode) return
+    if (markOrNode instanceof Mark && !this.isCurrentLink(markOrNode, range)) return this.resetHyperlink()
 
-    // Try to get the node and range after the document update
-    // This is needed when editing link text, as the document changes after each character
-    if (!range && nodeId) {
-      const nodeAndRange = getNodeAndRange(
-        undefined,
-        undefined,
-        nodeId,
-        this.pmView,
-        this,
-        this.hyperlinkToolbarState?.url,
-      )
-      if (nodeAndRange.range) {
-        markOrNode = nodeAndRange.markOrNode
-        range = nodeAndRange.range
-        this.selectedNode = markOrNode
-        this.selectedNodeRange = range
+    const pos = range.from
+    if (this.hyperlinkToolbarState.type === 'inline-embed') {
+      tr = tr.setNodeMarkup(pos, null, {
+        link: url,
+      })
+    } else if (this.hyperlinkToolbarState.type === 'button') {
+      const alignment = this.hyperlinkToolbarState.props
+        ? this.hyperlinkToolbarState.props.alignment
+        : markOrNode?.attrs.alignment
+      tr = tr.setNodeMarkup(pos, null, {
+        url: url,
+        name: text,
+        alignment: alignment,
+      })
+    } else if (
+      this.hyperlinkToolbarState.type === 'embed' ||
+      this.hyperlinkToolbarState.type === 'card' ||
+      this.hyperlinkToolbarState.type === 'embed-link'
+    ) {
+      tr = tr.setNodeMarkup(pos, null, {
+        url: url,
+        view:
+          this.hyperlinkToolbarState.type === 'card'
+            ? 'Card'
+            : this.hyperlinkToolbarState.type === 'embed-link'
+              ? 'Link'
+              : 'Content',
+      })
+    } else if (markOrNode instanceof Mark) {
+      const {schema} = this.pmView.state
+      const newText = text || ' '
+      const newLength = range.from + newText.length
+      const link = schema.mark('link', {...markOrNode.attrs, href: url})
+      tr.setMeta('preventAutolink', true)
+      replaceLinkRange(tr, range, link, newText)
+      if (tr.docChanged) {
+        if (this.linkEditTime === undefined) {
+          this.linkEditTime = tr.time
+          closeHistory(tr)
+        }
+        tr.setTime(this.linkEditTime)
       }
+      this.selectedNode = link
+      this.selectedNodeRange = {from: range.from, to: newLength}
     }
 
-    if (this.hyperlinkToolbarState && range) {
-      const pos = range.from
-      if (this.hyperlinkToolbarState.type === 'inline-embed') {
-        tr = tr.setNodeMarkup(pos, null, {
-          link: url,
-        })
-      } else if (this.hyperlinkToolbarState.type === 'button') {
-        const alignment = this.hyperlinkToolbarState.props
-          ? this.hyperlinkToolbarState.props.alignment
-          : markOrNode?.attrs.alignment
-        tr = tr.setNodeMarkup(pos, null, {
-          url: url,
-          name: text,
-          alignment: alignment,
-        })
-      } else if (
-        this.hyperlinkToolbarState.type === 'embed' ||
-        this.hyperlinkToolbarState.type === 'card' ||
-        this.hyperlinkToolbarState.type === 'embed-link'
-      ) {
-        tr = tr.setNodeMarkup(pos, null, {
-          url: url,
-          view:
-            this.hyperlinkToolbarState.type === 'card'
-              ? 'Card'
-              : this.hyperlinkToolbarState.type === 'embed-link'
-                ? 'Link'
-                : 'Content',
-        })
-      } else {
-        const newText = text.length ? text : ' '
-        const newLength = range.from + newText.length
-        tr = this.pmView.state.tr
-          .insertText(newText, range.from, range.to)
-          .addMark(range.from, newLength, this.pmView.state.schema.mark('link', {href: url}))
+    if (tr.docChanged) this.pmView.dispatch(tr)
 
-        range.to = newLength
-      }
-    } else if (this.hyperlinkToolbarState && !range) {
-      console.error('Range is undefined', this.hyperlinkToolbarState)
-      return
-    }
-
-    this.pmView.dispatch(tr)
-
-    if (hideMenu) {
-      if (this.hyperlinkToolbarState?.show) {
-        this.hyperlinkToolbarState.show = false
-        this.updateHyperlinkToolbar()
-      }
-    }
+    if (hideMenu) this.resetHyperlink()
   }
 
   highlightHyperlink() {}
 
   resetHyperlink() {
+    this.linkEditTime = undefined
     if (!this.hyperlinkToolbarState) return
     this.hyperlinkToolbarState = {
       ...this.hyperlinkToolbarState,
@@ -176,19 +157,21 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
     this.updateHyperlinkToolbar()
   }
 
+  // The same paragraph can contain repeated URLs or nearby mentions. Never
+  // recover a lost selection by applying an edit to another mark in the block.
+  private isCurrentLink(mark: Mark, range: Range) {
+    const {doc} = this.pmView.state
+    if (range.from >= range.to || range.to > doc.content.size) return false
+    const found = getMarkRange(doc.resolve(range.from + 1), mark.type, mark.attrs)
+    return found && found.from === range.from && found.to === range.to
+  }
+
   updateFormRect() {
-    let markOrNode = this.selectedNode
-    let range = this.selectedNodeRange
-    const nodeId = this.hyperlinkToolbarState?.id
-
-    const nodeAndRange = getNodeAndRange(markOrNode, range, nodeId, this.pmView, this, this.hyperlinkToolbarState?.url)
-    markOrNode = nodeAndRange.markOrNode
-    range = nodeAndRange.range
-
-    const nodeRect = posToDOMRect(this.pmView, range!.from, range!.to)
-
+    const markOrNode = this.selectedNode
+    const range = this.selectedNodeRange
     if (markOrNode && range && this.hyperlinkToolbarState) {
-      const dom = this.pmView.domAtPos(range!.from).node as HTMLElement
+      const nodeRect = posToDOMRect(this.pmView, range.from, range.to)
+      const dom = this.pmView.domAtPos(range.from).node as HTMLElement
       const buttonElement = dom.querySelector('button') as HTMLElement | null
 
       const buttonRect = buttonElement?.getBoundingClientRect?.() ?? nodeRect
@@ -210,9 +193,15 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
     this.selectedNodeRange = undefined
     let nextState: HyperlinkToolbarState | null = null
 
-    const marksAtPos = this.pmView.state.selection.$from.marks()
+    const {from, to, $from} = this.pmView.state.selection
+    const marksAtPos = $from.marks()
+    const textNode = $from.nodeAfter
 
-    if (marksAtPos.length > 0) {
+    // Marks at this boundary can belong to the preceding text, even when the mention itself is selected.
+    if (textNode?.type.name === 'inline-embed' && to === from + textNode.nodeSize) {
+      this.selectedNode = textNode
+      this.selectedNodeRange = {from, to}
+    } else if (marksAtPos.length > 0) {
       // Desktop text links are owned by the range-based session below.
       if (this.editor.hyperlinkToolbar?.inlineEnabled) return null
       for (const mark of marksAtPos) {
@@ -223,50 +212,20 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
           break
         }
       }
-    } else {
-      const textNode = this.pmView.state.selection.$from.nodeAfter
-      if (textNode) {
-        switch (textNode.type.name) {
-          case 'inline-embed':
-            if (this.pmView.state.selection.to - this.pmView.state.selection.from === 1) {
-              this.selectedNode = textNode
-              this.selectedNodeRange = {
-                from: this.pmView.state.selection.from,
-                to: this.pmView.state.selection.to,
-              }
-            }
-            break
-          case 'button':
-            this.selectedNode = textNode
-            this.selectedNodeRange = {
-              from: this.pmView.state.selection.from,
-              to: this.pmView.state.selection.to,
-            }
-            break
-          case 'embed':
-            this.selectedNode = textNode
-            this.selectedNodeRange = {
-              from: this.pmView.state.selection.from,
-              to: this.pmView.state.selection.to,
-            }
-            break
-          default:
-            this.selectedNode = undefined
-            this.selectedNodeRange = undefined
-            break
-        }
-      }
+    } else if (textNode?.type.name === 'button' || textNode?.type.name === 'embed') {
+      this.selectedNode = textNode
+      this.selectedNodeRange = {from, to}
     }
 
-    if (this.selectedNode) {
-      const {container} = getGroupInfoFromPos(this.selectedNodeRange!.from, this.pmView.state)
-      const nodeRect = posToDOMRect(this.pmView, this.selectedNodeRange!.from, this.selectedNodeRange!.to)
+    if (this.selectedNode && this.selectedNodeRange) {
+      const {container} = getGroupInfoFromPos(this.selectedNodeRange.from, this.pmView.state)
+      const nodeRect = posToDOMRect(this.pmView, this.selectedNodeRange.from, this.selectedNodeRange.to)
       if (this.selectedNode instanceof Mark) {
         nextState = {
           show: this.pmView.state.selection.empty,
           referencePos: nodeRect,
           url: this.selectedNode!.attrs.href,
-          text: this.pmView.state.doc.textBetween(this.selectedNodeRange!.from, this.selectedNodeRange!.to),
+          text: this.pmView.state.doc.textBetween(this.selectedNodeRange.from, this.selectedNodeRange.to),
           type: 'link',
           id: container ? container.attrs.id : '',
         }
@@ -279,9 +238,11 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
             text: ' ',
             type: 'inline-embed',
             id: container ? container.attrs.id : '',
+            // Identical mentions in one paragraph still need distinct menu anchors and actions.
+            props: {mentionFrom: from},
           }
         else if (this.selectedNode.type.name === 'button') {
-          const dom = this.pmView.domAtPos(this.selectedNodeRange!.from).node as HTMLElement
+          const dom = this.pmView.domAtPos(this.selectedNodeRange.from).node as HTMLElement
           const buttonElement = dom.querySelector('button') as HTMLElement | null
 
           const buttonRect = buttonElement?.getBoundingClientRect?.() ?? nodeRect
@@ -303,7 +264,7 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
           }
         } else if (this.selectedNode.type.name === 'embed') {
           if (!this.selectedNode.attrs.url.length) return null
-          const dom = this.pmView.domAtPos(this.selectedNodeRange!.from).node as HTMLElement
+          const dom = this.pmView.domAtPos(this.selectedNodeRange.from).node as HTMLElement
           const embedElement = dom.querySelector('[data-content-type="embed"]')
           const embedRect = embedElement?.getBoundingClientRect?.() ?? nodeRect
           const embedTopRightRect = new DOMRect(embedRect.right - 162, embedRect.top + 12, 1, 1)
@@ -352,33 +313,17 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
       this.updateHyperlinkToolbar()
     }
 
-    // While the user is actively editing inside the toolbar form (e.g. typing
-    // a new URL or link text), the ProseMirror cursor can end up at the
-    // boundary of the link mark after a text-replace transaction, and
-    // $from.marks() stops returning the link mark. That would close the
-    // toolbar and unmount the inputs mid-keystroke. When the toolbar itself
-    // holds focus, keep the toolbar visible and re-resolve mark/range/url
-    // from the stored block id so the form stays in sync without closing.
+    // The cursor can land outside the mark after a replacement. Keep
+    // tracking the exact range we just wrote, even with repeated URLs.
+    const range = this.selectedNodeRange
+    const mark = this.selectedNode
     if (this.hyperlinkToolbarState?.show && isToolbarFormFocused()) {
-      const {markOrNode, range} = getNodeAndRange(
-        undefined,
-        undefined,
-        this.hyperlinkToolbarState.id,
-        this.pmView,
-        this,
-        this.hyperlinkToolbarState.url,
-      )
-      if (markOrNode && range) {
-        this.selectedNode = markOrNode
-        this.selectedNodeRange = range
-        const currentState = this.hyperlinkToolbarState
-        const href = markOrNode instanceof Mark ? markOrNode.attrs.href : markOrNode.attrs.link ?? markOrNode.attrs.url
-        const text =
-          markOrNode instanceof Mark ? this.pmView.state.doc.textBetween(range.from, range.to) : currentState.text
+      if (mark instanceof Mark && range) {
+        if (!this.isCurrentLink(mark, range)) return this.resetHyperlink()
         this.hyperlinkToolbarState = {
-          ...currentState,
-          url: typeof href === 'string' ? href : currentState.url,
-          text,
+          ...this.hyperlinkToolbarState,
+          url: mark.attrs.href,
+          text: this.pmView.state.doc.textBetween(range.from, range.to),
           referencePos: posToDOMRect(this.pmView, range.from, range.to),
         }
         this.updateHyperlinkToolbar()
@@ -386,6 +331,7 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
       return
     }
 
+    this.linkEditTime = undefined
     const selectionState = this.updateFromSelection()
     if (selectionState) {
       this.hyperlinkToolbarState = selectionState
@@ -395,19 +341,9 @@ class HyperlinkToolbarView<BSchema extends BlockSchema> {
 
     // Hides menu when selection moves away from a hypermedia element.
     if (this.hyperlinkToolbarState?.show && !this.selectedNode) {
-      const {markOrNode, range} = getNodeAndRange(
-        undefined,
-        undefined,
-        this.hyperlinkToolbarState.id,
-        this.pmView,
-        this,
-        this.hyperlinkToolbarState.url,
-      )
-      if (this.hyperlinkToolbarState.type === 'link' && markOrNode?.attrs?.href?.length === 0 && range) {
+      if (mark instanceof Mark && !mark.attrs.href && range && this.isCurrentLink(mark, range)) {
         this.pmView.dispatch(
-          this.pmView.state.tr
-            .removeMark(range.from, range.to, (markOrNode as Mark).type as MarkType)
-            .setMeta('preventAutolink', true),
+          this.pmView.state.tr.removeMark(range.from, range.to, mark.type).setMeta('preventAutolink', true),
         )
       }
       this.hyperlinkToolbarState = {...this.hyperlinkToolbarState, show: false}
@@ -441,6 +377,17 @@ export class HyperlinkToolbarProsemirrorPlugin<BSchema extends BlockSchema> exte
           const requested = tr.getMeta(hyperlinkToolbarPluginKey)
           if (requested !== undefined) return requested
           if (!tr.docChanged && state.selection.eq(oldState.selection)) return current
+          // BlockNote can append a trailing paragraph and assign its id after
+          // an edit. Keep the form open only if its exact range is intact.
+          if (current?.mode === 'edit' && tr.getMeta('appendedTransaction') && state.selection.eq(oldState.selection)) {
+            const {from, to} = current
+            if (
+              tr.mapping.map(from) === from &&
+              tr.mapping.map(to, -1) === to &&
+              oldState.doc.slice(from, to).eq(state.doc.slice(from, to))
+            )
+              return current
+          }
           // Never reuse an old range after the document or selection changes.
           if (!state.selection.empty || !editor.isEditable) return null
           return inlineLinkForSelection(state)
@@ -507,10 +454,25 @@ export class HyperlinkToolbarProsemirrorPlugin<BSchema extends BlockSchema> exte
     return true
   }
 
+  public editInlineLink(url: string, text: string) {
+    const {view} = this.editor._tiptapEditor
+    const link = hyperlinkToolbarPluginKey.getState(view.state)
+    if (!view.editable || link?.mode !== 'edit' || !link.url || !url || !text.trim()) return
+    const tr = saveInlineLink(view.state, link, url, text)
+    if (!tr.docChanged) return
+    if (link.editTime === undefined) closeHistory(tr)
+    const editTime = link.editTime ?? tr.time
+    const next: InlineLink = {...link, to: tr.mapping.map(link.to), text, url, editTime}
+    view.dispatch(tr.setTime(editTime).setMeta(hyperlinkToolbarPluginKey, next))
+  }
+
   public closeInlineLink(tr?: Transaction) {
     const {view} = this.editor._tiptapEditor
-    if (!hyperlinkToolbarPluginKey.getState(view.state)) return
-    view.dispatch((tr ?? view.state.tr).setMeta(hyperlinkToolbarPluginKey, null))
+    const link = hyperlinkToolbarPluginKey.getState(view.state)
+    if (!link) return
+    const transaction = tr ?? view.state.tr
+    if (link.editTime !== undefined) closeHistory(transaction)
+    view.dispatch(transaction.setMeta(hyperlinkToolbarPluginKey, null))
   }
 
   public onUpdate(callback: (state: HyperlinkToolbarState) => void) {
@@ -557,103 +519,4 @@ function isToolbarFormFocused(): boolean {
   const active = document.activeElement
   if (!active) return false
   return !!active.closest?.(`.${TOOLBAR_ROOT_CLASS}`)
-}
-
-function getNodeAndRange(
-  markOrNode: PMNode | Mark | undefined,
-  range: Range | undefined,
-  nodeId: string | undefined,
-  view: EditorView,
-  pluginView: HyperlinkToolbarView<any>,
-  url?: string,
-) {
-  if (!range && nodeId) {
-    const {state} = view
-    try {
-      const {posBeforeNode} = getNodeById(nodeId, state.doc)
-      const contentNode = state.doc.nodeAt(posBeforeNode + 1)
-
-      if (contentNode) {
-        if (contentNode.type.name === 'embed' || contentNode.type.name === 'button') {
-          markOrNode = contentNode
-          range = {
-            from: posBeforeNode + 1,
-            to: posBeforeNode + 1 + contentNode.nodeSize,
-          }
-        } else {
-          let foundLink = false
-          // @ts-ignore
-          contentNode.descendants((child, childPos) => {
-            const linkMark = child.marks?.find((mark) => mark.type.name === 'link')
-            if (linkMark) {
-              const absolutePos = posBeforeNode + 2 + childPos
-              const $pos = state.doc.resolve(absolutePos)
-              const markRange = getMarkRange($pos, linkMark.type, linkMark.attrs)
-              if (markRange) {
-                markOrNode = linkMark
-                range = markRange
-                foundLink = true
-              } else {
-                // Fallback to manual calculation if getMarkRange fails
-                markOrNode = linkMark
-                range = {
-                  from: absolutePos,
-                  to: absolutePos + (child.text?.length || 1),
-                }
-                foundLink = true
-              }
-              return false
-            }
-            if (child.type.name === 'inline-embed') {
-              markOrNode = child
-              range = {
-                from: posBeforeNode + 2 + childPos,
-                to: posBeforeNode + 2 + childPos + child.nodeSize,
-              }
-              foundLink = true
-              return false
-            }
-          })
-          if (!foundLink) {
-            // If link mark is missing, create a temporary mark that will be updated in updateHyperlink
-            if (contentNode.textContent && contentNode.textContent.length > 0) {
-              let textStartPos: number | null = null
-              // @ts-ignore
-              contentNode.descendants((child, childPos) => {
-                if (child.isText && textStartPos === null) {
-                  textStartPos = posBeforeNode + 2 + childPos
-                  return false
-                }
-              })
-              if (textStartPos !== null) {
-                range = {
-                  from: textStartPos,
-                  to: textStartPos + contentNode.textContent.length,
-                }
-                const linkMarkType = state.schema.marks.link
-                if (linkMarkType) {
-                  markOrNode = linkMarkType.create({
-                    href: url || '',
-                  }) as Mark
-                }
-                foundLink = true
-              }
-            }
-          }
-        }
-      }
-    } catch (e) {
-      let missingId
-      state.doc.descendants((node, pos) => {
-        if (node.attrs.id && node.attrs.id === nodeId) {
-          missingId = nodeId
-        }
-      })
-
-      if (!missingId) {
-        pluginView?.resetHyperlink()
-      }
-    }
-  }
-  return {markOrNode, range}
 }

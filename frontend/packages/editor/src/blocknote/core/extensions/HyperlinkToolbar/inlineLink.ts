@@ -1,6 +1,6 @@
 import {getMarkRange, isTextSelection} from '@tiptap/core'
-import type {Node} from '@tiptap/pm/model'
-import {EditorState, TextSelection} from '@tiptap/pm/state'
+import type {Mark, Node} from '@tiptap/pm/model'
+import {EditorState, TextSelection, type Transaction} from '@tiptap/pm/state'
 import {getBlockInfoFromPos} from '../Blocks/helpers/getBlockInfoFromPos'
 
 export type InlineLink = {
@@ -9,6 +9,7 @@ export type InlineLink = {
   text: string
   url: string
   mode: 'actions' | 'edit'
+  editTime?: number
 }
 
 /** A partial selection within one link edits the whole mark, including differently styled spans. */
@@ -37,13 +38,33 @@ export function inlineLinkForSelection(
   return {from, to, text, url: link?.url ?? '', mode: edit || !link ? 'edit' : 'actions'}
 }
 
+// Replace the exact range so even URL-only edits produce adjacent step maps
+// for Undo. Preserve all formatting runs when the label stays the same.
+export function replaceLinkRange(tr: Transaction, {from, to}: {from: number; to: number}, mark: Mark, text: string) {
+  const {doc} = tr
+  const marks = doc.nodeAt(from)?.marks ?? []
+  if (text !== doc.textBetween(from, to, '\n')) {
+    tr.replaceWith(from, to, doc.type.schema.text(text, mark.addToSet(marks)))
+  } else if (!mark.isInSet(marks)) {
+    const runs: Node[] = []
+    doc.slice(from, to).content.forEach((node) => runs.push(node.mark(mark.addToSet(node.marks))))
+    tr.replaceWith(from, to, runs)
+  }
+}
+
 export function saveInlineLink(state: EditorState, link: InlineLink, url: string, text: string) {
   const {from, to} = link
   const tr = state.tr.setMeta('preventAutolink', true)
   // Updating only the destination must preserve formatting, line breaks and block boundaries.
   const end = text === link.text ? to : from + text.length
-  if (text !== link.text) tr.insertText(text, from, to)
-  tr.addMark(from, end, state.schema.mark('link', {href: url}))
+  const attrs = link.url ? state.schema.marks.link?.isInSet(state.doc.nodeAt(from)?.marks ?? [])?.attrs : undefined
+  const mark = state.schema.mark('link', {...attrs, href: url})
+  if (link.url) {
+    replaceLinkRange(tr, link, mark, text)
+  } else {
+    if (text !== link.text) tr.insertText(text, from, to)
+    tr.addMark(from, end, mark)
+  }
   return tr.setSelection(TextSelection.create(tr.doc, end))
 }
 

@@ -119,9 +119,8 @@ export type MediaLightboxMorphTriggerProps = {
 /**
  * Registers media as a ramka morph source without making it clickable.
  *
- * This is used for media with its own pointer interactions, such as video
- * controls. A separate explicit control can open the same item while this
- * wrapper supplies the element and frame used by the morph transition.
+ * Video controls keep their native pointer interactions. Navigating to the
+ * video from an image still uses this element for the gallery transition.
  */
 export function MediaLightboxMorphTrigger({editor, itemId, className, children}: MediaLightboxMorphTriggerProps) {
   const handle = getEditorMediaLightboxHandle(editor)
